@@ -15,18 +15,17 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4311,
-  "distinct_addresses": 1965,
-  "distinct_symbols": 1478,
+  "entries": 4379,
+  "distinct_addresses": 2011,
+  "distinct_symbols": 1489,
   "wired_false": 103,
-  "verified_gold": 283,
-  "verified_test": 2245,
-  "verified_none": 1783,
+  "verified_gold": 289,
+  "verified_test": 2249,
+  "verified_none": 1841,
   "unwired_logic_modules": [
    "locale",
    "flags",
-   "hotline",
-   "credits"
+   "hotline"
   ],
   "gold_tables": [
    "ammo_cost",
@@ -200,7 +199,7 @@
   {
    "rva_fn": "sub_402990",
    "ours": "shell::loading_screen::with_loading_screen",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:497",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:498",
    "role": "⭐ **Шов, ради которого раунд и заводился: блокирующая загрузка с ЖИВЫМ экраном.**",
    "verified": "test",
    "wired": true,
@@ -861,7 +860,7 @@
   {
    "rva_fn": "sub_408F40",
    "ours": "shell::loading_screen::level_display_name",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:682",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:683",
    "role": "`LevelName` карты через уже существующий читатель, с фолбэком `sub_408F40`.",
    "verified": "test",
    "wired": true,
@@ -5841,6 +5840,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4607F0",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4607F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4618F0",
    "ours": "level::enemy_icons",
    "at": "crates/kdgame/src/level/enemy_icons.rs:1",
@@ -7165,7 +7175,7 @@
   {
    "rva_fn": "sub_46B3B0",
    "ours": "shell::loading_screen::with_loading_screen",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:497",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:498",
    "role": "⭐ **Шов, ради которого раунд и заводился: блокирующая загрузка с ЖИВЫМ экраном.**",
    "verified": "test",
    "wired": true,
@@ -7440,7 +7450,7 @@
   {
    "rva_fn": "sub_473FE0",
    "ours": "shell::loading_screen::wall_clock_seed",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:469",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:470",
    "role": "Семя розыгрыша картинок — стенные часы.",
    "verified": "none",
    "wired": true,
@@ -7812,6 +7822,281 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_475270",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_475270",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475270",
+   "ours": "logic::credits::Credits::parse",
+   "at": "crates/kdgame/src/logic/credits.rs:57",
+   "role": "Read the single quoted cell. An empty file yields empty credits rather than an error —",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_475270",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_475270",
+   "ours": "logic::credits::CreditsTiles::parse",
+   "at": "crates/kdgame/src/logic/credits.rs:124",
+   "role": "Split the list the way the original's own loader does — record grammar, first field.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_475270",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_475270",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_475270",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4752AC",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4752AC",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4752FE",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4752FE",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475306",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475306",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47531C",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x47531C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47531C",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x47531C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475333",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475333",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475349",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475349",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475390",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475390",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475507",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475507",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475507",
+   "ours": "logic::credits::Credits::parse",
+   "at": "crates/kdgame/src/logic/credits.rs:57",
+   "role": "Read the single quoted cell. An empty file yields empty credits rather than an error —",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x475507",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_47550E",
+   "ours": "logic::credits::Credits::parse",
+   "at": "crates/kdgame/src/logic/credits.rs:57",
+   "role": "Read the single quoted cell. An empty file yields empty credits rather than an error —",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x47550E",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_475543",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475543",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475549",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475549",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47554C",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x47554C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47554F",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x47554F",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475552",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475552",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475555",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475555",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475558",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475558",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475575",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475575",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475581",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475581",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_475583",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x475583",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_475660",
    "ours": "logic::interface::Screen::add_child",
    "at": "crates/kdgame/src/logic/interface.rs:847",
@@ -7902,7 +8187,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:544",
+   "at": "crates/kdgame/src/shell/scenes.rs:571",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
@@ -7924,12 +8209,166 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:544",
+   "at": "crates/kdgame/src/shell/scenes.rs:571",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_476B40",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477230",
+   "ours": "logic::credits::Credits::parse",
+   "at": "crates/kdgame/src/logic/credits.rs:57",
+   "role": "Read the single quoted cell. An empty file yields empty credits rather than an error —",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_477230",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_477230",
+   "ours": "logic::credits::CreditsTiles",
+   "at": "crates/kdgame/src/logic/credits.rs:112",
+   "role": "The backdrop pictures the credit roll cycles through — one logical path per record.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_477230",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477230",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_477230",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477230",
+   "ours": "shell::credits_roll::CreditsRoll::tick",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:224",
+   "role": "Один кадр тика ≙ `sub_477230` после проверки клавиш.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_477230",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4772A9",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4772A9",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4772AF",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4772AF",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4772B9",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4772B9",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4772B9",
+   "ours": "shell::credits_roll::SCROLL_SPEED",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:84",
+   "role": "Скорость прокрутки — пикселей на единицу часов кадра.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4772B9",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4772C1",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4772C1",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4772CA",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4772CA",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4772E7",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4772E7",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4772EF",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4772EF",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_477304",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x477304",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47730C",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x47730C",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -8090,7 +8529,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:288",
+   "at": "crates/kdgame/src/shell/scenes.rs:306",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -8288,7 +8727,7 @@
   {
    "rva_fn": "sub_47B240",
    "ours": "shell::scenes::MenuScene",
-   "at": "crates/kdgame/src/shell/scenes.rs:117",
+   "at": "crates/kdgame/src/shell/scenes.rs:118",
    "role": "One interactive menu screen. The whole menu graph lives inside the scene, so the outer winit",
    "verified": "test",
    "wired": true,
@@ -9838,6 +10277,61 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4878D0",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4878D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4878D0",
+   "ours": "shell::credits_roll::CreditsRoll::at_end",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:260",
+   "role": "≙ `sub_4878D0` (слот 57): сдвиг упёрся в свой предел.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4878D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487CE0",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487CE0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487CE0",
+   "ours": "shell::credits_roll::CreditsRoll::scroll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:246",
+   "role": "≙ `sub_487CE0`: сдвиг текстбокса, уже обрезанный по концу роли. Ноль или отрицательный.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_487CE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487D44",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x487D44",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_488AD0",
    "ours": "level::scene::GameScene::trade_commodity_icon",
    "at": "crates/kdgame/src/level/scene.rs:5637",
@@ -9912,6 +10406,17 @@
    "wired": true,
    "cited_as": "sub_48A730",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48A730",
+   "ours": "shell::credits_roll::CONTENT",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:87",
+   "role": "Имя единственного виджета `CreditsMenu.txt`, он же `sub_48A730(this, \"content\")` в конструкторе.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_48A730",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -11449,7 +11954,7 @@
   {
    "rva_fn": "sub_4931C0",
    "ours": "shell::loading_screen::with_loading_screen",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:497",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:498",
    "role": "⭐ **Шов, ради которого раунд и заводился: блокирующая загрузка с ЖИВЫМ экраном.**",
    "verified": "test",
    "wired": true,
@@ -12085,6 +12590,28 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x4A2560",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AAE60",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AAE60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AAE60",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AAE60",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -12970,6 +13497,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4B7230",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B7230",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B73D0",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B73D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B73D0",
+   "ours": "logic::credits::Credits::parse",
+   "at": "crates/kdgame/src/logic/credits.rs:57",
+   "role": "Read the single quoted cell. An empty file yields empty credits rather than an error —",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_4B73D0",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
    "rva_fn": "sub_4B73D0",
    "ours": "logic::interface::Table",
    "at": "crates/kdgame/src/logic/interface.rs:137",
@@ -13324,7 +13884,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "shell::loading_screen::load_font",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:697",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:698",
    "role": "`fonts/<name>.mlf` — тот же путь, что строит `FontMgr::Get` (`sub_4B9130`); арифметику держит",
    "verified": "none",
    "wired": true,
@@ -13423,7 +13983,7 @@
   {
    "rva_fn": "sub_4B9580",
    "ours": "shell::loading_screen::draw_glyph",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:769",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:777",
    "role": "≙ `sub_4B9580` (`0x4B9580`): положить один глиф и ответить, где начинается следующий.",
    "verified": "none",
    "wired": true,
@@ -13456,7 +14016,7 @@
   {
    "rva_fn": "sub_4B9B00",
    "ours": "shell::loading_screen::draw_glyph",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:769",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:777",
    "role": "≙ `sub_4B9580` (`0x4B9580`): положить один глиф и ответить, где начинается следующий.",
    "verified": "none",
    "wired": true,
@@ -13577,7 +14137,7 @@
   {
    "rva_fn": "sub_4B9F50",
    "ours": "shell::loading_screen::draw_paragraph",
-   "at": "crates/kdgame/src/shell/loading_screen.rs:731",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:738",
    "role": "≙ `sub_4B9F50` над растром: пройти строки абзаца и положить каждый глиф.",
    "verified": "none",
    "wired": true,
@@ -14050,7 +14610,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::scenes::load_tga",
-   "at": "crates/kdgame/src/shell/scenes.rs:588",
+   "at": "crates/kdgame/src/shell/scenes.rs:615",
    "role": "Картинки меню — 2D-картинки движка, значит грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ.",
    "verified": "none",
    "wired": true,
@@ -14257,6 +14817,61 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4BE270",
+   "ours": "shell::loading_screen::draw_paragraph",
+   "at": "crates/kdgame/src/shell/loading_screen.rs:738",
+   "role": "≙ `sub_4B9F50` над растром: пройти строки абзаца и положить каждый глиф.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BE270",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BEB20",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BEB20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BEDE0",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BEDE0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BEF68",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4BEF68",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BEF6C",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4BEF6C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4BF530",
    "ours": "level::mipmap",
    "at": "crates/kdgame/src/level/mipmap.rs:1",
@@ -14298,6 +14913,17 @@
    "wired": true,
    "cited_as": "sub_4C0980",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4C0980",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4C0980",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -14408,6 +15034,17 @@
    "wired": true,
    "cited_as": "sub_4C0C50",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4C0C50",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4C0C50",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -43889,7 +44526,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:288",
+   "at": "crates/kdgame/src/shell/scenes.rs:306",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -44535,6 +45172,17 @@
    "wired": true,
    "cited_as": "0x68210C",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_68210C",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x68210C",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -45365,9 +46013,53 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_68777C",
+   "ours": "logic::credits::CREDITS_TILES_PATH",
+   "at": "crates/kdgame/src/logic/credits.rs:37",
+   "role": "Logical path of the tile list, spelled as the image spells it (`0x68777C` `[ДАН]`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x68777C",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_687A14",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x687A14",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_687E40",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x687E40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_687E40",
+   "ours": "shell::credits_roll::SCROLL_SPEED",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:84",
+   "role": "Скорость прокрутки — пикселей на единицу часов кадра.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x687E40",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_688344",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:288",
+   "at": "crates/kdgame/src/shell/scenes.rs:306",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -46776,6 +47468,50 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6F28B0",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6F28B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6F28B0",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6F28B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6F28B4",
+   "ours": "logic::credits",
+   "at": "crates/kdgame/src/logic/credits.rs:1",
+   "role": "`Scripts/credits.txt` — the credit roll, and a demonstration of why the TSV grammar matters.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6F28B4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6F28B4",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6F28B4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_6F2C78",
    "ours": "shell::options_screen::TAB_TABLES",
    "at": "crates/kdgame/src/shell/options_screen.rs:135",
@@ -47421,6 +48157,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x70d960",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70D960",
+   "ours": "shell::credits_roll",
+   "at": "crates/kdgame/src/shell/credits_roll.rs:1",
+   "role": "`CreditsMenu` — прокрутка титров и смена 24 плиток фона.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70D960",
    "kind": "module",
    "noisy_symbol": false
   },

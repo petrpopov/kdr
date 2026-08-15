@@ -455,6 +455,7 @@ impl LoadingScreen {
             self.rect.left,
             self.rect.top,
             height,
+            0,
             TITLE_COLOR,
         );
     }
@@ -694,7 +695,7 @@ fn level_display_name(assets: &Assets, level: &str) -> String {
 
 /// `fonts/<name>.mlf` — тот же путь, что строит `FontMgr::Get` (`sub_4B9130`); арифметику держит
 /// [`Assets::font`], а кэшем на одну грань здесь заведовать не за чем.
-fn load_font(assets: &Assets, name: &str) -> Option<Font> {
+pub(crate) fn load_font(assets: &Assets, name: &str) -> Option<Font> {
     let path = assets.font(name);
     let bytes = std::fs::read(&path).ok()?;
     Font::parse(&path.display().to_string(), &bytes).ok()
@@ -728,17 +729,24 @@ fn blit_bar(canvas: &mut Canvas, fill: &Canvas, rect: ProgressRect, right: i32) 
 /// Тот же вертикальный обход, что у `UiBuilder::paragraph`, вместе с обоими сторожами оригинала:
 /// строка, чей верх дошёл до низа коробки, ЗАКАНЧИВАЕТ абзац, а строка выше верха пропускается, но
 /// `y` всё равно двигает. Разделяющий пробел рисует сам обход — в словах строки его нет.
-fn draw_paragraph(
+///
+/// `scroll` — сдвиг первой строки по вертикали, ноль для всех, кроме прокручиваемого текстбокса.
+/// В оригинале это отдельная функция обхода (`sub_4BE270`, `0x4BE270`), у которой первая строка
+/// начинается с `y = scroll + paragraph.y_offset`, а оба сторожа — те же самые `[ВЫВ по
+/// псевдокоду sub_4BE270: `v8 = a3 + a6[7]`, `if (v8 >= a5) break`, `if (v8 + lh > 0)`]`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_paragraph(
     canvas: &mut Canvas,
     font: &Font,
     paragraph: &Paragraph,
     box_x: i32,
     box_y: i32,
     box_h: i32,
+    scroll: i32,
     color: u32,
 ) {
     let line_height = font.line_height as i32;
-    let mut y = paragraph.y_offset;
+    let mut y = paragraph.y_offset + scroll;
     for line in &paragraph.lines {
         if y >= box_h {
             break;
