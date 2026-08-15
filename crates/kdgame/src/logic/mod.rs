@@ -59,6 +59,7 @@ pub mod locale;
 pub mod locale2;
 pub mod movement;
 pub mod movepoints;
+pub mod movies;
 pub mod objects;
 pub mod options;
 pub mod panic;
