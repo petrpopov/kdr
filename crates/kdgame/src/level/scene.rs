@@ -553,6 +553,10 @@ pub struct GameScene {
     /// depending on how fast it was made. `CursorPosition` still drives the pick and the edge
     /// scroll — it just no longer drives the camera.
     cursor_delta: (f32, f32),
+    /// Bodies whose heading [`Self::set_body_facing`] changed since the last frame, drained by
+    /// [`Self::take_facing_changes`] into GPU transform pushes. See `set_body_facing`'s own doc for
+    /// the defect this exists to prevent.
+    facing_pushes: BTreeSet<usize>,
     /// `system.input.sensitivity` — `CMouse+0xC`, the factor the original applies **inside the
     /// device** ([ДИЗ] `0x4AD1AA..0x4AD1BF`: `movss xmm3,[edi+0xC]`; `mulss xmm1,xmm3`;
     /// `+= [edi+0x18]`).
@@ -2980,6 +2984,7 @@ impl GameScene {
             grid_world_extent: None,
             held_mouse_buttons: (false, false, false),
             cursor_delta: (0.0, 0.0),
+            facing_pushes: BTreeSet::new(),
             mouse_sensitivity: system_config.float("system.input.sensitivity"),
             squad_introduced: false,
             selection_diagnostics: true,
@@ -8221,11 +8226,15 @@ impl GameScene {
         self.just_stopped_movement = Some(index);
         if let Some(placement) = self.population_placements.get_mut(index) {
             placement.position = final_position.to_array();
-            placement.facing_degrees = final_facing.to_degrees();
             if let Some(hex) = final_hex {
                 placement.hex = hex;
             }
         }
+        // ⛔ Through the seam, and AFTER the position is stored -- the push carries both, so the
+        // order matters. This writer was the only one of the three that already reached the GPU,
+        // and it did so by accident (it sits on the walking path); routing it here too means all
+        // three now share one rule. See [`Self::set_body_facing`].
+        self.set_body_facing(index, final_facing);
         // A completed walk moved the anchor's own hex -- the cached wave flood/front/path overlay
         // (`Self::anchored_overlay`) was computed against the OLD hex and is now stale regardless
         // of whether `Self::overlay_anchor_hex` itself changed value (the anchor is often the SAME
@@ -8252,6 +8261,53 @@ impl GameScene {
             let pending = self.pending_trade.take().expect("checked above");
             self.finish_trade_approach(pending);
         }
+    }
+
+    /// ⭐ **The ONE way this port turns a body — logic and picture together.**
+    ///
+    /// ⛔ The defect it exists to make impossible, found by a live run on 2026-08-15: a drone stood
+    /// point-blank next to the player, turned onto him (measured: it finished on `300.0°` against a
+    /// bearing of `299.3°`) and fired twice — while on screen it went on facing the rubbish heap it
+    /// had walked toward. The heading was right; nothing ever told the renderer.
+    ///
+    /// The port had THREE bare writers of `facing_degrees` and only ONE of them pushed the GPU
+    /// override, and that one only because it happened to sit on the walking path
+    /// ([`Self::active_movement_transform`]). `RotateActivity`'s own step and `ShootOrder::Turn`
+    /// wrote the field and stopped there. In the engine this cannot happen: `Vehicle` and `Person`
+    /// both inherit `RealEntity` slot 0 (`sub_449660`) unchanged, that slot is the single setter of
+    /// the angle, and the transform it feeds (`sub_4B6840`) is plain `RotZ(angle)` with no extra
+    /// model matrix anywhere in the pipeline. One function, so nothing to forget.
+    ///
+    /// ⚠️ **This is not a vehicle bug and must not be fixed with a vehicle branch** — the engine has
+    /// no per-class rule at all (`tech.txt` and `species/vehicle.txt` carry no angular column;
+    /// `Vehicle` overrides five slots and neither `0` nor `1` is among them). People were equally
+    /// broken; they just hide it, because a person almost always turns while walking or while
+    /// playing a turn clip. `drone` has `Turn = -` in `vehicle.txt` — no turn clip at all — so the
+    /// hard transform is its only way to face anywhere, which is why the drone is what exposed it.
+    ///
+    /// Recon: `docs/audit/recon-vehicle-facing-render.md`.
+    fn set_body_facing(&mut self, index: usize, radians: f32) {
+        let Some(placement) = self.population_placements.get_mut(index) else {
+            return;
+        };
+        placement.facing_degrees = radians.to_degrees();
+        self.facing_pushes.insert(index);
+    }
+
+    /// The bodies [`Self::set_body_facing`] turned since the last frame, as GPU transform pushes.
+    ///
+    /// Same "drain once per frame" contract as [`Self::take_held_kind_changes`]: a still level
+    /// pushes nothing. The position travels with the facing because
+    /// `GpuLevel::set_character_transform_override` takes both — a body that turned on the spot
+    /// simply re-sends the position it already had.
+    fn take_facing_changes(&mut self) -> Vec<(usize, [f32; 3], f32)> {
+        std::mem::take(&mut self.facing_pushes)
+            .into_iter()
+            .filter_map(|index| {
+                let placement = self.population_placements.get(index)?;
+                Some((index, placement.position, placement.facing_degrees))
+            })
+            .collect()
     }
 
     /// M5.5b: `(placement index, world position, facing degrees)` of whoever
@@ -9916,9 +9972,9 @@ impl GameScene {
         };
         let current = placement.facing_degrees.to_radians();
         let (next, reached) = movement::step_turn(current, target_facing, dt, self.anispeed);
-        if let Some(placement) = self.population_placements.get_mut(index) {
-            placement.facing_degrees = next.to_degrees();
-        }
+        // ⛔ Through the seam, never by hand -- see [`Self::set_body_facing`]. A bare assignment here
+        // is exactly what left a drone shooting sideways for a whole milestone.
+        self.set_body_facing(index, next);
         // `sub_5BCBC0` reads the body's heading back out of the entity and bills against it -- so
         // the angle billed is the one the body ACTUALLY reached this tick, never the target.
         let spent = self
@@ -10578,9 +10634,9 @@ impl GameScene {
                     if let Some(placement) = self.population_placements.get(shooter) {
                         let current = placement.facing_degrees.to_radians();
                         let (next, _) = movement::step_turn(current, facing, dt, self.anispeed);
-                        if let Some(placement) = self.population_placements.get_mut(shooter) {
-                            placement.facing_degrees = next.to_degrees();
-                        }
+                        // ⛔ Through the seam -- see [`Self::set_body_facing`]. This is the writer
+                        // the drone was turning through when it fired while drawn facing elsewhere.
+                        self.set_body_facing(shooter, next);
                     }
                 }
                 ShootOrder::Play {
@@ -18064,6 +18120,7 @@ impl GpuScene for GameScene {
         event_sprites.extend(self.selection_ring_sprites());
         // ⭐ 2026-08-14 (round 3): the props whose bodies changed active item since the last frame,
         // taken here for the same borrow reason as everything above.
+        let facing_pushes = self.take_facing_changes();
         let held_kind_pushes = self.take_held_kind_changes();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
@@ -18081,6 +18138,12 @@ impl GpuScene for GameScene {
                 };
                 gpu.set_grid_overlay(layers);
                 self.grid_overlay_dirty = false;
+            }
+            // ⭐ Bodies that TURNED since the last frame (`Self::set_body_facing`). Pushed BEFORE
+            // the walker below, so a body that is both turning and walking ends on the walker's
+            // live value rather than on the frame-start one.
+            for (index, position, facing_degrees) in facing_pushes {
+                gpu.set_character_transform_override(index, position, facing_degrees);
             }
             // M5.5b: the one active walker's live position/facing (if any) -- same "caller sets,
             // render uploads" contract as `set_grid_overlay` just above
@@ -23517,6 +23580,68 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // Орбиты у режима `2` нет вовсе -- её никто не трогал.
         assert_eq!(scene.camera.orbit_distance(), orbit_before);
+    }
+
+    /// ⛔ **ГЕЙТ ПРОВОДКИ ПОВОРОТА.** Живой прогон 2026-08-15: дрон в упор развернулся на игрока и
+    /// дважды выстрелил, а на экране всё это время смотрел в другую сторону.
+    ///
+    /// Логика была верна (замер: дрон кончил на `300.0°` при пеленге `299.3°`) — до отрисовки не
+    /// доезжало НИЧЕГО. Из трёх писателей `facing_degrees` GPU трогал ровно один, и то случайно:
+    /// он сидел на пути ходьбы. `RotateActivity` и `ShootOrder::Turn` писали поле и на этом
+    /// заканчивали. Тест поэтому проверяет не поле, а то, ЧТО УЕХАЛО В КАДР.
+    #[test]
+    fn a_body_that_turns_on_the_spot_pushes_its_new_facing_to_the_renderer() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = (0..scene.population_placements.len())
+            .find(|&index| scene.population_placements[index].team == squad::PLAYER_TEAM)
+            .expect("на h_house есть боец игрока");
+        // Свежий кадр: накопленного нет.
+        let _ = scene.take_facing_changes();
+        assert!(
+            scene.take_facing_changes().is_empty(),
+            "неподвижное тело не шлёт ничего"
+        );
+
+        scene.set_body_facing(body, 1.0);
+        let pushes = scene.take_facing_changes();
+        assert_eq!(pushes.len(), 1, "поворот обязан породить ровно один пуш");
+        assert_eq!(pushes[0].0, body);
+        assert!(
+            (pushes[0].2 - 1.0_f32.to_degrees()).abs() < 1e-3,
+            "в кадр обязан уехать НОВЫЙ угол, а уехал {}",
+            pushes[0].2
+        );
+        assert_eq!(
+            pushes[0].1, scene.population_placements[body].position,
+            "позиция едет вместе с углом -- пуш несёт оба"
+        );
+        assert!(
+            scene.take_facing_changes().is_empty(),
+            "накопитель обязан осушаться, иначе кадр шлёт одно и то же вечно"
+        );
+
+        // ⛔ И то же самое ЧЕРЕЗ БОЕВОЙ ПУТЬ: `RotateActivity` -- тот самый писатель, который
+        // раньше до кадра не доезжал.
+        let before = scene.population_placements[body].facing_degrees;
+        assert!(scene.debug_select(body));
+        let target = (before + 90.0).to_radians();
+        if scene.queue_rotation(body, target, crate::logic::activity::MASK_ROTATE_AIM) {
+            for _ in 0..400 {
+                scene.advance_active_rotation(0.05);
+            }
+            let pushes = scene.take_facing_changes();
+            assert!(
+                !pushes.is_empty(),
+                "⛔ поворот активностью обязан доезжать до кадра"
+            );
+            assert!(
+                (pushes.last().unwrap().2 - scene.population_placements[body].facing_degrees).abs()
+                    < 1e-3,
+                "в кадр уехал не тот угол, который в логике"
+            );
+        }
     }
 
     /// ⛔ Живой прогон 2026-08-15: «теперь опять можно смотреть в небо». Коридор наклона у орбиты
