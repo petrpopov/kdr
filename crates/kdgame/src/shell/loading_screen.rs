@@ -39,9 +39,11 @@
 //! [`Canvas`], который вызывающий кладёт на экран сам. Отсюда же и форма API — [`LoadingScreen::
 //! set_progress`] и [`LoadingScreen::set_status`] ничего не презентуют.
 
+use crate::core::config::SystemConfig;
 use crate::level::load_progress::{
     fill_width, LoadProgressError, LoadProgressRanges, LoadStage, ProgressRect,
 };
+use crate::level::scene::{DebugOptions, GameScene, LoadProgressSink};
 use crate::logic::levels::LevelTable;
 use crate::logic::rng::Lehmer;
 use crate::logic::str_res::{format1, StringTable};
@@ -49,6 +51,9 @@ use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
+use skin_ui::scene::{Presenter, Scene, SceneCmd, SceneCtx, SceneNode};
+use std::rc::Rc;
+use std::time::Duration;
 
 /// Холст меню — `800×600`.
 ///
@@ -452,6 +457,224 @@ impl LoadingScreen {
             height,
             TITLE_COLOR,
         );
+    }
+}
+
+/// Семя розыгрыша картинок — стенные часы.
+///
+/// ⚠️ **[ВЫВОД ПОРТА].** `sub_473FE0` зовёт CRT'шный `rand()`, а откуда и когда оригинал вызывает
+/// `srand`, разведкой не снято. Постоянное семя (как у [`crate::level::scene`]'s
+/// `level_population_seed`) здесь было бы прямой ошибкой поведения: игрок увидел бы на одной карте
+/// один и тот же фон всегда, а разбор говорит «случайный». Часы — минимальный честный источник.
+fn wall_clock_seed() -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |since| since.subsec_nanos() ^ (since.as_secs() as u32))
+}
+
+/// ⭐ **Шов, ради которого раунд и заводился: блокирующая загрузка с ЖИВЫМ экраном.**
+///
+/// Порядок ровно тот, что у оригинала, и он весь здесь:
+///
+/// 1. заглушка [`stand_by_frame`] — один Present ДО начала работы;
+/// 2. [`LoadingScreen::open`] — розыгрыш картинок, прямоугольник, шрифт, имя уровня;
+/// 3. `load(...)` — ОДИН блокирующий вызов загрузчика, которому отдаётся приёмник: каждая эмиссия
+///    двигает полосу, перерисовывает холст и делает Present сама;
+/// 4. [`LoadingScreen::level_start`] — последняя надпись «Старт уровня» на том же экране
+///    (`sub_402990` шаг 3, спека §1.7: только текст, полосу не трогает).
+///
+/// ⛔ **Загрузка НЕ режется на кадры, и это доказанный факт, а не экономия.** У оригинала цикла
+/// сообщений внутри загрузки нет вовсе: каждый `setProgress`/`setText` сам делает `Clear` →
+/// `sub_46B3B0` → `sub_4931C0` (Present), спека §1.9. Поэтому порт берёт путь 1 из §2.D — ручной
+/// Present через [`Presenter`], — а не путь 2 (сцена, тикающая загрузчик по кускам): путь 2
+/// потребовал бы разрезать загрузчик, то есть переписать поведение ради формы драйвера, а §1.9
+/// доказывает, что резать не нужно. Путь 3 (фоновый поток) запрещён отдельно: в загрузчике порта
+/// нет ни одного `std::thread` вне тестов.
+///
+/// `present == None` — законный режим: экран всё равно собирается и всё так же получает каждую
+/// эмиссию (так его состояние видно тесту), просто ничего не показывается. Так эта же функция
+/// работает в тестах и в примерах, где поверхности нет.
+pub fn with_loading_screen<T>(
+    assets: &Assets,
+    level: &str,
+    // ⚠️ Две НЕЗАВИСИМЫЕ элизии, `&mut (dyn Presenter + '_)`, а не `&mut dyn Presenter`. Во втором
+    // случае оба времени жизни склеиваются в одно, а `&mut T` инвариантен по `T`: вызывающий,
+    // который переодалживает презентер из своего `SceneCtx<'долгий>` на короткий заход, не смог бы
+    // сюда его передать вовсе. Ошибка вылезает у КАЖДОГО вызывающего сразу и звучит как «`'1` must
+    // outlive `'2`».
+    mut present: Option<&mut (dyn Presenter + '_)>,
+    load: impl FnOnce(LoadProgressSink<'_>) -> T,
+) -> T {
+    if let Some(presenter) = present.as_deref_mut() {
+        presenter.present(&stand_by_frame(assets));
+    }
+    let mut rng = Lehmer::new(wall_clock_seed());
+    let mut screen = match LoadingScreen::open(assets, level, &mut rng) {
+        Ok(screen) => Some(screen),
+        Err(error) => {
+            // Диапазоны -- единственное, без чего полосе некуда ехать. Загрузку это не отменяет:
+            // игрок увидит заглушку и получит уровень, а не диагностический экран из-за картинки.
+            eprintln!("kdr loading screen: {error}; уровень грузится без полосы");
+            None
+        }
+    };
+    let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+    let result = {
+        let mut sink = |stage: LoadStage, fraction: f32| {
+            let Some(screen) = screen.as_mut() else {
+                return;
+            };
+            screen.on_progress(stage, fraction);
+            if let Some(presenter) = present.as_deref_mut() {
+                screen.render_into(&mut canvas);
+                presenter.present(&canvas);
+            }
+        };
+        load(&mut sink)
+    };
+    if let Some(screen) = screen.as_mut() {
+        screen.level_start();
+        if let Some(presenter) = present.as_mut() {
+            screen.render_into(&mut canvas);
+            presenter.present(&canvas);
+        }
+    }
+    result
+}
+
+/// Сцена-держатель уровня, который ЕЩЁ не загружен: показывает [`stand_by_frame`], на втором тике
+/// прокручивает [`with_loading_screen`] и уступает место готовой [`GameScene`]. Почему на втором,
+/// а не на первом — [`LoadingPhase::Warmup`].
+///
+/// # Зачем она нужна, если загрузка всё равно блокирующая
+///
+/// Не затем, чтобы резать загрузку на кадры (§1.9 доказывает, что этого не требуется), а затем,
+/// чтобы у загрузки БЫЛА поверхность. Оба пути входа порта запускали загрузчик там, где показывать
+/// нечего и некуда:
+///
+/// * `shell::app::route_scene` зовётся ДО `run_scenes`, то есть до того, как окно вообще создано;
+/// * `MenuScene::act` зовётся из `on_event`, куда драйвер поверхность не отдавал.
+///
+/// Эта сцена сдвигает старт загрузки на один тик вперёд — внутрь цикла, где [`SceneCtx::present`]
+/// уже живой. Сам загрузчик как был одним блокирующим вызовом, так и остался: он целиком
+/// укладывается в ОДИН [`Scene::tick`].
+///
+/// Прецедент в порте уже был: `FilmScene::from_sources_deferred` ровно так же откладывает
+/// дорогую подготовку уровня до конца роликов.
+pub struct LoadingScene {
+    assets: Rc<Assets>,
+    level: String,
+    options: DebugOptions,
+    system_config: SystemConfig,
+    /// Кадр заглушки, посчитанный один раз: `render` может быть вызван драйвером и до тика.
+    stand_by: Canvas,
+    /// Что эта сцена сделает на следующем тике — см. [`LoadingPhase`].
+    phase: LoadingPhase,
+}
+
+/// Три состояния держателя: пропустить кадр, загрузить, больше ничего не делать.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LoadingPhase {
+    /// ⚠️ **Пропуск ОДНОГО тика перед стартом загрузки — мера порта, и вот её цена и причина.**
+    ///
+    /// Драйвер зовёт `tick` из `about_to_wait`, то есть РАНЬШЕ первого `RedrawRequested`. Окно к
+    /// этому моменту создано (`resumed`), но AppKit ещё не обязательно вывел его на экран:
+    /// `makeKeyAndOrderFront` отрабатывает на следующем проходе цикла. Если начать блокирующую
+    /// загрузку прямо там, все Present'ы уйдут в окно, которого игрок ещё не видит, — и задача
+    /// «экран должен быть увиден» провалится молча, при полностью зелёном гейте.
+    ///
+    /// Поэтому первый тик держатель пропускает: драйвер успевает отрисовать и показать
+    /// [`stand_by_frame`] штатным путём (`render` → `present`), цикл сообщений один раз
+    /// прокручивается, и только следующий тик блокирует процесс загрузкой. Цена — один кадр.
+    ///
+    /// ⚠️ Проверить это утверждение измерением у координатора не вышло (снимок экрана в среде
+    /// агента запрещён политикой macOS), поэтому оно помечено как мера предосторожности, а не как
+    /// установленный факт. Убирать её стоит только вместе с живой проверкой глазами.
+    Warmup,
+    /// Следующий тик прокручивает загрузку целиком.
+    Load,
+    /// Загрузка отработала. Сторожит тот случай, когда драйвер успел тикнуть сцену ещё раз до
+    /// применения `Switch`: второй заход был бы не лишним кадром, а вторым разбором карты.
+    Done,
+}
+
+impl LoadingScene {
+    /// Готовая к постановке в драйвер сцена.
+    #[must_use]
+    pub fn node(
+        assets: Rc<Assets>,
+        level: &str,
+        options: DebugOptions,
+        system_config: SystemConfig,
+    ) -> SceneNode {
+        SceneNode::Canvas(Box::new(LoadingScene::new(
+            assets,
+            level,
+            options,
+            system_config,
+        )))
+    }
+
+    #[must_use]
+    pub fn new(
+        assets: Rc<Assets>,
+        level: &str,
+        options: DebugOptions,
+        system_config: SystemConfig,
+    ) -> LoadingScene {
+        let stand_by = stand_by_frame(&assets);
+        LoadingScene {
+            assets,
+            level: level.to_owned(),
+            options,
+            system_config,
+            stand_by,
+            phase: LoadingPhase::Warmup,
+        }
+    }
+
+    /// Какой уровень эта сцена собирается загрузить — для тестов и логов.
+    #[must_use]
+    pub fn level(&self) -> &str {
+        &self.level
+    }
+}
+
+impl Scene for LoadingScene {
+    fn tick(&mut self, _dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
+        match self.phase {
+            // Кадр заглушки уходит на экран штатным путём -- см. [`LoadingPhase::Warmup`].
+            LoadingPhase::Warmup => {
+                self.phase = LoadingPhase::Load;
+                return SceneCmd::Redraw;
+            }
+            LoadingPhase::Done => return SceneCmd::Continue,
+            LoadingPhase::Load => {}
+        }
+        self.phase = LoadingPhase::Done;
+        let assets = self.assets.clone();
+        let level = self.level.clone();
+        let options = self.options.clone();
+        let system_config = self.system_config.clone();
+        let node = with_loading_screen(
+            &self.assets,
+            &self.level,
+            ctx.present.as_deref_mut(),
+            |progress| {
+                GameScene::load_node_debug_with_progress(
+                    assets,
+                    &level,
+                    &options,
+                    &system_config,
+                    progress,
+                )
+            },
+        );
+        SceneCmd::Switch(node)
+    }
+
+    fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
+        self.stand_by.clone()
     }
 }
 
@@ -927,6 +1150,107 @@ ld_levelstart\tСтарт уровня\t\r\n";
             0,
             "hourglass.tga должна была лечь в центр"
         );
+    }
+
+    // -- шов загрузки --------------------------------------------------------------------------
+
+    /// Приёмник ручного Present'а: кадры целиком не хранит, берёт с каждого отпечаток.
+    struct FrameLog {
+        prints: Vec<(u32, u32, u32, u64)>,
+    }
+
+    impl skin_ui::scene::Presenter for FrameLog {
+        fn present(&mut self, canvas: &Canvas) {
+            self.prints.push((
+                canvas.w,
+                canvas.h,
+                canvas.get(0, 0),
+                canvas.px.iter().fold(0u64, |acc, pixel| {
+                    acc.wrapping_mul(31).wrapping_add(u64::from(*pixel))
+                }),
+            ));
+        }
+    }
+
+    /// ⭐ Шов целиком на ШИПНУТЫХ данных: заглушка, восемь эмиссий, «Старт уровня» — десять
+    /// Present'ов, и все девять кадров экрана РАЗНЫЕ.
+    ///
+    /// Различие кадров и есть проверка того, что каждая эмиссия действительно доехала до пикселей:
+    /// у фаз эффектов и кэша полоса стоит в одной точке (`0.4`, shipped-баг §1.2), и различает их
+    /// только строка статуса. Арифметику самой полосы держит
+    /// [`tests::the_bar_runs_backwards_on_the_screen_too`], здесь проверяется ДОСТАВКА.
+    #[test]
+    fn the_loading_seam_presents_the_stand_by_frame_every_phase_and_the_level_start_line() {
+        let Some(base) = game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = Assets::new(base);
+        let mut log = FrameLog { prints: Vec::new() };
+        let seen = with_loading_screen(&assets, "h_house", Some(&mut log), |progress| {
+            let mut stages = Vec::new();
+            for stage in LoadStage::ALL {
+                progress(stage, 0.0);
+                stages.push(stage);
+            }
+            stages
+        });
+        assert_eq!(seen.len(), 8, "загрузчику отдан живой приёмник");
+        // Заглушка + восемь фаз + «Старт уровня».
+        assert_eq!(log.prints.len(), 10);
+        assert!(log
+            .prints
+            .iter()
+            .all(|print| (print.0, print.1) == (800, 600)));
+        assert_eq!(log.prints[0].2, CLEAR_COLOR, "первым идёт кадр заглушки");
+        let distinct: std::collections::BTreeSet<u64> =
+            log.prints[1..].iter().map(|print| print.3).collect();
+        assert_eq!(
+            distinct.len(),
+            9,
+            "девять кадров экрана обязаны различаться: полоса и/или строка статуса"
+        );
+        assert!(
+            !distinct.contains(&log.prints[0].3),
+            "ни один кадр экрана не равен заглушке"
+        );
+    }
+
+    /// Без данных экрана нет, но загрузка идёт: заглушка показана, загрузчик отработал, и ни одна
+    /// эмиссия ничего не уронила.
+    #[test]
+    fn a_screen_that_cannot_open_still_lets_the_level_load() {
+        struct Counter(usize);
+        impl skin_ui::scene::Presenter for Counter {
+            fn present(&mut self, _canvas: &Canvas) {
+                self.0 += 1;
+            }
+        }
+        let assets = Assets::new("/nonexistent".into());
+        let mut counter = Counter(0);
+        let done = with_loading_screen(&assets, "h_house", Some(&mut counter), |progress| {
+            for stage in LoadStage::ALL {
+                progress(stage, 0.5);
+            }
+            "загружено"
+        });
+        assert_eq!(done, "загружено");
+        assert_eq!(counter.0, 1, "показана только заглушка");
+    }
+
+    /// `present == None` — законный режим (тесты, примеры, корпус): экран всё равно собирается и
+    /// получает каждую эмиссию, просто ничего не показывается.
+    #[test]
+    fn the_seam_runs_headless_without_a_presenter() {
+        let assets = Assets::new("/nonexistent".into());
+        let mut seen = 0usize;
+        with_loading_screen(&assets, "h_house", None, |progress| {
+            for stage in LoadStage::ALL {
+                progress(stage, 1.0);
+                seen += 1;
+            }
+        });
+        assert_eq!(seen, 8);
     }
 
     // -- шипнутые данные -----------------------------------------------------------------------

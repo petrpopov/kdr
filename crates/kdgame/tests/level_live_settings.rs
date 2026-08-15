@@ -139,6 +139,7 @@ fn a_setting_changed_mid_level_reaches_that_level() {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         scene.tick(Duration::from_millis(16), &mut ctx);
     };

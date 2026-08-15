@@ -1066,6 +1066,37 @@ pub fn run_scenes<S: SoundPlayer>(
     event_loop.run_app(&mut app).expect("run");
 }
 
+/// Реализация [`crate::scene::Presenter`] поверх живой поверхности — ≙ `sub_4931C0`
+/// (`jmp dword_70D994`), ручной Present оригинала.
+///
+/// Живёт ровно один заход в сцену: [`SceneRuntime::with_scene`] собирает её из `&mut Gfx` перед
+/// вызовом и роняет сразу после. Отдельного кадра она не заводит и очередь событий не крутит —
+/// делает ТО ЖЕ, что обычный презентационный путь драйвера ([`SceneRuntime::present`] в ветке
+/// `Canvas`), только по требованию сцены, а не по `RedrawRequested`.
+///
+/// ⚠️ Ошибку поверхности она глотает (`Reconfigure` внутри [`present_canvas`] уже отработает).
+/// Выйти из приложения она не может — `ActiveEventLoop` сюда не передан намеренно: обработчик,
+/// который её позвал, вернётся к драйверу, и ближайший штатный present сообщит о той же ошибке
+/// сам, уже имея право на `el.exit()`.
+struct LivePresenter<'a> {
+    gfx: &'a mut Gfx,
+    logical_canvas: (u32, u32),
+    drawable: bool,
+}
+
+impl crate::scene::Presenter for LivePresenter<'_> {
+    fn present(&mut self, canvas: &crate::raster::Canvas) {
+        if !self.drawable {
+            return;
+        }
+        let viewport = letterbox(
+            (self.gfx.config.width, self.gfx.config.height),
+            self.logical_canvas,
+        );
+        let _ = present_canvas(Some(&mut *self.gfx), canvas, Some(viewport), true);
+    }
+}
+
 struct SceneRuntime<S> {
     driver: SceneDriver,
     text: TextRenderer,
@@ -1141,31 +1172,51 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         }
     }
 
-    fn dispatch(&mut self, event: UiEvent, el: &ActiveEventLoop) {
-        let cmd = {
-            let mut ctx = SceneCtx {
-                sound: &self.sound,
-                text: &self.text,
-            };
-            match self.driver.scene_mut() {
-                SceneNode::Canvas(scene) => scene.on_event(event, &mut ctx),
-                SceneNode::Gpu(scene) => scene.on_event(event, &mut ctx),
-            }
+    /// Живой [`Presenter`] на время ОДНОГО захода в сцену — см. [`LivePresenter`].
+    ///
+    /// Поля разбираются вручную именно здесь: `gfx` и `driver` — соседние поля одной структуры, и
+    /// без разбора заимствовать их одновременно нельзя, а нужно ровно это (сцена держит `&mut`, и
+    /// презентер тоже).
+    fn with_scene<R>(&mut self, body: impl FnOnce(&mut SceneNode, &mut SceneCtx<'_>) -> R) -> R {
+        let SceneRuntime {
+            driver,
+            text,
+            sound,
+            policy,
+            gfx,
+            surface_state,
+            ..
+        } = self;
+        let drawable = surface_state.drawable();
+        let logical_canvas = policy.logical_canvas;
+        let mut live = gfx.as_mut().map(|gfx| LivePresenter {
+            gfx,
+            logical_canvas,
+            drawable,
+        });
+        let mut ctx = SceneCtx {
+            sound: &*sound,
+            text: &*text,
+            present: live
+                .as_mut()
+                .map(|presenter| presenter as &mut dyn crate::scene::Presenter),
         };
+        body(driver.scene_mut(), &mut ctx)
+    }
+
+    fn dispatch(&mut self, event: UiEvent, el: &ActiveEventLoop) {
+        let cmd = self.with_scene(|scene, ctx| match scene {
+            SceneNode::Canvas(scene) => scene.on_event(event, ctx),
+            SceneNode::Gpu(scene) => scene.on_event(event, ctx),
+        });
         self.apply(cmd, el);
     }
 
     fn tick(&mut self, dt: Duration, el: &ActiveEventLoop) {
-        let cmd = {
-            let mut ctx = SceneCtx {
-                sound: &self.sound,
-                text: &self.text,
-            };
-            match self.driver.scene_mut() {
-                SceneNode::Canvas(scene) => scene.tick(dt, &mut ctx),
-                SceneNode::Gpu(scene) => scene.tick(dt, &mut ctx),
-            }
-        };
+        let cmd = self.with_scene(|scene, ctx| match scene {
+            SceneNode::Canvas(scene) => scene.tick(dt, ctx),
+            SceneNode::Gpu(scene) => scene.tick(dt, ctx),
+        });
         self.apply(cmd, el);
     }
 
@@ -1200,6 +1251,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                     let mut ctx = SceneCtx {
                         sound: &self.sound,
                         text: &self.text,
+                        present: None,
                     };
                     scene.render(&mut ctx)
                 };
@@ -1249,6 +1301,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                     let mut ctx = SceneCtx {
                         sound: &self.sound,
                         text: &self.text,
+                        present: None,
                     };
                     let mut frame = GpuFrame {
                         device: &gfx.device,

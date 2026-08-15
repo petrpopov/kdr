@@ -117,6 +117,7 @@ fn load_failure_diagnostic_back_switches_to_fresh_canvas_menu() {
     let mut ctx = SceneCtx {
         sound: &sound,
         text: &text,
+        present: None,
     };
 
     let back = diagnostic.on_event(

@@ -74,6 +74,7 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         scene.tick(Duration::from_millis(16), &mut ctx);
     };
@@ -181,6 +182,7 @@ fn a_watched_activity_lifts_the_curtain_during_the_computer_turn() {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         scene.tick(Duration::from_millis(16), &mut ctx);
     };

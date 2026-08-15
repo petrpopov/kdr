@@ -4,6 +4,7 @@ use crate::core::cli::LaunchOptions;
 use crate::core::config::SystemConfig;
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::shell::instance::InstanceGuard;
+use crate::shell::loading_screen::LoadingScene;
 use crate::shell::scenes::{FilmScene, MenuScene};
 use crate::shell::Assets;
 use skin_ui::scene::{FrameSource, SceneNode};
@@ -102,11 +103,14 @@ fn route_scene(
             "MainMenu",
             system_config.clone(),
         ))),
-        Route::IntoGame(GameRoute::DirectLevel(level)) => GameScene::load_node_debug(
+        // ⭐ `-level` тоже идёт через [`LoadingScene`], а не грузит здесь. `route_scene` зовётся ДО
+        // `run_scenes`: окна ещё нет, поверхности нет, и любой Present отсюда некуда положить.
+        // Сцена-держатель сдвигает старт загрузки на первый тик уже открытого окна.
+        Route::IntoGame(GameRoute::DirectLevel(level)) => LoadingScene::node(
             assets,
             level,
-            &DebugOptions::from_launch_options(options),
-            system_config,
+            DebugOptions::from_launch_options(options),
+            system_config.clone(),
         ),
         Route::IntoGame(GameRoute::DeferredLoad(save)) => GameScene::diagnostic_node(
             assets,
@@ -199,14 +203,10 @@ pub fn run() -> i32 {
                     let system_config = config.clone();
                     SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
                         sources,
-                        move || {
-                            GameScene::load_node_debug(
-                                assets,
-                                &level,
-                                &debug_options,
-                                &system_config,
-                            )
-                        },
+                        // Ролики кончились -- на их месте встаёт держатель, и загрузка идёт уже
+                        // с экраном. Отложенность тут была и раньше; новое только то, ЧТО
+                        // откладывается: сцена загрузки вместо самой загрузки.
+                        move || LoadingScene::node(assets, &level, debug_options, system_config),
                     )))
                 }
                 _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(

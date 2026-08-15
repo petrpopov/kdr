@@ -2,9 +2,10 @@
 use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::config::{registry, registry_snapshot, SystemConfig};
 use crate::core::menu::{Screen, Widget, WidgetKind};
-use crate::level::scene::GameScene;
+use crate::level::scene::{DebugOptions, GameScene};
 use crate::logic::str_res::StringTable;
 pub use crate::shell::assets::Assets;
+use crate::shell::loading_screen::LoadingScene;
 use crate::shell::options_screen::{OptionsMode, OptionsOutcome, OptionsScreenView};
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
@@ -365,10 +366,16 @@ impl MenuScene {
             Transition::IntoGame => {
                 let system_config = self.level_settings();
                 match GameScene::start_level(&self.assets) {
-                    Ok(level) => SceneCmd::Switch(GameScene::load_node(
+                    // ⭐ Уровень грузит НЕ эта ветка, а [`LoadingScene`], в которую она переключает.
+                    // Мы сидим внутри `on_event`, а загрузка обязана идти там, где есть поверхность
+                    // для ручного Present'а (`skin_ui::scene::Presenter`) -- то есть на ближайшем
+                    // тике уже переключённой сцены. Раньше здесь стоял прямой `GameScene::load_node`,
+                    // и игрок смотрел на замерший кадр меню всю загрузку.
+                    Ok(level) => SceneCmd::Switch(LoadingScene::node(
                         self.assets.clone(),
                         &level,
-                        &system_config,
+                        DebugOptions::default(),
+                        system_config,
                     )),
                     Err(error) => SceneCmd::Switch(GameScene::diagnostic_node(
                         self.assets.clone(),
@@ -806,6 +813,7 @@ mod tests {
             SceneCtx {
                 sound: &self.sound,
                 text: &self.text,
+                present: None,
             }
         }
     }
@@ -931,6 +939,171 @@ mod tests {
         assert_eq!(outcome, "Redraw");
     }
 
+    // -- Кнопка «Новая» доводит игрока до экрана загрузки ---------------------------------------
+
+    /// Приёмник ручного Present'а: считает кадры и берёт с каждого дешёвый отпечаток.
+    ///
+    /// Отпечаток, а не сам холст: 800×600×4 байта на кадр × десять кадров — 19 МБ ради ответа
+    /// «а кадры вообще разные?». Сумма пикселей на этот вопрос отвечает, а весит восемь байт.
+    struct Recorder {
+        frames: Vec<FramePrint>,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    struct FramePrint {
+        size: (u32, u32),
+        corner: u32,
+        fingerprint: u64,
+    }
+
+    impl skin_ui::scene::Presenter for Recorder {
+        fn present(&mut self, canvas: &Canvas) {
+            self.frames.push(FramePrint {
+                size: (canvas.w, canvas.h),
+                corner: canvas.get(0, 0),
+                fingerprint: canvas.px.iter().fold(0u64, |acc, pixel| {
+                    acc.wrapping_mul(31).wrapping_add(*pixel as u64)
+                }),
+            });
+        }
+    }
+
+    fn shipped_game_dir() -> Option<std::path::PathBuf> {
+        let base = std::path::PathBuf::from(
+            std::env::var_os("KDR_GAME_DIR")
+                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+        );
+        base.exists().then_some(base)
+    }
+
+    /// ⭐ **ПУТЬ ЦЕЛИКОМ, тот самый, каким идёт игрок**: навёл на «Новая» → нажал → рука дрогнула →
+    /// отпустил → получил сцену загрузки → её тик прокрутил НАСТОЯЩУЮ загрузку уровня, показав
+    /// заглушку, восемь фаз и «Старт уровня», и уступил место готовой GPU-сцене.
+    ///
+    /// ⛔ Не «позвали `with_progress` напрямую». Ровно этот тест раунд 10 и не написал: после
+    /// слияния задач A+B+C всё было зелено, а игра грузила уровень молча, потому что покрыта была
+    /// формула и не покрыт ПУТЬ ДО НЕЁ.
+    ///
+    /// ⚠️ И дрожь между `MouseDown` и `MouseUp` обязательна — урок раунда 3: клик без движения
+    /// проверяет то, чего человек сделать не может.
+    #[test]
+    fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let mut menu = MenuScene::open(assets, "GameMenu", SystemConfig::default());
+        let new = menu
+            .hotspots
+            .iter()
+            .find(|hotspot| hotspot.action == MenuAction::NewGame)
+            .expect("GameMenu.txt объявляет кнопку `new`")
+            .rect;
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        let (x, y) = ((new.l + new.r) / 2, (new.t + new.b) / 2);
+
+        menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: x + 1, y }, &mut ctx);
+        let SceneCmd::Switch(SceneNode::Canvas(mut loading)) =
+            menu.on_event(UiEvent::MouseUp, &mut ctx)
+        else {
+            panic!("«Новая» обязана переключить на холст-сцену загрузки, а не грузить на месте");
+        };
+
+        // ...и до первого тика она показывает заглушку, а не пустоту.
+        let stand_by = loading.render(&mut ctx);
+        assert_eq!((stand_by.w, stand_by.h), (800, 600));
+        assert_eq!(stand_by.get(0, 0), 0xFF00_0000);
+
+        // Первый тик держателя -- прогревочный: он только просит перерисовку, чтобы заглушка ушла
+        // на экран штатным путём до того, как загрузка заблокирует цикл (`LoadingPhase::Warmup`).
+        let mut recorder = Recorder { frames: Vec::new() };
+        let tick = |scene: &mut Box<dyn Scene>, recorder: &mut Recorder| {
+            let mut live = SceneCtx {
+                sound: &held.sound,
+                text: &held.text,
+                present: Some(recorder),
+            };
+            scene.tick(Duration::from_millis(16), &mut live)
+        };
+        assert!(
+            matches!(tick(&mut loading, &mut recorder), SceneCmd::Redraw),
+            "прогревочный тик ничего не грузит и ничего не презентует сам"
+        );
+        assert!(recorder.frames.is_empty());
+        let cmd = tick(&mut loading, &mut recorder);
+        assert!(
+            matches!(cmd, SceneCmd::Switch(SceneNode::Gpu(_))),
+            "тик сцены загрузки обязан отдать готовый уровень"
+        );
+
+        // Заглушка + девять эмиссий + «Старт уровня».
+        //
+        // Девять, а не восемь: восемь фаз объявляются перед своими шагами (`enter_load_stage`), а
+        // девятая эмиссия — `progress(Cache, 1.0)` в самом конце загрузчика, «первая половина
+        // дошла до конца, полоса на 0.5». Лайтмапы в `SystemConfig::default()` включены
+        // (`sub_4908A0` даёт `system.video.lightmaps 1`), поэтому фаза освещения тоже эмитится;
+        // с `system.video.lightmaps 0` кадров было бы на один меньше, и это оригинал (спека §1.3).
+        assert_eq!(
+            recorder.frames.len(),
+            11,
+            "заглушка, девять эмиссий и «Старт уровня»"
+        );
+        assert!(recorder.frames.iter().all(|frame| frame.size == (800, 600)));
+        assert_eq!(
+            recorder.frames[0].corner, 0xFF00_0000,
+            "первым идёт чёрный кадр заглушки"
+        );
+        let stand_by_print = recorder.frames[0];
+        assert!(
+            recorder.frames[1..]
+                .iter()
+                .all(|frame| *frame != stand_by_print),
+            "каждый кадр загрузки обязан отличаться от заглушки"
+        );
+        let distinct: std::collections::BTreeSet<u64> = recorder.frames[1..]
+            .iter()
+            .map(|frame| frame.fingerprint)
+            .collect();
+        assert_eq!(
+            distinct.len(),
+            10,
+            "каждая эмиссия обязана менять кадр -- полосой, строкой статуса или обеими"
+        );
+    }
+
+    /// Прогрев, загрузка, тишина — ровно в этом порядке и ровно по одному разу.
+    ///
+    /// Третий тик обязан молчать: `Switch` мог быть применён драйвером не мгновенно, и повторный
+    /// заход был бы не «лишним кадром», а вторым разбором карты.
+    #[test]
+    fn the_loading_scene_warms_up_once_and_loads_exactly_once() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let mut loading = crate::shell::loading_screen::LoadingScene::new(
+            assets,
+            "h_house",
+            DebugOptions::default(),
+            SystemConfig::default(),
+        );
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        assert!(matches!(
+            loading.tick(Duration::from_millis(16), &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert!(matches!(
+            loading.tick(Duration::from_millis(16), &mut ctx),
+            SceneCmd::Switch(_)
+        ));
+        assert!(matches!(
+            loading.tick(Duration::from_millis(16), &mut ctx),
+            SceneCmd::Continue
+        ));
+    }
+
     /// The same gesture on the SHIPPED `MainMenu`, at the real `exit` rectangle — the exact click
     /// the owner made by hand and watched do nothing.
     #[test]
@@ -1008,6 +1181,7 @@ mod tests {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
 
         assert!(matches!(
@@ -1036,6 +1210,7 @@ mod tests {
             let mut ctx = SceneCtx {
                 sound: &sound,
                 text: &text,
+                present: None,
             };
 
             assert!(
@@ -1065,6 +1240,7 @@ mod tests {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
 
         for code in [
@@ -1113,6 +1289,7 @@ mod tests {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
 
         for code in [
@@ -1145,6 +1322,7 @@ mod tests {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
 
         assert!(matches!(
@@ -1451,6 +1629,7 @@ mod tests {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         for step in 0..2 {
             if step == 1 {
@@ -1484,6 +1663,7 @@ mod tests {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
 
         assert!(matches!(
@@ -1508,6 +1688,7 @@ mod tests {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
 
         assert_eq!(

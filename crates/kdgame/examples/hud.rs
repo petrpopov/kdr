@@ -206,6 +206,7 @@ fn main() {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let mut frame = GpuFrame {
             device: &device,

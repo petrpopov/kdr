@@ -210,9 +210,21 @@ print('\n'.join(sorted({e['ours'] for e in d['entries'] if e.get('unwired_reason
   станет `shell::app::route_scene` / `shell::scenes` коммитом задачи B; трогать `shell/` задаче C
   было запрещено (обе шли параллельно в разных worktree). Отсрочка снимается коммитом задачи B,
   а не датой.
+
+  ✅ **СНЯТО задачей D, 2026-08-16.** Не no-op приёмник передаёт
+  `shell::loading_screen::LoadingScene::tick` через `with_loading_screen`, и в неё переключают ОБА
+  пути входа: `MenuScene::act` (кнопка «Новая») и `shell::app::route_scene` (флаг `-level`, включая
+  отложенный вариант после роликов). Путь доказан тестом СОБЫТИЯМИ, а не вызовом функции:
+  `shell::scenes::tests::clicking_new_hands_the_load_to_a_screen_that_presents_every_phase`
+  наводит мышь на настоящую кнопку `new`, жмёт, ДВИГАЕТ мышь и отпускает, после чего считает
+  одиннадцать Present'ов (заглушка, девять эмиссий, «Старт уровня»).
 * `GameScene::load_arriving` — **2026-08-15**, приёмник no-op намеренно и дольше, чем до задачи B:
   переход между картами грузится внутри тика, у которого нет ни рисовалки, ни present'а. См.
   `KNOWN_DIVERGENCES.md`, «Полоса молчит на переходе между картами».
+
+  ✅ **СНЯТО задачей D, 2026-08-16.** Причина отсрочки устранена: драйвер `skin_ui` отдаёт сцене
+  ручной презентер (`skin_ui::scene::Presenter`) в `tick`/`on_event`, `GameScene::on_event`
+  передаёт его в `go_through_exit`, а тот заворачивает `load_arriving` в `with_loading_screen`.
 
 ### Функции без вызывающего, заведённые задачей F5 (активный предмет)
 

@@ -1,4 +1,5 @@
 //! CPU framebuffer. Pixels are `0xAARRGGBB` (straight alpha).
+#[derive(Clone)]
 pub struct Canvas {
     pub w: u32,
     pub h: u32,

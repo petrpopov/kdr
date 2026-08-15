@@ -90,8 +90,8 @@ use crate::shell::Assets;
 use glam::Vec3;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
-    CursorMode, GpuFrame, GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent,
-    UiMouseButton, UiWheelDelta,
+    CursorMode, GpuFrame, GpuScene, Presenter, Scene, SceneCmd, SceneCtx, SceneNode,
+    UiElementState, UiEvent, UiMouseButton, UiWheelDelta,
 };
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -2573,11 +2573,18 @@ impl GameScene {
     /// `system_config` is always the OLD scene's own [`GameScene::system_config`] -- see
     /// [`Self::go_through_exit`]'s call site -- so a level transition mid-session reuses the exact
     /// settings the session started with, rather than re-reading `system.cfg` off disk.
+    ///
+    /// `progress` — приёмник загрузочной полосы. ⭐ Он ЖИВОЙ и на этом пути: `on_event` отдаёт
+    /// [`Self::go_through_exit`] свой `SceneCtx::present`, тот заворачивает этот вызов в
+    /// [`crate::shell::loading_screen::with_loading_screen`], и переход между картами показывает
+    /// тот же экран, что и запуск игры (запись «полоса молчит» из `KNOWN_DIVERGENCES.md` снята
+    /// 2026-08-16).
     fn load_arriving(
         assets: Rc<Assets>,
         level_name: &str,
         incoming: IncomingSquad,
         system_config: &SystemConfig,
+        progress: LoadProgressSink<'_>,
     ) -> Result<Self, GameLoadError> {
         let level_bytes = assets
             .level_bytes(level_name)
@@ -2594,12 +2601,7 @@ impl GameScene {
             // the flag is a level-load-time gallery tool, not campaign state to carry forward).
             None,
             system_config,
-            // ⚠️ Шов, оставленный ПУСТЫМ намеренно. Переход между картами в оригинале показывает
-            // тот же экран загрузки, но здесь загрузка идёт внутри тика
-            // ([`Self::go_through_exit`]), у которого нет доступа ни к рисовалке, ни к present'у;
-            // подключение — задача B того же раунда (`shell::loading_screen`). Эмиссии фаз при
-            // этом ЕСТЬ и трасса пишется: молчит только полоса.
-            &mut ignore_load_progress,
+            progress,
         )
     }
 
@@ -3719,9 +3721,14 @@ impl GameScene {
         )
     }
 
-    /// [`Self::load_node_debug`] с живой загрузочной полосой — точка, через которую экран
-    /// загрузки подключается к обоим путям входа с командной строки и из меню
-    /// (`shell::app::route_scene` и `GameScene::start_level` → `load_node`).
+    /// [`Self::load_node_debug`] с живой загрузочной полосой — точка, через которую экран загрузки
+    /// подключён к рантайму.
+    ///
+    /// ⭐ **Единственный её вызывающий — `shell::loading_screen::LoadingScene::tick`**, и это
+    /// намеренно: экран обязан рисоваться и презентоваться на каждой эмиссии, а поверхность
+    /// приходит в сцену только внутри `tick`/`on_event` (`skin_ui::scene::Presenter`). Оба пути
+    /// входа порта — кнопка «Новая» (`shell::scenes`) и флаг `-level` (`shell::app::route_scene`) —
+    /// переключают на эту сцену, а не зовут загрузчик сами.
     ///
     /// Отдельная функция, а не лишний параметр у [`Self::load_node_debug`], ровно по той же
     /// причине, по которой существует [`DebugOptions`]: у всех четырёх обёрток уже по четыре
@@ -14276,7 +14283,20 @@ impl GameScene {
     /// only borrows `self.assets`/`self.level_name` (both copied out before `self` is discarded),
     /// and `SceneDriver::apply` (`skin_ui::scene`) drops the previous `SceneNode` outright when it
     /// overwrites its `scene` field with the `SceneCmd::Switch` payload this method returns.
-    fn go_through_exit(&mut self, slot: u8) -> SceneCmd {
+    ///
+    /// `present` — ручной Present из [`SceneCtx`], который отдаёт драйвер (`skin_ui::window`).
+    /// Через него переход между картами показывает ТОТ ЖЕ экран загрузки, что и запуск игры: этот
+    /// метод — единственное место в порте, где уровень грузится не из [`crate::shell::loading_screen::
+    /// LoadingScene`], а прямо внутри обработчика события, и держатель-сцену сюда не вставить (у
+    /// перехода уже есть живая сцена, и она сама себя заменяет). Именно поэтому презентер и стал
+    /// параметром `SceneCtx`, а не приватным делом одной сцены.
+    fn go_through_exit(
+        &mut self,
+        slot: u8,
+        // ⚠️ `dyn Presenter + '_`, а не `dyn Presenter` — см. `with_loading_screen`: склеенные
+        // времена жизни делают переодалживание из `SceneCtx` невозможным.
+        present: Option<&mut (dyn Presenter + '_)>,
+    ) -> SceneCmd {
         let table = match LevelTable::load(&self.assets) {
             Ok(table) => table,
             Err(error) => {
@@ -14319,11 +14339,21 @@ impl GameScene {
                     squad: self.squad.clone(),
                     landing_point: crossing.map(|point| point.point),
                 };
-                let mut next = match GameScene::load_arriving(
-                    self.assets.clone(),
+                let assets = self.assets.clone();
+                let system_config = self.system_config.clone();
+                let mut next = match crate::shell::loading_screen::with_loading_screen(
+                    &assets,
                     &destination,
-                    incoming,
-                    &self.system_config,
+                    present,
+                    |progress| {
+                        GameScene::load_arriving(
+                            assets.clone(),
+                            &destination,
+                            incoming,
+                            &system_config,
+                            progress,
+                        )
+                    },
                 ) {
                     Ok(scene) => scene,
                     Err(error) => {
@@ -17985,7 +18015,7 @@ impl GpuScene for GameScene {
     /// so `byte_710BF0` stays zero and the whole `alternate-sit-key == 1` column is dead BY DATA.
     /// (Same reason `C` = `sub_56AE20` rather than crouch, and `,`/`/` are not swapped.) The recon
     /// itself left this open as UNRESOLVED-1; the data answer closes it.
-    fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
+    fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
         // ⭐ M8 (camera block): every button edge is latched for `sub_402CF0`'s own gestures BEFORE
         // the match below decides what else the click means -- the camera's gestures and the
         // tactical click are two readings of the same event, not competing ones. Same reasoning
@@ -18364,7 +18394,9 @@ impl GpuScene for GameScene {
                 if let Some(slot) = digit_hero_slot(code) {
                     if self.pressed.shift {
                         if let Some(exit) = digit_exit_slot(code) {
-                            return self.go_through_exit(exit);
+                            // ⭐ Презентер идёт ВНУТРЬ перехода: загрузка следующей карты покажет
+                            // экран загрузки ровно так же, как запуск игры.
+                            return self.go_through_exit(exit, ctx.present.as_deref_mut());
                         }
                     } else if !self.player_input_locked() {
                         self.select_squad_slot(slot as usize);
@@ -19639,6 +19671,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 landing_point: None,
             },
             &SystemConfig::default(),
+            &mut ignore_load_progress,
         )
         .expect("prison must load with an incoming squad");
 
@@ -19675,7 +19708,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let pose_before = scene.camera().pose();
         // h_house only occupies slots 1..=3 (`debug_flags.rs`'s own corpus fact); slot 4 is `none`.
-        assert!(matches!(scene.go_through_exit(4), SceneCmd::Redraw));
+        assert!(matches!(scene.go_through_exit(4, None), SceneCmd::Redraw));
         assert_eq!(
             scene.level_name, "h_house",
             "a `NoExit` slot must not switch levels"
@@ -19698,7 +19731,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // `SceneCmd::Switch(SceneNode::Gpu(Box<dyn GpuScene>))` -- is deliberately opaque to any
         // further inspection from outside `GameScene` (see `go_through_exit`'s own doc comment).
         assert!(matches!(
-            scene.go_through_exit(1),
+            scene.go_through_exit(1, None),
             SceneCmd::Switch(SceneNode::Gpu(_))
         ));
     }
@@ -19732,6 +19765,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "china_town",
             incoming,
             &SystemConfig::default(),
+            &mut ignore_load_progress,
         )
         .expect("china_town must load");
         assert_eq!(
@@ -19788,9 +19822,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             squad: from.squad().clone(),
             landing_point: Some(1),
         };
-        let arrived =
-            GameScene::load_arriving(assets, "prison", incoming, &SystemConfig::default())
-                .expect("prison must load as an arrival destination");
+        let arrived = GameScene::load_arriving(
+            assets,
+            "prison",
+            incoming,
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("prison must load as an arrival destination");
 
         assert_eq!(
             arrived.prepared().characters.len(),
@@ -20042,6 +20081,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         scene.on_event(
             UiEvent::Key {
@@ -20151,6 +20191,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let first = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
         assert!(
@@ -20228,6 +20269,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
         assert_eq!(scene.selected(), None, "Esc clears the selection");
@@ -20840,7 +20882,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
     /// A scene ctx the key tests can drive `on_event` with.
     fn silent_ctx<'a>(sound: &'a SilentPlayer, text: &'a TextRenderer) -> SceneCtx<'a> {
-        SceneCtx { sound, text }
+        SceneCtx {
+            sound,
+            text,
+            present: None,
+        }
     }
 
     /// Every occupied slot of [`a_body_with_a_gappy_storage`] — the whole of group `8`, ring or
@@ -22064,6 +22110,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         scene.on_event(
             UiEvent::MouseButton {
@@ -22101,6 +22148,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         assert!(
             scene.tactical_cursor,
@@ -22144,6 +22192,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         // `T` only toggles when free-look was asked for; start from the free-look side so the
         // repeat guard is testable at all (2026-08-11 default change).
@@ -22184,6 +22233,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let bare = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
         assert!(
@@ -22967,6 +23017,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         // `PLAN.md` F1: the level already enters with the first squad member up, so `N` is
         // exercised from the state the game is really in. Cleared here on purpose, because what
@@ -23009,6 +23060,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let mut seen = Vec::new();
         for _ in 0..member_count {
@@ -23088,6 +23140,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let frame = std::time::Duration::from_millis(16);
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
@@ -23156,6 +23209,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let frame = std::time::Duration::from_millis(16);
 
@@ -24377,6 +24431,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             let mut ctx = SceneCtx {
                 sound: &sound,
                 text: &text,
+                present: None,
             };
             scene.tick(Duration::from_millis(16), &mut ctx);
             if !scene.is_moving() {
@@ -25119,6 +25174,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             let mut ctx = SceneCtx {
                 sound: &sound,
                 text: &text,
+                present: None,
             };
             scene.tick(Duration::from_millis(16), &mut ctx);
             if !scene.is_moving() {
@@ -25144,6 +25200,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let before = scene.current_turn_side();
         scene.on_event(
@@ -26489,6 +26546,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let frame = std::time::Duration::from_millis(16);
         let mut side = ai_turn::AiSide::new(
@@ -26783,6 +26841,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
+            present: None,
         };
         let frame = std::time::Duration::from_millis(16);
 

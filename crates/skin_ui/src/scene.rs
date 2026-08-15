@@ -108,10 +108,34 @@ pub enum SceneNode {
     Gpu(Box<dyn GpuScene>),
 }
 
+/// Ручной Present: положить готовый холст на экран ПРЯМО СЕЙЧАС, не возвращая управление драйверу.
+///
+/// ⭐ Это не удобство, а форма оригинала. У `kdgame.exe` Present во время загрузки уровня — прыжок
+/// через глобальный указатель, `sub_4931C0` = `jmp dword_70D994`, и каждый `setProgress`/`setText`
+/// экрана загрузки сам делает `Clear` → отрисовку интерфейса (`sub_46B3B0`) → этот прыжок
+/// (`docs/superpowers/specs/2026-08-15-loading-screen.md` §1.9). Цикла сообщений внутри загрузки
+/// нет вовсе: загрузка остаётся ОДНИМ блокирующим вызовом, а кадры на экране меняет она сама.
+///
+/// Порт устроен наоборот — сцена отдаёт [`Canvas`], а презентует драйвер, и до этого шва обработчик
+/// события поверхности не видел. Отсюда и трейт: он отдаёт сцене ровно ту одну способность, которой
+/// не хватало, и ровно на время вызова, не пуская её ни к устройству, ни к очереди.
+///
+/// ⛔ Живой презентер приходит ТОЛЬКО в [`Scene::tick`]/[`Scene::on_event`] (и их GPU-близнецы) —
+/// в `render` он `None` намеренно: презентовать изнутри отрисовки значило бы войти в презентацию
+/// повторно, пока драйвер уже держит кадр.
+pub trait Presenter {
+    /// Загрузить холст в презентационную текстуру и показать его. Холст обязан быть логического
+    /// размера окна (`WindowPolicy::logical_canvas`) — текстура создаётся ровно под него.
+    fn present(&mut self, canvas: &Canvas);
+}
+
 /// Per-call context handed to scenes (side-effect capabilities without owning them).
 pub struct SceneCtx<'a> {
     pub sound: &'a dyn crate::audio::SoundPlayer,
     pub text: &'a TextRenderer,
+    /// Ручной Present — см. [`Presenter`]. `None` там, где поверхности нет: в тестах, в примерах и
+    /// внутри самой отрисовки.
+    pub present: Option<&'a mut dyn Presenter>,
 }
 
 /// Borrowed state of a single acquired surface frame. GPU scenes encode into `encoder`; the
