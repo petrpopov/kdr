@@ -692,6 +692,12 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
     let fresh_turn_mp = movement.turn_start_mp;
 
     scene.set_possess_any(true);
+    // ⚠️ 2026-08-15: `layers.path` below is the hop count this test prices, and layer 0 no longer
+    // previews the cursor's route by default -- it belongs to the WALKING body now
+    // (`GameScene::grid_overlay_layers`'s own `path` section). The hover preview is the port's own
+    // `-path-preview` option, and switching it on here is what keeps this test reading a route to
+    // the cursor's hex. Nothing else about the test changed.
+    scene.set_path_preview(true);
     assert!(scene.debug_select_by_hex(start_hex));
     scene.debug_set_cursor_hex(Some(target_hex));
     let front_before = scene.grid_overlay_layers().front.len();
@@ -941,6 +947,116 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
         zone_after, zone_at_rest,
         "{level}: the zone must be rebuilt once the walk is over -- it is only held still WHILE \
          the activity is running"
+    );
+}
+
+/// ⭐ `PathShowDrv`'s whole life, on a real map and through the real mover: layer `0` (`path_grid`)
+/// is DARK before the order, lights the moment the order builds the activity, loses exactly one hex
+/// per hex crossed, and goes dark again when the walk ends.
+///
+/// The three addresses this reproduces (`docs/audit/recon-path-preview.md`, all `[ДИЗ]`):
+///
+/// ```text
+/// 0x5C0190  PathShowDrv::ctor  -> sub_5478C0(0, path) @ 0x5C01F8 ; sub_547BB0(0, 1) @ 0x5C0208
+/// 0x5C0300  slot 2, "a step"   -> this[12] -= 8 ; refill @ 0x5C032D ; sub_547BB0(0, 1) @ 0x5C033D
+/// 0x5C0230  dtor / 0x5C0360    -> sub_547BB0(0, 0) @ 0x5C0271 / 0x5C0379
+/// ```
+///
+/// ⚠️ **Driven by the real walk, not by poking a field.** `debug_start_move`/`debug_advance_movement`
+/// are the same code `CursorManager::Move` runs (this file's own module doc), and the layer is read
+/// through `grid_overlay_layers` exactly as the render loop reads it. The assertion that the
+/// remaining route is always a SUFFIX of the ordered one is what pins WHICH end shrinks: the
+/// original drops the element nearest the body (`this[12] -= 8` on a target→unit vector), and a
+/// port that dropped the far end instead would still pass a bare length check.
+#[test]
+fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_end() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "radar";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    // ⛔ The hover preview is the port's own option and it is OFF: a body standing still with the
+    // cursor parked on a far hex lights nothing at all. This is the half the engine never had.
+    assert!(
+        scene.grid_overlay_layers().path.is_empty(),
+        "{level}: aiming the cursor at hex {target_hex} must light no route before the order"
+    );
+
+    scene.debug_start_move();
+    assert_started_moving(&scene, level, start_hex, target_hex);
+
+    // `PathShowDrv::ctor`: the WHOLE ordered route, not the affordable part of it -- the original
+    // hands the decorator the route the order carried and lets `StepLimitDrv` stop the body early.
+    let ordered = scene.grid_overlay_layers().path;
+    assert_eq!(
+        ordered.len(),
+        route_hexes as usize,
+        "{level}: the order must light every hex of the {route_hexes}-hex route it was given"
+    );
+
+    let tick = Duration::from_secs_f32(1.0 / 60.0);
+    let mut ticks = 0usize;
+    let mut lengths: BTreeSet<usize> = BTreeSet::new();
+    let mut previous = ordered.len();
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+        if !scene.is_moving() {
+            break;
+        }
+        let now = scene.grid_overlay_layers().path;
+        assert_eq!(
+            now.as_slice(),
+            &ordered[ordered.len() - now.len()..],
+            "{level}: tick {ticks}: the lit hexes must be the TAIL of the ordered route -- the hex \
+             nearest the body is the one that goes out"
+        );
+        assert!(
+            now.len() <= previous,
+            "{level}: tick {ticks}: the route grew back, {previous} -> {}",
+            now.len()
+        );
+        assert!(
+            previous - now.len() <= 1,
+            "{level}: tick {ticks}: {} hexes went out at once at 1/60s -- the layer is refilled per \
+             STEP (sub_5C0300), not in lumps",
+            previous - now.len()
+        );
+        previous = now.len();
+        lengths.insert(now.len());
+    }
+    assert!(!scene.is_moving(), "{level}: the walk must finish");
+
+    eprintln!(
+        "{level}: body #{index} over a {route_hexes}-hex route: layer 0 went {ordered_len} -> {} \
+         hexes across {ticks} ticks ({} distinct lengths), then dark",
+        previous,
+        lengths.len(),
+        ordered_len = ordered.len(),
+    );
+    assert!(
+        lengths.len() >= 3,
+        "{level}: the route must have shortened through several lengths mid-walk for this test to \
+         discriminate, saw {lengths:?}"
+    );
+    // `sub_547BB0(0, 0)` -- the walk is over, and the layer is dark whatever the cursor is doing.
+    scene.debug_set_cursor_hex(Some(target_hex));
+    assert!(
+        scene.grid_overlay_layers().path.is_empty(),
+        "{level}: the route must go dark when the activity ends (PathShowDrv dtor @ 0x5C0271)"
     );
 }
 
