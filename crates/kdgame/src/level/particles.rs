@@ -5,7 +5,11 @@
 //! rectangle each particle occupies, and nothing about the GPU. The renderer turns
 //! [`ParticleSprite`]s into billboards exactly as it already does for halos.
 //!
-//! **Three classes, three genuinely different laws.** They are NOT variations of one particle:
+//! **Four classes, four genuinely different laws.** They are NOT variations of one particle:
+//! * [`SelectionSystem`] (`SelectionEffect`, `small_selection`) — the odd one out: not scenery at
+//!   all but the interface's own ring of lights under the SELECTED body, spawned by a selection
+//!   rather than by a map placement, and a pure function of `(centre, clock)` with no per-particle
+//!   state. See its own doc for what is measured and what is inferred.
 //! * [`FireSystem`] (`FireEffect`, `small_flame`) — radial XY speed plus an upward speed, no
 //!   acceleration at all, and the only WARM colour in the set (`R:G:B = 1 : 0.7 : 0.5`).
 //! * [`SmokeSystem`] (`SmokeEffect` = `vapour_1`/`vapour_2`, `HeavySmokeEffect` = `heavy_smoke_1`)
@@ -149,6 +153,127 @@ impl FireParams {
             turns_num: def.param(6).map(|value| value as i32),
             reduce_time: def.param(7),
         })
+    }
+}
+
+/// `SelectionEffect` -- the ring of orange lights the engine draws around the SELECTED body.
+///
+/// Parameters are positional, exactly as the other classes read them, and the shipped row
+/// (`3DEffects.txt`, `small_selection`) is two layers of this class over one centre:
+///
+/// | material | `Radius` | `PartNum` | `SmallSize` | `LargeSize` | `AngVel` | `AngDelta` |
+/// |---|---|---|---|---|---|---|
+/// | `selection_1` | 0.5 | 12 | 0.007 | 0.007 | 0.6 | 0.1 |
+/// | `selection` | 0.5 | 6 | 0.012 | *(absent)* | 0.6 | 1.0 |
+///
+/// ⚠️ The second row really does name `SmallSize` twice and never names `LargeSize` — a shipped data
+/// quirk, not a transcription slip. `large_size` therefore falls back to `small_size`, which is also
+/// what the first row means by setting them equal.
+///
+/// [ДАН] the table above is read straight out of the shipped file; [ДИЗ] the per-dot motion is the
+/// class's own update (`SelectionEffect`, vtable `0x68B898`): the angle is
+/// `fmod((sinf(phase) * 0.37 + t) * AngVel, 2*pi)`, the unit vector is rotated about the object's
+/// axis and scaled by `Radius`, and the colour is `(int)(sinf(phase) * 55.0 + 200.0)` replicated
+/// into all three channels — i.e. the dots PULSE between `200/255` and `255/255` grey and take their
+/// orange from the texture (`rgbGen vertex` over an orange sprite), never from the vertex colour.
+///
+/// ⚠️ [ВЫВ] The one thing NOT read off the binary is how the `PartNum` dots share the circle. The
+/// step is taken as `4*pi/N` with every odd dot offset by `AngDelta`, which turns `N` dots into
+/// `N/2` PAIRS — it fits both shipped rows (12 and 6 are both even) and it is what makes `AngDelta`
+/// mean anything at all. If a capture of the original ever shows evenly spaced dots instead, this is
+/// the line to change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectionParams {
+    pub radius: f32,
+    pub part_num: u32,
+    pub small_size: f32,
+    pub large_size: f32,
+    pub ang_vel: f32,
+    pub ang_delta: f32,
+}
+
+impl SelectionParams {
+    fn from_def(def: &EffectDef) -> Option<Self> {
+        let small_size = def.param(2)?;
+        Some(Self {
+            radius: def.param(0)?,
+            part_num: def.param(1)?.max(0.0) as u32,
+            small_size,
+            // The shipped `selection` row omits it; equal sizes are what the other row asks for
+            // explicitly, so the fallback changes nothing where the column IS present.
+            large_size: def.param(3).unwrap_or(small_size),
+            ang_vel: def.param(4)?,
+            ang_delta: def.param(5)?,
+        })
+    }
+}
+
+/// One layer of the selection ring. Stateless beyond its parameters and its centre: the whole ring
+/// is a function of `(centre, now)`, which is why it needs no per-particle storage the way fire and
+/// smoke do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectionSystem {
+    params: SelectionParams,
+    origin: [f32; 3],
+}
+
+impl SelectionSystem {
+    #[must_use]
+    pub const fn new(params: SelectionParams, origin: [f32; 3]) -> Self {
+        Self { params, origin }
+    }
+
+    /// Move the ring — the original's ring is attached to the entity (slot 24), so it travels with
+    /// the body rather than being respawned at each new position.
+    pub const fn set_origin(&mut self, origin: [f32; 3]) {
+        self.origin = origin;
+    }
+
+    #[must_use]
+    pub const fn particle_count(&self) -> usize {
+        self.params.part_num as usize
+    }
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let count = self.params.part_num as usize;
+        if count == 0 || !now.is_finite() {
+            return Vec::new();
+        }
+        // `4*pi/N`: the dots go round TWICE, so index `i` and index `i + N/2` land on the same base
+        // angle and are told apart only by `AngDelta`. See the type's own doc -- this is the [ВЫВ].
+        let step = 2.0 * std::f32::consts::TAU / (count as f32);
+        (0..count)
+            .map(|index| {
+                let phase = (index as f32) * step;
+                let delta = if index % 2 == 1 {
+                    self.params.ang_delta
+                } else {
+                    0.0
+                };
+                // `fmod((sinf(phase) * 0.37 + t) * AngVel, 2*pi)` -- the `sin` term is what keeps the
+                // dots from turning as one rigid wheel.
+                let angle = (phase + delta + ((phase.sin() * 0.37 + now) * self.params.ang_vel))
+                    .rem_euclid(std::f32::consts::TAU);
+                // `(int)(sinf(phase) * 55.0 + 200.0)` into all three channels -- grey, and the orange
+                // is the texture's.
+                let level = ((angle.sin() * 55.0 + 200.0) as u32).min(255) as f32 / 255.0;
+                ParticleSprite {
+                    position: [
+                        self.origin[0] + angle.cos() * self.params.radius,
+                        self.origin[1] + angle.sin() * self.params.radius,
+                        // The ring is HORIZONTAL: the rotation axis is `(0, 0, 1)` and the centre
+                        // sits half a unit above the body's own point.
+                        self.origin[2] + 0.5,
+                    ],
+                    size: self.params.small_size.max(self.params.large_size),
+                    color: [level, level, level, 1.0],
+                    // A single sprite, not a 2x2 atlas: the shipped textures are 16x16 with one dot
+                    // in them ([ДАН] `ReadyEffects/Selection/selection.tga`).
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                }
+            })
+            .collect()
     }
 }
 
@@ -590,6 +715,9 @@ pub enum ParticleSystem {
     Fire(FireSystem),
     Smoke(SmokeSystem),
     Fly(FlySystem),
+    /// The ring of lights under the selected body. Unlike the other three it is not scenery: it is
+    /// spawned by the selection, not by a map placement.
+    Selection(SelectionSystem),
 }
 
 impl ParticleSystem {
@@ -604,7 +732,7 @@ impl ParticleSystem {
     pub fn implements_class(class: &str) -> bool {
         matches!(
             class,
-            "FireEffect" | "SmokeEffect" | "HeavySmokeEffect" | "FlyEffect"
+            "FireEffect" | "SmokeEffect" | "HeavySmokeEffect" | "FlyEffect" | "SelectionEffect"
         )
     }
 
@@ -641,6 +769,13 @@ impl ParticleSystem {
                 seed,
                 now,
             ))),
+            // ⛔ Density does NOT scale this one. Every other class multiplies `MaxPartNum` by the
+            // effects-quality global; the selection ring names an exact `PartNum` and is an
+            // interface marker, not scenery, so a low quality setting must not thin it out.
+            "SelectionEffect" => Some(Self::Selection(SelectionSystem::new(
+                SelectionParams::from_def(def)?,
+                origin,
+            ))),
             _ => None,
         }
     }
@@ -650,6 +785,8 @@ impl ParticleSystem {
             Self::Fire(system) => system.update(now),
             Self::Smoke(system) => system.update(now),
             Self::Fly(system) => system.update(now),
+            // The ring is a pure function of its centre and the clock -- nothing to step.
+            Self::Selection(_) => {}
         }
     }
 
@@ -659,6 +796,7 @@ impl ParticleSystem {
             Self::Fire(system) => system.sprites(now),
             Self::Smoke(system) => system.sprites(now),
             Self::Fly(system) => system.sprites(),
+            Self::Selection(system) => system.sprites(now),
         }
     }
 
@@ -668,6 +806,15 @@ impl ParticleSystem {
             Self::Fire(system) => system.particle_count(),
             Self::Smoke(system) => system.particle_count(),
             Self::Fly(system) => system.particle_count(),
+            Self::Selection(system) => system.particle_count(),
+        }
+    }
+
+    /// Move a selection ring onto a new centre; every other class ignores it, because only this one
+    /// is attached to a body that walks.
+    pub fn set_origin(&mut self, origin: [f32; 3]) {
+        if let Self::Selection(system) = self {
+            system.set_origin(origin);
         }
     }
 
@@ -685,7 +832,10 @@ impl ParticleSystem {
         match self {
             Self::Fire(system) => system.params.turns_num,
             Self::Smoke(system) => system.params.turns_num,
-            Self::Fly(_) => None,
+            // Neither carries the column: `FlyEffect`'s rows stop short of it, and the selection
+            // ring lives exactly as long as the selection does — it is ended by a deselect, never by
+            // a turn counter.
+            Self::Fly(_) | Self::Selection(_) => None,
         }
     }
 
@@ -696,7 +846,7 @@ impl ParticleSystem {
         match self {
             Self::Fire(system) => system.params.reduce_time,
             Self::Smoke(system) => system.params.reduce_time,
-            Self::Fly(_) => None,
+            Self::Fly(_) | Self::Selection(_) => None,
         }
     }
 }

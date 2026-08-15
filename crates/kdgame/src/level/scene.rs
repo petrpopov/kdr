@@ -9782,6 +9782,60 @@ impl GameScene {
         activity::is_shot_aligned(placement.facing_degrees.to_radians(), wanted)
     }
 
+    /// ⭐ The ring of orange lights under the SELECTED body — `small_selection` of `3DEffects.txt`,
+    /// two `SelectionEffect` layers over one centre.
+    ///
+    /// The art and every number are the shipped data's ([`crate::level::particles::SelectionParams`]
+    /// carries the table and the disassembly of the motion). What is NOT the original's is **who
+    /// asks for it**, and that is stated plainly here rather than dressed up:
+    ///
+    /// ⛔ **UNRESOLVED in the engine.** The one consumer of the string `small_selection` is
+    /// `sub_449A90` = `RealEntity`/`Person`/`Vehicle` slot 24 (`SetEffect(slot, action)`), slot `3`
+    /// being the ring. But it has zero direct callers; of the 60 indirect `call [reg+0x60]` sites
+    /// not one passes the literal `3`; and the flag those sites are guarded by is raised only inside
+    /// `sub_4444A0` and `sub_449A90` themselves, while the constructors clear it. The chain closes
+    /// on itself, so by the corpus the subsystem is unreachable — which cannot be true, because the
+    /// owner photographed the ring in the running original. The selection chain this port does model
+    /// (`Selector` → `SetActive` → event `11`) never touches slot 24, so the ring does not hang off
+    /// it either. Full write-up and the next lead (a Frida hook on `sub_49EA10`, the spawn-by-name)
+    /// are in `docs/audit/recon-selection-marker.md`.
+    ///
+    /// ⇒ **this port drives it from the selection**, which is what the player sees the original do.
+    /// Recorded in `oracle/KNOWN_DIVERGENCES.md` as a port decision, not passed off as recon.
+    ///
+    /// Returns nothing when the level has no selection, when the table carries no
+    /// `small_selection`, or when the selected body has no placement — the same silent-skip rule
+    /// `set_event_effect_sprites` already applies to a material the level never registered.
+    #[must_use]
+    fn selection_ring_sprites(
+        &self,
+    ) -> Vec<(String, Vec<crate::level::particles::ParticleSprite>)> {
+        let Some(selected) = self.selected else {
+            return Vec::new();
+        };
+        let Some(placement) = self.population_placements.get(selected) else {
+            return Vec::new();
+        };
+        let origin = placement.position;
+        self.effect_table
+            .effects(effects::SMALL_SELECTION)
+            .iter()
+            .filter_map(|def| {
+                let system = crate::level::particles::ParticleSystem::from_def(
+                    def,
+                    origin,
+                    // Density deliberately `1.0`: the ring is an interface marker, and the
+                    // effects-quality slider must not thin it out. See `from_def`'s own arm.
+                    1.0,
+                    0,
+                    self.clock_seconds,
+                )?;
+                Some((def.material.clone(), system.sprites(self.clock_seconds)))
+            })
+            .filter(|(_, sprites)| !sprites.is_empty())
+            .collect()
+    }
+
     /// M8.5: queue one leg of the look-round sweep -- `thinkLookRound`'s own `RotateActivity`
     /// (`sub_59E110`, mask `0x187`).
     ///
@@ -17998,7 +18052,8 @@ impl GpuScene for GameScene {
         // ⭐ Блок D: спрайты живых событийных эффектов на этот кадр, снятые здесь же и по той же
         // причине борроу-чекера. Симуляцию их двигает `EffectManager::tick` в `Self::tick`; здесь
         // только снимок.
-        let event_sprites = self.effects.sprites_by_material(self.clock_seconds);
+        let mut event_sprites = self.effects.sprites_by_material(self.clock_seconds);
+        event_sprites.extend(self.selection_ring_sprites());
         // ⭐ 2026-08-14 (round 3): the props whose bodies changed active item since the last frame,
         // taken here for the same borrow reason as everything above.
         let held_kind_pushes = self.take_held_kind_changes();
@@ -23454,6 +23509,82 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // Орбиты у режима `2` нет вовсе -- её никто не трогал.
         assert_eq!(scene.camera.orbit_distance(), orbit_before);
+    }
+
+    /// ⭐ Кольцо оранжевых огоньков под выделенным бойцом: владелец увидел его в оригинале, в порте
+    /// не было вовсе.
+    ///
+    /// Числа тут не выдуманы — это `small_selection` из `3DEffects.txt`: два слоя,
+    /// `selection_1` (12 точек по 0.007) и `selection` (6 точек по 0.012), оба радиусом 0.5.
+    /// Тест ходит по НАСТОЯЩЕЙ таблице настоящего уровня, поэтому он же ловит и переименование
+    /// материала, и потерю строки из шипнутых данных.
+    #[test]
+    fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // ⚠️ Уровень входится с УЖЕ выделенным первым бойцом (`select_on_level_entry` ≙
+        // `sub_56EA70`), поэтому «пусто» проверяется явным снятием, а не на свежей сцене.
+        scene.selected = None;
+        assert!(
+            scene.selection_ring_sprites().is_empty(),
+            "без выделения кольца нет"
+        );
+
+        let body = (0..scene.population_placements.len())
+            .find(|&index| scene.population_placements[index].team == squad::PLAYER_TEAM)
+            .expect("на h_house есть боец игрока");
+        assert!(scene.debug_select(body));
+
+        let groups = scene.selection_ring_sprites();
+        assert_eq!(
+            groups.len(),
+            2,
+            "две строки таблицы -- два слоя: {groups:?}"
+        );
+        let by_material: std::collections::BTreeMap<&str, usize> = groups
+            .iter()
+            .map(|(material, sprites)| (material.as_str(), sprites.len()))
+            .collect();
+        assert_eq!(
+            by_material.get("selection_1").copied(),
+            Some(12),
+            "PartNum=12 у мелкого слоя"
+        );
+        assert_eq!(
+            by_material.get("selection").copied(),
+            Some(6),
+            "PartNum=6 у крупного"
+        );
+
+        // Кольцо стоит ВОКРУГ тела, радиусом 0.5 в плане, и приподнято на 0.5 над его точкой.
+        let origin = scene.population_placements[body].position;
+        for (material, sprites) in &groups {
+            for sprite in sprites {
+                let dx = sprite.position[0] - origin[0];
+                let dy = sprite.position[1] - origin[1];
+                assert!(
+                    ((dx * dx + dy * dy).sqrt() - 0.5).abs() < 1e-4,
+                    "{material}: точка обязана лежать на окружности радиуса 0.5, а лежит на {}",
+                    (dx * dx + dy * dy).sqrt()
+                );
+                assert!((sprite.position[2] - (origin[2] + 0.5)).abs() < 1e-4);
+            }
+        }
+
+        // Кольцо ЕДЕТ за телом: центр берётся из живой позиции, а не запоминается при выделении.
+        scene.population_placements[body].position[0] += 3.0;
+        let moved = scene.selection_ring_sprites();
+        let moved_x = moved[0].1[0].position[0];
+        let before_x = groups[0].1[0].position[0];
+        assert!(
+            (moved_x - before_x - 3.0).abs() < 1e-3,
+            "центр обязан следовать за телом: {before_x} -> {moved_x}"
+        );
+
+        // ...и гаснет вместе с выделением.
+        scene.selected = None;
+        assert!(scene.selection_ring_sprites().is_empty());
     }
 
     /// ⛔ **ГЕЙТ ИСТОЧНИКА ДЕЛЬТЫ.** Жалоба живого прогона: орбита правой кнопкой ощущается

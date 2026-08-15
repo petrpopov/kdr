@@ -52,6 +52,15 @@ pub const FRESH_MEAT: &str = "fresh_meat";
 /// `push` @ `0x52D1D2` в `sub_52D1A0`. Вторая и последняя зашитая строка семейства.
 pub const GROUND_FLAME: &str = "ground_flame";
 
+/// Имя системы кольца выделения — [ДАН] строка `small_selection` есть и в `3DEffects.txt`, и в
+/// `kdgame.exe`; двух её соседей по таблице (`medium_selection`, `large_selection`) в образе нет
+/// вовсе, то есть в 1.64 кольцо ровно одно.
+///
+/// ⛔ Кто в оригинале просит эту систему — **UNRESOLVED**, разбор в
+/// `docs/audit/recon-selection-marker.md`; порт зовёт её от выделения. См.
+/// `GameScene::selection_ring_sprites`.
+pub const SMALL_SELECTION: &str = "small_selection";
+
 /// Сколько ХОДОВ горит подожжённая взрывом земля — [ДИЗ] `0x52E81C`: `sub_52E7A0` делает
 /// `new(0x1C)` и кладёт в поле `+8` **литерал `3`**.
 pub const GROUND_FLAME_TURNS: u32 = 3;
