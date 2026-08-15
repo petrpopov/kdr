@@ -358,8 +358,20 @@ impl InputRouter {
         UiEvent::Close
     }
 
+    /// Raw device motion, for any GPU scene — **not only a captured one.**
+    ///
+    /// ⛔ This used to be gated on [`CursorMode::Captured`], which left the ordinary (uncaptured)
+    /// camera with no source of motion but the difference between two OS cursor POSITIONS. That is
+    /// a different quantity: the OS has already run the pointer through its acceleration curve, so
+    /// a fast flick travelled further per device count than a slow one, and the camera read as
+    /// though it had inertia. The original never sees it — it reads DirectInput's own relative
+    /// counters (`CMouse::poll`, `0x4AD1AA`) and multiplies them by `system.input.sensitivity`.
+    ///
+    /// Whether to ACT on the motion is the scene's decision (it knows which button is held); the
+    /// window's job is only to deliver it. A canvas scene still gets none — its widgets work in
+    /// absolute coordinates.
     pub fn relative(&self, target: InputTarget, delta: (f64, f64)) -> Option<UiEvent> {
-        matches!(target, InputTarget::Gpu(CursorMode::Captured))
+        matches!(target, InputTarget::Gpu(_))
             .then_some(())
             .filter(|_| self.focused)
             .map(|()| UiEvent::RelativeMouseMotion { delta })

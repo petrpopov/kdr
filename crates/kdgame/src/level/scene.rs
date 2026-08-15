@@ -280,6 +280,9 @@ struct LiveSettings {
     anispeed: f32,
     marks_path: bool,
     marks_wave_front: bool,
+    /// ⚡ `system.input.sensitivity` — an immediate record like gamma (`sub_4AD680`), so a drag of
+    /// its slider must reach the running level, not the next launch.
+    sensitivity: f32,
 }
 
 impl LiveSettings {
@@ -296,6 +299,7 @@ impl LiveSettings {
             anispeed: config.float("game.anispeed"),
             marks_path: config.flag("game.mark_path"),
             marks_wave_front: config.flag("game.mark_wave_front"),
+            sensitivity: config.float("system.input.sensitivity"),
         }
     }
 }
@@ -537,10 +541,31 @@ pub struct GameScene {
     /// drag to the middle — the only assignment compatible with the left button already being the
     /// tactical click. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
     held_mouse_buttons: (bool, bool, bool),
-    /// How far the cursor moved since the last tick, in physical pixels, accumulated from
-    /// `UiEvent::CursorPosition` — the original's `dword_70DA48`/`dword_70DA4C`, which it divides
+    /// How far the mouse moved since the last tick, already scaled by
+    /// [`Self::mouse_sensitivity`] — the original's `dword_70DA48`/`dword_70DA4C`, which it divides
     /// by the screen size before use.
+    ///
+    /// ⛔ **Accumulated from `UiEvent::RelativeMouseMotion`, NOT from the difference between two
+    /// `UiEvent::CursorPosition` values**, and the distinction is the whole of the "camera feels
+    /// slow and has inertia" defect a live run found. The original reads DirectInput's own relative
+    /// counters (`CMouse::poll`, [ДИЗ] `0x4AD1AA`); an OS cursor position has already been through
+    /// the pointer-acceleration curve, so the same physical flick produced a different number
+    /// depending on how fast it was made. `CursorPosition` still drives the pick and the edge
+    /// scroll — it just no longer drives the camera.
     cursor_delta: (f32, f32),
+    /// `system.input.sensitivity` — `CMouse+0xC`, the factor the original applies **inside the
+    /// device** ([ДИЗ] `0x4AD1AA..0x4AD1BF`: `movss xmm3,[edi+0xC]`; `mulss xmm1,xmm3`;
+    /// `+= [edi+0x18]`).
+    ///
+    /// Living in the device rather than in the camera is load-bearing: it scales the orbit, the
+    /// middle-button scene drag and the two-button zoom drag alike, and it does NOT scale the wheel
+    /// (the wheel arrives on its own path). Registered default `1.7` ([ДИЗ] `sub_4908A0`,
+    /// `0x3fd9999a`) — this port had no sensitivity multiplier at all, so every camera drag ran at
+    /// `1/1.7` of the original's rate.
+    ///
+    /// ⚡ Live: the settings slider applies immediately (`sub_4AD680`), so this field follows the
+    /// registry through [`Self::refresh_live_settings`].
+    mouse_sensitivity: f32,
     /// ⭐ M8 (camera block, A6): whether the level's opening camera move has already been made.
     ///
     /// UNRESOLVED in the original, and deliberately marked as such. Ruled out by recon
@@ -2955,6 +2980,7 @@ impl GameScene {
             grid_world_extent: None,
             held_mouse_buttons: (false, false, false),
             cursor_delta: (0.0, 0.0),
+            mouse_sensitivity: system_config.float("system.input.sensitivity"),
             squad_introduced: false,
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
@@ -3199,6 +3225,9 @@ impl GameScene {
         if live.anispeed != self.live_settings.anispeed {
             self.rescale_walk_speeds(self.anispeed, live.anispeed);
             self.anispeed = live.anispeed;
+        }
+        if live.sensitivity != self.live_settings.sensitivity {
+            self.mouse_sensitivity = live.sensitivity;
         }
         self.live_settings = live;
     }
@@ -17762,12 +17791,22 @@ impl GpuScene for GameScene {
                 // player with no way back that the game had told them about.
                 SceneCmd::Continue
             }
-            UiEvent::RelativeMouseMotion { delta } if self.captured => {
+            UiEvent::RelativeMouseMotion { delta } => {
                 let (x, y) = delta;
                 if x.is_finite() && y.is_finite() {
-                    // ⭐ Блок E: the player is holding the camera -- `Self::suspend_camera_take`.
-                    self.suspend_camera_take();
-                    self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
+                    if self.captured {
+                        // ⭐ Блок E: the player is holding the camera -- `Self::suspend_camera_take`.
+                        self.suspend_camera_take();
+                        self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
+                    } else {
+                        // ⭐ The ordinary camera's motion source ≙ `CMouse::poll` ([ДИЗ]
+                        // `0x4AD1AA..0x4AD1BF`): raw device counts, scaled by the sensitivity, into
+                        // an accumulator the per-frame `sub_402CF0` drains. Accumulated whether or
+                        // not a button is held, exactly as the device does -- `drive_camera_input`
+                        // is what decides the motion means anything.
+                        self.cursor_delta.0 += (x as f32) * self.mouse_sensitivity;
+                        self.cursor_delta.1 += (y as f32) * self.mouse_sensitivity;
+                    }
                 }
                 SceneCmd::Redraw
             }
@@ -17785,15 +17824,20 @@ impl GpuScene for GameScene {
                 // before the next `render`, `Self::handle_tactical_click`) is what actually
                 // refreshes it now.
                 let position = (physical.0 as f32, physical.1 as f32);
-                // ⭐ M8 (camera block): the per-frame motion `sub_402CF0` needs (`dword_70DA48`/
-                // `dword_70DA4C`). Accumulated here and consumed once per tick, so a frame that saw
-                // three cursor events drags exactly as far as one that saw a single big jump.
-                if let Some((previous_x, previous_y)) = self.cursor_screen {
-                    self.cursor_delta.0 += position.0 - previous_x;
-                    self.cursor_delta.1 += position.1 - previous_y;
+                // ⛔ The camera's motion no longer comes from here -- see [`Self::cursor_delta`].
+                // Subtracting two OS cursor positions measures the pointer AFTER the OS
+                // acceleration curve, which is what made the camera feel as though it had inertia.
+                //
+                // ⭐ And while a camera button is held the pointer is FROZEN, ≙ `CMouse[0x64]`
+                // ([ДИЗ] `0x402E4A` writes it from "right or middle held"; the poll at `0x4AD1A1`
+                // then skips the absolute-position update). Without this the OS pointer walks off
+                // to the window edge mid-orbit and the stroke dies against it, while the pick
+                // silently follows a cursor the player is not aiming with.
+                let orbiting = self.held_mouse_buttons.1 || self.held_mouse_buttons.2;
+                if !orbiting {
+                    self.cursor_screen = Some(position);
+                    self.cursor_pick_dirty = true;
                 }
-                self.cursor_screen = Some(position);
-                self.cursor_pick_dirty = true;
                 SceneCmd::Redraw
             }
             UiEvent::Wheel(delta) => {
@@ -23405,6 +23449,99 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // Орбиты у режима `2` нет вовсе -- её никто не трогал.
         assert_eq!(scene.camera.orbit_distance(), orbit_before);
+    }
+
+    /// ⛔ **ГЕЙТ ИСТОЧНИКА ДЕЛЬТЫ.** Жалоба живого прогона: орбита правой кнопкой ощущается
+    /// медленнее оригинала и «с инерцией».
+    ///
+    /// Причин было две, и ни одна не в формуле — та проверена соседним тестом и верна:
+    ///
+    /// 1. **множителя чувствительности не было вовсе.** `system.input.sensitivity` жил в реестре и
+    ///    не читался логикой ввода ни разу; в оригинале он сидит в устройстве
+    ///    ([ДИЗ] `0x4AD1AA`: `movss xmm3,[edi+0xC]`; `mulss xmm1,xmm3`), дефолт `1.7`
+    ///    ([ДИЗ] `sub_4908A0`) ⇒ порт крутил ровно в `1.7` раза медленнее;
+    /// 2. **дельта бралась как разность двух позиций ОС-курсора** — величина, уже прошедшая кривую
+    ///    ускорения указателя. Оригинал её не видит по построению: он читает относительные
+    ///    счётчики DirectInput.
+    ///
+    /// Полный гейт `--lib` прошёл эту правку зелёным до последнего теста — источник дельты не был
+    /// покрыт ничем, ровно как кнопка настроек часом раньше. Поэтому тест ходит СОБЫТИЯМИ.
+    #[test]
+    fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.mouse_sensitivity = 1.7;
+        scene.cursor_delta = (0.0, 0.0);
+
+        // Раз: сырое движение устройства копится, домноженное на чувствительность.
+        scene.on_event(
+            UiEvent::RelativeMouseMotion { delta: (10.0, 4.0) },
+            &mut ctx,
+        );
+        assert!(
+            (scene.cursor_delta.0 - 17.0).abs() < 1e-4 && (scene.cursor_delta.1 - 6.8).abs() < 1e-4,
+            "10 счётчиков при чувствительности 1.7 обязаны дать 17, а не 10: {:?}",
+            scene.cursor_delta
+        );
+
+        // Два: позиция ОС-курсора камеру НЕ двигает -- иначе движение зачлось бы дважды, и
+        // вдобавок через кривую ускорения ОС.
+        let before = scene.cursor_delta;
+        scene.on_event(
+            UiEvent::CursorPosition {
+                physical: (100.0, 100.0),
+            },
+            &mut ctx,
+        );
+        scene.on_event(
+            UiEvent::CursorPosition {
+                physical: (400.0, 300.0),
+            },
+            &mut ctx,
+        );
+        assert_eq!(
+            scene.cursor_delta, before,
+            "⛔ CursorPosition обязан двигать пикинг и краевой скролл, но не камеру"
+        );
+
+        // Три: пока держат правую, ОС-указатель ЗАМОРОЖЕН ≙ `CMouse[0x64]` ([ДИЗ] `0x402E4A`),
+        // иначе он уезжает в край окна и штрих умирает посреди движения.
+        let seated = scene.cursor_screen;
+        scene.held_mouse_buttons = (false, true, false);
+        scene.on_event(
+            UiEvent::CursorPosition {
+                physical: (799.0, 1.0),
+            },
+            &mut ctx,
+        );
+        assert_eq!(
+            scene.cursor_screen, seated,
+            "⛔ курсор не должен ехать за орбитой"
+        );
+        // ...а движение устройства при этом продолжает копиться.
+        scene.on_event(
+            UiEvent::RelativeMouseMotion { delta: (10.0, 0.0) },
+            &mut ctx,
+        );
+        assert!(
+            scene.cursor_delta.0 > before.0,
+            "орбита обязана жить и при упёртом указателе"
+        );
+
+        // Четыре: отпустили -- позиция снова следует за мышью.
+        scene.held_mouse_buttons = (false, false, false);
+        scene.on_event(
+            UiEvent::CursorPosition {
+                physical: (640.0, 480.0),
+            },
+            &mut ctx,
+        );
+        assert_eq!(scene.cursor_screen, Some((640.0, 480.0)));
     }
 
     /// ⭐ Блок E, and this is the PORT'S decision rather than the original's: a player who grabs the
