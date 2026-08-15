@@ -17887,16 +17887,24 @@ impl GpuScene for GameScene {
                 // Subtracting two OS cursor positions measures the pointer AFTER the OS
                 // acceleration curve, which is what made the camera feel as though it had inertia.
                 //
-                // ⭐ And while a camera button is held the pointer is FROZEN, ≙ `CMouse[0x64]`
-                // ([ДИЗ] `0x402E4A` writes it from "right or middle held"; the poll at `0x4AD1A1`
-                // then skips the absolute-position update). Without this the OS pointer walks off
-                // to the window edge mid-orbit and the stroke dies against it, while the pick
-                // silently follows a cursor the player is not aiming with.
-                let orbiting = self.held_mouse_buttons.1 || self.held_mouse_buttons.2;
-                if !orbiting {
-                    self.cursor_screen = Some(position);
-                    self.cursor_pick_dirty = true;
-                }
+                // ⛔⛔ **DO NOT freeze this while a camera button is held.** It looks like the
+                // faithful thing to do -- the original writes `CMouse[0x64]` from "right or middle
+                // held" ([ДИЗ] `0x402E4A`) and its poll then skips the absolute-position update
+                // ([ДИЗ] `0x4AD1A1`) -- and it was tried, on 2026-08-15, and it broke walking
+                // outright. The original can freeze its cursor because the cursor is ITS OWN, drawn
+                // by the engine and moved only by code. This port's pointer belongs to the OS and
+                // keeps travelling regardless, so freezing our copy of it only desynchronises the
+                // two: the player orbits, releases, clicks a hex without moving the mouse first --
+                // and the pick is still the pre-orbit screen point, which after the camera moved is
+                // some other hex entirely. The live run got "поворот курсором ещё не подключён" on
+                // a plain move order, because the stale point had landed on the player's own body.
+                //
+                // The faithful version of this needs the port to own its cursor (draw it, and warp
+                // the OS pointer back each frame). Until then, tracking the real pointer is the
+                // behaviour that matches what the player sees. Recorded in
+                // `oracle/KNOWN_DIVERGENCES.md`.
+                self.cursor_screen = Some(position);
+                self.cursor_pick_dirty = true;
                 SceneCmd::Redraw
             }
             UiEvent::Wheel(delta) => {
@@ -23511,6 +23519,46 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.camera.orbit_distance(), orbit_before);
     }
 
+    /// ⛔ Живой прогон 2026-08-15: «теперь опять можно смотреть в небо». Коридор наклона у орбиты
+    /// есть и он оригинала ([ДАН] `0x6F3B34` = 35.0°, `0x6F3B38` = 89.9°), но проверялся он только
+    /// вызовом [`Camera::orbit_pitch`] напрямую. Этот тест ведёт орбиту СОБЫТИЯМИ, тем самым путём,
+    /// которым её ведёт рука, и упирается в оба конца.
+    #[test]
+    fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.mouse_sensitivity = 1.7;
+        // Правая кнопка = орбита. `Shift` НЕ нажат: с ним ветка другая и коридора у неё нет.
+        scene.held_mouse_buttons = (false, true, false);
+        assert!(!scene.pressed.shift);
+
+        let mut drag = |scene: &mut GameScene, dy: f64| {
+            for _ in 0..200 {
+                scene.on_event(UiEvent::RelativeMouseMotion { delta: (0.0, dy) }, &mut ctx);
+                scene.drive_camera_input(0.016);
+            }
+            scene.camera.pitch_radians().to_degrees()
+        };
+
+        let up = drag(&mut scene, -40.0);
+        assert!(
+            (up - (-35.0)).abs() < 0.5,
+            "⛔ вверх обязано упереться в 35° ([0x6F3B34]), а упёрлось в {up}°"
+        );
+        assert!(up < 0.0, "камера смотрит ВНИЗ: в небо коридор не пускает");
+
+        let down = drag(&mut scene, 40.0);
+        assert!(
+            (down - (-89.9)).abs() < 0.5,
+            "⛔ вниз обязано упереться в 89.9° ([0x6F3B38]), а упёрлось в {down}°"
+        );
+    }
+
     /// ⭐ Кольцо оранжевых огоньков под выделенным бойцом: владелец увидел его в оригинале, в порте
     /// не было вовсе.
     ///
@@ -23645,9 +23693,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "⛔ CursorPosition обязан двигать пикинг и краевой скролл, но не камеру"
         );
 
-        // Три: пока держат правую, ОС-указатель ЗАМОРОЖЕН ≙ `CMouse[0x64]` ([ДИЗ] `0x402E4A`),
-        // иначе он уезжает в край окна и штрих умирает посреди движения.
-        let seated = scene.cursor_screen;
+        // ⛔ Три: ПОЗИЦИЯ курсора обязана следовать за мышью и ВО ВРЕМЯ вращения. Оригинал свой
+        // курсор на это время замораживает (`CMouse[0x64]`, [ДИЗ] `0x402E4A`), и порт это повторил —
+        // после чего живой прогон 2026-08-15 не смог ходить вовсе: игрок вращал камеру, отпускал
+        // кнопку и кликал по гексу, не двинув мышь, а пикинг всё ещё указывал в ДОорбитную точку
+        // экрана, которая после поворота камеры попадала в собственное тело игрока. Заморозка
+        // возможна только вместе с собственным курсором порта; до тех пор — расхождение.
         scene.held_mouse_buttons = (false, true, false);
         scene.on_event(
             UiEvent::CursorPosition {
@@ -23656,10 +23707,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             &mut ctx,
         );
         assert_eq!(
-            scene.cursor_screen, seated,
-            "⛔ курсор не должен ехать за орбитой"
+            scene.cursor_screen,
+            Some((799.0, 1.0)),
+            "⛔ позиция курсора обязана следовать за мышью и во время орбиты"
         );
-        // ...а движение устройства при этом продолжает копиться.
+        assert!(
+            scene.cursor_pick_dirty,
+            "и пикинг обязан перечитаться -- иначе клик уходит в старую точку"
+        );
+        // ...и движение устройства при этом продолжает копиться отдельно от позиции.
         scene.on_event(
             UiEvent::RelativeMouseMotion { delta: (10.0, 0.0) },
             &mut ctx,
@@ -23668,16 +23724,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.cursor_delta.0 > before.0,
             "орбита обязана жить и при упёртом указателе"
         );
-
-        // Четыре: отпустили -- позиция снова следует за мышью.
-        scene.held_mouse_buttons = (false, false, false);
-        scene.on_event(
-            UiEvent::CursorPosition {
-                physical: (640.0, 480.0),
-            },
-            &mut ctx,
-        );
-        assert_eq!(scene.cursor_screen, Some((640.0, 480.0)));
     }
 
     /// ⭐ Блок E, and this is the PORT'S decision rather than the original's: a player who grabs the
