@@ -76,9 +76,12 @@ Power of Law: Missions, уровней которой в `Maps/` нет вовс
 
 * `docs/inventory-engine-subsystems.md` §6 — список ~110 классов группы `PoL::` по ролям.
 * `docs/inventory-game-data.md` — раздел `Scripts/acts/`: синтаксис, живые/мёртвые файлы.
-* `docs/audit/m8/recon-journal.md` — **журнал уже разобран**: `addrec(key, header, entry)` =
+* `docs/audit/m8/recon-journal.md` — **журнал уже РАЗОБРАН**: `addrec(key, header, entry)` =
   `0x5CB7C0`, `eraserec(key)` = `0x5CBCA0`, хеш ключей, карта `quest key → {theme_id, entry_id}`.
-  Порт зовёт их из `logic::journal::QuestLog`. Это готовый выход для `JournalAct`.
+  ⛔ **Поправка координатора 2026-08-16: в ПОРТЕ его нет вовсе.** Замер: `QuestLog`, `addrec`,
+  `add_rec`, `erase_rec` дают **0 совпадений** во всём `crates/kdgame/src`. Отчёт описывает
+  ОРИГИНАЛ, реализации не было. ⇒ `JournalAct` придётся заводить с нуля (по готовому отчёту),
+  а не «подключать существующее». То же касается всей группы `PoL::` — в порте её нет ни строки.
 * `docs/audit/m8/recon-localization.md` — загрузка строк и CP1251.
 * `docs/audit/recon-combat-mode-k1-k3.md` — `alignment.txt`, фракции, id **с единицы**;
   сюда же бьёт действие `alignment(a,b,relation)`.
