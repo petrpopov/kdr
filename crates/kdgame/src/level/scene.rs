@@ -6635,7 +6635,10 @@ impl GameScene {
         // left it unread and the call graph is the only evidence; see
         // [`crate::shell::question_box`]'s module doc for exactly how thin that is.
         if self.question.is_some() {
-            match event {
+            // ⌨️ One answer, two inputs: the mouse arm below and the `Y`/`N` arm after it both end
+            // up in the SAME `match answer`, exactly as `sub_476CC0` (slot 41) and `sub_477370`
+            // (slot 37) both write `QuestionBox+0x60`.
+            let answer = match event {
                 UiEvent::MouseButton {
                     button: UiMouseButton::Left,
                     state,
@@ -6652,28 +6655,22 @@ impl GameScene {
                         question.on_mouse_down(x, y);
                         return Some(SceneCmd::Redraw);
                     }
-                    return Some(match question.on_mouse_up(x, y) {
-                        // «да» ≙ `OptionsScreen+160 := 1` -> `GameScreen` slot 12 (`sub_4654D0`)
-                        // asking ITS parent to tear the whole `GameScreen` down.
-                        Answer::Yes => {
-                            self.close_ingame_menu();
-                            self.captured = false;
-                            self.pressed.clear();
-                            SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
-                                self.assets.clone(),
-                                "MainMenu",
-                                crate::core::config::registry_snapshot(),
-                            ))))
-                        }
-                        // «нет» -- back to the menu, level untouched.
-                        Answer::No => {
-                            self.question = None;
-                            SceneCmd::Redraw
-                        }
-                        Answer::Pending => SceneCmd::Redraw,
-                    });
+                    question.on_mouse_up(x, y)
                 }
-                // Every other event is swallowed, `Esc` included: the question has to be answered.
+                // ⌨️ `Y`/`N` ≙ slot 37 (`sub_477370`) — see [`QuestionBox::on_event`]. Only those
+                // two keys mean anything: `Esc` included, every other key is still SWALLOWED
+                // (`Answer::Pending` -> `Continue`), which is what this block did with the whole
+                // keyboard before.
+                UiEvent::Key { .. } => {
+                    let Some(question) = self.question.as_mut() else {
+                        return Some(SceneCmd::Continue);
+                    };
+                    match question.on_event(event) {
+                        Answer::Pending => return Some(SceneCmd::Continue),
+                        answered => answered,
+                    }
+                }
+                // Every other event is swallowed: the question has to be answered.
                 // ⛔ `Focused` is NOT one of them — it belongs to the window, and it is what cancels
                 // a press the player made and then Alt-Tabbed away from (`Self::on_event`'s own
                 // `Focused(false)` arm calls [`QuestionBox::on_focus_lost`]). Swallowing it here
@@ -6685,7 +6682,27 @@ impl GameScene {
                 | UiEvent::Close => return None,
                 UiEvent::CursorPosition { .. } => return None,
                 _ => return Some(SceneCmd::Continue),
-            }
+            };
+            return Some(match answer {
+                // «да» ≙ `OptionsScreen+160 := 1` -> `GameScreen` slot 12 (`sub_4654D0`)
+                // asking ITS parent to tear the whole `GameScreen` down.
+                Answer::Yes => {
+                    self.close_ingame_menu();
+                    self.captured = false;
+                    self.pressed.clear();
+                    SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
+                        self.assets.clone(),
+                        "MainMenu",
+                        crate::core::config::registry_snapshot(),
+                    ))))
+                }
+                // «нет» -- back to the menu, level untouched.
+                Answer::No => {
+                    self.question = None;
+                    SceneCmd::Redraw
+                }
+                Answer::Pending => SceneCmd::Redraw,
+            });
         }
 
         if let UiEvent::CursorPosition { .. } = event {
@@ -14571,7 +14588,10 @@ impl GameScene {
 
         self.layout_overlays();
         let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
-        match event {
+        // ⌨️ Both inputs of the one answer, exactly as in [`Self::pump_ingame_menu`]: the mouse
+        // (slot 41, `sub_476CC0`) and `Y`/`N` (slot 37, `sub_477370`) write the same
+        // `QuestionBox+0x60`, so they share the one outcome `match` below.
+        let (answer, slot) = match event {
             UiEvent::MouseButton {
                 button: UiMouseButton::Left,
                 state,
@@ -14585,22 +14605,17 @@ impl GameScene {
                     pending.question.on_mouse_down(x, y);
                     return Some(SceneCmd::Redraw);
                 }
-                let answer = pending.question.on_mouse_up(x, y);
-                let slot = pending.slot;
-                match answer {
-                    Answer::Yes => {
-                        self.exit_question = None;
-                        self.captured = false;
-                        self.pressed.clear();
-                        Some(self.go_through_exit(slot, present))
-                    }
-                    // `sub_569F30` left `this[6] = 4` standing: the turn passes, the party stays.
-                    Answer::No => {
-                        self.exit_question = None;
-                        self.turn_ring.end_turn_current();
-                        Some(SceneCmd::Redraw)
-                    }
-                    Answer::Pending => Some(SceneCmd::Redraw),
+                (pending.question.on_mouse_up(x, y), pending.slot)
+            }
+            // `Y`/`N` -- see [`crate::shell::question_box::QuestionBox::on_event`]. Any OTHER key
+            // is still swallowed unanswered, `Esc` included.
+            UiEvent::Key { .. } => {
+                let Some(pending) = self.exit_question.as_mut() else {
+                    return Some(SceneCmd::Continue);
+                };
+                match pending.question.on_event(event) {
+                    Answer::Pending => return Some(SceneCmd::Continue),
+                    answered => (answered, pending.slot),
                 }
             }
             // Window-level events belong to the window (`Focused` in particular is what cancels a
@@ -14609,9 +14624,24 @@ impl GameScene {
             | UiEvent::ScaleFactorChanged { .. }
             | UiEvent::Focused(_)
             | UiEvent::Close
-            | UiEvent::CursorPosition { .. } => None,
-            // Everything else, `Esc` included: the question has to be answered.
-            _ => Some(SceneCmd::Continue),
+            | UiEvent::CursorPosition { .. } => return None,
+            // Everything else: the question has to be answered.
+            _ => return Some(SceneCmd::Continue),
+        };
+        match answer {
+            Answer::Yes => {
+                self.exit_question = None;
+                self.captured = false;
+                self.pressed.clear();
+                Some(self.go_through_exit(slot, present))
+            }
+            // `sub_569F30` left `this[6] = 4` standing: the turn passes, the party stays.
+            Answer::No => {
+                self.exit_question = None;
+                self.turn_ring.end_turn_current();
+                Some(SceneCmd::Redraw)
+            }
+            Answer::Pending => Some(SceneCmd::Redraw),
         }
     }
 
@@ -20400,6 +20430,75 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.exit_question.is_none());
     }
 
+    /// ⌨️ Тот же вопрос, но с клавиатуры — **[ДИЗ]** `sub_477370` (слот 37 vtable `0x687C24`):
+    /// `Y` ≙ `+0x60 := 1`, `N` ≙ `+0x60 := 0`. Живой прогон владельца 2026-08-16: «кнопки Да и Нет
+    /// должны также выбираться клавишами `y` и `n` — не реализовано».
+    ///
+    /// ⭐ Отдельный тест от `the_menu_question_answers_to_y_and_n` намеренно: вопрос
+    /// поднимается из ДВУХ мест, и проводка одного из них — ровно тот дефект, за который проект
+    /// платил аудитом («сделано, доказано, зовётся не отовсюду»).
+    #[test]
+    fn the_level_transition_question_answers_to_y_and_n() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        if walk_the_party_onto_a_crossing(&mut scene).is_none() {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        }
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        // 1. «нет» с клавиатуры: карта та же, ход всё равно передан (`this[6] = 4` уже записано).
+        let before = scene.turn_counter;
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        assert!(scene.exit_question.is_some());
+        // ⛔ Сторож против «добавил удобство от себя»: в теле `sub_477370` ровно ДВА `cmp byte ptr`
+        // по массиву клавиатуры, поэтому ни `Enter` (та самая клавиша, что вопрос и подняла), ни
+        // `Esc`, ни `Space` не отвечают — они по-прежнему проглатываются модальным вопросом.
+        for code in [
+            KeyCode::Enter,
+            KeyCode::Escape,
+            KeyCode::Space,
+            KeyCode::KeyL,
+        ] {
+            let command = scene.on_event(key_event(code, true), &mut ctx);
+            assert!(
+                matches!(command, SceneCmd::Continue),
+                "{code:?} must be swallowed"
+            );
+            assert!(
+                scene.exit_question.is_some(),
+                "{code:?} must not answer the question"
+            );
+            assert_eq!(scene.level_name, "h_house");
+        }
+        let command = scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(scene.exit_question.is_none(), "`N` ≙ `+0x60 := 0`");
+        assert_eq!(scene.level_name, "h_house", "...и уровень не покинут");
+        for _ in 0..8 {
+            scene.pump_turn_ring();
+        }
+        assert!(
+            scene.turn_counter > before,
+            "«нет» с клавиатуры обязано вести себя как «нет» мышью: ход передан"
+        );
+
+        // 2. «да» с клавиатуры уводит на карту назначения — то же, что клик по `yes`.
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        assert!(scene.exit_question.is_some(), "asked again");
+        let command = scene.on_event(key_event(KeyCode::KeyY, true), &mut ctx);
+        assert!(
+            matches!(command, SceneCmd::Switch(SceneNode::Gpu(_))),
+            "`Y` ≙ `+0x60 := 1` -> `sub_569F30` state 2: уйти на уровень"
+        );
+        assert!(scene.exit_question.is_none());
+    }
+
     /// M4 (party transfer): the squad `real_h_house` forms (exactly its one `player` body, per
     /// `logic::squad`'s own doc and `tests/logic_squad.rs`'s corpus measurement) actually arrives on
     /// `china_town`'s crossing point 3 -- a level whose OWN `Scripts/Spawn/china_town.txt` ships
@@ -21561,6 +21660,58 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             matches!(command, SceneCmd::Switch(SceneNode::Canvas(_))),
             "`yes` ≙ OptionsScreen+160 := 1 -> GameScreen slot 12 -> tear the level down"
+        );
+        assert!(scene.options.is_none());
+        assert!(scene.question.is_none());
+    }
+
+    /// ⌨️ Второе место подъёма того же вопроса — подтверждение выхода из игры — обязано слушать
+    /// `Y`/`N` ровно так же, как переход на уровень. **[ДИЗ]** `sub_477370`, слот 37 vtable
+    /// `0x687C24`: `Y` (DIK `0x15`) пишет `+0x60 = 1`, `N` (DIK `0x31`) — `+0x60 = 0`, и только
+    /// затем форма просит закрыться (`0x4773A7 cmp [esi+0x60], -1`).
+    #[test]
+    fn the_menu_question_answers_to_y_and_n() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.open_ingame_menu();
+
+        // 1. `N` -- вопрос снят, меню под ним осталось, уровень цел.
+        click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+        assert!(scene.question.is_some(), "`exit` asks mm_exitfromgame");
+        // ⛔ Тот же сторож, что и у вопроса о переходе: два `cmp byte ptr` -- две клавиши.
+        // `Esc` в этой точке особенно важен: без вопроса он ЗАКРЫВАЕТ меню, а под вопросом обязан
+        // не делать ничего.
+        for code in [
+            KeyCode::Enter,
+            KeyCode::Escape,
+            KeyCode::Space,
+            KeyCode::KeyL,
+        ] {
+            let command = scene.on_event(key_event(code, true), &mut ctx);
+            assert!(
+                matches!(command, SceneCmd::Continue),
+                "{code:?} must be swallowed"
+            );
+            assert!(scene.question.is_some(), "{code:?} must not answer");
+            assert!(scene.options.is_some(), "{code:?} must not close the menu");
+        }
+        let command = scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(scene.question.is_none(), "`N` ≙ `+0x60 := 0`");
+        assert!(scene.options.is_some(), "...и меню осталось открытым");
+        assert_eq!(scene.level_name, "h_house");
+
+        // 2. `Y` -- ровно то же, что клик по `yes`: `OptionsScreen+160 := 1`, уровень снесён.
+        click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
+        assert!(scene.question.is_some());
+        let command = scene.on_event(key_event(KeyCode::KeyY, true), &mut ctx);
+        assert!(
+            matches!(command, SceneCmd::Switch(SceneNode::Canvas(_))),
+            "`Y` ≙ `+0x60 := 1` -> GameScreen slot 12 -> tear the level down"
         );
         assert!(scene.options.is_none());
         assert!(scene.question.is_none());
