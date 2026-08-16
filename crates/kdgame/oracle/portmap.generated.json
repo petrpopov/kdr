@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4496,
-  "distinct_addresses": 2076,
-  "distinct_symbols": 1512,
+  "entries": 4535,
+  "distinct_addresses": 2101,
+  "distinct_symbols": 1515,
   "wired_false": 103,
   "verified_gold": 289,
-  "verified_test": 2287,
-  "verified_none": 1920,
+  "verified_test": 2292,
+  "verified_none": 1954,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -188,9 +188,20 @@
   {
    "rva_fn": "sub_4028F0",
    "ours": "shell::scenes::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:522",
+   "at": "crates/kdgame/src/shell/scenes.rs:537",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4028F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4028F0",
+   "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
+   "at": "crates/kdgame/src/shell/video_menu.rs:444",
+   "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4028F0",
    "kind": "fn",
@@ -5908,7 +5919,7 @@
   {
    "rva_fn": "sub_45CF30",
    "ours": "shell::scenes::MenuScene::pump_video",
-   "at": "crates/kdgame/src/shell/scenes.rs:416",
+   "at": "crates/kdgame/src/shell/scenes.rs:430",
    "role": "Feed one input event to the film-list dialog, if it is open.",
    "verified": "none",
    "wired": true,
@@ -6387,6 +6398,39 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4654D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4655E2",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4655E2",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_465603",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x465603",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_465624",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x465624",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -7141,7 +7185,7 @@
   {
    "rva_fn": "sub_46A720",
    "ours": "shell::scenes::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:522",
+   "at": "crates/kdgame/src/shell/scenes.rs:537",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.",
    "verified": "none",
    "wired": true,
@@ -7329,7 +7373,7 @@
   {
    "rva_fn": "sub_46AF10",
    "ours": "shell::scenes::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:522",
+   "at": "crates/kdgame/src/shell/scenes.rs:537",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.",
    "verified": "none",
    "wired": true,
@@ -7340,7 +7384,7 @@
   {
    "rva_fn": "sub_46AF10",
    "ours": "shell::scenes::MenuScene::play_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:469",
+   "at": "crates/kdgame/src/shell/scenes.rs:484",
    "role": "≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться сюда же.",
    "verified": "none",
    "wired": true,
@@ -7357,6 +7401,17 @@
    "wired": true,
    "cited_as": "sub_46AF10",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46AF10",
+   "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
+   "at": "crates/kdgame/src/shell/video_menu.rs:444",
+   "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_46AF10",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -7560,7 +7615,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::scenes::MenuScene::play_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:469",
+   "at": "crates/kdgame/src/shell/scenes.rs:484",
    "role": "≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться сюда же.",
    "verified": "none",
    "wired": true,
@@ -7571,7 +7626,7 @@
   {
    "rva_fn": "sub_46BCE0",
    "ours": "shell::video_menu::SCREEN_WIDTH",
-   "at": "crates/kdgame/src/shell/video_menu.rs:108",
+   "at": "crates/kdgame/src/shell/video_menu.rs:115",
    "role": "Логический холст меню (`sub_46BCE0` прибивает 800×600) — тот же, что у соседнего диалога.",
    "verified": "test",
    "wired": true,
@@ -8418,7 +8473,7 @@
   {
    "rva_fn": "sub_475BA7",
    "ours": "shell::video_menu::ROW_COLOR",
-   "at": "crates/kdgame/src/shell/video_menu.rs:119",
+   "at": "crates/kdgame/src/shell/video_menu.rs:126",
    "role": "Цвет строк списка `[ДИЗ 0x475BA7 push 0x69B1AF]` — см. док модуля о том, почему Hex-Rays",
    "verified": "none",
    "wired": true,
@@ -8429,7 +8484,7 @@
   {
    "rva_fn": "sub_475BAE",
    "ours": "shell::video_menu::ROW_FONT",
-   "at": "crates/kdgame/src/shell/video_menu.rs:115",
+   "at": "crates/kdgame/src/shell/video_menu.rs:122",
    "role": "Шрифт строк списка `[ДИЗ 0x475BAE push 0x687DD8 = 'msg_s']`.",
    "verified": "none",
    "wired": true,
@@ -8440,7 +8495,7 @@
   {
    "rva_fn": "sub_475BDF",
    "ours": "shell::video_menu::VideoMenuImpView::lay_out",
-   "at": "crates/kdgame/src/shell/video_menu.rs:296",
+   "at": "crates/kdgame/src/shell/video_menu.rs:303",
    "role": "Разложить подписи по коробкам строк. Выравнивание `8` = только `VCENTER`, значит по",
    "verified": "none",
    "wired": true,
@@ -8484,7 +8539,7 @@
   {
    "rva_fn": "sub_475C94",
    "ours": "shell::video_menu::ROWS",
-   "at": "crates/kdgame/src/shell/video_menu.rs:112",
+   "at": "crates/kdgame/src/shell/video_menu.rs:119",
    "role": "Число строк-виджетов, которые конструктор заводит ВСЕГДА `[ДИЗ 0x475C94 cmp edi, 0xC0]`.",
    "verified": "test",
    "wired": true,
@@ -8594,7 +8649,7 @@
   {
    "rva_fn": "sub_4769C0",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:758",
+   "at": "crates/kdgame/src/shell/scenes.rs:779",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
@@ -8616,7 +8671,7 @@
   {
    "rva_fn": "sub_476B40",
    "ours": "shell::scenes::action_for",
-   "at": "crates/kdgame/src/shell/scenes.rs:758",
+   "at": "crates/kdgame/src/shell/scenes.rs:779",
    "role": "A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for",
    "verified": "test",
    "wired": true,
@@ -8649,7 +8704,7 @@
   {
    "rva_fn": "sub_476D50",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_up",
-   "at": "crates/kdgame/src/shell/video_menu.rs:431",
+   "at": "crates/kdgame/src/shell/video_menu.rs:470",
    "role": "Отпускание: срабатывает не более одной кнопки ≙ `sub_476D50`.",
    "verified": "test",
    "wired": true,
@@ -8660,7 +8715,7 @@
   {
    "rva_fn": "sub_476D50",
    "ours": "shell::video_menu::VideoMenuImpView::play",
-   "at": "crates/kdgame/src/shell/video_menu.rs:380",
+   "at": "crates/kdgame/src/shell/video_menu.rs:387",
    "role": "≙ `sub_4774C0` и ветка `\"ok\"` у `sub_476D50` — одна и та же проверка `selected < count`.",
    "verified": "test",
    "wired": true,
@@ -8682,7 +8737,7 @@
   {
    "rva_fn": "sub_476E90",
    "ours": "shell::scenes::MenuScene::pump_video",
-   "at": "crates/kdgame/src/shell/scenes.rs:416",
+   "at": "crates/kdgame/src/shell/scenes.rs:430",
    "role": "Feed one input event to the film-list dialog, if it is open.",
    "verified": "none",
    "wired": true,
@@ -8704,7 +8759,7 @@
   {
    "rva_fn": "sub_476E90",
    "ours": "shell::video_menu::VideoMenuImpView::on_key",
-   "at": "crates/kdgame/src/shell/video_menu.rs:459",
+   "at": "crates/kdgame/src/shell/video_menu.rs:498",
    "role": "≙ `sub_476E90` (слот 34) — пять клавиш и ни одной больше. Таблица адресов — в доке модуля.",
    "verified": "test",
    "wired": true,
@@ -8792,8 +8847,8 @@
   {
    "rva_fn": "sub_476F20",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:414",
-   "role": "Нажатие ЛКМ: строка под курсором выбирается, иначе жмётся кнопка.",
+   "at": "crates/kdgame/src/shell/video_menu.rs:444",
+   "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_476F20",
@@ -8814,8 +8869,8 @@
   {
    "rva_fn": "sub_476F90",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:414",
-   "role": "Нажатие ЛКМ: строка под курсором выбирается, иначе жмётся кнопка.",
+   "at": "crates/kdgame/src/shell/video_menu.rs:444",
+   "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_476F90",
@@ -9012,7 +9067,7 @@
   {
    "rva_fn": "sub_4774C0",
    "ours": "shell::video_menu::VideoMenuImpView::play",
-   "at": "crates/kdgame/src/shell/video_menu.rs:380",
+   "at": "crates/kdgame/src/shell/video_menu.rs:387",
    "role": "≙ `sub_4774C0` и ветка `\"ok\"` у `sub_476D50` — одна и та же проверка `selected < count`.",
    "verified": "test",
    "wired": true,
@@ -9067,7 +9122,7 @@
   {
    "rva_fn": "sub_477A90",
    "ours": "shell::scenes::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:522",
+   "at": "crates/kdgame/src/shell/scenes.rs:537",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.",
    "verified": "none",
    "wired": true,
@@ -9089,7 +9144,7 @@
   {
    "rva_fn": "sub_477B4C",
    "ours": "shell::scenes::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:522",
+   "at": "crates/kdgame/src/shell/scenes.rs:537",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.",
    "verified": "none",
    "wired": true,
@@ -9144,7 +9199,7 @@
   {
    "rva_fn": "sub_477BB8",
    "ours": "shell::scenes::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:522",
+   "at": "crates/kdgame/src/shell/scenes.rs:537",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.",
    "verified": "none",
    "wired": true,
@@ -9177,7 +9232,7 @@
   {
    "rva_fn": "sub_478300",
    "ours": "shell::scenes::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:522",
+   "at": "crates/kdgame/src/shell/scenes.rs:537",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.",
    "verified": "none",
    "wired": true,
@@ -9321,7 +9376,7 @@
   {
    "rva_fn": "sub_479E10",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:345",
+   "at": "crates/kdgame/src/shell/scenes.rs:359",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -13463,6 +13518,61 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4A8D90",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4A8D90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4A8DB4",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4A8DB4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4A8DBD",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4A8DBD",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4A8EF0",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4A8EF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4A8EFB",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4A8EFB",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4AAE60",
    "ours": "logic::credits",
    "at": "crates/kdgame/src/logic/credits.rs:1",
@@ -13613,6 +13723,83 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x4acdce",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4ACF00",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4ACF00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4ACF00",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4ACF00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AD020",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AD020",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AD130",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AD130",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AD130",
+   "ours": "shell::double_click::SLOP",
+   "at": "crates/kdgame/src/shell/double_click.rs:83",
+   "role": "Допуск по КАЖДОЙ оси, в пикселях, включительно",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AD130",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AD130",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AD130",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AD130",
+   "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
+   "at": "crates/kdgame/src/shell/video_menu.rs:444",
+   "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4AD130",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -15490,7 +15677,7 @@
   {
    "rva_fn": "sub_4BCA70",
    "ours": "shell::scenes::load_tga",
-   "at": "crates/kdgame/src/shell/scenes.rs:802",
+   "at": "crates/kdgame/src/shell/scenes.rs:823",
    "role": "Картинки меню — 2D-картинки движка, значит грузятся С КЛЮЧОМ ПРОЗРАЧНОСТИ.",
    "verified": "none",
    "wired": true,
@@ -45417,7 +45604,7 @@
   {
    "rva_fn": "sub_630B80",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:345",
+   "at": "crates/kdgame/src/shell/scenes.rs:359",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -46950,7 +47137,7 @@
   {
    "rva_fn": "sub_684F54",
    "ours": "shell::scenes::MenuScene::pump_video",
-   "at": "crates/kdgame/src/shell/scenes.rs:416",
+   "at": "crates/kdgame/src/shell/scenes.rs:430",
    "role": "Feed one input event to the film-list dialog, if it is open.",
    "verified": "none",
    "wired": true,
@@ -46972,7 +47159,7 @@
   {
    "rva_fn": "sub_6862DC",
    "ours": "shell::scenes::MenuScene::entry_film",
-   "at": "crates/kdgame/src/shell/scenes.rs:522",
+   "at": "crates/kdgame/src/shell/scenes.rs:537",
    "role": "≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.",
    "verified": "none",
    "wired": true,
@@ -47049,7 +47236,7 @@
   {
    "rva_fn": "sub_687D24",
    "ours": "shell::scenes::MenuScene::pump_video",
-   "at": "crates/kdgame/src/shell/scenes.rs:416",
+   "at": "crates/kdgame/src/shell/scenes.rs:430",
    "role": "Feed one input event to the film-list dialog, if it is open.",
    "verified": "none",
    "wired": true,
@@ -47071,7 +47258,7 @@
   {
    "rva_fn": "sub_687DD8",
    "ours": "shell::video_menu::ROW_FONT",
-   "at": "crates/kdgame/src/shell/video_menu.rs:115",
+   "at": "crates/kdgame/src/shell/video_menu.rs:122",
    "role": "Шрифт строк списка `[ДИЗ 0x475BAE push 0x687DD8 = 'msg_s']`.",
    "verified": "none",
    "wired": true,
@@ -47104,7 +47291,7 @@
   {
    "rva_fn": "sub_688344",
    "ours": "shell::scenes::MenuScene::pump_options",
-   "at": "crates/kdgame/src/shell/scenes.rs:345",
+   "at": "crates/kdgame/src/shell/scenes.rs:359",
    "role": "Feed one input event to the settings dialog, if it is open.",
    "verified": "test",
    "wired": true,
@@ -48372,7 +48559,7 @@
   {
    "rva_fn": "sub_69B1AF",
    "ours": "shell::video_menu::ROW_COLOR",
-   "at": "crates/kdgame/src/shell/video_menu.rs:119",
+   "at": "crates/kdgame/src/shell/video_menu.rs:126",
    "role": "Цвет строк списка `[ДИЗ 0x475BA7 push 0x69B1AF]` — см. док модуля о том, почему Hex-Rays",
    "verified": "none",
    "wired": true,
@@ -49350,12 +49537,78 @@
   },
   {
    "rva_fn": "sub_70DA40",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA40",
    "ours": "shell::video_menu",
    "at": "crates/kdgame/src/shell/video_menu.rs:1",
    "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x70DA40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA44",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA44",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA48",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA48",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA4C",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA4C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA50",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA54",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA54",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -49373,11 +49626,132 @@
   {
    "rva_fn": "sub_70DA54",
    "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
-   "at": "crates/kdgame/src/shell/video_menu.rs:414",
-   "role": "Нажатие ЛКМ: строка под курсором выбирается, иначе жмётся кнопка.",
+   "at": "crates/kdgame/src/shell/video_menu.rs:444",
+   "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.",
    "verified": "test",
    "wired": true,
    "cited_as": "0x70DA54",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA58",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA58",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA58",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA58",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA5C",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA5C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA60",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA64",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA64",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA68",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA68",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA6C",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA6C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA70",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA70",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA74",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA74",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA78",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA78",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA78",
+   "ours": "shell::double_click::DoubleClick::press",
+   "at": "crates/kdgame/src/shell/double_click.rs:117",
+   "role": "Одно нажатие ЛКМ. `true` ≙ движок взвёл бы `0x70DA78`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x70DA78",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -49389,6 +49763,61 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x70DA78",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA78",
+   "ours": "shell::video_menu::VideoMenuImpView::on_mouse_down",
+   "at": "crates/kdgame/src/shell/video_menu.rs:444",
+   "role": "Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x70DA78",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA7C",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA7C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA7C",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA7C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA80",
+   "ours": "shell::double_click",
+   "at": "crates/kdgame/src/shell/double_click.rs:1",
+   "role": "Двойной клик — то, что оригинал считает САМ, в `CMouse`, а не берёт у Windows.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA80",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DA80",
+   "ours": "shell::video_menu",
+   "at": "crates/kdgame/src/shell/video_menu.rs:1",
+   "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DA80",
    "kind": "module",
    "noisy_symbol": false
   },

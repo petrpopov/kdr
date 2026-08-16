@@ -171,6 +171,18 @@ pub struct MenuScene {
     /// from `(inside, down)`, so one pixel of hand tremor between press and release turned
     /// `Pressed` back into `Hover` and `on_release` fired nothing. `exit` included.
     mouse_down: bool,
+    /// ⭐ Двойной клик ЛКМ ≙ `0x70DA78`, который `CMouse` считает САМА (`sub_4AD130`, `case 12`).
+    ///
+    /// Живёт здесь, рядом с [`Self::mouse_down`], а не внутри диалога, ровно по устройству
+    /// оригинала: снимок мыши один на всех потребителей, и флаг двойного клика в нём взводится
+    /// один раз за нажатие. Правила и адреса — [`crate::shell::double_click`].
+    double_click: crate::shell::double_click::DoubleClick,
+    /// Взведён ли `0x70DA78` ИМЕННО ЭТИМ нажатием — то, что диалог читает из снимка.
+    ///
+    /// Отдельное поле, а не результат по месту: детектор обязан увидеть КАЖДОЕ нажатие, включая
+    /// те, что уходят кнопкам подложки. Иначе клик по `cinematic` в счёт не идёт, «прошлым
+    /// нажатием» остаётся какое-то давнее, и первый же щелчок по строке может оказаться двойным.
+    double_click_now: bool,
 }
 
 impl MenuScene {
@@ -208,6 +220,8 @@ impl MenuScene {
             credits: None,
             mouse: (0, 0),
             mouse_down: false,
+            double_click: Default::default(),
+            double_click_now: false,
         };
         scene.load_active();
         scene
@@ -422,7 +436,8 @@ impl MenuScene {
             }
             UiEvent::MouseDown => {
                 let (x, y) = self.mouse;
-                self.video.as_mut()?.on_mouse_down(x, y)
+                let doubled = self.double_click_now;
+                self.video.as_mut()?.on_mouse_down(x, y, doubled)
             }
             UiEvent::MouseUp => {
                 let (x, y) = self.mouse;
@@ -601,7 +616,13 @@ impl Scene for MenuScene {
         // to get right, exactly as `GameScene::on_event` latches `held_mouse_buttons` ahead of its
         // own overlay guard. Every consumer below reads the flag; nobody re-derives it.
         match event {
-            UiEvent::MouseDown => self.mouse_down = true,
+            // ⭐ Двойной клик считается ЗДЕСЬ и ровно один раз за нажатие -- как `CMouse` считает
+            // его один раз на весь снимок `0x70DA40`, кто бы этот снимок потом ни читал.
+            UiEvent::MouseDown => {
+                self.mouse_down = true;
+                let (x, y) = self.mouse;
+                self.double_click_now = self.double_click.press(x, y, std::time::Instant::now());
+            }
             UiEvent::MouseUp => self.mouse_down = false,
             // ⛔ Alt-Tab away with the button physically held. The matching `MouseUp` is delivered
             // to whatever window took the focus, so without this the flag stays true forever and
@@ -1202,6 +1223,10 @@ mod tests {
     /// проверяет то, чего человек сделать не может.
     #[test]
     fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
+        // ⛔ Замок не для чтения, а для ЗАПИСИ: `new` проходит через `mark_watched("episode1.bik")`
+        // и взводит бит 3 процессного реестра. Без замка этот бит приезжал соседям, которые
+        // сверяют `game.movies` точным значением, — поймано на живом прогоне.
+        let _registry = lock_registry();
         let Some(base) = shipped_game_dir() else {
             eprintln!("skip: дерево игры не смонтировано");
             return;
@@ -1866,6 +1891,108 @@ mod tests {
                 .int(crate::logic::movies::MOVIES_KEY),
             0b101,
             "бит 0 уже стоял, бит 2 обязан уцелеть -- это `|=`, а не `=`"
+        );
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
+    /// ⭐ **Приёмка задачи: двойной клик по строке играет ролик, минуя `ОК`.**
+    ///
+    /// Гоняется СОБЫТИЯМИ сцены, как игрок: движение, нажатие, ДРОЖЬ в один пиксель, отпускание,
+    /// второе нажатие. Дрожь тут не украшение — она и есть проверка допуска `<= 2.0` из
+    /// `sub_4AD130`: тест без движения между нажатием и отпусканием проверял бы жест, недоступный
+    /// человеку, и однажды уже пропустил, что в игре не нажимается ни одна кнопка.
+    ///
+    /// Целится в строку 1 (`intro`) при выборе, стоящем на строке 0, — значит проверяется и то,
+    /// ЧТО именно заиграло: мутант, играющий «выбранное до клика», отдал бы `pub_logo`.
+    #[test]
+    fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        // Биты 0 и 2 -- `pub_logo` и `intro`; строка 1 списка это запись 2 таблицы.
+        with_movie_mask(0b101);
+        let mut menu = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
+        let row = menu
+            .video
+            .as_ref()
+            .expect("VideoMenu несёт диалог")
+            .row_rect(1)
+            .expect("вторая строка списка");
+        let (x, y) = ((row.l + row.r) / 2, (row.t + row.b) / 2);
+        assert_eq!(menu.video.as_ref().map(VideoMenuImpView::selected), Some(0));
+
+        // Первый клик: выбор переезжает на строку 1, ролик НЕ играет.
+        menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+        assert!(matches!(
+            menu.on_event(UiEvent::MouseDown, &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert_eq!(menu.video.as_ref().map(VideoMenuImpView::selected), Some(1));
+        // ⛔ Дрожь руки между нажатием и отпусканием -- ровно один пиксель, внутри допуска.
+        menu.on_event(UiEvent::MouseMove { x, y: y + 1 }, &mut ctx);
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert_eq!(menu.active, "VideoMenu", "одиночный клик никуда не уводит");
+
+        // Второй клик -- он же двойной.
+        let switched = menu.on_event(UiEvent::MouseDown, &mut ctx);
+        assert!(
+            matches!(switched, SceneCmd::Switch(_)),
+            "двойной клик обязан УВЕСТИ на проигрыватель, а не перерисовать список"
+        );
+        // ⭐ И заиграл ИМЕННО `intro`: бит 2 таблицы `0x70BD08`, взведённый верхним циклом
+        // `sub_46BCE0`. Бит 0 (`pub_logo`) стоял и обязан уцелеть.
+        assert_eq!(
+            registry()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .int(crate::logic::movies::MOVIES_KEY),
+            0b101,
+            "маска уже содержала оба бита -- сыграл intro, а не episode1"
+        );
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
+    /// ⛔ Два МЕДЛЕННЫХ клика подряд роликом не становятся: детектор двойного клика — не «второй
+    /// клик по той же строке». Окно проверяется на самом детекторе (там его можно двигать), а
+    /// здесь — что сцена вообще спрашивает детектор, а не играет по любому повторному нажатию.
+    #[test]
+    fn two_clicks_outside_the_double_click_window_do_not_play_anything() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        with_movie_mask(0b1);
+        let mut menu = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
+        // Окно сводится к нулю -- любой второй клик оказывается «поздним».
+        menu.double_click.interval = std::time::Duration::ZERO;
+        let row = menu
+            .video
+            .as_ref()
+            .expect("VideoMenu несёт диалог")
+            .row_rect(0)
+            .expect("первая строка списка");
+        let (x, y) = ((row.l + row.r) / 2, (row.t + row.b) / 2);
+        menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+        for _ in 0..4 {
+            menu.on_event(UiEvent::MouseDown, &mut ctx);
+            menu.on_event(UiEvent::MouseMove { x, y: y + 1 }, &mut ctx);
+            menu.on_event(UiEvent::MouseUp, &mut ctx);
+            menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+        }
+        assert_eq!(
+            menu.active, "VideoMenu",
+            "четыре медленных клика -- и ни одного ролика"
         );
         crate::core::config::init_registry(SystemConfig::default());
     }

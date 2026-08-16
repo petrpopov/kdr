@@ -2,6 +2,7 @@
 pub mod app;
 pub mod assets;
 pub mod credits_roll;
+pub mod double_click;
 pub mod instance;
 pub mod loading_screen;
 pub mod options_screen;
