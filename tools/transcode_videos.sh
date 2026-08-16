@@ -16,8 +16,14 @@ convert() { # <src.bik> <dst-base>
   ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate \
     -of default=nw=1:nk=1 "$1" | cut -d/ -f1 > "$2.fps"
 }
-for name in pub_logo mist_logo intro; do
-  convert "$GAME_DIR/Video/$name.bik" "$GAME_DIR/Video/$name"
+# ⛔ Здесь стоял список из трёх имён — `pub_logo mist_logo intro`, то есть только
+# заставки загрузки. Из-за него пять сюжетных роликов (`episode1..4`, `add_final`)
+# ШИПНУТЫ, но никогда не перегонялись, и меню «Ролики» показывало строку, которая
+# по `ok` не играет ничего. Найдено живым прогоном владельца 2026-08-16.
+# Теперь берём ВСЁ, что лежит в `Video/`, — список файлов задаёт каталог, а не скрипт.
+for src in "$GAME_DIR"/Video/*.bik; do
+  [ -e "$src" ] || continue
+  convert "$src" "${src%.bik}"
 done
 # All menu-decoration loops (bink1..3, logo, rain, sign, heartbeat0, ...).
 for src in "$GAME_DIR"/binks-kdr/*.bik; do
