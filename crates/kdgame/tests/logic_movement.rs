@@ -551,19 +551,38 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
     );
 }
 
-/// M5.7 corpus measurement: combat mode (`sub_5C3800`, `GameScene::combat_mode`) is DERIVED from
-/// vision, not hardcoded -- on a freshly loaded map it can only be on when the player's side has a
-/// body placed at all AND some enemy body is placed for it to see. Reports the real headcounts per
-/// map rather than asserting a number nobody measured.
+/// M5.7 corpus measurement: combat mode (`sub_5C3800`, `GameScene::combat_mode`) is DERIVED, not
+/// hardcoded -- some shipped maps enter IN combat and some do not.
+///
+/// ⛔ **Rewritten 2026-08-16 (P1 К1), and the old version was the finding.** It used to assert
+/// «no player-side body placed ⇒ combat mode cannot be on», on the reading that the flag answers
+/// "does the player's side SEE an enemy". That reading was this port's invention: `sub_5C38F0`
+/// walks the whole entity table with a pure TYPE filter and asks `sub_576A80` (faction relations
+/// out of `alignment.txt`), with no visibility term at all --
+/// `docs/audit/recon-combat-mode-k1-k3.md` §2. `science` places zero player-side bodies and nine
+/// enemy-side ones, and the original enters it in combat exactly as this port now does.
+///
+/// The per-level truth is checked exhaustively against gold tables in `tests/oracle_combat_mode.rs`;
+/// what stays here is only the property this suite cares about — the flag is not a constant.
 #[test]
-fn combat_mode_is_derived_from_vision_not_assumed() {
+fn combat_mode_is_derived_not_assumed() {
     if !corpus_available() {
         eprintln!("skip: KDR game dir unavailable");
         return;
     }
-    let maps = ["h_house", "science", "bar", "police_dept", "radar"];
+    // `command` is one of the three shipped maps whose whole population is neutral to `player`
+    // (`oracle/gold/combat_mode_at_load.tsv`); the rest carry hostiles.
+    let maps = [
+        "h_house",
+        "science",
+        "bar",
+        "police_dept",
+        "radar",
+        "command",
+    ];
     let mut checked = 0usize;
     let mut saw_combat = false;
+    let mut saw_peace = false;
     for level in maps {
         let Some(scene) = load(level) else {
             continue;
@@ -581,26 +600,22 @@ fn combat_mode_is_derived_from_vision_not_assumed() {
             "{level}: {player} player-side / {enemy} enemy-side bodies -> combat_mode={}",
             scene.combat_mode()
         );
-        if player == 0 || enemy == 0 {
-            assert!(
-                !scene.combat_mode(),
-                "{level}: nobody on the player's side to see an enemy (or no enemy at all), so \
-                 combat mode cannot be on -- a hardcoded `true` would show up exactly here"
-            );
-        }
         saw_combat |= scene.combat_mode();
+        saw_peace |= !scene.combat_mode();
         checked += 1;
     }
     assert!(
         checked >= 3,
         "expected at least 3 maps to load, got {checked}"
     );
-    // Measured: `h_house` places exactly one player-side body, and it really does see one of that
-    // map's 21 enemy-side bodies through `vision::body_visible` -- so the flag is not hardcoded
-    // `false` either. If this ever fires, the vision wiring stopped answering, which is a finding.
     assert!(
         saw_combat,
-        "no map reported combat mode ON -- vision is no longer driving the flag at all"
+        "no map reported combat mode ON -- the flag is stuck at `false`"
+    );
+    assert!(
+        saw_peace,
+        "every map reported combat mode ON -- the flag is stuck at `true`, and `command` is the \
+         map that proves it should not be"
     );
 }
 

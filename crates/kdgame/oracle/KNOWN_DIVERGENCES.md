@@ -2346,10 +2346,14 @@ vision. Recorded here per this crate's own convention (see every entry above).
   `logic::vision`'s own module doc's "no fog of war" section. `GameScene::visible_bodies` recomputes
   fresh on every call (currently only from `GameScene::select`'s own diagnostic line), with no
   cached per-tile memory of anything ever seen.
-- **PARTLY CLOSED in M5.7: a team-wide visibility aggregator now exists, but only as a BOOLEAN.**
-  `GameScene::recompute_combat_mode` asks "does ANY player-side body see ANY enemy-side body" (the
-  original's own `sub_5C38F0`) to derive combat mode. There is still no per-target team visibility
-  (`is this specific enemy visible to my side`), which is what a fog/marker layer would need.
+- ⛔ **REVOKED 2026-08-16: combat mode was never a visibility aggregator.** This entry used to read
+  "a team-wide visibility aggregator now exists, but only as a BOOLEAN — `recompute_combat_mode`
+  asks *does ANY player-side body see ANY enemy-side body*". That was this port's invention:
+  `sub_5C38F0` walks the whole entity table with a pure TYPE filter and asks `sub_576A80` (faction
+  relations), with no visibility, distance or line-of-sight term anywhere in it
+  (`docs/audit/recon-combat-mode-k1-k3.md` §2.1, disassembler-grounded). The invented vision term
+  is what made combat mode flicker mid-walk. There is still no per-target team visibility (`is this
+  specific enemy visible to my side`), which is what a fog/marker layer would need.
 - **No on-screen visibility overlay.** The task's own "минимально" bar is met by
   `GameScene::select`'s stderr `sees=[...]` list (the same diagnostic line M5.5a already extended
   for movement stats); this direct-`wgpu` scene has no text/HUD compositing path to draw a real
@@ -5692,3 +5696,45 @@ cell_y)` рядом с предметом») была неверна в РЕЦЕ
 * **`GameScene::debug_end_turn` намеренно НЕ проходит проверку выхода** — иначе захват-харнесс мог
   бы уронить карту из-под себя, припарковав отряд на стыке. Живой путь только через `Enter` и
   кнопку панели.
+
+## Боевой режим — К1/К2/К3 (2026-08-16)
+
+Разбор целиком — `docs/audit/recon-combat-mode-k1-k3.md`. Золотые таблицы —
+`oracle/gold/combat_hostile_faction.tsv`, `combat_hostile_placements.tsv`,
+`combat_mode_at_load.tsv`; тест — `tests/oracle_combat_mode.rs`.
+
+### Закрыто
+
+* **К1. Предикат враждебности больше не выдуман.** Было `turn::side_of_team(team) == Enemy`
+  (колонка `team`), стало `alignment.is_enemy("player", subteam)` ≙ `sub_576A80`. Расходились на
+  **101 расстановке из 3983**; на `command`, `factory` и `suburbia` порт включал бой там, где
+  оригинал не включил бы его ни разу.
+* **К1. Видимость из предиката убрана.** Она была решением порта, а не оригинала, и была
+  единственным источником симптома «комбат мод включается и выключается посреди врагов».
+* **К2. Тихий ресинк `sub_5C3AC0` заведён** (`GameScene::resync_combat_mode_silently`) и стоит
+  ровно там, где его зовёт оригинал, — перед сборкой уровня, до громкого пересчёта.
+
+### Расхождения, которые эта работа ЗНАЕТ и оставляет
+
+* ⚠️ **Личные счёты `EnemyDetector+0x44` не перенесены.** Оригинал держит вторую карту —
+  «id фракции → id СУЩНОСТЕЙ», и техника/робот без «мозга» проверяется по ней
+  ([ДИЗ] `0x576C00..0x576C41`). На свежем уровне она пуста, поэтому исход тот же; наполняет её
+  обработчик агрессии `sub_575330`, а его в порте нет.
+* ⚠️ **Отношения в порте статичны.** `sub_575330` меняет карты врагов/друзей в рантайме
+  (выстрелил в мирного — его фракция становится враждебной) и шлёт событие `9`. Порт читает
+  `alignment.txt` один раз на загрузке и больше не трогает ⇒ мирный, ставший враждебным, боевой
+  режим не включит.
+* ⛔ **К3 закрыта ОТРИЦАТЕЛЬНО: событий порт не шлёт и слать пока нечему.** Оригинал шлёт `0x18`
+  при входе в бой и `0x17` при выходе, оба под гейтом `[+0x11]`, а гейт этот — **«мы не в середине
+  загрузки сейва»** (единственный писатель `sub_5C3830` зовётся из сериализатора чанка
+  `game_logic`, `sub_50E9C0`). Ни подписчика на `0x17`/`0x18` в образе не найдено (интерфейс
+  опрашивает режим сам, [ДИЗ] `0x467B40..0x467B71`), ни сейвов у порта нет. Заводить и то и другое
+  сейчас = писать код, который никто не вызовет, — ровно дефект аудита 2026-08-08.
+* ⛔ **Байт `+0x12` («сценарий держит пошаговый движок») не перенесён**: его пишут только акты
+  `PoL` ([ДИЗ] `0x630BCB`, `0x63331C`), интерпретатора актов в порте нет.
+* ⚠️ **Чем именно труп выпадает из предиката — UNRESOLVED.** Порт хранит своё правило «мёртвый
+  никому не враг»; у оригинала кандидат — бит `0x100000` в `entity+8`, но маска обхода `0x3B0000`
+  его не отсеивает, значит отсев живёт в «мозге» (`entity+0x14`) либо где-то ещё.
+* ⚠️ **Момент пересчёта — надмножество.** Оригинал подписан на четыре сигнала (`7`, `9`, `14`,
+  `15`), порт пересчитывает чаще. Пока предикат не зависит ни от чего, что меняется между
+  сигналами, разницы это не даёт.

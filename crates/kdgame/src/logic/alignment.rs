@@ -37,6 +37,16 @@ use std::collections::BTreeMap;
 
 use super::table::{Table, TableError};
 
+/// The one faction the engine looks up BY NAME: `sub_576A80` builds its whole answer out of
+/// `enemies[ id["player"] ]`, and the literal `"player"` is pushed right there in the function
+/// body ([ДИЗ] `0x576A80`, string in `EnemyDetector::sub_575330` too).
+///
+/// ⭐ It is the FIRST row of the shipped `alignment.txt`, and that is why the id counter matters:
+/// [ДИЗ] `0x576360` is `mov dword ptr [ecx+0x40], 1` before the loader runs, so ids start at ONE.
+/// Had they started at zero, `player` would have got `0` and `sub_576A80`'s own `pid == 0` guard
+/// would have switched combat mode off for the whole game.
+pub const PLAYER_FACTION: &str = "player";
+
 /// The relation codes the original names in its own log line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Relation {

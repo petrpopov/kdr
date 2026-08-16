@@ -925,28 +925,29 @@ pub struct GameScene {
     /// reproducible. ⚠️ What the ORIGINAL seeds its generators with is unresolved (recon note
     /// `0x510BE0`), so this is the port's own choice and not a recovered one.
     rng: Lehmer,
-    /// M5.7: `sub_5C3800`'s global flag, no longer a TODO -- **combat mode**, i.e. "does the player's
-    /// side currently SEE a hostile body". `sub_5C3800` itself answers `*(dword_7112EC + 16) == 0`,
-    /// and that byte is `1` exactly while a hostile body is visible: `sub_5C3D60` recomputes
-    /// `sub_5C38F0()` ("is any hostile entity visible") and, on a change, enters
-    /// (`sub_5C39D0`) or leaves (`sub_5C3AE0`) combat. Everything that reads it reads it INVERTED --
-    /// hence the name here and on every parameter this is passed to: `true` = in combat = MP
-    /// accounting on.
+    /// M5.7: `sub_5C3800`'s global flag -- **combat mode**, i.e. "is there a body hostile to the
+    /// PLAYER'S FACTION on this level at all". `sub_5C3D60` recomputes `sub_5C38F0()` and, on a
+    /// change, enters (`sub_5C39D0`, event `0x18`) or leaves (`sub_5C3AE0`, event `0x17`) combat.
+    /// Everything that reads it reads it INVERTED -- hence the name here and on every parameter
+    /// this is passed to: `true` = in combat = MP accounting on.
     ///
-    /// **Evidence level: Hex-Rays only.** None of `sub_5C3800`/`sub_5C3A80`/`sub_5C38F0`/`sub_5C3D60`
-    /// has been walked instruction-by-instruction, and the "hostile AND visible" reading of
-    /// `sub_576A80` is an inference from context, not a recovered signature (recon note `0x5C3800`,
-    /// status `partial`). What it gates, per that same note: MP deduction (`sub_518DF0`), the
+    /// ⛔ **`sub_5C3800` returns the OPPOSITE of this field**, and the reading is now a
+    /// disassembler fact rather than a Hex-Rays guess: `0x5C3800` is
+    /// `cmp byte [ecx+0x10], al; sete al`, i.e. "NOT in combat", and its consumer
+    /// (`0x468328`) takes the `"--"` branch exactly when it answers non-zero.
+    ///
+    /// ⭐ **There is NO visibility term in the original's predicate** -- see
+    /// [`Self::recompute_combat_mode`] and `docs/audit/recon-combat-mode-k1-k3.md` §2.
+    /// What it gates, per recon note `0x5C3800`: MP deduction (`sub_518DF0`), the
     /// accessibility overlay (`sub_530530`: out of combat EVERY reachable hex is in range), the
     /// cursor's price/shortfall readout (`sub_572470`), and turn passing (`sub_557150`: out of
     /// combat the PLAYER's turn does not pass at all).
     ///
-    /// Derived by [`Self::recompute_combat_mode`] from this port's own vision
-    /// (`crate::logic::vision`), which really can answer "does body A see body B"; see that method
-    /// for exactly when it is recomputed and what that approximates.
+    /// Derived by [`Self::recompute_combat_mode`] from the level's POPULATION and
+    /// `alignment.txt`, which is what the original derives it from.
     combat_mode: bool,
     /// M5.7 test/capture pin for [`Self::combat_mode`] -- [`Self::debug_pin_combat_mode`]'s own doc.
-    /// `None` in every ordinary session: the flag is then whatever vision says.
+    /// `None` in every ordinary session: the flag is then whatever the population says.
     combat_mode_override: Option<bool>,
     /// M11-fix test/capture seam: what the LAST shot this scene resolved was told about its
     /// target's back ([`attack::Target::from_rear`]), or `None` before any shot.
@@ -3273,6 +3274,15 @@ impl GameScene {
         // by index and nothing says who that index IS or where it started -- which made "what
         // happened on the map" unanswerable after the fact.
         scene.log_population_roster();
+        // `sub_5C2A50`'s own order, and the reason `sub_5C3AC0` exists at all: the game logic is
+        // reset QUIETLY first (`sub_5C2970` -> `sub_5C3AC0`, no MP handout, no event), and only
+        // then does the level get built and the loud recompute (`sub_5C3D60(1)`) run over it. Here
+        // that is `resync_combat_mode_silently` followed by `pump_turn_ring`'s own
+        // `refresh_combat_mode` -- without the silent one the ctor's `combat_mode: true` would
+        // read as a CHANGE on any level whose population is not hostile (`command`, `factory`,
+        // `suburbia` in the shipped corpus), and the port would hand out a full turn's MP on the
+        // way in. See `docs/audit/recon-combat-mode-k1-k3.md` §3.
+        scene.resync_combat_mode_silently();
         scene.pump_turn_ring();
         scene.select_on_level_entry();
         Ok(scene)
@@ -9979,11 +9989,13 @@ impl GameScene {
     }
 
     /// [`Self::visible_bodies_matching`]'s question reduced to a yes/no, **and evaluated lazily**:
-    /// stops at the first target that answers `true` instead of tracing every remaining one. The
-    /// one caller that only ever asked `!is_empty()` is [`Self::recompute_combat_mode`], which runs
-    /// once per turn start and per finished walk over every player-vs-enemy PAIR on the map --
-    /// collecting the whole list there paid for a full triangle trace to every hostile body beyond
-    /// the first visible one, all of it discarded by the very next expression.
+    /// stops at the first target that answers `true` instead of tracing every remaining one --
+    /// collecting the whole list only to ask `!is_empty()` paid for a full triangle trace to every
+    /// body beyond the first visible one, all of it discarded by the very next expression.
+    ///
+    /// ⚠️ It used to serve [`Self::recompute_combat_mode`] as well. It no longer does: the
+    /// original's combat predicate has no visibility term at all
+    /// (`docs/audit/recon-combat-mode-k1-k3.md` §2.1).
     ///
     /// `false` (not `None`) when there is no grid or no [`Self::spectator_of`] for `index` at all:
     /// a body that cannot look cannot see anybody, which is the only thing a caller of THIS shape
@@ -10000,8 +10012,8 @@ impl GameScene {
     /// **`keep` runs BEFORE the trace, and that is the whole point of this method existing.** A
     /// `vision::body_visible` call ends in a triangle-level occlusion trace against
     /// [`Self::world_trace`] -- by a wide margin the most expensive thing on this path -- so a
-    /// caller that only cares about SOME of the bodies (`Self::recompute_combat_mode`: only hostile
-    /// ones) must say so here rather than filter the answer afterwards. An M5.7 revision did filter
+    /// caller that only cares about SOME of the bodies (`Self::ai_target_for`: only hostile ones)
+    /// must say so here rather than filter the answer afterwards. An M5.7 revision did filter
     /// afterwards, paying for a full occlusion trace to every friendly and civilian body on the map
     /// only to discard it.
     #[must_use]
@@ -10050,57 +10062,81 @@ impl GameScene {
         )
     }
 
-    /// M5.7: `sub_5C3D60`'s own question -- **is the player's side currently looking at a hostile
-    /// body**, i.e. is combat mode on ([`Self::combat_mode`]'s own doc for what that gates and how
-    /// weak the evidence for the flag itself is).
+    /// `sub_576A80` -- **is this placement an enemy of the PLAYER'S FACTION**, the one question
+    /// combat mode is built out of. Reported by `docs/audit/recon-combat-mode-k1-k3.md` §2.2,
+    /// where the direction of the lookup is settled by the disassembler.
     ///
-    /// Reproduced with the machinery this port actually has: for every body of
-    /// [`turn::Side::Player`], ask [`Self::visible_bodies`] (`vision::body_visible`, M5.6: sight
-    /// cone off the body's own `people.txt` row plus a real triangle-level occlusion trace) whether
-    /// it sees any body of [`turn::Side::Enemy`]. Short-circuits on the first pair that answers yes.
+    /// The original reads it off `EnemyDetector` (singleton `sub_576080`), whose relation maps are
+    /// loaded from `Scripts/Logic/alignment.txt` (`sub_576C80`, string `0x694270`) -- the very
+    /// table [`crate::logic::alignment`] already parses. In terms this port has:
     ///
-    /// **Three deliberate approximations, none of them silent:**
-    /// * *Which bodies count as "hostile"* is [`turn::side_of_team`]`== Some(Side::Enemy)` -- the
-    ///   `team` column, this port's only notion of sides at all. The original asks `sub_576A80`
-    ///   (entity walk `sub_5205F0`, mask `1792`, side `255`), whose exact predicate recon labels a
-    ///   GUESS from context; a real faction-relations table would go here.
-    /// * *Only the PLAYER's side does the looking.* The original's own entity walk is not restricted
-    ///   that way in any recovered code -- but every consumer of the flag (`sub_557150`'s "the
-    ///   player's turn does not pass", the player's own accessibility overlay) is player-facing, and
-    ///   `sub_576080` (the entity the question is asked ON BEHALF OF) is by every indication the
-    ///   player. Recorded rather than assumed away.
-    /// * *When it is recomputed*: once per frame ([`Self::pump_turn_ring`]), plus at the end of
-    ///   every walk this scene drives and after a stance change -- not on a visibility event. The
-    ///   original subscribes `sub_5C3A80` to one, so it flips the instant a body steps into view,
-    ///   including MID-walk. The REFILL that comes with the flip (`sub_5C39D0`, and the MP half of
-    ///   `sub_5C3AE0`) is reproduced -- [`Self::restore_mp_on_combat_flip`]; what is still not is
-    ///   interrupting a route already under way, since [`crate::logic::movement::MovingBody`]
-    ///   snapshots the flag when the activity is built. See `oracle/KNOWN_DIVERGENCES.md`.
+    /// * a body of [`turn::Side::Player`] is never hostile -- the original's first line is
+    ///   `if (side(entity) == 4) return false`;
+    /// * everything that is neither [`turn::Side::Enemy`] nor [`turn::Side::Civilian`] is not
+    ///   hostile either: vehicles (`team none`) and traders (empty `team`) carry no faction at
+    ///   all, and the original sends them into its per-ENTITY grudge map (`EnemyDetector+0x44`),
+    ///   which is empty on a fresh level;
+    /// * the rest are hostile exactly when their `subteam` is in the `player` row's own `enemies`
+    ///   list -- `enemies[id["player"]].contains(id[subteam])`, [ДИЗ] `0x576BA0..0x576BE5`. The
+    ///   lookup is ONE-WAY and is NOT symmetrised ([`crate::logic::alignment::Alignment::is_enemy`]
+    ///   already gets this right).
+    ///
+    /// ⛔ **This replaces `turn::side_of_team(team) == Enemy`**, which was this port's own
+    /// invention and disagrees with the original on **101 of the 3983 shipped placements** --
+    /// every `enemy`-team body whose faction is `syndicate`, `new_order`, `rich_guard`,
+    /// `trade_coalition`, `bar_guard`, `pub_security` or `none`. On `command`, `factory` and
+    /// `suburbia` the old rule turned combat mode on where the original never would. The measured
+    /// table is `oracle/gold/combat_hostile_placements.tsv`.
+    ///
+    /// A dead body is nobody's enemy. ⚠️ **Which field the ORIGINAL drops a corpse by is not
+    /// proved** -- `entity+8 & 0x100000` looks like the death bit, but the walk's own mask
+    /// (`0x3B0000`) does not filter it out, so the exclusion may live in the missing "brain"
+    /// pointer instead (recon §4.1, UNRESOLVED). The effect is the same either way.
     #[must_use]
-    fn recompute_combat_mode(&self) -> bool {
-        let hostile: HashSet<usize> = self
-            .population_placements
-            .iter()
-            .enumerate()
-            .filter(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
-            .map(|(index, _)| index)
-            .collect();
-        if hostile.is_empty() {
+    fn is_hostile_to_player(&self, index: usize) -> bool {
+        let Some(placement) = self.population_placements.get(index) else {
+            return false;
+        };
+        match turn::side_of_team(&placement.team) {
+            Some(turn::Side::Enemy | turn::Side::Civilian) => {}
+            _ => return false,
+        }
+        if placement.health.is_some_and(|health| health.is_dead()) {
             return false;
         }
-        self.population_placements
-            .iter()
-            .enumerate()
-            .filter(|(_, placement)| {
-                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
-            })
-            .any(|(index, _)| {
-                // The hostile filter is handed DOWN, so only player-vs-enemy pairs are ever traced
-                // (`Self::visible_targets`'s own doc on why filtering afterwards is not the same
-                // thing), and the trace stops at the FIRST hostile body that is visible
-                // (`Self::sees_any_matching`) rather than building a list nothing reads.
-                self.sees_any_matching(index, |other| hostile.contains(&other))
-            })
+        self.alignment
+            .is_enemy(alignment::PLAYER_FACTION, &placement.subteam)
+    }
+
+    /// `sub_5C38F0` -- **does a body hostile to the player's faction exist on this level**, i.e.
+    /// is combat mode on ([`Self::combat_mode`]'s own doc for what that gates).
+    ///
+    /// ⭐⭐ **There is no visibility, distance or line-of-sight term in this, and that is a
+    /// measured fact, not a simplification.** The original walks the global entity table
+    /// (`sub_516550` -> `unk_70F648`, 256 slots, emptied by the atexit destructor `sub_67EF10`)
+    /// with the widest possible filter (`sub_5205F0(.., 0x700, 0xFF, 0x3B0000)`), and the whole
+    /// step function `sub_513AF0` is three bit-masks over `entity+8` -- a TYPE filter. The only
+    /// thing that narrows the walk is [`Self::is_hostile_to_player`].
+    ///
+    /// ⛔ **This is the fix for «комбат мод включается и выключается посреди врагов».** Until
+    /// 2026-08-16 this method asked `vision::body_visible` for every player-vs-enemy pair and was
+    /// re-run on every step of every walk, so the flag flickered as bodies moved in and out of
+    /// sight. The flicker was the port's, not the original's: `PLAN.md`'s warning that «мерцание
+    /// может быть ОРИГИНАЛОМ» rested on a [ВЫВ] reading of `sub_5C38F0` that the disassembler now
+    /// contradicts (`docs/audit/recon-combat-mode-k1-k3.md` §2.1).
+    ///
+    /// ⚠️ It also answers the live-run question «`h_house` грузится сразу В БОЮ — верно ли это?»
+    /// with **yes**: 19 of its placements are hostile to `player`
+    /// (`oracle/gold/combat_mode_at_load.tsv`), so the original enters that level in combat too.
+    ///
+    /// *When it is recomputed* is now the cheap part of the question. The original subscribes
+    /// `sub_5C3A80` to four signals (`7`, `9`, `14`, `15`; `9` is «relations changed», emitted by
+    /// `EnemyDetector`'s own aggression handler `sub_575330`); this port recomputes on a superset
+    /// of those moments, and since the predicate no longer depends on anything that changes
+    /// between them, recomputing more often can no longer change the answer.
+    #[must_use]
+    fn recompute_combat_mode(&self) -> bool {
+        (0..self.population_placements.len()).any(|index| self.is_hostile_to_player(index))
     }
 
     /// M5.7: whether combat mode is currently on ([`Self::combat_mode`]'s own doc) -- for a
@@ -10113,16 +10149,47 @@ impl GameScene {
     /// M5.7 test/capture seam: PINS [`Self::combat_mode`] to a chosen value, the same "supply the
     /// input explicitly instead of letting the scene derive it" convention
     /// [`Self::set_clock_seconds`] already establishes for the animation clock. The pin sticks:
-    /// [`Self::refresh_combat_mode`] honours it instead of asking vision, so a test can drive a
-    /// whole turn cycle in a chosen mode. Pass `None` to hand the decision back to vision.
+    /// [`Self::refresh_combat_mode`] honours it instead of asking the population, so a test can
+    /// drive a whole turn cycle in a chosen mode. Pass `None` to hand the decision back.
     pub fn debug_pin_combat_mode(&mut self, in_combat: Option<bool>) {
         self.combat_mode_override = in_combat;
         self.refresh_combat_mode();
     }
 
+    /// Test/capture seam: writes [`Self::combat_mode`] RAW, with none of the side effects
+    /// [`Self::refresh_combat_mode`] carries and without touching [`Self::combat_mode_override`].
+    ///
+    /// It exists for exactly one reason: the difference between the loud writer and the silent one
+    /// ([`Self::resync_combat_mode_silently`]) shows only when the flag actually CHANGES, and every other
+    /// public route into the flag either pins an override (which then suppresses the change) or is
+    /// the loud writer itself. Without this a test could not put the scene into the one state that
+    /// tells the two apart -- see `tests/oracle_combat_mode.rs`.
+    pub fn debug_force_combat_flag(&mut self, in_combat: bool) {
+        self.combat_mode = in_combat;
+    }
+
+    /// `sub_5C3AC0` -- **the SILENT resync**, the second writer of the flag the original has and
+    /// this port did not (`PLAN.md` К2, closed by `docs/audit/recon-combat-mode-k1-k3.md` §3).
+    ///
+    /// It stores the freshly computed flag and does nothing else: no MP handout, no event. Its one
+    /// caller is `sub_5C2970`, the game-logic RESET, reached from `sub_5C2A50` (entering a level) --
+    /// so the shape is «reset the logic quietly, build the level, then run the loud version
+    /// (`sub_5C3D60(1)`) once it stands». The `PLAN.md` guess that it exists to swallow surplus MP
+    /// handouts during flicker did NOT hold up.
+    ///
+    /// ⛔ Its third statement, `[esi+0x12] = 0`, is deliberately NOT reproduced: that byte is
+    /// «a script act is forcing the turn engine on», written only by `PoL` acts
+    /// ([ДИЗ] `0x630BCB`, `0x63331C`) and read only by the logic tick (`sub_46B900`). This port has
+    /// no act interpreter, so a field for it would be a field nothing ever raises.
+    pub fn resync_combat_mode_silently(&mut self) {
+        self.combat_mode = self
+            .combat_mode_override
+            .unwrap_or_else(|| self.recompute_combat_mode());
+    }
+
     /// M5.7: re-derives [`Self::combat_mode`] -- from [`Self::combat_mode_override`] when a
-    /// test/capture pinned one, from vision ([`Self::recompute_combat_mode`]) otherwise. Called at
-    /// the start of every turn and at the end of every walk this scene drives.
+    /// test/capture pinned one, from the population ([`Self::recompute_combat_mode`]) otherwise.
+    /// Called at the start of every turn and at the end of every walk this scene drives.
     ///
     /// A flag that actually CHANGED value drops the cached move-range overlay: this port's own
     /// out-of-combat range is unbounded (`Self::overlay_anchor_budget_hexes`), so the highlight's

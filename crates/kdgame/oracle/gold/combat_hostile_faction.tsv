@@ -1,0 +1,18 @@
+# снято по ШИПНУТЫМ ДАННЫМ алгоритмом из дизассемблера -- tools/gen_gold_combat_mode.py
+subteam	force_id	hostile_to_player
+player	1	0
+police	2	1
+syndicate	3	0
+mercenaries	4	1
+trade_coalition	5	0
+bar_guard	6	0
+pub_security	7	0
+samlee	8	0
+s_service	9	1
+army	10	1
+crusader	11	1
+rich_guard	12	0
+new_order	13	0
+paladins	14	0
+none	0	0
+net_takoy	0	0
