@@ -222,9 +222,40 @@ pub struct VideoWidget {
     source: Box<dyn FrameSource>,
     region: (i32, i32, i32, i32), // x0,y0,x1,y1
     scratch: Canvas,
+    /// Вписывать кадр с сохранением пропорций (чёрные поля), а не растягивать на весь
+    /// прямоугольник. См. [`VideoWidget::new_letterboxed`].
+    letterbox: bool,
 }
 impl VideoWidget {
     pub fn new(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32)) -> Self {
+        Self::build(source, region, false)
+    }
+
+    /// ⚠️ **РЕШЕНИЕ ПОРТА** (владелец, 2026-08-16): «все ролики должны играться с нативным
+    /// соотношением сторон».
+    ///
+    /// Полноэкранные ролики шипнуты в ДВУХ разных пропорциях [ДАН, `ffprobe` по `Video/*.bik`]:
+    /// `intro`, `pub_logo`, `mist_logo` — `800×600` (4:3, ровно холст), а `episode1..4` и
+    /// `add_final` — **`640×320`**, то есть 2:1. Растягивание второго набора на `800×600` плющило
+    /// картинку по вертикали — это и увидел владелец.
+    ///
+    /// Кадр вписывается в прямоугольник целиком по большей стороне и центрируется; остаток
+    /// заливается чёрным. Для `640×320` в `800×600` это даёт `800×400` и по 100 пикселей поля
+    /// сверху и снизу.
+    ///
+    /// ⚠️ **Чего здесь НЕ доказано:** масштабировал ли оригинал такой ролик до ширины экрана или
+    /// показывал его `640×320` пиксель-в-пиксель по центру. Bink рисует своим кодом, и в корпусе
+    /// это не снято. Обе версии сохраняют пропорции, то есть требование владельца выполняют;
+    /// выбрана вписывающая, потому что она не зависит от разрешения окна. UNRESOLVED.
+    ///
+    /// ⛔ Декорации меню (`bink1..3`, `logo`, `rain`) сознательно НЕ переведены на этот путь:
+    /// их прямоугольники заданы таблицей интерфейса, и менять им раскладку — отдельная задача
+    /// с отдельным замером.
+    pub fn new_letterboxed(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32)) -> Self {
+        Self::build(source, region, true)
+    }
+
+    fn build(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32), letterbox: bool) -> Self {
         let (w, h) = (
             (region.2 - region.0).max(1) as u32,
             (region.3 - region.1).max(1) as u32,
@@ -233,20 +264,45 @@ impl VideoWidget {
             source,
             region,
             scratch: Canvas::new(w, h),
+            letterbox,
         }
     }
+
+    /// Куда лёг бы кадр `fw × fh` внутри прямоугольника `rw × rh`: `(x, y, w, h)`.
+    ///
+    /// Целочисленно и без деления на ноль. При `letterbox == false` возвращает весь прямоугольник,
+    /// то есть прежнее поведение — растянуть.
+    #[must_use]
+    pub fn fit(letterbox: bool, rw: u32, rh: u32, fw: u32, fh: u32) -> (u32, u32, u32, u32) {
+        if !letterbox || fw == 0 || fh == 0 {
+            return (0, 0, rw, rh);
+        }
+        // Ширина, при которой высота ровно `rh`, и наоборот. Берём ту, что влезает.
+        let w = (rh as u64 * fw as u64 / fh as u64).min(rw as u64) as u32;
+        let h = (rw as u64 * fh as u64 / fw as u64).min(rh as u64) as u32;
+        let (w, h) = (w.max(1), h.max(1));
+        ((rw - w) / 2, (rh - h) / 2, w, h)
+    }
+
     /// Pull the next frame (if due) and nearest-scale it into the region-sized scratch canvas.
     pub fn tick(&mut self, dt: Duration) {
         let (rw, rh) = (self.scratch.w, self.scratch.h);
+        let letterbox = self.letterbox;
         if let Some((buf, fw, fh)) = self.source.next_rgba(dt) {
-            for y in 0..rh {
-                for x in 0..rw {
-                    let sx = (x * fw / rw).min(fw - 1);
-                    let sy = (y * fh / rh).min(fh - 1);
+            let (ox, oy, dw, dh) = Self::fit(letterbox, rw, rh, fw, fh);
+            if letterbox && (dw != rw || dh != rh) {
+                // Поля — чёрные и НЕПРОЗРАЧНЫЕ: кадр кладётся `blit_opaque`, и прозрачная альфа
+                // здесь протащила бы в кадр то, что лежало под роликом.
+                self.scratch.px.fill(0xFF00_0000);
+            }
+            for y in 0..dh {
+                for x in 0..dw {
+                    let sx = (x * fw / dw).min(fw - 1);
+                    let sy = (y * fh / dh).min(fh - 1);
                     let i = ((sy * fw + sx) * 4) as usize;
                     let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
                     let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
-                    self.scratch.px[(y * rw + x) as usize] = argb;
+                    self.scratch.px[((y + oy) * rw + x + ox) as usize] = argb;
                 }
             }
         }
@@ -280,6 +336,55 @@ mod widget_tests {
             false
         }
     }
+    /// ⭐ Настоящие числа шипнутых роликов, а не выдуманные: `episode1..4` и `add_final` — это
+    /// `640×320`, а холст — `800×600` [ДАН, `ffprobe` по `Video/*.bik`]. Вписанный кадр обязан
+    /// стать `800×400` с полями по 100 пикселей сверху и снизу.
+    #[test]
+    fn a_two_to_one_film_is_letterboxed_into_the_four_to_three_canvas() {
+        assert_eq!(
+            VideoWidget::fit(true, 800, 600, 640, 320),
+            (0, 100, 800, 400)
+        );
+        // Ролик РОВНО по холсту полей не получает вовсе -- обе стороны границы.
+        assert_eq!(VideoWidget::fit(true, 800, 600, 800, 600), (0, 0, 800, 600));
+        // Высокий кадр зажимается по высоте, поля уходят по бокам.
+        assert_eq!(
+            VideoWidget::fit(true, 800, 600, 300, 600),
+            (250, 0, 300, 600)
+        );
+        // ⛔ Без флага поведение прежнее -- растянуть. Это сторожит декорации меню.
+        assert_eq!(
+            VideoWidget::fit(false, 800, 600, 640, 320),
+            (0, 0, 800, 600)
+        );
+        // Вырожденный источник не делит на ноль.
+        assert_eq!(VideoWidget::fit(true, 800, 600, 0, 0), (0, 0, 800, 600));
+    }
+
+    /// Поля обязаны быть ЧЁРНЫМИ и непрозрачными: кадр кладётся `blit_opaque`, и прозрачная
+    /// альфа протащила бы в кадр то, что лежало под роликом.
+    #[test]
+    fn the_letterbox_bars_are_opaque_black_not_leftover_pixels() {
+        // Источник 2×1 (2:1) в прямоугольник 4×4 -> кадр 4×2, поля по строке сверху и снизу.
+        struct Wide;
+        impl FrameSource for Wide {
+            fn next_rgba(&mut self, _dt: Duration) -> Option<(&[u8], u32, u32)> {
+                Some((&[255, 0, 0, 255, 255, 0, 0, 255], 2, 1))
+            }
+            fn finished(&self) -> bool {
+                false
+            }
+        }
+        let mut vw = VideoWidget::new_letterboxed(Box::new(Wide), (0, 0, 4, 4));
+        vw.tick(Duration::from_millis(16));
+        let mut c = Canvas::new(4, 4);
+        vw.composite(&mut c);
+        assert_eq!(VideoWidget::fit(true, 4, 4, 2, 1), (0, 1, 4, 2));
+        assert_eq!(c.px[0], 0xFF00_0000, "верхнее поле обязано быть чёрным");
+        assert_eq!(c.px[4], 0xFFFF_0000, "первая строка кадра -- красная");
+        assert_eq!(c.px[12], 0xFF00_0000, "нижнее поле обязано быть чёрным");
+    }
+
     #[test]
     fn composites_scaled_frame_into_canvas() {
         let mut vw = VideoWidget::new(Box::new(Solid), (10, 10, 14, 14)); // 4×4 region

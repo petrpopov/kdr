@@ -40,7 +40,7 @@ impl FilmScene {
         );
         let first = sources.remove(0);
         Self {
-            current: VideoWidget::new(first, (0, 0, 800, 600)),
+            current: VideoWidget::new_letterboxed(first, (0, 0, 800, 600)),
             queue: sources.into(),
             next: Some(FilmNext::Ready(next)),
         }
@@ -58,7 +58,7 @@ impl FilmScene {
         );
         let first = sources.remove(0);
         Self {
-            current: VideoWidget::new(first, (0, 0, 800, 600)),
+            current: VideoWidget::new_letterboxed(first, (0, 0, 800, 600)),
             queue: sources.into(),
             next: Some(FilmNext::Deferred(Box::new(next))),
         }
@@ -67,7 +67,7 @@ impl FilmScene {
     fn advance(&mut self) -> SceneCmd {
         match self.queue.pop_front() {
             Some(source) => {
-                self.current = VideoWidget::new(source, (0, 0, 800, 600));
+                self.current = VideoWidget::new_letterboxed(source, (0, 0, 800, 600));
                 SceneCmd::Redraw
             }
             None => {
