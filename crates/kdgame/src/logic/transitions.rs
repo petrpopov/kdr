@@ -183,6 +183,54 @@ pub fn resolve_exit(
     }
 }
 
+/// The `Joint` bits the WHOLE party stands on — the original's own end-of-turn test for «может ли
+/// отряд уйти с карты», bit for bit.
+///
+/// **[ДИЗ]** `sub_566740` (`0x566740`), the single xref of `gf_can_exit_level`:
+///
+/// ```text
+/// 0x566824  or  edi, 0xffffffff        ; the accumulator starts ALL ONES
+/// 0x5668a9  and edi, [eax + ecx*8 + 0xc] ; ... &= this body's hex's Joint  (property +12)
+/// 0x566965  and edi, [eax + ecx*8 + 0xc] ; ... and again, for the second set it walks
+/// 0x566977  test edi, edi   / je fail   ; a mask of 0 -> no exit
+/// 0x56697b  cmp  edi, -1    / je fail   ; still all ones (nobody walked) -> no exit
+/// ```
+///
+/// so it is an AND, not an OR: **every** member has to be standing on the same crossing patch, and
+/// an empty party can never leave. The `-1` rejection is a separate instruction from the `0` one and
+/// both are reproduced literally — a party whose every member somehow stood on a hex with every bit
+/// set would still be refused, exactly as there.
+///
+/// The address arithmetic in those two lines is what pins `+12`: `lea ecx,[edx*8]; sub ecx,edx` then
+/// `[... + ecx*8 + 0x10]` is a **56**-byte cell whose field `+16` is a property index, and
+/// `lea ecx,[eax+eax*2]; add ecx,ecx` then `[... + ecx*8 + 0xc]` is a **48**-byte property record
+/// whose field `+12` is read — the same 48-byte stride `sub_532750` allocates while parsing
+/// `RegionName:` / `Joint:` / `DynHeight:` / `HeightObjName:` out of the `.grid`.
+#[must_use]
+pub fn shared_joint_mask(masks: impl IntoIterator<Item = u32>) -> Option<u32> {
+    let mut mask = u32::MAX;
+    for member in masks {
+        mask &= member;
+    }
+    if mask == 0 || mask == u32::MAX {
+        return None;
+    }
+    Some(mask)
+}
+
+/// The crossing-point slots a `Joint` mask names, lowest bit first, clamped to the `1..=SLOTS` the
+/// table actually has columns for.
+///
+/// The original hands the whole mask to one virtual call (`dword_70FD74` slot `9`, `[vtbl+0x24]`)
+/// and lets the level manager answer; `sub_526E50` — the builder of the on-map exit highlight —
+/// shows how that answer is composed, asking the SAME slot once per single bit (`v1 = 1`, then
+/// `__ROL4__(v1, 1)`, eight times). So a caller here walks the bits and takes the first that leads
+/// anywhere. No shipped `.grid` block sets more than one bit ([`CrossingPoints::from_grid`]'s own
+/// doc), so the order only ever matters to modded data.
+pub fn slots_of_mask(mask: u32) -> impl Iterator<Item = u8> {
+    (1..=SLOTS as u8).filter(move |slot| mask & (1 << (slot - 1)) != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,5 +509,55 @@ SideName:\r\nBirthFlags:0x0\r\nSubjName:\r\nSubjName:\r\nSubjName:\r\nSubjName:\
                 crossing: None,
             }
         );
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // shared_joint_mask -- `sub_566740`'s accumulator, both rejections and the AND itself. A mutant
+    // that swapped `&=` for `|=` has to die here: `[0x1, 0x2]` is the discriminating pair (AND `0`,
+    // OR `0x3`), and so is `[0x1, 0x0]` (AND `0`, OR `0x1`).
+    // ---------------------------------------------------------------------------------------------
+
+    #[test]
+    fn one_body_on_a_crossing_hex_names_that_crossing() {
+        assert_eq!(shared_joint_mask([0x4]), Some(0x4));
+    }
+
+    #[test]
+    fn the_whole_party_has_to_share_one_crossing() {
+        assert_eq!(shared_joint_mask([0x2, 0x2, 0x2]), Some(0x2));
+        // One member on a DIFFERENT crossing: AND is 0, and an OR would have said `0x3`.
+        assert_eq!(shared_joint_mask([0x1, 0x2]), None);
+        // One member off the patch entirely (`Joint:0x0`) -- the same refusal, and the case the
+        // live-run report is about ("довёл ОДНОГО бойца до стыка").
+        assert_eq!(shared_joint_mask([0x1, 0x0]), None);
+        assert_eq!(shared_joint_mask([0x0]), None);
+    }
+
+    #[test]
+    fn an_empty_party_can_never_leave() {
+        // `edi` never gets ANDed with anything and stays `-1` -- `0x56697b cmp edi, -1 / je`.
+        assert_eq!(shared_joint_mask(std::iter::empty()), None);
+        // ...and the accumulator's own sentinel is rejected even if a mask really were all ones.
+        assert_eq!(shared_joint_mask([u32::MAX, u32::MAX]), None);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // slots_of_mask -- bit N-1 is slot N, and nothing above SLOTS is a slot at all.
+    // ---------------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_bit_maps_to_its_one_based_slot() {
+        assert_eq!(slots_of_mask(0x1).collect::<Vec<_>>(), [1]);
+        assert_eq!(slots_of_mask(0x20).collect::<Vec<_>>(), [6]);
+        assert_eq!(slots_of_mask(0x80).collect::<Vec<_>>(), [8]);
+    }
+
+    #[test]
+    fn several_bits_come_out_lowest_first_and_bits_past_the_table_are_dropped() {
+        assert_eq!(slots_of_mask(0x1 | 0x8).collect::<Vec<_>>(), [1, 4]);
+        // `SLOTS` is 8, so bit 8 (`0x100`) names no column of `levels.txt`.
+        assert_eq!(slots_of_mask(0x100).count(), 0);
+        assert_eq!(slots_of_mask(0x100 | 0x2).collect::<Vec<_>>(), [2]);
+        assert_eq!(slots_of_mask(0).count(), 0);
     }
 }

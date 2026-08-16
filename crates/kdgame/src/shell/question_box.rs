@@ -74,14 +74,30 @@ impl QuestionBox {
         key: &str,
         canvas: (i32, i32),
     ) -> Option<QuestionBox> {
-        let bytes = std::fs::read(assets.screen_file(TABLE)).ok()?;
-        let mut screen = Screen::parse(&format!("{TABLE}.txt"), &bytes).ok()?;
-        screen.resolve_tips(strings);
         // `sub_479AC0` is the localization step: what reaches the widget is the RESOLVED sentence.
         // A key with no row resolves to the EMPTY string (`sub_5230E0`, [`StringTable::get`]'s own
         // doc) -- the original's own behaviour, so the box would show its buttons over a blank
         // rather than printing a key at the player.
-        let text = strings.get(key).to_owned();
+        Self::ask(assets, strings, strings.get(key).to_owned(), canvas)
+    }
+
+    /// The same box, built from a sentence the caller has ALREADY composed.
+    ///
+    /// Exists because not every question in the original is a bare key: `gf_can_exit_level`
+    /// («Вы действительно хотите выйти на уровень %s?») reaches `sub_550A90` through an `sprintf`
+    /// (`sub_492000` at `0x56A0xx`, fed the destination's `LevelName`), so its text is composed
+    /// before the box is built, not looked up inside it. `strings` is still needed — the sheet's own
+    /// widget tips are localized from it either way ([`Screen::resolve_tips`]).
+    #[must_use]
+    pub fn ask(
+        assets: &Assets,
+        strings: &StringTable,
+        text: String,
+        canvas: (i32, i32),
+    ) -> Option<QuestionBox> {
+        let bytes = std::fs::read(assets.screen_file(TABLE)).ok()?;
+        let mut screen = Screen::parse(&format!("{TABLE}.txt"), &bytes).ok()?;
+        screen.resolve_tips(strings);
         crate::level::scene::set_widget_text(&mut screen, "text", text);
         let (left, top, right, bottom) = screen.sheet.bounds();
         let offset = (
