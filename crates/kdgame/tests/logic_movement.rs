@@ -1312,6 +1312,18 @@ fn pick_a_long_route(scene: &GameScene) -> Option<(usize, usize, usize, u32)> {
     })
 }
 
+/// Same, restricted to the PLAYER's own side -- the two P1 move-point tests at the bottom of this
+/// file reproduce a live run in which the player ran his own body, and `pick_a_long_route`'s
+/// map-wide winner on `h_house` is an enemy `specops` with a different `people.txt` row (`94` MP,
+/// already running) whose numbers would say nothing about what the player saw.
+fn pick_a_long_player_route(scene: &GameScene) -> Option<(usize, usize, usize, u32)> {
+    body_with_the_longest_route(scene, |placement| {
+        placement.movement.is_some()
+            && placement.walk_speed.is_some()
+            && side_of_team(&placement.team) == Some(kdgame::logic::turn::Side::Player)
+    })
+}
+
 /// `debug_start_move` declining to move is the most misleading failure this file can produce: a bare
 /// `assert!(scene.is_moving())` reports "the body did not walk" and leaves the reader to guess
 /// between a broken mover, a body that may not walk, and a route that has no path at all. All 11 of
@@ -2262,5 +2274,242 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
         running_ticks < walking_ticks,
         "{level}: running the SAME route must take fewer ticks ({walking_ticks} vs \
          {running_ticks}) -- equal counts mean the mover was still handed the Walk clip's speed"
+    );
+}
+
+/// P1 (живой прогон 2026-08-16): «включил бег и перебежал всю карту — очки действий не
+/// списывались; после перехода включил бег, пробежал немного — очки тут же кончились».
+///
+/// Обе половины — одна причина, и она НЕ в цене бега. Цена честная: замер на `h_house` даёт
+/// `4` MP за гекс шагом и `3` бегом при `59` MP на ходу, и в бою баланс падает ровно на `3` за
+/// каждый пройденный гекс. Этот тест прибивает обе стороны границы: последний гекс, который боец
+/// может оплатить (19-й, `59 = 19*3 + 2`), и первый, который оплатить не может — на `2` MP
+/// `hex_budget` отвечает `0`, и `MovingBody::start` отказывает целиком.
+///
+/// Идёт СОБЫТИЯМИ через тот же путь, что и клик игрока (`debug_select_by_hex` ->
+/// `debug_set_cursor_hex` -> `debug_start_move`), и сверяет баланс ТОЧНЫМ значением после каждого
+/// гекса, а не «стало меньше».
+#[test]
+fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_cannot_pay() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_player_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+
+    // ⭐ Бег включается ТЕМ ЖЕ вызовом, что и кнопка/клавиша игрока (`sub_545F70`).
+    let change = scene
+        .set_gait(index, Gait::Run)
+        .expect("the picked body exists");
+    assert_eq!(
+        change.gait,
+        Gait::Run,
+        "{level}: this body must be able to run"
+    );
+
+    let placement = &scene.population_placements()[index];
+    let price = placement.movement.as_ref().unwrap().mp_per_hex;
+    let start_mp = placement
+        .current_mp
+        .expect("a walkable body carries a balance");
+    let overloaded = placement.movement.as_ref().unwrap().overloaded;
+    let affordable = movepoints::hex_budget(start_mp, price, overloaded);
+    assert!(
+        route_hexes > affordable && affordable >= 2,
+        "{level}: this test needs a route the runner cannot finish ({route_hexes} hexes, \
+         {start_mp} MP at {price}/hex = {affordable} affordable)"
+    );
+
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert_started_moving(&scene, level, start_hex, target_hex);
+
+    // Баланс после КАЖДОГО списания, в порядке списаний.
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut trace = vec![start_mp];
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+        let mp = scene.population_placements()[index].current_mp.unwrap();
+        if *trace.last().unwrap() != mp {
+            trace.push(mp);
+        }
+    }
+    assert!(!scene.is_moving(), "{level}: the run must finish");
+
+    let expected: Vec<i32> = (0..=affordable)
+        .map(|hexes| start_mp - price * hexes as i32)
+        .collect();
+    assert_eq!(
+        trace, expected,
+        "{level}: running must bill exactly {price} MP per hex entered, {affordable} times, and \
+         stop -- got {trace:?}"
+    );
+
+    // Первый НЕоплатимый гекс: остаток не покупает даже одного, и заказ отклоняется целиком.
+    let left = *trace.last().unwrap();
+    assert_eq!(
+        left,
+        start_mp % price,
+        "{level}: the remainder is not burned"
+    );
+    assert_eq!(
+        movepoints::hex_budget(left, price, overloaded),
+        0,
+        "{level}: {left} MP must not buy a single {price} MP hex"
+    );
+    let stopped_hex = scene.population_placements()[index].hex;
+    // ⛔ Пин обязателен: конец ходьбы уже пересчитал боевой режим по зрению, а вне боя отказа не
+    // будет (`spend_mp` ничего не списывает, `hex_budget` маршрут не ограничивает) -- и вдобавок
+    // сам переход флага теперь возвращает полный запас (`sub_5C39D0`), что и надо исключить здесь.
+    scene.debug_pin_combat_mode(Some(true));
+    scene.debug_set_current_mp(index, left);
+    let next_hex =
+        hex_at_distance(&scene, stopped_hex, 1).expect("the hex it stopped on has a neighbour");
+    assert!(scene.debug_select_by_hex(stopped_hex));
+    scene.debug_set_cursor_hex(Some(next_hex));
+    scene.debug_start_move();
+    assert!(
+        !scene.is_moving(),
+        "{level}: with {left} MP left the body must not start a {price} MP hex at all"
+    );
+    assert_eq!(
+        scene.population_placements()[index].hex,
+        stopped_hex,
+        "{level}: a refused order must not move the body"
+    );
+
+    // Замер, прибитый числами шипнутых данных -- если он поедет, поедет и вся арифметика выше.
+    eprintln!(
+        "{level}: body #{index} ran {affordable} hexes of {route_hexes} at {price} MP/hex from \
+         {start_mp} MP, {left} left"
+    );
+    assert_eq!((start_mp, price, affordable), (59, 3, 19));
+}
+
+/// P1, вторая половина того же живого прогона — и ТА ЖЕ причина: `sub_5C3A80` меняет боевой байт
+/// не молча. Вход в бой зовёт `sub_5C39D0`, выход — `sub_5C3AE0`, и обе ветки присваивают каждому
+/// телу полный запас хода (`sub_51FCC0(stats, sub_5165F0(person))`).
+///
+/// Порт этого не делал, и потому: вне боя `spend_mp` не списывает, ход у игрока не меняется, значит
+/// `begin_turn_mp_restore` не срабатывает НИ РАЗУ — боец выходил из боя с остатком (замер: `2` MP
+/// из `59`), бегал с ним по всей карте и в следующем бою не мог сделать ни шага.
+#[test]
+fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "h_house";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, _)) = pick_a_long_player_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    scene.set_gait(index, Gait::Run);
+    let full = scene.population_placements()[index]
+        .movement
+        .as_ref()
+        .unwrap()
+        .turn_start_mp;
+    let price = scene.population_placements()[index]
+        .movement
+        .as_ref()
+        .unwrap()
+        .mp_per_hex;
+
+    // Тратим бегом всё, что можно, — как в живом прогоне.
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    assert_started_moving(&scene, level, start_hex, target_hex);
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut ticks = 0usize;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+    }
+    let spent_down_to = scene.population_placements()[index].current_mp.unwrap();
+    assert_eq!(
+        (full, price, spent_down_to),
+        (59, 3, 2),
+        "{level}: measured shipped numbers -- 59 MP, 3 MP a running hex, 2 left over"
+    );
+    assert_eq!(
+        movepoints::hex_budget(spent_down_to, price, false),
+        0,
+        "{level}: the leftovers must not buy a hex -- that is what the live run hit"
+    );
+
+    // Бой КОНЧИЛСЯ (`sub_5C3AE0`): всем возвращается полный запас.
+    scene.debug_pin_combat_mode(Some(false));
+    assert_eq!(
+        scene.population_placements()[index].current_mp,
+        Some(full),
+        "{level}: leaving combat must hand the full turn's worth back (sub_5C3AE0)"
+    );
+
+    // ...и это НЕ «каждый кадр»: флаг, который не ИЗМЕНИЛСЯ, не пополняет ничего.
+    scene.debug_set_current_mp(index, 5);
+    scene.debug_pin_combat_mode(Some(false));
+    assert_eq!(
+        scene.population_placements()[index].current_mp,
+        Some(5),
+        "{level}: a flag that did not CHANGE refills nothing (`sub_5C3A80`'s own `!=`)"
+    );
+
+    // Бой НАЧАЛСЯ (`sub_5C39D0`): снова полный запас, у КАЖДОГО тела, не только у игрока.
+    scene.debug_pin_combat_mode(Some(true));
+    assert_eq!(
+        scene.population_placements()[index].current_mp,
+        Some(full),
+        "{level}: entering combat must hand the full turn's worth back (sub_5C39D0)"
+    );
+    let short: Vec<usize> = scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .filter(|(_, placement)| {
+            placement.current_mp.is_some_and(|mp| {
+                placement
+                    .movement
+                    .as_ref()
+                    .is_some_and(|movement| mp != movement.turn_start_mp)
+            })
+        })
+        .map(|(index, _)| index)
+        .collect();
+    assert!(
+        short.is_empty(),
+        "{level}: `sub_5205F0(..., side=255)` walks EVERY body, so none may be left short: \
+         {short:?}"
+    );
+
+    // И боец снова может бежать — ровно то, чего не мог игрок в живом прогоне.
+    let stopped_hex = scene.population_placements()[index].hex;
+    let next_hex = hex_at_distance(&scene, stopped_hex, 1).expect("a neighbour exists");
+    assert!(scene.debug_select_by_hex(stopped_hex));
+    scene.debug_set_cursor_hex(Some(next_hex));
+    scene.debug_start_move();
+    assert!(
+        scene.is_moving(),
+        "{level}: after the refill the body must be able to take a step again"
     );
 }

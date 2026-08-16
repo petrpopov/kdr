@@ -9969,11 +9969,13 @@ impl GameScene {
     ///   player's turn does not pass", the player's own accessibility overlay) is player-facing, and
     ///   `sub_576080` (the entity the question is asked ON BEHALF OF) is by every indication the
     ///   player. Recorded rather than assumed away.
-    /// * *When it is recomputed*: at the start of every turn and at the end of every walk this scene
-    ///   drives, not continuously. The original subscribes `sub_5C3A80` to a visibility EVENT, so it
-    ///   flips the instant a body steps into view -- including MID-walk, where it also refills every
-    ///   body's MP (`sub_5C39D0`). This port reproduces neither the mid-walk flip nor that refill;
-    ///   see `oracle/KNOWN_DIVERGENCES.md`.
+    /// * *When it is recomputed*: once per frame ([`Self::pump_turn_ring`]), plus at the end of
+    ///   every walk this scene drives and after a stance change -- not on a visibility event. The
+    ///   original subscribes `sub_5C3A80` to one, so it flips the instant a body steps into view,
+    ///   including MID-walk. The REFILL that comes with the flip (`sub_5C39D0`, and the MP half of
+    ///   `sub_5C3AE0`) is reproduced -- [`Self::restore_mp_on_combat_flip`]; what is still not is
+    ///   interrupting a route already under way, since [`crate::logic::movement::MovingBody`]
+    ///   snapshots the flag when the activity is built. See `oracle/KNOWN_DIVERGENCES.md`.
     #[must_use]
     fn recompute_combat_mode(&self) -> bool {
         let hostile: HashSet<usize> = self
@@ -10028,15 +10030,100 @@ impl GameScene {
     /// [`Self::grid_overlay_layers`]'s "when `front` is rebuilt" section for the events the ORIGINAL
     /// rebuilds on -- this is the one addition to that list, and it exists because of a port
     /// decision (unbounded out-of-combat range), not because the original does it.
+    ///
+    /// # A flag that CHANGED also refills every body's move points (P1, 2026-08-16)
+    ///
+    /// `sub_5C3A80` does not merely store the new byte: entering combat it calls `sub_5C39D0` and
+    /// leaving it `sub_5C3AE0`, and BOTH walk every entity and assign the full turn's worth
+    /// (`sub_51FCC0(stats, sub_5165F0(person))`). [`Self::restore_mp_on_combat_flip`] is that half.
+    /// It had never been wired, which is the whole of the live-run report «очки действий не
+    /// списывались, а потом мгновенно кончились» -- see that method's own doc for the measurement.
     fn refresh_combat_mode(&mut self) {
         let before = self.combat_mode;
         self.combat_mode = self
             .combat_mode_override
             .unwrap_or_else(|| self.recompute_combat_mode());
         if self.combat_mode != before {
+            // `sub_5C3A80`: the refill comes with the flag, in the same handler, on both edges.
+            self.restore_mp_on_combat_flip();
             self.anchored_overlay = None;
             self.grid_overlay_dirty = true;
         }
+    }
+
+    /// `sub_5C39D0` (and the MP half of `sub_5C3AE0`): on EVERY change of the combat flag, every
+    /// body on the level gets its move points assigned back to a full turn's worth
+    /// ([`crate::logic::movepoints::CharacterMovement::turn_start_mp`], `sub_5165F0`) through
+    /// `sub_51FCC0` -- [`turn::combat_flip_mp_restore`], whose own doc carries the recon.
+    ///
+    /// # Why this is what the live run was reporting, in numbers
+    ///
+    /// Measured on `h_house`, one player body (`sys_name="player"`, placement `#14`), `59` MP,
+    /// `4` MP/hex walking and `3` running:
+    ///
+    /// * the level loads with combat mode ON (that body really does see one of the map's 21
+    ///   enemies), so the first run costs: `59 -> 56 -> ... -> 2` over 19 hexes of a 76-hex route,
+    ///   and the walk stops there, out of budget;
+    /// * the walk ends, [`Self::refresh_combat_mode`] runs, nobody is in sight any more and the flag
+    ///   goes OFF. From here [`movepoints::spend_mp`] deducts nothing at all (`sub_518DF0`'s own
+    ///   gate) and the range overlay is unbounded -- **this is the "ran the whole map on foot and
+    ///   the points never moved" half, and it is faithful**;
+    /// * out of combat the turn never changes hands either (`sub_557150` hands the player its own
+    ///   turn straight back), so [`Self::begin_side_turn`] never fires and NOTHING refills the
+    ///   balance. It stays at `2`;
+    /// * an enemy comes back into view, the flag goes ON, and the body is left holding `2` MP
+    ///   against a `3` MP hex: [`movepoints::hex_budget`] answers `0`, `MovingBody::start` refuses
+    ///   the route outright and the body cannot take a single step -- **the "and then the points
+    ///   instantly ran out" half**.
+    ///
+    /// One missing call, both halves. With it, the body leaves combat on a full `59` (which is what
+    /// the player sees while running around out of combat) and enters the next fight on a full `59`.
+    ///
+    /// **Dead bodies are skipped**, the same M7.6 rule [`Self::begin_side_turn`] applies -- and NOT
+    /// the original's own "abort the whole walk at the first corpse"; see
+    /// [`turn::combat_flip_mp_restore`]'s doc for the disassembly and why reproducing it here would
+    /// be noise rather than fidelity.
+    fn restore_mp_on_combat_flip(&mut self) {
+        let dead: Vec<bool> = (0..self.population_placements.len())
+            .map(|index| self.is_dead(index))
+            .collect();
+        let bodies = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| !dead[index])
+            .map(|(index, placement)| {
+                (
+                    index,
+                    placement
+                        .movement
+                        .as_ref()
+                        .map(|movement| movement.turn_start_mp),
+                )
+            });
+        let restored = turn::combat_flip_mp_restore(bodies);
+        let mut changed = 0usize;
+        for &(index, mp) in &restored {
+            if let Some(placement) = self.population_placements.get_mut(index) {
+                // `None` stays `None`: a body this port keeps no balance for (a vehicle, a trader)
+                // must not silently GAIN one here, the same rule `Self::debug_set_current_mp` and
+                // `Self::begin_side_turn` already follow.
+                if let Some(current) = placement.current_mp {
+                    if current != mp {
+                        changed += 1;
+                    }
+                    placement.current_mp = Some(mp);
+                }
+            }
+        }
+        eprintln!(
+            "kdr level {}: COMBAT MODE {} -- sub_5C39D0 refilled {} of {} bodies' move points \
+             ({changed} of them were short)",
+            self.level_name,
+            if self.combat_mode { "ON" } else { "OFF" },
+            restored.len(),
+            self.population_placements.len(),
+        );
     }
 
     /// M7.1: seats the three sides every shipped level registers, in `sub_557150`'s own order --
@@ -27381,6 +27468,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"),
         );
         let mut point_shots = 0_u32;
+        // `sub_5C3800` -- the same forced gate `a_real_civilian_turn_on_china_town_...` opens, and
+        // for the same reason. PINNED rather than poked once per frame: since `refresh_combat_mode`
+        // carries `sub_5C39D0`'s refill, a bare `scene.combat_mode = true` that `GameScene::tick`
+        // re-derives away every frame is a combat FLIP every frame, and each flip assigns every
+        // body a fresh turn's worth -- which would overwrite the `500` this test hands the bots
+        // below on the very next frame.
+        scene.debug_pin_combat_mode(Some(true));
         for _ in 0..2 {
             for &body in &bots {
                 scene.population_placements[body].current_mp = Some(500);
@@ -27388,9 +27482,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             side.begin_turn();
             let mut frames = 0;
             loop {
-                // `sub_5C3800` -- the same forced gate `a_real_civilian_turn_on_china_town_...`
-                // opens, and for the same reason.
-                scene.combat_mode = true;
                 let ticked = AiWorld::in_combat(&scene)
                     .then(|| side.tick(&mut scene))
                     .expect("the gate was just forced open");
@@ -27693,10 +27784,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut side = ai_turn::AiSide::new(
             i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"),
         );
+        // PINNED, not poked per frame -- see `a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn`
+        // for why a flag `GameScene::tick` re-derives away every frame is now a combat FLIP every
+        // frame, and what each flip does to every body's move points (`sub_5C39D0`).
+        scene.debug_pin_combat_mode(Some(true));
         side.begin_turn();
         let mut frames = 0;
         loop {
-            scene.combat_mode = true;
             let ticked = AiWorld::in_combat(&scene).then(|| side.tick(&mut scene));
             let ticked = ticked.expect("the gate was just forced open");
             // Let whatever was queued actually play, exactly as the driver does.
