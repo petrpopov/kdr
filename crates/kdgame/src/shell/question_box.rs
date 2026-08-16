@@ -27,19 +27,31 @@
 //! Not a general "message box". `MessageBox/ask.tga` has siblings in the shipped art and the engine
 //! has other modal shapes, but nothing in this port calls them, and a widget with no caller is the
 //! defect this project audits for. One question, two buttons.
+//!
+//! # ⌨️ Two buttons, two ways to press them
+//!
+//! The box also answers `Y`/`N` — see [`QuestionBox::on_event`] for the disassembly. That is not a
+//! convenience: it is the reason `QuestionBox` overrides the keyboard slot at all, and one of only
+//! two forms in the shell that do.
 
 use crate::level::ui::{Rect, UiBuilder};
 use crate::logic::interface::Screen;
 use crate::logic::str_res::StringTable;
 use crate::shell::Assets;
+use skin_ui::scene::{UiElementState, UiEvent};
+use winit::keyboard::KeyCode;
 
 /// The table `sub_47A9C0` builds its dialog from.
 pub const TABLE: &str = "QuestionBox";
 
 /// What the box has been told, if anything.
+///
+/// ≙ `QuestionBox+0x60`, an `int`: **[ДИЗ]** `sub_477370` writes `1` for «да» and `0` for «нет»,
+/// and `0x4773A7 cmp dword ptr [esi+0x60], -1` is the sentinel test for «ещё не отвечено» —
+/// [`Answer::Pending`] IS that `-1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
-    /// Still waiting.
+    /// Still waiting — the original's `-1`.
     Pending,
     /// `yes` — the caller's irreversible thing may proceed.
     Yes,
@@ -55,6 +67,14 @@ pub struct QuestionBox {
     /// The widget the mouse went down on, so a press that slides off the button does not fire —
     /// the same rule `skin_ui::widget::Hotspot` applies in the menu.
     pressed: Option<String>,
+    /// ≙ `QuestionBox+0x60` — the ONE field both inputs write, `-1` ([`Answer::Pending`]) until
+    /// one of them does.
+    ///
+    /// **[ДИЗ]** the mouse path is slot 41 (`sub_476CC0`), which writes `+0x60` off the widget
+    /// NAME (`yes`/`no`); the keyboard path is slot 37 (`sub_477370`), which writes the same
+    /// `+0x60` off two scan codes. Two inputs, one answer — so this port keeps a single writer
+    /// ([`QuestionBox::record`]) rather than a second branch of logic.
+    answer: Answer,
 }
 
 impl QuestionBox {
@@ -108,6 +128,7 @@ impl QuestionBox {
             screen,
             offset,
             pressed: None,
+            answer: Answer::Pending,
         })
     }
 
@@ -155,11 +176,89 @@ impl QuestionBox {
     /// Release. Answers only when press and release landed on the same button.
     pub fn on_mouse_up(&mut self, x: i32, y: i32) -> Answer {
         let pressed = self.pressed.take();
-        match (pressed.as_deref(), self.hit(x, y)) {
-            (Some("yes"), Some("yes")) => Answer::Yes,
-            (Some("no"), Some("no")) => Answer::No,
+        // Copied out before [`Self::record`] borrows `self` mutably; the ORIGINAL compares the
+        // widget's name too (`sub_476CC0`), so the name is what this keeps.
+        let hit = self.hit(x, y).map(str::to_owned);
+        match (pressed.as_deref(), hit.as_deref()) {
+            (Some("yes"), Some("yes")) => self.record(Answer::Yes),
+            (Some("no"), Some("no")) => self.record(Answer::No),
             _ => Answer::Pending,
         }
+    }
+
+    /// ⌨️ One keyboard event — the SECOND way into the one answer.
+    ///
+    /// **[ДИЗ]** vtable `QuestionBox` = `0x687C24`, slot 37 → `sub_477370`. `QuestionBox` is only
+    /// the second form in the whole shell that overrides this slot (`CreditsMenu` is the other;
+    /// `MainMenu`/`GameMenu`/`OptionsScreen` keep the `sub_630B80` stub `mov al,1 / ret`), and it
+    /// overrides it exactly for these two keys:
+    ///
+    /// ```text
+    /// 0x477387  cmp byte ptr [0x70DA9D], 0     ; DIK_Y = 0x70DA9D - 0x70DA88 = 0x15
+    /// 0x47738E  je  0x477397
+    /// 0x477390  mov dword ptr [esi+0x60], 1    ; ответ = ДА
+    /// 0x477397  cmp byte ptr [0x70DAB9], 0     ; DIK_N = 0x70DAB9 - 0x70DA88 = 0x31
+    /// 0x47739E  je  0x4773A7
+    /// 0x4773A0  mov dword ptr [esi+0x60], 0    ; ответ = НЕТ
+    /// 0x4773A7  cmp dword ptr [esi+0x60], -1   ; ещё не отвечено?
+    /// 0x4773AD  mov byte ptr [esi+0x5C], 1     ; ...нет: «закрыться»
+    /// 0x4773B1  xor al, al                     ; 0 = модальный цикл окончен
+    /// 0x4773B5  mov al, 1                      ; ...да: крутиться дальше
+    /// ```
+    ///
+    /// The array's base is proved rather than guessed: **[ДИЗ]** `sub_4A8D90` @ `0x4A8DC2` does
+    /// `memset(0x70DA88, 0, 0x300)` — three adjacent 256-byte DIK-indexed arrays (`0x70DA88`,
+    /// `0x70DB88`, `0x70DC88`).
+    ///
+    /// ⛔ **Exactly two `cmp byte ptr` in the whole body**, so exactly two keys: no `Enter`, no
+    /// `Esc`, no `Space`. Convenience the original does not have is invention, and the answer is
+    /// irreversible in both directions here.
+    ///
+    /// **Scan codes, not characters.** `0x15`/`0x31` are DirectInput positions, so the layout is
+    /// irrelevant: on ЙЦУКЕН the physical `Y` prints «Н» and still means ДА. `winit`'s `KeyCode`
+    /// is a physical position too, which is why [`KeyCode::KeyY`]/[`KeyCode::KeyN`] is the literal
+    /// translation and no character mapping belongs anywhere near this.
+    ///
+    /// # ⚠️ Two things this does NOT prove
+    ///
+    /// **[ВЫВ]** the PRESS edge. `0x70DA88` and `0x70DB88` are both 256 bytes and both cleared by
+    /// that one `memset`; what distinguishes them is **not established** (press vs. release is the
+    /// recon's hypothesis, nothing more), so «по нажатию или по отпусканию» is not settled by the
+    /// disassembly. This port answers on `Pressed` with `repeat: false` because that is what every
+    /// other key in this port's menus does. Lead for whoever settles it: disassemble `0x4F18E0`
+    /// (the `GetDeviceData` buffer, bit `0x80`) and see which branch writes which array.
+    ///
+    /// ⚠️ **Only while the box is up.** The very same byte `0x70DA9D` is read by `sub_402CF0` as
+    /// «switch to the personal camera». There is no conflict in the original because the question
+    /// is modal and eats the input — so `Y` must never be bound globally to reach this.
+    pub fn on_event(&mut self, event: &UiEvent) -> Answer {
+        let UiEvent::Key {
+            code,
+            state: UiElementState::Pressed,
+            repeat: false,
+        } = event
+        else {
+            return Answer::Pending;
+        };
+        match code {
+            KeyCode::KeyY => self.record(Answer::Yes),
+            KeyCode::KeyN => self.record(Answer::No),
+            _ => Answer::Pending,
+        }
+    }
+
+    /// The single writer of `+0x60`: ≙ `mov dword ptr [esi+0x60], 1|0`, reached from the mouse
+    /// slot and the keyboard slot alike.
+    fn record(&mut self, answer: Answer) -> Answer {
+        self.answer = answer;
+        answer
+    }
+
+    /// What the box has been told so far — [`Answer::Pending`] ≙ the original's `-1`, i.e. the
+    /// form has no business closing yet (`0x4773A7`).
+    #[must_use]
+    pub fn answer(&self) -> Answer {
+        self.answer
     }
 }
 
@@ -296,6 +395,111 @@ mod tests {
         let answer = box_.on_mouse_up(yes_x, yes_y);
         assert_ne!(answer, Answer::Yes, "a cancelled press must not answer");
         assert_eq!(answer, Answer::Pending);
+    }
+
+    fn key(code: KeyCode) -> UiEvent {
+        UiEvent::Key {
+            code,
+            state: UiElementState::Pressed,
+            repeat: false,
+        }
+    }
+
+    /// ⌨️ **[ДИЗ]** `sub_477370`: `Y` (DIK `0x15`) writes `+0x60 = 1`, `N` (DIK `0x31`) writes
+    /// `+0x60 = 0`, and only then may the form close.
+    #[test]
+    fn y_answers_yes_and_n_answers_no() {
+        let Some(mut box_) = shipped() else {
+            return;
+        };
+        assert_eq!(box_.answer(), Answer::Pending, "the `-1` sentinel");
+        assert_eq!(box_.on_event(&key(KeyCode::KeyY)), Answer::Yes);
+        assert_eq!(box_.answer(), Answer::Yes, "`+0x60` really was written");
+
+        let Some(mut box_) = shipped() else {
+            return;
+        };
+        assert_eq!(box_.on_event(&key(KeyCode::KeyN)), Answer::No);
+        assert_eq!(box_.answer(), Answer::No);
+    }
+
+    /// ⛔ The guard against inventing convenience. The body of `sub_477370` holds EXACTLY two
+    /// `cmp byte ptr` against the keyboard array, so exactly two keys answer this box.
+    /// `Enter`/`Esc`/`Space` are the three a porter reaches for by reflex, and none of them is
+    /// there — nor is any modifier state, nor a `Released` edge, nor auto-repeat.
+    #[test]
+    fn no_other_key_and_no_other_edge_answers_the_question() {
+        let Some(mut box_) = shipped() else {
+            return;
+        };
+        for code in [
+            KeyCode::Enter,
+            KeyCode::NumpadEnter,
+            KeyCode::Escape,
+            KeyCode::Space,
+            // ⭐ The layout trap, pinned as a NON-answer: on ЙЦУКЕН the physical `L` prints «Д»,
+            // so a port that mapped CHARACTERS instead of scan codes would have made this «да» —
+            // and would have made the physical `Y` («Н» on that layout) mean «нет», i.e. the exact
+            // opposite of `0x477390`. The original reads DIK positions; so does this.
+            KeyCode::KeyL,
+            KeyCode::Digit1,
+        ] {
+            assert_eq!(
+                box_.on_event(&key(code)),
+                Answer::Pending,
+                "{code:?} must not answer -- the original never reads it"
+            );
+            assert_eq!(box_.answer(), Answer::Pending);
+        }
+
+        // The RELEASE edge of the right key is not an answer either -- **[ВЫВ]**, see
+        // [`QuestionBox::on_event`]: which of `0x70DA88`/`0x70DB88` is which front is unproved, so
+        // this port answers on one edge only rather than on both.
+        assert_eq!(
+            box_.on_event(&UiEvent::Key {
+                code: KeyCode::KeyY,
+                state: UiElementState::Released,
+                repeat: false,
+            }),
+            Answer::Pending
+        );
+        // ...and neither is a key the OS is auto-repeating.
+        assert_eq!(
+            box_.on_event(&UiEvent::Key {
+                code: KeyCode::KeyY,
+                state: UiElementState::Pressed,
+                repeat: true,
+            }),
+            Answer::Pending
+        );
+        // Nor is anything that is not a key at all.
+        assert_eq!(box_.on_event(&UiEvent::Focused(false)), Answer::Pending);
+        assert_eq!(box_.answer(), Answer::Pending, "still `-1`");
+    }
+
+    /// One answer, two inputs (`sub_476CC0` and `sub_477370` write the same `+0x60`): a keyboard
+    /// answer must leave the box in exactly the state a click leaves it in, and a half-finished
+    /// click must not change what the keyboard says.
+    #[test]
+    fn the_keyboard_and_the_mouse_reach_the_same_answer() {
+        let (Some(mut clicked), Some(mut typed)) = (shipped(), shipped()) else {
+            return;
+        };
+        let (no_x, no_y) = (243 + 177, 236 + 111);
+        clicked.on_mouse_down(no_x, no_y);
+        assert_eq!(clicked.on_mouse_up(no_x, no_y), Answer::No);
+        assert_eq!(typed.on_event(&key(KeyCode::KeyN)), Answer::No);
+        assert_eq!(clicked.answer(), typed.answer());
+
+        // A press held on `yes` does not stop `N` from answering, and does not survive it as a
+        // «да» either: the keyboard slot writes the field outright.
+        let Some(mut box_) = shipped() else {
+            return;
+        };
+        let (yes_x, yes_y) = (243 + 67, 236 + 111);
+        box_.on_mouse_down(yes_x, yes_y);
+        assert_eq!(box_.on_event(&key(KeyCode::KeyN)), Answer::No);
+        assert_eq!(box_.answer(), Answer::No);
     }
 
     /// No table, no box — the caller must not be handed one that cannot be answered.
