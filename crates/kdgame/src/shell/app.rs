@@ -181,6 +181,15 @@ pub fn run() -> i32 {
     crate::core::config::set_engine_gamma(config.video().gamma);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
+    // ⭐ ≙ верхний цикл `sub_46BCE0`: проигрыватель помечает КАЖДОЕ имя своего плейлиста
+    // просмотренным ДО того, как откроет хоть один файл, и стартовые заставки идут туда же, что и
+    // всё остальное (`sub_46B020` -> `sub_46BCE0`). Без этого маска `game.movies` не растёт никогда
+    // и меню «Ролики» остаётся пустым навсегда -- ровно то, что владелец увидел живьём.
+    //
+    // ⛔ Именно `plan.films`, а не `FILM_SEQUENCE`: `-nointro`/`-nofilms` не зовут проигрыватель
+    // вовсе, значит и помечать нечего. `.bik` дописывается здесь, потому что план несёт ЛОГИЧЕСКИЕ
+    // имена (`Assets::film` клеит `.h264`), а таблица `0x70BD08` хранит шипнутые имена файлов.
+    crate::logic::movies::mark_watched(plan.films.iter().map(|film| format!("{film}.bik")));
     let initial = if plan.films.is_empty() {
         route_scene(assets.clone(), &plan.route, &options, &config)
     } else {
