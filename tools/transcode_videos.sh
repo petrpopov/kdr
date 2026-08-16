@@ -11,7 +11,14 @@ convert() { # <src.bik> <dst-base>
   # loses most of the clip.
   ffmpeg -y -i "$1" -an -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' \
     -c:v libx264 -profile:v baseline -pix_fmt yuv420p -f h264 "$2.h264"
-  ffmpeg -y -i "$1" -vn -c:a libvorbis "$2.ogg" || true   # some clips have no audio track
+  # Звук: `libvorbis` есть не в каждой сборке ffmpeg (в 9.0.1 из homebrew его НЕТ), поэтому
+  # пробуем его, а следом встроенный `vorbis` — он помечен экспериментальным и требует `-strict -2`.
+  # ⚠️ Молчаливый `|| true` тут уже подвёл: на homebrew-сборке он проглатывал
+  # `Unknown encoder 'libvorbis'`, и `.ogg` не появлялись без единого слова. Теперь провал ЗАМЕТЕН.
+  # ⛔ И честная оговорка: сам порт `.ogg` НЕ ЧИТАЕТ — ролики в нём немые. Файлы пишутся впрок.
+  ffmpeg -y -v error -i "$1" -vn -c:a libvorbis "$2.ogg" 2>/dev/null \
+    || ffmpeg -y -v error -i "$1" -vn -c:a vorbis -strict -2 "$2.ogg" 2>/dev/null \
+    || echo "  ! звук не перегнан: $1 (нет аудиодорожки или нет кодировщика vorbis)" >&2
   # sidecar fps (raw Annex-B has no container timing; clips range 10..30 fps): "30/1" → "30"
   ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate \
     -of default=nw=1:nk=1 "$1" | cut -d/ -f1 > "$2.fps"
