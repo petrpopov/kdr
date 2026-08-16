@@ -111,6 +111,32 @@ pub const COST_AFFORDABLE: u32 = 65280;
 /// See [`COST_AFFORDABLE`].
 pub const COST_TOO_DEAR: u32 = 16_711_680;
 
+/// ⭐ Что монитор бойца пишет в `movepoints`/`maxmovepoints`, **пока боя нет**.
+///
+/// [ДИЗ] `PersonMonitor::update` (`sub_4682A0`), развилка `0x468323..0x468355`:
+///
+/// ```text
+/// 0x468323  test byte [edi], 0x10      ; грязный бит movepoints
+/// 0x468328  cmp  byte [ebp-0xd], 0     ; кеш «НЕ в бою» (результат sub_5C3800)
+/// 0x46832c  je   0x468335              ; В БОЮ  -> itoa(число)
+/// 0x46832e  push 0x686014              ; ВНЕ БОЯ -> эта строка
+/// 0x468349  mov  ecx, [ebx+0x5c]       ; виджет movepoints
+/// 0x46834e  call [eax+0xa4]            ; setText
+/// ```
+///
+/// Тот же код для `maxmovepoints` — бит `0x80`, виджет `[ebx+0x64]`.
+/// [ДАН] байты по `0x686014` = `2d 2d 00`, то есть литерал `"--"` (следом в образе лежит
+/// `"heartbeat"`, так что чтение попало в нужное место).
+///
+/// ⛔ **Здоровье этой развилки не знает вовсе.** Ветки `test byte [edi],1` (`health`) и
+/// `test byte [edi],0x40` (`maxhealth`) режим не проверяют: HP остаётся числом всегда.
+///
+/// ⭐ Независимое подтверждение, что режим влияет ровно на эти два поля: [ДИЗ] `sub_467AF0`
+/// (`0x467B40..0x467B71`) опрашивает `sub_5C3800` каждый кадр, сравнивает с кешем `byte [0x70d29e]`
+/// и при СМЕНЕ ставит каждому монитору `or dword [ecx+0xc], 0x90` — маска `0x90` это ровно биты
+/// `movepoints` (`0x10`) и `maxmovepoints` (`0x80`). Подписки на событие у интерфейса нет.
+pub const MP_MASKED: &str = "--";
+
 /// Where `sub_466B30` builds the weapon icon's path from: `off_6F2E38[0]` in `.data`, read out of
 /// the image as the literal `"pictures/interface/inventory/"`, plus the item's own `+64` string and
 /// `".tga"`.
@@ -638,7 +664,12 @@ impl Hud {
     ///
     /// The old `set_static_state(widget, usize::from(row.selected))` on `icon` was a guaranteed
     /// no-op: `icon` has zero pictures in `PersonMonitor.txt`, and "selected" is drawn elsewhere.
-    pub fn set_monitor(&mut self, index: usize, row: Option<&MonitorRow>) {
+    ///
+    /// ⭐ `in_combat` — тот самый кеш `byte [ebp-0xd]` из `sub_4682A0`: вне боя ОБА поля очков
+    /// действия показывают [`MP_MASKED`], а не число. Здоровье режима не знает (см. [`MP_MASKED`]).
+    /// Параметр, а не поле [`MonitorRow`], потому что в оригинале режим тоже не свойство строки: он
+    /// опрашивается один раз на весь проход обновления.
+    pub fn set_monitor(&mut self, index: usize, row: Option<&MonitorRow>, in_combat: bool) {
         let Some(monitor) = self.monitors.get_mut(index) else {
             return;
         };
@@ -652,17 +683,30 @@ impl Hud {
         for widget in &mut monitor.widgets {
             set_visible(widget, true);
         }
-        let numbers = [
-            ("health", row.health),
-            ("maxhealth", row.max_health),
+        // ⛔ Здоровье — БЕЗУСЛОВНО число: ветки `health`/`maxhealth` в `sub_4682A0` про режим боя
+        // не спрашивают вовсе.
+        let health = [("health", row.health), ("maxhealth", row.max_health)];
+        // ...а очки действия вне боя маскируются обе — см. [`MP_MASKED`].
+        let movement = [
             ("movepoints", row.movepoints),
             ("maxmovepoints", row.max_movepoints),
         ];
-        for (name, value) in numbers {
+        for (name, value) in health {
             if let Some(widget) = monitor.widget_mut(name) {
                 if let Body::Text(style) = &mut widget.body {
                     // `itoa(value, buf, 10)` -- base ten, no padding, minus sign and all.
                     style.text = value.to_string();
+                }
+            }
+        }
+        for (name, value) in movement {
+            if let Some(widget) = monitor.widget_mut(name) {
+                if let Body::Text(style) = &mut widget.body {
+                    style.text = if in_combat {
+                        value.to_string()
+                    } else {
+                        MP_MASKED.to_owned()
+                    };
                 }
             }
         }
@@ -706,7 +750,7 @@ impl Hud {
     pub fn sync(&mut self, state: &HudState) {
         self.live_monitors = state.monitors.len().min(MONITORS);
         for index in 0..MONITORS {
-            self.set_monitor(index, state.monitors.get(index));
+            self.set_monitor(index, state.monitors.get(index), state.in_combat);
         }
         self.message_visible = !state.messages.is_empty();
         self.set_messages(&state.messages);
@@ -1011,6 +1055,43 @@ pub fn shot_cost_texts(
             )
         }
     })
+}
+
+/// ≙ `printf`'s `%0.3d` for one integer: минимум три цифры, добитые нулями слева.
+///
+/// ⚠️ Флаг `0` при заданной ТОЧНОСТИ в C игнорируется, поэтому `%0.3d` ≡ `%.3d` — «не меньше трёх
+/// цифр», и знак минуса в эти три цифры не входит (`-5` → `-005`, а не `-05`). Отрицательные очки
+/// действия порту неоткуда взять, но повторяется именно printf, а не `{:03}`, чтобы правка формата
+/// не поехала молча.
+#[must_use]
+fn printf_0_3d(value: i32) -> String {
+    let sign = if value < 0 { "-" } else { "" };
+    format!("{sign}{:03}", value.unsigned_abs())
+}
+
+/// ⭐ Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`.
+///
+/// [ДИЗ] `sub_46D580` (`0x46D580`) — обновление листа персонажа. Развилка ровно по `sub_5C3800`
+/// (та же функция «боя НЕТ», что и у монитора), и формат в двух ветках РАЗНЫЙ:
+///
+/// ```text
+/// вне боя:  sub_46C4E0("---/%0.3d")   << max            -> findWidget("move")->setText(...)
+/// в бою:    sub_46C4E0("%0.3d/%0.3d") << current << max -> findWidget("move")->setText(...)
+/// ```
+///
+/// ⚠️ **Расхождение с монитором — настоящее, а не недосмотр.** Монитор вне боя прячет ОБА числа
+/// ([`MP_MASKED`]), экран героя — только ТЕКУЩИЕ: максимум остаётся видимым, `---/050`. Причёсывать
+/// эти два места до одного поведения нельзя.
+///
+/// [ДАН] Шипнутая строка `move` в `Scripts/interface/InventoryScreen.txt` несёт `text_text` =
+/// `000/000` — авторский плейсхолдер той же ширины, что и подтверждает три знакоместа.
+#[must_use]
+pub fn hero_move_text(current_mp: i32, max_mp: i32, in_combat: bool) -> String {
+    if in_combat {
+        format!("{}/{}", printf_0_3d(current_mp), printf_0_3d(max_mp))
+    } else {
+        format!("---/{}", printf_0_3d(max_mp))
+    }
 }
 
 /// ≙ `GameScreenController::onButton`'s switch (`sub_56DEE0`, `0x56DEE0`).
@@ -1390,6 +1471,108 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
         assert_eq!(hud.live_monitors, 1);
     }
 
+    /// ⭐ ≙ `PersonMonitor::update` (`sub_4682A0`, развилка `0x468323..0x468355`): вне боя ОБА поля
+    /// очков действия монитора показывают литерал `"--"`, а в бою — числа.
+    ///
+    /// Идёт настоящим путём HUD — через [`Hud::sync`] с живым [`HudState`], а не вызовом
+    /// форматтера: именно так эти два виджета заполняет игра.
+    #[test]
+    fn out_of_combat_the_monitor_masks_both_movepoint_fields() {
+        let row = MonitorRow {
+            body: 3,
+            health: 42,
+            max_health: 60,
+            movepoints: 17,
+            max_movepoints: 50,
+            selected: true,
+            sys_name: String::new(),
+            portrait: PortraitState::Normal,
+        };
+        let state = |in_combat: bool| HudState {
+            monitors: vec![row.clone()],
+            in_combat,
+            ..HudState::default()
+        };
+
+        let mut hud = hud();
+        hud.sync(&state(true));
+        assert_eq!(
+            text_of(&hud.monitors[0], "movepoints"),
+            "17",
+            "в бою — число"
+        );
+        assert_eq!(text_of(&hud.monitors[0], "maxmovepoints"), "50");
+
+        hud.sync(&state(false));
+        assert_eq!(
+            text_of(&hud.monitors[0], "movepoints"),
+            "--",
+            "байты по 0x686014 = 2d 2d 00"
+        );
+        assert_eq!(
+            text_of(&hud.monitors[0], "maxmovepoints"),
+            "--",
+            "маскируются ОБА: биты 0x10 и 0x80, и `sub_467AF0` пачкает ровно эту пару (0x90)"
+        );
+
+        // ...и обратно, чтобы не выжил мутант «маску поставили один раз навсегда».
+        hud.sync(&state(true));
+        assert_eq!(text_of(&hud.monitors[0], "movepoints"), "17");
+        assert_eq!(text_of(&hud.monitors[0], "maxmovepoints"), "50");
+    }
+
+    /// ⛔ Сторож: ветки `health` (`test byte [edi],1`) и `maxhealth` (`test byte [edi],0x40`) в
+    /// `sub_4682A0` режим боя НЕ проверяют вовсе — здоровье остаётся числом в ОБОИХ режимах.
+    ///
+    /// Тест существует ровно затем, чтобы следующая правка не «причесала» HP заодно с ОД.
+    #[test]
+    fn the_health_pair_stays_numeric_in_both_modes() {
+        let row = MonitorRow {
+            body: 0,
+            health: 42,
+            max_health: 60,
+            movepoints: 17,
+            max_movepoints: 50,
+            selected: false,
+            sys_name: String::new(),
+            portrait: PortraitState::Normal,
+        };
+        let mut hud = hud();
+        for in_combat in [true, false] {
+            hud.sync(&HudState {
+                monitors: vec![row.clone()],
+                in_combat,
+                ..HudState::default()
+            });
+            assert_eq!(
+                text_of(&hud.monitors[0], "health"),
+                "42",
+                "in_combat = {in_combat}"
+            );
+            assert_eq!(
+                text_of(&hud.monitors[0], "maxhealth"),
+                "60",
+                "in_combat = {in_combat}"
+            );
+        }
+    }
+
+    /// ⭐ ≙ блок `move` в `sub_46D580`: экран героя маскирует только ТЕКУЩИЕ очки, максимум
+    /// остаётся, и оба числа идут через `%0.3d` — три цифры с ведущими нулями.
+    ///
+    /// ⚠️ Расхождение с монитором (там маскируются оба) — настоящее и воспроизводится как есть.
+    #[test]
+    fn the_hero_screen_masks_only_the_current_movepoints_and_pads_to_three_digits() {
+        assert_eq!(hero_move_text(17, 50, false), "---/050");
+        assert_eq!(hero_move_text(17, 50, true), "017/050");
+        // Сторож против `%d` вместо `%0.3d`: трёхзначное число не должно обрасти нулями...
+        assert_eq!(hero_move_text(120, 999, true), "120/999");
+        // ...а четырёхзначное — обрезаться.
+        assert_eq!(hero_move_text(0, 1234, true), "000/1234");
+        // Флаг `0` при заданной точности игнорируется, минус в три цифры не входит.
+        assert_eq!(hero_move_text(-5, 50, true), "-005/050");
+    }
+
     /// F5 ≙ `GameFormDetail::QuickSlotSelector` (`sub_572D00`): ONE flag drives widget `13`'s
     /// pressed picture and the two arrows' enable, and it is not "is the body armed".
     ///
@@ -1610,7 +1793,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             sys_name: "Anna".into(),
             portrait: PortraitState::Normal,
         };
-        hud.set_monitor(0, Some(&row));
+        hud.set_monitor(0, Some(&row), true);
         let icon = hud.monitors[0].widget("icon").expect("icon");
         match &icon.body {
             Body::Static(art) => {
@@ -1625,7 +1808,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             portrait: PortraitState::Dead,
             ..row
         };
-        hud.set_monitor(0, Some(&row_dead));
+        hud.set_monitor(0, Some(&row_dead), true);
         let icon = hud.monitors[0].widget("icon").expect("icon");
         match &icon.body {
             Body::Static(art) => {
@@ -1658,7 +1841,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             sys_name: String::new(),
             portrait: PortraitState::Normal,
         };
-        hud.set_monitor(0, Some(&row));
+        hud.set_monitor(0, Some(&row), true);
         let icon = hud.monitors[0].widget("icon").expect("icon");
         assert!(icon.visible, "an empty sys_name must NOT hide the icon");
         match &icon.body {
@@ -1673,14 +1856,14 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             sys_name: "Anna".into(),
             ..row.clone()
         };
-        hud.set_monitor(0, Some(&row_ok));
+        hud.set_monitor(0, Some(&row_ok), true);
         match &hud.monitors[0].widget("icon").expect("icon").body {
             Body::Static(art) => {
                 assert_eq!(art.images, vec!["pictures/interface/portraits/Anna.tga"]);
             }
             other => panic!("expected Body::Static, got {other:?}"),
         }
-        hud.set_monitor(0, Some(&row));
+        hud.set_monitor(0, Some(&row), true);
         match &hud.monitors[0].widget("icon").expect("icon").body {
             Body::Static(art) => assert!(art.images.is_empty(), "{:?}", art.images),
             other => panic!("expected Body::Static, got {other:?}"),
