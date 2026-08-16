@@ -155,6 +155,21 @@ fn start_audio(assets: &Assets) {
     );
 }
 
+/// Плейлист стартовых заставок в том виде, в каком его получает проигрыватель оригинала: имена
+/// ФАЙЛОВ, а не логические имена плана.
+///
+/// ⛔ Склейка `.bik` — единственное место, где эти два словаря встречаются, и она хрупкая: план
+/// несёт логические имена (`Assets::film` клеит к ним `.h264`), а таблица `0x70BD08` хранит
+/// шипнутые имена `.bik`, и сравнение в `sub_40C880` побайтовое. Разойдись они на один символ —
+/// ни один бит не взвёлся бы, и никто бы этого не заметил. Отдельная функция ровно затем, чтобы
+/// тест ниже мерил именно её.
+fn boot_playlist(plan: &BootPlan) -> Vec<String> {
+    plan.films
+        .iter()
+        .map(|film| format!("{film}.bik"))
+        .collect()
+}
+
 pub fn run() -> i32 {
     let options = LaunchOptions::from_env();
     let _instance = match InstanceGuard::acquire() {
@@ -181,6 +196,14 @@ pub fn run() -> i32 {
     crate::core::config::set_engine_gamma(config.video().gamma);
     let policy = window_policy(&options, &config);
     let plan = BootPlan::from(&options);
+    // ⭐ ≙ верхний цикл `sub_46BCE0`: проигрыватель помечает КАЖДОЕ имя своего плейлиста
+    // просмотренным ДО того, как откроет хоть один файл, и стартовые заставки идут туда же, что и
+    // всё остальное (`sub_46B020` -> `sub_46BCE0`). Без этого маска `game.movies` не растёт никогда
+    // и меню «Ролики» остаётся пустым навсегда -- ровно то, что владелец увидел живьём.
+    //
+    // ⛔ Именно `plan.films`, а не `FILM_SEQUENCE`: `-nointro`/`-nofilms` не зовут проигрыватель
+    // вовсе, значит и помечать нечего.
+    crate::logic::movies::mark_watched(boot_playlist(&plan));
     let initial = if plan.films.is_empty() {
         route_scene(assets.clone(), &plan.route, &options, &config)
     } else {
@@ -251,6 +274,39 @@ pub fn run() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ⭐ Три стартовые заставки обязаны попасть РОВНО в биты 0, 1 и 2 таблицы `0x70BD08`.
+    ///
+    /// Мерится точным значением маски на чистом снимке настроек, минуя процессный реестр: любая
+    /// расстыковка словарей (`intro` против `intro.bik`, регистр, лишний пробел) даёт здесь `0`.
+    #[test]
+    fn the_three_boot_films_land_on_bits_zero_one_and_two() {
+        let plan = BootPlan::from(&LaunchOptions::default());
+        assert_eq!(
+            boot_playlist(&plan),
+            vec!["pub_logo.bik", "mist_logo.bik", "intro.bik"]
+        );
+
+        let mut config = SystemConfig::default();
+        crate::logic::movies::mark_watched_in(&mut config, boot_playlist(&plan));
+        assert_eq!(config.int(crate::logic::movies::MOVIES_KEY), 0b111);
+    }
+
+    /// Обратная сторона: `-nointro`/`-nofilms` не зовут проигрыватель, значит и маска не растёт.
+    #[test]
+    fn a_launch_without_films_marks_nothing() {
+        let plan = BootPlan::from(&LaunchOptions::from_args(["-nointro".to_owned()]));
+        assert!(boot_playlist(&plan).is_empty());
+
+        let mut config = SystemConfig::default();
+        config.set_int(crate::logic::movies::MOVIES_KEY, 0b10);
+        crate::logic::movies::mark_watched_in(&mut config, boot_playlist(&plan));
+        assert_eq!(
+            config.int(crate::logic::movies::MOVIES_KEY),
+            0b10,
+            "уже набранное не теряется и ничего не добавляется"
+        );
+    }
 
     #[test]
     fn explicit_game_dir_wins_over_current_directory() {

@@ -461,10 +461,13 @@ impl MenuScene {
     /// на месте ролика. Это **дефект конвейера данных**, а не решение о поведении: появится
     /// `episode1.h264` — заиграет и он, без правки кода.
     ///
-    /// ⛔ Бит `game.movies` здесь НЕ взводится. Пишет его `sub_40C880`
-    /// (`sub_48FC80("game.movies", (1 << i) | old)`), и в порт он не перенесён вовсе — ни отсюда,
-    /// ни с загрузочных роликов. Взвести его только тут значило бы выдумать половину механизма.
+    /// ⭐ Бит `game.movies` взводится ЗДЕСЬ, до всякой попытки открыть файл — ≙ верхний цикл
+    /// `sub_46BCE0`, куда `sub_46AF10` входит первым делом
+    /// ([`crate::logic::movies::mark_watched`]). Со стороны меню он и так уже стоял (иначе строки
+    /// в списке не было бы), но пометка сидит в проигрывателе, а не в вызывающем, и порт держит
+    /// её там же — тогда четвёртому месту проигрывания не придётся вспоминать про маску.
     fn play_film(&mut self, file: &str) -> SceneCmd {
+        crate::logic::movies::mark_watched([file]);
         let stem = file
             .strip_suffix(".bik")
             .or_else(|| file.strip_suffix(".BIK"))
@@ -494,6 +497,55 @@ impl MenuScene {
         registry_snapshot()
     }
 
+    /// ≙ `sub_477A90`, `0x477B4C..0x477BB8`: ролик `episode1.bik` перед входом в НОВУЮ игру.
+    ///
+    /// Ctor состояния `Internal` (переход «меню → игра») читает почтовый ящик
+    /// `MenuMgr::ic_LoadLevelModifier`, и если запрошенный уровень совпал со стартовым
+    /// (`stricmp` с глобалом, который `sub_478300` наполнил из `scripts/startlevel.txt`) — крутит
+    /// `episode1.bik` через `sub_4028F0()` + `sub_46AF10("episode1.bik")`, и лишь ПОТОМ строит
+    /// `GameScreen`/`LoadingScreen`. Отсюда и порядок здесь: ролик, затем [`LoadingScene`].
+    /// Условие целиком разобрано в [`crate::logic::movies::plays_on_entering`].
+    ///
+    /// ⇒ переход между картами кампании (`GameScene::go_through_exit`) сюда не заходит вовсе, и
+    /// ролика там нет — это устройство оригинала, а не упрощение порта.
+    ///
+    /// `sub_4028F0` — ленивый геттер синглтона `Interface` (`operator new(8)` -> `sub_46A720`,
+    /// vtable `Interface::`vftable`` `0x6862DC`; поле объекта — пара `{0, 1.0f}`)
+    /// `[ВЫВ по псевдокоду 0x4028F0/0x46A720]`. Наблюдаемого поведения у него нет — это «поднять
+    /// видеоподсистему, если она ещё не поднята», — и переносить в порт из него нечего.
+    ///
+    /// ⚠️ **Дефект данных, а не кода:** `ls /Volumes/T7/Games/ParadiseCrackedRemaster/Video/`
+    /// `[ДАН]` показывает `episode1.bik` (63.7 МБ) и НЕ показывает `episode1.h264` — офлайн
+    /// перекодированы только три стартовые заставки. Пока файла нет, эта функция честно уходит на
+    /// загрузку без ролика; появится `Video/episode1.h264` — ролик заиграет без правки кода.
+    /// Подставлять на его место другой ролик нельзя.
+    fn entry_film(&self, requested_level: &str, target: SceneNode) -> SceneNode {
+        let Ok(start_level) = self.assets.start_level() else {
+            return target;
+        };
+        if !crate::logic::movies::plays_on_entering(requested_level, &start_level) {
+            return target;
+        }
+        // ≙ `sub_46AF10(имя)` -> `sub_46BCE0`: сперва пометка, потом открытие файла. Порядок
+        // важен -- см. [`crate::logic::movies::mark_watched`], следствие 2.
+        crate::logic::movies::mark_watched([crate::logic::movies::NEW_GAME_FILM]);
+        let stem = crate::logic::movies::NEW_GAME_FILM
+            .strip_suffix(".bik")
+            .unwrap_or(crate::logic::movies::NEW_GAME_FILM);
+        match Openh264Source::open(&self.assets.film(stem)) {
+            Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_sources(
+                vec![Box::new(source) as Box<dyn FrameSource>],
+                target,
+            ))),
+            None => {
+                eprintln!(
+                    "kdr: нет перекодированного ролика Video/{stem}.h264 -- новая игра начинается без него"
+                );
+                target
+            }
+        }
+    }
+
     fn act(&mut self, action: MenuAction) -> SceneCmd {
         match next_menu(&self.active, action) {
             Transition::Goto(name) => {
@@ -510,12 +562,16 @@ impl MenuScene {
                     // для ручного Present'а (`skin_ui::scene::Presenter`) -- то есть на ближайшем
                     // тике уже переключённой сцены. Раньше здесь стоял прямой `GameScene::load_node`,
                     // и игрок смотрел на замерший кадр меню всю загрузку.
-                    Ok(level) => SceneCmd::Switch(LoadingScene::node(
-                        self.assets.clone(),
-                        &level,
-                        DebugOptions::default(),
-                        system_config,
-                    )),
+                    // ⭐ ...а ПЕРЕД ней может встать ролик `episode1` — см. [`Self::entry_film`].
+                    Ok(level) => {
+                        let loading = LoadingScene::node(
+                            self.assets.clone(),
+                            &level,
+                            DebugOptions::default(),
+                            system_config,
+                        );
+                        SceneCmd::Switch(self.entry_film(&level, loading))
+                    }
                     Err(error) => SceneCmd::Switch(GameScene::diagnostic_node(
                         self.assets.clone(),
                         error.to_string(),
@@ -1170,6 +1226,15 @@ mod tests {
         else {
             panic!("«Новая» обязана переключить на холст-сцену загрузки, а не грузить на месте");
         };
+        // ⚠️ Между «Новой» и загрузкой стоит ролик `episode1` — если он перекодирован
+        // (`MenuScene::entry_film` ≙ `sub_477A90`). Один клик его пропускает: `FilmScene::advance`
+        // отдаёт `Switch` на отложенную цель. На дереве без `Video/episode1.h264` первым уже стоит
+        // держатель загрузки, и этот шаг — `Continue`, то есть ничего.
+        if let SceneCmd::Switch(SceneNode::Canvas(next)) =
+            loading.on_event(UiEvent::MouseDown, &mut ctx)
+        {
+            loading = next;
+        }
 
         // ...и до первого тика она показывает заглушку, а не пустоту.
         let stand_by = loading.render(&mut ctx);
@@ -1684,6 +1749,124 @@ mod tests {
         assert_eq!(menu.active, "MainMenu");
         assert!(menu.video.is_none());
         assert!(menu.parked_video.is_some());
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
+    /// ⭐⭐ Приёмка обеих задач раунда 13 разом, СОБЫТИЯМИ: клик по «Новая» на `GameMenu` взводит в
+    /// `game.movies` бит ролика `episode1` — и ТОЛЬКО его, — а список меню «Ролики» после этого
+    /// вырастает ровно на одну строку, «Эпизод 1».
+    ///
+    /// ⛔ Не вызов `mark_watched` руками и не `act(NewGame)`: путь до пометки идёт через
+    /// `MenuScene::entry_film` (≙ `sub_477A90`), и именно ПУТЬ раунд 10 уже однажды оставил мёртвым
+    /// при зелёной формуле. Дрожь между нажатием и отпусканием обязательна — урок раунда 3.
+    ///
+    /// ⚠️ `Video/episode1.h264` в поставке нет, поэтому сцена ролика не строится и `Switch` уводит
+    /// сразу на загрузку. Бит при этом взводится всё равно, и это ОРИГИНАЛ: цикл `sub_46BCE0`
+    /// стоит до открытия файлов (`0x46BDB5`), а не после.
+    #[test]
+    fn starting_a_new_game_raises_the_episode1_bit_and_grows_the_film_list_by_that_one_row() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        // Чистая установка: маска нулевая, список роликов пуст.
+        with_movie_mask(0);
+        let empty = MenuScene::open(assets.clone(), "VideoMenu", SystemConfig::default());
+        assert_eq!(empty.video.as_ref().map(VideoMenuImpView::len), Some(0));
+
+        let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
+        let new = menu
+            .hotspots
+            .iter()
+            .find(|hotspot| hotspot.action == MenuAction::NewGame)
+            .expect("GameMenu.txt объявляет кнопку `new`")
+            .rect;
+        // Числа таблицы, чтобы уехавшая кнопка ловилась здесь, а не молча промахивалась.
+        assert_eq!(new, Rect::new(644, 229, 762, 261));
+        let (x, y) = ((new.l + new.r) / 2, (new.t + new.b) / 2);
+        menu.on_event(UiEvent::MouseMove { x, y }, &mut ctx);
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(UiEvent::MouseMove { x: x + 1, y }, &mut ctx);
+        assert!(matches!(
+            menu.on_event(UiEvent::MouseUp, &mut ctx),
+            SceneCmd::Switch(_)
+        ));
+
+        // ⭐ Точное значение, а не «бит стоит»: `episode1` — запись 3 таблицы `0x70BD08`.
+        assert_eq!(
+            registry()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .int(crate::logic::movies::MOVIES_KEY),
+            0b1000,
+            "взведён бит 3 и только он"
+        );
+
+        // ...и список вырос ровно на эту запись.
+        let grown = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
+        let dialog = grown.video.as_ref().expect("диалог построен");
+        assert_eq!(dialog.entries(), &[3]);
+        assert_eq!(dialog.labels(), &["Эпизод 1".to_owned()]);
+        crate::core::config::init_registry(SystemConfig::default());
+    }
+
+    /// ⭐ Вторая сторона того же механизма: `ok` в самом меню роликов тоже проходит через пометку
+    /// (≙ `sub_46AF10` -> верхний цикл `sub_46BCE0`), а не только «новая игра».
+    ///
+    /// Маска ставится в `0b1` — виден один `pub_logo`; жмём `ok` СОБЫТИЯМИ и проверяем, что маска
+    /// осталась ровно `0b1`: read-modify-write повторного ролика ничего не добавляет и ничего не
+    /// теряет. Мутант с `=` вместо `|=` дал бы то же значение — поэтому вторая половина теста
+    /// ставит вдобавок бит 2 и требует, чтобы после `ok` по `pub_logo` он УЦЕЛЕЛ.
+    #[test]
+    fn ok_on_the_film_list_marks_through_the_same_read_modify_write() {
+        let _registry = lock_registry();
+        let Some(base) = shipped_game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let assets = std::rc::Rc::new(Assets::new(base));
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        let (ok_x, ok_y) = (164 + (118 + 209) / 2, 90 + (378 + 416) / 2);
+
+        with_movie_mask(0b101);
+        let mut menu = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
+        assert_eq!(
+            menu.video
+                .as_ref()
+                .and_then(VideoMenuImpView::selected_movie),
+            Some(&crate::logic::movies::MOVIES[0]),
+            "выбрана первая строка -- pub_logo"
+        );
+        menu.on_event(
+            UiEvent::MouseMove {
+                x: ok_x,
+                y: ok_y - 1,
+            },
+            &mut ctx,
+        );
+        menu.on_event(UiEvent::MouseDown, &mut ctx);
+        menu.on_event(
+            UiEvent::MouseMove {
+                x: ok_x,
+                y: ok_y + 1,
+            },
+            &mut ctx,
+        );
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert_eq!(
+            registry()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .int(crate::logic::movies::MOVIES_KEY),
+            0b101,
+            "бит 0 уже стоял, бит 2 обязан уцелеть -- это `|=`, а не `=`"
+        );
         crate::core::config::init_registry(SystemConfig::default());
     }
 
