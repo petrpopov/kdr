@@ -162,14 +162,19 @@ struct PressedKeys {
     right: bool,
     up: bool,
     down: bool,
-    /// M5.4: either `ShiftLeft`/`ShiftRight` currently held -- lives HERE, alongside `WASDQE`,
-    /// rather than as its own `GameScene` field (an earlier revision carried it separately as
+    /// M5.4: either `ShiftLeft`/`ShiftRight` currently held -- lives HERE, alongside the camera
+    /// keys, rather than as its own `GameScene` field (an earlier revision carried it separately as
     /// `shift_held`), so [`Self::clear`] is the ONE place that has to remember to reset it. That
     /// earlier revision cleared `pressed` on `UiEvent::Focused(false)` and `Escape` but never
     /// touched `shift_held` at either site -- an Alt-Tab away with Shift physically held left it
-    /// stuck `true` forever, silently turning every future bare `1..8` press into a squad-select
-    /// instead of a level exit. A field this struct's own `clear()` already covers cannot repeat
-    /// that mistake.
+    /// stuck `true` forever. A field this struct's own `clear()` already covers cannot repeat that
+    /// mistake.
+    ///
+    /// ⛔ **Второй способ залипнуть — окно модального оверлея**, и он закрыт не здесь, а в
+    /// [`GpuScene::on_event`]: защёлка стоит ВЫШЕ вопроса и меню, потому что съеденное ими
+    /// отпускание `clear()`-ом не ловится вовсе. Что этот флаг решает сегодня: `Shift`+стрелки —
+    /// вращение камеры вместо панорамы ([`camera_input::CameraKeys`]), `Shift`+колесо — скорость
+    /// вместо зума.
     shift: bool,
 }
 
@@ -224,23 +229,6 @@ impl PressedKeys {
 
     fn clear(&mut self) {
         *self = Self::default();
-    }
-}
-
-/// Maps the number-row keys `1`..`8` to an `exit_N` slot (1-based, matching `LevelEntry::exits`'s
-/// own indexing). `levels.txt` never uses more than [`crate::logic::levels::SLOTS`] slots, so `9`
-/// and `0` are deliberately left unbound rather than wrapping onto an existing one.
-fn digit_exit_slot(code: KeyCode) -> Option<u8> {
-    match code {
-        KeyCode::Digit1 => Some(1),
-        KeyCode::Digit2 => Some(2),
-        KeyCode::Digit3 => Some(3),
-        KeyCode::Digit4 => Some(4),
-        KeyCode::Digit5 => Some(5),
-        KeyCode::Digit6 => Some(6),
-        KeyCode::Digit7 => Some(7),
-        KeyCode::Digit8 => Some(8),
-        _ => None,
     }
 }
 
@@ -406,6 +394,16 @@ pub struct GameScene {
     /// a future selection feature reads the same list by a different rule instead of `load_population`
     /// growing a second bespoke return field for it.
     population_placements: Vec<PopulationPlacement>,
+    /// ⛔ **Перевод «индекс тела» → «индекс РИСУЕМОГО тела»** ([`PopulationAssembly::drawn`]).
+    ///
+    /// Параллелен [`Self::population_placements`]. `None` — тело, которого в кадре нет вовсе
+    /// (торговец, несобравшийся скин): ему нечего толкать в рендер.
+    ///
+    /// Всё, что уходит в `GpuLevel::set_character_*_override` и в
+    /// `GpuLevel::character_bone_world`, обязано пройти через [`Self::drawn_body`] — индексы
+    /// `population_placements` и `PreparedLevel::characters` совпадают только на картах без
+    /// пропущенных тел, и живой прогон 2026-08-16 это доказал числами (см. поле-источник).
+    drawn_body: Vec<Option<usize>>,
     /// M5.9: both stance blocks' resolved clip pools per body, parallel to
     /// [`Self::population_placements`] ([`PopulationAssembly::stance_pools`]). [`Self::set_stance`]
     /// reads the entry for the stance a body just moved to and queues it for the renderer
@@ -2910,6 +2908,7 @@ impl GameScene {
         // never rendered here in the first place; it simply carries nothing forward either).
         let mut squad = Squad::default();
         let mut population_placements = Vec::new();
+        let mut drawn_body: Vec<Option<usize>> = Vec::new();
         let mut stance_pools = Vec::new();
         // M5.8: `None` when there is no grid at all (nothing was placed, so nothing can be
         // repriced), and when `unit_inv.txt` itself failed to load -- see `GameScene::unit_inv`.
@@ -2975,6 +2974,17 @@ impl GameScene {
                     placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
                 }
             }
+            // ⛔ Тот же приём, что и `kind_offset` строкой выше, и по той же причине:
+            // `with_characters` ДОПИСЫВАЕТ население к тому, что у собранного уровня уже есть
+            // (`PreparedLevel::merge` умеет принести тела из фрагмента), поэтому индекс рисуемого
+            // тела смещается ровно на длину уже лежащего списка. Ноль на всех шипнутых картах —
+            // измерено, но выведено, а не предположено.
+            let character_offset = assembly.prepared.characters.len();
+            drawn_body = population
+                .drawn
+                .into_iter()
+                .map(|slot| slot.map(|index| index + character_offset))
+                .collect();
             stance_pools = population.stance_pools;
             unit_inv = population.unit_inv;
             item_tables = population.item_tables;
@@ -3091,6 +3101,7 @@ impl GameScene {
             grid_diagnostic,
             squad,
             population_placements,
+            drawn_body,
             stance_pools,
             pending_stance_pools: Vec::new(),
             unit_inv,
@@ -3676,6 +3687,21 @@ impl GameScene {
     #[must_use]
     pub fn squad(&self) -> &Squad {
         &self.squad
+    }
+
+    /// ⛔ **Единственный переводчик «тело» → «нарисованное тело»** (поле [`Self::drawn_body`]).
+    ///
+    /// `None` — тело не рисуется вовсе (торговец, несобравшийся скин), и тогда пуш в рендер просто
+    /// не делается: раньше он уходил в ЧУЖОЙ слот или за границу списка.
+    ///
+    /// ⚠️ Любой новый вызов `GpuLevel::set_character_*_override` / `character_bone_world` обязан
+    /// идти сюда. Без перевода код МОЛЧА работает на картах без пропущенных тел (`h_house`:
+    /// 31 = 31) и ломается там, где пропуски есть (`china_town`: 71 против 68) — ровно дефект
+    /// живого прогона 2026-08-16, из-за которого фигурка стояла на месте, пока очки действий
+    /// списывались и кольцо выделения уезжало на новый гекс.
+    #[must_use]
+    pub fn drawn_body(&self, placement: usize) -> Option<usize> {
+        self.drawn_body.get(placement).copied().flatten()
     }
 
     /// Every body this load placed, reduced to what [`PopulationPlacement`] carries -- a
@@ -7973,10 +7999,15 @@ impl GameScene {
             self.post_message("вид из глаз: тела больше нет, камера свободна");
             return true;
         };
+        // ⛔ `character_bone_world` индексирует РИСУЕМЫЕ тела, а `attached_body` — тела сцены.
+        // Перевод обязателен (`Self::drawn_body`): без него камера садилась бы в чужую голову.
+        let Some(drawn) = self.drawn_body(index) else {
+            return false;
+        };
         let Some(world) = self
             .gpu
             .as_ref()
-            .and_then(|gpu| gpu.character_bone_world(index, &bone))
+            .and_then(|gpu| gpu.character_bone_world(drawn, &bone))
         else {
             return false;
         };
@@ -8808,6 +8839,67 @@ impl GameScene {
         self.just_stopped_movement
             .take()
             .map(|index| (index, Action::Stay))
+    }
+
+    /// ⭐ **Единственный сборщик всего, что кадр отдаёт телам в рендер** — и единственное место,
+    /// где индексы тел переводятся в индексы РИСУЕМЫХ тел ([`Self::drawn_body`]).
+    ///
+    /// ⛔ Дефект живого прогона 2026-08-16, ради которого этот сборщик и появился: шесть пушей
+    /// стояли врассыпную прямо в [`GpuScene::render`], каждый со СВОИМ индексом тела, и ни один не
+    /// переводился. На карте без пропущенных тел это работает по совпадению (`h_house`:
+    /// `placements=31`, `characters=31`), а на `china_town` (`71` против `68` — три торговца не
+    /// рисуются) пришедший отрядный боец лежит в `placements[70]` и в `characters[67]`: пуш уходил
+    /// по индексу `70`, которого в списке рисуемых тел нет вовсе. Игрок ходил, очки списывались,
+    /// кольцо выделения ехало — фигурка стояла. Собрано в одно место, чтобы забыть перевод было
+    /// НЕГДЕ.
+    ///
+    /// Что берётся (и почему именно тут — борроу-чекер: ниже `render` держит `&mut self.gpu`):
+    ///
+    /// * `transforms` — сперва тела, ПОВЕРНУВШИЕСЯ с прошлого кадра ([`Self::set_body_facing`]),
+    ///   затем живая поза одного ходока ([`Self::active_movement_transform`]). Порядок значим:
+    ///   ходок, который ещё и поворачивается, обязан закончить на СВОЁМ живом значении, а не на
+    ///   снятом в начале кадра.
+    /// * `actions` — клип ходока ([`Self::active_movement_action`]), затем один `Action::Stay` для
+    ///   того, кто только что дошёл ([`Self::take_stopped_movement_action`]), затем выстрел
+    ///   ([`Self::take_shot_action`], M13/P1-16 — `sub_5BC260`, коды `12`/`13`). Стреляющий идёт
+    ///   последним намеренно: в один кадр он побеждает залежавшуюся заявку на ходьбу.
+    /// * `stance_pools` — то, что наставил [`Self::set_stance`] (`sub_449800`).
+    /// * `held_kinds` — предметы в руках, сменившиеся с прошлого кадра
+    ///   ([`Self::take_held_kind_changes`], `sub_548020`).
+    ///
+    /// Тело, которое не рисуется вовсе (торговец, несобравшийся скин), из каждого списка просто
+    /// выпадает: рисовать нечего, и слепой пуш в чужой слот — как раз то, чем этот дефект был.
+    fn take_character_pushes(&mut self) -> CharacterPushes {
+        let facing = self.take_facing_changes();
+        let walker = self.active_movement_transform();
+        let walking = self.active_movement_action();
+        let stopped = self.take_stopped_movement_action();
+        let shot = self.take_shot_action();
+        let stances: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
+        let held = self.take_held_kind_changes();
+        CharacterPushes {
+            transforms: facing
+                .into_iter()
+                .chain(walker)
+                .filter_map(|(index, position, facing_degrees)| {
+                    Some((self.drawn_body(index)?, position, facing_degrees))
+                })
+                .collect(),
+            actions: walking
+                .into_iter()
+                .chain(stopped)
+                .chain(shot)
+                .filter_map(|(index, action)| Some((self.drawn_body(index)?, action)))
+                .collect(),
+            stance_pools: stances
+                .into_iter()
+                .filter_map(|(index, pools)| Some((self.drawn_body(index)?, pools)))
+                .collect(),
+            held_kinds: held
+                .into_iter()
+                .filter_map(|(index, kind)| Some((self.drawn_body(index)?, kind)))
+                .collect(),
+        }
     }
 
     /// M5.5b test/capture hook: starts a walk from [`Self::selected`] to
@@ -14523,25 +14615,14 @@ impl GameScene {
         }
     }
 
-    /// Leaves the current level through exit slot `slot` (the `1`..`8` number-row keys,
-    /// [`digit_exit_slot`]): the M3 "only the map change" scope of level transitions, with no
-    /// party/inventory to carry across (that move is M4's, per the 2026-07-31 user decision
-    /// recorded in `HANDOFF.md`).
+    /// Leaves the current level through exit slot `slot`: the scene-command wrapper around
+    /// [`Self::arrive_through_exit`], and nothing else.
     ///
-    /// Thin by design — [`crate::logic::transitions::resolve_exit`] carries every rule about what
-    /// a slot means; this only translates its answer into scene actions and a stderr line saying
-    /// what happened, matching this module's existing `-entry`/`-phase` diagnostic style. On
-    /// `ExitOutcome::Arrives`, the OLD scene is not kept around in any closure: building `next`
-    /// only borrows `self.assets`/`self.level_name` (both copied out before `self` is discarded),
-    /// and `SceneDriver::apply` (`skin_ui::scene`) drops the previous `SceneNode` outright when it
-    /// overwrites its `scene` field with the `SceneCmd::Switch` payload this method returns.
-    ///
-    /// `present` — ручной Present из [`SceneCtx`], который отдаёт драйвер (`skin_ui::window`).
-    /// Через него переход между картами показывает ТОТ ЖЕ экран загрузки, что и запуск игры: этот
-    /// метод — единственное место в порте, где уровень грузится не из [`crate::shell::loading_screen::
-    /// LoadingScene`], а прямо внутри обработчика события, и держатель-сцену сюда не вставить (у
-    /// перехода уже есть живая сцена, и она сама себя заменяет). Именно поэтому презентер и стал
-    /// параметром `SceneCtx`, а не приватным делом одной сцены.
+    /// ⛔ **Единственный вызывающий — «да» модального вопроса** ([`Self::pump_exit_question`]),
+    /// то есть конец хода на стыке. `Shift`+цифра, которая держала этот вход с M3, УДАЛЕНА
+    /// 2026-08-16: она уводила игрока с карты по голой цифре (живой прогон, `china_town`
+    /// `exit_1` = «Свободная зона»), а цифры в оригинале выделяют бойцов и только их
+    /// (`sub_569D80`).
     fn go_through_exit(
         &mut self,
         slot: u8,
@@ -14549,6 +14630,39 @@ impl GameScene {
         // времена жизни делают переодалживание из `SceneCtx` невозможным.
         present: Option<&mut (dyn Presenter + '_)>,
     ) -> SceneCmd {
+        match self.arrive_through_exit(slot, present) {
+            Some(next) => SceneCmd::Switch(SceneNode::Gpu(Box::new(next))),
+            None => SceneCmd::Redraw,
+        }
+    }
+
+    /// Строит сцену НАЗНАЧЕНИЯ для выхода через слот `slot`, или `None`, если уходить некуда
+    /// (слот пуст, карта не поставлена, загрузка упала) — тогда игрок остаётся, а причина уходит
+    /// в stderr в том же стиле, что и `-entry`/`-phase`.
+    ///
+    /// Thin by design — [`crate::logic::transitions::resolve_exit`] carries every rule about what
+    /// a slot means; this only translates its answer into scene actions. On `ExitOutcome::Arrives`,
+    /// the OLD scene is not kept around in any closure: building `next` only borrows
+    /// `self.assets`/`self.level_name` (both copied out before `self` is discarded), and
+    /// `SceneDriver::apply` (`skin_ui::scene`) drops the previous `SceneNode` outright when it
+    /// overwrites its `scene` field with the `SceneCmd::Switch` payload the caller returns.
+    ///
+    /// `present` — ручной Present из [`SceneCtx`], который отдаёт драйвер (`skin_ui::window`).
+    /// Через него переход между картами показывает ТОТ ЖЕ экран загрузки, что и запуск игры: этот
+    /// метод — единственное место в порте, где уровень грузится не из [`crate::shell::loading_screen::
+    /// LoadingScene`], а прямо внутри обработчика события, и держатель-сцену сюда не вставить (у
+    /// перехода уже есть живая сцена, и она сама себя заменяет). Именно поэтому презентер и стал
+    /// параметром `SceneCtx`, а не приватным делом одной сцены.
+    ///
+    /// ⭐ Отделено от [`Self::go_through_exit`] ради ТЕСТА: `SceneCmd::Switch(SceneNode::Gpu(..))`
+    /// снаружи непрозрачен, и пока прибывшую сцену нельзя было достать, живой дефект «фигурка не
+    /// двигается на новой карте» никакой тест поймать не мог. Это ТА ЖЕ функция, которую жмёт
+    /// «да», а не её копия.
+    fn arrive_through_exit(
+        &mut self,
+        slot: u8,
+        present: Option<&mut (dyn Presenter + '_)>,
+    ) -> Option<GameScene> {
         let table = match LevelTable::load(&self.assets) {
             Ok(table) => table,
             Err(error) => {
@@ -14556,7 +14670,7 @@ impl GameScene {
                     "kdr level {}: exit {slot}: cannot read levels.txt: {error}",
                     self.level_name
                 );
-                return SceneCmd::Redraw;
+                return None;
             }
         };
         let assets = self.assets.clone();
@@ -14569,14 +14683,14 @@ impl GameScene {
                     "kdr level {}: exit {slot} leads nowhere; staying",
                     self.level_name
                 );
-                SceneCmd::Redraw
+                None
             }
             ExitOutcome::UnshippedDestination(destination) => {
                 eprintln!(
                     "kdr level {}: exit {slot} leads to {destination:?}, which ships no map; staying",
                     self.level_name
                 );
-                SceneCmd::Redraw
+                None
             }
             ExitOutcome::Arrives {
                 destination,
@@ -14612,7 +14726,7 @@ impl GameScene {
                         eprintln!(
                                 "kdr level {from}: exit {slot} to {destination:?} failed to load: {error}"
                             );
-                        return SceneCmd::Redraw;
+                        return None;
                     }
                 };
                 match crossing {
@@ -14629,7 +14743,7 @@ impl GameScene {
                         "kdr level {from}: exit {slot} -> {destination:?}, one-way (destination declares no entry back); camera stays at its default pose"
                     ),
                 }
-                SceneCmd::Switch(SceneNode::Gpu(Box::new(next)))
+                Some(next)
             }
         }
     }
@@ -15788,6 +15902,16 @@ fn load_grid(assets: &Assets, level_name: &str) -> (Option<Grid>, Option<String>
     }
 }
 
+/// Всё, что один кадр отдаёт телам в рендер, уже переведённое в индексы РИСУЕМЫХ тел —
+/// см. [`GameScene::take_character_pushes`], который это и собирает (и почему в одном месте).
+#[derive(Default)]
+struct CharacterPushes {
+    transforms: Vec<(usize, [f32; 3], f32)>,
+    actions: Vec<(usize, Action)>,
+    stance_pools: Vec<(usize, StancePools)>,
+    held_kinds: Vec<(usize, Option<usize>)>,
+}
+
 /// Result of [`load_population`]: every distinct skin+material set the level's population needs,
 /// every placed body, a one-line human summary for the load report, and the squad this load ends
 /// up with (see [`GameScene`]'s own `squad` field doc for how that is decided).
@@ -15800,6 +15924,17 @@ struct PopulationAssembly {
     /// [`GameScene::population_placements`]'s own doc for why this is a slim projection of the
     /// whole placement list rather than a single pre-picked `Option<usize>` anchor.
     placements: Vec<PopulationPlacement>,
+    /// ⛔ **Живой дефект 2026-08-16: `placements` и `characters` — РАЗНЫЕ нумерации.** Для каждого
+    /// индекса из [`Self::placements`] здесь лежит его индекс в [`Self::characters`] (или `None`,
+    /// если тело не рисуется вовсе). Заполняется тем же циклом, что кладёт тело в `characters`.
+    ///
+    /// Измерение, ради которого поле заведено (`h_house` → `china_town`, конец хода):
+    /// `placements=71`, `characters=68` — три торговца (`toru`, `samlee`, `doshi`, индексы
+    /// `67..69`) не рисуются вовсе, а пришедший отрядный боец стоит в `placements[70]` и в
+    /// `characters[67]`. Пуш `set_character_transform_override(70, …)` уходил в пустоту: игрок
+    /// ходил логически, фигурка стояла. На `h_house` (`placements=31`, `characters=31`, ноль
+    /// торговцев) перекоса нет, поэтому баг вылезал только ПОСЛЕ перехода.
+    drawn: Vec<Option<usize>>,
     /// M5.8: the `Scripts/pol/unit_inv.txt` constants this load read, handed back so
     /// [`GameScene::set_gait`] can REPRICE a body's hex (`sub_583730`) without re-reading the file
     /// or keeping the whole table set alive. `None` under exactly the condition every placement's
@@ -16012,6 +16147,7 @@ fn load_population(
         summary: "none".to_owned(),
         squad,
         placements: Vec::new(),
+        drawn: Vec::new(),
         // No body was placed at all, so there is nothing whose hex price could ever be recomputed
         // -- see `PopulationAssembly::unit_inv`.
         unit_inv: None,
@@ -16603,6 +16739,10 @@ fn load_population(
     // is what this becomes; see `BodyPools`'s own doc for why the level keeps both blocks.
     let mut stance_pools: Vec<Option<BodyPools>> = (0..placements.len()).map(|_| None).collect();
     let mut characters: Vec<PlacedCharacterInstance> = Vec::new();
+    // ⛔ `placements[i]` и `characters[i]` — НЕ одно и то же тело: торговцы и всякий сбой резолва
+    // пропускают `characters.push`, и с первого же пропуска нумерации расходятся. См.
+    // `PopulationAssembly::drawn` — там измерение, ради которого это заведено.
+    let mut drawn: Vec<Option<usize>> = vec![None; placements.len()];
     let (mut tech_skipped, mut trader_skipped, mut people_skipped) = (0usize, 0usize, 0usize);
     // Which species-matrix column each body ended up in, for the load summary -- the one place
     // the equipment-derived class is visible without a renderer attached.
@@ -16623,6 +16763,9 @@ fn load_population(
                 // M9.6: a vehicle's walking speed comes back out of here, measured off its own
                 // `Walk` clip -- see `resolve_vehicle_idle_pools`.
                 let mut vehicle_walk_speed = None;
+                // Слот, в который ляжет тело, если резолв удастся: `resolve_vehicle_body` делает
+                // РОВНО один `characters.push` и только на пути `true`.
+                let drawn_slot = characters.len();
                 if resolve_vehicle_body(
                     assets,
                     &units_shader,
@@ -16638,6 +16781,9 @@ fn load_population(
                     diagnostics,
                 ) {
                     tech_drawn += 1;
+                    if let Some(slot) = drawn.get_mut(placement_index) {
+                        *slot = Some(drawn_slot);
+                    }
                     if let Some(entry) = placements.get_mut(placement_index) {
                         entry.walk_speed = vehicle_walk_speed;
                     }
@@ -16855,6 +17001,9 @@ fn load_population(
             *slot = Some(idle_pools.clone());
         }
         let rng_seed = rng.next_below(SEED_DRAW_RANGE);
+        if let Some(slot) = drawn.get_mut(placement_index) {
+            *slot = Some(characters.len());
+        }
         characters.push(PlacedCharacterInstance {
             kind,
             clip_pool: idle_pools.stand.stay,
@@ -16900,6 +17049,7 @@ fn load_population(
         summary,
         squad,
         placements,
+        drawn,
         unit_inv,
         stance_pools,
         item_tables,
@@ -18282,6 +18432,34 @@ impl GpuScene for GameScene {
                 _ => {}
             }
         }
+        // ⛔ **Клавиши-состояния защёлкиваются ЗДЕСЬ, выше оверлеев** — по той же причине, что и
+        // кнопки мыши строкой выше, и это правка живого дефекта, а не перестановка ради красоты.
+        //
+        // Замер (тест `a_shift_release_under_the_exit_question_does_not_stick`): игрок держит
+        // `Shift`, жмёт `Enter` на стыке, отпускает `Shift` — и отпускание съедает модальный вопрос
+        // (`Self::pump_exit_question`'s `_ => Some(SceneCmd::Continue)`), потому что раньше защёлка
+        // стояла НИЖЕ него. Флаг оставался `true` после закрытия вопроса: стрелки продолжали
+        // вращать камеру вместо панорамы, а `Shift`+колесо меняло скорость вместо зума. То же
+        // окно даёт и меню (`Self::pump_ingame_menu`).
+        //
+        // В оригинале такого окна нет по устройству: `sub_56A420` читает `byte_70DC88[DIK]` —
+        // массив, который DirectInput держит актуальным независимо от того, какая форма сейчас
+        // PENDING. Порт восстанавливает массив из событий, значит и собирать его обязан там же,
+        // где устройство: до всякой формы.
+        if let UiEvent::Key { code, state, .. } = &event {
+            let pressed = *state == UiElementState::Pressed;
+            self.pressed.set(*code, pressed);
+            // M8 block 5: the five modifier keys the original reads out of the HELD array.
+            // `repeat` is deliberately ignored: "is the key down" has no notion of auto-repeat.
+            match code {
+                KeyCode::AltLeft | KeyCode::AltRight => self.held_keys.alt = pressed,
+                KeyCode::ControlLeft | KeyCode::ControlRight => self.held_keys.ctrl = pressed,
+                KeyCode::ShiftLeft | KeyCode::ShiftRight => self.held_keys.shift = pressed,
+                KeyCode::KeyH => self.held_keys.hack = pressed,
+                KeyCode::KeyG => self.held_keys.swap = pressed,
+                _ => {}
+            }
+        }
         // ⭐ **Собственный курсор порта** ≙ `CMouse::poll`, и он стоит ВЫШЕ оверлеев намеренно: в
         // оригинале устройство опрашивается ниже формы, поэтому курсор ходит и под открытым
         // диалогом — иначе кнопки «да/нет» модального вопроса стали бы недостижимы, как только
@@ -18379,7 +18557,10 @@ impl GpuScene for GameScene {
                 repeat,
             } => {
                 let pressed = state == UiElementState::Pressed;
-                self.pressed.set(code, pressed);
+                // ⛔ `Self::pressed` и `Self::held_keys` защёлкиваются ВЫШЕ, до модальных
+                // оверлеев — иначе отпускание, съеденное вопросом или меню, оставляет модификатор
+                // залипшим навсегда. Здесь их защёлкивать НЕЛЬЗЯ: до сюда доходит не всякое
+                // событие клавиши.
                 // ⭐ M8 block 4, part C ≙ `GameFormDetail::UsualInputManager::update`
                 // (`sub_56A420`, `0x56A420`) -- the ORIGINAL's keyboard, replacing the temporary
                 // letters this port had invented for eight milestones.
@@ -18406,18 +18587,6 @@ impl GpuScene for GameScene {
                 // `/`↔`,`; the shipped data has no such file, so the default column is what runs
                 // and the flag is not modelled.
 
-                // M8 block 5: latch the five modifier keys on every edge, press AND release --
-                // the original reads `byte_70DC88[DIK]`, an array DirectInput keeps current for
-                // it, and a winit port has to rebuild that array from events. `repeat` is
-                // deliberately ignored: "is the key down" has no notion of auto-repeat.
-                match code {
-                    KeyCode::AltLeft | KeyCode::AltRight => self.held_keys.alt = pressed,
-                    KeyCode::ControlLeft | KeyCode::ControlRight => self.held_keys.ctrl = pressed,
-                    KeyCode::ShiftLeft | KeyCode::ShiftRight => self.held_keys.shift = pressed,
-                    KeyCode::KeyH => self.held_keys.hack = pressed,
-                    KeyCode::KeyG => self.held_keys.swap = pressed,
-                    _ => {}
-                }
                 // `L` HELD is the visibility overlay -- `sub_547CC0(0, on)`, and the tip says
                 // «Заж. L» rather than a press. The port's own hex overlay is the nearest thing it
                 // has to the original's zones, so that is what it shows.
@@ -18649,20 +18818,22 @@ impl GpuScene for GameScene {
                 }
 
                 // The number row. `1`..`9`, `0` select squad members in the original
-                // (`sub_569D80` reads `byte_70DB8A..93`, i.e. `DIK_1..DIK_0`); this port's own
-                // `exit_N` level change, which used to own them, moves to `Shift` + the digit and
-                // is recorded as an addition.
+                // (`sub_569D80` reads `byte_70DB8A..93`, i.e. `DIK_1..DIK_0`), and now that is ALL
+                // they do.
+                //
+                // ⛔ Живой прогон 2026-08-16: «я нажал 1, но вместо того чтобы хакер стал активным,
+                // я перешёл на уровень свободная зона». `Shift`+цифра держала здесь СОБСТВЕННЫЙ
+                // приём порта — уход с карты через `exit_N`, — и он выстрелил на цифре без
+                // `Shift`а. Приём удалён целиком, а не починен: у него появилась настоящая замена,
+                // конец хода на стыке ([`Self::request_end_turn`] ≙ `sub_569F30` состояние `6`),
+                // и второй вход в переход существовать не должен. Модификатор при этом всё равно
+                // чинится отдельно (`GpuScene::on_event`'s own latch), потому что `Shift` в этой
+                // игре ещё и вращает камеру стрелками.
                 //
                 // P1-17: the original's `sub_56B8F0` digit selection sits inside the skipped
                 // `sub_56A420` block, so it does not act mid-activity either.
                 if let Some(slot) = digit_hero_slot(code) {
-                    if self.pressed.shift {
-                        if let Some(exit) = digit_exit_slot(code) {
-                            // ⭐ Презентер идёт ВНУТРЬ перехода: загрузка следующей карты покажет
-                            // экран загрузки ровно так же, как запуск игры.
-                            return self.go_through_exit(exit, ctx.present.as_deref_mut());
-                        }
-                    } else if !self.player_input_locked() {
+                    if !self.player_input_locked() {
                         self.select_squad_slot(slot as usize);
                     }
                 }
@@ -18894,16 +19065,7 @@ impl GpuScene for GameScene {
         // stays queued (not consumed, not lost) across any `render` call that returns before here --
         // the NEXT one that reaches this point still finds it and pushes the one `Action::Stay`
         // request a body that arrived needs.
-        let active_movement_transform = self.active_movement_transform();
-        let active_movement_action = self.active_movement_action();
-        let stopped_movement_action = self.take_stopped_movement_action();
-        // M13 (P1-16): and the shooting activity's own clip request, taken here for the same borrow
-        // reason -- `GraphEntity` slot 6, i.e. the frame a body raises its weapon or recoils.
-        let shot_action = self.take_shot_action();
-        // M5.9: whatever `Self::set_stance` queued since the last frame -- taken here, alongside
-        // the two action pushes above, for the same borrow reason (`&mut self.gpu` below holds a
-        // mutable borrow of `self` for the rest of this block).
-        let stance_pools: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
+        let character_pushes = self.take_character_pushes();
         // M8.4: built here for the same borrow reason as everything above -- `&mut self.gpu`
         // below holds a mutable borrow of `self` for the rest of the block. `&mut self` because
         // `apply_anchors` is incremental and records the size it was last applied at.
@@ -18915,10 +19077,6 @@ impl GpuScene for GameScene {
         // только снимок.
         let mut event_sprites = self.effects.sprites_by_material(self.clock_seconds);
         event_sprites.extend(self.selection_ring_sprites());
-        // ⭐ 2026-08-14 (round 3): the props whose bodies changed active item since the last frame,
-        // taken here for the same borrow reason as everything above.
-        let facing_pushes = self.take_facing_changes();
-        let held_kind_pushes = self.take_held_kind_changes();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
             // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
@@ -18936,49 +19094,26 @@ impl GpuScene for GameScene {
                 gpu.set_grid_overlay(layers);
                 self.grid_overlay_dirty = false;
             }
-            // ⭐ Bodies that TURNED since the last frame (`Self::set_body_facing`). Pushed BEFORE
-            // the walker below, so a body that is both turning and walking ends on the walker's
-            // live value rather than on the frame-start one.
-            for (index, position, facing_degrees) in facing_pushes {
+            // ⭐ Всё «телесное» этого кадра — из ОДНОГО места, `Self::take_character_pushes`.
+            // Индексы там уже переведены в нумерацию рисуемых тел; порядок внутри каждого списка
+            // тот же, каким его собрал сборщик, и его смысл описан там же.
+            for (index, position, facing_degrees) in character_pushes.transforms {
                 gpu.set_character_transform_override(index, position, facing_degrees);
-            }
-            // M5.5b: the one active walker's live position/facing (if any) -- same "caller sets,
-            // render uploads" contract as `set_grid_overlay` just above
-            // (`GpuLevel::set_character_transform_override`'s own doc).
-            if let Some((index, position, facing_degrees)) = active_movement_transform {
-                gpu.set_character_transform_override(index, position, facing_degrees);
-            }
-            // M5.5c: the SAME walker's clip -- `Action::Walk`/`Action::Turn` while it moves
-            // (`Self::active_movement_action`), or the one `Action::Stay` request queued for
-            // whoever just stopped (`Self::take_stopped_movement_action`). At most one of these two
-            // is ever `Some` on a given frame (a body cannot both be `Self::active_movement`'s
-            // walker THIS frame and have just been cleared from it), so pushing both unconditionally
-            // is never a real race between them.
-            if let Some((index, action)) = active_movement_action {
-                gpu.set_character_action_override(index, action);
-            }
-            if let Some((index, action)) = stopped_movement_action {
-                gpu.set_character_action_override(index, action);
-            }
-            // M13 (P1-16): **the shot itself becoming visible.** `Action::Shoot` as the weapon
-            // comes up, `Action::ShootRecoil` once per bullet -- the two rows `sub_5BC260` plays
-            // through anim codes `12` and `13`. Pushed last of the three so a body that fires wins
-            // over a stale walk request in the same frame; a body cannot be walking and shooting at
-            // once in this port anyway (one activity at a time).
-            if let Some((index, action)) = shot_action {
-                gpu.set_character_action_override(index, action);
             }
             // M5.9: `sub_449800` -- the body's whole clip-matrix row changes when it crouches or
             // stands up. `GpuLevel::render` applies these BEFORE the action overrides it also
             // queued, so a body that crouches and starts walking in one frame resolves its `Walk`
             // against the crouch row (that method's own ordering comment).
-            for (index, pools) in stance_pools {
+            for (index, pools) in character_pushes.stance_pools {
                 gpu.set_character_stance_pools_override(index, pools);
+            }
+            for (index, action) in character_pushes.actions {
+                gpu.set_character_action_override(index, action);
             }
             // ⭐ 2026-08-14 (round 3) ≙ `sub_548020`: the prop in the hand follows the ACTIVE item.
             // One entry per body that actually changed since the last frame
             // (`Self::take_held_kind_changes`), so a still level pushes nothing at all.
-            for (index, kind) in held_kind_pushes {
+            for (index, kind) in character_pushes.held_kinds {
                 gpu.set_character_held_kind_override(index, kind);
             }
             // M8.4 ⭐ the HUD and the message pane, over the finished frame. The pictures and
@@ -19780,15 +19915,52 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⛔ **Живой дефект 2026-08-16, баг 1: цифра увела с карты вместо выделения бойца.**
+    ///
+    /// `1`…`0` — выделение бойца и НИЧЕГО больше, как в оригинале: `sub_569D80` читает
+    /// `byte_70DB8A` … `byte_70DB93`, то есть `DIK_1` … `DIK_0`, и уводом с карты не занимается.
+    /// Собственный приём порта `Shift`+цифра (уход через `exit_N`) удалён: игрок нажал `1` на
+    /// `china_town` и попал в «Свободную зону» — `china_town`'s `exit_1` (измерено по шипнутому
+    /// `Scripts/levels.txt`).
+    ///
+    /// Обе стороны границы: с `Shift`ом и без него результат ОДИН И ТОТ ЖЕ, и это `Redraw` плюс
+    /// выделение, а не `Switch`.
     #[test]
-    fn digit_exit_slot_maps_the_number_row_and_nothing_else() {
-        assert_eq!(digit_exit_slot(KeyCode::Digit1), Some(1));
-        assert_eq!(digit_exit_slot(KeyCode::Digit8), Some(8));
-        // Digit9/Digit0 are deliberately unbound: `levels.txt` never uses more than 8 slots.
-        assert_eq!(digit_exit_slot(KeyCode::Digit9), None);
-        assert_eq!(digit_exit_slot(KeyCode::Digit0), None);
-        assert_eq!(digit_exit_slot(KeyCode::KeyW), None);
-        assert_eq!(digit_exit_slot(KeyCode::Escape), None);
+    fn the_number_row_only_selects_squad_members_with_or_without_shift() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let bare = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
+        assert!(
+            matches!(bare, SceneCmd::Redraw),
+            "a bare `1` is the original's squad selection and must not leave the level"
+        );
+        assert_eq!(scene.level_name, "h_house");
+        assert!(
+            scene.selected().is_some(),
+            "a bare `1` selects squad slot 1"
+        );
+
+        // ...и с зажатым `Shift`ом ровно то же самое. До правки эта ветка возвращала
+        // `Switch(Gpu)` -- уход на `h_house`'s `exit_1` = `china_town`.
+        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
+        assert!(scene.pressed.shift, "the modifier really is latched");
+        let shifted = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
+        assert!(
+            matches!(shifted, SceneCmd::Redraw),
+            "`Shift`+`1` must select too -- this port's own `exit_N` shortcut is gone"
+        );
+        assert_eq!(
+            scene.level_name, "h_house",
+            "`Shift`+`1` must not leave the level"
+        );
     }
 
     /// Real-corpus gate for the M3 "only the map change" wiring
@@ -20561,39 +20733,158 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// M8 block 4, part C: the exit slots now live behind `Shift`, because the bare number row is
-    /// the original's own squad selection.
+    /// ⛔⛔ **Живой дефект 2026-08-16, баг 2: «фигурка хакера осталась на месте, а кружки
+    /// переместились и очки действий списались».** Весь путь одним тестом: дойти до стыка,
+    /// `Enter`, «да» (тот самый вход, который остался у перехода после удаления `Shift`+цифры),
+    /// прибыть на `china_town`, пойти — и сверить то, что уходит в РЕНДЕР, а не логику.
+    ///
+    /// Причина, названная числами замером: на `china_town` `population_placements` длиной `71`, а
+    /// рисуемых тел `68` — три торговца (`toru`, `samlee`, `doshi`) не рисуются вовсе. Пришедший
+    /// боец лежит в `placements[70]` и в `characters[67]`, а пуш уходил по индексу `70`, которого
+    /// в списке рисуемых тел НЕТ. На `h_house` (`31` = `31`) перекоса нет — оттого баг и
+    /// появился «вместе с переходом».
+    ///
+    /// Мутанта не переживёт: индекс пуша сверяется точно, и обе стороны границы — он обязан
+    /// отличаться от индекса тела и обязан попадать в список рисуемых тел.
     #[test]
-    fn the_digit_keys_reach_go_through_exit_through_on_event() {
+    fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
+        if walk_the_party_onto_a_crossing(&mut scene).is_none() {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        }
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.on_event(
-            UiEvent::Key {
-                code: KeyCode::ShiftLeft,
-                state: UiElementState::Pressed,
-                repeat: false,
-            },
-            &mut ctx,
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        // 1. Настоящий путь до перехода: `Enter` -> вопрос -> «да».
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        assert_eq!(
+            scene.exit_question.as_ref().map(|pending| pending.slot),
+            Some(1),
+            "the party stands on h_house's crossing point 1"
         );
-        let cmd = scene.on_event(
-            UiEvent::Key {
-                code: KeyCode::Digit1,
-                state: UiElementState::Pressed,
-                repeat: false,
-            },
-            &mut ctx,
+        let command = click_interface(&mut scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
+        assert!(
+            matches!(command, SceneCmd::Switch(SceneNode::Gpu(_))),
+            "«да» must switch the scene to the destination"
+        );
+
+        // 2. Та же функция, которую «да» только что выполнил (`arrive_through_exit`), но с
+        //    прибывшей сценой в руках: `SceneCmd::Switch` снаружи непрозрачен. Состояние `scene`
+        //    после шага 1 не изменилось -- отряд всё ещё стоит на том же стыке.
+        let mut arrived = scene
+            .arrive_through_exit(1, None)
+            .expect("h_house's exit 1 leads to china_town, which ships a map");
+        assert_eq!(arrived.level_name, "china_town");
+
+        // 3. Перекос, названный числами.
+        let player = arrived
+            .population_placements()
+            .iter()
+            .position(|placement| {
+                placement.team == squad::PLAYER_TEAM && placement.section == Section::People
+            })
+            .expect("the carried squad member must be among china_town's placements");
+        let drawn = arrived
+            .drawn_body(player)
+            .expect("the carried squad member IS drawn");
+        let characters = arrived.prepared().characters.len();
+        eprintln!(
+            "china_town: placements={} characters={characters} player=#{player} drawn=#{drawn}",
+            arrived.population_placements().len(),
         );
         assert!(
-            matches!(cmd, SceneCmd::Switch(SceneNode::Gpu(_))),
-            "pressing `Shift+1` on h_house must leave through exit 1"
+            drawn < characters,
+            "the drawn index {drawn} must address a body that exists ({characters} drawn)"
+        );
+        assert_ne!(
+            drawn, player,
+            "china_town skips three traders, so the two numberings MUST differ -- a translation \
+             that hands the placement index straight back is the bug this test exists for"
+        );
+        assert_eq!(
+            arrived.prepared().characters[drawn].position,
+            arrived.population_placements()[player].position,
+            "the drawn index must address the SQUAD MEMBER's own model, not a neighbour's"
+        );
+        for (index, placement) in arrived.population_placements().iter().enumerate() {
+            if placement.section == Section::Traders {
+                assert_eq!(
+                    arrived.drawn_body(index),
+                    None,
+                    "trader {:?} is not drawn at all",
+                    placement.sys_name
+                );
+            }
+        }
+
+        // 4. Ходьба -- и сверка того, что уходит в рендер.
+        let start = arrived.population_placements()[player].position;
+        let sealed = arrived
+            .sealed_grid
+            .clone()
+            .expect("china_town.grid must have sealed");
+        let hex_count = arrived
+            .grid
+            .as_ref()
+            .expect("china_town.grid must have loaded")
+            .hexes
+            .len();
+        let from_hex = arrived.population_placements()[player].hex;
+        let field = PassField::compute(&sealed, from_hex, |_| None);
+        let target = (0..hex_count)
+            .filter(|&hex| hex != from_hex)
+            .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+            .min()
+            .expect("the landing hex must have a walkable neighbour")
+            .1;
+        arrived.debug_pin_combat_mode(Some(false));
+        assert!(arrived.debug_select(player), "the squad body is selectable");
+        arrived.debug_set_cursor_hex(Some(target));
+        arrived.debug_start_move();
+        assert!(arrived.is_moving(), "the walk must have started");
+        // Шаг начинается с ПОВОРОТА на месте (`movement::action_for`), поэтому «прошло 160 мс» ещё
+        // не значит «тело сдвинулось». Крутим кадры, пока позиция не изменится, и не дольше самой
+        // ходьбы -- если она успеет кончиться, следующий `assert` это и скажет.
+        for _ in 0..600 {
+            if !arrived.is_moving() {
+                break;
+            }
+            if arrived
+                .active_movement_transform()
+                .is_some_and(|(_, position, _)| position != start)
+            {
+                break;
+            }
+            arrived.debug_advance_movement(Duration::from_millis(16));
+        }
+
+        let (logic_index, logic_position, logic_facing) = arrived
+            .active_movement_transform()
+            .expect("somebody is walking");
+        assert_eq!(
+            logic_index, player,
+            "the walker IS the carried squad member"
+        );
+        assert_ne!(
+            logic_position, start,
+            "the body must actually have left its landing spot"
+        );
+        let pushes = arrived.take_character_pushes();
+        assert_eq!(
+            pushes.transforms,
+            vec![(drawn, logic_position, logic_facing)],
+            "the frame must move the DRAWN body #{drawn}; pushing #{player} (the placement index) \
+             is what left the figure standing while the hexes and the move points moved"
+        );
+        assert!(
+            pushes.actions.iter().all(|&(index, _)| index == drawn),
+            "the walk clip goes to the same drawn body: {:?}",
+            pushes.actions
         );
     }
 
@@ -20623,7 +20914,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// [`GameScene::update_cursor_pick`] directly (not through [`GameScene::on_event`]'s
     /// `CursorPosition` handler) since the point under test is the pick's own math against a real
     /// level and a real default camera, not the event plumbing -- that plumbing has its own
-    /// coverage in [`shift_digit_selects_a_squad_slot_instead_of_leaving_the_level`] and
+    /// coverage in [`the_number_row_only_selects_squad_members_with_or_without_shift`] and
     /// [`escape_clears_selection_before_releasing_the_mouse_or_leaving_the_level`] below.
     #[test]
     fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
@@ -22710,40 +23001,84 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ M8 block 4, part C SWAPPED THE TWO HALVES OF THIS. The bare number row is the
-    /// ORIGINAL's squad selection (`sub_569D80` reads `byte_70DB8A..93` = `DIK_1..DIK_0`), so it
-    /// takes the digits back; this port's own `exit_N` level change, which held them since M3,
-    /// moves onto `Shift` + the digit and is recorded as an addition in
-    /// `oracle/KNOWN_DIVERGENCES.md`.
+    /// ⛔ **Залипший модификатор — отдельный дефект, найденный по следам бага 1** (2026-08-16).
+    ///
+    /// Модальный вопрос «выйти на уровень?» съедает ВСЕ клавиши, `Esc` включительно
+    /// ([`GameScene::pump_exit_question`]'s `_ => Some(SceneCmd::Continue)`). Пока защёлка
+    /// `Shift`а стояла НИЖЕ него, отпускание, случившееся при открытом вопросе, не доходило до
+    /// [`PressedKeys::set`] вовсе — и флаг оставался `true` навсегда. Сегодня это ломает вращение
+    /// камеры стрелками и `Shift`+колесо; вчера ломало ещё и цифры.
+    ///
+    /// Обе стороны границы: до отпускания флаг обязан быть `true` (иначе тест доказывал бы
+    /// пустоту), после — `false`.
     #[test]
-    fn shift_digit_selects_a_squad_slot_instead_of_leaving_the_level() {
+    fn a_shift_release_under_the_exit_question_does_not_stick() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        if walk_the_party_onto_a_crossing(&mut scene).is_none() {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        }
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
+        assert!(scene.pressed.shift, "`Shift` down latches");
+        assert!(scene.held_keys.shift, "...in both arrays the port keeps");
+
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        assert!(
+            scene.exit_question.is_some(),
+            "the party is on a crossing point, so `Enter` asks"
+        );
+
+        // ⭐ Отпускание ПОД открытым вопросом -- именно то событие, которое пропадало.
+        let swallowed = scene.on_event(key_event(KeyCode::ShiftLeft, false), &mut ctx);
+        assert!(
+            matches!(swallowed, SceneCmd::Continue),
+            "the question still swallows the key -- the latch is what moved, not the modality"
+        );
+        assert!(
+            !scene.pressed.shift,
+            "a release the modal swallowed must still clear the modifier"
+        );
+        assert!(!scene.held_keys.shift);
+
+        // Вопрос закрыт «нет» -- уровень тот же, а модификатор не залип.
+        click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
+        assert!(scene.exit_question.is_none());
+        assert_eq!(scene.level_name, "h_house");
+        assert!(!scene.pressed.shift);
+    }
+
+    /// То же окно, но у ВТОРОГО модального слоя — внутриигрового меню
+    /// ([`GameScene::pump_ingame_menu`]). Один дефект, два входа: без этого теста починка одного
+    /// из них выглядела бы достаточной.
+    #[test]
+    fn a_shift_release_under_the_ingame_menu_does_not_stick() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        let bare = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
-        assert!(
-            matches!(bare, SceneCmd::Redraw),
-            "a bare `1` is the original's squad selection and must not leave the level"
-        );
-        assert_eq!(scene.level_name, "h_house");
-        assert!(
-            scene.selected().is_some(),
-            "a bare `1` selects squad slot 1"
-        );
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        // `M` (DIK `0x32`) -- меню поверх уровня.
+        scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
+        assert!(scene.options.is_some(), "`M` opens the in-game menu");
 
         scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
-        let shifted = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
         assert!(
-            matches!(shifted, SceneCmd::Switch(SceneNode::Gpu(_))),
-            "Shift+1 is this port's own level exit and must still leave through exit 1"
+            scene.pressed.shift,
+            "a press under the menu latches too -- the device array does not care about forms"
         );
+        scene.on_event(key_event(KeyCode::ShiftLeft, false), &mut ctx);
+        assert!(!scene.pressed.shift, "...and so does the release");
+        assert!(!scene.held_keys.shift);
     }
 
     /// M5.4 review fix #4: [`GameScene::debug_select_by_hex`] must go through the SAME

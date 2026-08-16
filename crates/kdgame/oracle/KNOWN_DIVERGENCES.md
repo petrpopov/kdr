@@ -1986,9 +1986,12 @@ open (not planned to be revisited unless a future milestone specifically needs t
   `logic::cursor_manager`'s own module doc), so `Escape` clearing the selection first, then
   releasing the mouse, then opening the menu, IS the whole chain -- there is no earlier stage to
   add once a future milestone recovers one.
-- **`Shift+1..8` selects a squad slot; bare `1..8` still leaves through `exit_N`.** The original
-  binds squad-slot selection to the bare digit row; this port's digit row was already `exit_N`
-  since M3, so M5.4 added the `Shift` modifier rather than reassign an existing, tested binding.
+- **~~`Shift+1..8` selects a squad slot; bare `1..8` still leaves through `exit_N`.~~** СНЯТО
+  2026-08-16 живым прогоном: игрок нажал `1` на `china_town` и уехал в «Свободную зону»
+  (`china_town`'s `exit_1`). Цифры теперь ТОЛЬКО выделяют бойцов, как в оригинале
+  (`sub_569D80` читает `byte_70DB8A..93` = `DIK_1..DIK_0`), а собственный приём порта
+  `Shift`+цифра удалён целиком: уход с карты остался ровно у конца хода на стыке
+  (`GameScene::request_end_turn` ≙ `sub_569F30` состояние `6`), и второго входа у него нет.
   `KeyT` toggles the tactical cursor mode itself (mouse free + picking) against the pre-M5.4
   free-look inspection mode (mouse captured on any click) -- neither binding exists in the
   original, which has no such mode switch at all (the mouse is always the tactical cursor).
@@ -4429,12 +4432,12 @@ Additions of this port that survive, each because the original's own route does 
 | `P` | `-possess-any` | debug |
 | `K` | medikit on the selected body | an inventory-screen action in the original |
 | `V` | throw a grenade at the cursor | the original starts a throw from the panel through `GrenadeThrowManager`'s aiming cursor, which this port has no model of. **The one deliberate "add rather than replace"**, and it is recorded here rather than left silent |
-| `Shift`+`1`..`8` | leave through `exit_N` | M3's own level change, evicted from the bare number row by the original's squad selection |
 | `Z` | подобрать предмет с земли под ногами выбранного бойца (M8 блок 3, `GameScene::pick_up_from_ground`) | у оригинала это перетаскивание из слота `S_GROUND` экрана инвентаря, а экрана у порта нет. Буква произвольна: мнемоничные заняты, а `U` («use») снята НАМЕРЕННО — Alt-клик уже разрешает `CursorManager::Use`, и возвращать её значило бы отменять решение соседней строки этой же таблицы |
 
 Removed outright, because the original's own route now works: `X` (the shot — Ctrl-click resolves
-`CursorManager::Attack`), `U` (use — Alt-click resolves `CursorManager::Use`), and the bare
-`WASDQE`/`Tab` camera and scroller keys.
+`CursorManager::Attack`), `U` (use — Alt-click resolves `CursorManager::Use`), the bare
+`WASDQE`/`Tab` camera and scroller keys, и `Shift`+`1`..`8` (уход через `exit_N` — снят
+2026-08-16, когда конец хода на стыке стал настоящей дорогой к переходу; см. запись M5.4 выше).
 
 Not reproduced at all: `F5`/`F9` (no save/load), `Num+`/`Num−` (nothing off-screen to scroll to),
 `Y` («Вид из глаз» — recon found NO keyboard array entry for it anywhere in the image, §11.3),

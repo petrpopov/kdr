@@ -218,7 +218,16 @@ fn main() {
         .position(|p| p.hex == select_hex)
         .expect("select_hex resolved to a placement index");
     let before_position = scene.population_placements()[before_index].position;
-    eprintln!("before: body #{before_index} at hex {select_hex}, position {before_position:?}");
+    // ⛔ Индекс тела и индекс РИСУЕМОГО тела -- разные нумерации: карта, где хоть одно тело не
+    // рисуется (торговец, несобравшийся скин), сдвигает вторую относительно первой.
+    // `GameScene::drawn_body` -- единственный переводчик; без него захват двигал бы чужую модель.
+    let before_drawn = scene
+        .drawn_body(before_index)
+        .expect("the selected body must be drawn");
+    eprintln!(
+        "before: body #{before_index} (drawn #{before_drawn}) at hex {select_hex}, \
+         position {before_position:?}"
+    );
     capture_frame(
         &device,
         &queue,
@@ -266,7 +275,7 @@ fn main() {
         &camera,
         width,
         height,
-        Some((before_index, after_position, after_facing_degrees)),
+        Some((before_drawn, after_position, after_facing_degrees)),
         &PathBuf::from(format!("{out_prefix}_after.png")),
     );
 }

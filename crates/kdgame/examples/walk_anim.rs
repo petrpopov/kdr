@@ -231,7 +231,15 @@ fn main() {
 
     let (index, select_hex, target_hex) =
         pick_body_and_target(&scene).expect("no eligible walking body on this level");
-    eprintln!("body #{index} on hex {select_hex} -> farthest reachable hex {target_hex}");
+    // ⛔ Индекс тела и индекс РИСУЕМОГО тела -- разные нумерации: карта, где хоть одно тело не
+    // рисуется (торговец, несобравшийся скин), сдвигает вторую относительно первой.
+    // `GameScene::drawn_body` -- единственный переводчик; без него захват двигал бы чужую модель.
+    let drawn = scene
+        .drawn_body(index)
+        .expect("the walking body must be drawn");
+    eprintln!(
+        "body #{index} (drawn #{drawn}) on hex {select_hex} -> farthest reachable hex {target_hex}"
+    );
     assert!(scene.debug_select_by_hex(select_hex));
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
@@ -302,7 +310,7 @@ fn main() {
         &camera,
         width,
         height,
-        index,
+        drawn,
         position,
         facing_degrees,
         pose_a_seconds,
@@ -315,7 +323,7 @@ fn main() {
         &camera,
         width,
         height,
-        index,
+        drawn,
         position,
         facing_degrees,
         pose_b_seconds,
