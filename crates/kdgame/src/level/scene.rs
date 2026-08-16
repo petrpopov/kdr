@@ -71,7 +71,7 @@ use crate::logic::spawn_runtime::{
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
-use crate::logic::transitions::{resolve_exit, CrossingPoints, ExitOutcome};
+use crate::logic::transitions::{self, resolve_exit, CrossingPoints, ExitOutcome};
 use crate::logic::turn;
 use crate::logic::turn_ring::{self, TurnEvent, TurnRing};
 use crate::logic::unit_inv;
@@ -303,6 +303,25 @@ impl LiveSettings {
             sensitivity: config.float("system.input.sensitivity"),
         }
     }
+}
+
+/// **[ДАН]** `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».
+///
+/// **[ДИЗ]** the key is a string at `0x69425C` with exactly ONE xref in the image, `sub_569F30`
+/// (`python3 tools/recon_query.py --target kdgame strings gf_can_exit_level`), which is what ties
+/// this sentence to the end-of-turn state machine and to nothing else.
+pub const EXIT_LEVEL_QUESTION_KEY: &str = "gf_can_exit_level";
+
+/// The «выйти на уровень %s?» box, plus the answer's payload — see [`GameScene::exit_question`].
+///
+/// The slot is carried ALONGSIDE the box rather than re-derived when the player answers: between
+/// asking and answering, the mouse is over a modal dialog and nothing on the map may move, so
+/// re-reading the party's hexes at `yes` time could only ever produce the same number — or, if
+/// anything ever did move, a DIFFERENT destination from the one the sentence on screen named.
+struct ExitQuestion {
+    question: crate::shell::question_box::QuestionBox,
+    /// The `1..=8` crossing-point slot [`GameScene::go_through_exit`] is to be handed on `yes`.
+    slot: u8,
 }
 
 /// Static-level inspection scene. Loading is CPU-only; [`GpuLevel`] is created only by `render`.
@@ -870,6 +889,20 @@ pub struct GameScene {
     /// the menu rather than inside it because the original's is a nested `ModalLoop` and this port
     /// cannot block -- see [`crate::shell::question_box`]. While it is up it takes the mouse first.
     question: Option<crate::shell::question_box::QuestionBox>,
+    /// ⭐ «Вы действительно хотите выйти на уровень %s?» — the SECOND place the original raises the
+    /// yes/no box, and the one the 2026-08-16 live run found missing entirely.
+    ///
+    /// **[ДАН]** the sentence is `gf_can_exit_level` in `Scripts/Logic/str_res.txt:105`; **[ДИЗ]**
+    /// `sub_569F30`'s state `6` (`0x569F30`, the only xref of that key) formats it with the
+    /// destination's `LevelName` and passes it to `sub_550A90` → `sub_46B260` → `sub_47A9C0`, the
+    /// same box [`Self::question`] already is.
+    ///
+    /// A SEPARATE field rather than a second user of [`Self::question`]: that one is the in-game
+    /// menu's, answered inside [`Self::pump_ingame_menu`], which only runs while
+    /// [`Self::options`] is up — and this question is asked with no menu open at all. Two fields
+    /// also keep the two `yes` branches (quit to the main menu / walk to the next map) from ever
+    /// being confused for one another.
+    exit_question: Option<ExitQuestion>,
     /// M8/B3-1: `Scripts/interface/InventorySlots.txt`, read once and memoized -- the original
     /// keeps this table in a global (`dword_7111F0`) rather than re-parsing it every frame,
     /// [`InventoryFormImp3::ctor`]'s own choice ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]'s
@@ -3157,6 +3190,7 @@ impl GameScene {
             // "create if needed" laziness, not an optimisation.
             parked_options: None,
             question: None,
+            exit_question: None,
             in_game_screens,
             screen_page: 0,
             inventory_slot_table: None,
@@ -5764,6 +5798,9 @@ impl GameScene {
         if let Some(question) = self.question.as_mut() {
             question.layout(width_px, height_px);
         }
+        if let Some(pending) = self.exit_question.as_mut() {
+            pending.question.layout(width_px, height_px);
+        }
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width_px, height_px);
             hud.sync(&state);
@@ -5964,6 +6001,11 @@ impl GameScene {
         }
         if let Some(question) = self.question.as_ref() {
             question.render_ui(&mut builder, clip);
+        }
+        // ⭐ «выйти на уровень?» — тот же слой, что и вопрос меню; одновременно они висеть не могут
+        // (меню съедает конец хода целиком), так что порядок между ними ни на что не влияет.
+        if let Some(pending) = self.exit_question.as_ref() {
+            pending.question.render_ui(&mut builder, clip);
         }
         // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
         // а `MenuMgr::ic_MouseCursor` поверх всего уже нарисованного (`sub_47AB80`).
@@ -6718,6 +6760,9 @@ impl GameScene {
         if let Some(question) = self.question.as_mut() {
             question.layout(width, height);
         }
+        if let Some(pending) = self.exit_question.as_mut() {
+            pending.question.layout(width, height);
+        }
     }
 
     /// ⭐ Блок F: догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета.
@@ -7054,9 +7099,13 @@ impl GameScene {
                 self.grid_overlay_visible = !self.grid_overlay_visible;
                 self.grid_overlay_dirty = true;
             }
+            // ⭐ Не `end_turn_current` напрямую: конец хода — это ещё и «уйти с карты», см.
+            // [`Self::request_end_turn`]. Кнопка панели и `Enter` обязаны идти одним путём: в
+            // оригинале обе поднимают одно и то же состояние `6` формы (`sub_56A420` для клавиши,
+            // `GameScreenController` для кнопки), и решение принимает `sub_569F30` в одном месте.
             HudAction::EndTurn => {
                 if !self.player_input_locked() {
-                    self.turn_ring.end_turn_current();
+                    self.request_end_turn();
                 }
             }
             HudAction::SelectAimshot => self.set_selected_fire_mode(accuracy::FireMode::Aimed),
@@ -13759,6 +13808,10 @@ impl GameScene {
     /// A caller that wants to reach a particular side still has to call this repeatedly: a computer
     /// side plays out in its own frame (`turn_ring::ComputerPlayer`), so one call moves the turn on
     /// by one side, not to the player's own next turn.
+    /// ⚠️ Deliberately the RING's half only: it does not run [`Self::request_end_turn`]'s exit
+    /// check, so a capture harness cannot have the map swapped out from under it by parking the
+    /// squad on a crossing patch. A test that wants the exit has to press `Enter`
+    /// (`ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn`).
     pub fn debug_end_turn(&mut self) {
         self.turn_ring.end_turn_current();
         self.pump_turn_ring();
@@ -14269,6 +14322,205 @@ impl GameScene {
                 Camera::MAX_ORBIT_DISTANCE,
             )
             .map(|hit| hit.distance)
+    }
+
+    /// The `Joint` mask of every party body that counts toward the exit test, with the body index
+    /// and the hex it is standing on — the raw material of [`Self::party_exit`], split out so a
+    /// test (and the `kdr level …: end turn:` line below) can see the numbers rather than the
+    /// verdict.
+    ///
+    /// **Who counts.** The original walks three filtered sets of `sub_516550`'s world
+    /// (`sub_566740`: kinds `0x700`, then `0x100`, then `0x200`); this port's equivalent of "the
+    /// player's units" is `team == `[`squad::PLAYER_TEAM`], and vehicles are excluded because the
+    /// third set is gated on a per-object predicate (`sub_517340`: `*(this+52) == 0`) nobody has
+    /// decoded — **UNRESOLVED**, and recorded as such rather than guessed at.
+    ///
+    /// **Corpses do not count.** Also a port decision: the original's set filters are numeric masks
+    /// this corpus cannot name, and a squad member who died on the far side of the map would
+    /// otherwise lock the party on the level forever.
+    #[must_use]
+    fn party_joint_masks(&self) -> Vec<(usize, usize, u32)> {
+        let Some(grid) = self.grid.as_ref() else {
+            return Vec::new();
+        };
+        self.population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| {
+                placement.team == squad::PLAYER_TEAM
+                    && placement.section == Section::People
+                    && !placement.is_vehicle
+                    && !placement.health.is_some_and(|health| health.is_dead())
+            })
+            .map(|(index, placement)| {
+                let mask = grid
+                    .hexes
+                    .get(placement.hex)
+                    .and_then(|hex| grid.property_of(hex))
+                    .map_or(0, |property| property.joint);
+                (index, placement.hex, mask)
+            })
+            .collect()
+    }
+
+    /// «Может ли отряд уйти с карты прямо сейчас» — the slot he would leave through, and the
+    /// destination's `LevelName` for the question to name.
+    ///
+    /// Three steps, all of them the original's:
+    ///
+    /// 1. [`transitions::shared_joint_mask`] over [`Self::party_joint_masks`] — `sub_566740`'s
+    ///    `and edi, [property+0xc]` accumulator, so the WHOLE party must share one crossing patch.
+    /// 2. [`transitions::slots_of_mask`] — the bits of that mask, `sub_526E50`'s own per-bit walk.
+    /// 3. [`resolve_exit`] — "does that slot lead anywhere shipped", which is what the original's
+    ///    `dword_70FD74` slot `9` answers before `sub_569F30` will show the question at all.
+    ///
+    /// ⚠️ Step 3 is where the one KNOWN missing half sits: the original's level manager also carries
+    /// the script-driven `enable_level`/`disable_level` state, and this port has no script runtime,
+    /// so every exit `levels.txt` declares is treated as OPEN. Divergence, stated, not invented
+    /// around.
+    #[must_use]
+    fn party_exit(&self) -> Option<(u8, String)> {
+        let masks = self.party_joint_masks();
+        let mask = transitions::shared_joint_mask(masks.iter().map(|&(_, _, mask)| mask))?;
+        let table = LevelTable::load(&self.assets).ok()?;
+        transitions::slots_of_mask(mask).find_map(|slot| {
+            match resolve_exit(&table, &self.level_name, slot, |name| {
+                self.assets.has_level(name)
+            }) {
+                ExitOutcome::Arrives { destination, .. } => {
+                    let named = table
+                        .get(&destination)
+                        .map_or(destination.clone(), |entry| entry.display_name.clone());
+                    Some((slot, named))
+                }
+                ExitOutcome::NoExit | ExitOutcome::UnshippedDestination(_) => None,
+            }
+        })
+    }
+
+    /// ⭐ **Конец хода** ≙ `sub_56A420`'s `Enter` branch, and the whole of the 2026-08-16 live-run
+    /// defect: the port used to run `turn_ring.end_turn_current()` here and nothing else, so a party
+    /// standing on a crossing point simply watched the enemy move.
+    ///
+    /// **[ДИЗ]** `sub_56A420` `0x56A4A9..0x56A4C4`: `byte_70DBA4 || byte_70DC24` (DIK `0x1C`/`0x9C`,
+    /// i.e. `Enter`/`NumpadEnter`) → ask the `endturn_hot` widget its slot-26 question → if it says
+    /// yes, `*(GameForm + 24) = 6`. It does NOT end the turn itself; it parks a STATE, and
+    /// `sub_569F30` — the form's own tick — is what acts on it:
+    ///
+    /// ```text
+    /// case 6:  ... this[6] = 4;                      // pass the turn (the ordinary path)
+    ///          if ( sub_566740(this + 344) )         // does the party stand on an exit?
+    ///            if ( sub_550A90(gf_can_exit_level) ) // ...and does the player confirm?
+    ///              { this[6] = 2; sub_50F660(...); } // then LEAVE instead
+    /// ```
+    ///
+    /// So the exit REPLACES the turn pass (state `2` overwrites the `4` written a few lines above),
+    /// and a «нет» leaves the already-written `4` standing — which is why the `No` arm below still
+    /// ends the turn. That ordering is not decoration: the party lands on the destination's crossing
+    /// patch, which on 70 of 87 shipped transitions is the SAME patch that leads back
+    /// ([`crate::logic::transitions`]'s module doc), so without the question every end-of-turn on
+    /// arrival would bounce the party straight back where it came from.
+    fn request_end_turn(&mut self) {
+        let Some((slot, destination)) = self.party_exit() else {
+            self.turn_ring.end_turn_current();
+            return;
+        };
+        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        // `sub_492000(buf, str_res("gf_can_exit_level"), sub_5229E0(dest))` -- one `%s`, the
+        // destination's `LevelName` column. Substituted rather than formatted: the sentence is
+        // shipped data, and `format!` cannot take a runtime template.
+        let sentence = self
+            .strings
+            .get(EXIT_LEVEL_QUESTION_KEY)
+            .replacen("%s", &destination, 1);
+        let Some(question) = crate::shell::question_box::QuestionBox::ask(
+            &self.assets,
+            &self.strings,
+            sentence,
+            (width, height),
+        ) else {
+            // No `QuestionBox.txt` -> the player cannot be asked, and a player who cannot be asked
+            // must not be moved to another map behind his back. The turn passes as it always did.
+            eprintln!(
+                "kdr level {}: exit {slot} -> {destination:?}: no QuestionBox to ask with; ending the turn instead",
+                self.level_name
+            );
+            self.turn_ring.end_turn_current();
+            return;
+        };
+        let assets = question.assets();
+        let (pictures, fonts) = (assets.pictures, assets.fonts);
+        for picture in &pictures {
+            self.ensure_picture(picture);
+        }
+        for face in &fonts {
+            self.ensure_font(face);
+        }
+        eprintln!(
+            "kdr level {}: end turn: the party shares crossing point {slot} -> {destination:?}; asking",
+            self.level_name
+        );
+        self.exit_question = Some(ExitQuestion { question, slot });
+    }
+
+    /// One input event while «выйти на уровень?» is up — the exact shape of
+    /// [`Self::pump_ingame_menu`]'s own modal-question block, and modal for the same reason: the
+    /// original's `sub_550A90` runs its own loop and nothing underneath it sees the mouse.
+    ///
+    /// `Some(cmd)` means the event was CONSUMED. `yes` goes through [`Self::go_through_exit`] right
+    /// here, with the caller's presenter, so the destination's loading screen is drawn by the same
+    /// path the number-row shortcut and a fresh game start use.
+    fn pump_exit_question(
+        &mut self,
+        event: &UiEvent,
+        present: Option<&mut (dyn Presenter + '_)>,
+    ) -> Option<SceneCmd> {
+        use crate::shell::question_box::Answer;
+
+        self.layout_overlays();
+        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        match event {
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                // Swallowed even before the first `CursorPosition`, exactly as the menu's box does:
+                // a click must never fall through a modal question into the tactical world.
+                let (Some((x, y)), Some(pending)) = (point, self.exit_question.as_mut()) else {
+                    return Some(SceneCmd::Continue);
+                };
+                if *state == UiElementState::Pressed {
+                    pending.question.on_mouse_down(x, y);
+                    return Some(SceneCmd::Redraw);
+                }
+                let answer = pending.question.on_mouse_up(x, y);
+                let slot = pending.slot;
+                match answer {
+                    Answer::Yes => {
+                        self.exit_question = None;
+                        self.captured = false;
+                        self.pressed.clear();
+                        Some(self.go_through_exit(slot, present))
+                    }
+                    // `sub_569F30` left `this[6] = 4` standing: the turn passes, the party stays.
+                    Answer::No => {
+                        self.exit_question = None;
+                        self.turn_ring.end_turn_current();
+                        Some(SceneCmd::Redraw)
+                    }
+                    Answer::Pending => Some(SceneCmd::Redraw),
+                }
+            }
+            // Window-level events belong to the window (`Focused` in particular is what cancels a
+            // press the player Alt-Tabbed away from -- see [`QuestionBox::on_focus_lost`]).
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close
+            | UiEvent::CursorPosition { .. } => None,
+            // Everything else, `Esc` included: the question has to be answered.
+            _ => Some(SceneCmd::Continue),
+        }
     }
 
     /// Leaves the current level through exit slot `slot` (the `1`..`8` number-row keys,
@@ -18112,6 +18364,14 @@ impl GpuScene for GameScene {
                 return command;
             }
         }
+        // ⭐ «Вы действительно хотите выйти на уровень %s?» — тот же модальный слой, что и вопрос
+        // меню, но со своим `да`. Стоит НИЖЕ меню: меню открывается поверх всего, а этот вопрос
+        // задаётся только когда меню закрыто (`Self::request_end_turn` вызывается из мира).
+        if self.exit_question.is_some() {
+            if let Some(command) = self.pump_exit_question(&event, ctx.present.as_deref_mut()) {
+                return command;
+            }
+        }
         match event {
             UiEvent::Key {
                 code,
@@ -18219,9 +18479,13 @@ impl GpuScene for GameScene {
                     // -------- the original's own bindings --------
                     // `Enter` / `NumpadEnter` (DIK 0x1C / 0x9C, `byte_70DBA4` + `byte_70DC24`):
                     // end the turn, gated on `endturn_hot` being visible.
+                    //
+                    // ⭐ Через [`Self::request_end_turn`], а не прямо в кольцо ходов: `sub_56A420`
+                    // тоже не завершает ход сам, а поднимает состояние `6`, и уже `sub_569F30`
+                    // решает — передать ход или увести отряд с карты.
                     KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
                         if !self.player_input_locked() {
-                            self.turn_ring.end_turn_current();
+                            self.request_end_turn();
                         }
                     }
                     // `R` (0x13): run ⇄ stand -- `Switch2Run`/`Switch2Stand`, the HUD's own k = 0.
@@ -18544,6 +18808,9 @@ impl GpuScene for GameScene {
                 }
                 if let Some(question) = self.question.as_mut() {
                     question.on_focus_lost();
+                }
+                if let Some(pending) = self.exit_question.as_mut() {
+                    pending.question.on_focus_lost();
                 }
                 SceneCmd::Redraw
             }
@@ -19734,6 +20001,231 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.go_through_exit(1, None),
             SceneCmd::Switch(SceneNode::Gpu(_))
         ));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // ⭐ Переход между картами по КОНЦУ ХОДА — живой дефект 2026-08-16: «бойца переводишь на точки
+    // перехода и отдаёшь ход, а вместо смены карты продолжается ход AI».
+    //
+    // Диагноз в числах, снятый ЭТИМИ тестами до правки: боец доходит до гекса `783`, его `Joint`
+    // равен `0x1`, `shared_joint_mask` по всему отряду даёт `0x1`, `resolve_exit(h_house, 1)` —
+    // `Arrives{china_town}`. То есть условие достигалось ПОЛНОСТЬЮ, а `go_through_exit` за весь
+    // прогон не звался ни разу: его единственным вызывающим был `Shift`+цифра — приём самого порта,
+    // а не конец хода. Гипотезы «условие не достигается» и «гейт боя гасит молча» отпали замером, а
+    // не рассуждением: маска ненулевая, а никакого гейта на пути и не было.
+    // ---------------------------------------------------------------------------------------------
+
+    /// Ведёт отряд h_house (ровно одно тело, `tests/logic_squad.rs`) на ближайший достижимый гекс
+    /// стыка ТЕМ ЖЕ путём, что игрок: выделить, назначить цель, дать ходьбе доиграть. Возвращает
+    /// гекс, на котором боец встал, и его маску `Joint`.
+    ///
+    /// Бой снимается принудительно ([`GameScene::debug_pin_combat_mode`]): вне боя очки движения не
+    /// списываются вовсе (`logic::movement`'s own module doc), так что маршрут через полкарты
+    /// доигрывает целиком и тест не зависит от того, кого именно видит боец на старте.
+    fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<(usize, u32)> {
+        let grid = scene.grid.clone()?;
+        let sealed = scene.sealed_grid.clone()?;
+        let (index, start) = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .find(|(_, placement)| {
+                placement.team == squad::PLAYER_TEAM && placement.section == Section::People
+            })
+            .map(|(index, placement)| (index, placement.hex))?;
+        let points = CrossingPoints::from_grid(&grid);
+        let field = PassField::compute(&sealed, start, |_| None);
+        let target = points
+            .numbers()
+            .flat_map(|slot| points.hexes(slot).to_vec())
+            .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+            .min()?
+            .1;
+        scene.debug_pin_combat_mode(Some(false));
+        assert!(
+            scene.debug_select(index),
+            "the squad body must be selectable"
+        );
+        scene.debug_set_cursor_hex(Some(target));
+        scene.debug_start_move();
+        // 16 ms frames, generously capped: h_house is 68×63 and the walk can cross most of it.
+        for _ in 0..20_000 {
+            if !scene.is_moving() {
+                break;
+            }
+            scene.debug_advance_movement(Duration::from_millis(16));
+        }
+        assert!(!scene.is_moving(), "the walk must have finished");
+        let hex = scene.population_placements[index].hex;
+        let mask = grid
+            .hexes
+            .get(hex)
+            .and_then(|hex| grid.property_of(hex))
+            .map_or(0, |property| property.joint);
+        Some((hex, mask))
+    }
+
+    /// The exact numbers the diagnosis rests on, and the reason a mutant cannot survive: the walk
+    /// ends on hex `783`, whose `Joint` is `0x1`, which is crossing point `1`, and `h_house`'s
+    /// `exit_1` is `china_town` — «Китайский квартал». Every one of those is read off the shipped
+    /// data here rather than asserted from memory.
+    #[test]
+    fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        };
+        assert_eq!(
+            (hex, mask),
+            (783, 0x1),
+            "the body stopped on hex {hex}, whose Joint mask is {mask:#x} -- either the walk did \
+             not reach the crossing patch, or the pathfinder now prefers a different one"
+        );
+        assert_eq!(
+            transitions::slots_of_mask(mask).collect::<Vec<_>>(),
+            [1],
+            "bit 0 of the mask is crossing point 1"
+        );
+        assert_eq!(
+            scene.party_exit(),
+            Some((1, "Китайский квартал".to_owned())),
+            "h_house's `exit_1` is `china_town`, and the question names its LevelName"
+        );
+    }
+
+    /// ⭐ Сам дефект, событиями: боец на стыке + `Enter` ⇒ вопрос «выйти на уровень?», и ход НЕ
+    /// передан. До правки этот тест падал на первом же `assert`: `Enter` уходил прямо в кольцо
+    /// ходов, вопроса не появлялось, и следующим ходил AI.
+    #[test]
+    fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        };
+        // The whole party (one body here) shares the patch -- `sub_566740`'s AND accumulator.
+        let masks = scene.party_joint_masks();
+        assert_eq!(masks.len(), 1, "h_house's squad is exactly one body");
+        assert_eq!(masks[0].1, hex);
+        assert_eq!(
+            transitions::shared_joint_mask(masks.iter().map(|&(_, _, mask)| mask)),
+            Some(mask)
+        );
+
+        assert_eq!(
+            scene.current_turn_side(),
+            Some(turn::Side::Player),
+            "the player must be up"
+        );
+        let before = scene.turn_counter;
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+
+        assert!(
+            scene.exit_question.is_some(),
+            "`Enter` with the party on a crossing point must ASK, not hand the turn to the AI"
+        );
+        assert_eq!(
+            scene.exit_question.as_ref().map(|pending| pending.slot),
+            Some(1)
+        );
+        // ...and the turn really has not moved. Counted rather than read off the SIDE: h_house's
+        // ring hands the player his own next turn (only one side has bodies once the walk has
+        // ended combat), so `current_turn_side` reads `Player` either way and would pass a mutant
+        // that ended the turn anyway.
+        for _ in 0..8 {
+            scene.pump_turn_ring();
+        }
+        assert_eq!(
+            scene.turn_counter, before,
+            "the exit REPLACES the turn pass (`sub_569F30` writes state 2 over the 4)"
+        );
+    }
+
+    /// Обратная сторона границы: тот же `Enter`, тот же боец, но НЕ на стыке — ход обязан
+    /// передаться как раньше, и никакого вопроса. Без этого теста «спрашивать всегда» прошло бы.
+    #[test]
+    fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Прямо со спавна: h_house сажает отряд не на стык.
+        let masks = scene.party_joint_masks();
+        assert!(
+            masks.iter().all(|&(_, _, mask)| mask == 0),
+            "h_house's spawn must not already be on a crossing patch: {masks:?}"
+        );
+        assert_eq!(scene.party_exit(), None);
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        let before = scene.turn_counter;
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        assert!(scene.exit_question.is_none(), "nothing to ask about");
+        for _ in 0..8 {
+            scene.pump_turn_ring();
+        }
+        assert!(
+            scene.turn_counter > before,
+            "off a crossing point `Enter` must still end the turn ({before} -> {})",
+            scene.turn_counter
+        );
+    }
+
+    /// «нет» ≙ `sub_569F30` оставляет уже записанное состояние `4`: карта не меняется, а ход всё
+    /// равно передаётся. «да» ≙ состояние `2`: сцена подменяется.
+    #[test]
+    fn no_passes_the_turn_and_yes_leaves_the_level() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        if walk_the_party_onto_a_crossing(&mut scene).is_none() {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        }
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        // 1. «нет»
+        let before = scene.turn_counter;
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        assert!(scene.exit_question.is_some());
+        let command = click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(scene.exit_question.is_none(), "«нет» closes the question");
+        assert_eq!(scene.level_name, "h_house", "...and stays on the level");
+        for _ in 0..8 {
+            scene.pump_turn_ring();
+        }
+        assert!(
+            scene.turn_counter > before,
+            "«нет» still ends the turn -- `this[6] = 4` was written BEFORE the question"
+        );
+
+        // 2. «да» -- the player is up again (h_house's ring is one side), so the key is not
+        // swallowed by `player_input_locked`.
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        assert!(scene.exit_question.is_some(), "asked again");
+        let command = click_interface(&mut scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
+        assert!(
+            matches!(command, SceneCmd::Switch(SceneNode::Gpu(_))),
+            "«да» must load the destination map -- the whole point of the live-run report"
+        );
+        assert!(scene.exit_question.is_none());
     }
 
     /// M4 (party transfer): the squad `real_h_house` forms (exactly its one `player` body, per
