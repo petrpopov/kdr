@@ -84,15 +84,22 @@
 //! заполненную (`0x476ECA cmp eax, 7 / jge`), поэтому выбор спокойно уезжает на пустые строки, и
 //! `ok` там просто ничего не делает.
 //!
-//! # UNRESOLVED
+//! # Мышь: `0x70DA78` — это ДВОЙНОЙ КЛИК ЛКМ (было UNRESOLVED, закрыто 2026-08-16)
 //!
 //! `[ДИЗ]` Слот 33 (`sub_476F20`, мышь) делает две вещи: по `*(a2+20)` — попасть в строку и
-//! выбрать её (`sub_476F90`), по `*(a2+56)` — сыграть выбранное. При `a2 = 0x70DA40` (там лежат
-//! координаты курсора, `qword_70DA40`) это `0x70DA54` и `0x70DA78`. Первый уже помечен корпусом
-//! проекта как ЛКМ (`m8/recon-cursor-managers.md`) — по нему и сделан выбор строки. **Второй
-//! (`0x70DA78`) не разобран**: `sub_4654D0` диспетчеризует его кодом `3`, но какое это событие
-//! (двойной клик? другая кнопка?) — не прочитано. ⇒ короткого пути «сыграть мышью, минуя ОК» в
-//! порте НЕТ, и это названо, а не угадано.
+//! выбрать её (`sub_476F90`), по `*(a2+56)` — сыграть выбранное. При `a2 = 0x70DA40` это
+//! `0x70DA54` и `0x70DA78`.
+//!
+//! Второй адрес разобран: `0x70DA78` — **флаг двойного клика ЛЕВОЙ кнопки**, который `CMouse`
+//! считает сама (`sub_4AD130`, `case 12` = `DIMOFS_BUTTON0`; окно — `GetDoubleClickTime()` из
+//! конструктора `sub_4ACF00`, допуск — 2 пикселя по каждой оси). Полный разбор снимка мыши,
+//! включая соседей `0x70DA7C`/`0x70DA80` (двойной клик ПКМ/СКМ) — в [`crate::shell::double_click`].
+//! Совпадает и с `sub_4654D0`: он раздаёт `0x70DA78` кодом `3`, `0x70DA58` (отпускание ЛКМ) —
+//! кодом `1`, `0x70DA7C` (двойной клик ПКМ) — кодом `4` `[ДИЗ 0x4655E2/0x465603/0x465624]`, то
+//! есть тройка кодов «клик / двойной клик ЛКМ / двойной клик ПКМ», а не три разные кнопки.
+//!
+//! ⇒ короткий путь «сыграть мышью, минуя `ОК`» в порте ЕСТЬ и реализован в
+//! [`VideoMenuImpView::on_mouse_down`].
 
 use crate::core::menu::{Screen, WidgetKind};
 use crate::logic::movies::{watched, Movie, MOVIES};
@@ -402,23 +409,55 @@ impl VideoMenuImpView {
         }
     }
 
-    /// Нажатие ЛКМ: строка под курсором выбирается, иначе жмётся кнопка.
+    /// Нажатие ЛКМ ≙ слот 33 `sub_476F20` целиком — оба его `if`, в том же порядке.
     ///
-    /// ⚠️ **[ВЫВОД ПОРТА]** — что строка выбирается именно НА НАЖАТИИ. `sub_476F20` вызывает
-    /// `sub_476F90` по флагу `0x70DA54` («ЛКМ» по корпусу проекта), но какой это фронт — нажатие
-    /// или отпускание — не прочитано. Соседний диалог помечает свой такой же выбор тем же словом.
+    /// `[ДИЗ 0x476F20]` вся функция это:
+    ///
+    /// ```text
+    /// if ( *(a2 + 20) != 0 )                       ; 0x70DA54 -- счётчик нажатий ЛКМ
+    ///     sub_476F90();                            ; выбрать строку под курсором
+    /// if ( *(a2 + 56) != 0                         ; 0x70DA78 -- ДВОЙНОЙ КЛИК ЛКМ
+    ///   && *(this + 34) < (*(this + 22) - *(this + 21)) / 24 )   ; selected < count
+    /// {
+    ///     sub_4028F0();                            ; поднять видеоподсистему
+    ///     sub_46AF10(c_str(record[selected] + 12)); ; играть
+    /// }
+    /// ```
+    ///
+    /// ⇒ `double_click` — это и есть `0x70DA78`; чем он взводится, разобрано в
+    /// [`crate::shell::double_click`] (`CMouse::sub_4AD130`, `case 12`).
+    ///
+    /// ⛔ **Второй `if` НЕ проверяет, где курсор.** Двойной клик по кнопке, по подложке, по пустому
+    /// месту листа — везде играет ВЫБРАННУЮ строку, потому что попадание тестирует только первый
+    /// `if`. Это устройство оригинала, а не упрощение порта; «играть только по двойному клику в
+    /// строку» было бы правдоподобной выдумкой.
+    ///
+    /// ⚠️ **[ВЫВОД ПОРТА]** — что строка выбирается именно НА НАЖАТИИ. `0x70DA54` — счётчик
+    /// нажатий (`++` в ветке `v64 & 0x80` у `case 12` `[ДИЗ sub_4AD130]`), так что фронт тут
+    /// нажатие; но снимок читается раз в кадр, и на медленном кадре в нём окажутся сразу и
+    /// нажатие, и отпускание. Наблюдаемой разницы это не даёт.
     ///
     /// ⛔ Проверяются ВСЕ восемь строк, а не только подписанные: `sub_476F90` крутит цикл
     /// `while (v7 < 8)` независимо от числа записей `[ДИЗ]`, так что щелчок по пустой строке
-    /// переставляет выбор туда — и `ok` после этого молчит.
-    pub fn on_mouse_down(&mut self, x: i32, y: i32) -> VideoOutcome {
+    /// переставляет выбор туда — и `ok` после этого молчит. Двойной клик по пустой строке молчит
+    /// ровно по той же причине: `selected < count` не выполнено.
+    pub fn on_mouse_down(&mut self, x: i32, y: i32, double_click: bool) -> VideoOutcome {
+        // ≙ первый `if`: попадание в строку.
+        let mut redraw = false;
         if let Some(index) = self.hit_row(x, y) {
             self.selected = index;
-            return VideoOutcome::Redraw;
+            redraw = true;
+        } else {
+            for button in &mut self.buttons {
+                redraw |= button.hotspot.on_mouse(x, y, true).redraw;
+            }
         }
-        let mut redraw = false;
-        for button in &mut self.buttons {
-            redraw |= button.hotspot.on_mouse(x, y, true).redraw;
+        // ≙ второй `if`: он идёт ПОСЛЕ выбора, поэтому двойной клик по строке играет ту строку,
+        // на которую только что переехал выбор, а не ту, что была выбрана до него.
+        if double_click {
+            if let VideoOutcome::Play(file) = self.play() {
+                return VideoOutcome::Play(file);
+            }
         }
         if redraw {
             VideoOutcome::Redraw
@@ -480,6 +519,15 @@ impl VideoMenuImpView {
             KeyCode::Enter | KeyCode::NumpadEnter => self.play(),
             _ => VideoOutcome::Idle,
         }
+    }
+
+    /// Экранная коробка строки `index` — для теста [`crate::shell::scenes`], который гоняет этот
+    /// диалог СНАРУЖИ, событиями `MenuScene`, и иначе не может прицелиться в строку ничем, кроме
+    /// пары захардкоженных пикселей. Ровно тот же приём, что у
+    /// [`crate::shell::options_screen::OptionsScreenView::control_rect`].
+    #[cfg(test)]
+    pub(crate) fn row_rect(&self, index: usize) -> Option<Rect> {
+        self.rows.get(index).copied()
     }
 
     /// Какая строка под курсором.
@@ -668,15 +716,77 @@ mod tests {
         };
         let row = view.rows[3];
         let (x, y) = ((row.l + row.r) / 2, (row.t + row.b) / 2);
-        assert_eq!(view.on_mouse_down(x, y), VideoOutcome::Redraw);
+        assert_eq!(view.on_mouse_down(x, y, false), VideoOutcome::Redraw);
         assert_eq!(view.selected(), 3);
         assert_eq!(view.selected_movie(), None, "четвёртая строка пуста");
         // Мимо всех строк -- выбор не трогается.
         let before = view.selected();
         assert_eq!(
-            view.on_mouse_down(view.offset.0 + 5, view.offset.1 + 5),
+            view.on_mouse_down(view.offset.0 + 5, view.offset.1 + 5, false),
             VideoOutcome::Idle
         );
         assert_eq!(view.selected(), before);
+    }
+
+    /// ⭐ Приёмка задачи: двойной клик по ЗАПОЛНЕННОЙ строке играет ИМЕННО её, минуя `ОК`.
+    ///
+    /// Порядок внутри `sub_476F20` проверяется прицельно: выбор стоит на строке 0 (`pub_logo`), а
+    /// двойной клик приходит в строку 1 (`intro`) — играться обязан `intro.bik`, потому что второй
+    /// `if` идёт ПОСЛЕ `sub_476F90`. Мутанту, который сыграет «то, что было выбрано до клика»,
+    /// здесь не выжить.
+    #[test]
+    fn a_double_click_plays_the_row_it_landed_on_not_the_one_selected_before() {
+        // Биты 0 и 2 -- `pub_logo` и `intro`, то есть строки 0 и 1 списка.
+        let Some(mut view) = open(0b101) else {
+            eprintln!("skip: шипнутое дерево не смонтировано");
+            return;
+        };
+        assert_eq!(view.selected(), 0);
+        let row = view.rows[1];
+        let (x, y) = ((row.l + row.r) / 2, (row.t + row.b) / 2);
+        assert_eq!(
+            view.on_mouse_down(x, y, true),
+            VideoOutcome::Play("intro.bik".to_owned())
+        );
+        assert_eq!(view.selected(), 1, "строка под курсором выбрана ПЕРВОЙ");
+    }
+
+    /// ⛔ Второй `if` `sub_476F20` не смотрит, где курсор: двойной клик МИМО строк играет всё
+    /// равно. Ровно поэтому проверка вынесена отдельным тестом — «играть только по строке» было бы
+    /// правдоподобной выдумкой, и без этого теста её было бы не отличить.
+    #[test]
+    fn a_double_click_outside_the_rows_still_plays_the_selected_film() {
+        let Some(mut view) = open(0b1) else {
+            eprintln!("skip: шипнутое дерево не смонтировано");
+            return;
+        };
+        let (x, y) = (view.offset.0 + 5, view.offset.1 + 5);
+        assert_eq!(view.hit_row(x, y), None, "точка заведомо мимо всех строк");
+        assert_eq!(
+            view.on_mouse_down(x, y, true),
+            VideoOutcome::Play("pub_logo.bik".to_owned())
+        );
+        assert_eq!(view.selected(), 0, "...и выбор при этом не сдвинулся");
+    }
+
+    /// Двойной клик по ПУСТОЙ строке молчит — `selected < count` не выполнено, та же граница, что
+    /// у `ОК` и у Enter. Обе стороны границы в одном тесте.
+    #[test]
+    fn a_double_click_on_an_unlabelled_row_plays_nothing() {
+        let Some(mut view) = open(0b1) else {
+            eprintln!("skip: шипнутое дерево не смонтировано");
+            return;
+        };
+        let empty = view.rows[4];
+        let (x, y) = ((empty.l + empty.r) / 2, (empty.t + empty.b) / 2);
+        assert_eq!(view.on_mouse_down(x, y, true), VideoOutcome::Redraw);
+        assert_eq!(view.selected(), 4);
+        // ...а по заполненной, с того же места, играет.
+        let filled = view.rows[0];
+        let (x, y) = ((filled.l + filled.r) / 2, (filled.t + filled.b) / 2);
+        assert_eq!(
+            view.on_mouse_down(x, y, true),
+            VideoOutcome::Play("pub_logo.bik".to_owned())
+        );
     }
 }
