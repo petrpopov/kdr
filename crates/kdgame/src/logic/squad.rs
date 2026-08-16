@@ -34,6 +34,7 @@
 
 use super::cursor_manager::TargetSide;
 use super::grid::Grid;
+use super::movepoints::{Gait, Stance};
 use super::spawn::Section;
 use super::spawn_runtime::{Occupancy, PlacedCharacter};
 
@@ -82,6 +83,23 @@ pub fn side_of(team: &str) -> TargetSide {
 /// own doc for why), and `hex`/`position`/`facing_degrees`/`team`/`record` are all either
 /// re-derived at arrival ([`land`]) or meaningless once a body is no longer tied to one
 /// `SpawnEntry` row.
+///
+/// # Поза едет вместе с телом
+///
+/// [`Self::gait`]/[`Self::stance`] — единственные два поля здесь, которые НЕ приходят из
+/// `SpawnEntry`: это живое состояние тела, снятое перед выходом с карты
+/// ([`Squad::adopt_poses`]). Разведка `docs/audit/recon-gait-and-yes-no-keys.md` §2:
+///
+/// * [ДИЗ] `sub_545F70` пишет походку в `GraphHuman+44` — поле ТЕЛА, а не формы экрана;
+/// * [ВЫВ] слот 3 vtable `GraphHuman` (`sub_547370`) сериализует ровно `+48`/`+44`/`+52`, то есть
+///   это персистентное состояние;
+/// * [ВЫВ] `UsualLevelEnter` слот 1 (`sub_5107C0`) не конструирует сущностей вовсе — он получает
+///   готовый контейнер уже существующих тел и только РАЗМЕЩАЕТ их, так что `+44`/`+48` едут с
+///   телом просто потому, что тело то же самое.
+///
+/// Порт тела не переносит (он их пересоздаёт из `people.txt` на каждой карте), поэтому две оси
+/// позы переносятся ЯВНО — иначе арифметика конструктора `sub_545720` («шаг / стоя») подменяет
+/// собой состояние игрока, что и было живым дефектом 2026-08-16.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SquadMember {
     /// `sys_name` into `people.txt`, matching [`PlacedCharacter::person`].
@@ -90,6 +108,14 @@ pub struct SquadMember {
     /// Copied verbatim from the [`PlacedCharacter`] this member was formed from, or from `land`'s
     /// caller. See [`crate::logic::spawn_runtime`]'s module doc for the slot names.
     pub items: Vec<(&'static str, Vec<String>)>,
+    /// `GraphHuman+44` — бег/шаг. [`Gait::Walk`] у только что сформированного отряда: ровно то,
+    /// что даёт конструктор тела (`sub_545720`).
+    pub gait: Gait,
+    /// `GraphHuman+48` — присед/стойка. [`Stance::SimpleStand`] по той же причине.
+    ///
+    /// ⚠️ Стоит **7 MP** на смену (`dword_703EA4`), так что потерянная при переходе стойка — это
+    /// ещё и потерянные очки хода.
+    pub stance: Stance,
 }
 
 impl SquadMember {
@@ -98,6 +124,11 @@ impl SquadMember {
             person: placed.person.clone(),
             label: placed.label.clone(),
             items: placed.items.clone(),
+            // Отряд формируется из СВЕЖЕ расставленных тел, а свежее тело в оригинале — «шаг /
+            // стоя» (`sub_545720`, `docs/audit/recon-gait-and-yes-no-keys.md` §2). Живая поза
+            // попадает сюда позже, через `Squad::adopt_poses`.
+            gait: Gait::default(),
+            stance: Stance::default(),
         }
     }
 }
@@ -131,6 +162,28 @@ impl Squad {
             .map(SquadMember::from_placed)
             .collect();
         Squad { members }
+    }
+
+    /// Снимает ЖИВУЮ позу с тел и кладёт её в отряд — то, что уезжает на следующую карту.
+    ///
+    /// `poses` — `(походка, стойка)` каждого отрядного тела В ТОМ ЖЕ ПОРЯДКЕ, в каком лежат
+    /// [`Self::members`]. Порядок сходится по построению, и это не совпадение: и [`form`](Self::form)
+    /// (фильтр по `all_placed`), и [`land`] (`zip` по `members`) обходят один и тот же список слева
+    /// направо, а состав отряда внутри уровня не меняется.
+    ///
+    /// Лишние `poses` игнорируются, недостающие оставляют бойцу его прежнюю позу — `zip`, а не
+    /// индексация: рассинхрон длин не должен ни паниковать, ни молча сдвигать позы на соседа.
+    ///
+    /// ⛔ Вето `sub_514A70` («может ли это тело бежать») здесь НЕ применяется и применяться не
+    /// должно: тут снимают состояние, а не назначают его. Вето живёт на другом конце переезда,
+    /// там, где у прибывшего тела уже посчитан `can_run`
+    /// (`crate::level::scene::PopulationPlacement::can_run`), — оно и гасит бег персонально
+    /// перегруженному бойцу, молча заменяя бег шагом.
+    pub fn adopt_poses<I: IntoIterator<Item = (Gait, Stance)>>(&mut self, poses: I) {
+        for (member, (gait, stance)) in self.members.iter_mut().zip(poses) {
+            member.gait = gait;
+            member.stance = stance;
+        }
     }
 
     #[must_use]
@@ -438,6 +491,66 @@ mod tests {
         assert_eq!(Squad::form(&[]).len(), 0);
     }
 
+    /// Свежесформированный отряд стоит ровно там, где его оставляет конструктор тела
+    /// (`sub_545720`: шаг / стоя). Мутант, поставивший бег дефолтом, ломается здесь.
+    #[test]
+    fn a_freshly_formed_member_walks_and_stands_like_a_new_body() {
+        let squad = Squad::form(&[placed("player", "player", Section::People)]);
+        assert_eq!(squad.members[0].gait, Gait::Walk);
+        assert_eq!(squad.members[0].stance, Stance::SimpleStand);
+    }
+
+    /// ⭐ То, ради чего поля вообще заведены: живая поза снимается с тел и уезжает с отрядом.
+    /// Обе оси, точными значениями, и в ПОРЯДКЕ бойцов — сдвиг на соседа тест не переживёт.
+    #[test]
+    fn adopt_poses_takes_both_axes_in_member_order() {
+        let mut squad = squad_of(&["player", "job", "tony"]);
+        squad.adopt_poses([
+            (Gait::Run, Stance::SimpleStand),
+            (Gait::Walk, Stance::Crouch),
+            (Gait::Run, Stance::GuardStand),
+        ]);
+        assert_eq!(
+            squad
+                .members
+                .iter()
+                .map(|member| (member.person.as_str(), member.gait, member.stance))
+                .collect::<Vec<_>>(),
+            [
+                ("player", Gait::Run, Stance::SimpleStand),
+                ("job", Gait::Walk, Stance::Crouch),
+                ("tony", Gait::Run, Stance::GuardStand),
+            ]
+        );
+    }
+
+    /// Рассинхрон длин не должен ни паниковать, ни сдвигать позу на соседа: лишние позы
+    /// отбрасываются, недостающие оставляют бойцу его прежнюю.
+    #[test]
+    fn adopt_poses_zips_rather_than_indexes() {
+        let mut squad = squad_of(&["player", "job"]);
+        squad.adopt_poses([(Gait::Run, Stance::Crouch)]);
+        assert_eq!(
+            (squad.members[0].gait, squad.members[0].stance),
+            (Gait::Run, Stance::Crouch)
+        );
+        assert_eq!(
+            (squad.members[1].gait, squad.members[1].stance),
+            (Gait::Walk, Stance::SimpleStand),
+            "второму позы не досталось -- он обязан остаться при своей, а не забрать чужую"
+        );
+
+        let mut squad = squad_of(&["player"]);
+        squad.adopt_poses([
+            (Gait::Run, Stance::SimpleStand),
+            (Gait::Walk, Stance::Crouch),
+        ]);
+        assert_eq!(
+            (squad.members[0].gait, squad.members[0].stance),
+            (Gait::Run, Stance::SimpleStand)
+        );
+    }
+
     // -----------------------------------------------------------------------------------------
     // land -- mutation: N members must take N DISTINCT hexes, in squad order
     // -----------------------------------------------------------------------------------------
@@ -450,6 +563,8 @@ mod tests {
                     person: (*name).to_owned(),
                     label: "lbl".to_owned(),
                     items: Vec::new(),
+                    gait: Gait::Walk,
+                    stance: Stance::SimpleStand,
                 })
                 .collect(),
         }
