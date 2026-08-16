@@ -3689,6 +3689,47 @@ impl GameScene {
         &self.squad
     }
 
+    /// ⭐ Отряд В ТОМ ВИДЕ, в каком он уезжает на следующую карту: состав из [`Self::squad`] плюс
+    /// ЖИВАЯ поза каждого бойца, снятая с тела ([`Self::squad_body_indices`]).
+    ///
+    /// ⛔ Живой дефект 2026-08-16 (владелец, три перехода подряд): «перешёл на уровень — выключился
+    /// бег». [`Self::squad`] пишется один раз, на загрузке, и полей позы в нём до этого не было
+    /// вовсе — а кнопки бега/приседа пишут в [`PopulationPlacement::gait`]/`stance`. Так что
+    /// уезжал состав без позы, а на той стороне поза бралась у конструктора тела («шаг / стоя»,
+    /// `sub_545720`). В оригинале терять было НЕЧЕГО: `UsualLevelEnter` не пересоздаёт тела, он их
+    /// только переставляет (`docs/audit/recon-gait-and-yes-no-keys.md` §2).
+    ///
+    /// Порядок тел и порядок [`crate::logic::squad::SquadMember`] совпадают по построению — см.
+    /// [`crate::logic::squad::Squad::adopt_poses`].
+    #[must_use]
+    fn carried_squad(&self) -> Squad {
+        let mut squad = self.squad.clone();
+        squad.adopt_poses(
+            self.squad_body_indices()
+                .map(|index| {
+                    let placement = &self.population_placements[index];
+                    (placement.gait, placement.stance)
+                })
+                .collect::<Vec<_>>(),
+        );
+        squad
+    }
+
+    /// Индексы отрядных тел в [`Self::population_placements`], слева направо — тот же фильтр,
+    /// которым [`crate::logic::squad::Squad::form`] отбирает бойцов из расстановки
+    /// (`section == People && team == "player"`), и та же его половина, по которой
+    /// [`crate::logic::squad::land`] раздаёт гексы. Один фильтр на оба конца переезда, чтобы
+    /// «сдвинуть позу на соседа» было негде.
+    fn squad_body_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.population_placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| {
+                placement.section == Section::People && placement.team == squad::PLAYER_TEAM
+            })
+            .map(|(index, _)| index)
+    }
+
     /// ⛔ **Единственный переводчик «тело» → «нарисованное тело»** (поле [`Self::drawn_body`]).
     ///
     /// `None` — тело не рисуется вовсе (торговец, несобравшийся скин), и тогда пуш в рендер просто
@@ -14819,7 +14860,10 @@ impl GameScene {
                 // landing on the SAME crossing point the camera aims at below (or, for a one-way
                 // stub declaring none, `squad::land`'s whole-grid-centroid fallback).
                 let incoming = IncomingSquad {
-                    squad: self.squad.clone(),
+                    // ⭐ Не `self.squad` как есть: в нём лежит СОСТАВ отряда, снятый на загрузке,
+                    // а поза каждого бойца живёт на теле (`PopulationPlacement`) и с тех пор
+                    // менялась кнопками бега/приседа. См. `Self::carried_squad`.
+                    squad: self.carried_squad(),
                     landing_point: crossing.map(|point| point.point),
                 };
                 let assets = self.assets.clone();
@@ -16844,6 +16888,56 @@ fn load_population(
         })
         .collect();
 
+    // ⭐⭐ Поза (походка + стойка) приехавшего отряда — живой дефект 2026-08-16, три перехода
+    // подряд: «перешёл на уровень — выключился бег». Всё, что дальше, восстанавливает `+44`/`+48`
+    // на телах, которые порт СОБРАЛ ЗАНОВО (оригиналу восстанавливать нечего: `UsualLevelEnter`
+    // слот 1, `sub_5107C0`, не конструирует сущностей вовсе — он размещает уже существующие,
+    // `docs/audit/recon-gait-and-yes-no-keys.md` §2).
+    //
+    // Две оси разведены по времени, и порядок обязателен:
+    //
+    // * **стойка — здесь, ДО цикла резолва.** От неё зависят обе вещи, которые цикл вычисляет:
+    //   вето `sub_514A70` читает клетку `Run` ТЕКУЩЕЙ стойки
+    //   (`PopulationPlacement::run_clips_by_stance`), а рендеру нужен свой блок клипов (`Sit` или
+    //   `SimpleStand`) уже в момент `characters.push`;
+    // * **походка — ПОСЛЕ цикла** (см. второй кусок ниже), потому что её вето читает `can_run`,
+    //   который цикл только что и посчитал.
+    let carried_poses: Vec<(movepoints::Gait, movepoints::Stance)> = match incoming {
+        Some(_) => squad
+            .members
+            .iter()
+            .map(|member| (member.gait, member.stance))
+            .collect(),
+        // Свежая загрузка: отряд ФОРМИРУЕТСЯ здесь, восстанавливать нечего, и тела остаются на
+        // дефолте конструктора (`sub_545720`: шаг / стоя).
+        None => Vec::new(),
+    };
+    let squad_bodies: Vec<usize> = if carried_poses.is_empty() {
+        Vec::new()
+    } else {
+        // Тот же фильтр, которым отряд отбирается на другом конце переезда
+        // (`GameScene::squad_body_indices`, `Squad::form`): при живом `incoming` собственные
+        // `team == "player"` строки карты уже выброшены выше, так что это ровно приземлившиеся тела
+        // и ровно в порядке `Squad::members`.
+        placements
+            .iter()
+            .enumerate()
+            .filter(|(_, placement)| {
+                placement.section == Section::People && placement.team == squad::PLAYER_TEAM
+            })
+            .map(|(index, _)| index)
+            .collect()
+    };
+    for (&index, &(_, stance)) in squad_bodies.iter().zip(carried_poses.iter()) {
+        let entry = &mut placements[index];
+        // `sub_514AF0` (скафандр): в скафандре не приседают. Тело приезжает стоя — то же, что
+        // сделал бы и сам оригинал, откажи он в приседе на этой карте.
+        if stance.is_crouching() && !entry.can_crouch() {
+            continue;
+        }
+        entry.stance = stance;
+    }
+
     let mut kinds: Vec<CharacterKindInput> = Vec::new();
     let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
     let mut clip_caches = ClipCaches {
@@ -17121,20 +17215,57 @@ fn load_population(
         if let Some(slot) = drawn.get_mut(placement_index) {
             *slot = Some(characters.len());
         }
+        // Блок клипов той стойки, в которой тело РЕАЛЬНО стоит, а не всегда стоячий — тот же
+        // выбор, что делает `GameScene::set_stance` (`sub_449800`), только на загрузке. Значим он
+        // ровно для приехавшего присевшим отрядного бойца: у всех прочих стойка здесь всё ещё
+        // конструкторская `SimpleStand`. `crouch.stay` гарантированно непуст
+        // (`BodyPools::crouch`'s doc: пустой блок `Sit` откатывается к стоячему `Stay`).
+        let block = if placements
+            .get(placement_index)
+            .is_some_and(|entry| entry.stance.is_crouching())
+        {
+            idle_pools.crouch
+        } else {
+            idle_pools.stand
+        };
         characters.push(PlacedCharacterInstance {
             kind,
-            clip_pool: idle_pools.stand.stay,
-            lazy_clip_pool: idle_pools.stand.lazy,
-            walk_clip_pool: idle_pools.stand.walk,
-            run_clip_pool: idle_pools.stand.run,
-            turn_clip_pool: idle_pools.stand.turn,
-            shoot_clip_pool: idle_pools.stand.shoot,
-            shoot_recoil_clip_pool: idle_pools.stand.shoot_recoil,
+            clip_pool: block.stay,
+            lazy_clip_pool: block.lazy,
+            walk_clip_pool: block.walk,
+            run_clip_pool: block.run,
+            turn_clip_pool: block.turn,
+            shoot_clip_pool: block.shoot,
+            shoot_recoil_clip_pool: block.shoot_recoil,
             position: placed.position,
             facing_degrees: placed.facing_degrees,
             rng_seed,
             held_kind,
         });
+    }
+
+    // ⭐⭐ Вторая половина восстановления позы (первая — стойка, до цикла): ПОХОДКА, и только
+    // теперь, потому что её вето читает `can_run`, который цикл выше и посчитал.
+    for (&index, &(gait, _)) in squad_bodies.iter().zip(carried_poses.iter()) {
+        let entry = &mut placements[index];
+        // `sub_514A70`, пересчитанный под ту стойку, в которой тело реально приехало — цикл выше
+        // считал его для стоячего блока (`run_clips_by_stance[0]`), а приехать можно и присевшим.
+        // Ровно то же делает `GameScene::set_stance` шагом 3.
+        entry.can_run = entry.can_run_in(entry.stance);
+        // ⛔ Через `sub_545F70`, а НЕ присваиванием: вето «может ли это тело бежать» (снаряжение,
+        // скафандр, отсутствие клипа `Run` в текущей клетке) обязано пережить переезд и МОЛЧА
+        // заменить бег шагом персонально перегруженному бойцу — это единственный законный способ
+        // погасить бег, и переносом позы он гаситься не должен.
+        entry.gait = movepoints::set_gait(entry.gait, gait, entry.can_run).gait;
+        let (stance, gait) = (entry.stance, entry.gait);
+        if let (Some(unit_inv), Some(movement)) = (unit_inv.as_ref(), entry.movement.as_mut()) {
+            // `sub_583730` — та же формула, что перезапускают `GameScene::set_gait`/`set_stance`.
+            // Снимок `mp_per_hex` брался при «шаг / стоя» (см. `character_movement`'s call site
+            // выше), а тело приехало в другой позе: без этого бег стоил бы как шаг, а присед — как
+            // стойка, и подсветка дальности хода врала бы на первом же ходу новой карты.
+            movement.mp_per_hex =
+                movepoints::mp_per_hex(movement.dexterity, stance, gait, unit_inv);
+        }
     }
 
     // How many bodies actually got a prop resolved into their hand (M4 phase B) -- the load
@@ -20746,6 +20877,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     person: "player".to_owned(),
                     label: "lbl".to_owned(),
                     items: Vec::new(),
+                    gait: movepoints::Gait::Walk,
+                    stance: movepoints::Stance::SimpleStand,
                 }],
             },
             landing_point: Some(1),
@@ -21071,6 +21204,290 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             pushes.actions.iter().all(|&(index, _)| index == drawn),
             "the walk clip goes to the same drawn body: {:?}",
             pushes.actions
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐⭐ ПОЗА ЧЕРЕЗ ПЕРЕХОД — живой прогон владельца 2026-08-16, три перехода подряд:
+    // «включил бег, перешёл на china_town — выключился бег; включил опять, вернулся на h_house —
+    // сбросился; перешёл на зону развлечений — там опять сбросился».
+    //
+    // Диагноз В ЧИСЛАХ, снятый до правки (временный тест, печатавший позу на каждом шаге):
+    //
+    //   шаг 0, спавн h_house         gait=Walk  stance=SimpleStand  can_run=true can_crouch=true
+    //   шаг 1, нажали бег            gait=Run   stance=SimpleStand
+    //   шаг 1', `Squad::form`        SquadMember { person, label, items }  ← полей позы НЕТ ВООБЩЕ
+    //   шаг 2, после `Squad::land`   gait=Walk  stance=SimpleStand         ← бег потерян
+    //
+    // То есть терялось НЕ в `land` и не в переходе: переносимая структура просто не имела, чем
+    // нести позу, и на той стороне тело собиралось заново с дефолтом конструктора `sub_545720`
+    // («шаг / стоя»). В оригинале терять нечего — `UsualLevelEnter` слот 1 (`sub_5107C0`) тела не
+    // конструирует, только переставляет (`docs/audit/recon-gait-and-yes-no-keys.md` §2).
+    // -----------------------------------------------------------------------------------------
+
+    /// Индекс единственного отрядного тела — тот же фильтр, что у `GameScene::squad_body_indices`.
+    fn squad_body(scene: &GameScene) -> usize {
+        scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                placement.team == squad::PLAYER_TEAM && placement.section == Section::People
+            })
+            .expect("h_house/china_town must carry exactly one player body")
+    }
+
+    /// Весь путь игрока до смены карты, СОБЫТИЯМИ: боец уже на стыке, `Enter` поднимает вопрос,
+    /// клик по «да» его подтверждает. Возвращает прибывшую сцену — ту же самую, которую построил
+    /// «да» (`SceneCmd::Switch` снаружи непрозрачен, см. `arrive_through_exit`'s own doc).
+    fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        assert_eq!(
+            scene.exit_question.as_ref().map(|pending| pending.slot),
+            Some(1),
+            "the party stands on h_house's crossing point 1"
+        );
+        let command = click_interface(scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
+        assert!(
+            matches!(command, SceneCmd::Switch(SceneNode::Gpu(_))),
+            "«да» must switch the scene to the destination"
+        );
+        scene
+            .arrive_through_exit(1, None)
+            .expect("h_house's exit 1 leads to china_town, which ships a map")
+    }
+
+    /// ⛔ Сам дефект, стороной БЕГА: включил бег — перешёл — обязан бежать и на новой карте.
+    ///
+    /// Мутанта не переживёт: сверяется ТОЧНОЕ значение `Gait::Run` (а не «не Walk»), обе оси сразу
+    /// (стойка обязана остаться `SimpleStand`, а не «тоже что-нибудь»), и цена гекса — та самая,
+    /// что `sub_583730` считает для бега. Без пересчёта цены поле бы восстановилось, а подсветка
+    /// дальности хода и списание очков на первом же ходу новой карты врали бы по шагу.
+    #[test]
+    fn a_running_squad_member_is_still_running_after_the_level_transition() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        if walk_the_party_onto_a_crossing(&mut scene).is_none() {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        }
+        let player = squad_body(&scene);
+        assert!(scene.debug_select(player), "the squad body is selectable");
+        // Бег включается ТЕМ ЖЕ входом, что у игрока (кнопка панели / `KeyB` -> `Switch2Run`).
+        let change = scene
+            .toggle_selected_gait()
+            .expect("a selected body must answer the run toggle");
+        assert_eq!(change.gait, movepoints::Gait::Run);
+        assert!(!change.vetoed, "h_house's player body may run");
+        assert_eq!(
+            scene.population_placements[player].gait,
+            movepoints::Gait::Run
+        );
+        let running_price = scene.population_placements[player]
+            .movement
+            .as_ref()
+            .map(|movement| movement.mp_per_hex);
+
+        let arrived = cross_over_by_answering_yes(&mut scene);
+        assert_eq!(arrived.level_name, "china_town");
+        let landed = squad_body(&arrived);
+        assert_eq!(
+            arrived.population_placements()[landed].gait,
+            movepoints::Gait::Run,
+            "бег обязан переехать вместе с бойцом: `GraphHuman+44` — поле ТЕЛА, а тела при \
+             переходе не пересоздаются (`sub_5107C0`)"
+        );
+        assert_eq!(
+            arrived.population_placements()[landed].stance,
+            movepoints::Stance::SimpleStand,
+            "стойка при этом не должна была никуда деться в другую сторону"
+        );
+        assert_eq!(
+            arrived.population_placements()[landed]
+                .movement
+                .as_ref()
+                .map(|movement| movement.mp_per_hex),
+            running_price,
+            "`sub_583730`: цена гекса обязана быть пересчитана под бег, иначе поле восстановлено, \
+             а стоит гекс как при шаге"
+        );
+        // Владелец жаловался на ТРИ перехода подряд, а не на один: следующий переезд снимает позу
+        // с ЖИВЫХ тел прибывшей сцены, и она обязана быть уже бегущей. Без этой строки правка
+        // могла бы работать ровно один раз (поза приехала, а уехать со второй карты не смогла).
+        assert_eq!(
+            arrived
+                .carried_squad()
+                .members
+                .iter()
+                .map(|member| (member.gait, member.stance))
+                .collect::<Vec<_>>(),
+            vec![(movepoints::Gait::Run, movepoints::Stance::SimpleStand)],
+            "отряд, уезжающий с china_town ДАЛЬШЕ, обязан увозить тот же бег"
+        );
+    }
+
+    /// ⛔ Тот же дефект, стороной ПРИСЕДА — у стойки судьба та же (`GraphHuman+48` сериализуется
+    /// тем же слотом 3, что и походка), и в отличие от походки она стоит **7 MP**
+    /// (`dword_703EA4`), так что потерянная стойка это ещё и потерянные очки хода.
+    ///
+    /// Проверяется и РЕНДЕР: приехавший присевшим боец обязан быть собран блоком клипов `Sit`, а
+    /// не `SimpleStand`, иначе логика знает про присед, а на экране он стоит.
+    #[test]
+    fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        if walk_the_party_onto_a_crossing(&mut scene).is_none() {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        }
+        let player = squad_body(&scene);
+        assert!(scene.debug_select(player), "the squad body is selectable");
+        let (stance, gait) = scene
+            .toggle_selected_stance()
+            .expect("a selected body must answer the sit toggle");
+        assert_eq!(
+            stance.map(|change| change.stance),
+            Some(movepoints::Stance::Crouch)
+        );
+        // `Switch2Sit` пишет ОБЕ оси: стойка `1`, походка `2` («садишься — переходишь на шаг»).
+        assert_eq!(gait.map(|change| change.gait), Some(movepoints::Gait::Walk));
+        let crouched_price = scene.population_placements[player]
+            .movement
+            .as_ref()
+            .map(|movement| movement.mp_per_hex);
+
+        let arrived = cross_over_by_answering_yes(&mut scene);
+        assert_eq!(arrived.level_name, "china_town");
+        let landed = squad_body(&arrived);
+        assert_eq!(
+            arrived.population_placements()[landed].stance,
+            movepoints::Stance::Crouch,
+            "присед обязан переехать вместе с бойцом"
+        );
+        assert_eq!(
+            arrived.population_placements()[landed].gait,
+            movepoints::Gait::Walk,
+            "`Switch2Sit` оставил шаг — он и обязан приехать, а не превратиться в бег"
+        );
+        assert_eq!(
+            arrived.population_placements()[landed]
+                .movement
+                .as_ref()
+                .map(|movement| movement.mp_per_hex),
+            crouched_price,
+            "`sub_583730`: присед умножает цену гекса на `hex_cost_crouch_factor`, и это должно \
+             доехать вместе со стойкой"
+        );
+        // Рендерная половина: тело собрано блоком `Sit`, а не стоячим (`sub_449800`).
+        let drawn = arrived
+            .drawn_body(landed)
+            .expect("the carried squad member IS drawn");
+        let Some(Some(pools)) = arrived.stance_pools.get(landed) else {
+            panic!("a resolved people body must have both stance blocks");
+        };
+        assert!(
+            Arc::ptr_eq(
+                &arrived.prepared().characters[drawn].clip_pool,
+                &pools.crouch.stay
+            ),
+            "приехавший присевшим боец обязан рисоваться блоком `Sit`; стоячий пул здесь — это \
+             «логика присела, фигурка стоит»"
+        );
+    }
+
+    /// ⭐ Вето, которое переносом позы гасить НЕЛЬЗЯ: `sub_514A70` («может ли это тело бежать»)
+    /// молча заменяет бег шагом персонально бойцу, которому бежать не дают — и на десериализации
+    /// тоже. Единственный законный способ погасить бег; если правка «поза переезжает» его обходит,
+    /// вето превращается в ничто.
+    ///
+    /// Тела в скафандре отряд в шипнутых данных не носит, поэтому случай строится руками — ровно
+    /// как это делает соседний тест про занятый гекс: настоящая `h_house.txt`, ручная сетка из
+    /// двух гексов, и отрядный боец, которому в слот `body` положен шипнутый скафандровый набор
+    /// `armor_5` (`armor (mars_dril_m2)`, `suit = scuba` — `movepoints::SCUBA_SUIT`'s own doc).
+    #[test]
+    fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Assets::new(base);
+        let grid = Grid {
+            level: "h_house".to_owned(),
+            width: 2,
+            height: 1,
+            hex_size: 1.0,
+            hexes: vec![
+                Hex {
+                    center: [0.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(0),
+                },
+                Hex {
+                    center: [10.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(0),
+                },
+            ],
+            properties: vec![HexProperty {
+                joint: 0x1,
+                ..HexProperty::default()
+            }],
+        };
+        let member = |items: Vec<(&'static str, Vec<String>)>| crate::logic::squad::SquadMember {
+            person: "player".to_owned(),
+            label: "lbl".to_owned(),
+            items,
+            // Приезжает БЕГУЩИМ — то самое, что вето обязано погасить.
+            gait: movepoints::Gait::Run,
+            stance: movepoints::Stance::SimpleStand,
+        };
+        let arrive = |items: Vec<(&'static str, Vec<String>)>| {
+            let incoming = IncomingSquad {
+                squad: Squad {
+                    members: vec![member(items)],
+                },
+                landing_point: Some(1),
+            };
+            let mut diagnostics = BTreeSet::new();
+            let assembly = load_population(
+                &assets,
+                "h_house",
+                &grid,
+                0,
+                Some(&incoming),
+                None,
+                &SystemConfig::default(),
+                &mut diagnostics,
+            );
+            let landed = assembly
+                .placements
+                .iter()
+                .position(|placement| {
+                    placement.team == squad::PLAYER_TEAM && placement.section == Section::People
+                })
+                .expect("the carried squad member must be placed");
+            let placement = &assembly.placements[landed];
+            (placement.wears_scuba, placement.can_run, placement.gait)
+        };
+
+        // Обе стороны границы. Без скафандра бег доезжает...
+        assert_eq!(
+            arrive(Vec::new()),
+            (false, true, movepoints::Gait::Run),
+            "боец без скафандра обязан приехать бегущим -- иначе тест ниже проходил бы даром"
+        );
+        // ...а в скафандре `sub_514A70` его молча заменяет шагом.
+        assert_eq!(
+            arrive(vec![("body", vec!["armor_5".to_owned()])]),
+            (true, false, movepoints::Gait::Walk),
+            "`sub_514A70` обязано пережить переезд позы: скафандру бег запрещён, и отказ здесь -- \
+             ЗАМЕНА бега шагом, а не отказ записать поле"
         );
     }
 

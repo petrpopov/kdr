@@ -9,6 +9,7 @@
 
 use kdgame::logic::grid::Grid;
 use kdgame::logic::levels::LevelTable;
+use kdgame::logic::movepoints::{Gait, Stance};
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::spawn::{load_spawn_table, SpawnTable};
@@ -86,6 +87,11 @@ fn synthetic_squad(size: usize) -> Squad {
                 person: format!("member_{index}"),
                 label: "lbl".to_owned(),
                 items: Vec::new(),
+                // Поза свежего тела (`sub_545720`: шаг / стоя) -- этот корпусный гейт про РАЗДАЧУ
+                // гексов, а поза едет отдельным путём (`Squad::adopt_poses`, `logic::squad`'s own
+                // unit tests и `level::scene`'s пара тестов про переход).
+                gait: Gait::Walk,
+                stance: Stance::SimpleStand,
             })
             .collect(),
     }
