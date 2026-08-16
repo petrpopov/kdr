@@ -779,7 +779,27 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
         Some("pictures/interface/inventory/weapons/maca.tga")
     );
     assert_eq!(text_of(&hud.monitors[0], "movepoints"), "59");
+    assert_eq!(text_of(&hud.monitors[0], "maxmovepoints"), "59");
     assert_eq!(text_of(&hud.monitors[0], "maxhealth"), "20");
+
+    // ⭐ ≙ `sub_4682A0` (`0x468323..0x468355`) на ШИПНУТОМ `PersonMonitor.txt`: боя нет — оба поля
+    // очков действия показывают литерал `"--"` (`0x686014` = `2d 2d 00`), а здоровье, чьи ветки
+    // режим не проверяют вовсе, остаётся числом.
+    let peace = HudState {
+        in_combat: false,
+        ..armed.clone()
+    };
+    hud.sync(&peace);
+    assert_eq!(text_of(&hud.monitors[0], "movepoints"), "--");
+    assert_eq!(text_of(&hud.monitors[0], "maxmovepoints"), "--");
+    assert_eq!(
+        text_of(&hud.monitors[0], "health"),
+        "20",
+        "HP не маскируется"
+    );
+    assert_eq!(text_of(&hud.monitors[0], "maxhealth"), "20");
+    hud.sync(&armed);
+    assert_eq!(text_of(&hud.monitors[0], "movepoints"), "59", "и обратно");
     assert_eq!(
         text_of(&hud.message_window, "message_box"),
         "дверь: нужен ключ"
@@ -817,6 +837,51 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     assert_eq!(hud.hit_test(1000, 600), Some(HudHit::MessageWindow));
     // ...and the first person monitor is at the top-left, `left_top` throughout.
     assert_eq!(hud.hit_test(30, 25), Some(HudHit::Monitor(0)));
+}
+
+/// ⭐ Экран героя на ШИПНУТОМ `InventoryScreen.txt` ≙ блок виджета `move` в `sub_46D580`.
+///
+/// Вне боя лист персонажа прячет только ТЕКУЩИЕ очки действия (`---/%0.3d` << max), в бою пишет
+/// оба (`%0.3d/%0.3d`). ⚠️ С монитором бойца это НЕ совпадает — там вне боя маскируются оба — и
+/// расхождение воспроизводится как есть.
+#[test]
+fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
+    use kdgame::level::scene::set_hero_move;
+
+    let directory = game_dir().join("Data_unpacked/kdr_scripts/Scripts/interface");
+    let Ok(bytes) = std::fs::read(directory.join("InventoryScreen.txt")) else {
+        eprintln!("skipping: no game data");
+        return;
+    };
+    let mut screen = Screen::parse("InventoryScreen.txt", &bytes).expect("parses");
+    let move_text = |screen: &Screen| match &screen.widget("move").expect("move").body {
+        Body::Text(style) => style.text.clone(),
+        other => panic!("`move` must be a Text widget, got {other:?}"),
+    };
+
+    // Авторский плейсхолдер, и он же — свидетель трёх знакомест под каждое число.
+    assert_eq!(move_text(&screen), "000/000");
+
+    set_hero_move(&mut screen, 17, 50, false);
+    assert_eq!(
+        move_text(&screen),
+        "---/050",
+        "вне боя виден только максимум"
+    );
+    set_hero_move(&mut screen, 17, 50, true);
+    assert_eq!(move_text(&screen), "017/050", "%0.3d, а не %d");
+    set_hero_move(&mut screen, 17, 50, false);
+    assert_eq!(move_text(&screen), "---/050", "маска не залипает");
+
+    // ⛔ Здоровье этого экрана развилки по бою не знает: `sub_46D580` пишет его безусловно.
+    assert_eq!(
+        match &screen.widget("health").expect("health").body {
+            Body::Text(style) => style.text.clone(),
+            other => panic!("{other:?}"),
+        },
+        "0",
+        "нетронутый авторский текст"
+    );
 }
 
 /// ⭐ M8 block 9: the shipped hidden-movement curtain, end to end on the real table and the real

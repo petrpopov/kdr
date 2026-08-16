@@ -1,7 +1,7 @@
 //! Headless tests for the in-game screen content helpers: `set_widget_text` and
 //! `item_card_columns`. No GPU, no game data — synthetic screens built from table strings.
 
-use kdgame::level::scene::{item_card_columns, set_widget_text};
+use kdgame::level::scene::{item_card_columns, set_hero_move, set_widget_text};
 use kdgame::logic::interface::{Body, Screen};
 
 /// Builds a minimal screen with one `text` widget (`"lbl"`) and one `textbox` widget (`"box"`).
@@ -61,6 +61,52 @@ fn set_widget_text_writes_into_a_text_and_into_a_textbox_alike() {
         Body::Text(s) => assert_eq!(s.text, "hello", "lbl must stay unchanged"),
         _ => panic!("lbl should be Text"),
     }
+}
+
+/// ⭐ Экран героя вне боя: `move` показывает `---/NNN`, в бою — `NNN/NNN`.
+///
+/// Идёт тем же путём, что и кадр игры (`GameScene::sync_in_game_screens` → `set_hero_move`), и по
+/// НАСТОЯЩЕЙ строке шипнутого `InventoryScreen.txt`: `move | text | 269,483,334,499 | msg_s |
+/// 16666600 | 000/000 | hcenter|vcenter`. Авторский текст `000/000` здесь не декорация — он и
+/// подтверждает три знакоместа под каждое число.
+#[test]
+fn out_of_combat_the_hero_screen_shows_only_the_maximum_movepoints() {
+    let table = "\
+name\ttype\tregion\ttext_font\ttext_color\ttext_text\ttext_align\r\n\
+\t\t0,0,640,480\t\t\t\t\r\n\
+move\ttext\t269,483,334,499\tmsg_s\t16666600\t000/000\thcenter|vcenter\r\n\
+health\ttext\t267,407,290,425\tmsg_s\t16666600\t0\tright|vcenter\r\n\
+maxhealth\ttext\t299,407,323,425\tmsg_s\t16666600\t0\tleft|vcenter\r\n\
+";
+    let mut screen = Screen::parse("InventoryScreen.txt", table.as_bytes()).expect("parse");
+    let move_text = |screen: &Screen| match &screen.widget("move").expect("move").body {
+        Body::Text(style) => style.text.clone(),
+        other => panic!("`move` must be a Text widget, got {other:?}"),
+    };
+
+    // Авторский плейсхолдер до первого обновления.
+    assert_eq!(move_text(&screen), "000/000");
+
+    // Вне боя маскируются ТОЛЬКО текущие: `---/%0.3d` << max.
+    set_hero_move(&mut screen, 17, 50, false);
+    assert_eq!(move_text(&screen), "---/050");
+
+    // В бою — `%0.3d/%0.3d` << current << max, три цифры с ведущими нулями.
+    set_hero_move(&mut screen, 17, 50, true);
+    assert_eq!(move_text(&screen), "017/050");
+
+    // ⛔ И обратно: маска не залипает.
+    set_hero_move(&mut screen, 17, 50, false);
+    assert_eq!(move_text(&screen), "---/050");
+
+    // ⛔ Здоровье на этом экране развилку по бою не знает и остаётся тем, чем было.
+    assert_eq!(
+        match &screen.widget("health").expect("health").body {
+            Body::Text(style) => style.text.clone(),
+            other => panic!("{other:?}"),
+        },
+        "0"
+    );
 }
 
 #[test]

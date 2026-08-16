@@ -1890,6 +1890,29 @@ pub fn set_widget_text(screen: &mut crate::logic::interface::Screen, widget: &st
     }
 }
 
+/// ⭐ ≙ блок виджета `move` в `sub_46D580` (`0x46D580`) — очки действия на ЭКРАНЕ ГЕРОЯ
+/// (`InventoryScreen.txt`, лист персонажа).
+///
+/// Вне боя пишется `---/NNN` (маскируются только ТЕКУЩИЕ, максимум виден), в бою `NNN/NNN`, оба
+/// числа в формате `%0.3d`. Обе строки формата и оговорка про расхождение с монитором бойца —
+/// [`crate::level::hud::hero_move_text`].
+///
+/// Отдельной функцией, а не строкой внутри [`GameScene::sync_in_game_screens`], по той же причине,
+/// по какой рядом живут [`set_widget_text`] и [`item_card_columns`]: так путь, которым ходит игра,
+/// можно прогнать тестом по НАСТОЯЩЕМУ разобранному экрану.
+pub fn set_hero_move(
+    screen: &mut crate::logic::interface::Screen,
+    current_mp: i32,
+    max_mp: i32,
+    in_combat: bool,
+) {
+    set_widget_text(
+        screen,
+        "move",
+        crate::level::hud::hero_move_text(current_mp, max_mp, in_combat),
+    );
+}
+
 /// M8/B3-3: turn one [`crate::logic::trade::StockEntry`] into the [`carried::Carried`] the trade
 /// screen prices and shows an icon for — the "separate step" `crate::logic::trade::assortment`'s
 /// own doc leaves for a caller that HAS [`ItemTables`] (the spawn path that rolls the entry does
@@ -5471,8 +5494,27 @@ impl GameScene {
         // а не `<имя>_money`. Стартовое значение `dword_703F60` = 100. Стартовый текст `0` в
         // таблице -- плейсхолдер до первого апдейта, а не локализация.
         let money = self.purse.amount();
+        // ⭐ Экран героя (`InventoryScreen.txt` — тот самый лист персонажа, где `move`, `moral`,
+        // `weight` и семь характеристик) ≙ `sub_46D580`: вне боя ТЕКУЩИЕ очки действия
+        // маскируются, максимум остаётся. Разбор и обе строки формата —
+        // [`crate::level::hud::hero_move_text`].
+        //
+        // Оба числа берутся ровно оттуда же, откуда их берёт строка монитора
+        // ([`Self::hud_state`]): живой баланс `current_mp` и `turn_start_mp` снаряжения.
+        let hero_move = self.selected.and_then(|index| {
+            let placement = self.population_placements.get(index)?;
+            let max_mp = placement
+                .movement
+                .as_ref()
+                .map_or(0, |movement| movement.turn_start_mp);
+            Some((placement.current_mp.unwrap_or(0), max_mp))
+        });
+        let in_combat = self.combat_mode;
         if let Some(screen) = self.in_game_screens.get_mut("InventoryScreen") {
             set_widget_text(screen, "money", money.to_string());
+            if let Some((current_mp, max_mp)) = hero_move {
+                set_hero_move(screen, current_mp, max_mp, in_combat);
+            }
         }
 
         // --- TradeScreen ---
