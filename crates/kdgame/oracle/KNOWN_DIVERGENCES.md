@@ -2424,12 +2424,25 @@ is in `recon/annotations/kdgame.jsonl`.
   `sub_5C3A80`/`sub_5C3D60`/`sub_5C3800` has been walked instruction-by-instruction. "Hostile" here
   is the shipped `team` column via `turn::side_of_team`, not a recovered faction-relations table,
   and only the PLAYER's side is treated as doing the looking.
-- **Combat mode is recomputed at turn start and at the end of a walk, not continuously.** The
-  original subscribes `sub_5C3A80` to a visibility EVENT, so it flips the instant a body steps into
-  view — mid-walk included. Two consequences this port does not reproduce: a walk that starts out of
-  combat is never interrupted by an enemy coming into view, and **`sub_5C39D0`'s refill of every
-  body's MP on ENTERING combat is not implemented at all**. `GameScene::debug_pin_combat_mode` is
-  the test/capture seam that pins the flag explicitly.
+- **Combat mode is recomputed every frame, not on a visibility event.** The original subscribes
+  `sub_5C3A80` to a visibility EVENT, so it flips the instant a body steps into view — mid-walk
+  included. This port re-derives the flag once per frame from its own vision (`pump_turn_ring`), and
+  additionally at the end of a walk and after a stance change. The one consequence still not
+  reproduced is that **a walk already under way is never interrupted by an enemy coming into view**:
+  `MovingBody` snapshots the flag when the activity is built, so a route started out of combat is
+  walked out at zero cost even if the flag flips mid-route.
+  `GameScene::debug_pin_combat_mode` is the test/capture seam that pins the flag explicitly.
+  *(`sub_5C39D0`'s refill on a flip used to be listed here as "not implemented at all"; it is
+  implemented since 2026-08-16 — `GameScene::restore_mp_on_combat_flip`.)*
+- **`sub_5C39D0`'s "stop at the first corpse" is deliberately not reproduced.** On every change of
+  the combat flag the original walks every entity and assigns each a full turn's worth of MP
+  (`sub_51FCC0(stats, sub_5165F0(person))`) — and aborts the WHOLE walk at the first body with zero
+  HP (`0x5C3A3B call 0x516340` / `test eax,eax` / `je 0x5C3A6B`, a jump to `pop esi/pop edi/ret`,
+  disassembled). This port's `population_placements` order is not the original's entity-walk order,
+  so an abort here would reproduce randomness rather than behaviour; dead bodies are skipped
+  instead, the same M7.6 rule `GameScene::begin_side_turn` already applies. The rest of `sub_5C3AE0`
+  (the leaving-combat branch) — HP/stamina restore, slot reset, `sub_5C3770` — is likewise not
+  ported; only its MP assignment is.
 - **MP is still spent on nothing but movement.** A turn (`movepoints::turn_cost`, 1 MP per 45° on
   the shipped data) and a `use` (`unit_inv.txt`'s `movepoints_for_use`, 3) are real costs in the
   original and are deducted nowhere — no live facing or interaction state exists to trigger them.

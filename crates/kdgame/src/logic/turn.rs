@@ -313,6 +313,48 @@ where
         .collect()
 }
 
+/// `sub_5C39D0` — пополнение очков движения, которое оригинал делает на КАЖДОЙ смене боевого
+/// режима, и которого у порта не было.
+///
+/// `sub_5C3A80` (наблюдатель видимости) сравнивает свежий `sub_5C38F0()` с сохранённым байтом
+/// `+16` и, если тот изменился, зовёт `sub_5C39D0` (бой ВКЛючился) либо `sub_5C3AE0` (бой
+/// ВЫКлючился). Обе ветки обходят все тела (`sub_5205F0(entities, mask=1792, side=255)`) и делают
+/// одно и то же с MP:
+///
+/// ```text
+/// sub_51FCC0(stats, sub_5165F0(person))     // stats[+12] = max(0, полный запас на ход)
+/// ```
+///
+/// — то есть ПРИСВАИВАНИЕ полного запаса, ровно то же, что делает [`begin_turn_mp_restore`] на
+/// старте хода, только без фильтра по стороне: пополняются ВСЕ тела сразу. `sub_5C3AE0` вдобавок
+/// восстанавливает здоровье/выносливость и чистит слоты — это не MP, и сюда не входит.
+///
+/// **Зачем это существенно.** Вне боя `sub_518DF0` не списывает ничего
+/// ([`super::movepoints::spend_mp`]), а ход у игрока не меняется (`sub_557150` отдаёт ход обратно),
+/// значит [`begin_turn_mp_restore`] вне боя не срабатывает НИ РАЗУ. Единственное, что возвращает
+/// бойцу очки после боя, — эта функция. Без неё боец выходит из боя с остатком (замер на `h_house`:
+/// `2` MP из `59`), бегает с ним по всей карте, а в следующем бою не может сделать ни шага.
+///
+/// **Стоп на мёртвом теле не воспроизведён.** В оригинале обход прерывается целиком на первом же
+/// теле с нулевым HP (`0x5C3A3B call 0x516340` / `test eax,eax` / `je 0x5C3A6B` — прыжок на
+/// `pop esi/pop edi/ret`, а не на следующую итерацию). Порядок обхода сущностей у порта не тот же
+/// самый, так что «оборвать на первом мёртвом» дало бы не оригинальное поведение, а случайное;
+/// мёртвые просто пропускаются вызывающим, как это уже делает
+/// `level::scene::GameScene::begin_side_turn` с M7.6. Записано в `oracle/KNOWN_DIVERGENCES.md`.
+///
+/// Возвращает `(index, mp)` для тел, у которых вообще есть запас (`Some(turn_start_mp)`); тело без
+/// снимка движения (машина, торговец) не получает баланса из воздуха.
+#[must_use]
+pub fn combat_flip_mp_restore<I>(bodies: I) -> Vec<(usize, i32)>
+where
+    I: IntoIterator<Item = (usize, Option<i32>)>,
+{
+    bodies
+        .into_iter()
+        .filter_map(|(index, turn_start_mp)| turn_start_mp.map(|mp| (index, mp.max(0))))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,5 +499,42 @@ mod tests {
             begin_turn_mp_restore(Side::Player, bodies),
             vec![(5, 1), (2, 2), (9, 3)]
         );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // combat_flip_mp_restore -- sub_5C39D0
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_combat_flip_refills_every_side_not_just_the_one_whose_turn_it_is() {
+        // `sub_5205F0(..., 1792, 255, ...)`: side `255` is "any", so the enemy and the civilian are
+        // refilled by the same pass that refills the player -- unlike `begin_turn_mp_restore`.
+        let bodies = vec![
+            (0usize, Some(59)),
+            (1, Some(40)),
+            (2, Some(31)),
+            (3, Some(12)),
+        ];
+        assert_eq!(
+            combat_flip_mp_restore(bodies),
+            vec![(0, 59), (1, 40), (2, 31), (3, 12)]
+        );
+    }
+
+    #[test]
+    fn a_body_with_no_movement_snapshot_gets_no_balance_out_of_a_combat_flip() {
+        // A vehicle/trader carries `None`, exactly as in `begin_turn_mp_restore`: `sub_51FCC0` is
+        // only reached through `sub_516680(person)`, and a body that has no stats pool has nothing
+        // to assign into.
+        let bodies = vec![(0usize, None), (1, Some(59)), (2, None)];
+        assert_eq!(combat_flip_mp_restore(bodies), vec![(1, 59)]);
+    }
+
+    #[test]
+    fn the_combat_flip_refill_is_an_assignment_clamped_at_zero_not_an_addition() {
+        // `sub_51FCC0` stores `max(0, sub_5165F0(person))` outright -- the same clamp
+        // `begin_turn_mp_restore` carries, for the same reason.
+        let bodies = vec![(0usize, Some(-30))];
+        assert_eq!(combat_flip_mp_restore(bodies), vec![(0, 0)]);
     }
 }
