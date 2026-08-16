@@ -3819,8 +3819,13 @@ impl GpuLevel {
     /// [`PreparedLevel::characters`]'s load-time `position`/`facing_degrees` it was drawn with --
     /// [`Self::render`]'s NEXT call applies it (via `SkinPass::set_transform`) before that pass's
     /// own `update`, same "caller sets, `render` applies" contract as [`Self::set_grid_overlay`].
-    /// `index` is the same index [`PreparedLevel::characters`]/`crate::level::scene::PopulationPlacement`
-    /// share.
+    ///
+    /// ⛔ `index` индексирует [`PreparedLevel::characters`] — и это **НЕ** индекс
+    /// `crate::level::scene::PopulationPlacement`, что бы ни утверждал этот же комментарий до
+    /// 2026-08-16. Тела, которые не рисуются (торговцы, несобравшиеся скины), в `characters` не
+    /// попадают вовсе, и с первого же пропуска нумерации расходятся: на `china_town` их `71`
+    /// против `68`. Переводчик один — `crate::level::scene::GameScene::drawn_body`; звать этот
+    /// метод, минуя его, значит двигать чужую модель или не двигать ничего.
     ///
     /// **This alone does NOT change which clip the body is playing** -- only the rigid position/
     /// rotation ([`SkinPass::set_transform`]'s own doc). M5.5b shipped this method with no sibling
