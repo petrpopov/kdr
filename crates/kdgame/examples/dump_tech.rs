@@ -121,9 +121,11 @@ fn main() {
         levels_seen += 1;
         let mut rng = Lehmer::new(level_population_seed(&level));
         let mut occupied = Occupancy::new(grid.hexes.len());
-        let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+        // ONE pass, at the campaign phase -- exactly what `level::scene::load_population` runs. A
+        // second pass at `phase == -1` used to run in front of it; `-1` is the `spawnz` selector
+        // for empty-phase rows, not a level-load sentinel (`spawn_runtime::phase_matches`' doc).
         let current = populate_into(&table, &grid, &people, phase, &mut rng, &mut occupied);
-        for placed in initial.placed.iter().chain(current.placed.iter()) {
+        for placed in current.placed.iter() {
             if placed.section == Section::Vehicles {
                 *bodies.entry(placed.person.to_lowercase()).or_default() += 1;
                 *per_level.entry(level.clone()).or_default() += 1;

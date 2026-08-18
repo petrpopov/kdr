@@ -57,8 +57,10 @@
 //!
 //! An entry's (possibly empty) [`SpawnEntry::phase`] list is checked against the caller's `phase`
 //! by [`phase_matches`]: a NON-empty list must contain the requested phase; an EMPTY list is
-//! accepted only when `phase == -1`, the sentinel `sub_54B490` hardcodes for the initial spawn a
-//! level load performs. Requesting any phase `>= 0`, an empty-phase entry is never placed.
+//! accepted only when `phase == -1`, the literal `sub_54B490` (vtable slot 12 — the script action
+//! `spawnz(X)`, NOT a level load) hardcodes. Requesting any phase `>= 0`, an empty-phase entry is
+//! never placed; requesting `-1`, only empty-phase entries are. See [`phase_matches`]' own doc for
+//! the disassembly and for why `-1` is the "script-only rows" selector rather than a load sentinel.
 //!
 //! # The difficulty rule (`sub_50D980`)
 //!
@@ -220,9 +222,22 @@ pub struct Population {
     pub trader_stock: BTreeMap<usize, Vec<StockEntry>>,
 }
 
-/// Whether an entry's [`SpawnEntry::phase`] list accepts the current campaign `phase`
-/// (`sub_54AA10`). `phase == -1` is the level-load sentinel (`sub_54B490` always passes it for the
-/// initial spawn) and is the ONLY phase an EMPTY list is accepted for — see the module doc.
+/// Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).
+///
+/// [ДИЗ] `0x54AAB7 test al,al; 0x54AABB cmp dword ptr [ebp+8], -1; 0x54AABF je 0x54AC8E` (→
+/// `0x54AC9E mov al,1`): an EMPTY cell is accepted for `-1` and for nothing else. A non-empty cell
+/// is cut on `.,;:` and each token compared exactly — [ДИЗ] `0x54AC0D call 0x4060B0`
+/// (`boost::lexical_cast<int>`); `0x54AC15 cmp eax, dword ptr [ebp+8]; 0x54AC18 jne` — so `-1`
+/// matches no listed phase either (no shipped cell holds a negative number).
+///
+/// ⚠️ **`-1` is not a "load the level" sentinel.** It is a literal passed by ONE caller,
+/// `sub_54B490` = vtable slot 12 = `PoL::SpawnAct::execute` (`sub_630730`), i.e. the script action
+/// `spawnz(X)`; a level load takes slot 11 (`sub_54DD60`) and passes the campaign-phase global
+/// `dword_70FD68`. So `-1` means "the rows only a script may place", and the two sets are disjoint:
+/// asking for phase `N` never yields an empty-phase row, and asking for `-1` never yields a
+/// phase-`N` one. [ДАН] confirmation over the shipped data: all 94 empty-phase rows in the 33
+/// `Scripts/Spawn/*.txt` tables are targets of a live `spawnz()` in the shipped `.act` files, 94 of
+/// 94. Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
 #[must_use]
 pub fn phase_matches(entry_phase: &[u32], phase: i32) -> bool {
     if entry_phase.is_empty() {
@@ -314,14 +329,14 @@ fn resolve_items(entry: &SpawnEntry, rng: &mut Lehmer) -> Vec<(&'static str, Vec
 }
 
 /// Which of a [`Grid`]'s hexes already carry a placed body — shared, by construction, across
-/// EVERY caller that can put a body on a hex: [`populate_into`]'s two passes
-/// (`level::scene::load_population` runs the level-load sentinel pass and the caller's own
-/// campaign phase against the SAME [`Occupancy`]) and [`crate::logic::squad::land`] (a carried-in
-/// squad must not sit down on a hex the level's own ordinary population already claimed).
+/// EVERY caller that can put a body on a hex: `level::scene::load_population`'s own spawn pass
+/// ([`populate_into`]), [`crate::logic::squad::land`] (a carried-in squad must not sit down on a
+/// hex the level's own ordinary population already claimed), and any later scripted spawn
+/// (`PoL::SpawnAct`, once it exists — the original runs it against the LIVE map, not a fresh set).
 ///
 /// **Why a shared set, when the original's real per-body "is this hex free" check
 /// (`sub_54C000`'s vtable slot 8) has no recovered body:** the original never visibly seats two
-/// bodies on one hex, across either of these two axes (a re-spawn pass, or a squad arriving on
+/// bodies on one hex, across either of these two axes (a later spawn, or a squad arriving on
 /// top of a level's own population) — so SOME state must survive across whatever separate calls
 /// the original's own factory makes for them, even though which state and how it is threaded
 /// through is not recon-recovered. This is this port's own engineering reconstruction of that
@@ -537,7 +552,8 @@ pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity
 /// Turns a level's spawn table into placed characters against its grid, starting from a fresh,
 /// all-free [`Occupancy`] — the single-call convenience wrapper every existing caller that only
 /// ever ran one spawn pass at a time keeps using. See [`populate_into`] for the shared-occupancy
-/// version [`crate::level::scene::load_population`] needs for its two passes.
+/// version [`crate::level::scene::load_population`] needs, so that a carried-in squad lands beside
+/// the population rather than on top of it.
 #[must_use]
 pub fn populate(
     table: &SpawnTable,
@@ -551,9 +567,9 @@ pub fn populate(
 }
 
 /// Turns a level's spawn table into placed characters against its grid, drawing from (and adding
-/// to) a caller-supplied [`Occupancy`] rather than starting fresh — this is what lets two calls
-/// (e.g. the level-load sentinel pass and the caller's own campaign phase,
-/// `level::scene::load_population`) agree on which hexes are already taken, instead of each
+/// to) a caller-supplied [`Occupancy`] rather than starting fresh — this is what lets separate
+/// seatings of the same map (`level::scene::load_population`'s spawn pass and then
+/// [`crate::logic::squad::land`]) agree on which hexes are already taken, instead of each
 /// independently claiming the same hex for two different bodies. [`populate`] is the same
 /// function starting from an empty [`Occupancy`] of its own.
 ///
@@ -563,7 +579,7 @@ pub fn populate(
 /// UNRESOLVED note: the factory's zone-to-hex slot is a vtable call with no RTTI name). This port
 /// takes [`Grid::regions`]'s hex list for the entry's zone IN GRID ORDER and hands out the first
 /// hex not yet marked claimed in `occupied` — by ANY earlier body, from ANY earlier call sharing
-/// this same [`Occupancy`] — so two entries (or two passes) sharing a zone compete for the same
+/// this same [`Occupancy`] — so two entries (or two calls) sharing a zone compete for the same
 /// hexes in table/call order, matching the original's "does this hex still have room" per-body
 /// check as closely as a port can without the real slot-choice algorithm.
 ///
@@ -930,10 +946,10 @@ mod tests {
     // -----------------------------------------------------------------------------------------
 
     #[test]
-    fn empty_phase_is_accepted_only_at_level_load() {
+    fn empty_phase_is_accepted_only_by_the_scripted_spawn_selector() {
         assert!(
             phase_matches(&[], -1),
-            "empty phase must match the -1 load sentinel"
+            "empty phase must match -1, the literal `spawnz` passes"
         );
         assert!(!phase_matches(&[], 0), "empty phase must NOT match phase 0");
         assert!(
@@ -948,7 +964,7 @@ mod tests {
         assert!(!phase_matches(&[0, 1, 2], 3));
         assert!(
             !phase_matches(&[0, 1, 2], -1),
-            "a real phase list never matches level load"
+            "a real phase list never matches the scripted-spawn selector"
         );
     }
 

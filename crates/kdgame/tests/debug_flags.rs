@@ -226,8 +226,8 @@ fn phase_flag_is_recorded_on_the_scene_without_touching_the_camera() {
     assert_eq!(
         scene.camera().pose(),
         without_phase.camera().pose(),
-        // `-phase` drives POPULATION now (M4.6: `load_population`'s second `populate` pass), not
-        // the camera -- there is no camera-side consumer to perturb, which is a different claim
+        // `-phase` drives POPULATION now (M4.6: it IS the phase `load_population`'s spawn pass
+        // runs at), not the camera -- there is no camera-side consumer to perturb, a different claim
         // from "no consumer at all" (`phase_flag_changes_which_bodies_populate_places_on_club_out`
         // below is that consumer's own regression gate).
         "-phase changes which bodies populate places (M4.6), never the camera pose"
@@ -235,7 +235,7 @@ fn phase_flag_is_recorded_on_the_scene_without_touching_the_camera() {
 }
 
 /// M4.7 review: the comment this test used to carry ("`-phase` has no M9 consumer yet") went stale
-/// the moment M4.6 wired `-phase` into [`load_population`]'s second `populate` pass, and nothing in
+/// the moment M4.6 wired `-phase` into [`load_population`]'s `populate` pass, and nothing in
 /// the test suite exercised the flag's actual EFFECT (only that it round-trips onto
 /// [`GameScene::campaign_phase`] and leaves the camera alone, both still true and still checked
 /// above). `club_out` is a real level whose population visibly reshuffles across phases --
@@ -280,9 +280,16 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     // record's `quantity` by `game.type` -- `ceil(quantity * 0.8)` at the shipped default of `2` --
     // before a body is seated. The phases that did not move are the ones whose records all ask for
     // a quantity the ceiling leaves alone.
+    //
+    // Re-measured again 2026-08-18 (`[49, 44, 29, 14, 27, 27]` -> `[48, 43, 28, 13, 26, 26]`): the
+    // loader dropped its second spawn pass at `phase == -1`, which was seating every EMPTY-phase
+    // row on top of the requested phase (`level::scene::load_population`'s own doc). `club_out.txt`
+    // carries exactly ONE such row (`beyker`, zone `beyker`, quantity 1 -- a `spawnz` target of
+    // `club_out`'s own scene), which is why every phase lost exactly one body and the SHAPE of the
+    // curve is untouched.
     assert_eq!(
         counts,
-        vec![49, 44, 29, 14, 27, 27],
+        vec![48, 43, 28, 13, 26, 26],
         "club_out's rendered population per phase drifted from its measured value"
     );
     let distinct: std::collections::BTreeSet<_> = counts.iter().collect();
