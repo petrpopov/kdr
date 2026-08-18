@@ -53,20 +53,25 @@
 //!
 //! # What drives what
 //!
-//! | task | live uses | driven by |
+//! The counts are objects the shipped campaign really builds, measured by
+//! `tests/logic_pol_quest.rs`, not occurrences of a word in a file:
+//!
+//! | task | objects built | driven by |
 //! |---|---|---|
 //! | `talk(X)` | 181 | [`SignalKind::Talk`] keyed on `X` |
-//! | `dead(X)` | 49 | [`SignalKind::Kill`] and [`SignalKind::Dead`], keyed on `X` — `KillTask` tags TWO signals (`sub_627D70`) |
+//! | `dead(X)` | 48 | [`SignalKind::Kill`] and [`SignalKind::Dead`], keyed on `X` — `KillTask` tags TWO signals (`sub_627D70`) |
+//! | a multi-part field | 2 | its members, aggregated |
 //! | `bring(item, who)` | 28 | ⚠️ nothing yet: the port has no carried items. [`Registry::task_bring_taken`] is the seam |
-//! | `eliminate(faction, level)` | 15 | ⚠️ **inert**, see [`TaskKind::Eliminate`] |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
 //! | `kill(X)` as a TASK | 1 | ⚠️ **inert**, the argument is a FACTION, see [`TaskKind::KillFaction`] |
+//! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
 //! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
 //!
-//! So two of the eight criteria are carried and two more are left standing still on purpose. An
-//! inert criterion does not advance its quest by itself — which is what an unwired criterion should
-//! look like — while `qsend` still moves it, and `qsend` is how the shipped campaign drives the
-//! quests it cares about.
+//! So 231 of the 266 task objects the campaign builds are carried by a real event, and the 35 that
+//! are not are `bring` (28), `stub` (6, by design) and the single faction `kill`. An inert criterion
+//! does not advance its quest by itself — which is what an unwired criterion should look like —
+//! while `qsend` still moves it, and `qsend` is how the shipped campaign drives the quests whose
+//! criteria it cannot express.
 
 use std::collections::BTreeMap;
 
@@ -155,11 +160,17 @@ pub enum TaskKind {
     /// `eliminate(faction, level)` — ≙ `PoL::EliminateTask`, v-table `0x69A458`. The only task with
     /// state of its own: it overrides slots 4/5/6 and holds a `TaskDatabase::Connection`.
     ///
-    /// ⚠️ Inert, like [`Self::KillFaction`] and for the same reason. [ДАН] 15 live occurrences, both
-    /// arguments always present (`s_service,club_out`, `rich_guard,suburbia`, `police,gigamarket`,
-    /// `army,crossroad`) — a faction and a map. `recon-script-03` names the class and its database
-    /// connection and takes the semantics no further. [`Registry::task_eliminate_done`] is the seam
-    /// the recon round that settles it will call.
+    /// ⚠️ Inert, like [`Self::KillFaction`] and for the same reason: both arguments are a faction
+    /// and a map (`s_service,club_out`, `rich_guard,suburbia`, `police,gigamarket`,
+    /// `army,crossroad`), and `recon-script-03` names the class and its database connection and
+    /// takes the semantics no further. [`Registry::task_eliminate_done`] is the seam the recon round
+    /// that settles it will call.
+    ///
+    /// ⭐ [ДАН] And it costs the live campaign NOTHING, which is measured rather than hoped:
+    /// `eliminate(...)` appears 15 times in the campaign text, but every live one of them sits
+    /// inside a `completed(...)` / `notcompleted(...)` condition. The only four real
+    /// `task : eliminate(...)` fields are in `beyker.act`, and that entire file is one `/* … */`
+    /// block. `tests/logic_pol_quest.rs` counts it: zero `Eliminate` task objects in the campaign.
     Eliminate { faction: String, level: String },
     /// `stub` — ≙ `PoL::StubTask`, v-table `0x69A124`. Every slot is the base stub: it can never
     /// finish by itself, and the author moves it with `qsend` from a trigger.

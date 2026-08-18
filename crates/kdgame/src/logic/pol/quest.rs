@@ -307,7 +307,12 @@ impl Registry {
         let fields = slot.def.fields.clone();
         let disabled = slot.def.disabled;
 
+        // ≙ the constructor `sub_6247C0`, which fills BOTH `+16` and `+17` from one byte of the
+        // descriptor: a quest is switched on unless the declaration says `disabled`, and `reset`
+        // only ever narrows that with `depends_on`. Starting `enabled` at false instead would leave
+        // every quest without a `depends_on` — 21 of the campaign's 105 — dead for the whole game.
         let mut node = QuestNode {
+            enabled: !disabled,
             master: !disabled,
             ..QuestNode::default()
         };
