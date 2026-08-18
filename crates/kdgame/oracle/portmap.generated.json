@@ -755,7 +755,7 @@
   {
    "rva_fn": "sub_404100",
    "ours": "logic::pol::journal::NewsInfo::fill",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:413",
    "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
    "verified": "gold",
    "wired": true,
@@ -843,7 +843,7 @@
   {
    "rva_fn": "sub_404920",
    "ours": "logic::pol::journal::NewsInfo::fill",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:413",
    "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
    "verified": "gold",
    "wired": true,
@@ -23563,7 +23563,7 @@
   {
    "rva_fn": "sub_529260",
    "ours": "logic::pol::journal::Diary",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:137",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:140",
    "role": "≙ `AIUtilsDetail::DiaryManagerImp`, the lazy singleton at `0x70FC04` (`sub_52B890`).",
    "verified": "test",
    "wired": true,
@@ -23574,7 +23574,7 @@
   {
    "rva_fn": "sub_529260",
    "ours": "logic::pol::journal::Diary::records",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:210",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:213",
    "role": "Every record, in the order the original's iterator (slot 4, `sub_529260`) walks them.",
    "verified": "test",
    "wired": true,
@@ -23585,7 +23585,7 @@
   {
    "rva_fn": "sub_5292D0",
    "ours": "logic::pol::journal::NewsPool::items",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:502",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:505",
    "role": "Every item, oldest first — ≙ slot 5, `CreateIterator` (`sub_5292D0`).",
    "verified": "test",
    "wired": true,
@@ -23607,7 +23607,7 @@
   {
    "rva_fn": "sub_529770",
    "ours": "logic::pol::journal::Diary::remove",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:199",
    "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
    "verified": "test",
    "wired": true,
@@ -23618,7 +23618,7 @@
   {
    "rva_fn": "sub_5297BB",
    "ours": "logic::pol::journal::Diary::remove",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:199",
    "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
    "verified": "test",
    "wired": true,
@@ -23629,7 +23629,7 @@
   {
    "rva_fn": "sub_5297C2",
    "ours": "logic::pol::journal::Diary::remove",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:199",
    "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
    "verified": "test",
    "wired": true,
@@ -23640,7 +23640,7 @@
   {
    "rva_fn": "sub_5297D2",
    "ours": "logic::pol::journal::Diary::remove",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:199",
    "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
    "verified": "test",
    "wired": true,
@@ -23651,7 +23651,7 @@
   {
    "rva_fn": "sub_5297E1",
    "ours": "logic::pol::journal::Diary::remove",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:199",
    "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
    "verified": "test",
    "wired": true,
@@ -23673,7 +23673,7 @@
   {
    "rva_fn": "sub_529811",
    "ours": "logic::pol::journal::Diary::remove",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:199",
    "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
    "verified": "test",
    "wired": true,
@@ -23684,7 +23684,7 @@
   {
    "rva_fn": "sub_529843",
    "ours": "logic::pol::journal::Diary::remove",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:199",
    "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
    "verified": "test",
    "wired": true,
@@ -23970,7 +23970,7 @@
   {
    "rva_fn": "sub_52B180",
    "ours": "logic::pol::journal::Diary::find",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:180",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:183",
    "role": "≙ slot 0, `sub_52B180` (`0x52B180`): the record with this id, or nothing.",
    "verified": "gold",
    "wired": true,
@@ -24003,7 +24003,7 @@
   {
    "rva_fn": "sub_52B890",
    "ours": "logic::pol::journal::Diary",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:137",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:140",
    "role": "≙ `AIUtilsDetail::DiaryManagerImp`, the lazy singleton at `0x70FC04` (`sub_52B890`).",
    "verified": "test",
    "wired": true,
@@ -24014,7 +24014,7 @@
   {
    "rva_fn": "sub_52B890",
    "ours": "logic::pol::journal::Diary::new",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:146",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:149",
    "role": "An empty diary — the state `sub_52B890` leaves after allocating the sentinel head.",
    "verified": "gold",
    "wired": true,
@@ -24047,7 +24047,7 @@
   {
    "rva_fn": "sub_52BB00",
    "ours": "logic::pol::journal::NewsPool",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:451",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:454",
    "role": "≙ `AIUtilsDetail::NewsInfoPoolImp`, the lazy singleton at `0x70FBE8` (`sub_52BB00`): the news",
    "verified": "test",
    "wired": true,
@@ -24113,7 +24113,7 @@
   {
    "rva_fn": "sub_52C780",
    "ours": "logic::pol::journal::Diary::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:167",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:170",
    "role": "≙ slot 2, `sub_52C780` (`0x52C780`): append a record, hand back the id it was given.",
    "verified": "test",
    "wired": true,
@@ -24124,7 +24124,7 @@
   {
    "rva_fn": "sub_52C7B8",
    "ours": "logic::pol::journal::Diary::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:167",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:170",
    "role": "≙ slot 2, `sub_52C780` (`0x52C780`): append a record, hand back the id it was given.",
    "verified": "test",
    "wired": true,
@@ -24135,7 +24135,7 @@
   {
    "rva_fn": "sub_52C7C2",
    "ours": "logic::pol::journal::Diary::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:167",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:170",
    "role": "≙ slot 2, `sub_52C780` (`0x52C780`): append a record, hand back the id it was given.",
    "verified": "test",
    "wired": true,
@@ -24619,7 +24619,7 @@
   {
    "rva_fn": "sub_52D560",
    "ours": "logic::pol::journal::Diary::last_id",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:239",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:242",
    "role": "≙ `this + 4`: the last id handed out. Part of the save format (`sub_52D560`).",
    "verified": "test",
    "wired": true,
@@ -24630,7 +24630,7 @@
   {
    "rva_fn": "sub_52DC30",
    "ours": "logic::pol::journal::NewsPool",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:451",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:454",
    "role": "≙ `AIUtilsDetail::NewsInfoPoolImp`, the lazy singleton at `0x70FBE8` (`sub_52BB00`): the news",
    "verified": "test",
    "wired": true,
@@ -24828,7 +24828,7 @@
   {
    "rva_fn": "sub_52E930",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -24839,7 +24839,7 @@
   {
    "rva_fn": "sub_52EA50",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -24850,7 +24850,7 @@
   {
    "rva_fn": "sub_52EAC3",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -24861,7 +24861,7 @@
   {
    "rva_fn": "sub_52EAFC",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -24872,7 +24872,7 @@
   {
    "rva_fn": "sub_52EB1E",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -24883,7 +24883,7 @@
   {
    "rva_fn": "sub_52EBCC",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -24894,7 +24894,7 @@
   {
    "rva_fn": "sub_52EBDD",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -24905,7 +24905,7 @@
   {
    "rva_fn": "sub_52EDA0",
    "ours": "logic::pol::journal::NEWS_COLUMNS",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:384",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:387",
    "role": "The columns `sub_52EDA0` binds BY NAME, throwing `CasusImprovisus` if one is absent.",
    "verified": "none",
    "wired": true,
@@ -24916,7 +24916,7 @@
   {
    "rva_fn": "sub_52F270",
    "ours": "logic::pol::journal::NEWS_COLUMNS",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:384",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:387",
    "role": "The columns `sub_52EDA0` binds BY NAME, throwing `CasusImprovisus` if one is absent.",
    "verified": "none",
    "wired": true,
@@ -24927,7 +24927,7 @@
   {
    "rva_fn": "sub_52F270",
    "ours": "logic::pol::journal::NewsInfo",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:391",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:394",
    "role": "≙ `AIUtilsDetail::NewsInfo` (vtable `0x691034`): one news item as the sheet shows it.",
    "verified": "none",
    "wired": true,
@@ -24938,7 +24938,7 @@
   {
    "rva_fn": "sub_52F270",
    "ours": "logic::pol::journal::NewsInfo::fill",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:413",
    "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
    "verified": "gold",
    "wired": true,
@@ -24949,7 +24949,7 @@
   {
    "rva_fn": "sub_52F270",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -25004,7 +25004,7 @@
   {
    "rva_fn": "sub_52FB50",
    "ours": "logic::pol::journal::NewsPool::len",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:508",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:511",
    "role": "≙ slot 2, `sub_52FB50`: how many items the pool holds.",
    "verified": "gold",
    "wired": true,
@@ -25345,7 +25345,7 @@
   {
    "rva_fn": "sub_530ED0",
    "ours": "logic::pol::journal::Diary::remove",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:199",
    "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
    "verified": "test",
    "wired": true,
@@ -46952,7 +46952,7 @@
   {
    "rva_fn": "sub_5C31A0",
    "ours": "logic::pol::journal::NewsInfo::fill",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:413",
    "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
    "verified": "gold",
    "wired": true,
@@ -46985,7 +46985,7 @@
   {
    "rva_fn": "sub_5C31D0",
    "ours": "logic::pol::journal::NewsInfo::fill",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:413",
    "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
    "verified": "gold",
    "wired": true,
@@ -48471,7 +48471,7 @@
   {
    "rva_fn": "sub_5CB3B0",
    "ours": "logic::pol::journal::QuestLog",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:270",
    "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
    "verified": "test",
    "wired": true,
@@ -48482,7 +48482,7 @@
   {
    "rva_fn": "sub_5CB3B0",
    "ours": "logic::pol::journal::QuestLog::find",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:335",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:338",
    "role": "≙ `sub_5CB3B0` on this map: what a key owns, if anything.",
    "verified": "gold",
    "wired": true,
@@ -48493,7 +48493,7 @@
   {
    "rva_fn": "sub_5CB3B0",
    "ours": "logic::pol::journal::key_hash",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:548",
    "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
    "verified": "test",
    "wired": false,
@@ -48527,7 +48527,7 @@
   {
    "rva_fn": "sub_5CB3BD",
    "ours": "logic::pol::journal::key_hash",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:548",
    "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
    "verified": "test",
    "wired": false,
@@ -48539,7 +48539,7 @@
   {
    "rva_fn": "sub_5CB3D8",
    "ours": "logic::pol::journal::key_hash",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:548",
    "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
    "verified": "test",
    "wired": false,
@@ -48551,7 +48551,7 @@
   {
    "rva_fn": "sub_5CB3E4",
    "ours": "logic::pol::journal::key_hash",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:548",
    "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
    "verified": "test",
    "wired": false,
@@ -48563,7 +48563,7 @@
   {
    "rva_fn": "sub_5CB3F8",
    "ours": "logic::pol::journal::key_hash",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:548",
    "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
    "verified": "test",
    "wired": false,
@@ -48575,7 +48575,7 @@
   {
    "rva_fn": "sub_5CB415",
    "ours": "logic::pol::journal::QuestLog",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:270",
    "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
    "verified": "test",
    "wired": true,
@@ -48586,7 +48586,7 @@
   {
    "rva_fn": "sub_5CB437",
    "ours": "logic::pol::journal::QuestLog",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:270",
    "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
    "verified": "test",
    "wired": true,
@@ -48597,7 +48597,7 @@
   {
    "rva_fn": "sub_5CB4F0",
    "ours": "logic::pol::journal::QuestLog",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:270",
    "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
    "verified": "test",
    "wired": true,
@@ -48630,7 +48630,7 @@
   {
    "rva_fn": "sub_5CB7C0",
    "ours": "logic::pol::journal::Diary::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:167",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:170",
    "role": "≙ slot 2, `sub_52C780` (`0x52C780`): append a record, hand back the id it was given.",
    "verified": "test",
    "wired": true,
@@ -48641,7 +48641,7 @@
   {
    "rva_fn": "sub_5CB7C0",
    "ours": "logic::pol::journal::QuestLog::add_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:288",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:291",
    "role": "≙ `sub_5CB7C0` (`0x5CB7C0`) — the `addrec(key, header, entry)` of the script language.",
    "verified": "test",
    "wired": true,
@@ -48685,7 +48685,7 @@
   {
    "rva_fn": "sub_5CB809",
    "ours": "logic::pol::journal::THEME_PARENT",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:96",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:99",
    "role": "The `parent` value that makes a record a theme. `[ДИЗ]` `0x5cb809`: the theme's `parent` field",
    "verified": "test",
    "wired": true,
@@ -48696,7 +48696,7 @@
   {
    "rva_fn": "sub_5CB812",
    "ours": "logic::pol::journal::SCRIPT_FLAG",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:105",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:108",
    "role": "The `flag` every script-written record carries. `[ДИЗ]` `0x5cb812` and `0x5cb848` both",
    "verified": "test",
    "wired": true,
@@ -48707,7 +48707,7 @@
   {
    "rva_fn": "sub_5CB848",
    "ours": "logic::pol::journal::SCRIPT_FLAG",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:105",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:108",
    "role": "The `flag` every script-written record carries. `[ДИЗ]` `0x5cb812` and `0x5cb848` both",
    "verified": "test",
    "wired": true,
@@ -48729,7 +48729,7 @@
   {
    "rva_fn": "sub_5CBAC0",
    "ours": "logic::pol::journal::QuestLog::erase_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:316",
    "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
    "verified": "test",
    "wired": true,
@@ -48751,7 +48751,7 @@
   {
    "rva_fn": "sub_5CBC90",
    "ours": "logic::pol::journal::QuestLog",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:270",
    "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
    "verified": "test",
    "wired": true,
@@ -48773,7 +48773,7 @@
   {
    "rva_fn": "sub_5CBCA0",
    "ours": "logic::pol::journal::QuestLog::erase_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:316",
    "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
    "verified": "test",
    "wired": true,
@@ -48784,7 +48784,7 @@
   {
    "rva_fn": "sub_5CBCAD",
    "ours": "logic::pol::journal::QuestLog::erase_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:316",
    "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
    "verified": "test",
    "wired": true,
@@ -48795,7 +48795,7 @@
   {
    "rva_fn": "sub_5CBCB6",
    "ours": "logic::pol::journal::QuestLog::erase_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:316",
    "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
    "verified": "test",
    "wired": true,
@@ -48817,7 +48817,7 @@
   {
    "rva_fn": "sub_5CBCBF",
    "ours": "logic::pol::journal::QuestEntry",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:247",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:250",
    "role": "What one quest key owns in the diary. ≙ the hash node's `+0x10` / `+0x14`",
    "verified": "test",
    "wired": true,
@@ -48828,7 +48828,7 @@
   {
    "rva_fn": "sub_5CBCBF",
    "ours": "logic::pol::journal::QuestLog::erase_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:316",
    "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
    "verified": "test",
    "wired": true,
@@ -48850,7 +48850,7 @@
   {
    "rva_fn": "sub_5CBCCE",
    "ours": "logic::pol::journal::QuestEntry",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:247",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:250",
    "role": "What one quest key owns in the diary. ≙ the hash node's `+0x10` / `+0x14`",
    "verified": "test",
    "wired": true,
@@ -48861,7 +48861,7 @@
   {
    "rva_fn": "sub_5CBCCE",
    "ours": "logic::pol::journal::QuestLog::erase_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:316",
    "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
    "verified": "test",
    "wired": true,
@@ -48872,7 +48872,7 @@
   {
    "rva_fn": "sub_5CBCE2",
    "ours": "logic::pol::journal::QuestLog::erase_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:316",
    "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
    "verified": "test",
    "wired": true,
@@ -48883,7 +48883,7 @@
   {
    "rva_fn": "sub_5CBCE7",
    "ours": "logic::pol::journal::QuestLog::erase_rec",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:316",
    "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
    "verified": "test",
    "wired": true,
@@ -48894,7 +48894,7 @@
   {
    "rva_fn": "sub_5CBCF0",
    "ours": "logic::pol::journal::QuestLog::clear",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:326",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:329",
    "role": "≙ `sub_5CBCF0` (`0x5CBCF0`): run [`QuestLog::erase_rec`] over every key.",
    "verified": "test",
    "wired": true,
@@ -48949,7 +48949,7 @@
   {
    "rva_fn": "sub_5CD360",
    "ours": "logic::pol::journal::QuestLog",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:270",
    "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
    "verified": "test",
    "wired": true,
@@ -51229,7 +51229,7 @@
   {
    "rva_fn": "sub_6308C0",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -51262,7 +51262,7 @@
   {
    "rva_fn": "sub_6308C9",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -51284,7 +51284,7 @@
   {
    "rva_fn": "sub_6308D1",
    "ours": "logic::pol::journal::NewsPool::add",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:484",
    "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
    "verified": "test",
    "wired": true,
@@ -52354,7 +52354,7 @@
   {
    "rva_fn": "sub_681A24",
    "ours": "logic::pol::journal::QuestLog",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:270",
    "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
    "verified": "test",
    "wired": true,
@@ -53919,7 +53919,7 @@
   {
    "rva_fn": "sub_691034",
    "ours": "logic::pol::journal::NewsInfo",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:391",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:394",
    "role": "≙ `AIUtilsDetail::NewsInfo` (vtable `0x691034`): one news item as the sheet shows it.",
    "verified": "none",
    "wired": true,
@@ -56429,7 +56429,7 @@
   {
    "rva_fn": "sub_70FBE8",
    "ours": "logic::pol::journal::NewsPool",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:451",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:454",
    "role": "≙ `AIUtilsDetail::NewsInfoPoolImp`, the lazy singleton at `0x70FBE8` (`sub_52BB00`): the news",
    "verified": "test",
    "wired": true,
@@ -56451,7 +56451,7 @@
   {
    "rva_fn": "sub_70FC04",
    "ours": "logic::pol::journal::Diary",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:137",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:140",
    "role": "≙ `AIUtilsDetail::DiaryManagerImp`, the lazy singleton at `0x70FC04` (`sub_52B890`).",
    "verified": "test",
    "wired": true,
@@ -56462,7 +56462,7 @@
   {
    "rva_fn": "sub_70FC04",
    "ours": "logic::pol::journal::QuestLog",
-   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:270",
    "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
    "verified": "test",
    "wired": true,
