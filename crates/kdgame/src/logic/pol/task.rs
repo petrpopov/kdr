@@ -1,0 +1,654 @@
+//! `PoL::Task` and its subclasses — the completion criteria a quest is built out of.
+//!
+//! Recon: `docs/audit/recon-script-03-quests.md` §2.3, §2.4. Plan task B2.
+//!
+//! # A task is not a predicate, it is a latch fed by a signal
+//!
+//! `TalkTask`, `KillTask`, `BringTask` and `StubTask` override none of the persistence slots —
+//! their slots 4/5/6 are 9- and 5-byte thunks straight into `PoL::Task` (`sub_6267B0`,
+//! `sub_629580`, `sub_6267A0`) — so none of them holds any state of its own. All the state is the
+//! base class's three fields, and it moves only when a signal pushes it. Nothing in the twelve-slot
+//! v-table is a tick, and no frame calls a task.
+//!
+//! ```text
+//! +16  internal   the raw state
+//! +20  published  what the quest's mirror was last told
+//! +24  enabled
+//! ```
+//!
+//! `[ПСК]` The names are the original's own: `PoL::Task::dump` (`sub_622000`) prints `+20` under
+//! `state[` and `+16` under `internal-state[`, out of the local table
+//! `{"not completed", "completed", "failed"}` — which is where [`TaskState`] comes from too.
+//!
+//! # ⭐ Completion is recorded only while ENABLED; failure is recorded always
+//!
+//! The asymmetry is two functions and it decides how every quest with `start_task == end_task`
+//! behaves. `[ПСК]` `0x628340`, the "completed" callback, is a single `if` around the whole body:
+//!
+//! ```text
+//! if (this->enabled && this->internal != Completed) {
+//!     if (this->published != Completed) { this->published = Completed; notify(Completed); }
+//!     this->internal = Completed;
+//! }
+//! ```
+//!
+//! `[ПСК]` `0x628310`, the "failed" callback, writes `internal` OUTSIDE the gate:
+//!
+//! ```text
+//! if (this->internal == NotCompleted) {
+//!     if (this->enabled && this->published != Failed) { this->published = Failed; notify(Failed); }
+//!     this->internal = Failed;
+//! }
+//! ```
+//!
+//! So a DISABLED task ignores a completion outright, but banks a failure and publishes it the
+//! moment it is switched on ([`Registry::task_set_enabled`], ≙ `sub_624610`). Both halves matter:
+//!
+//! * without the gate on completion, `bartolomiu_2` would close itself the instant the player
+//!   talked to Moru, because its `end_task` — a second, independent `talk(bartolomiu)` object —
+//!   would have banked the conversation that HANDED the quest out and republished it on enable. The
+//!   player would never have to report back;
+//! * without the deferred publication on enable, a task that failed while switched off would stay
+//!   silent forever, and the quest would never reach `ReadyToFail`.
+//!
+//! # What drives what
+//!
+//! The counts are objects the shipped campaign really builds, measured by
+//! `tests/logic_pol_quest.rs`, not occurrences of a word in a file:
+//!
+//! | task | objects built | driven by |
+//! |---|---|---|
+//! | `talk(X)` | 181 | [`SignalKind::Talk`] keyed on `X` |
+//! | `dead(X)` | 48 | [`SignalKind::Kill`] and [`SignalKind::Dead`], keyed on `X` — `KillTask` tags TWO signals (`sub_627D70`) |
+//! | a multi-part field | 2 | its members, aggregated |
+//! | `bring(item, who)` | 28 | ⚠️ nothing yet: the port has no carried items. [`Registry::task_bring_taken`] is the seam |
+//! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
+//! | `kill(X)` as a TASK | 1 | ⚠️ **inert**, the argument is a FACTION, see [`TaskKind::KillFaction`] |
+//! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
+//! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
+//!
+//! So 231 of the 266 task objects the campaign builds are carried by a real event, and the 35 that
+//! are not are `bring` (28), `stub` (6, by design) and the single faction `kill`. An inert criterion
+//! does not advance its quest by itself — which is what an unwired criterion should look like —
+//! while `qsend` still moves it, and `qsend` is how the shipped campaign drives the quests whose
+//! criteria it cannot express.
+
+use std::collections::BTreeMap;
+
+use super::ast::{TaskExpr, TaskPrim, TaskVerb, TaskVerbKind};
+use super::quest::QuestTaskSlot;
+use super::registry::{QuestId, Registry};
+use super::signal::SignalKind;
+
+/// How deep a `REF_TASK` chain is followed before the port gives up. Shipped data declares no
+/// top-level task at all, so nothing in the campaign reaches even depth one.
+pub const MAX_TASK_REF_DEPTH: usize = 16;
+
+/// The three values a task can hold. ≙ the table `PoL::Task::dump` (`sub_622000`) prints from:
+/// `{"not completed", "completed", "failed"}`, i.e. `0`, `1`, `2` in that order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TaskState {
+    /// `0`.
+    #[default]
+    NotCompleted,
+    /// `1`.
+    Completed,
+    /// `2`.
+    Failed,
+}
+
+impl TaskState {
+    /// The number the original stores and serialises.
+    #[must_use]
+    pub fn code(self) -> u32 {
+        self as u32
+    }
+
+    /// The word `PoL::Task::dump` prints.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            TaskState::NotCompleted => "not completed",
+            TaskState::Completed => "completed",
+            TaskState::Failed => "failed",
+        }
+    }
+}
+
+/// Where the port keeps one task object — an index into [`Registry`]'s task arena.
+///
+/// ⚠️ Not [`super::registry::TaskId`]: that one indexes the top-level `task NAME = …;`
+/// DECLARATIONS, of which the shipped campaign has none. This one is a live object, and a quest
+/// with `start_task : talk(x); end_task : talk(x);` owns TWO of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TaskNodeId(pub(super) u32);
+
+impl TaskNodeId {
+    /// The arena index.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// Which class the original would have built for this criterion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskKind {
+    /// `talk(X)` — ≙ `PoL::TalkTask`, v-table `0x69A1A0`. One signal (`+40`).
+    Talk { who: String },
+    /// `dead(X)` — ≙ `PoL::KillTask`, v-table `0x69A16C`. TWO signals (`+44`, `+48`), both tagged
+    /// by `sub_627D70`; the port reads them as `on_kill` and `on_dead`, which are the only two
+    /// death signals the bus has. [ДАН] 49 live occurrences and `X` is a BODY every time
+    /// (`dead(lor)`, `dead(gill)`, `dead(stream)`).
+    Dead { who: String },
+    /// `kill(X)` **as a task** — the same `PoL::KillTask` class per the recon, but its argument is
+    /// not a body.
+    ///
+    /// ⚠️ **Inert on purpose, and the coordinator's own measurement is why.** [ДАН] The task form
+    /// occurs exactly ONCE in the whole live campaign — `quest syndicate_1 = … task :
+    /// kill(mercenaries); holder : lor;` — and `mercenaries` is a FACTION out of
+    /// `Scripts/Logic/alignment.txt`, not a `sys_id`. (The two-argument ACTION `kill(jerom,gate_1)`
+    /// is a different verb entirely, 12 live uses; grammar recon §3.2 separates them by arity.)
+    /// Nothing in `recon-script-03` says how `KillTask` decides that a faction member died, one
+    /// occurrence is not enough to guess the rule from, and getting it wrong would break the first
+    /// syndicate chain silently. Recorded, never completed, handed back for its own recon round.
+    KillFaction { faction: String },
+    /// `bring(item, who)` — ≙ `PoL::BringTask`, v-table `0x69A21C`. A signal plus the sub-object
+    /// slot 8 hands out (`sub_6291C0` → `*(this+7)`), which is the half `on pre_success` listens
+    /// to: `BringTaskDetails::ThingsFinder` / `ThingsTaker`.
+    Bring { item: String, who: String },
+    /// `eliminate(faction, level)` — ≙ `PoL::EliminateTask`, v-table `0x69A458`. The only task with
+    /// state of its own: it overrides slots 4/5/6 and holds a `TaskDatabase::Connection`.
+    ///
+    /// ⚠️ Inert, like [`Self::KillFaction`] and for the same reason: both arguments are a faction
+    /// and a map (`s_service,club_out`, `rich_guard,suburbia`, `police,gigamarket`,
+    /// `army,crossroad`), and `recon-script-03` names the class and its database connection and
+    /// takes the semantics no further. [`Registry::task_eliminate_done`] is the seam the recon round
+    /// that settles it will call.
+    ///
+    /// ⭐ [ДАН] And it costs the live campaign NOTHING, which is measured rather than hoped:
+    /// `eliminate(...)` appears 15 times in the campaign text, but every live one of them sits
+    /// inside a `completed(...)` / `notcompleted(...)` condition. The only four real
+    /// `task : eliminate(...)` fields are in `beyker.act`, and that entire file is one `/* … */`
+    /// block. `tests/logic_pol_quest.rs` counts it: zero `Eliminate` task objects in the campaign.
+    Eliminate { faction: String, level: String },
+    /// `stub` — ≙ `PoL::StubTask`, v-table `0x69A124`. Every slot is the base stub: it can never
+    /// finish by itself, and the author moves it with `qsend` from a trigger.
+    Stub,
+    /// A bare list of primitives, which is what a multi-part `task :` field is — ≙ `PoL::TaskList`,
+    /// v-table `0x699FA0`, aggregated by `sub_627750`.
+    List(Vec<TaskNodeId>),
+    /// A task verb the recon never mapped to a class.
+    ///
+    /// ⚠️ **Deliberately inert, and it costs the campaign nothing.** [ДАН] `talk2`, `bring2` and
+    /// `alive` occur **0 times** in the 18 live `.act` files (grammar recon §3.2: "`episode`
+    /// `failed` `on_end_turn` `bring2` `talk2` — 0"; `alive` occurs 36 times and every one of them
+    /// is a CONDITION, never a `task :` field). The image holds no `Talk2Task`, `Bring2Task` or
+    /// `AliveTask` v-table either, so each of the three has to fold into one of the five classes
+    /// above — but WHICH, and with what flag, is not measured, and guessing it is exactly the
+    /// mistake the three prohibitions exist to stop. Recorded, never completed, reported.
+    Unmapped { verb: TaskVerbKind },
+    /// `REF_TASK` naming a task nobody declared. Inert, and recorded in
+    /// [`Registry::unresolved`](super::registry::Registry::unresolved).
+    Missing(String),
+}
+
+/// Who is told when a task publishes. ≙ the `NotifyFn<function<void(TaskState)>>` at `Task+12`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskSubscriber {
+    /// One of a quest's three slots. ≙ `sub_625DC0` / `sub_625C70` / `sub_625A80`.
+    Quest(QuestId, QuestTaskSlot),
+    /// The `TaskList` this task is a member of. ≙ `sub_627750`.
+    List(TaskNodeId),
+}
+
+/// One live task object. ≙ `PoL::Task`, the base every criterion shares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskNode {
+    pub kind: TaskKind,
+    /// `+16` — the raw state. Moved by a completion only while enabled, by a failure always.
+    internal: TaskState,
+    /// `+20` — what the subscribers were last told.
+    published: TaskState,
+    /// `+24`.
+    enabled: bool,
+    /// `+12`, in subscription order.
+    subscribers: Vec<TaskSubscriber>,
+}
+
+impl TaskNode {
+    fn new(kind: TaskKind) -> Self {
+        Self {
+            kind,
+            internal: TaskState::NotCompleted,
+            published: TaskState::NotCompleted,
+            // The quest switches its three tasks on through `Quest::recalcEnabled` (`sub_6256A0`)
+            // during its own reset, and `Task::setEnabled` only acts on a CHANGE — so starting off
+            // is what lets that first call do anything at all.
+            enabled: false,
+            subscribers: Vec::new(),
+        }
+    }
+
+    /// `+16` — the raw state, which a disabled task keeps accumulating failures into.
+    #[must_use]
+    pub fn internal(&self) -> TaskState {
+        self.internal
+    }
+
+    /// `+20` — the state the quest's mirror holds.
+    #[must_use]
+    pub fn published(&self) -> TaskState {
+        self.published
+    }
+
+    /// `+24`.
+    #[must_use]
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl Registry {
+    // -- reading ------------------------------------------------------------
+
+    /// One task object.
+    #[must_use]
+    pub fn task_node(&self, id: TaskNodeId) -> &TaskNode {
+        &self.task_nodes[id.index()]
+    }
+
+    /// How many task objects the campaign built. Larger than the number of `task :` fields, because
+    /// a multi-part field builds a `TaskList` on top of its members.
+    #[must_use]
+    pub fn task_node_count(&self) -> usize {
+        self.task_nodes.len()
+    }
+
+    /// Every task object, in construction order — what a coverage count is taken over.
+    #[must_use]
+    pub fn task_nodes(&self) -> &[TaskNode] {
+        &self.task_nodes
+    }
+
+    /// Can this criterion ever complete on its own? `false` for `stub` (by design) and for the
+    /// three the port deliberately leaves standing still: [`TaskKind::KillFaction`],
+    /// [`TaskKind::Eliminate`], [`TaskKind::Unmapped`] — plus `bring`, whose seam nothing calls yet.
+    #[must_use]
+    pub fn task_is_driven(&self, id: TaskNodeId) -> bool {
+        matches!(
+            self.task_nodes[id.index()].kind,
+            TaskKind::Talk { .. } | TaskKind::Dead { .. } | TaskKind::List(_)
+        )
+    }
+
+    /// Every task verb the port could not map to a class, in construction order — the log line that
+    /// keeps [`TaskKind::Unmapped`] from being an invisible hole.
+    #[must_use]
+    pub fn unmapped_tasks(&self) -> Vec<TaskVerbKind> {
+        self.task_nodes
+            .iter()
+            .filter_map(|node| match node.kind {
+                TaskKind::Unmapped { verb } => Some(verb),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // -- building -----------------------------------------------------------
+
+    /// Build the object tree of one `task :` / `start_task :` / `end_task :` field.
+    ///
+    /// `None` for an empty expression, which the grammar allows and shipped data never writes. A
+    /// field that is absent altogether is a different thing entirely and is worth `TaskState`
+    /// `Completed` at reset — see [`Registry::quest_reset`](super::registry::Registry).
+    pub(super) fn build_task(
+        &mut self,
+        expr: &TaskExpr,
+        owner: &str,
+        file: &str,
+    ) -> Option<TaskNodeId> {
+        self.build_task_at(expr, owner, file, 0)
+    }
+
+    fn build_task_at(
+        &mut self,
+        expr: &TaskExpr,
+        owner: &str,
+        file: &str,
+        depth: usize,
+    ) -> Option<TaskNodeId> {
+        let parts: Vec<TaskNodeId> = expr
+            .parts
+            .iter()
+            .map(|part| self.build_task_prim(part, owner, file, depth))
+            .collect();
+        match parts.len() {
+            0 => None,
+            1 => Some(parts[0]),
+            _ => {
+                // ⚠️ A bare LIST, not an operator expression: `task : dead(andre) dead(max);` has
+                // no separator, and every member must be satisfied (`_tom.act:65`).
+                let list = self.push_task(TaskKind::List(parts.clone()));
+                for child in parts {
+                    self.task_nodes[child.index()]
+                        .subscribers
+                        .push(TaskSubscriber::List(list));
+                }
+                Some(list)
+            }
+        }
+    }
+
+    fn build_task_prim(
+        &mut self,
+        part: &TaskPrim,
+        owner: &str,
+        file: &str,
+        depth: usize,
+    ) -> TaskNodeId {
+        match part {
+            TaskPrim::Verb(verb) => {
+                let kind = task_kind(verb);
+                self.push_task(kind)
+            }
+            TaskPrim::Ref(name) => {
+                let declared = self
+                    .task_by_name(name)
+                    .map(|id| self.tasks()[id.index()].task.clone());
+                match declared {
+                    Some(expr) if depth < MAX_TASK_REF_DEPTH => self
+                        .build_task_at(&expr, owner, file, depth + 1)
+                        .unwrap_or_else(|| self.push_task(TaskKind::Missing(name.clone()))),
+                    _ => {
+                        // ⚠️ Divergence, and one with nothing to bite on: the original resolves
+                        // `REF_TASK` to the ONE object the declaration made, while the port builds
+                        // a fresh object per reference. [ДАН] The shipped campaign declares no
+                        // top-level `task` at all, so every `REF_TASK` in it is dangling anyway.
+                        self.note_task_ref(file, owner, name);
+                        self.push_task(TaskKind::Missing(name.clone()))
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn push_task(&mut self, kind: TaskKind) -> TaskNodeId {
+        let id = TaskNodeId(self.task_nodes.len() as u32);
+        match &kind {
+            TaskKind::Talk { .. } => self
+                .task_signal_leaves
+                .entry(SignalKind::Talk)
+                .or_default()
+                .push(id),
+            TaskKind::Dead { .. } => {
+                for signal in [SignalKind::Kill, SignalKind::Dead] {
+                    self.task_signal_leaves.entry(signal).or_default().push(id);
+                }
+            }
+            _ => {}
+        }
+        self.task_nodes.push(TaskNode::new(kind));
+        id
+    }
+
+    pub(super) fn subscribe_task(&mut self, id: TaskNodeId, subscriber: TaskSubscriber) {
+        self.task_nodes[id.index()].subscribers.push(subscriber);
+    }
+
+    // -- the three ways a task moves ----------------------------------------
+
+    /// Switch a task on or off. ≙ `Task::setEnabled`, `sub_624610`:
+    ///
+    /// ```text
+    /// if (this->enabled != v) {
+    ///     this->enabled = v;
+    ///     vslot11(this, v);                              // push `enabled` into the signal
+    ///     if (this->enabled && this->internal != this->published) {
+    ///         this->published = this->internal;
+    ///         notify(this->published);                   // the DEFERRED publication
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// The port has no separate signal object, so slot 11 is simply the `enabled` field this
+    /// function writes — [`Registry::task_signal`] reads it directly.
+    pub fn task_set_enabled(&mut self, id: TaskNodeId, enabled: bool) {
+        let published = {
+            let node = &mut self.task_nodes[id.index()];
+            if node.enabled == enabled {
+                return;
+            }
+            node.enabled = enabled;
+            if !enabled || node.internal == node.published {
+                None
+            } else {
+                node.published = node.internal;
+                Some(node.published)
+            }
+        };
+        // ≙ `TaskList::setEnabled` (`sub_627290`), which walks its children and calls `sub_624610`
+        // on each: a member of a list is switched on and off with the list.
+        if let TaskKind::List(children) = self.task_nodes[id.index()].kind.clone() {
+            for child in children {
+                self.task_set_enabled(child, enabled);
+            }
+        }
+        if let Some(state) = published {
+            self.task_notify(id, state);
+        }
+    }
+
+    /// The criterion was met. ≙ `0x628340` — ignored outright while the task is switched off.
+    pub fn task_mark_completed(&mut self, id: TaskNodeId) {
+        let published = {
+            let node = &mut self.task_nodes[id.index()];
+            if !node.enabled || node.internal == TaskState::Completed {
+                return;
+            }
+            let publish = node.published != TaskState::Completed;
+            node.published = TaskState::Completed;
+            node.internal = TaskState::Completed;
+            publish
+        };
+        if published {
+            self.task_notify(id, TaskState::Completed);
+        }
+    }
+
+    /// The criterion can no longer be met. ≙ `0x628310` — banked even while switched off, and
+    /// published by [`Registry::task_set_enabled`] as soon as it is switched on.
+    pub fn task_mark_failed(&mut self, id: TaskNodeId) {
+        let published = {
+            let node = &mut self.task_nodes[id.index()];
+            if node.internal != TaskState::NotCompleted {
+                return;
+            }
+            let publish = node.enabled && node.published != TaskState::Failed;
+            if publish {
+                node.published = TaskState::Failed;
+            }
+            node.internal = TaskState::Failed;
+            publish
+        };
+        if published {
+            self.task_notify(id, TaskState::Failed);
+        }
+    }
+
+    /// Re-derive a `TaskList` from its members. ≙ `sub_627750`: any failure fails the whole list,
+    /// otherwise every member must be complete.
+    fn task_recompute_list(&mut self, id: TaskNodeId) {
+        let TaskKind::List(children) = self.task_nodes[id.index()].kind.clone() else {
+            return;
+        };
+        let failed = children
+            .iter()
+            .filter(|child| self.task_nodes[child.index()].published == TaskState::Failed)
+            .count();
+        let done = children
+            .iter()
+            .filter(|child| self.task_nodes[child.index()].published == TaskState::Completed)
+            .count();
+        let value = if failed != 0 {
+            TaskState::Failed
+        } else if done == children.len() {
+            TaskState::Completed
+        } else {
+            TaskState::NotCompleted
+        };
+        let published = {
+            let node = &mut self.task_nodes[id.index()];
+            node.internal = value;
+            if node.enabled && node.published != value {
+                node.published = value;
+                true
+            } else {
+                false
+            }
+        };
+        if published {
+            self.task_notify(id, value);
+        }
+    }
+
+    /// Walk the notification list, in subscription order. ≙ `sub_6295B0`.
+    fn task_notify(&mut self, id: TaskNodeId, state: TaskState) {
+        let subscribers = self.task_nodes[id.index()].subscribers.clone();
+        for subscriber in subscribers {
+            match subscriber {
+                TaskSubscriber::Quest(quest, slot) => self.quest_on_task_state(quest, slot, state),
+                TaskSubscriber::List(parent) => self.task_recompute_list(parent),
+            }
+        }
+    }
+
+    // -- the world's side ---------------------------------------------------
+
+    /// A signal reached the tasks. Called from [`Registry::signal_about`], right after the
+    /// condition graph has seen the same impulse.
+    ///
+    /// ⚠️ The ORDER between the condition leaves and the tasks is not established — in the original
+    /// both are subscribers of one signal object and run in construction order. It cannot matter for
+    /// the shipped campaign: a trigger only QUEUES its act, so a `qsend` racing a task always lands
+    /// after the task has already published, and `qsend` is idempotent on a state the task has
+    /// already reached (`0x626060` writes `Completed` only over a non-`Failed` slot).
+    pub(super) fn task_signal(&mut self, kind: SignalKind, key: &str) {
+        let listeners: Vec<TaskNodeId> = self
+            .task_signal_leaves
+            .get(&kind)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .copied()
+            .filter(|id| match &self.task_nodes[id.index()].kind {
+                TaskKind::Talk { who } | TaskKind::Dead { who } => who.eq_ignore_ascii_case(key),
+                _ => false,
+            })
+            .collect();
+        for id in listeners {
+            self.task_mark_completed(id);
+        }
+    }
+
+    /// ⭐ Seam: `bring(item, who)` was delivered. Nothing calls it yet — the port has no carried
+    /// items, and the session that adds them owns the wiring.
+    pub fn task_bring_taken(&mut self, item: &str, who: &str) {
+        let ids = self.bring_tasks(item, who);
+        for id in ids {
+            self.task_mark_completed(id);
+        }
+    }
+
+    /// ⭐ Seam: the `bring` item was FOUND — the `ThingsFinder` half `on pre_success` hangs off
+    /// (`sub_625B00` subscribes to the sub-object slot 8 returns, not to the task).
+    ///
+    /// Nothing calls it yet, for the same reason as [`Registry::task_bring_taken`].
+    pub fn task_bring_found(&mut self, item: &str, who: &str) {
+        let ids = self.bring_tasks(item, who);
+        for id in ids {
+            self.quest_pre_success(id);
+        }
+    }
+
+    /// ⭐ Seam: an `eliminate(faction, level)` criterion was met. Nothing calls it yet — the
+    /// original answers it from a `TaskDatabase` the port has not reconstructed.
+    pub fn task_eliminate_done(&mut self, faction: &str, level: &str) {
+        let ids: Vec<TaskNodeId> = self
+            .task_nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| match &node.kind {
+                TaskKind::Eliminate {
+                    faction: want_faction,
+                    level: want_level,
+                } => {
+                    want_faction.eq_ignore_ascii_case(faction)
+                        && want_level.eq_ignore_ascii_case(level)
+                }
+                _ => false,
+            })
+            .map(|(index, _)| TaskNodeId(index as u32))
+            .collect();
+        for id in ids {
+            self.task_mark_completed(id);
+        }
+    }
+
+    fn bring_tasks(&self, item: &str, who: &str) -> Vec<TaskNodeId> {
+        self.task_nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| match &node.kind {
+                TaskKind::Bring {
+                    item: want_item,
+                    who: want_who,
+                } => want_item.eq_ignore_ascii_case(item) && want_who.eq_ignore_ascii_case(who),
+                _ => false,
+            })
+            .map(|(index, _)| TaskNodeId(index as u32))
+            .collect()
+    }
+}
+
+/// Which class one parsed task verb builds.
+fn task_kind(verb: &TaskVerb) -> TaskKind {
+    let first = verb
+        .args
+        .first()
+        .cloned()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let second = verb
+        .args
+        .get(1)
+        .cloned()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match verb.kind {
+        TaskVerbKind::Talk => TaskKind::Talk { who: first },
+        // ⚠️ The two verbs build the same class in the original and are split here because their
+        // ARGUMENTS are measurably different things: `dead(X)` names a body 49 times out of 49,
+        // `kill(X)` names a faction in its single live use. See [`TaskKind::KillFaction`].
+        TaskVerbKind::Dead => TaskKind::Dead { who: first },
+        TaskVerbKind::Kill => TaskKind::KillFaction { faction: first },
+        TaskVerbKind::Bring => TaskKind::Bring {
+            item: first,
+            who: second,
+        },
+        TaskVerbKind::Eliminate => TaskKind::Eliminate {
+            faction: first,
+            level: second,
+        },
+        TaskVerbKind::Stub => TaskKind::Stub,
+        // See [`TaskKind::Unmapped`]: zero live occurrences, and no class in the image to fold them
+        // into without guessing.
+        TaskVerbKind::Talk2 | TaskVerbKind::Bring2 | TaskVerbKind::Alive => {
+            TaskKind::Unmapped { verb: verb.kind }
+        }
+    }
+}
+
+/// A map from signal to the tasks listening for it — the port's stand-in for the `Signal` object
+/// each task holds a pointer to.
+pub(super) type TaskSignalLeaves = BTreeMap<SignalKind, Vec<TaskNodeId>>;

@@ -128,5 +128,9 @@ impl Registry {
         for id in listeners {
             self.cond_pulse(id);
         }
+        // The tasks of a quest hang off the same signal objects the condition leaves do
+        // ([`super::task`]); a `talk(moru)` criterion and an `on_talk(moru)` trigger are two
+        // subscribers of one impulse.
+        self.task_signal(kind, key);
     }
 }

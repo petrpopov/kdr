@@ -29,7 +29,7 @@
 //! republishes. The port keeps all three.
 
 use super::counter::CounterId;
-use super::registry::{Registry, TriggerId};
+use super::registry::{QuestId, Registry, TriggerId};
 use super::signal::SignalSpec;
 use crate::logic::pol::ast::{RelOp, TaskExpr};
 
@@ -57,13 +57,19 @@ pub enum Subscriber {
     Cond(CondId),
     /// A trigger. ≙ the subscription `Trigger`'s constructor installs on its condition.
     Trigger(TriggerId),
+    /// A quest's `depends_on`. ≙ `Quest::setEnabled`, `sub_625A50`, which the quest's constructor
+    /// hangs off the condition at `Quest+40`.
+    QuestEnabled(QuestId),
+    /// A quest's `remind`. ≙ `sub_625CD0` on the condition at `Quest+36`.
+    QuestRemind(QuestId),
 }
 
-/// Which quest predicate. All five are **stubs** until session B builds the quest state machine.
+/// Which quest predicate. All five are answered by
+/// [`Registry::quest_predicate`](super::quest), which holds the formulas and their proof.
 ///
 /// ⚠️ `passed` ≠ `completed`: `completed` is strictly the `Completed` state, `passed` is "finished
-/// with any outcome" (spec §2.4). 52 shipped conditions depend on the difference, which is why the
-/// two are separate variants here even though neither answers anything yet.
+/// with any outcome". 52 shipped conditions depend on the difference, which is why the two are
+/// separate variants. And `passed` is not the STATE `Passed` either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum QuestPred {
     /// `completed(<quest>)` — token 73.
@@ -134,8 +140,10 @@ pub enum CondKind {
     /// One of the six `on_*` signals. Never re-derived — only ever driven by [`Registry::signal`],
     /// and only ever for the length of one impulse.
     Signal(SignalSpec),
-    /// `completed`/`failed`/`started`/`passed`/`not_started` on a quest. **Stub**: answers "don't
-    /// know" and leaves the node where it is. Session B (task B3) replaces this.
+    /// `completed`/`failed`/`started`/`passed`/`not_started` on a quest. ≙ `PoL::QuestCondition`,
+    /// v-table `0x69A524`, evaluated by `sub_62DFA0`; the node is re-derived whenever the quest it
+    /// names publishes a new state, and a quest nobody declared reads as `not_started` and nothing
+    /// else.
     Quest { pred: QuestPred, quest: String },
     /// `completed`/`failed`/`notcompleted` on a task expression. **Stub**, like [`Self::Quest`].
     Task { pred: TaskPred, task: TaskExpr },
@@ -223,8 +231,9 @@ impl Registry {
     /// Work out what this node's value should be right now.
     ///
     /// `None` means "the node's value is not derivable here": a signal, whose value is only ever
-    /// driven by an impulse, and a quest/task predicate, which is a stub until session B. Both
-    /// leave the node exactly where it was — never silently false.
+    /// driven by an impulse, and a TASK predicate, which is still a stub — `completed(<taskExpr>)`
+    /// needs a task object built for the condition itself, which is a separate task. Both leave the
+    /// node exactly where it was — never silently false.
     #[must_use]
     fn cond_derive(&self, id: CondId) -> Option<bool> {
         match &self.conditions[id.index()].kind {
@@ -248,7 +257,8 @@ impl Registry {
             CondKind::Alive { name, negated } => Some(self.is_alive(name) != *negated),
             CondKind::Ref { target } => Some(target.is_some_and(|id| self.cond_internal(id))),
             CondKind::Const(value) => Some(*value),
-            CondKind::Signal(_) | CondKind::Quest { .. } | CondKind::Task { .. } => None,
+            CondKind::Quest { pred, quest } => Some(self.quest_predicate(*pred, quest)),
+            CondKind::Signal(_) | CondKind::Task { .. } => None,
         }
     }
 
@@ -319,6 +329,8 @@ impl Registry {
             match subscriber {
                 Subscriber::Cond(parent) => self.cond_recompute(parent),
                 Subscriber::Trigger(trigger) => self.trigger_notify(trigger, value),
+                Subscriber::QuestEnabled(quest) => self.quest_set_enabled(quest, value),
+                Subscriber::QuestRemind(quest) => self.quest_on_remind(quest, value),
             }
         }
     }
