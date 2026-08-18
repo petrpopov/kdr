@@ -21,6 +21,7 @@
 //! | [`sched`] | the queue of top-level acts; only its head runs | `sub_5C27D0`, singleton `dword_7112C0` |
 //! | [`registry`] | one namespace for the campaign, name resolution as a phase | `dword_711328` |
 //! | [`cond`], [`counter`], [`signal`] | the subscription graph and its leaves | `PoL::Condition` &co. |
+//! | [`journal`] | the quest log `addrec`/`eraserec` write | `DiaryManagerImp`, `sub_5CB7C0` |
 //! | [`runtime`] | ⭐ **the seam into the running game** — load, tick, signals | `sub_5C8420` |
 //!
 //! Everything else the milestone needs — the quest state machine, the journal, the real acts — is a
@@ -49,6 +50,7 @@ pub mod act;
 pub mod ast;
 pub mod cond;
 pub mod counter;
+pub mod journal;
 pub mod lex;
 pub mod parse;
 pub mod registry;

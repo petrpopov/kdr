@@ -132,6 +132,33 @@ impl Locale {
         }
     }
 
+    /// ≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.
+    ///
+    /// The same table and the same lookup as [`Locale::say`], but a different function of the
+    /// original with a **different miss message**. `[ДИЗ]`:
+    ///
+    /// ```text
+    /// 0x005c5a30  call 0x5cb3b0                  ; the shared hash find
+    /// 0x005c5a37  jne  0x5c5a54                  ; hit  -> basic_string(node + 0x10) = the text
+    /// 0x005c5a3d  push 0x6982f4                  ; miss -> "No such string: " (read out of the PE)
+    /// 0x005c5a43  call 0x404920                  ;         concatenated with the key
+    /// ```
+    ///
+    /// So a bad key in a journal entry reaches the player as `No such string: <key>`, where a bad
+    /// key in a line of dialogue reaches him as `No such phrase: <key>` — two diagnostics, one
+    /// table. This is the entry point `PoL::JournalAct` uses: `[ДИЗ]` `sub_630A00` calls
+    /// `sub_6300E0` (`0x630a31`, `0x630a47`), which is `sub_5C6100()` → `sub_5C5A20`, once for the
+    /// header key and once for the entry key, before handing both TEXTS to
+    /// [`super::pol::journal::QuestLog::add_rec`].
+    #[must_use]
+    pub fn string(&self, key: &str) -> String {
+        let key = key.to_ascii_lowercase();
+        match self.rows.get(&key) {
+            Some(phrase) => phrase.text.clone(),
+            None => format!("No such string: {key}"),
+        }
+    }
+
     /// Borrowed lookup for callers that want to know whether the key exists at all.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&Phrase> {

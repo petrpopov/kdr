@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4922,
-  "distinct_addresses": 2302,
-  "distinct_symbols": 1646,
-  "wired_false": 108,
-  "verified_gold": 307,
-  "verified_test": 2463,
-  "verified_none": 2152,
+  "entries": 5035,
+  "distinct_addresses": 2375,
+  "distinct_symbols": 1671,
+  "wired_false": 135,
+  "verified_gold": 316,
+  "verified_test": 2533,
+  "verified_none": 2186,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -755,6 +755,17 @@
   },
   {
    "rva_fn": "sub_404100",
+   "ours": "logic::pol::journal::NewsInfo::fill",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_404100",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_404100",
    "ours": "logic::sound::plain_variant_path",
    "at": "crates/kdgame/src/logic/sound.rs:107",
    "role": "`\"sounds/\" + name + \".wav\"`, unconditionally and without lower-casing — the builder every",
@@ -817,6 +828,29 @@
    "wired": true,
    "cited_as": "sub_404920",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_404920",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x404920",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_404920",
+   "ours": "logic::pol::journal::NewsInfo::fill",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_404920",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -18022,6 +18056,17 @@
   },
   {
    "rva_fn": "sub_50F660",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_50F660",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50F660",
    "ours": "logic::screens::Screens",
    "at": "crates/kdgame/src/logic/screens.rs:184",
    "role": "≙ the `Session` singleton (`dword_70FDE0`, `sub_54F5D0`) as far as screens are concerned: which",
@@ -23518,6 +23563,138 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_529260",
+   "ours": "logic::pol::journal::Diary",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:137",
+   "role": "≙ `AIUtilsDetail::DiaryManagerImp`, the lazy singleton at `0x70FC04` (`sub_52B890`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_529260",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_529260",
+   "ours": "logic::pol::journal::Diary::records",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:210",
+   "role": "Every record, in the order the original's iterator (slot 4, `sub_529260`) walks them.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_529260",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5292D0",
+   "ours": "logic::pol::journal::NewsPool::items",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:502",
+   "role": "Every item, oldest first — ≙ slot 5, `CreateIterator` (`sub_5292D0`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5292D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_529770",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_529770",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_529770",
+   "ours": "logic::pol::journal::Diary::remove",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_529770",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5297BB",
+   "ours": "logic::pol::journal::Diary::remove",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5297bb",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5297C2",
+   "ours": "logic::pol::journal::Diary::remove",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5297c2",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5297D2",
+   "ours": "logic::pol::journal::Diary::remove",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5297d2",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5297E1",
+   "ours": "logic::pol::journal::Diary::remove",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5297e1",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_529811",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x529811",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_529811",
+   "ours": "logic::pol::journal::Diary::remove",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x529811",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_529843",
+   "ours": "logic::pol::journal::Diary::remove",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x529843",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5299B0",
    "ours": "logic::turn",
    "at": "crates/kdgame/src/logic/turn.rs:1",
@@ -23793,6 +23970,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_52B180",
+   "ours": "logic::pol::journal::Diary::find",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:180",
+   "role": "≙ slot 0, `sub_52B180` (`0x52B180`): the record with this id, or nothing.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_52B180",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_52B850",
    "ours": "logic::activity",
    "at": "crates/kdgame/src/logic/activity.rs:1",
@@ -23802,6 +23990,39 @@
    "cited_as": "sub_52B850",
    "kind": "module",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52B890",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52B890",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52B890",
+   "ours": "logic::pol::journal::Diary",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:137",
+   "role": "≙ `AIUtilsDetail::DiaryManagerImp`, the lazy singleton at `0x70FC04` (`sub_52B890`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52B890",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52B890",
+   "ours": "logic::pol::journal::Diary::new",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:146",
+   "role": "An empty diary — the state `sub_52B890` leaves after allocating the sentinel head.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_52B890",
+   "kind": "fn",
+   "noisy_symbol": true
   },
   {
    "rva_fn": "sub_52BAD0",
@@ -23824,6 +24045,18 @@
    "cited_as": "sub_52BAD0",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_52BB00",
+   "ours": "logic::pol::journal::NewsPool",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:451",
+   "role": "≙ `AIUtilsDetail::NewsInfoPoolImp`, the lazy singleton at `0x70FBE8` (`sub_52BB00`): the news",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_52BB00",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_52BCE0",
@@ -23877,6 +24110,39 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x52C080",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52C780",
+   "ours": "logic::pol::journal::Diary::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:167",
+   "role": "≙ slot 2, `sub_52C780` (`0x52C780`): append a record, hand back the id it was given.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52C780",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52C7B8",
+   "ours": "logic::pol::journal::Diary::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:167",
+   "role": "≙ slot 2, `sub_52C780` (`0x52C780`): append a record, hand back the id it was given.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x52c7b8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52C7C2",
+   "ours": "logic::pol::journal::Diary::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:167",
+   "role": "≙ slot 2, `sub_52C780` (`0x52C780`): append a record, hand back the id it was given.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x52c7c2",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -24343,6 +24609,40 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_52D560",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52D560",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52D560",
+   "ours": "logic::pol::journal::Diary::last_id",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:239",
+   "role": "≙ `this + 4`: the last id handed out. Part of the save format (`sub_52D560`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52D560",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52DC30",
+   "ours": "logic::pol::journal::NewsPool",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:451",
+   "role": "≙ `AIUtilsDetail::NewsInfoPoolImp`, the lazy singleton at `0x70FBE8` (`sub_52BB00`): the news",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_52DC30",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
    "rva_fn": "sub_52E540",
    "ours": "level::scene::GameScene::use_medikit",
    "at": "crates/kdgame/src/level/scene.rs:9515",
@@ -24530,6 +24830,138 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_52E930",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52E930",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52EA50",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52EA50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52EAC3",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x52eac3",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52EAFC",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x52eafc",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52EB1E",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x52eb1e",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52EBCC",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x52ebcc",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52EBDD",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x52ebdd",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52EDA0",
+   "ours": "logic::pol::journal::NEWS_COLUMNS",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:384",
+   "role": "The columns `sub_52EDA0` binds BY NAME, throwing `CasusImprovisus` if one is absent.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52EDA0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52F270",
+   "ours": "logic::pol::journal::NEWS_COLUMNS",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:384",
+   "role": "The columns `sub_52EDA0` binds BY NAME, throwing `CasusImprovisus` if one is absent.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52F270",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52F270",
+   "ours": "logic::pol::journal::NewsInfo",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:391",
+   "role": "≙ `AIUtilsDetail::NewsInfo` (vtable `0x691034`): one news item as the sheet shows it.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52F270",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52F270",
+   "ours": "logic::pol::journal::NewsInfo::fill",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_52F270",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52F270",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x52f270",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_52F380",
    "ours": "logic::shot::has_rounds",
    "at": "crates/kdgame/src/logic/shot.rs:277",
@@ -24559,6 +24991,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_52F9E0",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_52FB50",
+   "ours": "logic::pol::journal::NewsPool::len",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:508",
+   "role": "≙ slot 2, `sub_52FB50`: how many items the pool holds.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_52FB50",
    "kind": "fn",
    "noisy_symbol": true
   },
@@ -24889,6 +25332,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_530710",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_530ED0",
+   "ours": "logic::pol::journal::Diary::remove",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:196",
+   "role": "≙ slot 1, `sub_529770` (`0x529770`): drop one record **and everything hanging under it**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x530ed0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -35501,6 +35955,17 @@
    "wired": true,
    "cited_as": "sub_57A960",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57CBF0",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_57CBF0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -46423,6 +46888,17 @@
    "noisy_symbol": true
   },
   {
+   "rva_fn": "sub_5C31A0",
+   "ours": "logic::pol::journal::NewsInfo::fill",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5C31A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C31D0",
    "ours": "logic::locale2::Locale2",
    "at": "crates/kdgame/src/logic/locale2.rs:63",
@@ -46431,6 +46907,17 @@
    "wired": true,
    "cited_as": "sub_5C31D0",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C31D0",
+   "ours": "logic::pol::journal::NewsInfo::fill",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:410",
+   "role": "≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5C31D0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -47097,6 +47584,41 @@
    "unwired_reason": "unwired-module"
   },
   {
+   "rva_fn": "sub_5C5A20",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5C5A20",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_5C5A20",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C5A20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C5A54",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x5c5a54",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_5C5A70",
    "ours": "logic::locale",
    "at": "crates/kdgame/src/logic/locale.rs:1",
@@ -47147,7 +47669,7 @@
   {
    "rva_fn": "sub_5C5A70",
    "ours": "logic::locale::sound_path",
-   "at": "crates/kdgame/src/logic/locale.rs:157",
+   "at": "crates/kdgame/src/logic/locale.rs:184",
    "role": "≙ the sound half of `sub_5C5A70`'s loop: lower-case, then force the `sounds/` prefix.",
    "verified": "test",
    "wired": false,
@@ -47167,6 +47689,29 @@
    "kind": "struct",
    "noisy_symbol": false,
    "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_5C6100",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5C6100",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_5C6100",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C6100",
+   "kind": "module",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_5C6A00",
@@ -47764,6 +48309,64 @@
   },
   {
    "rva_fn": "sub_5CB3B0",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x5cb3b0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5cb3b0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
+   "ours": "logic::pol::journal::QuestLog",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5CB3B0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
+   "ours": "logic::pol::journal::QuestLog::find",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:335",
+   "role": "≙ `sub_5CB3B0` on this map: what a key owns, if anything.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5CB3B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
+   "ours": "logic::pol::journal::key_hash",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5CB3B0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
    "ours": "logic::pol::registry",
    "at": "crates/kdgame/src/logic/pol/registry.rs:1",
    "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
@@ -47781,6 +48384,378 @@
    "verified": "gold",
    "wired": true,
    "cited_as": "sub_5CB3B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB3BD",
+   "ours": "logic::pol::journal::key_hash",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x5cb3bd",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB3D8",
+   "ours": "logic::pol::journal::key_hash",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x5cb3d8",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB3E4",
+   "ours": "logic::pol::journal::key_hash",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x5cb3e4",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB3F8",
+   "ours": "logic::pol::journal::key_hash",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:545",
+   "role": "≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x5cb3f8",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB415",
+   "ours": "logic::pol::journal::QuestLog",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x5cb415",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB437",
+   "ours": "logic::pol::journal::QuestLog",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x5cb437",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB4F0",
+   "ours": "logic::pol::journal::QuestLog",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5CB4F0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB7C0",
+   "ours": "logic::pol",
+   "at": "crates/kdgame/src/logic/pol/mod.rs:1",
+   "role": "`PoL::` — the campaign scripting engine embedded in `kdgame.exe`: quests, triggers, acts.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CB7C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB7C0",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CB7C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB7C0",
+   "ours": "logic::pol::journal::Diary::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:167",
+   "role": "≙ slot 2, `sub_52C780` (`0x52C780`): append a record, hand back the id it was given.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5CB7C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB7C0",
+   "ours": "logic::pol::journal::QuestLog::add_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:288",
+   "role": "≙ `sub_5CB7C0` (`0x5CB7C0`) — the `addrec(key, header, entry)` of the script language.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5CB7C0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CB7F2",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5cb7f2",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB7F9",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5cb7f9",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB809",
+   "ours": "logic::pol::journal::THEME_PARENT",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:96",
+   "role": "The `parent` value that makes a record a theme. `[ДИЗ]` `0x5cb809`: the theme's `parent` field",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cb809",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB812",
+   "ours": "logic::pol::journal::SCRIPT_FLAG",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:105",
+   "role": "The `flag` every script-written record carries. `[ДИЗ]` `0x5cb812` and `0x5cb848` both",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cb812",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB848",
+   "ours": "logic::pol::journal::SCRIPT_FLAG",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:105",
+   "role": "The `flag` every script-written record carries. `[ДИЗ]` `0x5cb812` and `0x5cb848` both",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cb848",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB9A4",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5cb9a4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBAC0",
+   "ours": "logic::pol::journal::QuestLog::erase_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbac0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBC90",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CBC90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBC90",
+   "ours": "logic::pol::journal::QuestLog",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5CBC90",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5CBCA0",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CBCA0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCA0",
+   "ours": "logic::pol::journal::QuestLog::erase_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5CBCA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCAD",
+   "ours": "logic::pol::journal::QuestLog::erase_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbcad",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCB6",
+   "ours": "logic::pol::journal::QuestLog::erase_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbcb6",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCBF",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5cbcbf",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCBF",
+   "ours": "logic::pol::journal::QuestEntry",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:247",
+   "role": "What one quest key owns in the diary. ≙ the hash node's `+0x10` / `+0x14`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbcbf",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCBF",
+   "ours": "logic::pol::journal::QuestLog::erase_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbcbf",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCCE",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5cbcce",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCCE",
+   "ours": "logic::pol::journal::QuestEntry",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:247",
+   "role": "What one quest key owns in the diary. ≙ the hash node's `+0x10` / `+0x14`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbcce",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCCE",
+   "ours": "logic::pol::journal::QuestLog::erase_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbcce",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCE2",
+   "ours": "logic::pol::journal::QuestLog::erase_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbce2",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCE7",
+   "ours": "logic::pol::journal::QuestLog::erase_rec",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:313",
+   "role": "≙ `sub_5CBCA0` (`0x5CBCA0`) — `eraserec(key)`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5cbce7",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CBCF0",
+   "ours": "logic::pol::journal::QuestLog::clear",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:326",
+   "role": "≙ `sub_5CBCF0` (`0x5CBCF0`): run [`QuestLog::erase_rec`] over every key.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5CBCF0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -47828,6 +48803,18 @@
    "cited_as": "sub_5CC950",
    "kind": "module",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CD360",
+   "ours": "logic::pol::journal::QuestLog",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5CD360",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_5CEE80",
@@ -49418,6 +50405,29 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6300E0",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_6300E0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_6300E0",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6300E0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_630530",
    "ours": "logic::pol::counter::Registry::counter_pulse",
    "at": "crates/kdgame/src/logic/pol/counter.rs:197",
@@ -49437,6 +50447,163 @@
    "wired": true,
    "cited_as": "sub_630730",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6308C0",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6308C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6308C0",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_6308C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6308C9",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x6308c9",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6308D1",
+   "ours": "logic::pol::journal::NewsPool::add",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:481",
+   "role": "≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x6308d1",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630A00",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_630A00",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_630A00",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_630A00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630A31",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x630a31",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_630A31",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630a31",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630A47",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x630a47",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_630A47",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630a47",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630A4F",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630a4f",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630A60",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630a60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630AD0",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_630AD0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630AD3",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630ad3",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -50211,6 +51378,18 @@
    "cited_as": "0x68195C",
    "kind": "fn",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_681A24",
+   "ours": "logic::pol::journal::QuestLog",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x681a24",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_681AD0",
@@ -51767,6 +52946,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_691034",
+   "ours": "logic::pol::journal::NewsInfo",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:391",
+   "role": "≙ `AIUtilsDetail::NewsInfo` (vtable `0x691034`): one news item as the sheet shows it.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x691034",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_69135C",
    "ours": "level::effects::GROUND_FLAME",
    "at": "crates/kdgame/src/level/effects.rs:53",
@@ -52682,6 +53872,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6982F4",
+   "ours": "logic::locale::Locale::string",
+   "at": "crates/kdgame/src/logic/locale.rs:154",
+   "role": "≙ `sub_5C5A20` (0x5C5A20): the TEXT alone, for the callers that have no use for a `.wav`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x6982f4",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_69A370",
    "ours": "logic::pol::act::ParallelAct",
    "at": "crates/kdgame/src/logic/pol/act.rs:546",
@@ -52712,6 +53914,17 @@
    "wired": true,
    "cited_as": "0x69A420",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_69A860",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x69A860",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -54165,6 +55378,63 @@
    "cited_as": "0x70DC88",
    "kind": "fn",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70FBE8",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70FBE8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70FBE8",
+   "ours": "logic::pol::journal::NewsPool",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:451",
+   "role": "≙ `AIUtilsDetail::NewsInfoPoolImp`, the lazy singleton at `0x70FBE8` (`sub_52BB00`): the news",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x70FBE8",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_70FC04",
+   "ours": "logic::pol::journal",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:1",
+   "role": "The quest log — what `addrec(...)` and `eraserec(...)` write, and where the `journal` tab reads.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70FC04",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70FC04",
+   "ours": "logic::pol::journal::Diary",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:137",
+   "role": "≙ `AIUtilsDetail::DiaryManagerImp`, the lazy singleton at `0x70FC04` (`sub_52B890`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x70FC04",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70FC04",
+   "ours": "logic::pol::journal::QuestLog",
+   "at": "crates/kdgame/src/logic/pol/journal.rs:267",
+   "role": "The diary plus the `quest key → {theme_id, entry_id}` index the script writes through.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x70FC04",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_70FC44",
