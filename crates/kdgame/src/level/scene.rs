@@ -2586,10 +2586,10 @@ impl GameScene {
         )
     }
 
-    /// [`Self::load_from_bytes_with_trace`] plus the campaign phase override -- the phase used to
-    /// resolve [`load_population`]'s SECOND spawn pass (module doc: the first pass always runs at
-    /// the level-load sentinel `phase == -1`, regardless of this argument). `None` behaves exactly
-    /// like the pre-M4.6 loader always did: population resolves against phase `0`.
+    /// [`Self::load_from_bytes_with_trace`] plus the campaign phase override -- the phase
+    /// [`load_population`]'s one and only spawn pass runs at, i.e. the original's `dword_70FD68`.
+    /// `None` behaves exactly like the pre-M4.6 loader always did: population resolves against
+    /// phase `0`, which is also what `sub_54DD60` writes into that global on entering a new episode.
     ///
     /// No squad is ever carried in through this entry point -- [`Self::squad`] always forms fresh
     /// from THIS level's own spawn table (see that field's own doc). Only
@@ -16453,13 +16453,24 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// places, turned into drawable [`PlacedCharacterInstance`]s against deduplicated
 /// [`CharacterKindInput`]s.
 ///
-/// Two spawn passes, combined (`crate::logic::spawn_runtime`'s own module doc, and the task brief
-/// this milestone implements): first `phase == -1` (the level-load sentinel -- entries with an
-/// EMPTY phase list), then `phase` itself (the caller's current campaign phase, `0` when no
-/// `-phase` override was given). Both passes draw from the SAME [`Lehmer`] stream
-/// ([`level_population_seed`]) AND the SAME [`Occupancy`], in that order, so the result is
-/// deterministic per level+phase and the second pass can never claim a hex the first pass already
-/// gave to somebody else (`oracle/KNOWN_DIVERGENCES.md`'s hex-occupancy entry).
+/// **ONE spawn pass, with the campaign `phase`** (`0` when no `-phase` override was given). The
+/// original's level loader reaches the spawner through vtable slot 11, `sub_54DD60`, which calls
+/// `sub_549BC0(builder, rules, zoneMap, dword_70FD68)` a single time with the campaign-phase global
+/// ([ПСК] `sub_54DD60`; [ДАН] the spawner singleton `dword_70FD74` is called on slot 11 from
+/// `sub_50C4C0:215` and from nowhere else in the corpus). The pass draws from a per-level
+/// [`Lehmer`] stream ([`level_population_seed`]) and fills the [`Occupancy`]
+/// `crate::logic::squad::land` later draws from, so the result is deterministic per level+phase.
+///
+/// **A second pass with `phase == -1` used to run in front of it, and that was the bug** behind the
+/// owner's `h_house` showing 21 enemies instead of 7. `-1` is not a level-load sentinel: it is the
+/// literal slot 12 (`sub_54B490`, i.e. `PoL::SpawnAct` = the script action `spawnz(X)`) hardcodes,
+/// and in `sub_54AA10` it selects rows whose `phase` column is EMPTY and only those
+/// ([`crate::logic::spawn_runtime::phase_matches`]' own doc quotes the disassembly). "Phase N" and
+/// "empty phase" are disjoint sets covering the whole table, so running both passes placed the
+/// ENTIRE table: `7 + 14 = 21` on `h_house`, `118` extra bodies (100 of them hostile) corpus-wide.
+/// Rows with an empty phase are the ones only a script may place; until `PoL::SpawnAct` exists in
+/// this port they simply do not appear, which is what a stock map looks like before its scene runs.
+/// Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
 ///
 /// [`Section::People`] and [`Section::Vehicles`] bodies are both drawn, by the same skinned-mesh
 /// path -- a car, drone or gate is a full skinned model with a seven-action clip set in the
@@ -16488,8 +16499,8 @@ fn level_population_seed(level_name: &str) -> u32 {
 ///   ([`Squad::is_member`]) -- rendering them too would duplicate the carried squad on screen, the
 ///   task brief's own "no duplicates" requirement;
 /// * the carried squad is placed on the destination's crossing hexes instead
-///   ([`crate::logic::squad::land`], sharing the SAME [`Occupancy`] the two ordinary spawn passes
-///   above just built, so a landing squad member cannot sit down on a hex an ordinary NPC already
+///   ([`crate::logic::squad::land`], sharing the SAME [`Occupancy`] the ordinary spawn pass above
+///   just built, so a landing squad member cannot sit down on a hex an ordinary NPC already
 ///   claimed), then folded into the SAME per-body kind/clip resolution loop below, rather than a
 ///   second one;
 /// * [`PopulationAssembly::squad`] is the SAME [`Squad`] handed in, unchanged.
@@ -16711,10 +16722,11 @@ fn load_population(
         .unwrap_or_default();
 
     let mut rng = Lehmer::new(level_population_seed(level_name));
-    // One shared `Occupancy` across BOTH spawn passes (not one per call) so the caller's own
-    // campaign-phase pass never claims a hex the level-load sentinel pass already gave to
-    // somebody else -- see `Occupancy`'s own doc for why this is this port's reconstruction of
-    // whatever shared state the original's factory must have had.
+    // ONE `Occupancy` for the whole load: the single spawn pass below fills it, and
+    // `crate::logic::squad::land` (a carried-in squad) then draws from the SAME set, so an arriving
+    // squad member cannot sit down on a hex this level's own population already claimed. It used to
+    // be shared across TWO spawn passes as well; see this function's own doc for why the second
+    // pass is gone.
     let mut occupied = Occupancy::new(grid.hexes.len());
     // `sub_549F10` reads `game.type` and hands it to `sub_50D980`, which scales every spawn
     // record's `quantity` BEFORE anybody is placed. Read here rather than defaulted inside
@@ -16732,15 +16744,12 @@ fn load_population(
     // anispeed`, so it must be the SAME number `GameScene::anispeed` gives the renderer. Read here
     // rather than passed in because this function already owns the level's config read.
     let anispeed = system_config.float("game.anispeed");
-    let initial = populate_into_with_difficulty(
-        &table,
-        grid,
-        &people,
-        -1,
-        &mut rng,
-        &mut occupied,
-        difficulty,
-    );
+    // ⭐ THE spawn pass of a level load -- one call, with the campaign phase, and nothing else.
+    // `sub_54DD60` (vtable slot 11, the entry the level loader `sub_50C4C0:215` takes) reaches
+    // `sub_549BC0(builder, rules, zoneMap, dword_70FD68)` exactly once, handing it the campaign
+    // phase global rather than any sentinel -- [ПСК] `sub_54DD60`, and [ДАН] a corpus-wide grep of
+    // the spawner singleton `dword_70FD74` finds slot 11 called from that one site and nowhere
+    // else. A second `-1` pass used to run in front of this one; see this function's own doc.
     let this_phase = populate_into_with_difficulty(
         &table,
         grid,
@@ -16750,24 +16759,15 @@ fn load_population(
         &mut occupied,
         difficulty,
     );
-    for problem in initial.problems.iter().chain(this_phase.problems.iter()) {
+    for problem in &this_phase.problems {
         diagnostics.insert(format!("population: {problem}"));
     }
-    // M8/B3-3: `initial`/`this_phase` are consumed into ONE list two lines below, and
-    // `trader_stock` is keyed into THAT list's own indices -- captured here, before the move, with
-    // `this_phase`'s half offset by `initial`'s own length, the same "second call's indices start
-    // where the first call's left off" rule `all_placed`'s own `chain` applies to the bodies.
-    let initial_len = initial.placed.len();
+    // M8/B3-3: `trader_stock` is keyed by the seated body's index in the SAME list `all_placed`
+    // becomes, which with a single spawn pass is that pass's own indexing verbatim -- the offset
+    // re-keying this used to need existed only to splice a second pass's indices onto the first's.
     let mut trader_stock_all: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>> =
-        initial.trader_stock;
-    for (index, stock) in this_phase.trader_stock {
-        trader_stock_all.insert(initial_len + index, stock);
-    }
-    let all_placed: Vec<PlacedCharacter> = initial
-        .placed
-        .into_iter()
-        .chain(this_phase.placed)
-        .collect();
+        this_phase.trader_stock;
+    let all_placed: Vec<PlacedCharacter> = this_phase.placed;
 
     let squad = match incoming {
         Some(value) => value.squad.clone(),
@@ -16799,8 +16799,8 @@ fn load_population(
                 .landing_point
                 .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
                 .unwrap_or_default();
-            // SAME `occupied` set the two ordinary spawn passes above just built -- a landing
-            // squad member must not sit down on a hex an ordinary NPC already claimed either.
+            // SAME `occupied` set the ordinary spawn pass above just built -- a landing squad
+            // member must not sit down on a hex an ordinary NPC already claimed either.
             let landed = squad::land(&value.squad, grid, &landing_hexes, &mut occupied);
             squad_landed = landed.len();
             bodies.extend(landed);
@@ -21032,13 +21032,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// The other half of "no duplicates": unlike china_town, `prison.txt` ships its OWN
-    /// `team == "player"` row (`jerom`, `oracle/KNOWN_DIVERGENCES.md`'s squad entry and
-    /// `spawn_runtime`'s zone-contention entry -- `tony`/`job` lose the same zone's one hex to it).
-    /// A fresh, squad-less load of `prison` therefore renders `jerom`; arriving with h_house's
-    /// carried squad must render the SAME total body count, not one more -- `jerom` suppressed,
-    /// the carried member landed in its place -- which a "forgot to filter this level's own
-    /// `team == player` rows" regression would not.
+    /// The other half of "no duplicates": a destination that ships its OWN `team == "player"` row
+    /// must SUPPRESS it when a squad arrives, so the carried member takes its place instead of
+    /// adding to it -- which a "forgot to filter this level's own `team == player` rows"
+    /// regression would not.
+    ///
+    /// The destination is `h_house`, and it has to be: [ДАН] the whole shipped corpus carries a
+    /// `team == "player"` row on four maps only, and on `cybercenter`/`prison` every one of them
+    /// (`player`/`tony`/`job`, `jerom`/`tony`/`job`) has an EMPTY phase cell, i.e. belongs to
+    /// `spawnz` and is never seated by a level load at all (`load_population`'s own doc). That
+    /// leaves `h_house` and its sandbox copy `h_sandbox` as the only maps where a load-time player
+    /// row exists to be suppressed. This test used to use `prison`, back when the loader's extra
+    /// `phase == -1` pass seated `jerom` at load.
     #[test]
     fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
         let Some(from) = real_h_house() else {
@@ -21047,41 +21052,58 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let base = game_dir();
         let assets = Rc::new(Assets::new(base));
         let fresh =
-            GameScene::load(assets.clone(), "prison").expect("prison must load stand-alone");
+            GameScene::load(assets.clone(), "h_house").expect("h_house must load stand-alone");
+        assert!(
+            !fresh.squad().is_empty(),
+            "h_house's own `player` row must form a squad on a fresh load, or this test has \
+             nothing to suppress"
+        );
+
+        // Whichever crossing point h_house's own grid declares first -- asked of the grid rather
+        // than hardcoded, since the landing patch only has to be a real one.
+        let grid = fresh.grid.as_ref().expect("h_house.grid must have loaded");
+        let crossings = CrossingPoints::from_grid(grid);
+        let landing_point = (1..=8)
+            .find(|&point| !crossings.hexes(point).is_empty())
+            .expect("h_house must declare at least one crossing point");
 
         let incoming = IncomingSquad {
             squad: from.squad().clone(),
-            landing_point: Some(1),
+            landing_point: Some(landing_point),
         };
         let arrived = GameScene::load_arriving(
             assets,
-            "prison",
+            "h_house",
             incoming,
             &SystemConfig::default(),
             &mut ignore_load_progress,
         )
-        .expect("prison must load as an arrival destination");
+        .expect("h_house must load as an arrival destination");
 
         assert_eq!(
             arrived.prepared().characters.len(),
             fresh.prepared().characters.len(),
-            "arriving must not add the carried squad ON TOP OF prison's own team==player row \
-             (jerom) -- the two carried/local single bodies must trade places, not add up"
+            "arriving must not add the carried squad ON TOP OF h_house's own team==player row \
+             (player) -- the two carried/local single bodies must trade places, not add up"
         );
     }
 
     /// Forces the exact scenario the shipped corpus never happens to exercise (measured directly,
     /// `tests/logic_squad.rs`'s `a_landing_squad_never_shares_a_hex_with_the_destinations_own_...`
     /// doc comment: zero organic collisions across all 87 real transitions): an arriving squad's
-    /// crossing hex is ALSO the one hex `h_house.txt`'s own ordinary `loris` entry (phase empty,
-    /// zone `loris1`, real shipped data -- not invented) claims. Uses `h_house`'s REAL spawn table
-    /// (`level_name = "h_house"`, so `loris`'s row loads from disk exactly as shipped) against a
-    /// HAND-BUILT two-hex [`Grid`] whose hex 0 carries `region_name = "loris1"` (so the ordinary
-    /// pass claims it) AND `joint = 0x1` (so it is ALSO crossing point 1's first hex), with hex 1
-    /// as the crossing patch's only other member. This directly tests `load_population`'s own
-    /// private wiring -- squad landing sharing the SAME `Occupancy` the ordinary population passes
-    /// just built -- which no end-to-end test using only real shipped grids can reach, since none
-    /// of them happen to put an ordinary body on a real crossing hex.
+    /// crossing hex is ALSO the one hex `h_house.txt`'s own ordinary `bartolomiu` entry (phase
+    /// `0.1.2.3`, zone `bartolomiu`, quantity 1, real shipped data -- not invented) claims. Uses
+    /// `h_house`'s REAL spawn table (`level_name = "h_house"`, so that row loads from disk exactly
+    /// as shipped) against a HAND-BUILT two-hex [`Grid`] whose hex 0 carries
+    /// `region_name = "bartolomiu"` (so the spawn pass claims it) AND `joint = 0x1` (so it is ALSO
+    /// crossing point 1's first hex), with hex 1 as the crossing patch's only other member. This
+    /// directly tests `load_population`'s own private wiring -- squad landing sharing the SAME
+    /// `Occupancy` the spawn pass just built -- which no end-to-end test using only real shipped
+    /// grids can reach, since none of them happen to put an ordinary body on a real crossing hex.
+    ///
+    /// The zone used to be `loris1`, whose row has an EMPTY phase cell: that row is `spawnz`'s
+    /// alone and a level load never places it (`load_population`'s own doc), so at phase 0 hex 0
+    /// stayed free and there was nothing for the squad to collide with.
     #[test]
     fn an_arriving_squad_does_not_land_on_a_hex_the_destinations_own_population_already_claimed() {
         let base = game_dir();
@@ -21110,7 +21132,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             ],
             properties: vec![
                 HexProperty {
-                    region_name: "loris1".to_owned(),
+                    region_name: "bartolomiu".to_owned(),
                     joint: 0x1,
                     ..HexProperty::default()
                 },
@@ -21153,7 +21175,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             positions.len(),
             2,
-            "loris (ordinary, hex 0) and the arriving squad member (hex 1) must both render: {:?}",
+            "bartolomiu (ordinary, hex 0) and the arriving squad member (hex 1) must both render: \
+             {:?}",
             diagnostics
         );
         let distinct: std::collections::BTreeSet<[u32; 3]> = positions
@@ -21163,8 +21186,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             distinct.len(),
             2,
-            "the arriving squad member must NOT land on hex 0 (loris's own hex) just because it \
-             is the crossing patch's first hex -- it must be pushed onto hex 1 instead"
+            "the arriving squad member must NOT land on hex 0 (bartolomiu's own hex) just because \
+             it is the crossing patch's first hex -- it must be pushed onto hex 1 instead"
         );
         assert!(
             positions.contains(&grid.hexes[1].center),
@@ -23217,15 +23240,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// and feeding its model to `Person::sub_449850` [ДИЗ, `recon-fastaccess-hands.md` §4]. Slot 3
     /// is never read there.
     ///
-    /// Driven on the real `h_house` roster, so the prop kinds are the ones the loader actually
-    /// resolved off shipped `.SKIN` files, not fixtures.
+    /// Driven on the real `prison` roster, so the prop kinds are the ones the loader actually
+    /// resolved off shipped `.SKIN` files, not fixtures. (It used to be `h_house`'s `loris`, a body
+    /// on an empty-phase row that a level load never seats — see
+    /// [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]'s own doc.)
     #[test]
     fn the_prop_in_the_hand_follows_the_active_item() {
-        let Some(mut scene) = real_h_house() else {
+        let Some(mut scene) = real_level("prison") else {
             return;
         };
         // Somebody carrying a prop-bearing item in the hands AND a different one elsewhere --
-        // `loris` on the shipped roster holds `mag31` and packs a `hand_plasma_grenade`.
+        // `prison`'s `police` rows hold a gun and pack a `shock_grenade`/`electric_grenade`.
         let (body, other_slot, other_kind) = scene
             .population_placements
             .iter()
@@ -23238,7 +23263,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     .find(|(slot, kind)| **slot != 3 && **kind != hands)?;
                 Some((index, *slot, *kind))
             })
-            .expect("h_house arms somebody with a gun in hand and another prop in the pack");
+            .expect("prison arms somebody with a gun in hand and another prop in the pack");
         let hands_kind = scene.population_placements[body].prop_kinds[&3];
 
         // Nothing has moved yet, so the renderer must not be told anything at all -- the load-time
@@ -23304,12 +23329,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// body carries, not for its `hands` cell alone — without that map there is nothing for
     /// [`GameScene::active_prop_kind`] to answer with.
     ///
-    /// Measured on the shipped roster rather than asserted in the abstract: `h_house` has to have
+    /// Measured on the shipped roster rather than asserted in the abstract: the level has to have
     /// at least one body with more than one prop slot, or the test above is testing a shape the
     /// data never produces.
+    ///
+    /// `prison`, not `h_house`: at phase 0 the latter arms only `player` and five `controller`s,
+    /// each holding one gun plus a medikit (whose `.SKIN` is not an SKN2 file, so it resolves no
+    /// prop at all) — the two-prop bodies there, `loris` and the `specops` rows, sit on empty-phase
+    /// rows that only `spawnz` may place (`load_population`'s own doc). `prison` seats seven police
+    /// bodies at phase 0 carrying a gun in the hands AND grenades in a knee slot.
     #[test]
     fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
-        let Some(scene) = real_h_house() else {
+        let Some(scene) = real_level("prison") else {
             return;
         };
         let with_props = scene
@@ -23319,7 +23350,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .count();
         assert!(
             with_props > 0,
-            "h_house places armed bodies; none resolved a prop skin"
+            "prison places armed bodies; none resolved a prop skin"
         );
         let multi = scene
             .population_placements
@@ -23452,9 +23483,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// * the active item is a grenade → no shot at all (not "shoot with the hands anyway");
     /// * the active item is a weapon in the BACKPACK → the shot happens and the rounds leave THAT
     ///   magazine, while the gun in the hands keeps every round it had.
+    ///
+    /// On `prison` rather than `h_house`: the search below needs a body whose hands hold a real
+    /// inventory weapon and whose backpack has room, and `h_house` at phase 0 arms only `player`
+    /// and five `controller`s (see
+    /// [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]'s own doc).
     #[test]
     fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
-        let Some(mut scene) = real_h_house() else {
+        let Some(mut scene) = real_level("prison") else {
             return;
         };
         let count = scene.population_placements.len();
@@ -23486,7 +23522,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             }
         }
         let (shooter, target) =
-            pair.expect("h_house must offer one shot from a body holding a real weapon");
+            pair.expect("prison must offer one shot from a body holding a real weapon");
         let (hands_slot, _) = carried::armed_slot(
             &scene.population_placements[shooter].inventory,
             &scene.item_tables,
@@ -23520,14 +23556,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         ));
 
         // 1. Active item = the grenade: no shot, and no round leaves the gun in the hands.
+        //
+        // Asserted on `sub_516A10(inv, 1)` itself rather than on `fire_between`'s boolean: with a
+        // THROWABLE active item that entry point takes the throw branch instead
+        // (`Self::throw_item_slot_of` ≙ `sub_516A10(inv, 772)`, see `fire_between`'s own comment),
+        // so its answer says whether the grenade FLEW, not whether the gun fired. What this half
+        // pins is that the gun cannot fire at all while the cursor stands on the grenade -- which
+        // is what `0x5AE327 push 1` makes true -- and that the magazine below proves it.
         scene.population_placements[shooter].fast_access = true;
         scene.population_placements[shooter].fast_access_slot = Some(grenade_slot);
         scene.population_placements[shooter].current_mp = Some(500);
         let full = scene.population_placements[target].health;
         assert!(
-            !scene.fire_between(shooter, target),
+            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
+                .is_none(),
             "`sub_516A10(inv, 1)` answers nullptr for a grenade and `sub_5AE2E0` returns early"
         );
+        scene.fire_between(shooter, target);
+        scene.debug_finish_shot();
         scene.population_placements[target].health = full;
         assert_eq!(
             carried::armed_slot(
@@ -24022,13 +24068,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
     /// M5.7: `-give <sys_name>` swaps every ALREADY-armed body's held item for the one named, and
     /// touches nothing else -- `h_house` is a real corpus fact worth pinning down first
-    /// (`examples/dump_hold.rs -- h_house`, checked by hand while writing this test): 17 of its 26
-    /// `People` bodies hold something, spread across 7 DISTINCT item sets (`mag31_normal`
-    /// included), and 9 hold nothing at all. `-give mag31` must collapse the 17 down to exactly
-    /// ONE held prop kind while leaving the same 9 empty-handed -- proving both halves of the
-    /// flag's contract (armed bodies swap, unarmed bodies don't) against real data, not a
-    /// hand-built fixture. `mag31` itself is real too: `weapons.txt`'s own `sys_name`, the item
-    /// `mag31_normal`'s script instantiates (`hold`'s own module doc).
+    /// (`examples/dump_hold.rs -- h_house`): **6** of the 15 `People` bodies a phase-0 load seats
+    /// hold something (`player`'s `amc4_normal` plus the five controllers' `(~ …)` picks), and 9
+    /// hold nothing at all. `-give mag31` must collapse the 6 down to exactly ONE held prop kind
+    /// while leaving the same 9 empty-handed -- proving both halves of the flag's contract (armed
+    /// bodies swap, unarmed bodies don't) against real data, not a hand-built fixture. `mag31`
+    /// itself is real too: `weapons.txt`'s own `sys_name`, the item `mag31_normal`'s script
+    /// instantiates (`hold`'s own module doc).
+    ///
+    /// **Was 17 armed of 26 People before 2026-08-18**, when the loader still ran a second spawn
+    /// pass at `phase == -1` and seated `h_house`'s empty-phase rows too. The 11 that went away are
+    /// exactly the armed script-only bodies: `loris` (1), `specops_1/2/3` (1 each) and the two
+    /// `specops` rows (`ceil(4*0.8) = 4` and `ceil(3*0.8) = 3`). None of them belongs on the map
+    /// before `first_scene_act` runs -- see `load_population`'s own doc.
     #[test]
     fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouched() {
         let base = game_dir();
@@ -24056,17 +24108,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
 
         // NOTE: `before`/`after` cover EVERY drawn body (`prepared().characters`), People and
-        // `Section::Vehicles` tech alike (`h_house` places 5) -- vehicles never resolve a
-        // `held_kind` at all (`resolve_vehicle_body`'s own `held_kind: None` push), so they land
-        // in "unarmed" below alongside the 9 empty-handed People bodies `dump_hold.rs` reports;
-        // the 17-armed figure is People-only either way, since only `Section::People` ever
-        // reaches [`hold::held_item`].
+        // `Section::Vehicles` tech alike (`h_house` places 2 patrol drones at phase 0) -- vehicles
+        // never resolve a `held_kind` at all (`resolve_vehicle_body`'s own `held_kind: None` push),
+        // so they land in "unarmed" below alongside the 9 empty-handed People bodies
+        // `dump_hold.rs` reports; the 6-armed figure is People-only either way, since only
+        // `Section::People` ever reaches [`hold::held_item`].
         let before = held_kinds(Rc::new(Assets::new(base.clone())), None);
         let armed_before = before.iter().filter(|kind| kind.is_some()).count();
         let unarmed_before = before.iter().filter(|kind| kind.is_none()).count();
         let distinct_before: std::collections::BTreeSet<usize> =
             before.iter().filter_map(|kind| *kind).collect();
-        assert_eq!(armed_before, 17, "h_house's own armed-body count moved");
+        assert_eq!(armed_before, 6, "h_house's own armed-body count moved");
         assert!(
             distinct_before.len() > 1,
             "h_house must arm its population with more than one distinct prop kind, or `-give` \
@@ -24230,15 +24282,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// M10: a vehicle blocks its whole footprint, not just the cell it stands on --
-    /// [`crate::logic::people::TechSize::occupied_rings`] rings of it (`sub_55B580`). `h_house`
-    /// ships two `large` `armored_vechicle`s and a `tiny` `patrol_drone`, so this exercises both
-    /// the ringed and the single-cell case against real data.
+    /// [`crate::logic::people::TechSize::occupied_rings`] rings of it (`sub_55B580`). `prison`
+    /// seats a `large` `armored_vechicle` (phase `0.1.2`) beside single-cell bodies, so this
+    /// exercises both the ringed and the single-cell case against real data.
+    ///
+    /// It used to read `h_house`, whose two `large` `armored_vechicle`s sit on an EMPTY-phase row:
+    /// those belong to `spawnz(armored_vechicle)` in `first_scene_act` and a level load never seats
+    /// them (`load_population`'s own doc), so at phase 0 that map holds nothing but `tiny` drones.
     #[test]
     fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
-        let Some(scene) = real_h_house() else {
+        let Some(scene) = real_level("prison") else {
             return;
         };
-        let grid = scene.grid.as_ref().expect("h_house ships a grid");
+        let grid = scene.grid.as_ref().expect("prison ships a grid");
         let occupancy = scene.occupancy_by_hex();
         let mut saw_a_ringed_body = false;
         for (index, placement) in scene.population_placements.iter().enumerate() {
@@ -24257,7 +24313,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         assert!(
             saw_a_ringed_body,
-            "h_house ships two `large` armored_vechicle -- if none of them has rings any more, \
+            "prison seats a `large` armored_vechicle at phase 0 -- if it has no rings any more, \
              this test has stopped checking anything"
         );
     }
@@ -24771,21 +24827,52 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// [`key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself`]'s own doc:
-    /// the multi-member case. `crate::logic::squad`'s own module doc names TWO levels shipping
-    /// three `team == "player"` spawn-table rows each -- `prison` (whose three are documented,
-    /// measured zone-contention losers: only ONE of them actually places, so its OWN squad ends up
-    /// size 1, no good for this test) and `cybercenter`, whose three all place successfully
-    /// (measured here: `squad=3`), which is why this uses THAT level, not the one the module doc
-    /// leads with.
+    /// the multi-member case.
+    ///
+    /// The squad ARRIVES rather than being formed from the destination's own table, and it has to:
+    /// [ДАН] the two maps shipping three `team == "player"` rows each (`prison`, `cybercenter`,
+    /// `crate::logic::squad`'s own module doc) carry every one of those rows with an EMPTY phase
+    /// cell, so a level load seats none of them -- they are `spawnz(player)`/`spawnz(tony)` targets
+    /// belonging to `cybr_tony_act`/`prison_*_act` (`load_population`'s own doc). A multi-member
+    /// squad therefore reaches a map exactly the way the game delivers one: carried in through
+    /// [`IncomingSquad`], the same path [`GameScene::go_through_exit`] takes. The names are
+    /// `cybercenter`'s own three, so the bodies are the ones that map really holds.
     #[test]
     fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
-        let Some(mut scene) = real_level("cybercenter") else {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
             return;
+        }
+        let member = |person: &str| crate::logic::squad::SquadMember {
+            person: person.to_owned(),
+            label: "p_p".to_owned(),
+            items: Vec::new(),
+            gait: movepoints::Gait::Walk,
+            stance: movepoints::Stance::SimpleStand,
         };
-        let member_count = scene.squad().len();
+        let incoming = IncomingSquad {
+            squad: Squad {
+                members: vec![member("player"), member("tony"), member("job")],
+            },
+            landing_point: Some(1),
+        };
+        let mut scene = GameScene::load_arriving(
+            Rc::new(Assets::new(base)),
+            "cybercenter",
+            incoming,
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("cybercenter must load as an arrival destination");
+        let member_count = scene
+            .population_placements
+            .iter()
+            .filter(|placement| placement.team == squad::PLAYER_TEAM)
+            .count();
         assert!(
             member_count >= 2,
-            "cybercenter must ship a multi-member squad ({member_count} found)"
+            "the carried squad must reach cybercenter as selectable bodies ({member_count} found)"
         );
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -24931,11 +25018,37 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// This is the test the arithmetic ones cannot be: everything it needs (a faction graph, a
     /// visible target, a loaded weapon, a resolved shot) comes from the shipped data through the
     /// real scene, which is exactly where the M7.1 damage defect hid from 1100 green tests.
+    ///
+    /// **The stage is a squad ARRIVING on a hostile map**, which is how the game delivers a player
+    /// body onto one: `police_dept`, whose own crossing point 1 has [ДАН] a phase-0 enemy standing
+    /// 4.4 units off the patch, and whose 43 hostile bodies are one faction (`police`) rather than
+    /// two that would rather fight each other.
+    ///
+    /// `h_house` can no longer host this test, and the reason is the point of the 2026-08-18 fix:
+    /// a level load seats none of its empty-phase rows, so the `specops` group that used to open
+    /// fire is not there (it is `spawnz`'s -- `load_population`'s own doc). What remains are five
+    /// `controller`s and two drones, all at 21 units and further, on `patrol` labels that hold
+    /// them at their posts by design ([`a_patrolling_body_is_held_near_the_fight_by_its_own_reserve`]).
+    /// `china_town`, the map `h_house`'s exit 1 really leads to, is no good either for an unrelated
+    /// reason: its syndicate and police rows are hostile to EACH OTHER and spend their turns
+    /// shooting each other instead of the arrival.
     #[test]
     fn an_enemy_turn_shoots_the_player() {
-        let Some(mut scene) = real_h_house() else {
+        let Some(from) = real_h_house() else {
             return;
         };
+        let base = game_dir();
+        let mut scene = GameScene::load_arriving(
+            Rc::new(Assets::new(base)),
+            "police_dept",
+            IncomingSquad {
+                squad: from.squad().clone(),
+                landing_point: Some(1),
+            },
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("china_town must load as an arrival destination");
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = SceneCtx {
@@ -24949,31 +25062,42 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .population_placements
             .iter()
             .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
-            .expect("h_house places a player body");
+            .expect("the carried squad must have landed as a player-side body");
         let before = scene.population_placements[player_body]
             .health
             .expect("a person has an HP pool")
             .current;
         assert!(before > 0);
 
-        // Hand the turn over and let the enemy side play itself out.
-        scene.debug_end_turn();
-        assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
-        // M8.1 raised this from 4000 for the same reason as
-        // `enter_asks_and_the_next_frame_passes_the_turn`: the enemy side's walks are played at
-        // normal speed now, so its turn costs real frames. See that test's own note for the
-        // measurement.
-        let mut frames = 0;
-        while scene.current_turn_side() == Some(turn::Side::Enemy) {
-            scene.tick(frame, &mut ctx);
-            frames += 1;
-            assert!(frames < 12000, "the enemy turn never ended");
+        // Hand the turn over and let the enemy side play itself out -- for as many rounds as it
+        // takes the enemy to bring its weapon to bear. Eight rounds is a fight, not a stopwatch:
+        // what is pinned is that the enemy side finds the player at all, not how quickly.
+        let mut after = before;
+        for _ in 0..8 {
+            scene.debug_end_turn();
+            assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+            // M8.1 raised this from 4000 for the same reason as
+            // `enter_asks_and_the_next_frame_passes_the_turn`: the enemy side's walks are played at
+            // normal speed now, so its turn costs real frames. See that test's own note for the
+            // measurement.
+            let mut frames = 0;
+            while scene.current_turn_side() != Some(turn::Side::Player) {
+                scene.tick(frame, &mut ctx);
+                frames += 1;
+                assert!(
+                    frames < 12000,
+                    "the ring never came back to the player: stuck on {:?}",
+                    scene.current_turn_side()
+                );
+            }
+            after = scene.population_placements[player_body]
+                .health
+                .expect("a person has an HP pool")
+                .current;
+            if after < before {
+                break;
+            }
         }
-
-        let after = scene.population_placements[player_body]
-            .health
-            .expect("a person has an HP pool")
-            .current;
         assert!(
             after < before,
             "the enemy side must have shot the player: {before} -> {after}"
@@ -28133,9 +28257,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     // M12 (P1-14): the bots, the bus and the alarmist, against shipped data
     // -----------------------------------------------------------------------
 
-    /// The shipped level the BOT and BUS half of P1-14 is checked on. `china_town` carries three
-    /// `a_bot` rows, two `t_bot` and six `bus(...)`; `h_house` -- this file's usual corpus level --
-    /// carries none of the five.
+    /// The shipped level the BOT half of P1-14 is checked on. `china_town` carries `a_bot` and
+    /// `t_bot` rows at phase 0; `h_house` -- this file's usual corpus level -- carries none of the
+    /// five civilian classes.
+    ///
+    /// ⚠️ The BUS half is NOT checkable at a level load, on any map. [ДАН] `bus(...)` is the
+    /// behaviour of exactly two `ai.txt` labels (`china_train1`, `china_train2`), and all 15 spawn
+    /// rows in the corpus that use them -- `china_town`'s six `city_bus_02*`, `gigamarket`'s three
+    /// and `police_dept`'s six `city_bus_01*` -- carry an EMPTY `phase` cell, i.e. they belong to
+    /// `spawnz` (`_bus_turn.act`) and a level load places none of them (`load_population`'s own
+    /// doc). The classification itself is still asserted body-for-body below; only the "at least
+    /// one such body exists" half had to go, and it comes back with `PoL::SpawnAct`.
     const CIVIL_LEVEL: &str = "china_town";
 
     /// ...and the level the ALARMIST half is checked on: `cityhall` carries three `alarm` rows and
@@ -28371,9 +28503,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         assert!(
             seen.get("|ABOT|").copied().unwrap_or(0) > 0
-                && seen.get("|TBOT|").copied().unwrap_or(0) > 0
-                && seen.get("bus").copied().unwrap_or(0) > 0,
+                && seen.get("|TBOT|").copied().unwrap_or(0) > 0,
             "{CIVIL_LEVEL} must carry these rows, or this test measures nothing: {seen:?}"
+        );
+        assert_eq!(
+            seen.get("bus").copied().unwrap_or(0),
+            0,
+            "every `bus(...)` row in the corpus has an EMPTY phase cell -- a level load placing one \
+             would mean the scripted-spawn selector leaked back into the loader: {seen:?}"
         );
     }
 

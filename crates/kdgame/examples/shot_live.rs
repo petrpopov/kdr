@@ -61,12 +61,13 @@ fn main() {
     let table = load_spawn_table(&assets, &level).expect("spawn table");
     let mut rng = Lehmer::new(0xC0FF_EE42);
     let mut occupied = Occupancy::new(grid.hexes.len());
-    let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+    // ONE pass, at the campaign phase -- what `level::scene::load_population` runs. `-1` is the
+    // `spawnz` selector for empty-phase rows, not a level-load sentinel
+    // (`spawn_runtime::phase_matches`' own doc).
     let this_phase = populate_into(&table, &grid, &people, PHASE, &mut rng, &mut occupied);
-    let bodies: Vec<_> = initial
+    let bodies: Vec<_> = this_phase
         .placed
         .into_iter()
-        .chain(this_phase.placed)
         .filter(|body| body.section == Section::People)
         .collect();
 

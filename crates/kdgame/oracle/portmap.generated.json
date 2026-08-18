@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4905,
-  "distinct_addresses": 2292,
+  "entries": 4922,
+  "distinct_addresses": 2302,
   "distinct_symbols": 1646,
   "wired_false": 108,
   "verified_gold": 307,
-  "verified_test": 2447,
-  "verified_none": 2151,
+  "verified_test": 2463,
+  "verified_none": 2152,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -871,6 +871,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4059F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4060B0",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4060B0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -12532,7 +12543,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:434",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -12730,7 +12741,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::spawn_runtime::DEFAULT_GAME_TYPE",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:458",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:473",
    "role": "The `game.type` value an install that has never touched the options screen plays at:",
    "verified": "test",
    "wired": true,
@@ -12741,7 +12752,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:434",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -12984,7 +12995,7 @@
    "rva_fn": "sub_4908A0",
    "ours": "level::scene::GameScene::load_from_bytes_with_trace_and_phase",
    "at": "crates/kdgame/src/level/scene.rs:2603",
-   "role": "[`Self::load_from_bytes_with_trace`] plus the campaign phase override -- the phase used to",
+   "role": "[`Self::load_from_bytes_with_trace`] plus the campaign phase override -- the phase",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4908A0",
@@ -13027,7 +13038,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "logic::spawn_runtime::DEFAULT_GAME_TYPE",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:458",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:473",
    "role": "The `game.type` value an install that has never touched the options screen plays at:",
    "verified": "test",
    "wired": true,
@@ -13038,7 +13049,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:434",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -17723,6 +17734,17 @@
   },
   {
    "rva_fn": "sub_50C4C0",
+   "ours": "level::scene::load_population",
+   "at": "crates/kdgame/src/level/scene.rs:16549",
+   "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_50C4C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50C4C0",
    "ours": "logic::trade::DeadTraders::TRADERS_SPAWN_KIND",
    "at": "crates/kdgame/src/logic/trade.rs:1023",
    "role": "The spawn-record kind `TraderXlsSpawner` (`sub_54D270`, `v57 = 1024`) stamps on a trader,",
@@ -17791,7 +17813,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:434",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -17802,7 +17824,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:465",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:480",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -17813,7 +17835,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -17824,7 +17846,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:524",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -17835,7 +17857,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::populate_into_with_difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:619",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:635",
    "role": "[`populate_into`] with the difficulty stated instead of defaulted: every record's `quantity` is",
    "verified": "test",
    "wired": true,
@@ -17846,7 +17868,7 @@
   {
    "rva_fn": "sub_50D9A0",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -17857,7 +17879,7 @@
   {
    "rva_fn": "sub_50D9DC",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -17868,7 +17890,7 @@
   {
    "rva_fn": "sub_50D9EC",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:524",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -17879,7 +17901,7 @@
   {
    "rva_fn": "sub_50D9F0",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:524",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -17890,7 +17912,7 @@
   {
    "rva_fn": "sub_50D9F8",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:524",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -17901,7 +17923,7 @@
   {
    "rva_fn": "sub_50DA6E",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:524",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -17945,7 +17967,7 @@
   {
    "rva_fn": "sub_50E530",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:434",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -18023,7 +18045,7 @@
   {
    "rva_fn": "sub_50FD80",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:524",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -18389,7 +18411,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:387",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:402",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -18796,7 +18818,7 @@
   {
    "rva_fn": "sub_515B80",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:387",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:402",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -27692,7 +27714,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:16538",
+   "at": "crates/kdgame/src/level/scene.rs:16549",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -27999,9 +28021,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_549BC0",
+   "ours": "level::scene::load_population",
+   "at": "crates/kdgame/src/level/scene.rs:16549",
+   "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_549BC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_549F10",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:434",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -28012,7 +28045,7 @@
   {
    "rva_fn": "sub_549F10",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:465",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:480",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -28045,7 +28078,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "level::scene::load_population",
-   "at": "crates/kdgame/src/level/scene.rs:16538",
+   "at": "crates/kdgame/src/level/scene.rs:16549",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "test",
    "wired": true,
@@ -28111,7 +28144,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "logic::spawn_runtime::parse_direction_arcs",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:249",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:264",
    "role": "Splits a `direction` cell on commas, then reads each comma-separated group as a stream of",
    "verified": "test",
    "wired": true,
@@ -28253,6 +28286,17 @@
   },
   {
    "rva_fn": "sub_54AA10",
+   "ours": "level::scene::load_population",
+   "at": "crates/kdgame/src/level/scene.rs:16549",
+   "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54AA10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AA10",
    "ours": "logic::spawn_runtime",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:1",
    "role": "Turns a parsed `Scripts/Spawn/<level>.txt` ([`super::spawn::SpawnTable`]) plus a `.grid`",
@@ -28265,11 +28309,99 @@
   {
    "rva_fn": "sub_54AA10",
    "ours": "logic::spawn_runtime::phase_matches",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:227",
-   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the current campaign `phase`",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54AA10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AAB7",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54AAB7",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AABB",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54AABB",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AABF",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54AABF",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AC0D",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54AC0D",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AC15",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54AC15",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AC18",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54AC18",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AC8E",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54AC8E",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AC9E",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54AC9E",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -28287,7 +28419,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:434",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -28331,7 +28463,7 @@
   {
    "rva_fn": "sub_54B1D0",
    "ours": "logic::spawn_runtime::parse_direction_arcs",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:249",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:264",
    "role": "Splits a `direction` cell on commas, then reads each comma-separated group as a stream of",
    "verified": "test",
    "wired": true,
@@ -28342,11 +28474,22 @@
   {
    "rva_fn": "sub_54B1D0",
    "ours": "logic::spawn_runtime::resolve_direction",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:280",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:295",
    "role": "Resolves a `direction` cell into one concrete STORED FACING IN DEGREES (`sub_54B1D0`): parses",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54B1D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54B490",
+   "ours": "level::scene::load_population",
+   "at": "crates/kdgame/src/level/scene.rs:16549",
+   "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54B490",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -28364,8 +28507,8 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "logic::spawn_runtime::phase_matches",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:227",
-   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the current campaign `phase`",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54B490",
@@ -28375,7 +28518,7 @@
   {
    "rva_fn": "sub_54BF90",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:434",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -28386,7 +28529,7 @@
   {
    "rva_fn": "sub_54BF90",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:465",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:480",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -28442,7 +28585,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::Occupancy",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:331",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:346",
    "role": "Which of a [`Grid`]'s hexes already carry a placed body — shared, by construction, across",
    "verified": "test",
    "wired": true,
@@ -28453,7 +28596,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::PlacedCharacter",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:134",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:136",
    "role": "One concrete, placed body — the result of one factory call ([`sub_54C000` in the module doc]).",
    "verified": "test",
    "wired": true,
@@ -28464,7 +28607,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:387",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:402",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -28475,7 +28618,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::populate_into",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:584",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:600",
    "role": "Turns a level's spawn table into placed characters against its grid, drawing from (and adding",
    "verified": "test",
    "wired": true,
@@ -28530,10 +28673,43 @@
   },
   {
    "rva_fn": "sub_54DD60",
+   "ours": "level::scene::GameScene::load_from_bytes_with_trace_and_phase",
+   "at": "crates/kdgame/src/level/scene.rs:2603",
+   "role": "[`Self::load_from_bytes_with_trace`] plus the campaign phase override -- the phase",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_54DD60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54DD60",
    "ours": "level::scene::GameScene::select_on_level_entry",
    "at": "crates/kdgame/src/level/scene.rs:3314",
    "role": "≙ `sub_56EA70`, reached from `UsualSpawner`'s slot 11 (`sub_54DD60`) by message `5` once the",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_54DD60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54DD60",
+   "ours": "level::scene::load_population",
+   "at": "crates/kdgame/src/level/scene.rs:16549",
+   "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54DD60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54DD60",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_54DD60",
    "kind": "fn",
@@ -30417,7 +30593,7 @@
   {
    "rva_fn": "sub_55B580",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:387",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:402",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -30747,7 +30923,7 @@
   {
    "rva_fn": "sub_55CB70",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:387",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:402",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -35208,7 +35384,7 @@
   {
    "rva_fn": "sub_578FA0",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:524",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -49253,6 +49429,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_630730",
+   "ours": "logic::spawn_runtime::phase_matches",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
+   "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_630730",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_630B80",
    "ours": "shell::question_box::QuestionBox::on_event",
    "at": "crates/kdgame/src/shell/question_box.rs:234",
@@ -50193,7 +50380,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -50490,7 +50677,7 @@
   {
    "rva_fn": "sub_682AB4",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -50832,7 +51019,7 @@
   {
    "rva_fn": "sub_683710",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -50899,7 +51086,7 @@
   {
    "rva_fn": "sub_6849D8",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -51086,7 +51273,7 @@
   {
    "rva_fn": "sub_685650",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -51340,7 +51527,7 @@
   {
    "rva_fn": "sub_689F04",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:487",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:502",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,

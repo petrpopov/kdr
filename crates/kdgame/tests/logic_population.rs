@@ -1,8 +1,19 @@
 //! M4.6 measurement + Part-C regression: how many bodies `crate::logic::spawn_runtime::populate`
-//! actually places once the level-load pass (`phase == -1`) and the campaign's current phase are
-//! combined, on `h_house` and across the whole shipped corpus. Also the "population count matches
-//! `populate`, on distinct hexes" gate the M4.6 task brief asks for, run against every shipped
-//! level rather than just `h_house`.
+//! actually places at a level load, on `h_house` and across the whole shipped corpus. Also the
+//! "population count matches `populate`, on distinct hexes" gate the M4.6 task brief asks for, run
+//! against every shipped level rather than just `h_house`.
+//!
+//! **A level load is ONE spawn pass, at the campaign phase** (`level::scene::load_population`'s own
+//! doc, and `logic::spawn_runtime::phase_matches`' disassembly). Until 2026-08-18 this file — and
+//! the loader it measures — ran a second pass at `phase == -1` first, believing `-1` to be a
+//! "level load" sentinel. It is not: it is the literal the script action `spawnz(X)` passes
+//! (`sub_54B490`, vtable slot 12), and it selects rows whose `phase` column is EMPTY. Since "phase
+//! N" and "empty phase" are disjoint and together cover the table, running both passes placed the
+//! WHOLE table -- 21 enemies on `h_house` instead of 7. Corpus-wide the golden total drops 912 -> 800,
+//! and the accounting closes exactly: 118 bodies live in empty-phase rows (87 `people` + 31
+//! `vehicles`, summed over the 33 shipped tables), while 6 more now DO seat that the two-pass
+//! version lost to hex competition -- the `-1` pass claimed a zone's hexes first. 118 - 6 = 112.
+//! One of the six is a trader, which is why `health_none_traders` rises 14 -> 15 instead of falling.
 //!
 //! Prints its numbers (`cargo test -p kdgame --release --test logic_population -- --nocapture`)
 //! so a report can quote them; the assertions themselves only check for gross regressions (a
@@ -84,10 +95,10 @@ fn shipped_levels(base: &Path) -> Vec<String> {
     levels
 }
 
-/// One level's population, both spawn passes combined (module doc): counts by section, and
-/// whether any two bodies -- from the SAME pass or across the two passes -- landed on the same
-/// hex. The two passes share ONE [`Occupancy`] (`level::scene::load_population`'s own real
-/// behavior, `logic::spawn_runtime::populate_into`), so this re-affirms the property
+/// One level's population as a level LOAD resolves it — the single spawn pass at the campaign
+/// phase, exactly what `level::scene::load_population` runs (module doc): counts by section, and
+/// whether any two bodies landed on the same hex. Same [`Occupancy`] discipline the loader uses
+/// (`logic::spawn_runtime::populate_into`), so this re-affirms the property
 /// `logic_population`'s brief cares about ("different bodies, different hexes") end to end,
 /// against real shipped tables, not just the synthetic fixtures `spawn_runtime.rs`'s own tests
 /// use.
@@ -105,23 +116,19 @@ fn population_for(assets: &Assets, level: &str, phase: i32) -> Option<LevelPopul
 
     let mut rng = Lehmer::new(0xC0FF_EE42);
     let mut occupied = Occupancy::new(grid.hexes.len());
-    let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
     let this_phase = populate_into(&table, &grid, &people, phase, &mut rng, &mut occupied);
 
-    // Distinct-hex check across BOTH passes combined -- sharing one `Occupancy` must make this
-    // hold structurally, not by luck; a failure here would mean the shared-occupancy fix itself
-    // regressed.
     let mut seen: BTreeSet<usize> = BTreeSet::new();
-    for body in initial.placed.iter().chain(this_phase.placed.iter()) {
+    for body in &this_phase.placed {
         assert!(
             seen.insert(body.hex),
-            "{level}: two bodies (of either spawn pass) share hex {}",
+            "{level}: two bodies share hex {}",
             body.hex
         );
     }
 
     let (mut people_count, mut vehicles, mut traders) = (0usize, 0usize, 0usize);
-    for body in initial.placed.iter().chain(this_phase.placed.iter()) {
+    for body in &this_phase.placed {
         match body.section {
             Section::People => people_count += 1,
             Section::Vehicles => vehicles += 1,
@@ -275,36 +282,37 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     // `game.type` -- `ceil(quantity * 0.8)` at the shipped default -- so seven of those vehicles
     // were bodies the original never places.
     assert_eq!(
-        total_vehicles, 187,
+        // 2026-08-18: 187 -> 156, разница ровно 31 -- столько тел в строках `vehicles` с ПУСТОЙ
+        // колонкой фазы во всех 33 таблицах. Здесь техника сошлась БЕЗ ОСТАТКА, в отличие от
+        // общего числа: ни одна машина не была потеряна прежними двумя проходами на конкуренции
+        // за клетки. Разбор -- `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
+        total_vehicles,
+        156,
         "placed `Section::Vehicles` bodies across the whole shipped corpus at phase 0"
     );
 }
 
-/// FIXED (this task): `load_population` used to run its two `populate` passes -- the level-load
-/// sentinel (`phase == -1`) and the caller's own campaign phase -- against INDEPENDENT hex
-/// occupancy, so the second pass could claim a hex the first pass already gave to somebody else.
-/// A prior review pinned this as exactly 2 known collisions, `h_house` hex 1476
-/// (`patrol_drone_1`/`player`) and `lift` hex 1143 (`tom_1`/`tom`), both judged currently
-/// INVISIBLE for reasons unrelated to the bug itself (one side of each pair never rendered at the
-/// time: tech was believed to have no clip data, and the second `tom` is a never-resolving
-/// `Traders` row) -- but that review only ever checked phase 0. The tech half of that reasoning no
-/// longer holds: since M4 phase 3 a `Section::Vehicles` body renders like any other, so `h_house`
-/// hex 1476 would have been visible too had the shared-`Occupancy` fix not landed first.
+/// A SCRIPTED spawn (`phase == -1`, the selector `spawnz(X)` uses) must never seat a body on a hex
+/// the level's own load pass already gave to somebody else.
 ///
-/// **Sweeping every phase a shipped table actually references (`0..=`[`MAX_SHIPPED_PHASE`]) finds
-/// a THIRD collision that review missed, and this one is genuinely visible:** `h_house`'s own
-/// `specops` entry (level-load, zone `mercenaries`, quantity 4) and `mercenaries` entry (phase
-/// `2.3`, the SAME zone, quantity 4) claim the identical 4 hexes whenever the campaign phase
-/// reaches 2 or 3 -- both `Section::People` bodies that DO resolve and DO render. This is the
-/// actual "two characters fused onto one hex" bug a player can see mid-campaign, not merely a
-/// data-level fact invisible on screen.
+/// The order here is the order the game will run them in: the load pass at the campaign phase
+/// first, then the `-1` selection on top of the SAME [`Occupancy`] -- which is what the original
+/// does too, since `PoL::SpawnAct` spawns into the live map rather than into a fresh one
+/// (`docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §9). Both passes here are still
+/// `populate_into` calls, so this stays a pure `logic::spawn_runtime` property; the scripted
+/// entry point itself does not exist yet.
 ///
-/// `level::scene::load_population` now shares ONE [`Occupancy`] across both passes
-/// (`logic::spawn_runtime::populate_into`), so this must now hold at ZERO across every phase, not
-/// just print a number -- a regression back to independent occupancy would make this fail loudly
-/// instead of only being caught by luck.
+/// **Why it is worth a corpus sweep.** When the two passes ran against INDEPENDENT occupancy, a
+/// prior review pinned exactly 2 collisions at phase 0 -- `h_house` hex 1476
+/// (`patrol_drone_1`/`player`) and `lift` hex 1143 (`tom_1`/`tom`) -- and judged both invisible.
+/// Sweeping every phase a shipped table references (`0..=`[`MAX_SHIPPED_PHASE`]) finds a third that
+/// review missed and that is genuinely visible: `h_house`'s `specops` row (empty phase, zone
+/// `mercenaries`, quantity 4) and its `mercenaries` row (phase `2.3`, the SAME zone, quantity 4)
+/// claim the identical 4 hexes once the campaign reaches phase 2 or 3 -- both `Section::People`
+/// bodies that DO resolve and DO render. That is a real "two characters fused onto one hex" a
+/// player could see, and it is exactly the case `spawnz(specops)` will hit mid-campaign.
 #[test]
-fn the_two_spawn_passes_never_collide_on_a_hex_across_every_shipped_level_and_phase() {
+fn a_scripted_spawn_never_lands_on_a_hex_the_load_pass_already_claimed() {
     let base = game_dir();
     if !corpus_available(&base) {
         eprintln!("skip: KDR corpus not mounted");
@@ -337,12 +345,11 @@ fn the_two_spawn_passes_never_collide_on_a_hex_across_every_shipped_level_and_ph
             checks += 1;
             let mut rng = Lehmer::new(0xC0FF_EE42);
             let mut occupied = Occupancy::new(grid.hexes.len());
-            let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
-            let this_phase = populate_into(&table, &grid, &people, phase, &mut rng, &mut occupied);
-            let initial_hexes: BTreeSet<usize> =
-                initial.placed.iter().map(|body| body.hex).collect();
-            for body in &this_phase.placed {
-                if initial_hexes.contains(&body.hex) {
+            let at_load = populate_into(&table, &grid, &people, phase, &mut rng, &mut occupied);
+            let scripted = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
+            let load_hexes: BTreeSet<usize> = at_load.placed.iter().map(|body| body.hex).collect();
+            for body in &scripted.placed {
+                if load_hexes.contains(&body.hex) {
                     collisions.push(format!("{level} phase={phase}: hex {}", body.hex));
                 }
             }
@@ -353,12 +360,13 @@ fn the_two_spawn_passes_never_collide_on_a_hex_across_every_shipped_level_and_ph
         "expected at least one level with a readable grid/people/spawn table"
     );
     println!(
-        "phase -1 / phase N hex collisions across {checks} (level, phase) checks: {collisions:?}"
+        "load-pass / scripted-spawn hex collisions across {checks} (level, phase) checks: \
+         {collisions:?}"
     );
     assert!(
         collisions.is_empty(),
-        "the shared-occupancy fix must make this zero across every shipped level and every phase \
-         a real spawn table references: {collisions:?}"
+        "a shared `Occupancy` must make this zero across every shipped level and every phase a \
+         real spawn table references: {collisions:?}"
     );
 }
 
@@ -581,16 +589,264 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
          bodies",
         levels.len()
     );
+    // ⭐ Числа пересняты 2026-08-18, когда загрузка уровня перестала делать второй проход с
+    // `phase == -1`. Арифметика, сошедшаяся полностью (замер координатора, не рапорт агента):
+    //
+    //   было 912 = 800 (фаза 0) + 118 (пустая фаза) − 6
+    //
+    // 118 -- сумма `quantity` по строкам с ПУСТОЙ колонкой фазы во всех 33 таблицах
+    // `Scripts/Spawn/*.txt` (87 в `people`, 31 в `vehicles`); ровно они и уходят.
+    // А 6 -- тела, которые ДВА прохода теряли на конкуренции за клетки: проход `-1` занимал
+    // хексы зоны первым, и столько же строк фазы 0 не могли сесть. Сняв его, они садятся, и
+    // одно из них -- торговец, отчего `health_none_traders` не упал, а ВЫРОС на единицу.
+    // Техника сошлась без остатка: 187 − 31 = 156, см. второй тест этого файла.
     assert_eq!(
-        checked, 912,
+        checked, 800,
         "total placed bodies across the shipped corpus"
     );
     assert_eq!(
-        health_some, 898,
+        health_some, 785,
         "placed bodies that resolve a live HP pool"
     );
     assert_eq!(
-        health_none_traders, 14,
+        health_none_traders, 15,
         "placed Section::Traders bodies (never have HP)"
+    );
+}
+
+/// Every level name this file sweeps for a PROPERTY (as opposed to a golden count): the shipped
+/// roster plus the developer's `h_sandbox` sandbox, which `shipped_corpus` deliberately keeps out
+/// of the counted corpus but which the engine must still load correctly (`shipped_corpus`'s own
+/// module doc). A property that holds of the shipped data has no reason to stop holding on a map
+/// the owner copied out of `h_house`.
+fn levels_including_sandbox(base: &Path) -> Vec<String> {
+    let mut levels = shipped_levels(base);
+    let assets = Assets::new(base.to_path_buf());
+    for extra in ["h_sandbox"] {
+        if !levels.iter().any(|level| level == extra)
+            && load_spawn_table(&assets, extra).is_ok()
+            && assets.grid_bytes(extra).is_ok()
+        {
+            levels.push(extra.to_owned());
+        }
+    }
+    levels
+}
+
+/// The owner's own live-run bug, pinned: entering `h_house` must show **7** hostile bodies, not 21.
+///
+/// `Scripts/Spawn/h_house.txt` at phase `0` yields 5 controllers (`controller` twice,
+/// `controller_w`, `controller_w_n`, `controller_n`) plus 2 `patrol_drone`s — the drones' column
+/// says `2` and `ceil(2 * 0.8)` is still `2`, so difficulty changes nothing here. The other 14
+/// hostile bodies in that table sit on rows with an EMPTY `phase` column, i.e. rows only the script
+/// action `spawnz(X)` may place (`logic::spawn_runtime::phase_matches`' own doc). The port used to
+/// run a second spawn pass at `phase == -1` and place them at load, which is exactly the `7 + 14 =
+/// 21` the owner counted on screen.
+///
+/// The named absentees are the ones `__sys.act`'s `first_scene_act` spawns (`spawnz(specops)`,
+/// `spawnz(armored_vechicle)`, …) and the ones its ambush triggers add (`spawnz(loris)`): until
+/// `PoL::SpawnAct` exists in this port they must not be on the map at all. Their absence is the
+/// stock game's own "before the scene runs" state, not a loss.
+#[test]
+fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    let scene = match GameScene::load(Rc::clone(&assets), "h_house") {
+        Ok(scene) => scene,
+        Err(error) => {
+            eprintln!("skip: h_house failed to load ({error})");
+            return;
+        }
+    };
+    let hostiles: Vec<&str> = scene
+        .population_placements()
+        .iter()
+        .filter(|placement| placement.team == "enemy")
+        .map(|placement| placement.sys_name.as_str())
+        .collect();
+    println!("h_house @ phase 0 hostiles: {hostiles:?}");
+    assert_eq!(
+        hostiles.len(),
+        7,
+        "h_house at phase 0 must hold 5 controllers + 2 patrol drones and nothing else: {hostiles:?}"
+    );
+    for scripted in [
+        "specops",
+        "specops_1",
+        "specops_2",
+        "specops_3",
+        "armored_vechicle",
+        "loris",
+    ] {
+        assert!(
+            !hostiles.contains(&scripted),
+            "{scripted:?} sits on an empty-phase row: only `spawnz` may place it, never a level \
+             load -- got {hostiles:?}"
+        );
+    }
+}
+
+/// The corpus-wide form of the same rule: **no body from an empty-`phase` row may appear at a level
+/// load, on any map.**
+///
+/// `sub_54AA10` accepts an empty phase cell only for the argument `-1`, and `-1` is passed by the
+/// script entry (`sub_54B490`, vtable slot 12 = `PoL::SpawnAct`) alone; the level loader takes slot
+/// 11 (`sub_54DD60`) with the campaign-phase global. So the sets are disjoint by construction and
+/// this test is the wiring gate on that fact: it goes through the real
+/// [`GameScene::load`] and checks the loader's own placements, record by record, rather than
+/// re-deriving anything from `phase_matches` (which has its own unit tests and would happily agree
+/// with itself).
+///
+/// [ДАН] 94 rows across the shipped tables carry an empty `phase`, worth 117 bodies at the shipped
+/// default difficulty (118 raw, minus one on `cityhall` where `ceil(5 * 0.8) == 4`), 99 of them
+/// hostile. Those are the bodies this gate keeps off the maps until `PoL::SpawnAct` is ported.
+#[test]
+fn no_empty_phase_row_is_ever_placed_by_a_level_load() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base.clone()));
+    let levels = levels_including_sandbox(&base);
+    assert!(!levels.is_empty(), "expected at least one shipped level");
+
+    let mut offenders: Vec<String> = Vec::new();
+    let mut checked_levels = 0usize;
+    let mut script_only_rows = 0usize;
+    for level in &levels {
+        let Ok(table) = load_spawn_table(&assets, level) else {
+            continue;
+        };
+        let script_only: BTreeSet<usize> = table
+            .entries
+            .iter()
+            .filter(|entry| entry.phase.is_empty())
+            .map(|entry| entry.record)
+            .collect();
+        script_only_rows += script_only.len();
+        let scene = match GameScene::load(Rc::clone(&assets), level) {
+            Ok(scene) => scene,
+            Err(error) => {
+                println!("{level}: level itself failed to load ({error}), skipping");
+                continue;
+            }
+        };
+        checked_levels += 1;
+        for placement in scene.population_placements() {
+            if script_only.contains(&placement.record) {
+                offenders.push(format!(
+                    "{level}: record {} ({}) has an EMPTY phase column but was placed at load",
+                    placement.record, placement.sys_name
+                ));
+            }
+        }
+    }
+    println!(
+        "{checked_levels} levels checked, {script_only_rows} script-only (empty-phase) rows in \
+         their tables"
+    );
+    assert!(
+        checked_levels >= 30,
+        "expected the full shipped roster to load, got {checked_levels} levels"
+    );
+    assert!(
+        script_only_rows >= 90,
+        "the shipped tables carry 94 empty-phase rows; finding {script_only_rows} means the phase \
+         column stopped parsing, and this gate would then pass vacuously"
+    );
+    assert!(
+        offenders.is_empty(),
+        "an empty `phase` cell means `spawnz` and only `spawnz` may place that row: {offenders:?}"
+    );
+}
+
+/// **The player is not lost on any map** — the one risk in dropping the `phase == -1` pass.
+///
+/// A `player` row exists on exactly three shipped maps, and only one of them has an empty phase
+/// cell, so this test states both halves: wherever a `player` row passes the load's own phase
+/// filter, a `player` body must be placed; wherever the only `player` row is script-only, none may
+/// be, and the map is entered with a carried squad instead.
+///
+/// [ДАН] the shipped split, re-derived here from the tables rather than hardcoded, and pinned
+/// against the recon's own census: `h_house` and `h_sandbox` carry `player` at phase `0` (campaign
+/// start maps, where there is no squad to carry in yet, so the loader must seat him), `cybercenter`
+/// carries `player` with an EMPTY phase — that row belongs to the scene `cybr_tony_act_a/b`, which
+/// does `disappear(player) & spawnz(player)` to move the squad into different zones. Dropping the
+/// `-1` pass therefore cannot lose the player anywhere: on `cybercenter` he was never the load's to
+/// place.
+#[test]
+fn the_player_is_placed_on_every_map_whose_player_row_the_load_phase_accepts() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = Rc::new(Assets::new(base.clone()));
+    let levels = levels_including_sandbox(&base);
+    assert!(!levels.is_empty(), "expected at least one shipped level");
+
+    let mut with_player_row: Vec<String> = Vec::new();
+    let mut placed_at_load: Vec<String> = Vec::new();
+    let mut script_only: Vec<String> = Vec::new();
+    for level in &levels {
+        let Ok(table) = load_spawn_table(&assets, level) else {
+            continue;
+        };
+        let player_rows: Vec<&kdgame::logic::spawn::SpawnEntry> = table
+            .entries
+            .iter()
+            .filter(|entry| entry.section == Section::People && entry.people == "player")
+            .collect();
+        if player_rows.is_empty() {
+            continue;
+        }
+        with_player_row.push(level.clone());
+        let expected_at_load = player_rows
+            .iter()
+            .any(|entry| kdgame::logic::spawn_runtime::phase_matches(&entry.phase, 0));
+        let scene = match GameScene::load(Rc::clone(&assets), level) {
+            Ok(scene) => scene,
+            Err(error) => panic!("{level} carries a `player` row but failed to load: {error}"),
+        };
+        let seated = scene
+            .population_placements()
+            .iter()
+            .filter(|placement| placement.sys_name == "player")
+            .count();
+        if expected_at_load {
+            assert!(
+                seated >= 1,
+                "{level}: a `player` row passes the load's phase filter, so the loader must seat \
+                 him -- seated {seated}"
+            );
+            placed_at_load.push(level.clone());
+        } else {
+            assert_eq!(
+                seated, 0,
+                "{level}: the only `player` row is script-only (empty phase), so a level load must \
+                 NOT seat him -- that body belongs to `spawnz(player)`"
+            );
+            script_only.push(level.clone());
+        }
+    }
+    println!(
+        "maps with a `player` row: {with_player_row:?}; seated at load: {placed_at_load:?}; \
+         script-only: {script_only:?}"
+    );
+    assert_eq!(
+        placed_at_load,
+        ["h_house", "h_sandbox"],
+        "the two campaign-start maps must still seat the player themselves"
+    );
+    assert_eq!(
+        script_only,
+        ["cybercenter"],
+        "`cybercenter`'s `player` row is the one with an empty phase cell (the `cybr_tony_act` \
+         squad reshuffle), and it is the only one"
     );
 }

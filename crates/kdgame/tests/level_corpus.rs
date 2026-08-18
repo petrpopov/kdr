@@ -550,7 +550,18 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         // material the corpus never touched before, the grenade prop's
         // `textures/power_of_law/ammunition/grenade.tga`: 59 -> 60. Named rather than counted, so
         // a future change that quietly pulls in a DIFFERENT skin is not absorbed by the number.
-        60,
+        //
+        // ⭐ 2026-08-18: 60 -> 53. Загрузка уровня перестала делать второй проход расстановки с
+        // `phase == -1`, и с карт ушли 118 тел, которые в оригинале выставляет только скрипт
+        // (`spawnz`). Вместе с ними ушли и их скины: 36 видов встречаются ИСКЛЮЧИТЕЛЬНО в строках
+        // с пустой колонкой фазы (замер по всем 33 `Scripts/Spawn/*.txt`: `specops_2..5`,
+        // `stormtrooper_2..4`, `police_*_2`, `bik14`, `chill`, `gann`, все варианты `city_bus_*`,
+        // `patrol_drone_1`, `armored_vechicle_2`, `cyber_spider_2`, …), и большинство из них делит
+        // материалы с видами фазы 0 — поэтому различных сносок исчезло семь, а не тридцать шесть.
+        // Направление важнее числа: тел стало меньше, значит сносок могло только УБАВИТЬСЯ; рост
+        // здесь означал бы, что правка потянула чужой скин. Разбор —
+        // `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
+        53,
         "unexpected texture-extension fallback count across the shipped corpus"
     );
     // The one the round-3 prop map added, named: a count alone would let a different skin take
