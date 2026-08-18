@@ -16,11 +16,13 @@
 mod shipped_corpus;
 
 use kdgame::logic::locale::Locale;
+use kdgame::logic::locale2::Locale2;
 use kdgame::logic::pol::ast::{ActExpr, ActVerb, ActVerbKind, Decl, QuestField};
 use kdgame::logic::pol::journal::{
-    key_hash, Diary, QuestEntry, QuestLog, SCRIPT_FLAG, THEME_PARENT,
+    key_hash, Diary, NewsPool, QuestEntry, QuestLog, SCRIPT_FLAG, THEME_PARENT,
 };
 use kdgame::logic::pol::parse;
+use kdgame::logic::table::Table;
 use shipped_corpus::{game_dir, shipped_files};
 use std::path::PathBuf;
 
@@ -42,6 +44,13 @@ const LIVE_ERASEREC_CALLS: usize = 203;
 
 /// Distinct keys those 203 `eraserec` calls name.
 const LIVE_ERASEREC_KEYS: usize = 97;
+
+/// `add_news(...)` calls in the same population — 8 calls, 6 distinct profiles, which is what the
+/// recon report counted too.
+const LIVE_ADD_NEWS_CALLS: usize = 8;
+
+/// Distinct news profiles those 8 calls name. `_tom.act` names two of them twice.
+const LIVE_ADD_NEWS_PROFILES: usize = 6;
 
 // ---------------------------------------------------------------------------
 // the two behaviours
@@ -273,7 +282,10 @@ fn collect(file: &str, expr: &ActExpr, out: &mut Vec<(String, ActVerbKind, Vec<S
                     collect(file, inner, out);
                 }
             }
-            if matches!(verb.kind, ActVerbKind::AddRec | ActVerbKind::EraseRec) {
+            if matches!(
+                verb.kind,
+                ActVerbKind::AddRec | ActVerbKind::EraseRec | ActVerbKind::AddNews
+            ) {
                 out.push((file.to_owned(), verb.kind, idents(verb)));
             }
         }
@@ -314,12 +326,17 @@ fn the_live_campaign_writes_the_journal_this_many_times() {
         .iter()
         .filter(|(_, kind, _)| *kind == ActVerbKind::EraseRec)
         .count();
+    let news = calls
+        .iter()
+        .filter(|(_, kind, _)| *kind == ActVerbKind::AddNews)
+        .count();
     assert_eq!(adds, LIVE_ADDREC_CALLS);
     assert_eq!(erases, LIVE_ERASEREC_CALLS);
+    assert_eq!(news, LIVE_ADD_NEWS_CALLS);
 
     // Every call carries the arity its verb row declares: `addrec` three identifiers, `eraserec`
-    // one. A call that did not would have been dropped by the parser, so this also pins that the
-    // 101 are whole calls and not salvage.
+    // and `add_news` one. A call that did not would have been dropped by the parser, so this also
+    // pins that the 101 are whole calls and not salvage.
     for (file, kind, args) in &calls {
         let expected = if *kind == ActVerbKind::AddRec { 3 } else { 1 };
         assert_eq!(args.len(), expected, "{file}: {kind:?} has the wrong arity");
@@ -426,4 +443,57 @@ fn replaying_every_shipped_journal_write_leaves_no_diagnostic_text() {
         LIVE_ADDREC_CALLS - LIVE_ERASEREC_KEYS,
         "four quest keys the campaign never erases stay"
     );
+}
+
+/// ⭐ Every `add_news(...)` of the campaign names a row of the shipped `news.txt`, and every one of
+/// those rows has body text in `locale2.txt`.
+///
+/// A miss here is louder than a journal miss: `[ДИЗ]` `sub_52EA50` throws `CasusImprovisus` rather
+/// than showing a diagnostic. Measured: **8 calls, 6 distinct profiles, 6 of 6 resolve.**
+#[test]
+fn every_shipped_add_news_names_a_real_profile_with_real_text() {
+    let calls = journal_calls();
+    if calls.is_empty() {
+        return;
+    }
+    let news_path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Logic/news.txt");
+    let locale2_path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/pol/locale2.txt");
+    if !news_path.is_file() || !locale2_path.is_file() {
+        eprintln!("skip: news.txt / locale2.txt unavailable");
+        return;
+    }
+    let table = Table::parse("news.txt", &std::fs::read(&news_path).expect("read")).expect("parse");
+    let locale2 =
+        Locale2::parse("locale2.txt", &std::fs::read(&locale2_path).expect("read")).expect("parse");
+
+    let mut pool = NewsPool::new();
+    let mut names: Vec<&str> = Vec::new();
+    for (file, kind, args) in &calls {
+        if *kind != ActVerbKind::AddNews {
+            continue;
+        }
+        names.push(&args[0]);
+        pool.add(&table, &locale2, &args[0])
+            .unwrap_or_else(|error| panic!("{file}: {error}"));
+    }
+
+    assert_eq!(names.len(), LIVE_ADD_NEWS_CALLS);
+    assert_eq!(
+        pool.len(),
+        LIVE_ADD_NEWS_CALLS,
+        "the pool takes duplicates, and `_tom.act` really does add two of its news twice"
+    );
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), LIVE_ADD_NEWS_PROFILES);
+
+    for item in pool.items() {
+        assert!(
+            !item.text.is_empty(),
+            "{} has no news.<name>.news text in locale2",
+            item.sys_name
+        );
+        assert!(!item.channel.is_empty(), "{} has no channel", item.sys_name);
+        assert!(!item.image.is_empty(), "{} has no image", item.sys_name);
+    }
 }

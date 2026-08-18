@@ -5,7 +5,7 @@
 //! `JournalScreen` is **not** a diary the player writes: it is a two-level quest log —
 //! theme → entries — filled by the campaign scripts and by nothing else in shipped data.
 //!
-//! # Two objects, not one
+//! # Two objects behind one verb
 //!
 //! | original | here | what it is |
 //! |---|---|---|
@@ -15,6 +15,11 @@
 //! [`QuestLog`] owns both, because neither of the two writers (`sub_5CB7C0`, `sub_5CBCA0`) can do
 //! its job with only one of them, and a port that let them drift apart would lose records the
 //! script can no longer name.
+//!
+//! A third object lives here too and is NOT part of that pair: [`NewsPool`]
+//! (`AIUtilsDetail::NewsInfoPoolImp`, singleton `0x70FBE8`), which the script fills through
+//! `add_news(sys_name)` and the `NewsSheet` tab reads. It shares nothing with the diary but the
+//! screen it ends up on — and the fact that both are written by a `PoL` act and by nothing else.
 //!
 //! # `parent == 0` is the whole data model
 //!
@@ -63,7 +68,10 @@
 //!   "the diary changed" notification whose subscribers were not read. Nothing in the port listens
 //!   for it, and inventing a listener is how a feature gets silently disabled.
 
+use super::super::locale2::Locale2;
+use super::super::table::{Row, Table};
 use std::collections::BTreeMap;
+use std::fmt;
 
 /// The `parent` value that makes a record a theme. `[ДИЗ]` `0x5cb809`: the theme's `parent` field
 /// is written from `eax`, which the preceding `test eax, eax` / `jne` proved to be zero.
@@ -340,6 +348,155 @@ impl QuestLog {
     }
 }
 
+// ---------------------------------------------------------------------------
+// the news pool -- `add_news(...)`, the JournalScreen's fourth sheet
+// ---------------------------------------------------------------------------
+
+/// The `Scripts/Logic/` table `add_news` reads. Loaded through
+/// [`super::super::tables::load_logic_table`].
+pub const NEWS_TABLE: &str = "news";
+
+/// The columns `sub_52EDA0` binds BY NAME, throwing `CasusImprovisus` if one is absent.
+///
+/// ⚠️ `news` — the column that looks like it holds the text — is **not among them**, and in the
+/// shipped file it is `-` in all 64 rows (report §7.2). The text comes from the locale (see
+/// [`NewsInfo::fill`]). `phase` and `episode` are bound and then read by nobody: `sub_52F270` does
+/// not touch them, and who filters news by episode is UNRESOLVED (report §6.3). They are named
+/// here because the original refuses to load the table without them.
+pub const NEWS_COLUMNS: [&str; 5] = ["sys_name", "phase", "episode", "channel", "image"];
+
+/// ≙ `AIUtilsDetail::NewsInfo` (vtable `0x691034`): one news item as the sheet shows it.
+///
+/// The original's object is 52 bytes: a vptr and four `STL::string`s. The four are exactly these
+/// fields — `sub_52F270` writes `+4`, `+16`, `+28`, `+40` and nothing else.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewsInfo {
+    /// `+4` — the row's own key, the name `add_news(...)` was called with.
+    pub sys_name: String,
+    /// `+16` — the body text, from the locale (NOT from the table).
+    pub text: String,
+    /// `+28` — base name of a picture under `pictures/interface/JournalScreen/News/`.
+    pub image: String,
+    /// `+40` — the channel caption, already Russian in the table (`Канал: RT16`), not a key.
+    pub channel: String,
+}
+
+impl NewsInfo {
+    /// ≙ `sub_52F270` (`0x52F270`) — build one item out of a table row plus the locale overlay.
+    ///
+    /// The locale key is assembled, not stored: `"news." + sys_name + ".news"`
+    /// (`sub_404920`/`sub_404100` in the original), and looked up in `locale2`
+    /// (`sub_5C31D0`/`sub_5C31A0`), whose miss is a silent empty string — unlike the journal's
+    /// locale, which prints its miss. All 64 shipped rows have a key.
+    #[must_use]
+    pub fn fill(row: &Row<'_>, locale2: &Locale2) -> NewsInfo {
+        let sys_name = row.get("sys_name").unwrap_or_default().trim().to_owned();
+        NewsInfo {
+            text: locale2.field_owned(NEWS_TABLE, &sys_name, NEWS_TABLE),
+            image: row.get("image").unwrap_or_default().trim().to_owned(),
+            channel: row.get("channel").unwrap_or_default().trim().to_owned(),
+            sys_name,
+        }
+    }
+}
+
+/// Why [`NewsPool::add`] could not take a name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NewsError {
+    /// The table has no row with this `sys_name`. ≙ the `CasusImprovisus` `sub_52EA50` throws with
+    /// the message `NewsInfoReader: не найден profile для <NAME>!` (`[ДИЗ]` `0x52eb38`–`0x52eb57`,
+    /// literals at `0x691064` and `0x6905F8`).
+    UnknownProfile(String),
+    /// A column `sub_52EDA0` binds by name is missing from the table — the original refuses to
+    /// load it at all (`[КОРПУС]`, report §3.2).
+    MissingColumn(&'static str),
+}
+
+impl fmt::Display for NewsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NewsError::UnknownProfile(name) => {
+                write!(formatter, "NewsInfoReader: no news profile for <{name}>!")
+            }
+            NewsError::MissingColumn(column) => {
+                write!(formatter, "news.txt has no column {column}")
+            }
+        }
+    }
+}
+
+/// ≙ `AIUtilsDetail::NewsInfoPoolImp`, the lazy singleton at `0x70FBE8` (`sub_52BB00`): the news
+/// the player has been given, in the order the campaign gave them.
+///
+/// A `Vec`, because the original is one: `sub_52DC30` measures its size as `(end - begin) / 52`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewsPool {
+    items: Vec<NewsInfo>,
+}
+
+impl NewsPool {
+    /// An empty pool.
+    #[must_use]
+    pub fn new() -> NewsPool {
+        NewsPool::default()
+    }
+
+    /// ≙ slot 3, `sub_52E930` → `sub_52EA50` (`0x52EA50`) — the `add_news(sys_name)` of the script.
+    ///
+    /// `[ДИЗ]` the scan starts at row **1** (`0x52eac3 cmp ebx, edi` with `edi = 1`, the header
+    /// skipped) and walks to the end comparing `sys_name` by size and then bytes
+    /// (`0x52eafc`, `0x52eb1e`). On a hit it fills (`0x52ebcc call 0x52f270`) and hands the item to
+    /// the acceptor (`0x52ebdd call [eax + 4]`), which is the `push_back`; on a miss it builds the
+    /// message and throws.
+    ///
+    /// ⚠️ **There is no duplicate check on the way in.** The loop's only test is the name
+    /// comparison, and a hit jumps straight to fill-and-accept, so `add_news(x)` twice really does
+    /// put `x` in the pool twice. Shipped data calls `add_news` 8 times with 6 distinct names.
+    ///
+    /// The EMPTY name is filtered one level up, in the act: `[ДИЗ]` `sub_6308C0` `0x6308c9
+    /// string::empty()` / `0x6308d1 jne` skips the pool entirely. That gate belongs to
+    /// `PoL::AddNewsAct`, not here, for the same reason locale resolution does — see the module doc.
+    ///
+    /// # Errors
+    /// [`NewsError::UnknownProfile`] when the table has no such row, [`NewsError::MissingColumn`]
+    /// when the table is missing one of [`NEWS_COLUMNS`].
+    pub fn add(
+        &mut self,
+        table: &Table,
+        locale2: &Locale2,
+        sys_name: &str,
+    ) -> Result<&NewsInfo, NewsError> {
+        for column in NEWS_COLUMNS {
+            if table.column_index(column).is_none() {
+                return Err(NewsError::MissingColumn(column));
+            }
+        }
+        let row = table
+            .rows()
+            .find(|row| row.get("sys_name").unwrap_or_default().trim() == sys_name)
+            .ok_or_else(|| NewsError::UnknownProfile(sys_name.to_owned()))?;
+        self.items.push(NewsInfo::fill(&row, locale2));
+        Ok(self.items.last().expect("just pushed"))
+    }
+
+    /// Every item, oldest first — ≙ slot 5, `CreateIterator` (`sub_5292D0`).
+    #[must_use]
+    pub fn items(&self) -> &[NewsInfo] {
+        &self.items
+    }
+
+    /// ≙ slot 2, `sub_52FB50`: how many items the pool holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+}
+
 /// ≙ `sub_5CB3B0`'s hash loop (`0x5CB3B0`) — the hash BOTH this index and the locale tables use.
 ///
 /// `[ДИЗ]` `0x5cb3d8`–`0x5cb3e4`, over `size()` bytes of the string:
@@ -380,6 +537,95 @@ pub fn key_hash(key: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logic::table::encode_cp1251;
+
+    /// A two-row `news.txt` in the shipped shape: six columns, the header first, `news` dead.
+    fn news_table() -> Table {
+        Table::parse(
+            "news.txt",
+            &encode_cp1251(
+                "sys_name\tnews\tepisode\tphase\tchannel\timage\r\n\
+                 news_01_rt\t-\t0\t2.3\tКанал: RT16\tnews_01_rt\r\n\
+                 news_07_ug\t-\t0\t0.1\tКанал: UG\tnews_07_ug\r\n",
+            ),
+        )
+        .expect("parse")
+    }
+
+    fn news_locale2() -> Locale2 {
+        Locale2::parse(
+            "locale2.txt",
+            &encode_cp1251(
+                "sys_id\ttext\r\n\
+                 news.news_01_rt.news\tКомпания Нохомото...\r\n",
+            ),
+        )
+        .expect("parse")
+    }
+
+    #[test]
+    fn add_news_takes_the_text_from_the_locale_and_the_rest_from_the_table() {
+        let (table, locale2) = (news_table(), news_locale2());
+        let mut pool = NewsPool::new();
+
+        let item = pool.add(&table, &locale2, "news_01_rt").expect("added");
+
+        assert_eq!(item.sys_name, "news_01_rt");
+        assert_eq!(item.text, "Компания Нохомото...");
+        assert_eq!(item.channel, "Канал: RT16");
+        assert_eq!(item.image, "news_01_rt");
+    }
+
+    #[test]
+    fn a_news_row_without_a_locale_key_is_silently_blank() {
+        // `locale2`'s miss is the empty string, not a diagnostic -- the opposite of the journal's
+        // own locale. The dead `news` column of the table is NOT a fallback: nothing binds it.
+        let (table, locale2) = (news_table(), news_locale2());
+        let mut pool = NewsPool::new();
+
+        let item = pool.add(&table, &locale2, "news_07_ug").expect("added");
+
+        assert_eq!(item.text, "");
+        assert_eq!(item.channel, "Канал: UG");
+    }
+
+    #[test]
+    fn the_same_news_can_be_added_twice() {
+        // `[ДИЗ]` `sub_52EA50` has no duplicate check; a hit goes straight to fill-and-accept.
+        let (table, locale2) = (news_table(), news_locale2());
+        let mut pool = NewsPool::new();
+        pool.add(&table, &locale2, "news_01_rt").expect("added");
+        pool.add(&table, &locale2, "news_01_rt").expect("added");
+        assert_eq!(pool.len(), 2);
+    }
+
+    #[test]
+    fn an_unknown_news_name_is_an_error_not_a_blank_item() {
+        let (table, locale2) = (news_table(), news_locale2());
+        let mut pool = NewsPool::new();
+
+        let error = pool
+            .add(&table, &locale2, "news_99")
+            .expect_err("no such row");
+
+        assert_eq!(error, NewsError::UnknownProfile("news_99".to_owned()));
+        assert!(pool.is_empty(), "a throw leaves the pool untouched");
+    }
+
+    #[test]
+    fn a_table_missing_a_bound_column_is_refused() {
+        let table = Table::parse(
+            "news.txt",
+            &encode_cp1251("sys_name\tnews\r\nnews_01_rt\t-\r\n"),
+        )
+        .expect("parse");
+        let mut pool = NewsPool::new();
+
+        assert_eq!(
+            pool.add(&table, &news_locale2(), "news_01_rt"),
+            Err(NewsError::MissingColumn("phase"))
+        );
+    }
 
     #[test]
     fn one_addrec_makes_a_theme_and_one_entry_under_it() {
