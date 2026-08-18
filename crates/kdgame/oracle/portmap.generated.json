@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4809,
-  "distinct_addresses": 2244,
-  "distinct_symbols": 1634,
+  "entries": 4865,
+  "distinct_addresses": 2265,
+  "distinct_symbols": 1642,
   "wired_false": 108,
-  "verified_gold": 299,
-  "verified_test": 2403,
-  "verified_none": 2107,
+  "verified_gold": 307,
+  "verified_test": 2415,
+  "verified_none": 2143,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -29,6 +29,7 @@
   ],
   "gold_tables": [
    "act_keywords",
+   "act_names",
    "act_tokens",
    "ammo_cost",
    "combat_hostile_faction",
@@ -17588,7 +17589,7 @@
   {
    "rva_fn": "sub_4FB390",
    "ours": "logic::pol::counter::Registry::counter_initial",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:113",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:120",
    "role": "The value `Init` returns to. ≙ slot 12, `0x4FB390`.",
    "verified": "none",
    "wired": false,
@@ -19070,7 +19071,7 @@
   {
    "rva_fn": "sub_5164E0",
    "ours": "logic::pol::counter::Registry::counter_value",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:107",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:114",
    "role": "Current value. ≙ slot 10, `0x5164E0`.",
    "verified": "test",
    "wired": true,
@@ -45849,6 +45850,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C1BE0",
+   "ours": "logic::pol::registry::RegistryBuilder",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:364",
+   "role": "Collects the parsed files and turns them into a [`Registry`].",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5C1BE0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C1E80",
    "ours": "level::scene::GameScene::grid_overlay_layers",
    "at": "crates/kdgame/src/level/scene.rs:4454",
@@ -46805,6 +46817,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C7A40",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C7A40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C8420",
    "ours": "logic::pol",
    "at": "crates/kdgame/src/logic/pol/mod.rs:1",
@@ -46839,8 +46862,30 @@
   },
   {
    "rva_fn": "sub_5C8420",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C8420",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C8420",
+   "ours": "logic::pol::registry::Registry::resolve_act_refs",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1131",
+   "role": "Check every `REF_ACT` against the name table. Resolution itself happens at run time through",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5C8420",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C8420",
    "ours": "logic::pol::registry::RegistryBuilder",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:243",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:364",
    "role": "Collects the parsed files and turns them into a [`Registry`].",
    "verified": "test",
    "wired": true,
@@ -46894,9 +46939,31 @@
   },
   {
    "rva_fn": "sub_5C97D0",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C97D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C97D0",
+   "ours": "logic::pol::registry::Registry::resolve_act_refs",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1131",
+   "role": "Check every `REF_ACT` against the name table. Resolution itself happens at run time through",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C97D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C97D0",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:291",
-   "role": "The key a name is looked up by. The original lower-cases it (`sub_5C97D0`), so `Husky` and",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
    "cited_as": "sub_5C97D0",
@@ -46904,10 +46971,21 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C9840",
+   "ours": "logic::pol::registry::key",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "role": "The key a name is looked up by, lower-cased.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x5C9840",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5CA090",
    "ours": "logic::pol::registry",
    "at": "crates/kdgame/src/logic/pol/registry.rs:1",
-   "role": "The object registry: one namespace for the whole campaign, and name resolution as a phase of",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5CA090",
@@ -46915,14 +46993,399 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5CA0D0",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA0D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA0D0",
+   "ours": "logic::pol::registry::Registry::resolve_act_refs",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1131",
+   "role": "Check every `REF_ACT` against the name table. Resolution itself happens at run time through",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA0D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA2C0",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA2C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA2C0",
+   "ours": "logic::pol::registry::key",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "role": "The key a name is looked up by, lower-cased.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5CA2C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA330",
+   "ours": "logic::pol::registry::key",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "role": "The key a name is looked up by, lower-cased.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x5CA330",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA3C8",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CA3C8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA40B",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CA40B",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA40B",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CA40B",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA4A4",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CA4A4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA4A4",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CA4A4",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA620",
+   "ours": "logic::pol::counter::CounterId",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:52",
+   "role": "Where the port keeps a counter's body — an index into [`Registry`]'s counter arena.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA620",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA620",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA620",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA620",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5CA620",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA620",
+   "ours": "logic::pol::registry::ObjectId",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA620",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA620",
+   "ours": "logic::pol::registry::ObjectId::index",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:102",
+   "role": "The index into the live-object vector. ≙ `id & 0xFFFFFF` of `sub_5CA620`.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5CA620",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_5CA620",
+   "ours": "logic::pol::registry::Registry::declare",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:765",
+   "role": "Give one declaration its object, its id, and its entry in the name table.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA620",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA620",
+   "ours": "logic::pol::registry::Registry::push_cond",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:953",
+   "role": "Add one condition node to the arena and index it by whichever leaf list it belongs to.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CA620",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA620",
+   "ours": "logic::pol::registry::Registry::register",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:838",
+   "role": "Put one freshly built object into T3 and its name into the table.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CA620",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5CAB90",
    "ours": "logic::pol::registry",
    "at": "crates/kdgame/src/logic/pol/registry.rs:1",
-   "role": "The object registry: one namespace for the whole campaign, and name resolution as a phase of",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5CAB90",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAB90",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5CAB90",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAB90",
+   "ours": "logic::pol::registry::ObjectId",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CAB90",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAB90",
+   "ours": "logic::pol::registry::key",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "role": "The key a name is looked up by, lower-cased.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5CAB90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CABC1",
+   "ours": "logic::pol::counter::CounterId",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:52",
+   "role": "Where the port keeps a counter's body — an index into [`Registry`]'s counter arena.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CABC1",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CABC1",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CABC1",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CABC1",
+   "ours": "logic::pol::registry::ObjectId",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CABC1",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CABC1",
+   "ours": "logic::pol::registry::Registry::register",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:838",
+   "role": "Put one freshly built object into T3 and its name into the table.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CABC1",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CABCA",
+   "ours": "logic::pol::counter::CounterId",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:52",
+   "role": "Where the port keeps a counter's body — an index into [`Registry`]'s counter arena.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CABCA",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CABCA",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CABCA",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CABCA",
+   "ours": "logic::pol::registry::ObjectId",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CABCA",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAC28",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CAC28",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAC28",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CAC28",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAC2A",
+   "ours": "logic::pol::counter::CounterId",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:52",
+   "role": "Where the port keeps a counter's body — an index into [`Registry`]'s counter arena.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CAC2A",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAC2A",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CAC2A",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAC2A",
+   "ours": "logic::pol::registry::ObjectId",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CAC2A",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAC2A",
+   "ours": "logic::pol::registry::Registry::register",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:838",
+   "role": "Put one freshly built object into T3 and its name into the table.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5CAC2A",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CAC77",
+   "ours": "logic::pol::registry::key",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "role": "The key a name is looked up by, lower-cased.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x5CAC77",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -46934,6 +47397,28 @@
    "wired": true,
    "cited_as": "sub_5CB3B0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CB3B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
+   "ours": "logic::pol::registry::key",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "role": "The key a name is looked up by, lower-cased.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5CB3B0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -47019,7 +47504,7 @@
   {
    "rva_fn": "sub_5DA780",
    "ours": "logic::pol::registry::Registry::build_cond",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:723",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:982",
    "role": "Build one condition subtree and wire its subscriptions. ≙ the dispatcher `sub_5DA780` plus",
    "verified": "none",
    "wired": true,
@@ -47036,6 +47521,50 @@
    "wired": true,
    "cited_as": "sub_5EA860",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5F6730",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5F6730",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5F6730",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5F6730",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5F6DE0",
+   "ours": "logic::pol::registry",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5F6DE0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5F6DE0",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5F6DE0",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -47809,10 +48338,76 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_61FD20",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x61FD20",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_61FD20",
+   "ours": "logic::pol::registry::Registry::declare",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:765",
+   "role": "Give one declaration its object, its id, and its entry in the name table.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x61FD20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_620130",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x620130",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_620130",
+   "ours": "logic::pol::registry::Registry::declare",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:765",
+   "role": "Give one declaration its object, its id, and its entry in the name table.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x620130",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_621B80",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x621B80",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_621B80",
+   "ours": "logic::pol::registry::Registry::declare",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:765",
+   "role": "Give one declaration its object, its id, and its entry in the name table.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x621B80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_6237B0",
    "ours": "logic::pol::registry",
    "at": "crates/kdgame/src/logic/pol/registry.rs:1",
-   "role": "The object registry: one namespace for the whole campaign, and name resolution as a phase of",
+   "role": "The object registry: one namespace for the whole campaign, one id counter, one vector of live",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_6237B0",
@@ -47820,9 +48415,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6237B0",
+   "ours": "logic::pol::registry::DuplicateName",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "role": "Two declarations of one name.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_6237B0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_626250",
    "ours": "logic::pol::registry::TriggerNode",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:81",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:146",
    "role": "One trigger. ≙ `PoL::Trigger`, constructor `0x626250`, callback `0x6265D0`.",
    "verified": "none",
    "wired": true,
@@ -47833,7 +48439,7 @@
   {
    "rva_fn": "sub_6265D0",
    "ours": "logic::pol::registry::Registry::trigger_notify",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:496",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:734",
    "role": "The condition under this trigger published a new state. ≙ `0x6265D0`.",
    "verified": "none",
    "wired": true,
@@ -47844,7 +48450,7 @@
   {
    "rva_fn": "sub_6265D0",
    "ours": "logic::pol::registry::TriggerNode",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:81",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:146",
    "role": "One trigger. ≙ `PoL::Trigger`, constructor `0x626250`, callback `0x6265D0`.",
    "verified": "none",
    "wired": true,
@@ -47866,7 +48472,7 @@
   {
    "rva_fn": "sub_6295B0",
    "ours": "logic::pol::cond::Registry::notify_cond",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:315",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:316",
    "role": "Walk the notification list. ≙ `0x6295B0`.",
    "verified": "none",
    "wired": true,
@@ -47877,7 +48483,7 @@
   {
    "rva_fn": "sub_6295B0",
    "ours": "logic::pol::counter::Registry::notify_counter",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:207",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:214",
    "role": "Tell every comparison built on this counter to recompute. ≙ `0x6295B0` over `+12`.",
    "verified": "none",
    "wired": true,
@@ -47965,7 +48571,7 @@
   {
    "rva_fn": "sub_62B750",
    "ours": "logic::pol::cond::Registry::cond_recompute",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:256",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:257",
    "role": "Re-derive one node and publish the result if it moved. ≙ the `onChildChanged` callbacks",
    "verified": "test",
    "wired": true,
@@ -47987,7 +48593,7 @@
   {
    "rva_fn": "sub_62BA50",
    "ours": "logic::pol::cond::Registry::cond_recompute",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:256",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:257",
    "role": "Re-derive one node and publish the result if it moved. ≙ the `onChildChanged` callbacks",
    "verified": "test",
    "wired": true,
@@ -47998,7 +48604,7 @@
   {
    "rva_fn": "sub_62BE70",
    "ours": "logic::pol::counter::Registry::counter_dec",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:143",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:150",
    "role": "`value -= 1`, but only while the dec gate is open. ≙ slot 9, `0x62BE70`.",
    "verified": "none",
    "wired": true,
@@ -48009,7 +48615,7 @@
   {
    "rva_fn": "sub_62BE90",
    "ours": "logic::pol::counter::Registry::counter_inc",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:132",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:139",
    "role": "`value += 1`, but only while the inc gate is open. ≙ slot 8, `0x62BE90`.",
    "verified": "test",
    "wired": true,
@@ -48031,7 +48637,7 @@
   {
    "rva_fn": "sub_62BEB0",
    "ours": "logic::pol::counter::Registry::counter_init",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:179",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:186",
    "role": "`value = initial` with NO notification. ≙ slot 6, `0x62BEB0`.",
    "verified": "none",
    "wired": false,
@@ -48043,7 +48649,7 @@
   {
    "rva_fn": "sub_62BEB0",
    "ours": "logic::pol::counter::Registry::counter_reset",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:170",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:177",
    "role": "Back to the initial value, notifying subscribers. This is what `reset(X)` needs.",
    "verified": "test",
    "wired": true,
@@ -48054,7 +48660,7 @@
   {
    "rva_fn": "sub_62BEF0",
    "ours": "logic::pol::counter::Registry::counter_set",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:123",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:130",
    "role": "Write the counter and, **if the value really moved**, push the change into the graph.",
    "verified": "test",
    "wired": true,
@@ -48076,7 +48682,7 @@
   {
    "rva_fn": "sub_62E2A0",
    "ours": "logic::pol::cond::Registry::cond_pulse",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:282",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:283",
    "role": "Up and straight back down, both halves notified. ≙ the signal handler body at `0x62E2A0`.",
    "verified": "none",
    "wired": true,
@@ -48120,7 +48726,7 @@
   {
    "rva_fn": "sub_62F4F0",
    "ours": "logic::pol::cond::Registry::cond_recompute",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:256",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:257",
    "role": "Re-derive one node and publish the result if it moved. ≙ the `onChildChanged` callbacks",
    "verified": "test",
    "wired": true,
@@ -48131,7 +48737,7 @@
   {
    "rva_fn": "sub_62F500",
    "ours": "logic::pol::cond::Registry::cond_init_all",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:331",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:332",
    "role": "Compute every condition once, quietly, children before parents. ≙ the constructor-time",
    "verified": "none",
    "wired": true,
@@ -48142,7 +48748,7 @@
   {
    "rva_fn": "sub_62F510",
    "ours": "logic::pol::cond::Registry::cond_init_all",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:331",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:332",
    "role": "Compute every condition once, quietly, children before parents. ≙ the constructor-time",
    "verified": "none",
    "wired": true,
@@ -48153,7 +48759,7 @@
   {
    "rva_fn": "sub_62F5B4",
    "ours": "logic::pol::cond::compare",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:192",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:193",
    "role": "The six comparison operators, signed. ≙ the jump table at `0x62F5B4`.",
    "verified": "test",
    "wired": true,
@@ -48164,7 +48770,7 @@
   {
    "rva_fn": "sub_62F650",
    "ours": "logic::pol::cond::CondNode",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:160",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:161",
    "role": "One condition node. ≙ `PoL::Condition`, constructor `0x62F650`.",
    "verified": "none",
    "wired": true,
@@ -48175,7 +48781,7 @@
   {
    "rva_fn": "sub_62F730",
    "ours": "logic::pol::cond::Registry::cond_set_enabled",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:293",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:294",
    "role": "Enable or disable publication. ≙ v-table hooks 8 and 9.",
    "verified": "none",
    "wired": false,
@@ -48198,7 +48804,7 @@
   {
    "rva_fn": "sub_630530",
    "ours": "logic::pol::counter::Registry::counter_pulse",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:190",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:197",
    "role": "Raise the counter by `delta` and drop it straight back, producing two waves of notification",
    "verified": "test",
    "wired": true,
@@ -48877,6 +49483,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x681258",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6812A8",
+   "ours": "logic::pol::registry::key",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "role": "The key a name is looked up by, lower-cased.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x6812a8",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -51462,7 +52079,7 @@
   {
    "rva_fn": "sub_69A420",
    "ours": "logic::pol::counter::CounterNode",
-   "at": "crates/kdgame/src/logic/pol/counter.rs:57",
+   "at": "crates/kdgame/src/logic/pol/counter.rs:64",
    "role": "One counter. ≙ `PoL::UsualCounter`, v-table `0x69A420`.",
    "verified": "none",
    "wired": true,

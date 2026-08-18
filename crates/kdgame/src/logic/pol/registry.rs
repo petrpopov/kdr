@@ -1,23 +1,61 @@
-//! The object registry: one namespace for the whole campaign, and name resolution as a phase of
-//! its own.
+//! The object registry: one namespace for the whole campaign, one id counter, one vector of live
+//! objects.
 //!
-//! ≙ the quest server singleton `dword_711328` (accessor `sub_5CA090`), which holds every
-//! persistent `PoL::` object in a vector indexed by `id & 0xFFFFFF`, plus the name table that
-//! produces those ids by hashing the name (`sub_6237B0` → `sub_5CAB90`). Recon:
-//! `docs/audit/recon-script-02-triggers.md` §2.0, §2.8, §2.9.
+//! ≙ the quest-server singleton `dword_711328` (accessor `sub_5CA090`) and the three containers it
+//! reaches. Recon: `docs/audit/recon-script-07-object-registry.md`, with
+//! `docs/audit/recon-script-02-triggers.md` §2.0, §2.8, §2.9 for the classes themselves.
+//!
+//! # The original keeps THREE containers, and two of them disagree
+//!
+//! | | what | where | key | duplicate policy |
+//! |---|---|---|---|---|
+//! | **T1** | the table of declared names | global `dword_71132C`: three dwords `begin`/`end`/`end_of_storage`, i.e. a `std::vector` kept SORTED and searched with `lower_bound` (`sub_5C7A40`, element stride 16) | `std::string`, lower-cased | inserted only when the name is absent — the FIRST declaration wins |
+//! | **T2** | name → persistent id | the server's `+0x2C` hash map | `std::string`, case left alone | the node's id is overwritten with a freshly issued one — the LAST declaration wins |
+//! | **T3** | every live object | the server's `+0x74` dense vector, indexed by `id & 0xFFFFFF` | the id | none possible, ids are unique |
+//!
+//! T1's policy is `sub_5CA2C0` byte for byte: [ДИЗ] `0x5CA3C8 cmp edi, [eax+4]` / `je` → insert,
+//! then the two lengths, then `char_traits::compare`, and on EQUAL [ДИЗ] `0x5CA40B je 0x5CA4A4`
+//! jumps past the whole insert block straight into the epilogue — no overwrite, no erase, no
+//! second `lower_bound`. T2's is `sub_5CAB90`: the "found" branch (`add eax, 0x10`) and the
+//! "created" branch (`add eax, 0xC`) both fall onto [ДИЗ] `0x5CAC28 mov [eax], edi`, `edi` being
+//! the id just issued.
+//!
+//! ⚠️ **Which declaration kind travels through which container is UNRESOLVED** (R7 §3.1). The one
+//! path proven end to end is the trigger rule — `sub_5F6730` → `sub_5F6DE0` → `sub_6237B0` →
+//! `sub_5CAB90`, i.e. T2, i.e. last wins — so last wins is what the port does, campaign-wide.
+//!
+//! # The id is a counter, not a hash of the name
+//!
+//! ```text
+//! 0x5CABC1  mov edi, [esi]        ; edi = server[0] -- the counter
+//! 0x5CABCA  or  edi, 0x4000000    ; a kind tag in bit 26
+//! 0x5CAC28  mov [eax], edi        ; the id goes into the name node
+//! 0x5CAC2A  inc dword ptr [esi]   ; ++server[0]
+//! ```
+//!
+//! [ДИЗ] `sub_5CAB90`. `sub_5CA620` then indexes T3 with `id & 0xFFFFFF` — with the ORDINAL — and
+//! grows that vector to `(id & 0xFFFFFF) + 1` entries [ПСК]. The hash `h = c + 5*h` of
+//! `sub_5CB3B0` is the STL container's own bucket hash: it never leaves the container and is not
+//! an identifier. An earlier reading of this module ("the id is the hash of the name") was refuted
+//! by those four instructions, and so was the explanation it gave for forward references.
 //!
 //! # Why name resolution is a separate phase
 //!
-//! Because a forward reference is NORMAL in the shipped data, not an edge case. The original
-//! derives an object's id from the HASH of its name, so a reference can hand out the id of an
-//! object that does not exist yet and the object drops into that same slot later. `strigger
-//! bartolomiu_2_pass` refers to a quest declared below it; `__sys.act` refers to acts declared in
-//! other files entirely.
+//! Because a forward reference is NORMAL in the shipped data, not an edge case: `strigger
+//! bartolomiu_2_pass` names a quest declared below it, and `__sys.act` names acts declared in other
+//! files entirely.
 //!
-//! The port therefore walks the campaign twice: pass one gives every declared name a slot, pass two
-//! builds the bodies and resolves every reference against the now-complete name table. There is one
-//! namespace for all files, and the files are visited in sorted order, because the original
-//! enumerates `scripts/acts/` and `std::sort`s the list before parsing any of it.
+//! The original answers that with a DEFERRED LIST. `sub_5C8420` parses the whole of
+//! `scripts/acts/` and only then walks a circular list, looking each entry's name up in T1
+//! (`sub_5C97D0`) and patching it in (`sub_5CA0D0`) [ПСК 0x5C8420:225..265]. The port declares
+//! every name in pass one and builds every body in pass two: the same "resolve afterwards" shape,
+//! but it defers EVERY reference instead of only the ones that failed. There is one namespace for
+//! all files, and the files are visited in sorted order, because the original enumerates
+//! `scripts/acts/` and `std::sort`s the list before parsing any of it.
+//!
+//! ⚠️ Who puts entries on that deferred list is UNRESOLVED (R7 §3.5), and what exactly
+//! `sub_5CA0D0` substitutes is UNRESOLVED (R7 §3.2). Rewriting the two passes into a deferred list
+//! before those are answered would trade one guess for another.
 //!
 //! # A broken reference is not fatal
 //!
@@ -44,19 +82,46 @@ use crate::logic::pol::ast::{
     Script, TaskExpr, TriggerDef,
 };
 
-/// Index of a trigger in the [`Registry`] arena. ≙ persistent type 22.
+/// A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.
+///
+/// ONE counter serves every kind: [ДИЗ] `0x5CABC1 mov edi, [esi]` reads `server[0]`, `0x5CAC2A inc
+/// dword ptr [esi]` bumps it, and [ДИЗ] `0x5CABCA or edi, 0x4000000` puts a kind tag in bit 26
+/// which `sub_5CA620` masks straight back off (`id & 0xFFFFFF`) to index T3. So an id is an
+/// ORDINAL, and two objects of different kinds can never share one.
+///
+/// The port stores the ordinal alone, without the tag. That `or` is the only occurrence of
+/// `0x4000000` in the whole image [ДИЗ], so the tag values of the other 31 factories are
+/// UNRESOLVED (R7 §3.3/§3.4) — and the only place an id would ever be observable is a save file,
+/// which the port does not write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectId(u32);
+
+impl ObjectId {
+    /// The index into the live-object vector. ≙ `id & 0xFFFFFF` of `sub_5CA620`.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// Where the port keeps a trigger's body. ≙ persistent type 22.
+///
+/// ⚠️ Not the object's identity: that is [`ObjectId`], and it comes from the one campaign-wide
+/// counter. This is an index into the port's per-kind storage — the equivalent of the original's
+/// raw `PoL::Trigger*`, which T3 holds under the object's id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TriggerId(pub(super) u32);
 
-/// Index of an act body — a named `NAME = <act>;` or the right-hand side of a trigger.
+/// Where the port keeps an act body — a named `NAME = <act>;` or the right-hand side of a trigger.
+/// See [`TriggerId`] for why this is storage and not identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActId(pub(super) u32);
 
-/// Index of a quest. A slot and a parsed body; the machine that drives it is session B.
+/// Where the port keeps a quest: a slot and a parsed body; the machine that drives it is session B.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct QuestId(pub(super) u32);
 
-/// Index of a top-level named task. Zero shipped occurrences at top level.
+/// Where the port keeps a top-level named task. Zero shipped occurrences at top level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TaskId(pub(super) u32);
 
@@ -165,15 +230,72 @@ pub struct UnresolvedRef {
 
 /// Two declarations of one name.
 ///
-/// The later declaration wins the NAME — the original's id is the hash of the name, so the second
-/// object takes over the registry slot — but BOTH objects go on living and working, because each is
-/// wired to its own condition. Shipped data does this exactly once, and across two files:
-/// `strigger kill_lil` in `__sys.act` and again in `_trade_co.act`.
+/// **Both objects go on living and working.** ≙ the 32 factories at `0x61FD20`…`0x621B80`: each
+/// does `operator new` and then `sub_5CA620(server, obj)`, which `AddRef`s the object into T3
+/// [ПСК 0x5CA620, 0x620130]. The owner of a `PoL::` object is therefore that vector, not a name
+/// table, and the loser of a collision keeps its id, keeps the subscription its constructor made,
+/// and keeps firing. All it loses is reachability BY NAME.
+///
+/// Who loses depends on the container, and the two disagree: T1 drops the SECOND declaration
+/// ([ДИЗ] `0x5CA40B je 0x5CA4A4` — past the insert block, no overwrite), T2 overwrites the FIRST
+/// id with the second ([ДИЗ] `0x5CAC28`). Which kind goes through which is UNRESOLVED (R7 §3.1);
+/// the port takes last wins, the policy of the only path proven end to end (the trigger rule
+/// `sub_5F6730` → `sub_5F6DE0` → `sub_6237B0` → `sub_5CAB90`).
+///
+/// [ДАН] The shipped campaign declares a name twice FOUR times, and three of the four span two
+/// kinds — which is why the port has one namespace and not one per kind:
+///
+/// | name | first | second |
+/// |---|---|---|
+/// | `jerom_join` | `__sys.act:8` `counter` | `__sys.act:147` `quest` |
+/// | `big_bob_join` | `__sys.act:14` `counter` | `__sys.act:287` `quest` |
+/// | `kill_lil` | `__sys.act:169` `strigger` | `_trade_co.act:16` `strigger` |
+/// | `oilrill_in_team` | `__sys.act:376` `strigger` | `_rejoining.act:19` `counter` |
+///
+/// The golden table `crates/kdgame/oracle/gold/act_names.tsv` holds all 562 declarations and all
+/// 558 names, counted from the shipped files by `tools/gen_gold_act_names.py`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateName {
+    /// The file holding the SECOND declaration.
     pub file: String,
+    /// The name, as the second declaration writes it.
     pub name: String,
+    /// The kind of the second declaration.
     pub kind: DeclKind,
+    /// The kind of the declaration that already held the name.
+    pub previous: DeclKind,
+}
+
+impl DuplicateName {
+    /// Do the two declarations differ in kind? Three of the four shipped collisions do.
+    #[must_use]
+    pub fn cross_kind(&self) -> bool {
+        self.kind != self.previous
+    }
+}
+
+/// One live `PoL::` object: what it is, and where the port keeps its body.
+///
+/// ≙ one entry of T3, the server's `+0x74` vector. The original stores a counted pointer there and
+/// can only tell the kinds apart through the object's v-table (`typeId`, slot 3) — neither T1 nor
+/// T3 carries a "kind" field, which is exactly why there is ONE namespace for the campaign and not
+/// one per kind (R7 §2.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Object {
+    /// Which declaration made it. ≙ what the v-table's `typeId` slot answers.
+    pub kind: DeclKind,
+    body: Body,
+}
+
+/// Which per-kind arena holds the object's body. ≙ the pointer T3 stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Body {
+    Counter(CounterId),
+    Condition(CondId),
+    Trigger(TriggerId),
+    Quest(QuestId),
+    Act(ActId),
+    Task(TaskId),
 }
 
 /// Everything the campaign's `.act` files declare, plus the graph they form.
@@ -189,12 +311,17 @@ pub struct Registry {
     quests: Vec<QuestSlot>,
     tasks: Vec<TaskSlot>,
 
-    counter_names: BTreeMap<String, CounterId>,
-    condition_names: BTreeMap<String, CondId>,
-    trigger_names: BTreeMap<String, TriggerId>,
-    act_names: BTreeMap<String, ActId>,
-    quest_names: BTreeMap<String, QuestId>,
-    task_names: BTreeMap<String, TaskId>,
+    /// ≙ T3, the server's `+0x74` vector: every live object, indexed by its id.
+    objects: Vec<Object>,
+    /// ≙ the name table, T1 and T2 collapsed into one. ONE namespace for the whole campaign,
+    /// because neither of the original's tables has a kind field to separate one.
+    ///
+    /// The value is every declaration of the name in declaration order, not just the winner. The
+    /// original does not need the list — its loser is unreachable by name and lives on only
+    /// through T3 — but the port has no `typeId` dispatch at the call site, so
+    /// [`Registry::last_named`] picks the last declaration OF THE REQUESTED KIND out of it. See
+    /// [`Registry::counter_by_name`] for why that divergence is deliberate.
+    names: BTreeMap<String, Vec<ObjectId>>,
 
     signal_leaves: BTreeMap<SignalKind, Vec<CondId>>,
     context_leaves: Vec<CondId>,
@@ -220,25 +347,19 @@ struct Where {
     owner: String,
 }
 
-/// The object pass one made for one declaration, handed to pass two.
-///
-/// It travels by position rather than by name on purpose: with a name declared twice the name table
-/// points at the LAST object, and pass two has to fill in the one it actually made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Slot {
-    Counter(CounterId),
-    Condition(CondId),
-    Trigger(TriggerId),
-    Quest(QuestId),
-    Act(ActId),
-    Task(TaskId),
-}
-
 /// Collects the parsed files and turns them into a [`Registry`].
 ///
 /// ≙ `Shell`'s script load (`sub_5C8420`): enumerate `scripts/acts/`, `std::sort` the list, parse
-/// every file into ONE namespace, resolve afterwards. Nothing is re-read per level or on "new
-/// game".
+/// every file into ONE namespace, resolve afterwards.
+///
+/// ⚠️ "Afterwards" is where the two shapes part company. The original walks a circular list of
+/// DEFERRED references and looks each one up in T1 [ПСК 0x5C8420:225..265]; the port declares every
+/// name in one pass and builds every body in the next. Who fills that list is UNRESOLVED (R7 §3.5).
+///
+/// ⚠️ "Nothing is re-read per level or on new game" is likewise not proven (R7 §3.6). What is
+/// proven is that `sub_5C8420` is reached once, from the `Shell` constructor `sub_5C1BE0`, and that
+/// the objects are not per level: a `strigger`'s "has fired" byte (`Trigger+29`) is cleared only by
+/// the `Init` slot (R2 §2.9).
 #[derive(Debug, Clone, Default)]
 pub struct RegistryBuilder {
     files: Vec<(String, Script)>,
@@ -267,17 +388,21 @@ impl RegistryBuilder {
             ..Registry::default()
         };
 
-        let mut slots = Vec::new();
+        // The object of each declaration travels to pass two BY POSITION, never by name: with a
+        // name declared twice the name table answers with the LAST object, and pass two has to
+        // fill in the one this very declaration made. ≙ the original, where the parse rule holds
+        // the pointer its factory returned and never looks the name up again.
+        let mut objects = Vec::new();
         for (file, script) in &self.files {
             for decl in &script.decls {
-                slots.push(registry.declare(file, decl));
+                objects.push(registry.declare(file, decl));
             }
         }
-        let mut slots = slots.into_iter();
+        let mut objects = objects.into_iter();
         for (file, script) in &self.files {
             for decl in &script.decls {
-                let slot = slots.next().flatten();
-                registry.construct(file, decl, slot);
+                let object = objects.next().flatten();
+                registry.construct(file, decl, object);
             }
         }
         registry.resolve_act_refs();
@@ -286,8 +411,21 @@ impl RegistryBuilder {
     }
 }
 
-/// The key a name is looked up by. The original lower-cases it (`sub_5C97D0`), so `Husky` and
-/// `husky` are one object.
+/// The key a name is looked up by, lower-cased.
+///
+/// ≙ `sub_5CA2C0` (insert) and `sub_5C97D0` (find), the two halves of the name table T1: both
+/// lower-case the whole buffer first — [ДИЗ] `0x5CA330`, the loop `movsx ecx, byte [esi]` /
+/// `call [0x6812a8]` (`tolower`) / `mov [edi], al`, and the same loop at `0x5C9840`. [ДАН] The
+/// shipped data agrees: `Husky` and `husky` have to be one object.
+///
+/// ⚠️ **Lower-casing is NOT campaign-wide in the original.** The server's own name → id table (T2)
+/// leaves the case alone: [ДИЗ] `sub_5CAB90` (`0x5CAB90`…`0x5CAC77`) contains no call to
+/// `[0x6812a8]` at all, and `sub_5CB3B0` hashes the raw bytes of `data()`, so every name that
+/// travels the trigger rule is case-SENSITIVE there. The port cannot split the two tables until
+/// recon says which declaration kind lands in which (UNRESOLVED, R7 §3.1), so it lower-cases
+/// everything and records the divergence here. [ДАН] All 558 names of the shipped campaign are
+/// already lower-case — `crates/kdgame/oracle/gold/act_names.tsv` measures exactly that — so the
+/// divergence has nothing in the shipped data to bite on.
 fn key(name: &str) -> String {
     name.to_ascii_lowercase()
 }
@@ -314,10 +452,46 @@ impl Registry {
         &self.unresolved
     }
 
-    /// Every name declared twice. The later declaration owns the slot.
+    /// Every name declared twice. The later declaration owns the name; both objects live on.
     #[must_use]
     pub fn duplicates(&self) -> &[DuplicateName] {
         &self.duplicates
+    }
+
+    /// How many objects the campaign declared. ≙ the length T3 grows to, and the value the id
+    /// counter `server[0]` reaches.
+    #[must_use]
+    pub fn object_count(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// One object by id. ≙ reading T3 at `id & 0xFFFFFF`.
+    #[must_use]
+    pub fn object(&self, id: ObjectId) -> &Object {
+        &self.objects[id.index()]
+    }
+
+    /// The object a name resolves to, kind ignored — the LAST declaration, T2's policy.
+    #[must_use]
+    pub fn object_by_name(&self, name: &str) -> Option<ObjectId> {
+        self.names.get(&key(name))?.last().copied()
+    }
+
+    /// Every declaration of one name, in declaration order. Longer than one entry exactly four
+    /// times in the shipped campaign; see [`DuplicateName`].
+    #[must_use]
+    pub fn objects_named(&self, name: &str) -> &[ObjectId] {
+        self.names.get(&key(name)).map_or(&[], Vec::as_slice)
+    }
+
+    /// The whole name table: every declared name with every object declared under it.
+    ///
+    /// ONE namespace, all kinds together — the shape the original has no choice about, its two
+    /// name tables having no kind field between them (R7 §2.4).
+    pub fn declared_names(&self) -> impl Iterator<Item = (&str, &[ObjectId])> {
+        self.names
+            .iter()
+            .map(|(name, declared)| (name.as_str(), declared.as_slice()))
     }
 
     /// How many triggers the campaign declares.
@@ -344,28 +518,81 @@ impl Registry {
         self.quests.len()
     }
 
+    /// The last declaration of `name` whose body `pick` accepts.
+    ///
+    /// ⚠️ **Divergence, stated once for all the `*_by_name` accessors below.** The original holds
+    /// ONE object per name — T1 keeps the first, T2 the last — so a cross-kind collision really
+    /// does hide one of the two objects behind the other's name, and a reference that then reads
+    /// the wrong v-table is the original's problem, not something it guards against. The port
+    /// searches the name's declarations backwards for one of the kind the caller is asking for, so
+    /// `jerom_join` is still the counter for `inc(jerom_join)` and still the quest for
+    /// `passed(jerom_join)`.
+    ///
+    /// Reproducing the original here would first mean deciding which of T1 and T2 a counter
+    /// reference travels through, and that is UNRESOLVED (R7 §3.1). [ДАН] The shipped campaign
+    /// rules out the collapsing readings anyway: `__sys.act:147` declares `quest jerom_join` and
+    /// `:155`/`:159` then write `inc(jerom_join)` and `jerom_join > 0`, both AFTER it, against the
+    /// counter declared at `:8`.
+    fn last_named<T>(&self, name: &str, pick: impl Fn(Body) -> Option<T>) -> Option<T> {
+        self.names
+            .get(&key(name))?
+            .iter()
+            .rev()
+            .find_map(|id| pick(self.objects[id.index()].body))
+    }
+
     /// A counter by name, case-insensitively.
     #[must_use]
     pub fn counter_by_name(&self, name: &str) -> Option<CounterId> {
-        self.counter_names.get(&key(name)).copied()
+        self.last_named(name, |body| match body {
+            Body::Counter(id) => Some(id),
+            _ => None,
+        })
+    }
+
+    /// A named condition by name — what `REF_COND` (token 84) resolves against.
+    #[must_use]
+    pub fn condition_by_name(&self, name: &str) -> Option<CondId> {
+        self.last_named(name, |body| match body {
+            Body::Condition(id) => Some(id),
+            _ => None,
+        })
     }
 
     /// A trigger by name, case-insensitively.
     #[must_use]
     pub fn trigger_by_name(&self, name: &str) -> Option<TriggerId> {
-        self.trigger_names.get(&key(name)).copied()
+        self.last_named(name, |body| match body {
+            Body::Trigger(id) => Some(id),
+            _ => None,
+        })
     }
 
     /// A named act by name — the lookup `REF_ACT` needs at run time.
     #[must_use]
     pub fn act_by_name(&self, name: &str) -> Option<ActId> {
-        self.act_names.get(&key(name)).copied()
+        self.last_named(name, |body| match body {
+            Body::Act(id) => Some(id),
+            _ => None,
+        })
     }
 
     /// A quest by name.
     #[must_use]
     pub fn quest_by_name(&self, name: &str) -> Option<QuestId> {
-        self.quest_names.get(&key(name)).copied()
+        self.last_named(name, |body| match body {
+            Body::Quest(id) => Some(id),
+            _ => None,
+        })
+    }
+
+    /// A top-level named task by name — what `REF_TASK` (token 64) resolves against.
+    #[must_use]
+    pub fn task_by_name(&self, name: &str) -> Option<TaskId> {
+        self.last_named(name, |body| match body {
+            Body::Task(id) => Some(id),
+            _ => None,
+        })
     }
 
     /// One trigger.
@@ -447,19 +674,30 @@ impl Registry {
         self.episode = episode;
     }
 
+    /// Write the `hero(X)` mirror.
+    ///
+    /// ⚠️ The key goes through [`key`], and it has to: [`Registry::is_hero`] reads a lower-cased
+    /// key, and [`Registry::build_cond_verb`] lower-cases the name it stores in the leaf. Storing
+    /// the name as written — which is what this did until 2026-08-18 — meant `store_hero("Husky")`
+    /// followed by `is_hero("Husky")` answered `false`, forever, for any name with a capital in it.
+    /// Nothing in the shipped campaign has one (R7 §5.10), so no test caught it.
     pub(super) fn store_hero(&mut self, name: &str, present: bool) {
+        let name = key(name);
         if present {
-            self.heroes.insert(name.to_owned());
+            self.heroes.insert(name);
         } else {
-            self.heroes.remove(name);
+            self.heroes.remove(&name);
         }
     }
 
+    /// Write the `alive(X)` / `dead(X)` mirror. Keyed like [`Self::store_hero`], for the same
+    /// reason.
     pub(super) fn store_alive(&mut self, name: &str, alive: bool) {
+        let name = key(name);
         if alive {
-            self.corpses.remove(name);
+            self.corpses.remove(&name);
         } else {
-            self.corpses.insert(name.to_owned());
+            self.corpses.insert(name);
         }
     }
 
@@ -512,37 +750,42 @@ impl Registry {
 
     // -- pass one: give every declaration a slot ----------------------------
 
-    /// Give one declaration its object and put its name in the table.
+    /// Give one declaration its object, its id, and its entry in the name table.
     ///
-    /// ⚠️ One object per DECLARATION, not per name. A name declared twice really does produce two
-    /// objects in the original — the id is the hash of the name, so the second constructor's object
-    /// takes over the name's slot, but the first one is still alive and still subscribed to its own
-    /// condition, and it still fires. Shipped data does this once, across two files:
-    /// `strigger kill_lil` is declared in `__sys.act` and again in `_trade_co.act`, with different
-    /// conditions and different acts, and killing `lil` has to run both.
+    /// ⚠️ **One object per DECLARATION, not per name.** ≙ the 32 factories at `0x61FD20`…`0x621B80`:
+    /// each does `operator new` and then `sub_5CA620(server, obj)`, which `AddRef`s the object into
+    /// T3 [ПСК 0x620130, 0x5CA620]. The name table is only a second, weaker owner, so a name
+    /// declared twice leaves two live objects, each still subscribed to its own condition and each
+    /// still firing. Collapsing the two into one slot — the obvious reading of "a registry" — would
+    /// silently drop one of them.
     ///
-    /// Collapsing the two into one slot — the obvious reading of "a registry" — would have silently
-    /// dropped one of them, which is why [`Registry::duplicates`] records every collision.
-    fn declare(&mut self, file: &str, decl: &Decl) -> Option<Slot> {
+    /// [ДАН] The shipped campaign needs it: `strigger kill_lil` is declared in `__sys.act` and
+    /// again in `_trade_co.act`, with different conditions and different acts, and killing `lil`
+    /// has to run both. See [`DuplicateName`] for the other three collisions.
+    fn declare(&mut self, file: &str, decl: &Decl) -> Option<ObjectId> {
         let raw = decl.name()?;
         let name = key(raw);
-        let slot = match decl {
+        let body = match decl {
             Decl::Counter(def) => {
                 let initial = def.initial.map_or(COUNTER_INITIAL_DEFAULT, as_value);
                 let id = CounterId(self.counters.len() as u32);
                 self.counters
                     .push(CounterNode::declared(name.clone(), initial));
-                let displaced = self.counter_names.insert(name, id);
-                self.note_if_duplicate(displaced, file, raw, decl.kind());
-                Slot::Counter(id)
+                Body::Counter(id)
             }
             Decl::Condition(_) => {
-                // An alias node, so that a reference made before the body is built still has an id
-                // to point at. ≙ the original's hash-derived id, which exists before the object.
+                // An alias node, so that a reference made before the body is built still has
+                // something to point at.
+                //
+                // ⚠️ Reconstruction, not a measurement. The original has a class that looks like
+                // the same idea -- `PoL::QuestRef` -- but its file in the corpus holds only a
+                // destructor, `nullsub_1` and the scalar-deleting stub, i.e. a shell with no logic
+                // of its own, and nothing proves it is what the deferred list carries (UNRESOLVED,
+                // R7 §2.6). What IS proven is that the original never needs a placeholder id: the
+                // name is resolved after the whole directory is parsed, by which time the real
+                // object exists.
                 let id = self.push_cond(CondKind::Ref { target: None });
-                let displaced = self.condition_names.insert(name, id);
-                self.note_if_duplicate(displaced, file, raw, decl.kind());
-                Slot::Condition(id)
+                Body::Condition(id)
             }
             Decl::Trigger(def) => {
                 let id = TriggerId(self.triggers.len() as u32);
@@ -553,9 +796,7 @@ impl Registry {
                     single_shot: def.saved,
                     fired: false,
                 });
-                let displaced = self.trigger_names.insert(name, id);
-                self.note_if_duplicate(displaced, file, raw, decl.kind());
-                Slot::Trigger(id)
+                Body::Trigger(id)
             }
             Decl::Quest(def) => {
                 let id = QuestId(self.quests.len() as u32);
@@ -564,9 +805,7 @@ impl Registry {
                     file: file.to_owned(),
                     def: def.clone(),
                 });
-                let displaced = self.quest_names.insert(name, id);
-                self.note_if_duplicate(displaced, file, raw, decl.kind());
-                Slot::Quest(id)
+                Body::Quest(id)
             }
             Decl::Act(def) => {
                 let id = ActId(self.acts.len() as u32);
@@ -576,9 +815,7 @@ impl Registry {
                     file: file.to_owned(),
                     body: def.action.clone(),
                 });
-                let displaced = self.act_names.insert(name, id);
-                self.note_if_duplicate(displaced, file, raw, decl.kind());
-                Slot::Act(id)
+                Body::Act(id)
             }
             Decl::Task(def) => {
                 let id = TaskId(self.tasks.len() as u32);
@@ -587,39 +824,52 @@ impl Registry {
                     file: file.to_owned(),
                     task: def.task.clone(),
                 });
-                let displaced = self.task_names.insert(name, id);
-                self.note_if_duplicate(displaced, file, raw, decl.kind());
-                Slot::Task(id)
+                Body::Task(id)
             }
         };
-        Some(slot)
+        Some(self.register(file, raw, name, decl.kind(), body))
     }
 
-    /// `BTreeMap::insert` returns the id it displaced; a displaced id is a name declared twice.
-    fn note_if_duplicate<T>(
+    /// Put one freshly built object into T3 and its name into the table.
+    ///
+    /// The id comes from ONE campaign-wide counter — [ДИЗ] `0x5CABC1` reads `server[0]`, `0x5CAC2A`
+    /// increments it — so no two objects share a number whatever their kinds. The vector is dense
+    /// and grows to `(id & 0xFFFFFF) + 1` [ПСК 0x5CA620], which here is simply `push`.
+    fn register(
         &mut self,
-        displaced: Option<T>,
         file: &str,
-        name: &str,
+        raw: &str,
+        name: String,
         kind: DeclKind,
-    ) {
-        if displaced.is_some() {
+        body: Body,
+    ) -> ObjectId {
+        let previous = self
+            .names
+            .get(&name)
+            .and_then(|declared| declared.last().copied());
+        let id = ObjectId(self.objects.len() as u32);
+        self.objects.push(Object { kind, body });
+        self.names.entry(name).or_default().push(id);
+        if let Some(previous) = previous {
             self.duplicates.push(DuplicateName {
                 file: file.to_owned(),
-                name: name.to_owned(),
+                name: raw.to_owned(),
                 kind,
+                previous: self.objects[previous.index()].kind,
             });
         }
+        id
     }
 
     // -- pass two: build the bodies -----------------------------------------
 
-    fn construct(&mut self, file: &str, decl: &Decl, slot: Option<Slot>) {
-        match (decl, slot) {
-            (Decl::Counter(def), Some(Slot::Counter(id))) => {
+    fn construct(&mut self, file: &str, decl: &Decl, object: Option<ObjectId>) {
+        let body = object.map(|id| self.objects[id.index()].body);
+        match (decl, body) {
+            (Decl::Counter(def), Some(Body::Counter(id))) => {
                 self.construct_counter(file, def, id);
             }
-            (Decl::Condition(def), Some(Slot::Condition(alias))) => {
+            (Decl::Condition(def), Some(Body::Condition(alias))) => {
                 let site = Where {
                     file: file.to_owned(),
                     owner: def.name.clone(),
@@ -628,7 +878,7 @@ impl Registry {
                 self.conditions[alias.index()].kind = CondKind::Ref { target: Some(root) };
                 self.subscribe_cond(root, Subscriber::Cond(alias));
             }
-            (Decl::Trigger(def), Some(Slot::Trigger(id))) => {
+            (Decl::Trigger(def), Some(Body::Trigger(id))) => {
                 self.construct_trigger(file, def, id);
             }
             // An anonymous top-level `task = ...;` — the grammar allows it, shipped data has none.
@@ -691,6 +941,15 @@ impl Registry {
 
     // -- building condition trees -------------------------------------------
 
+    /// Add one condition node to the arena and index it by whichever leaf list it belongs to.
+    ///
+    /// ⚠️ A node built here gets NO [`ObjectId`] unless a declaration asked for it. In the original
+    /// every subtree node is a `PoL::` object like any other — its factory calls `sub_5CA620`, so
+    /// it takes a number and a slot in the live-object vector [ПСК 0x5CA620] — and the same holds
+    /// for the constant counter a comparison wraps its literal in. The port numbers only the
+    /// DECLARED objects, because the one place a number is observable is a save file and the port
+    /// writes none. Nothing else follows from it: an anonymous node has no name, so it can neither
+    /// collide with one nor be reached by one.
     fn push_cond(&mut self, kind: CondKind) -> CondId {
         let id = CondId(self.conditions.len() as u32);
         match &kind {
@@ -767,7 +1026,7 @@ impl Registry {
                 self.counters.push(CounterNode::constant(as_value(*value)));
                 id
             }
-            Operand::Ident(name) => match self.counter_names.get(&key(name)).copied() {
+            Operand::Ident(name) => match self.counter_by_name(name) {
                 Some(id) => id,
                 None => {
                     self.note_unresolved(site, name, RefKind::Counter);
@@ -783,7 +1042,7 @@ impl Registry {
     fn build_bare_name(&mut self, site: &Where, operand: &Operand) -> CondId {
         match operand {
             Operand::Int(value) => self.push_cond(CondKind::Const(*value != 0)),
-            Operand::Ident(name) => match self.condition_names.get(&key(name)).copied() {
+            Operand::Ident(name) => match self.condition_by_name(name) {
                 Some(target) => {
                     let id = self.push_cond(CondKind::Ref {
                         target: Some(target),
@@ -848,7 +1107,7 @@ impl Registry {
     /// A quest predicate node, plus the record if the quest it names does not exist. The node is
     /// built either way: session B decides what an unknown quest answers, not this pass.
     fn quest_pred(&mut self, site: &Where, pred: QuestPred, quest: &str) -> CondKind {
-        if !self.quest_names.contains_key(quest) {
+        if self.quest_by_name(quest).is_none() {
             self.note_unresolved(site, quest, RefKind::Quest);
         }
         CondKind::Quest {
@@ -862,6 +1121,13 @@ impl Registry {
     /// Check every `REF_ACT` against the name table. Resolution itself happens at run time through
     /// [`Self::act_by_name`]; this pass exists so that a name pointing at nothing is FOUND at load,
     /// not on the evening the scene fails to play.
+    ///
+    /// ⚠️ The original's post-parse pass does not only check — it SUBSTITUTES, calling `sub_5CA0D0`
+    /// on whatever `sub_5C97D0` found [ПСК 0x5C8420:225..265]. What that substitution does is
+    /// UNRESOLVED (R7 §3.2): Hex-Rays renders `sub_5CA0D0` as a varargs recursion over a linked
+    /// list, which is a template walk rather than a readable "patch the pointer in". Until it is
+    /// read, patching by name at run time is the honest stand-in and this pass is what makes a
+    /// dangling name visible at load.
     fn resolve_act_refs(&mut self) {
         let mut missing = Vec::new();
         for act in &self.acts {
@@ -869,7 +1135,7 @@ impl Registry {
             let mut names = Vec::new();
             collect_act_refs(&act.body, &mut names);
             for name in names {
-                if !self.act_names.contains_key(&key(&name)) {
+                if self.act_by_name(&name).is_none() {
                     missing.push((act.file.clone(), owner.clone(), name));
                 }
             }
