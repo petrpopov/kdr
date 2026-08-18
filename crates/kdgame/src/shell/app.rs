@@ -181,6 +181,17 @@ pub fn run() -> i32 {
     };
 
     let assets = Rc::new(Assets::new(base_dir()));
+    // ⭐ A5 ≙ the script load of the `Shell` constructor (`sub_5C8420`, reached from `sub_4AE070`):
+    // `Scripts/acts/` is read ONCE per run, here, and never again -- not per level and not on "new
+    // game".
+    //
+    // ⛔ **The position of this line is the task.** A `PoL::Condition` notifies its trigger only on
+    // a CHANGE, and the graph's build pass settles every node quietly, so a condition that is
+    // already true when the graph is built has no edge left to give and its trigger fires NEVER.
+    // `strigger start_game = context(h_house,0) & hero(player) : …` is exactly that shape: move this
+    // below `route_scene` and the campaign's opening scene dies silently, with every test still
+    // green. See `crate::logic::pol::runtime`'s own doc.
+    crate::logic::pol::runtime::init(&assets);
     start_audio(&assets);
     // ⭐ `system.cfg` is read ONCE and lands in the process-wide registry (≙ `dword_70D90C`); the
     // local `config` below is only a convenience snapshot for the boot decisions taken right here.

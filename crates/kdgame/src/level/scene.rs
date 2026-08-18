@@ -3274,6 +3274,14 @@ impl GameScene {
         // by index and nothing says who that index IS or where it started -- which made "what
         // happened on the map" unanswerable after the fact.
         scene.log_population_roster();
+        // ⭐ A5: the campaign learns which level this is, and who is in the squad. This is what
+        // `context(h_house,0) & hero(player)` is waiting for, and it stands HERE -- above
+        // `pump_turn_ring` -- for one reason: that call runs the driver's sentinel frame, which
+        // begins the player's first turn and therefore emits the campaign's first `on_start_turn`.
+        // A signal is an impulse, so a trigger written `context(X) & on_start_turn : …` sees that
+        // very first turn only if the context is already announced when it arrives. Below the pump,
+        // every such trigger would silently lose its first turn on every level in the game.
+        scene.announce_level_to_campaign();
         // `sub_5C2A50`'s own order, and the reason `sub_5C3AC0` exists at all: the game logic is
         // reset QUIETLY first (`sub_5C2970` -> `sub_5C3AC0`, no MP handout, no event), and only
         // then does the level get built and the loud recompute (`sub_5C3D60(1)`) run over it. Here
@@ -10328,6 +10336,43 @@ impl GameScene {
     /// their movement points restored ([`Self::begin_side_turn`]). [`TurnEvent::Message`] is the
     /// original's `game_new_*_turn` script call, and this port has no script VM to send it to, so it
     /// is logged and dropped.
+    /// ⭐ A5: tell the campaign which level it is on and who is in the squad.
+    ///
+    /// ≙ what `PoL::ContextCondition` and `PoL::HeroCondition` are subscribed to. Called once per
+    /// level entry, from the constructor, ABOVE the sentinel turn frame — see the call site's own
+    /// comment for why that order is not cosmetic.
+    ///
+    /// The phase is [`Self::campaign_phase`], and `None` reads as `0`: `-phase` is a debug override
+    /// and the campaign itself begins at phase 0, which is what `context(h_house,0)` — the very
+    /// first trigger of the game — is written against.
+    ///
+    /// The squad names are [`crate::logic::squad::SquadMember::person`], i.e. the `sys_name` of
+    /// `people.txt`, which is the same alphabet `hero(player)` is written in.
+    fn announce_level_to_campaign(&mut self) {
+        let heroes: Vec<String> = self
+            .squad
+            .members
+            .iter()
+            .map(|member| member.person.clone())
+            .collect();
+        let phase = i32::try_from(self.campaign_phase.unwrap_or(0)).unwrap_or(0);
+        let level = self.level_name.clone();
+        eprintln!(
+            "kdr pol: entering level {level} phase {phase} with {} hero(es): {heroes:?}",
+            heroes.len(),
+        );
+        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+            campaign.enter_level(&level, phase, &heroes);
+        });
+    }
+
+    /// ⭐ A5: one frame of the campaign's act scheduler. ≙ `sub_5C27D0`, which the original's own
+    /// per-frame update drives; `dt` is the same real-time delta every other activity on this frame
+    /// already took.
+    fn pump_campaign(&mut self, dt: f32) {
+        crate::logic::pol::runtime::with(&self.assets, |campaign| campaign.tick(dt));
+    }
+
     fn pump_turn_ring(&mut self) {
         // M8.3 (`-autoturn`): hand the player's turn straight back, exactly as pressing `N` would.
         //
@@ -10376,6 +10421,16 @@ impl GameScene {
                         }
                         self.last_progress_logged = -1.0;
                         self.begin_side_turn(started);
+                        // ⭐ A5: `on_start_turn`. Only the PLAYER's turn counts as one -- the
+                        // reasoning, and what in the shipped campaign settles it, is in
+                        // `crate::logic::pol::runtime::PolRuntime::start_turn`'s own doc. Emitted
+                        // AFTER `begin_side_turn` so that a script reading the world sees the turn
+                        // already begun rather than half-begun.
+                        if started == turn::Side::Player {
+                            crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                                campaign.start_turn();
+                            });
+                        }
                     }
                     None => eprintln!(
                         "kdr level {}: turn began for unregistered side code {side} -- no bodies \
@@ -10405,9 +10460,12 @@ impl GameScene {
                     );
                 }
                 TurnEvent::Message(message) => {
-                    // No script VM exists in this port at all -- `crate::logic::turn_ring`'s own
-                    // module doc. The message is surfaced so a divergence in turn order is visible
-                    // in a log next to the original's own.
+                    // ⚠️ `game_new_*_turn` still goes nowhere, and that is deliberate rather than
+                    // unfinished. A5 gave the port a script engine, but these three messages are
+                    // sent to the QUEST server's message port (session B's `qsend` side), not to
+                    // the signal bus, and the driver sends none of them on the out-of-combat branch
+                    // -- which is why `on_start_turn` hangs off `TurnEvent::Started` instead. See
+                    // `crate::logic::pol::runtime::PolRuntime::start_turn`.
                     eprintln!("kdr level {}: script message {message}", self.level_name);
                 }
             }
@@ -12581,6 +12639,13 @@ impl GameScene {
         // The move-range overlay was flooded against a world where that door was the other way
         // round -- the same invalidation the throw path does after a blast moves the walls.
         self.anchored_overlay = None;
+        // ⭐ A5: `on_use(<object>[, <who>])`. Here rather than at the top of the function, because
+        // every early return above is a use that did NOT happen -- no object under the cursor, the
+        // object is not usable, the lock refused the key. The original's bus message `kind = 2` is
+        // likewise sent by the object once it has actually moved.
+        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+            campaign.object_used(&name, Some(&actor_name));
+        });
         // M8.3: the gate's success lines, posted now that the borrow above has ended.
         for line in posted {
             self.post_message(line);
@@ -13138,6 +13203,8 @@ impl GameScene {
         }
         // Split borrows: `die_over_hex` needs the body's own inventory, the scene's registry and
         // the scene's generator at once, and a whole-`self` method borrow cannot give all three.
+        // The campaign is told AFTER the block, for the same reason -- it needs `self.assets`.
+        let mut died_sys_name: Option<String> = None;
         let Self {
             population_placements,
             world_drops,
@@ -13152,6 +13219,11 @@ impl GameScene {
             }
             // Stripped exactly once, however many times something notices the death.
             if placement.corpse.is_none() {
+                // ⭐ A5: `on_kill` / `on_dead`, and `dead(X)` going true. Inside the
+                // "stripped exactly once" gate on purpose -- this is the port's only place that is
+                // guaranteed to run once per body, and a `strigger` woken twice would be a
+                // different bug on every level with a body the shot pipeline notices twice.
+                died_sys_name = Some(placement.sys_name.clone());
                 // Where the loot lands: the CENTRE of the hex the body fell on, which is what
                 // `sub_546900`/`sub_546160` look up before scattering. The body's own `position` is
                 // that same centre for a body that has not moved, but a walker's is wherever it
@@ -13181,6 +13253,11 @@ impl GameScene {
                     dropped.len(),
                 );
             }
+        }
+        if let Some(sys_name) = died_sys_name {
+            crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                campaign.body_died(&sys_name);
+            });
         }
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
@@ -14964,6 +15041,17 @@ impl GameScene {
                 crossing,
             } => {
                 let from = self.level_name.clone();
+                // ⭐ A5: `on_leave_level(<from>[, <to>])`. Emitted BEFORE the next level is built,
+                // because the whole point of `trigger clear_nturns_a = on_leave_level(h_house) | …
+                // : reset(nturns)` is to run while the campaign still thinks it is on `h_house` --
+                // the new level's own `context` announcement happens inside the load below.
+                //
+                // The second argument is read as the DESTINATION: `a_system.act:137` writes
+                // `on_leave_level(pd_5floor,plaza) | on_leave_level(pd_5floor,…)`, and nothing else
+                // that pair could mean fits the file.
+                crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                    campaign.leave_level(&from, Some(&destination));
+                });
                 // M4 (party transfer): the squad this level ended up with -- carried in unchanged,
                 // or formed fresh from `from`'s own spawn table -- rides along into `destination`,
                 // landing on the SAME crossing point the camera aims at below (or, for a one-way
@@ -18698,6 +18786,12 @@ impl GpuScene for GameScene {
         // M7.1: one frame of `sub_557150`'s turn driver, exactly where the original runs it -- slot
         // 3 of `UsualLogicFrame`'s vtable (`sub_510280`) drives it once per frame, not on a key.
         self.pump_turn_ring();
+        // ⭐ A5: one frame of the campaign's act scheduler (`sub_5C27D0`). BELOW the turn driver, so
+        // that a `strigger` woken by this frame's `on_start_turn` has its act on the queue before
+        // the scheduler looks at the head -- otherwise every scripted reaction to a turn would start
+        // a frame late. Inside the pause guard above, like every other piece of level logic: the
+        // original's clock (`dword_70D960`) stops advancing while `byte_70D970` is up.
+        self.pump_campaign(dt.as_secs_f32());
         // The audio engine's own frame: the listener follows the camera, and the emitters parked
         // by the one-shots this frame's events raised are released once their voices are done.
         self.update_listener();

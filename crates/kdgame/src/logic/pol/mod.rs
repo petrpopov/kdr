@@ -19,10 +19,12 @@
 //! | [`parse`] | recursive descent over the EBNF of recon §2.2 | `ActScriptParser`, `sub_6105E0` |
 //! | [`act`] | the ten-slot act interface, `&`/`\|`, `sscene`, and a stub per verb | `PoL::*Act`, ~40 classes |
 //! | [`sched`] | the queue of top-level acts; only its head runs | `sub_5C27D0`, singleton `dword_7112C0` |
+//! | [`registry`] | one namespace for the campaign, name resolution as a phase | `dword_711328` |
+//! | [`cond`], [`counter`], [`signal`] | the subscription graph and its leaves | `PoL::Condition` &co. |
+//! | [`runtime`] | ⭐ **the seam into the running game** — load, tick, signals | `sub_5C8420` |
 //!
-//! Everything else the milestone needs — the registry and deferred name resolution, the
-//! subscription graph, the quest state machine, the act scheduler and the wiring into `Shell` —
-//! is a separate task and will arrive as separate submodules here.
+//! Everything else the milestone needs — the quest state machine, the journal, the real acts — is a
+//! separate session and will arrive as separate submodules here.
 //!
 //! # Two facts about this language that a reader will otherwise get backwards
 //!
@@ -37,9 +39,11 @@
 //! The original parses the whole directory ONCE, in the `Shell` constructor (`sub_5C8420`, reached
 //! from `sub_4AE070`), sorts the file list with `std::sort`, parses every file into ONE shared
 //! namespace, and resolves cross-file references in a separate pass afterwards. Nothing is re-read
-//! per level or on "new game". That loading is not this module's job yet — it is task A5 of the
-//! plan, and it is deliberately a task of its own, because three green merges once produced a
-//! silent loading screen for exactly the reason that the wiring lay BETWEEN the tasks.
+//! per level or on "new game". That is [`runtime`], task A5 — deliberately a task of its own,
+//! because three green merges once produced a silent loading screen for exactly the reason that the
+//! wiring lay BETWEEN the tasks. ⭐ Read [`runtime`]'s own doc before touching the load order: a
+//! condition that is already true when the graph is built never fires, so the scripts have to be
+//! parsed BEFORE the game announces a level, and no automatic check can see it if they are not.
 
 pub mod act;
 pub mod ast;
@@ -48,6 +52,7 @@ pub mod counter;
 pub mod lex;
 pub mod parse;
 pub mod registry;
+pub mod runtime;
 pub mod sched;
 pub mod signal;
 
