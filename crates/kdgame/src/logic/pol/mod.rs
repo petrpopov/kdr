@@ -21,10 +21,12 @@
 //! | [`sched`] | the queue of top-level acts; only its head runs | `sub_5C27D0`, singleton `dword_7112C0` |
 //! | [`registry`] | one namespace for the campaign, name resolution as a phase | `dword_711328` |
 //! | [`cond`], [`counter`], [`signal`] | the subscription graph and its leaves | `PoL::Condition` &co. |
+//! | [`quest`] | the ten-state machine, its five handler edges and `qsend` | `PoL::Quest`, `sub_625E10` |
+//! | [`task`] | the completion criteria a quest is built out of | `PoL::Task` + 5 subclasses |
 //! | [`runtime`] | ⭐ **the seam into the running game** — load, tick, signals | `sub_5C8420` |
 //!
-//! Everything else the milestone needs — the quest state machine, the journal, the real acts — is a
-//! separate session and will arrive as separate submodules here.
+//! Everything else the milestone needs — the journal, the real acts — is a separate session and
+//! will arrive as separate submodules here.
 //!
 //! # Two facts about this language that a reader will otherwise get backwards
 //!
@@ -51,10 +53,12 @@ pub mod cond;
 pub mod counter;
 pub mod lex;
 pub mod parse;
+pub mod quest;
 pub mod registry;
 pub mod runtime;
 pub mod sched;
 pub mod signal;
+pub mod task;
 
 pub use ast::{Decl, DeclKind, Script};
 pub use parse::{parse, parse_str};

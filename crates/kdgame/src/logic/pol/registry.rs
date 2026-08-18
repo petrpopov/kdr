@@ -76,7 +76,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::cond::{CondId, CondKind, CondNode, QuestPred, Subscriber, TaskPred};
 use super::counter::{CounterId, CounterNode, COUNTER_INITIAL_DEFAULT};
+use super::quest::QuestNode;
 use super::signal::{SignalKind, SignalSpec};
+use super::task::{TaskNode, TaskSignalLeaves};
 use crate::logic::pol::ast::{
     ActExpr, Arg, CondExpr, CondVerb, CondVerbKind, CounterDef, Decl, DeclKind, Operand, QuestDef,
     Script, TaskExpr, TriggerDef,
@@ -141,6 +143,22 @@ impl ActId {
     }
 }
 
+impl QuestId {
+    /// The arena index.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+impl TaskId {
+    /// The arena index.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// One trigger. ≙ `PoL::Trigger`, constructor `0x626250`, callback `0x6265D0`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriggerNode {
@@ -166,8 +184,11 @@ pub struct TriggerNode {
 /// same call stack that emitted the event, not a frame later.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FiredAct {
-    pub trigger: TriggerId,
-    /// The trigger's name, so a log line can be written without a second lookup.
+    /// Which trigger, or `None` when a QUEST handler queued the act. ≙ `Quest::runAct`
+    /// (`sub_625870`), which puts its act on the very same queue `sub_5C2B60` a trigger uses.
+    pub trigger: Option<TriggerId>,
+    /// The trigger's name, or `"<quest> on <hook>"`, so a log line can be written without a second
+    /// lookup.
     pub name: String,
     pub act: Option<ActId>,
 }
@@ -185,12 +206,14 @@ pub struct ActBody {
     pub body: ActExpr,
 }
 
-/// A quest slot. Session B fills in the state machine; this keeps the parsed declaration.
+/// A quest slot: the parsed declaration and the live machine built out of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuestSlot {
     pub name: String,
     pub file: String,
     pub def: QuestDef,
+    /// The ten-state machine. ≙ the `PoL::Quest` object itself; see [`super::quest`].
+    pub(super) node: QuestNode,
 }
 
 /// A top-level named task slot. Session B gives it behaviour.
@@ -323,6 +346,23 @@ pub struct Registry {
     /// [`Registry::counter_by_name`] for why that divergence is deliberate.
     names: BTreeMap<String, Vec<ObjectId>>,
 
+    /// Every live task object. ≙ the `PoL::Task` instances the quests own; see [`super::task`].
+    pub(super) task_nodes: Vec<TaskNode>,
+    /// Which tasks listen for which signal — the port's stand-in for the `Signal` object a task
+    /// holds a pointer to.
+    pub(super) task_signal_leaves: TaskSignalLeaves,
+    /// Quests marked as needing a recalculation, and whether somebody is already draining the list.
+    /// ≙ nothing in the original, which simply re-enters `sub_625E10` on its own stack; see
+    /// [`super::quest::QuestState`] for why the port spells that out.
+    pub(super) quest_dirty: Vec<QuestId>,
+    pub(super) quest_draining: bool,
+    /// Quests whose `on pre_success` is queued and whose delivery is meant to wait for it.
+    pub(super) quest_pre_success_pending: Vec<QuestId>,
+    /// `completed(X)` / `passed(X)` / … nodes, by the lower-cased quest name they name. ≙ the
+    /// `QuestRef` map at the server's `+128`, which exists for exactly the same reason: a predicate
+    /// may name a quest declared later, or in another file.
+    quest_pred_leaves: BTreeMap<String, Vec<CondId>>,
+
     signal_leaves: BTreeMap<SignalKind, Vec<CondId>>,
     context_leaves: Vec<CondId>,
     episode_leaves: Vec<CondId>,
@@ -407,6 +447,10 @@ impl RegistryBuilder {
         }
         registry.resolve_act_refs();
         registry.cond_init_all();
+        // ⭐ The quests come LAST and they have to: `Quest::reset` reads its `depends_on`
+        // condition's raw value (`sub_625F00`: `enabled = *(cond+17)`), and that value only exists
+        // once the whole graph has been settled once, quietly, by `cond_init_all`.
+        registry.quest_reset_all();
         registry
     }
 }
@@ -741,11 +785,67 @@ impl Registry {
         }
         node.fired = true;
         let fired = FiredAct {
-            trigger: id,
+            trigger: Some(id),
             name: node.name.clone(),
             act: node.act,
         };
         self.pending.push(fired);
+    }
+
+    /// Put one act on the queue whoever owns the scheduler drains. Used by the trigger callback and
+    /// by [`super::quest`]'s handler fields, which in the original share one queue (`sub_5C2B60`).
+    pub(super) fn push_fired(&mut self, fired: FiredAct) {
+        self.pending.push(fired);
+    }
+
+    // -- what [`super::quest`] needs to reach --------------------------------
+
+    /// Write a quest's machine back after it has been built or reset.
+    pub(super) fn set_quest_node(&mut self, id: QuestId, node: QuestNode) {
+        self.quests[id.index()].node = node;
+    }
+
+    /// One quest's machine, mutably.
+    pub(super) fn quest_node_mut(&mut self, id: QuestId) -> &mut QuestNode {
+        &mut self.quests[id.index()].node
+    }
+
+    /// The predicate nodes naming one quest, by its lower-cased name. ≙ looking the name up in the
+    /// server's `QuestRef` map (`+128`) when a quest publishes.
+    pub(super) fn quest_pred_leaves(&self, key: &str) -> Vec<CondId> {
+        self.quest_pred_leaves.get(key).cloned().unwrap_or_default()
+    }
+
+    /// A quest's `remind` / `depends_on` condition tree.
+    pub(super) fn build_quest_cond(&mut self, file: &str, owner: &str, expr: &CondExpr) -> CondId {
+        let site = Where {
+            file: file.to_owned(),
+            owner: owner.to_owned(),
+        };
+        self.build_cond(&site, expr)
+    }
+
+    /// One `on <hook> :` body, stored in the same arena as a trigger's right-hand side so that
+    /// `REF_ACT` inside it is checked by the same pass.
+    pub(super) fn push_quest_act(&mut self, file: &str, owner: &str, body: ActExpr) -> ActId {
+        let id = ActId(self.acts.len() as u32);
+        self.acts.push(ActBody {
+            name: None,
+            owner: owner.to_owned(),
+            file: file.to_owned(),
+            body,
+        });
+        id
+    }
+
+    /// A `REF_TASK` that named nothing.
+    pub(super) fn note_task_ref(&mut self, file: &str, owner: &str, name: &str) {
+        self.unresolved.push(UnresolvedRef {
+            file: file.to_owned(),
+            owner: owner.to_owned(),
+            name: name.to_owned(),
+            kind: RefKind::Task,
+        });
     }
 
     // -- pass one: give every declaration a slot ----------------------------
@@ -804,6 +904,7 @@ impl Registry {
                     name: def.name.clone(),
                     file: file.to_owned(),
                     def: def.clone(),
+                    node: QuestNode::default(),
                 });
                 Body::Quest(id)
             }
@@ -887,9 +988,7 @@ impl Registry {
                 file: file.to_owned(),
                 task: def.task.clone(),
             }),
-            // Quests keep their parsed body until session B; a quest's `remind` and `depends_on`
-            // conditions are not built here on purpose, because the machine that would read them
-            // does not exist yet and a live node with no reader is the 2026-08-08 defect.
+            (Decl::Quest(_), Some(Body::Quest(id))) => self.construct_quest(id, file),
             _ => {}
         }
     }
@@ -958,13 +1057,18 @@ impl Registry {
             CondKind::Hero { .. } => self.hero_leaves.push(id),
             CondKind::Alive { .. } => self.alive_leaves.push(id),
             CondKind::Signal(spec) => self.signal_leaves.entry(spec.kind).or_default().push(id),
+            CondKind::Quest { quest, .. } => self
+                .quest_pred_leaves
+                .entry(quest.to_ascii_lowercase())
+                .or_default()
+                .push(id),
             _ => {}
         }
         self.conditions.push(CondNode::new(kind));
         id
     }
 
-    fn subscribe_cond(&mut self, source: CondId, subscriber: Subscriber) {
+    pub(super) fn subscribe_cond(&mut self, source: CondId, subscriber: Subscriber) {
         self.conditions[source.index()].subscribers.push(subscriber);
     }
 

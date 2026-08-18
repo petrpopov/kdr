@@ -633,11 +633,13 @@ fn every_object_gets_its_own_number_across_all_kinds() {
     );
 }
 
-/// Quest predicates are declared and parked. Until session B builds the state machine they answer
-/// "don't know", which leaves the node where it is — never a silent false that would fire a trigger
-/// or, worse, satisfy one half of an `&`.
+/// A quest predicate naming a quest NOBODY DECLARED is a finding, not a crash — and it answers
+/// `not_started` and nothing else (`sub_62DFA0`, the only branch that admits a null quest).
+///
+/// The predicates themselves are session B's and are exercised in `logic_pol_quest.rs`; what is
+/// pinned here is that a dangling name neither fires a trigger nor goes unrecorded.
 #[test]
-fn quest_predicates_are_stubs_that_do_not_answer_yet() {
+fn a_predicate_naming_no_quest_is_recorded_and_answers_not_started() {
     let mut registry = one(
         "quest bartolomiu_1 = task : talk(bartolomiu); holder : bartolomiu; .
          trigger after = passed(bartolomiu_1) : wait(1);
@@ -647,7 +649,7 @@ fn quest_predicates_are_stubs_that_do_not_answer_yet() {
     assert_eq!(registry.quest_count(), 1);
     assert!(
         fired(&mut registry).is_empty(),
-        "a stub must not fire anything at build time"
+        "nothing may fire at build time"
     );
 
     let after = registry.trigger_by_name("after").expect("declared");
@@ -743,6 +745,15 @@ fn golden_names() -> Option<Vec<(usize, String, DeclKind)>> {
 /// The counter arena is much larger than the 111 declared, because every literal in a comparison
 /// becomes a counter of its own — exactly as in the original, where both sides of a comparison are
 /// read through the `Counter` v-table and a literal therefore has to be an object.
+///
+/// ⚠️ **Two of the arena sizes moved on 2026-08-18 and the reason is what makes them still a
+/// measurement.** Until then a quest kept only its parsed body: its `depends_on` and `remind`
+/// fields were never turned into condition nodes, because nothing read them. Session B's machine
+/// does, so the trees under those 84 + 56 fields are now built like any other — conditions
+/// 1294 → 1498, and with them the literals their comparisons wrap, counters 360 → 394. Nothing
+/// about the SHIPPED data changed; what changed is how much of it the port instantiates. The
+/// declared counts below (111 counters, 105 quests, 312 triggers) are counted off the files and did
+/// not move.
 #[test]
 fn the_shipped_campaign_builds_into_one_namespace() {
     let Some(registry) = shipped_registry() else {
@@ -752,8 +763,8 @@ fn the_shipped_campaign_builds_into_one_namespace() {
     assert_eq!(registry.files().len(), 53);
     assert_eq!(registry.trigger_count(), 312);
     assert_eq!(registry.quest_count(), 105);
-    assert_eq!(registry.counter_count(), 360);
-    assert_eq!(registry.condition_count(), 1294);
+    assert_eq!(registry.counter_count(), 394);
+    assert_eq!(registry.condition_count(), 1498);
 
     let declared: usize = shipped_files(&acts_dir(), "act")
         .iter()
@@ -762,7 +773,7 @@ fn the_shipped_campaign_builds_into_one_namespace() {
     assert_eq!(declared, 111, "the recon report's counter count");
     assert_eq!(
         registry.counter_count() - declared,
-        249,
+        283,
         "the rest are the literals comparisons wrap"
     );
 }
@@ -902,3 +913,4 @@ fn the_shipped_campaign_has_no_dangling_names_at_all() {
         "names that resolve to nothing: {dangling:?}"
     );
 }
+
