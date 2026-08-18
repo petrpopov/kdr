@@ -46,18 +46,40 @@
 //! `trigger inc_nturns = on_start_turn : inc(nturns);` without moving `nturns` cannot be told apart
 //! from one that never ran at all, and "cannot be told apart" is precisely the defect this task
 //! exists to close. So [`PolRuntime::tick`] reads the new [`ActEvent`]s back and applies the five
-//! COUNTER verbs, and only those (`apply_counter_verb`). Every other verb stays a stub.
+//! COUNTER verbs (`apply_counter_verb`), the three JOURNAL verbs (`apply_journal_verb`) and
+//! `qsend` ([`Registry::quest_apply_act_log`]). Every other verb stays a stub.
 //!
 //! This is a seam, not a design: sessions C and D hand the acts a world, and when they do, this
 //! function goes away with them.
+//!
+//! # ⭐ The journal's texts are resolved HERE, by the act, not by the journal
+//!
+//! `[ДИЗ]` `sub_630A00` — `PoL::JournalAct`'s add path — calls `sub_6300E0` twice (`0x630a31`,
+//! `0x630a47`), each of which is `sub_5C6100()` → `sub_5C5A20(out, key)`, and only then pushes
+//! `key`, `header_text`, `entry_text` into `sub_5CB7C0` (`0x630a4f`–`0x630a60`). So the locale is
+//! asked by the ACT, twice, and what reaches [`super::journal::QuestLog::add_rec`] is already TEXT.
+//! That is why [`PolRuntime`] carries a [`Locale`]: without it `addrec` would file locale KEYS in
+//! the quest log and the player would read `bartolomiu_2_header` where the original shows
+//! «Союз обездоленных.».
+//!
+//! The same reasoning puts `news.txt` and `locale2.txt` here: `[ДИЗ]` `sub_6308C0`
+//! (`PoL::AddNewsAct::Do`) drops an empty name (`0x6308c9 string::empty()` / `0x6308d1 jne`) and
+//! otherwise hands the name to the pool, which reads its row out of the table and its text out of
+//! `locale2` (`sub_52F270`). Three shipped files, loaded once, beside the campaign — see
+//! [`ScriptData`].
 
 use super::act::{ActEvent, ActResolver};
 use super::ast::{ActExpr, ActVerbKind, Arg};
 use super::counter::CounterId;
+use super::journal::{NewsPool, QuestLog, NEWS_TABLE};
 use super::parse::parse;
 use super::registry::{Registry, RegistryBuilder};
 use super::sched::ActQueue;
 use super::signal::SignalKind;
+use crate::logic::locale::Locale;
+use crate::logic::locale2::Locale2;
+use crate::logic::table::Table;
+use crate::logic::tables::load_logic_table;
 use crate::shell::Assets;
 use std::cell::RefCell;
 
@@ -90,12 +112,36 @@ pub struct LoadStats {
     pub duplicates: usize,
 }
 
+/// The three shipped files the acts read while they run, loaded once beside the campaign.
+///
+/// Not a structure of the original: there they are three independent lazy singletons
+/// (`sub_5C6100` for `locale.txt`, `sub_5C31D0` for `locale2.txt`, the `news` reader's own table),
+/// asked for by whichever act needs them. The port groups them because they share a lifetime —
+/// loaded by the `Shell`, never re-read — and because grouping keeps the applier's signature down
+/// to one borrow per side.
+#[derive(Debug, Default)]
+pub struct ScriptData {
+    /// `Scripts/pol/locale.txt` — what `addrec`'s two key arguments resolve through
+    /// (`sub_5C5A20`), and what `say(...)` will read when session E gives it a window.
+    pub locale: Locale,
+    /// `Scripts/pol/locale2.txt` — where a news item's body text comes from (`sub_52F270`).
+    pub locale2: Locale2,
+    /// `Scripts/Logic/news.txt` — the profile `add_news(<sys_name>)` names. `None` when the file is
+    /// absent, which makes every `add_news` a logged miss instead of a panic.
+    pub news: Option<Table>,
+}
+
 /// The campaign, loaded, plus the queue that runs what it fires.
 ///
 /// ≙ the pair of singletons `dword_711328` (the quest server, which owns every persistent `PoL::`
 /// object) and `dword_7112C0` (the act queue). They are one object here because nothing in the port
 /// needs one without the other and because the pump between them — "a trigger fired, queue its
 /// act" — has to happen in one place or not at all.
+///
+/// The quest log and the news pool sit here for the same reason and on the recon's own instruction
+/// (`docs/audit/m8/recon-journal.md`, the module doc of [`super::journal`]): their only writers are
+/// three act verbs, and the one place an act's effect becomes a fact is
+/// [`PolRuntime::apply_new_effects`].
 #[derive(Debug)]
 pub struct PolRuntime {
     registry: Registry,
@@ -109,6 +155,12 @@ pub struct PolRuntime {
     /// The level [`Self::enter_level`] last announced, so [`Self::leave_level`] does not have to be
     /// told and cannot disagree.
     level: Option<String>,
+    /// ≙ `DiaryManagerImp` (`0x70FC04`) + the key map `dword_711340`.
+    journal: QuestLog,
+    /// ≙ `NewsInfoPoolImp` (`0x70FBE8`).
+    news: NewsPool,
+    /// ≙ the three dictionaries the verbs above read. Empty until [`PolRuntime::load_data`] runs.
+    data: ScriptData,
 }
 
 impl PolRuntime {
@@ -132,7 +184,39 @@ impl PolRuntime {
         }
         let mut runtime = PolRuntime::from_sources(sources);
         runtime.stats.files_found = files_found;
+        runtime.load_data(assets);
         runtime
+    }
+
+    /// Read the three dictionaries the acts consult while they run. ≙ the lazy singletons
+    /// `sub_5C6100` (`locale.txt`), `sub_5C31D0` (`locale2.txt`) and the `news` reader's table.
+    ///
+    /// Separate from [`PolRuntime::from_sources`] on purpose: a campaign can be built out of text
+    /// with no game directory in sight, and every test that does so still gets a runtime whose
+    /// journal verbs work — they simply resolve every key to the original's own miss diagnostic,
+    /// `No such string: <key>` (`[ДИЗ]` `0x5c5a3d`).
+    ///
+    /// None of the three is fatal by absence, and that is the original's behaviour rather than a
+    /// convenience: a missing `locale2.txt` blanks every localized name (`sub_5C31A0` returns the
+    /// empty string), and a missing phrase prints its own miss.
+    pub fn load_data(&mut self, assets: &Assets) {
+        self.data.locale = match Locale::load(assets) {
+            Ok(locale) => locale,
+            Err(error) => {
+                eprintln!("kdr pol: no Scripts/pol/locale.txt, journal entries will read as misses: {error}");
+                Locale::default()
+            }
+        };
+        self.data.locale2 = Locale2::load_or_empty(assets);
+        self.data.news = match load_logic_table(assets, NEWS_TABLE) {
+            Ok(table) => Some(table),
+            Err(error) => {
+                eprintln!(
+                    "kdr pol: no Scripts/Logic/news.txt, add_news will find no profile: {error}"
+                );
+                None
+            }
+        };
     }
 
     /// The same over sources already in memory — what a test builds a campaign out of.
@@ -169,6 +253,9 @@ impl PolRuntime {
             applied: 0,
             fired: Vec::new(),
             level: None,
+            journal: QuestLog::new(),
+            news: NewsPool::new(),
+            data: ScriptData::default(),
         }
     }
 
@@ -188,6 +275,24 @@ impl PolRuntime {
     #[must_use]
     pub fn queue(&self) -> &ActQueue {
         &self.queue
+    }
+
+    /// The quest log — what the `journal` tab of `JournalScreen` will draw.
+    #[must_use]
+    pub fn journal(&self) -> &QuestLog {
+        &self.journal
+    }
+
+    /// The news the campaign has handed out — what the `NewsSheet` tab will draw.
+    #[must_use]
+    pub fn news(&self) -> &NewsPool {
+        &self.news
+    }
+
+    /// The three dictionaries the acts read.
+    #[must_use]
+    pub fn data(&self) -> &ScriptData {
+        &self.data
     }
 
     /// Every trigger that has fired since load, oldest first.
@@ -353,14 +458,16 @@ impl PolRuntime {
 
     /// One logic frame. `dt` is seconds since the previous one.
     ///
-    /// Four steps, in an order that matters: queue whatever fired since the last frame, run one
-    /// frame of the head act, apply the counter writes that frame produced — which can fire further
-    /// triggers, inside this call — and queue those too.
+    /// Five steps, in an order that matters: queue whatever fired since the last frame, run one
+    /// frame of the head act, apply the writes that frame produced — which can fire further
+    /// triggers and move quests, inside this call — queue those too, and only then honour a
+    /// quest that is waiting on `on pre_success`.
     pub fn tick(&mut self, dt: f32) {
         self.pump();
         self.queue.tick(dt);
         self.apply_new_effects();
         self.pump();
+        self.drain_pre_success(dt);
     }
 
     /// Drain [`Registry::take_fired`] into the scheduler, resolving `REF_ACT` names as it goes.
@@ -391,15 +498,85 @@ impl PolRuntime {
 
     /// Apply the effects of every act event logged since the last pass. See this module's own doc
     /// for why a stub's log is where the effects come from, and for how long.
+    ///
+    /// Three appliers, and the third one is a function of the registry rather than of this module
+    /// because a `qsend` addresses a QUEST: [`Registry::quest_apply_act_log`] walks the same slice
+    /// and delivers `SendQuestMessageAct`'s six messages (≙ `0x634770` → `Quest::onMessage`,
+    /// `sub_626060`). It is called once over the whole slice instead of per event so that its own
+    /// `from`/count contract — which `tests/logic_pol_quest.rs` drives the same way — is used as
+    /// written.
     fn apply_new_effects(&mut self) {
-        let events: Vec<ActEvent> = self.queue.log().events()[self.applied..].to_vec();
+        let from = self.applied;
+        let events: Vec<ActEvent> = self.queue.log().events()[from..].to_vec();
         self.applied += events.len();
-        for event in events {
+        for event in &events {
             eprintln!("kdr pol: act {}", event.text);
             apply_counter_verb(&mut self.registry, event.verb, &event.args);
+            apply_journal_verb(
+                &mut self.journal,
+                &mut self.news,
+                &self.data,
+                event.verb,
+                &event.args,
+            );
         }
+        self.registry.quest_apply_act_log(self.queue.log(), from);
+    }
+
+    /// Honour `on pre_success`: a quest that is waiting for its handler act BLOCKS until that act
+    /// has finished. ≙ `sub_625B20`, whose whole body after queueing the act is
+    ///
+    /// ```text
+    /// for (state = act->isFinished(); !state; state = act->isFinished())
+    ///     sub_5C2750();          // tick the act manager, same thread, same stack
+    /// ```
+    ///
+    /// (recon `docs/audit/recon-script-03-quests.md` §2.2, §3 — the ONE place in the whole quest
+    /// layer where control does not come straight back). [`Registry::quest_pre_success`] cannot do
+    /// this itself: the registry does not own a scheduler, so it records the waiting quests in
+    /// [`Registry::quest_pre_success_pending`] and this — the only object that owns both — is what
+    /// drains them.
+    ///
+    /// The port pumps until the QUEUE is empty rather than until one act reports finished. That is
+    /// the same instant: the act was pushed at the back of a FIFO whose head is the only thing that
+    /// runs (`sub_5C27D0`), so "everything ahead of it, then it" is exactly "the queue drained".
+    ///
+    /// ⚠️ **The iteration cap is a port decision, and it is here because our clock can stall while
+    /// the original's cannot.** `sub_5C27D0` reads real seconds off `dword_70D960`, so a `wait(2)`
+    /// inside a `pre_success` scene always runs out; [`ActQueue::tick`] is fed the caller's `dt`,
+    /// and a frame that hands us `0.0` would spin here for ever. The cap turns a hang into a
+    /// diagnostic. `[ДАН]` The nine live `on pre_success` fields are one `say(...)` each — one act,
+    /// two ticks — so the budget is four orders of magnitude of headroom.
+    ///
+    /// ⛔ Nothing reaches this yet, and that is honest rather than hidden: the only route into
+    /// [`Registry::quest_pre_success`] is [`Registry::task_bring_found`], and the port has no
+    /// carried-item delivery to call it. What is live is the POLL — every frame, on every map.
+    fn drain_pre_success(&mut self, dt: f32) {
+        if self.registry.quest_pre_success_pending().is_empty() {
+            return;
+        }
+        let waiting = self.registry.quest_pre_success_pending().len();
+        let mut ticks = 0;
+        while !self.queue.is_empty() {
+            if ticks >= PRE_SUCCESS_MAX_TICKS {
+                eprintln!(
+                    "kdr pol: on pre_success did not finish in {PRE_SUCCESS_MAX_TICKS} ticks \
+                     ({waiting} quest(s) waiting); giving control back"
+                );
+                break;
+            }
+            ticks += 1;
+            self.queue.tick(dt);
+            self.apply_new_effects();
+            self.pump();
+        }
+        self.registry.quest_pre_success_clear();
     }
 }
+
+/// See [`PolRuntime::drain_pre_success`]. Not a number of the original — the original has no cap
+/// and freezes instead.
+const PRE_SUCCESS_MAX_TICKS: usize = 100_000;
 
 /// The five verbs that write a counter — the whole of what task A5 takes out of stub state.
 ///
@@ -419,6 +596,71 @@ fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) 
         ActVerbKind::Add => registry.counter_add(target, delta()),
         ActVerbKind::Reset => registry.counter_reset(target),
         ActVerbKind::Pulse => registry.counter_pulse(target, delta()),
+        _ => {}
+    }
+}
+
+/// The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`
+/// (`sub_630AD0`, vtable `0x69A860`) and `PoL::AddNewsAct::Do` (`sub_6308C0`).
+///
+/// ⭐ **The locale is asked HERE, twice, and the journal is handed TEXT** — see this module's own
+/// doc and `[ДИЗ]` `sub_630A00` `0x630a31`/`0x630a47`. Getting that boundary wrong is invisible in
+/// a unit test of either half and glaring on screen.
+fn apply_journal_verb(
+    journal: &mut QuestLog,
+    news: &mut NewsPool,
+    data: &ScriptData,
+    verb: ActVerbKind,
+    args: &[Arg],
+) {
+    match verb {
+        // `[ДИЗ]` `sub_630A00`: `addrec(<key>, <header key>, <entry key>)`. A key already in the
+        // index makes the whole call a no-op (`0x5cb7f2`/`0x5cb7f9`), which shipped data leans on.
+        ActVerbKind::AddRec => {
+            let (Some(key), Some(header), Some(entry)) = (
+                args.first().and_then(Arg::as_ident),
+                args.get(1).and_then(Arg::as_ident),
+                args.get(2).and_then(Arg::as_ident),
+            ) else {
+                return;
+            };
+            let header_text = data.locale.string(header);
+            let entry_text = data.locale.string(entry);
+            if journal
+                .add_rec(key, header_text.clone(), entry_text)
+                .is_some()
+            {
+                eprintln!("kdr pol: journal + {key} -- {header_text}");
+            }
+        }
+        // `[ДИЗ]` `sub_5CBCA0`: a miss does nothing whatsoever, no diagnostic and no throw.
+        ActVerbKind::EraseRec => {
+            let Some(key) = args.first().and_then(Arg::as_ident) else {
+                return;
+            };
+            if journal.erase_rec(key) {
+                eprintln!("kdr pol: journal - {key}");
+            }
+        }
+        // `[ДИЗ]` `sub_6308C0` `0x6308c9`/`0x6308d1`: the EMPTY name is filtered by the act, before
+        // the pool is touched at all. The pool itself has no duplicate check (`sub_52EA50`), so
+        // `add_news(x)` twice really does file `x` twice.
+        ActVerbKind::AddNews => {
+            let Some(name) = args.first().and_then(Arg::as_ident) else {
+                return;
+            };
+            if name.is_empty() {
+                return;
+            }
+            let Some(table) = data.news.as_ref() else {
+                eprintln!("kdr pol: add_news({name}) with no news.txt loaded");
+                return;
+            };
+            match news.add(table, &data.locale2, name) {
+                Ok(item) => eprintln!("kdr pol: news + {} ({})", item.sys_name, item.channel),
+                Err(error) => eprintln!("kdr pol: {error}"),
+            }
+        }
         _ => {}
     }
 }
