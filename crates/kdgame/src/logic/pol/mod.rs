@@ -43,9 +43,13 @@
 
 pub mod act;
 pub mod ast;
+pub mod cond;
+pub mod counter;
 pub mod lex;
 pub mod parse;
+pub mod registry;
 pub mod sched;
+pub mod signal;
 
 pub use ast::{Decl, DeclKind, Script};
 pub use parse::{parse, parse_str};
