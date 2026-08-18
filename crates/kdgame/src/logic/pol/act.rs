@@ -98,6 +98,15 @@ pub struct ActEvent {
     /// The call as written in the script: `disappear(controller)`, `wait(1)`, `wingame`.
     /// `sscene` writes `sscene(enter)` / `sscene(leave)` instead, because it fires twice.
     pub text: String,
+    /// The arguments the call was parsed with, so a consumer does not have to read [`Self::text`]
+    /// back. Empty for the two composites that log ([`SceneAct`], [`ReportAct`]), whose text is
+    /// synthetic.
+    ///
+    /// The log is a stub's only output channel, and [`super::runtime`] is its first consumer: task
+    /// A5 turns `inc(nturns)` back into a counter write here, because a scheduler that runs the act
+    /// without moving the counter cannot be told apart from one that never ran it. Sessions C and D
+    /// replace that by handing the acts a world; this field is what keeps the seam one place.
+    pub args: Vec<Arg>,
 }
 
 /// What the stubs write instead of touching the world.
@@ -172,14 +181,20 @@ impl<'a> ActCtx<'a> {
         Self { frame, time, log }
     }
 
-    /// Record one firing.
-    pub fn record(&mut self, verb: ActVerbKind, text: String) {
+    /// Record one firing, with the arguments the call carried.
+    pub fn record_call(&mut self, verb: ActVerbKind, text: String, args: Vec<Arg>) {
         self.log.events.push(ActEvent {
             frame: self.frame,
             time: self.time,
             verb,
             text,
+            args,
         });
+    }
+
+    /// Record one firing whose text is synthetic and has no arguments behind it.
+    pub fn record(&mut self, verb: ActVerbKind, text: String) {
+        self.record_call(verb, text, Vec::new());
     }
 }
 
@@ -248,6 +263,8 @@ enum Timing {
 pub struct LeafAct {
     verb: ActVerbKind,
     text: String,
+    /// Kept verbatim so the event this act logs can carry them; see [`ActEvent::args`].
+    args: Vec<Arg>,
     timing: Timing,
     game_ending: bool,
     started: bool,
@@ -275,6 +292,7 @@ impl LeafAct {
         Self {
             verb: call.kind,
             text: call_text(call.kind, &call.args),
+            args: call.args.clone(),
             timing,
             game_ending: matches!(call.kind, ActVerbKind::WinGame | ActVerbKind::LooseGame),
             started: false,
@@ -302,7 +320,7 @@ impl Act for LeafAct {
     fn update(&mut self, ctx: &mut ActCtx<'_>, dt: f32) {
         if !self.logged {
             self.logged = true;
-            ctx.record(self.verb, self.text.clone());
+            ctx.record_call(self.verb, self.text.clone(), self.args.clone());
         }
         match &mut self.timing {
             Timing::Instant => self.done = true,
