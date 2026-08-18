@@ -10,6 +10,7 @@
 //! turn, walk through an exit — and then look at what the campaign did.
 
 use kdgame::level::scene::GameScene;
+use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::turn;
 use kdgame::shell::Assets;
@@ -651,4 +652,207 @@ fn run_frames(campaign: &mut PolRuntime, frames: usize) {
     for _ in 0..frames {
         campaign.tick(0.05);
     }
+}
+
+// ---------------------------------------------------------------------------
+// 6. a QUEST runs end to end in the game, and its handler acts reach the journal
+// ---------------------------------------------------------------------------
+
+/// The same campaign as [`campaign`], plus the three shipped dictionaries an act reads while it
+/// runs (`Scripts/pol/locale.txt`, `Scripts/pol/locale2.txt`, `Scripts/Logic/news.txt`).
+///
+/// ⚠️ Without them `addrec` files the original's own miss diagnostic — `No such string: <key>` —
+/// which is a perfectly good record and tells us nothing about whether the locale was consulted.
+/// That is exactly the difference these tests exist to measure.
+fn campaign_with_data(source: &str, base: &Path) -> PolRuntime {
+    let mut runtime = campaign(source);
+    runtime.load_data(&Assets::new(base.to_path_buf()));
+    runtime
+}
+
+/// A quest of the shape `dead(<victim>)` closes on its own: with `start_task` and `end_task` both
+/// absent, both mirrors read `Completed` at reset (`Quest::reset`, `sub_625F40`), so the load hands
+/// the quest out and the single death closes it.
+///
+/// The three journal verbs hang off the two handler edges that really run:
+/// `NotStarted → Started` (`on start`) and `TaskDone → Completed` (`on success`).
+fn quest_watching(victim: &str) -> String {
+    format!(
+        "counter closed;\n\
+         quest revenge =\n\
+         \ttask\t\t:\tdead({victim});\n\
+         \tholder\t\t:\tplayer;\n\
+         \ton start\t:\taddrec(revengeq,bartolomiu_2_header,bartolomiu_2_entry);\n\
+         \ton success\t:\tinc(closed) & eraserec(revengeq) \
+         & addrec(doneq,one_manual_header,one_manual_entry) & add_news(news_01_rt);\n\
+         .\n"
+    )
+}
+
+/// The text the shipped `locale.txt` holds for `bartolomiu_2_header`, verbatim.
+const HEADER_TEXT: &str = "Союз обездоленных.";
+
+/// ⭐ **The acceptance of task B5.** A quest declared in a campaign, handed out by the load, and
+/// closed by a REAL death on a REAL map — with its `on success` handler actually executing.
+///
+/// Nothing here calls the quest machine. The death goes through [`GameScene::debug_kill_body`],
+/// i.e. through `retire_dead_body`, the same function a bullet and a blast reach; the frames are
+/// [`GpuScene::tick`]; and what is read back afterwards is the quest's state and the counter its
+/// handler moved. Until this test existed, `quest.rs` was 869 lines the game reached only by
+/// accident of the `dead(X)` latch, and no handler act had ever run inside a level.
+#[test]
+fn a_dead_quest_runs_from_the_load_to_on_success_in_the_game() {
+    let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
+        return;
+    };
+    let name = scene.population_placements()[victim].sys_name.clone();
+    runtime::install(campaign_with_data(&quest_watching(&name), &game_dir()));
+
+    // The load itself hands the quest out -- an absent `start_task` counts as `Completed`.
+    assert_eq!(quest_state("revenge"), Some(QuestState::Started));
+    assert_eq!(counter("closed"), Some(0), "nothing has died yet");
+
+    scene.debug_kill_body(victim, Some(killer));
+    run_level_frames(&mut scene, 60);
+
+    assert_eq!(
+        quest_state("revenge"),
+        Some(QuestState::Completed),
+        "`dead({name})` is the objective, and with no `end_task` the quest closes on the same call"
+    );
+    assert_eq!(
+        counter("closed"),
+        Some(1),
+        "`on success : inc(closed)` has to have RUN, not merely been queued"
+    );
+}
+
+/// ⭐ `addrec` files the TEXT the locale holds, not the key the script wrote.
+///
+/// `[ДИЗ]` `sub_630A00` resolves both keys through `sub_5C5A20` (`0x630a31`, `0x630a47`) before
+/// `sub_5CB7C0` ever sees them. A port that filed the keys would look identical in every unit test
+/// of the journal and would put `bartolomiu_2_header` on the player's screen.
+#[test]
+fn a_live_quest_files_the_locale_text_in_the_journal_not_the_key() {
+    let Some((mut scene, _killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
+        return;
+    };
+    let name = scene.population_placements()[victim].sys_name.clone();
+    runtime::install(campaign_with_data(&quest_watching(&name), &game_dir()));
+
+    // `on start` was queued by the load; it runs on frames, like every other act.
+    run_level_frames(&mut scene, 30);
+
+    let theme = journal_theme_text("revengeq").unwrap_or_else(|| {
+        panic!("`on start : addrec(revengeq,...)` never reached the journal")
+    });
+    assert_eq!(
+        theme, HEADER_TEXT,
+        "the header must be the locale's text for `bartolomiu_2_header`, not the key"
+    );
+    assert_ne!(theme, "bartolomiu_2_header");
+    assert!(
+        !theme.starts_with("No such string:"),
+        "a miss here means the runtime never loaded `Scripts/pol/locale.txt`"
+    );
+}
+
+/// `eraserec` takes the record back out — and it is the quest's own `on success` that does it,
+/// which is how the original keeps a closed quest off the `journal` tab
+/// (`__sys.act`: `on success : … & eraserec(bill_killlq) & …`).
+#[test]
+fn eraserec_from_a_live_quest_takes_the_record_out_again() {
+    let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
+        return;
+    };
+    let name = scene.population_placements()[victim].sys_name.clone();
+    runtime::install(campaign_with_data(&quest_watching(&name), &game_dir()));
+    run_level_frames(&mut scene, 30);
+    assert!(
+        journal_has("revengeq"),
+        "the record has to be there before erasing it means anything"
+    );
+
+    scene.debug_kill_body(victim, Some(killer));
+    run_level_frames(&mut scene, 60);
+
+    assert!(
+        !journal_has("revengeq"),
+        "`on success : eraserec(revengeq)` must remove the open-quest record"
+    );
+    assert_eq!(
+        journal_theme_text("doneq").as_deref(),
+        Some("РУКОВОДСТВО/СОВЕТЫ по игре"),
+        "...and the record the same handler ADDS must be there, with its own resolved text"
+    );
+}
+
+/// `add_news(<sys_name>)` puts one item in the news feed, filled from `news.txt` and `locale2.txt`
+/// exactly as `sub_52F270` fills it.
+#[test]
+fn add_news_from_a_live_quest_reaches_the_news_feed() {
+    let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
+        return;
+    };
+    let name = scene.population_placements()[victim].sys_name.clone();
+    runtime::install(campaign_with_data(&quest_watching(&name), &game_dir()));
+    assert_eq!(news_names(), Vec::<String>::new(), "the feed starts empty");
+
+    scene.debug_kill_body(victim, Some(killer));
+    run_level_frames(&mut scene, 60);
+
+    assert_eq!(
+        news_names(),
+        vec!["news_01_rt".to_owned()],
+        "`on success : add_news(news_01_rt)` has to file the shipped profile"
+    );
+    let item = runtime::peek(|campaign| campaign.news().items().first().cloned())
+        .flatten()
+        .expect("just asserted there is one");
+    assert_eq!(
+        item.channel, "Канал: RT16",
+        "the channel caption comes from `news.txt` and is already Russian there"
+    );
+    assert!(
+        item.text.starts_with("Компания Нохомото"),
+        "the body text comes from `locale2.txt` under `news.news_01_rt.news`, not from the table; \
+         got {:?}",
+        item.text
+    );
+}
+
+/// One quest's state, by name, out of the loaded campaign.
+fn quest_state(name: &str) -> Option<QuestState> {
+    runtime::peek(|campaign| campaign.registry().quest_state(name)).flatten()
+}
+
+/// Is this quest key in the journal?
+fn journal_has(key: &str) -> bool {
+    runtime::peek(|campaign| campaign.journal().contains(key)).unwrap_or(false)
+}
+
+/// The THEME text one quest key owns — the top-level line of the `journal` tab.
+fn journal_theme_text(key: &str) -> Option<String> {
+    runtime::peek(|campaign| {
+        let entry = campaign.journal().find(key)?;
+        campaign
+            .journal()
+            .diary()
+            .find(entry.theme_id)
+            .map(|record| record.text.clone())
+    })
+    .flatten()
+}
+
+/// Every news item in the feed, oldest first.
+fn news_names() -> Vec<String> {
+    runtime::peek(|campaign| {
+        campaign
+            .news()
+            .items()
+            .iter()
+            .map(|item| item.sys_name.clone())
+            .collect()
+    })
+    .unwrap_or_default()
 }
