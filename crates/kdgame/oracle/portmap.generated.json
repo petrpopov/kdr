@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4922,
-  "distinct_addresses": 2302,
-  "distinct_symbols": 1646,
-  "wired_false": 108,
+  "entries": 4991,
+  "distinct_addresses": 2348,
+  "distinct_symbols": 1677,
+  "wired_false": 109,
   "verified_gold": 307,
-  "verified_test": 2463,
-  "verified_none": 2152,
+  "verified_test": 2466,
+  "verified_none": 2218,
   "unwired_logic_modules": [
    "locale",
    "flags",
@@ -46182,7 +46182,7 @@
   {
    "rva_fn": "sub_5C1BE0",
    "ours": "logic::pol::registry::RegistryBuilder",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:364",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:404",
    "role": "Collects the parsed files and turns them into a [`Registry`].",
    "verified": "test",
    "wired": true,
@@ -46291,6 +46291,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C2750",
+   "ours": "logic::pol::quest::Registry::quest_pre_success",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:700",
+   "role": "A `bring` task found its half. ≙ `sub_625B20`, `on pre_success`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C2750",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C27D0",
    "ours": "level::scene::GameScene::grid_overlay_layers",
    "at": "crates/kdgame/src/level/scene.rs:4454",
@@ -46364,6 +46375,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C2A50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C2B60",
+   "ours": "logic::pol::quest::Registry::quest_queue_act",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:551",
+   "role": "Put one handler's act on the queue the scheduler drains. ≙ `Quest::runAct` (`sub_625870`) +",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C2B60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C2B60",
+   "ours": "logic::pol::registry::Registry::push_fired",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:797",
+   "role": "Put one act on the queue whoever owns the scheduler drains. Used by the trigger callback and",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C2B60",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -47237,7 +47270,7 @@
   {
    "rva_fn": "sub_5C8420",
    "ours": "logic::pol::registry::Registry::resolve_act_refs",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:1131",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1235",
    "role": "Check every `REF_ACT` against the name table. Resolution itself happens at run time through",
    "verified": "none",
    "wired": true,
@@ -47248,7 +47281,7 @@
   {
    "rva_fn": "sub_5C8420",
    "ours": "logic::pol::registry::RegistryBuilder",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:364",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:404",
    "role": "Collects the parsed files and turns them into a [`Registry`].",
    "verified": "test",
    "wired": true,
@@ -47314,7 +47347,7 @@
   {
    "rva_fn": "sub_5C97D0",
    "ours": "logic::pol::registry::Registry::resolve_act_refs",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:1131",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1235",
    "role": "Check every `REF_ACT` against the name table. Resolution itself happens at run time through",
    "verified": "none",
    "wired": true,
@@ -47325,7 +47358,7 @@
   {
    "rva_fn": "sub_5C97D0",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
@@ -47336,7 +47369,7 @@
   {
    "rva_fn": "sub_5C9840",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
@@ -47369,7 +47402,7 @@
   {
    "rva_fn": "sub_5CA0D0",
    "ours": "logic::pol::registry::Registry::resolve_act_refs",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:1131",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1235",
    "role": "Check every `REF_ACT` against the name table. Resolution itself happens at run time through",
    "verified": "none",
    "wired": true,
@@ -47391,7 +47424,7 @@
   {
    "rva_fn": "sub_5CA2C0",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
@@ -47402,7 +47435,7 @@
   {
    "rva_fn": "sub_5CA330",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
@@ -47435,7 +47468,7 @@
   {
    "rva_fn": "sub_5CA40B",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -47457,7 +47490,7 @@
   {
    "rva_fn": "sub_5CA4A4",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -47490,7 +47523,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -47501,7 +47534,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::ObjectId",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:99",
    "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
    "verified": "none",
    "wired": true,
@@ -47512,7 +47545,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::ObjectId::index",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:102",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:104",
    "role": "The index into the live-object vector. ≙ `id & 0xFFFFFF` of `sub_5CA620`.",
    "verified": "gold",
    "wired": true,
@@ -47523,7 +47556,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::Registry::declare",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:765",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:865",
    "role": "Give one declaration its object, its id, and its entry in the name table.",
    "verified": "none",
    "wired": true,
@@ -47534,7 +47567,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::Registry::push_cond",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:953",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1052",
    "role": "Add one condition node to the arena and index it by whichever leaf list it belongs to.",
    "verified": "none",
    "wired": true,
@@ -47545,7 +47578,7 @@
   {
    "rva_fn": "sub_5CA620",
    "ours": "logic::pol::registry::Registry::register",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:838",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:939",
    "role": "Put one freshly built object into T3 and its name into the table.",
    "verified": "none",
    "wired": true,
@@ -47567,7 +47600,7 @@
   {
    "rva_fn": "sub_5CAB90",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -47578,7 +47611,7 @@
   {
    "rva_fn": "sub_5CAB90",
    "ours": "logic::pol::registry::ObjectId",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:99",
    "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
    "verified": "none",
    "wired": true,
@@ -47589,7 +47622,7 @@
   {
    "rva_fn": "sub_5CAB90",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
@@ -47622,7 +47655,7 @@
   {
    "rva_fn": "sub_5CABC1",
    "ours": "logic::pol::registry::ObjectId",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:99",
    "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
    "verified": "none",
    "wired": true,
@@ -47633,7 +47666,7 @@
   {
    "rva_fn": "sub_5CABC1",
    "ours": "logic::pol::registry::Registry::register",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:838",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:939",
    "role": "Put one freshly built object into T3 and its name into the table.",
    "verified": "none",
    "wired": true,
@@ -47666,7 +47699,7 @@
   {
    "rva_fn": "sub_5CABCA",
    "ours": "logic::pol::registry::ObjectId",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:99",
    "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
    "verified": "none",
    "wired": true,
@@ -47688,7 +47721,7 @@
   {
    "rva_fn": "sub_5CAC28",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -47721,7 +47754,7 @@
   {
    "rva_fn": "sub_5CAC2A",
    "ours": "logic::pol::registry::ObjectId",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:97",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:99",
    "role": "A persistent object's number, campaign-wide. ≙ the id `sub_5CAB90` hands out.",
    "verified": "none",
    "wired": true,
@@ -47732,7 +47765,7 @@
   {
    "rva_fn": "sub_5CAC2A",
    "ours": "logic::pol::registry::Registry::register",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:838",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:939",
    "role": "Put one freshly built object into T3 and its name into the table.",
    "verified": "none",
    "wired": true,
@@ -47743,7 +47776,7 @@
   {
    "rva_fn": "sub_5CAC77",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
@@ -47776,7 +47809,7 @@
   {
    "rva_fn": "sub_5CB3B0",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
@@ -47837,6 +47870,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CEE80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CF9E0",
+   "ours": "logic::pol::quest::Registry::quest_queue_act",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:551",
+   "role": "Put one handler's act on the queue the scheduler drains. ≙ `Quest::runAct` (`sub_625870`) +",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CF9E0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -48085,9 +48129,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5D1B80",
+   "ours": "logic::pol::quest::Registry::quest_publish_state",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:863",
+   "role": "The quest's state changed: re-derive every predicate node that names it.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5D1B80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5DA780",
    "ours": "logic::pol::cond::CondKind",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:97",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:103",
    "role": "What a condition node computes.",
    "verified": "test",
    "wired": true,
@@ -48098,7 +48153,7 @@
   {
    "rva_fn": "sub_5DA780",
    "ours": "logic::pol::registry::Registry::build_cond",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:982",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:1086",
    "role": "Build one condition subtree and wire its subscriptions. ≙ the dispatcher `sub_5DA780` plus",
    "verified": "none",
    "wired": true,
@@ -48142,7 +48197,7 @@
   {
    "rva_fn": "sub_5F6730",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -48164,7 +48219,7 @@
   {
    "rva_fn": "sub_5F6DE0",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -48800,6 +48855,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_614470",
+   "ours": "logic::pol::quest::Registry::construct_quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:304",
+   "role": "Build one quest's tasks, conditions and handler acts, and hang the subscriptions.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_614470",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_616A60",
    "ours": "logic::pol::ast::ActRef",
    "at": "crates/kdgame/src/logic/pol/ast.rs:159",
@@ -48945,7 +49011,7 @@
   {
    "rva_fn": "sub_61FD20",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -48956,7 +49022,7 @@
   {
    "rva_fn": "sub_61FD20",
    "ours": "logic::pol::registry::Registry::declare",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:765",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:865",
    "role": "Give one declaration its object, its id, and its entry in the name table.",
    "verified": "none",
    "wired": true,
@@ -48967,7 +49033,7 @@
   {
    "rva_fn": "sub_620130",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -48978,7 +49044,7 @@
   {
    "rva_fn": "sub_620130",
    "ours": "logic::pol::registry::Registry::declare",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:765",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:865",
    "role": "Give one declaration its object, its id, and its entry in the name table.",
    "verified": "none",
    "wired": true,
@@ -49000,7 +49066,7 @@
   {
    "rva_fn": "sub_621B80",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -49011,12 +49077,45 @@
   {
    "rva_fn": "sub_621B80",
    "ours": "logic::pol::registry::Registry::declare",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:765",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:865",
    "role": "Give one declaration its object, its id, and its entry in the name table.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x621B80",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_622000",
+   "ours": "logic::pol::task",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1",
+   "role": "`PoL::Task` and its subclasses — the completion criteria a quest is built out of.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_622000",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_622000",
+   "ours": "logic::pol::task::TaskState",
+   "at": "crates/kdgame/src/logic/pol/task.rs:90",
+   "role": "The three values a task can hold. ≙ the table `PoL::Task::dump` (`sub_622000`) prints from:",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_622000",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_622830",
+   "ours": "logic::pol::quest::QuestNode",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:244",
+   "role": "One live quest. ≙ `PoL::Quest`, `operator new(0x140)` in `sub_622830`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_622830",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -49033,7 +49132,7 @@
   {
    "rva_fn": "sub_6237B0",
    "ours": "logic::pol::registry::DuplicateName",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:258",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:281",
    "role": "Two declarations of one name.",
    "verified": "test",
    "wired": true,
@@ -49042,9 +49141,417 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_624610",
+   "ours": "logic::pol::task",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1",
+   "role": "`PoL::Task` and its subclasses — the completion criteria a quest is built out of.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_624610",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_624610",
+   "ours": "logic::pol::task::Registry::task_set_enabled",
+   "at": "crates/kdgame/src/logic/pol/task.rs:416",
+   "role": "Switch a task on or off. ≙ `Task::setEnabled`, `sub_624610`:",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_624610",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6256A0",
+   "ours": "logic::pol::quest::Registry::quest_recalc_enabled",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:581",
+   "role": "≙ `Quest::recalcEnabled`, `sub_6256A0`, transcribed branch for branch:",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6256A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625750",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625750",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625750",
+   "ours": "logic::pol::quest::Registry::quest_set_state",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:521",
+   "role": "≙ `Quest::setState`, `sub_625750`: look the edge up in `0x709E48`, write the new state, run",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625750",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625820",
+   "ours": "logic::pol::quest::transition_hook",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:203",
+   "role": "The handler `0x709E48` holds for one edge, if any. ≙ the lookup `sub_625820`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625820",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625870",
+   "ours": "logic::pol::quest::Registry::quest_queue_act",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:551",
+   "role": "Put one handler's act on the queue the scheduler drains. ≙ `Quest::runAct` (`sub_625870`) +",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625870",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625A10",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x625A10",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625A10",
+   "ours": "logic::pol::quest::TRANSITIONS",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:173",
+   "role": "The transition table `0x709E48`, filled by `sub_67D800`. Five entries, and only these five",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625A10",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625A50",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625A50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625A50",
+   "ours": "logic::pol::quest::Registry::quest_set_enabled",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:661",
+   "role": "`depends_on` published. ≙ `Quest::setEnabled`, `sub_625A50`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625A50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625A80",
+   "ours": "logic::pol::quest::Registry::quest_on_task_state",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:634",
+   "role": "One of the three tasks published. ≙ `sub_625DC0` (start), `sub_625C70` (task),",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625A80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625AC0",
+   "ours": "logic::pol::quest::TRANSITIONS",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:173",
+   "role": "The transition table `0x709E48`, filled by `sub_67D800`. Five entries, and only these five",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625AC0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625B00",
+   "ours": "logic::pol::task::Registry::task_bring_found",
+   "at": "crates/kdgame/src/logic/pol/task.rs:567",
+   "role": "⭐ Seam: the `bring` item was FOUND — the `ThingsFinder` half `on pre_success` hangs off",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_625B00",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_625B20",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625B20",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625B20",
+   "ours": "logic::pol::quest::Registry::quest_pre_success",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:700",
+   "role": "A `bring` task found its half. ≙ `sub_625B20`, `on pre_success`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625B20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625C00",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x625C00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625C00",
+   "ours": "logic::pol::quest::TRANSITIONS",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:173",
+   "role": "The transition table `0x709E48`, filled by `sub_67D800`. Five entries, and only these five",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625C00",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625C40",
+   "ours": "logic::pol::quest::TRANSITIONS",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:173",
+   "role": "The transition table `0x709E48`, filled by `sub_67D800`. Five entries, and only these five",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625C40",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625C70",
+   "ours": "logic::pol::quest::Registry::quest_on_task_state",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:634",
+   "role": "One of the three tasks published. ≙ `sub_625DC0` (start), `sub_625C70` (task),",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625C70",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625CD0",
+   "ours": "logic::pol::quest::Registry::quest_on_remind",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:678",
+   "role": "The `remind` condition published. ≙ `sub_625CD0`:",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625CD0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625CF0",
+   "ours": "logic::pol::quest::Registry::quest_on_remind",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:678",
+   "role": "The `remind` condition published. ≙ `sub_625CD0`:",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625CF0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625D40",
+   "ours": "logic::pol::quest::TRANSITIONS",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:173",
+   "role": "The transition table `0x709E48`, filled by `sub_67D800`. Five entries, and only these five",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625D40",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625DC0",
+   "ours": "logic::pol::quest::Registry::quest_on_task_state",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:634",
+   "role": "One of the three tasks published. ≙ `sub_625DC0` (start), `sub_625C70` (task),",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625DC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625E10",
+   "ours": "logic::pol",
+   "at": "crates/kdgame/src/logic/pol/mod.rs:1",
+   "role": "`PoL::` — the campaign scripting engine embedded in `kdgame.exe`: quests, triggers, acts.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625E10",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625E10",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625E10",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625E10",
+   "ours": "logic::pol::quest::Registry::quest_recalc",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:502",
+   "role": "≙ `Quest::recalc`, `sub_625E10` — the loop, not one step.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625E10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625E10",
+   "ours": "logic::pol::quest::Registry::quest_step",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:411",
+   "role": "Where one iteration of `sub_625E10` sends a quest, given its state and its three mirrors.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625E10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625E10",
+   "ours": "logic::pol::quest::Registry::quest_touch",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:488",
+   "role": "Mark a quest as needing a recalculation and drain the work list to exhaustion.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625E10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625E33",
+   "ours": "logic::pol::quest::Registry::quest_step",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:411",
+   "role": "Where one iteration of `sub_625E10` sends a quest, given its state and its three mirrors.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x625E33",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625EB7",
+   "ours": "logic::pol::quest::Registry::quest_step",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:411",
+   "role": "Where one iteration of `sub_625E10` sends a quest, given its state and its three mirrors.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x625EB7",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625ED8",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x625ED8",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625F00",
+   "ours": "logic::pol::quest::Registry::quest_reset",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:386",
+   "role": "≙ `Quest::reset`, `sub_625F00` + `sub_625F40`:",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625F00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625F40",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625F40",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_625F40",
+   "ours": "logic::pol::quest::Registry::quest_reset",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:386",
+   "role": "≙ `Quest::reset`, `sub_625F00` + `sub_625F40`:",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_625F40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_626060",
+   "ours": "logic::pol::quest::Registry::quest_message",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:753",
+   "role": "`qsend(<quest>, <message>)`. ≙ `Quest::onMessage`, `sub_626060`, `switch` over codes 0..=5.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_626060",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_626060",
+   "ours": "logic::pol::task::Registry::task_signal",
+   "at": "crates/kdgame/src/logic/pol/task.rs:536",
+   "role": "A signal reached the tasks. Called from [`Registry::signal_about`], right after the",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x626060",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_626250",
    "ours": "logic::pol::registry::TriggerNode",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:146",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:164",
    "role": "One trigger. ≙ `PoL::Trigger`, constructor `0x626250`, callback `0x6265D0`.",
    "verified": "none",
    "wired": true,
@@ -49055,7 +49562,7 @@
   {
    "rva_fn": "sub_6265D0",
    "ours": "logic::pol::registry::Registry::trigger_notify",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:734",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:778",
    "role": "The condition under this trigger published a new state. ≙ `0x6265D0`.",
    "verified": "none",
    "wired": true,
@@ -49066,12 +49573,101 @@
   {
    "rva_fn": "sub_6265D0",
    "ours": "logic::pol::registry::TriggerNode",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:146",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:164",
    "role": "One trigger. ≙ `PoL::Trigger`, constructor `0x626250`, callback `0x6265D0`.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x6265D0",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6267A0",
+   "ours": "logic::pol::task",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1",
+   "role": "`PoL::Task` and its subclasses — the completion criteria a quest is built out of.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6267A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6267B0",
+   "ours": "logic::pol::task",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1",
+   "role": "`PoL::Task` and its subclasses — the completion criteria a quest is built out of.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6267B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_627750",
+   "ours": "logic::pol::task::Registry::task_recompute_list",
+   "at": "crates/kdgame/src/logic/pol/task.rs:481",
+   "role": "Re-derive a `TaskList` from its members. ≙ `sub_627750`: any failure fails the whole list,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_627750",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_627D70",
+   "ours": "logic::pol::task",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1",
+   "role": "`PoL::Task` and its subclasses — the completion criteria a quest is built out of.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_627D70",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_628310",
+   "ours": "logic::pol::task",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1",
+   "role": "`PoL::Task` and its subclasses — the completion criteria a quest is built out of.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x628310",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_628310",
+   "ours": "logic::pol::task::Registry::task_mark_failed",
+   "at": "crates/kdgame/src/logic/pol/task.rs:461",
+   "role": "The criterion can no longer be met. ≙ `0x628310` — banked even while switched off, and",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x628310",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_628340",
+   "ours": "logic::pol::task",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1",
+   "role": "`PoL::Task` and its subclasses — the completion criteria a quest is built out of.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x628340",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_628340",
+   "ours": "logic::pol::task::Registry::task_mark_completed",
+   "at": "crates/kdgame/src/logic/pol/task.rs:443",
+   "role": "The criterion was met. ≙ `0x628340` — ignored outright while the task is switched off.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x628340",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -49086,9 +49682,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_629580",
+   "ours": "logic::pol::task",
+   "at": "crates/kdgame/src/logic/pol/task.rs:1",
+   "role": "`PoL::Task` and its subclasses — the completion criteria a quest is built out of.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_629580",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_6295B0",
    "ours": "logic::pol::cond::Registry::notify_cond",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:316",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:326",
    "role": "Walk the notification list. ≙ `0x6295B0`.",
    "verified": "none",
    "wired": true,
@@ -49116,6 +49723,17 @@
    "wired": true,
    "cited_as": "0x6295B0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6295B0",
+   "ours": "logic::pol::task::Registry::task_notify",
+   "at": "crates/kdgame/src/logic/pol/task.rs:516",
+   "role": "Walk the notification list, in subscription order. ≙ `sub_6295B0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6295B0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -49187,7 +49805,7 @@
   {
    "rva_fn": "sub_62B750",
    "ours": "logic::pol::cond::Registry::cond_recompute",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:257",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:267",
    "role": "Re-derive one node and publish the result if it moved. ≙ the `onChildChanged` callbacks",
    "verified": "test",
    "wired": true,
@@ -49209,7 +49827,7 @@
   {
    "rva_fn": "sub_62BA50",
    "ours": "logic::pol::cond::Registry::cond_recompute",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:257",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:267",
    "role": "Re-derive one node and publish the result if it moved. ≙ the `onChildChanged` callbacks",
    "verified": "test",
    "wired": true,
@@ -49285,6 +49903,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_62DFA0",
+   "ours": "logic::pol::quest::Registry::quest_predicate",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:844",
+   "role": "What one `completed`/`started`/`passed`/`not_started`/`failed` node answers.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_62DFA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_62E2A0",
    "ours": "logic::pol::ast::CondVerbKind",
    "at": "crates/kdgame/src/logic/pol/ast.rs:371",
@@ -49298,7 +49927,7 @@
   {
    "rva_fn": "sub_62E2A0",
    "ours": "logic::pol::cond::Registry::cond_pulse",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:283",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:293",
    "role": "Up and straight back down, both halves notified. ≙ the signal handler body at `0x62E2A0`.",
    "verified": "none",
    "wired": true,
@@ -49342,7 +49971,7 @@
   {
    "rva_fn": "sub_62F4F0",
    "ours": "logic::pol::cond::Registry::cond_recompute",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:257",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:267",
    "role": "Re-derive one node and publish the result if it moved. ≙ the `onChildChanged` callbacks",
    "verified": "test",
    "wired": true,
@@ -49353,7 +49982,7 @@
   {
    "rva_fn": "sub_62F500",
    "ours": "logic::pol::cond::Registry::cond_init_all",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:332",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:344",
    "role": "Compute every condition once, quietly, children before parents. ≙ the constructor-time",
    "verified": "none",
    "wired": true,
@@ -49364,7 +49993,7 @@
   {
    "rva_fn": "sub_62F510",
    "ours": "logic::pol::cond::Registry::cond_init_all",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:332",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:344",
    "role": "Compute every condition once, quietly, children before parents. ≙ the constructor-time",
    "verified": "none",
    "wired": true,
@@ -49375,7 +50004,7 @@
   {
    "rva_fn": "sub_62F5B4",
    "ours": "logic::pol::cond::compare",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:193",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:201",
    "role": "The six comparison operators, signed. ≙ the jump table at `0x62F5B4`.",
    "verified": "test",
    "wired": true,
@@ -49386,7 +50015,7 @@
   {
    "rva_fn": "sub_62F650",
    "ours": "logic::pol::cond::CondNode",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:161",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:169",
    "role": "One condition node. ≙ `PoL::Condition`, constructor `0x62F650`.",
    "verified": "none",
    "wired": true,
@@ -49397,14 +50026,13 @@
   {
    "rva_fn": "sub_62F730",
    "ours": "logic::pol::cond::Registry::cond_set_enabled",
-   "at": "crates/kdgame/src/logic/pol/cond.rs:294",
+   "at": "crates/kdgame/src/logic/pol/cond.rs:304",
    "role": "Enable or disable publication. ≙ v-table hooks 8 and 9.",
    "verified": "none",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x62F730",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_62FEF0",
@@ -49760,6 +50388,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_634770",
+   "ours": "logic::pol::quest::Registry::quest_message_by_name",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:785",
+   "role": "`qsend` addressed by name. ≙ `SendQuestMessageAct::execute` (`0x634770`), which starts with",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x634770",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_63FA50",
    "ours": "level::shadow_pass::SilhouetteRaster",
    "at": "crates/kdgame/src/level/shadow_pass.rs:266",
@@ -50059,6 +50698,39 @@
    "unwired_reason": "no-callers"
   },
   {
+   "rva_fn": "sub_67D800",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_67D800",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_67D800",
+   "ours": "logic::pol::quest::TRANSITIONS",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:173",
+   "role": "The transition table `0x709E48`, filled by `sub_67D800`. Five entries, and only these five",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_67D800",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_67D890",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_67D890",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_67EF10",
    "ours": "level::scene::GameScene::recompute_combat_mode",
    "at": "crates/kdgame/src/level/scene.rs:10146",
@@ -50067,6 +50739,17 @@
    "wired": true,
    "cited_as": "sub_67EF10",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6802F0",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6802F0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -50116,7 +50799,7 @@
   {
    "rva_fn": "sub_6812A8",
    "ours": "logic::pol::registry::key",
-   "at": "crates/kdgame/src/logic/pol/registry.rs:429",
+   "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
    "wired": true,
@@ -52682,6 +53365,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_69A054",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x69A054",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_69A370",
    "ours": "logic::pol::act::ParallelAct",
    "at": "crates/kdgame/src/logic/pol/act.rs:546",
@@ -53493,6 +54187,50 @@
    "wired": true,
    "cited_as": "0x708B9F",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_709E48",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x709E48",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_709E48",
+   "ours": "logic::pol::quest::Registry::quest_set_state",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:521",
+   "role": "≙ `Quest::setState`, `sub_625750`: look the edge up in `0x709E48`, write the new state, run",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x709E48",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_709E48",
+   "ours": "logic::pol::quest::TRANSITIONS",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:173",
+   "role": "The transition table `0x709E48`, filled by `sub_67D800`. Five entries, and only these five",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x709E48",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_709E48",
+   "ours": "logic::pol::quest::transition_hook",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:203",
+   "role": "The handler `0x709E48` holds for one edge, if any. ≙ the lookup `sub_625820`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x709E48",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -54328,6 +55066,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x7112EC",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_7115D0",
+   "ours": "logic::pol::quest",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:1",
+   "role": "`PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x7115D0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_7115D0",
+   "ours": "logic::pol::quest::QuestState::label",
+   "at": "crates/kdgame/src/logic/pol/quest.rs:118",
+   "role": "The name from the image's table at `0x7115D0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x7115D0",
    "kind": "fn",
    "noisy_symbol": false
   },
