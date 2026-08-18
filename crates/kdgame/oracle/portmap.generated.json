@@ -28,6 +28,8 @@
    "hotline"
   ],
   "gold_tables": [
+   "act_keywords",
+   "act_tokens",
    "ammo_cost",
    "combat_hostile_faction",
    "combat_hostile_placements",
