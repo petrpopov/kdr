@@ -11,6 +11,7 @@
 
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::logic::turn;
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
@@ -362,27 +363,205 @@ fn leaving_a_level_signals_the_level_being_left() {
     );
 }
 
-/// A death raises `on_kill`, `on_dead` and `dead(X)` at once. The port emits both signals
-/// deliberately; see [`PolRuntime::body_died`].
+/// `on_dead` and the latched `dead(X)` come off EVERY death; `on_kill` only off one the player's
+/// side did. `[ДИЗ]` `sub_5D0020`: `0x5d019c cmp eax, 4` / `0x5d019f jne` guards the kind-0
+/// emission at `0x5d01b1`, while the kind-1 emission at `0x5d01bb` is unconditional. See
+/// [`PolRuntime::body_died`].
 #[test]
-fn a_death_raises_both_kill_and_dead() {
-    let mut campaign = campaign(
+fn only_a_kill_by_the_players_side_raises_on_kill() {
+    let mut by_the_player = campaign(&death_watch("loris"));
+    by_the_player.enter_level("h_house", 0, &[]);
+    by_the_player.body_died("loris", true);
+    run_frames(&mut by_the_player, 8);
+    assert_eq!(by_the_player.counter("killed"), Some(1));
+    assert_eq!(by_the_player.counter("deaded"), Some(1));
+    assert_eq!(
+        by_the_player.counter("gone"),
+        Some(1),
+        "`dead(X)` is a latched condition and gets its edge from the same call"
+    );
+
+    let mut by_somebody_else = campaign(&death_watch("loris"));
+    by_somebody_else.enter_level("h_house", 0, &[]);
+    by_somebody_else.body_died("loris", false);
+    run_frames(&mut by_somebody_else, 8);
+    assert_eq!(
+        by_somebody_else.counter("killed"),
+        Some(0),
+        "a death somebody else caused must not be credited to the player"
+    );
+    assert_eq!(by_somebody_else.counter("deaded"), Some(1));
+    assert_eq!(by_somebody_else.counter("gone"), Some(1));
+}
+
+/// A campaign that counts `on_kill(victim)`, `on_dead(victim)` and `dead(victim)` separately.
+fn death_watch(victim: &str) -> String {
+    format!(
         "counter killed;\n\
          counter deaded;\n\
          counter gone;\n\
-         trigger k = on_kill(loris) : inc(killed);\n\
-         trigger d = on_dead(loris) : inc(deaded);\n\
-         strigger g = dead(loris) : inc(gone);\n",
-    );
-    campaign.enter_level("h_house", 0, &[]);
-    campaign.body_died("loris");
-    run_frames(&mut campaign, 8);
-    assert_eq!(campaign.counter("killed"), Some(1));
-    assert_eq!(campaign.counter("deaded"), Some(1));
+         trigger k = on_kill({victim}) : inc(killed);\n\
+         trigger d = on_dead({victim}) : inc(deaded);\n\
+         strigger g = dead({victim}) : inc(gone);\n"
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 4a. …and the GAME picks the right one of the two, on real bodies
+// ---------------------------------------------------------------------------
+
+/// ⭐ The point of the whole change, measured on the real map: a body killed by the PLAYER's side
+/// raises both signals.
+///
+/// Nothing here tells the campaign anything. The killer and the victim are chosen out of
+/// `h_house`'s own placements by the `team` string the level document gave them, the death goes
+/// through [`GameScene::debug_kill_body`] — i.e. through `retire_dead_body`, the same function the
+/// bullet and the blast reach — and the counters are read back afterwards. The predicate under
+/// test (`turn::side_of_team(killer.team) == Player`, `[ДИЗ]` `0x5d0197`/`0x5d019c`) lives in the
+/// scene, so a test that passed a boolean in would measure nothing.
+#[test]
+fn a_kill_by_the_players_side_raises_both_signals_in_the_game() {
+    let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
+        return;
+    };
+    let name = scene.population_placements()[victim].sys_name.clone();
+    runtime::install(campaign(&death_watch(&name)));
+    assert_eq!(counter("killed"), Some(0), "nothing has died yet");
+
+    scene.debug_kill_body(victim, Some(killer));
+    run_level_frames(&mut scene, 12);
+
     assert_eq!(
-        campaign.counter("gone"),
+        counter("killed"),
         Some(1),
-        "`dead(X)` is a latched condition and gets its edge from the same call"
+        "`{name}` was killed by a body on the player's side, so `on_kill({name})` fires"
+    );
+    assert_eq!(counter("deaded"), Some(1), "...and `on_dead` always does");
+}
+
+/// ⛔ The regression this task exists for: an enemy killing an enemy is NOT the player's kill.
+///
+/// Until 2026-08-18 the port raised both signals on every death, which hung other people's kills
+/// on the squad — `kill_moru : exp(-500) & alignment(samlee,player,enemy)` would have fired for a
+/// mora the syndicate shot. Same real map, same real death path; only the killer's side differs
+/// from the test above.
+#[test]
+fn a_kill_by_another_side_raises_only_on_dead_in_the_game() {
+    let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Enemy) else {
+        return;
+    };
+    let name = scene.population_placements()[victim].sys_name.clone();
+    runtime::install(campaign(&death_watch(&name)));
+
+    scene.debug_kill_body(victim, Some(killer));
+    run_level_frames(&mut scene, 12);
+
+    assert_eq!(
+        counter("killed"),
+        Some(0),
+        "`{name}` was killed by a body that is NOT on the player's side, so `on_kill` must stay \
+         silent -- otherwise every stray death is charged to the squad"
+    );
+    assert_eq!(
+        counter("deaded"),
+        Some(1),
+        "`on_dead` is unconditional (`[ДИЗ]` `0x5d01bb`), so the story still learns of the death"
+    );
+    assert_eq!(counter("gone"), Some(1), "...and so does `dead(X)`");
+}
+
+/// A death with no killer at all — the shape `die(X)` takes (`[ДИЗ]` `0x5d0172`: an empty killer
+/// `sys_id` jumps straight to the kind-1 emission) and the shape every future ownerless damage
+/// source will take.
+#[test]
+fn a_death_with_no_killer_raises_only_on_dead_in_the_game() {
+    let Some((mut scene, _killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
+        return;
+    };
+    let name = scene.population_placements()[victim].sys_name.clone();
+    runtime::install(campaign(&death_watch(&name)));
+
+    scene.debug_kill_body(victim, None);
+    run_level_frames(&mut scene, 12);
+
+    assert_eq!(counter("killed"), Some(0));
+    assert_eq!(counter("deaded"), Some(1));
+}
+
+/// A real `h_house`, a body on `side` to do the killing and a DIFFERENT body to be killed, whose
+/// `sys_name` the `.act` grammar will accept as an identifier. `None` when there is no corpus.
+fn h_house_with_a_killer(side: turn::Side) -> Option<(GameScene, usize, usize)> {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return None;
+    }
+    runtime::reset();
+    let assets = Rc::new(Assets::new(base));
+    let scene = GameScene::load(assets, "h_house").ok()?;
+    let killer = scene
+        .population_placements()
+        .iter()
+        .position(|body| turn::side_of_team(&body.team) == Some(side))
+        .unwrap_or_else(|| panic!("h_house must place a body on side {side:?}"));
+    let victim = scene
+        .population_placements()
+        .iter()
+        .position(|body| body.sys_name != scene.population_placements()[killer].sys_name)
+        .expect("h_house must place a body the killer is not");
+    assert!(
+        is_an_identifier(&scene.population_placements()[victim].sys_name),
+        "the victim's sys_name has to survive the `.act` lexer, and {:?} would not",
+        scene.population_placements()[victim].sys_name
+    );
+    Some((scene, killer, victim))
+}
+
+fn is_an_identifier(name: &str) -> bool {
+    !name.is_empty()
+        && name.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+// ---------------------------------------------------------------------------
+// 4b. the end of the player's turn
+// ---------------------------------------------------------------------------
+
+/// `on_end_turn` reaches the graph when the PLAYER's turn ends — the mirror of `on_start_turn` and
+/// the same filter, `[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4` followed by `0x5563e1 cmp eax, 1`
+/// routing phase 1 to `sub_5C2150` (kind 5).
+///
+/// ⚠️ No shipped `.act` subscribes to this signal (0 occurrences in 53 files), which is exactly
+/// why the campaign here is the test's own: with the shipped one there is nothing to observe, and
+/// "nothing to observe" is how a keyword the parser accepts stays silently unwired.
+#[test]
+fn ending_the_players_turn_signals_on_end_turn() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        return;
+    };
+    runtime::install(campaign(
+        "counter ended;\ntrigger e = on_end_turn : inc(ended);\n",
+    ));
+    assert_eq!(counter("ended"), Some(0), "no turn has ended yet");
+
+    // Out of combat, so the ring hands the turn straight back to the player instead of spending
+    // four minutes thinking for thirty AI bodies -- the branch at `[ДИЗ]` `0x557224`, and the same
+    // one `ending_a_turn_moves_the_shipped_nturns_counter` uses.
+    scene.debug_pin_combat_mode(Some(false));
+    scene.debug_end_turn();
+    run_level_frames(&mut scene, 12);
+
+    assert_eq!(
+        counter("ended"),
+        Some(1),
+        "`debug_end_turn` is the `Enter` key's own call, and the player's turn ending is kind 5"
     );
 }
 

@@ -260,33 +260,81 @@ impl PolRuntime {
         self.pump();
     }
 
-    /// A new turn began. ≙ `ONSTURN_SIGNAL`.
+    /// A new turn began. ≙ `ONSTURN_SIGNAL`, the bus's `kind=6`, emitter `sub_5D0400`.
     ///
-    /// ⚠️ WHOSE turn is recon UNRESOLVED-3, and this is the one place the port decides it: the
-    /// PLAYER's. The decision is made from the shipped campaign rather than from the image, because
-    /// the image does not say. `strigger job_join_call = context(china_town,0) & nturns = 1 : …`
-    /// hands out a quest one turn after a peaceful arrival, and `trigger crazy_mary_remind =
-    /// context(club_out) & on_start_turn : inc(crazy_mary_remind_counter)` counts down a reminder
-    /// on a map with nothing hostile on it at all. Both are written in units the player can count,
-    /// and both have to work OUT of combat — which rules out hanging the signal off the ring's
-    /// `game_new_*_turn` messages, since the driver sends none of them on the out-of-combat branch
-    /// where the player simply keeps the turn (`crate::logic::turn_ring`'s own module doc).
+    /// The turn is the PLAYER's, and that is the image's own filter rather than a reading of the
+    /// campaign. The script layer's observer on the game message bus (`sub_556210`, branch of
+    /// message `2`, payload `{side code, phase}`) opens with `[ДИЗ]` `0x5563ca cmp dword ptr
+    /// [eax], 4` / `0x5563cd jne skip`: only side `4` — the player — reaches the script layer at
+    /// all, and the enemy (`2`) and neutral (`8`) turns are dropped before any signal exists.
+    /// Phase `0` then goes to `sub_5C25D0` → kind 6 (`[ДИЗ]` `0x5563da`), phase `1` to
+    /// `sub_5C2150` → kind 5 ([`Self::end_turn`]). Recon: `docs/audit/
+    /// recon-script-08-death-and-turn-signals.md` §2.5.
+    ///
+    /// Out of combat the signal still arrives, and that too is disassembled rather than inferred:
+    /// the turn ring `sub_557150` sends `{4,1}` and then, at `[ДИЗ]` `0x557224 je 0x557386`,
+    /// jumps straight to the "turn began" send for the SAME side instead of rotating the ring, so
+    /// the pair `{4,1}`/`{4,0}` goes out on a peaceful map exactly as it does in a firefight.
+    /// The shipped campaign agrees: `strigger job_join_call = context(china_town,0) & nturns = 1`
+    /// and `trigger crazy_mary_remind = context(club_out) & on_start_turn : inc(...)` both count
+    /// turns on maps with nothing hostile on them.
+    ///
+    /// The signal carries no key — the original subscribes through `sub_5CEE80` (no key) and
+    /// broadcasts through `sub_5CFB20(bus, 6)` (empty key), so an empty string here is exact.
     pub fn start_turn(&mut self) {
         self.registry.signal(SignalKind::StartTurn, "");
         self.pump();
     }
 
-    /// A body died. ≙ `ONKILL_SIGNAL` and `ONDEAD_SIGNAL`.
+    /// The player's turn ended. ≙ `ONETURN_SIGNAL`, the bus's `kind=5`, emitter `sub_5CFBE0`.
     ///
-    /// ⚠️ **Both are emitted, and that is a stated divergence.** `on_kill` and `on_dead` are
-    /// different tokens driving different hidden task types (`KILL_TASK` 61, `DEAD_TASK` 62), and
-    /// what tells them apart — who counts as the killer, whether death by scenery counts — is recon
-    /// UNRESOLVED-4. The port refuses to invent the distinction, and of the two ways to not invent
-    /// it, emitting both is the one that cannot silently kill a campaign branch: `strigger
-    /// player_death = on_dead(player) : … loosegame` has to fire however the player died.
-    pub fn body_died(&mut self, sys_name: &str) {
+    /// The mirror of [`Self::start_turn`] and gated by the same instruction: `[ДИЗ]` `0x5563ca
+    /// cmp dword ptr [eax], 4` admits only the player's side, and `[ДИЗ]` `0x5563e1 cmp eax, 1` /
+    /// `0x5563ea call 0x5c2150` turns phase `1` into `sub_5CFB20(bus, 5)` — keyless, like kind 6.
+    ///
+    /// ⚠️ **No shipped `.act` listens to it**: `on_end_turn` occurs 0 times across all 53 files,
+    /// including the 35 commented-out Power of Law leftovers. It is wired anyway because the
+    /// engine really does send it — token 123 `ONETURN_SIGNAL`, rule `sub_5E6EA0`, factory
+    /// `sub_620A20` — and a runtime that parses the keyword but never raises it would fail the
+    /// first mod silently. Recon: same report, §2.7.
+    pub fn end_turn(&mut self) {
+        self.registry.signal(SignalKind::EndTurn, "");
+        self.pump();
+    }
+
+    /// A body died. ≙ `ONDEAD_SIGNAL` always, `ONKILL_SIGNAL` only when the player's side did it.
+    ///
+    /// Both signals live in one emitter, `sub_5D0020`, and the branch between them is `[ДИЗ]`:
+    ///
+    /// ```text
+    /// 0x5d0172  killer sys_id -> basic_string::empty      ; no killer      -> only on_dead
+    /// 0x5d0191  entity lookup 0x516550 / 0x515c40, je     ; killer is gone -> only on_dead
+    /// 0x5d0197  call 0x516670                             ; *(byte*)(entity+8) = SIDE CODE
+    /// 0x5d019c  cmp eax, 4                                ; 4 = the player's side
+    /// 0x5d019f  jne …                                     ; anybody else   -> only on_dead
+    /// 0x5d01b1  call 0x5cfa60                             ; kind 0 = on_kill(VICTIM)
+    /// 0x5d01bb  call 0x5cfa60                             ; kind 1 = on_dead(VICTIM), always
+    /// ```
+    ///
+    /// So `killed_by_player_side` is that three-part predicate, computed by the caller that knows
+    /// the killer ([`crate::level::scene::GameScene`]'s death path), and the order here — `Kill`
+    /// first, `Dead` second — is the order of those two `call 0x5cfa60` sites.
+    ///
+    /// ⚠️ **The key of BOTH emissions is the VICTIM's `sys_id`** (`edi = record+0x20` at both
+    /// `0x5d01a1` and `0x5d01b7`); the killer never reaches the key, and the `.act` language has
+    /// no way to name him.
+    ///
+    /// The shipped campaign confirms it on a single name: `strigger add_moru_fail = on_dead(lor) :
+    /// qsend(add_moru,quest_task_failed)` fails the quest whoever shot `lor`, while `strigger
+    /// kill_lor = on_kill(lor) : alignment(bar_guard,player,enemy)` only turns the bar guards
+    /// hostile when the squad did. Raising both — this port's behaviour until 2026-08-18 — hung
+    /// other people's kills on the player. Recon: `docs/audit/
+    /// recon-script-08-death-and-turn-signals.md` §1, §2.2, §2.4.
+    pub fn body_died(&mut self, sys_name: &str, killed_by_player_side: bool) {
         self.registry.set_alive(sys_name, false);
-        self.registry.signal(SignalKind::Kill, sys_name);
+        if killed_by_player_side {
+            self.registry.signal(SignalKind::Kill, sys_name);
+        }
         self.registry.signal(SignalKind::Dead, sys_name);
         self.pump();
     }
@@ -450,6 +498,20 @@ pub fn with<R>(assets: &Assets, body: impl FnOnce(&mut PolRuntime) -> R) -> R {
 /// this one never loads, so a reader cannot accidentally be the thing that decides the load order.
 pub fn peek<R>(body: impl FnOnce(&PolRuntime) -> R) -> Option<R> {
     RUNTIME.with(|cell| cell.borrow().as_ref().map(body))
+}
+
+/// Put `runtime` in place of whatever campaign is loaded.
+///
+/// The seam an integration test needs to watch a REAL game event reach a script: the shipped
+/// campaign subscribes to `on_kill`/`on_dead` by NAME, and to `on_end_turn` not at all (0
+/// occurrences across all 53 `.act` files), so a test that ends a turn or kills a body on a real
+/// map has to bring its own subscriber for the signal to be visible at all.
+///
+/// The game never calls this — [`init`] is a one-shot and [`with`] loads lazily.
+pub fn install(runtime: PolRuntime) {
+    RUNTIME.with(|cell| {
+        *cell.borrow_mut() = Some(runtime);
+    });
 }
 
 /// Throw the campaign away, so the next [`with`] loads a fresh one.
