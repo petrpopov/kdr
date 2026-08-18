@@ -33,8 +33,8 @@ use super::registry::{Registry, TriggerId};
 use super::signal::SignalSpec;
 use crate::logic::pol::ast::{RelOp, TaskExpr};
 
-/// Index of a condition in the [`Registry`] arena. See [`super::counter::CounterId`] for why the
-/// original's packed `(type_id << 24) | index` is not kept.
+/// Where the port keeps a condition node — an index into [`Registry`]'s condition arena. See
+/// [`super::counter::CounterId`] for why the original's packed persistent id is not kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CondId(pub(super) u32);
 
@@ -148,10 +148,11 @@ pub enum CondKind {
     /// * a name that resolved to nothing, which is recorded in [`Registry::unresolved`] and made
     ///   permanently FALSE.
     ///
-    /// The second one is a deliberate divergence. The original computes an object id by hashing the
-    /// name, so an undeclared name yields an empty slot, i.e. a null pointer — and a null child is
-    /// read as TRUE by `And` (`0x62BA50`). Reproducing that would make a typo silently SATISFY a
-    /// trigger. The port makes it false and writes it down instead.
+    /// The second one is a deliberate divergence. A name the original's table does not hold yields
+    /// a NULL smart pointer — `sub_5C97D0` writes `*a1 = 0` when `lower_bound` lands on `end` or on
+    /// a different string [ПСК] — and `AndCondition`'s callback reads a null child as TRUE
+    /// ([ПСК 0x62BA50]: `if (left == 0 || left->internal_state != 0)`). Reproducing that would make
+    /// a typo silently SATISFY a trigger. The port makes it false and writes it down instead.
     Const(bool),
 }
 
@@ -365,8 +366,12 @@ impl Registry {
     }
 
     /// Add or remove a character from what `hero(X)` tests.
+    ///
+    /// The key is normalised once, inside [`Registry::store_hero`]. Normalising it here as well —
+    /// which is what this did until 2026-08-18 — hid the fact that the store itself did not, and
+    /// any other caller of the store wrote a key `hero(X)` could never find.
     pub fn set_hero(&mut self, name: &str, present: bool) {
-        self.store_hero(&name.to_ascii_lowercase(), present);
+        self.store_hero(name, present);
         let nodes = self.hero_leaves().to_vec();
         for id in nodes {
             self.cond_recompute(id);
@@ -378,7 +383,7 @@ impl Registry {
     /// Everyone is alive until told otherwise: nothing in a script can name an entity that never
     /// existed, and `dead(stream)` has to be false at the start of the game.
     pub fn set_alive(&mut self, name: &str, alive: bool) {
-        self.store_alive(&name.to_ascii_lowercase(), alive);
+        self.store_alive(name, alive);
         let nodes = self.alive_leaves().to_vec();
         for id in nodes {
             self.cond_recompute(id);

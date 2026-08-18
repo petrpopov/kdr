@@ -35,11 +35,18 @@ use super::registry::Registry;
 /// that could tell 0 apart from anything else. Recon §2.5.
 pub const COUNTER_INITIAL_DEFAULT: i32 = 0;
 
-/// Index of a counter in the [`Registry`] arena.
+/// Where the port keeps a counter's body — an index into [`Registry`]'s counter arena.
 ///
-/// The original's persistent id is `(type_id << 24) | index`, type 21 for `UsualCounter` and 20 for
-/// `RefCounter`. The port keeps the index alone: the packed form is only ever observable in a save
-/// file, and the port has no save files (a deliberate omission, plan §"Чего этот план сознательно
+/// ⚠️ Not the object's identity: that is [`super::registry::ObjectId`], handed out by one
+/// campaign-wide counter ([ДИЗ] `0x5CABC1` reads `server[0]`, `0x5CAC2A` increments it). The id has
+/// a kind tag in its high bits which `sub_5CA620` masks off again — [ДИЗ] `0x5CABCA or edi,
+/// 0x4000000`, the only occurrence of that constant in the image, so the tag of a counter is
+/// UNRESOLVED (R7 §3.3/§3.4; `docs/audit/recon-script-02-triggers.md` §2.0 reads the packed field
+/// as `(type_id << 24) | index`, type 21 for `UsualCounter` and 20 for `RefCounter`, but that is
+/// [ПСК] over a layout, not the instruction that writes it).
+///
+/// The port stores neither tag nor packed form: the only place either would be observable is a save
+/// file, and the port writes none (a deliberate omission, plan §"Чего этот план сознательно
 /// НЕ делает").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CounterId(pub(super) u32);

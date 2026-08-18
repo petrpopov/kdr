@@ -471,13 +471,58 @@ fn alive_and_dead_are_a_mirror_the_game_updates() {
     );
 }
 
+/// ⭐ A name written with a capital reaches the mirror it was written into.
+///
+/// `hero(X)` and `alive(X)` are mirrors: the game writes them, the leaves read them. The writer
+/// stored the name as given while the reader looked it up lower-cased, so a name with a capital in
+/// it was written to one key and read from another — `set_hero("Husky", true)` followed by
+/// `is_hero("Husky")` answered `false`, forever. [ДАН] 12 shipped names carry capitals
+/// (`police_dept_FField`, `science_Door_01`, … — see `act_names.tsv`), and none of them is a
+/// character name, which is why a green campaign never showed it.
+///
+/// Lower-casing the key is the original's rule for its name table: [ДИЗ] `0x5CA330` and the same
+/// loop at `0x5C9840`, `movsx ecx, byte [esi]` / `call [0x6812a8]` (`tolower`) / `mov [edi], al`.
+/// ⚠️ It is NOT the rule for the server's own name → id table — [ДИЗ] `sub_5CAB90`
+/// (`0x5CAB90`…`0x5CAC77`) has no `tolower` at all — so the port applies it more widely than the
+/// original does; `crates/kdgame/oracle/gold/act_names.tsv` guards the reason that costs nothing,
+/// namely that no shipped name is written two ways.
+#[test]
+fn a_capitalised_name_reaches_the_hero_and_alive_mirrors() {
+    let mut registry = one("trigger joined = hero(Husky) : wait(1);
+         trigger mourned = dead(Stream) : wait(1);");
+
+    assert!(!registry.is_hero("Husky"), "nobody is in the squad yet");
+    registry.set_hero("Husky", true);
+    assert!(
+        registry.is_hero("Husky"),
+        "written as `Husky`, read as `Husky` -- the two used to be different keys"
+    );
+    assert!(
+        registry.is_hero("husky"),
+        "and either spelling names one object"
+    );
+    assert_eq!(
+        fired(&mut registry),
+        ["joined"],
+        "the leaf built from `hero(Husky)` has to see the write"
+    );
+
+    assert!(registry.is_alive("Stream"));
+    registry.set_alive("Stream", false);
+    assert!(!registry.is_alive("Stream") && !registry.is_alive("stream"));
+    assert_eq!(fired(&mut registry), ["mourned"]);
+}
+
 /// ⭐ One name, two declarations, in two different files — and both objects are live.
 ///
 /// This is not a hypothetical: `strigger kill_lil` is declared in `__sys.act` AND in
-/// `_trade_co.act`, with different conditions and different acts. In the original the id is the
-/// hash of the name, so the second object takes over the NAME, but the first one is still
-/// subscribed to its own condition and still fires. A registry that keeps one object per NAME
-/// instead of one per DECLARATION drops half of that behaviour silently.
+/// `_trade_co.act`, with different conditions and different acts.
+///
+/// The owner of a `PoL::` object is not the name table: every factory calls `sub_5CA620` right
+/// after `operator new`, and that `AddRef`s the object into the server's `+0x74` vector
+/// [ПСК 0x5CA620, 0x620130]. So the loser of a name collision keeps its id, keeps the subscription
+/// its constructor made, and keeps firing — all it loses is reachability by name. A registry that
+/// keeps one object per NAME instead of one per DECLARATION drops half of that behaviour silently.
 #[test]
 fn a_name_declared_twice_leaves_both_triggers_alive() {
     let mut registry = registry(&[
@@ -494,6 +539,10 @@ fn a_name_declared_twice_leaves_both_triggers_alive() {
     assert_eq!(registry.trigger_count(), 2);
     assert_eq!(registry.duplicates().len(), 1);
     assert_eq!(registry.duplicates()[0].name, "kill_lil");
+    assert!(
+        !registry.duplicates()[0].cross_kind(),
+        "two striggers are the same kind; this is the one shipped collision that is"
+    );
 
     registry.set_hero("husky", true);
     registry.signal(SignalKind::Kill, "lil");
@@ -501,6 +550,86 @@ fn a_name_declared_twice_leaves_both_triggers_alive() {
         fired(&mut registry),
         ["kill_lil", "kill_lil"],
         "both declarations have to run, in declaration order"
+    );
+}
+
+/// ⭐ A CROSS-KIND collision: a counter and a quest under one name, and neither one is lost.
+///
+/// The original has one namespace for the campaign, not one per kind: neither the name table (a
+/// sorted `string → ptr` vector) nor the live-object vector (dense, indexed by `id & 0xFFFFFF`)
+/// carries a kind field at all — the only way to tell an object's kind is its v-table (R7 §2.4).
+/// A port with six name maps by kind does not even notice this case.
+///
+/// [ДАН] It is three of the four shipped collisions: `jerom_join` and `big_bob_join` are each a
+/// counter and a quest, `oilrill_in_team` is a strigger and a counter. The shape below is
+/// `__sys.act` lines 8/147/155/159 shortened — note that BOTH counter references sit after the
+/// quest that took the name.
+#[test]
+fn a_counter_and_a_quest_may_share_one_name_and_both_go_on_working() {
+    let mut registry = one("counter jerom_join;
+         quest jerom_join = task : talk(jerom); holder : jerom; .
+         strigger reward = on_talk(jerom) : inc(jerom_join);
+         trigger rewarded = jerom_join > 0 : wait(1);");
+
+    assert_eq!(registry.duplicates().len(), 1);
+    let clash = &registry.duplicates()[0];
+    assert_eq!(clash.name, "jerom_join");
+    assert_eq!(clash.kind, DeclKind::Quest);
+    assert_eq!(clash.previous, DeclKind::Counter);
+    assert!(clash.cross_kind());
+
+    // Neither object was displaced by the other, and the name reaches both.
+    let counter = registry
+        .counter_by_name("jerom_join")
+        .expect("the counter survives a quest of the same name");
+    assert!(registry.quest_by_name("jerom_join").is_some());
+    assert!(
+        registry.unresolved().is_empty(),
+        "`jerom_join > 0` names the counter, not the quest: {:?}",
+        registry.unresolved()
+    );
+
+    // And both really work: the comparison is wired to the counter the quest did not displace.
+    registry.counter_inc(counter);
+    assert_eq!(fired(&mut registry), ["rewarded"]);
+    assert_eq!(registry.counter_value(counter), 1);
+}
+
+/// ⭐ Ids are handed out by ONE campaign-wide counter, so no two objects share a number whatever
+/// their kinds.
+///
+/// [ДИЗ] `0x5CABC1 mov edi, [esi]` reads `server[0]`, `0x5CAC2A inc dword ptr [esi]` bumps it, and
+/// `sub_5CA620` indexes the live-object vector with `id & 0xFFFFFF` — the ordinal. The refuted
+/// reading ("the id is the hash of the name") and the port's four independent per-kind index spaces
+/// both allowed a trigger and a quest to be object number 0 at the same time.
+#[test]
+fn every_object_gets_its_own_number_across_all_kinds() {
+    let registry = one("counter c;
+         trigger t = c > 0 : named_act;
+         quest q = task : talk(bob); holder : bob; .
+         named_act = wait(1);");
+
+    assert_eq!(registry.object_count(), 4, "one object per declaration");
+
+    let numbered: Vec<(usize, DeclKind)> = ["c", "t", "q", "named_act"]
+        .iter()
+        .map(|name| {
+            let id = registry
+                .object_by_name(name)
+                .unwrap_or_else(|| panic!("{name} is declared"));
+            (id.index(), registry.object(id).kind)
+        })
+        .collect();
+
+    assert_eq!(
+        numbered,
+        [
+            (0, DeclKind::Counter),
+            (1, DeclKind::Trigger),
+            (2, DeclKind::Quest),
+            (3, DeclKind::Act),
+        ],
+        "declaration order, one counter, no kind gets its own number space"
     );
 }
 
@@ -571,6 +700,39 @@ fn shipped_registry() -> Option<Registry> {
     Some(builder.build())
 }
 
+/// `oracle/gold/act_names.tsv` as `(object number, lower-cased name, kind)`, in file order.
+///
+/// The table is data, not a capture of executed bytes — the names live in the shipped scripts, not
+/// in `kdgame.exe` — so it ships in the repository and is read from there.
+fn golden_names() -> Option<Vec<(usize, String, DeclKind)>> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("oracle/gold/act_names.tsv");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{} must be readable: {error}", path.display()));
+
+    let rows = text
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .skip(1) // the column header
+        .map(|line| {
+            let mut column = line.split('\t');
+            let ordinal: usize = column.next().expect("ordinal").parse().expect("a number");
+            let name = column.next().expect("name").to_ascii_lowercase();
+            let kind = match column.next().expect("kind") {
+                "counter" => DeclKind::Counter,
+                "condition" => DeclKind::Condition,
+                "task" => DeclKind::Task,
+                "trigger" => DeclKind::Trigger,
+                "strigger" => DeclKind::Strigger,
+                "quest" => DeclKind::Quest,
+                "act" => DeclKind::Act,
+                other => panic!("unknown declaration kind {other:?} in act_names.tsv"),
+            };
+            (ordinal, name, kind)
+        })
+        .collect();
+    Some(rows)
+}
+
 /// The whole campaign builds into one namespace, and the numbers are measured here.
 ///
 /// ⚠️ The recon report's §5 says "313 triggers (178 `trigger` + 135 `strigger`)". Counted through
@@ -605,19 +767,117 @@ fn the_shipped_campaign_builds_into_one_namespace() {
     );
 }
 
-/// The campaign declares exactly one name twice, and the port keeps both objects.
+/// ⭐ The campaign declares a name twice FOUR times, and three of the four span two kinds.
+///
+/// [ДАН] Measured by `tools/gen_gold_act_names.py` straight off the shipped files and frozen in
+/// `crates/kdgame/oracle/gold/act_names.tsv`: 562 declarations, 558 distinct names. A port with one
+/// name map per kind sees only the fourth of these — the two `strigger kill_lil` — because the
+/// other three collide ACROSS kinds, which is the case the original cannot have: neither its name
+/// table nor its live-object vector has a kind field (R7 §2.4).
 #[test]
-fn the_shipped_campaign_declares_one_name_twice() {
+fn the_shipped_campaign_declares_four_names_twice() {
     let Some(registry) = shipped_registry() else {
         return;
     };
 
-    let collisions: Vec<(&str, &str)> = registry
+    let collisions: Vec<(&str, &str, DeclKind, DeclKind)> = registry
         .duplicates()
         .iter()
-        .map(|item| (item.file.as_str(), item.name.as_str()))
+        .map(|item| {
+            (
+                item.file.as_str(),
+                item.name.as_str(),
+                item.previous,
+                item.kind,
+            )
+        })
         .collect();
-    assert_eq!(collisions, [("_trade_co.act", "kill_lil")]);
+    assert_eq!(
+        collisions,
+        [
+            (
+                "__sys.act",
+                "jerom_join",
+                DeclKind::Counter,
+                DeclKind::Quest
+            ),
+            (
+                "__sys.act",
+                "big_bob_join",
+                DeclKind::Counter,
+                DeclKind::Quest
+            ),
+            (
+                "_rejoining.act",
+                "oilrill_in_team",
+                DeclKind::Strigger,
+                DeclKind::Counter
+            ),
+            (
+                "_trade_co.act",
+                "kill_lil",
+                DeclKind::Strigger,
+                DeclKind::Strigger
+            ),
+        ],
+        "the four collisions of `act_names.tsv`, in declaration order"
+    );
+    assert_eq!(
+        registry
+            .duplicates()
+            .iter()
+            .filter(|item| item.cross_kind())
+            .count(),
+        3
+    );
+
+    // Both objects of every collision are still there, and reachable by their own kind.
+    assert!(registry.counter_by_name("jerom_join").is_some());
+    assert!(registry.quest_by_name("jerom_join").is_some());
+    assert!(registry.counter_by_name("big_bob_join").is_some());
+    assert!(registry.quest_by_name("big_bob_join").is_some());
+    assert!(registry.counter_by_name("oilrill_in_team").is_some());
+    assert!(registry.trigger_by_name("oilrill_in_team").is_some());
+    assert_eq!(registry.objects_named("kill_lil").len(), 2);
+}
+
+/// ⭐ The whole namespace, against a table this parser did not produce.
+///
+/// `crates/kdgame/oracle/gold/act_names.tsv` is taken off the shipped `.act` files by
+/// `tools/gen_gold_act_names.py`, which strips the comments and walks the declarations itself. It
+/// self-checks against the four collisions the recon report measured by hand, with their files and
+/// line numbers, and refuses to write a table that disagrees with them.
+///
+/// So this compares two independent readings of the same 562 declarations: the name, the kind and
+/// — because the original hands out ids from ONE counter in declaration order — the object NUMBER.
+#[test]
+fn the_shipped_campaign_matches_the_golden_name_table() {
+    let Some(registry) = shipped_registry() else {
+        return;
+    };
+    let Some(golden) = golden_names() else {
+        return;
+    };
+
+    assert_eq!(golden.len(), 562, "562 declarations in the golden table");
+    assert_eq!(
+        registry.object_count(),
+        golden.len(),
+        "one object per declaration, one namespace, one id counter"
+    );
+
+    let mut mine: Vec<(usize, String, DeclKind)> = Vec::new();
+    for (name, declared) in registry.declared_names() {
+        for id in declared {
+            mine.push((id.index(), name.to_owned(), registry.object(*id).kind));
+        }
+    }
+    mine.sort();
+    assert_eq!(mine, golden, "the campaign's namespace, object by object");
+
+    let distinct: std::collections::BTreeSet<&str> =
+        golden.iter().map(|(_, name, _)| name.as_str()).collect();
+    assert_eq!(distinct.len(), 558, "558 distinct names, 4 declared twice");
 }
 
 /// ⭐ **Not one name in the whole campaign resolves to nothing** — counters, acts, quests, bare
