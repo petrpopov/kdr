@@ -119,7 +119,10 @@ impl ActLog {
     /// The call texts alone, oldest first — the shape most assertions want.
     #[must_use]
     pub fn texts(&self) -> Vec<&str> {
-        self.events.iter().map(|event| event.text.as_str()).collect()
+        self.events
+            .iter()
+            .map(|event| event.text.as_str())
+            .collect()
     }
 
     /// `(frame, text)` pairs — the shape a tick-by-tick assertion wants.

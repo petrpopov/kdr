@@ -14,7 +14,7 @@
 //! * `start()` и первый `update()` — в разных кадрах;
 //! * очередь верхнего уровня крутит только голову.
 
-use kdgame::logic::pol::act::{ActResolver, ActMap};
+use kdgame::logic::pol::act::{ActMap, ActResolver};
 use kdgame::logic::pol::ast::Decl;
 use kdgame::logic::pol::parse_str;
 use kdgame::logic::pol::sched::ActQueue;
@@ -165,7 +165,11 @@ fn a_lone_camfollow_never_finishes_and_jams_the_queue() {
     for _ in 0..1000 {
         queue.tick(0.25);
     }
-    assert_eq!(queue.len(), 1, "акт снялся с очереди, хотя не может кончиться");
+    assert_eq!(
+        queue.len(),
+        1,
+        "акт снялся с очереди, хотя не может кончиться"
+    );
     assert_eq!(queue.drained_count(), 0, "очередь считает себя опустевшей");
     assert_eq!(
         queue.log().texts(),
