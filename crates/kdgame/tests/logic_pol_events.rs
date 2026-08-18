@@ -913,4 +913,3 @@ fn the_shipped_campaign_has_no_dangling_names_at_all() {
         "names that resolve to nothing: {dangling:?}"
     );
 }
-

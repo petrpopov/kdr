@@ -53,18 +53,20 @@
 //!
 //! # What drives what
 //!
-//! | task | shipped, live | driven by |
+//! | task | live uses | driven by |
 //! |---|---|---|
 //! | `talk(X)` | 181 | [`SignalKind::Talk`] keyed on `X` |
-//! | `dead(X)` / `kill(X)` | 49 + 1 | [`SignalKind::Kill`] and [`SignalKind::Dead`], keyed on `X` — `KillTask` tags TWO signals (`sub_627D70`) |
+//! | `dead(X)` | 49 | [`SignalKind::Kill`] and [`SignalKind::Dead`], keyed on `X` — `KillTask` tags TWO signals (`sub_627D70`) |
 //! | `bring(item, who)` | 28 | ⚠️ nothing yet: the port has no carried items. [`Registry::task_bring_taken`] is the seam |
-//! | `eliminate(faction, level)` | 15 | ⚠️ nothing yet: the original subscribes to a `TaskDatabase`. [`Registry::task_eliminate_done`] is the seam |
+//! | `eliminate(faction, level)` | 15 | ⚠️ **inert**, see [`TaskKind::Eliminate`] |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
+//! | `kill(X)` as a TASK | 1 | ⚠️ **inert**, the argument is a FACTION, see [`TaskKind::KillFaction`] |
 //! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
 //!
-//! Until those seams are called, a `bring`/`eliminate` quest simply does not advance on its own,
-//! which is what an unwired criterion should look like. `qsend` still moves it, and `qsend` is what
-//! the shipped campaign uses on the ones it cares about.
+//! So two of the eight criteria are carried and two more are left standing still on purpose. An
+//! inert criterion does not advance its quest by itself — which is what an unwired criterion should
+//! look like — while `qsend` still moves it, and `qsend` is how the shipped campaign drives the
+//! quests it cares about.
 
 use std::collections::BTreeMap;
 
@@ -129,16 +131,35 @@ impl TaskNodeId {
 pub enum TaskKind {
     /// `talk(X)` — ≙ `PoL::TalkTask`, v-table `0x69A1A0`. One signal (`+40`).
     Talk { who: String },
-    /// `dead(X)` / `kill(X)` — ≙ `PoL::KillTask`, v-table `0x69A16C`. TWO signals (`+44`, `+48`),
-    /// both tagged by `sub_627D70`; the port reads them as `on_kill` and `on_dead`, which are the
-    /// only two death signals the bus has.
-    Kill { who: String },
+    /// `dead(X)` — ≙ `PoL::KillTask`, v-table `0x69A16C`. TWO signals (`+44`, `+48`), both tagged
+    /// by `sub_627D70`; the port reads them as `on_kill` and `on_dead`, which are the only two
+    /// death signals the bus has. [ДАН] 49 live occurrences and `X` is a BODY every time
+    /// (`dead(lor)`, `dead(gill)`, `dead(stream)`).
+    Dead { who: String },
+    /// `kill(X)` **as a task** — the same `PoL::KillTask` class per the recon, but its argument is
+    /// not a body.
+    ///
+    /// ⚠️ **Inert on purpose, and the coordinator's own measurement is why.** [ДАН] The task form
+    /// occurs exactly ONCE in the whole live campaign — `quest syndicate_1 = … task :
+    /// kill(mercenaries); holder : lor;` — and `mercenaries` is a FACTION out of
+    /// `Scripts/Logic/alignment.txt`, not a `sys_id`. (The two-argument ACTION `kill(jerom,gate_1)`
+    /// is a different verb entirely, 12 live uses; grammar recon §3.2 separates them by arity.)
+    /// Nothing in `recon-script-03` says how `KillTask` decides that a faction member died, one
+    /// occurrence is not enough to guess the rule from, and getting it wrong would break the first
+    /// syndicate chain silently. Recorded, never completed, handed back for its own recon round.
+    KillFaction { faction: String },
     /// `bring(item, who)` — ≙ `PoL::BringTask`, v-table `0x69A21C`. A signal plus the sub-object
     /// slot 8 hands out (`sub_6291C0` → `*(this+7)`), which is the half `on pre_success` listens
     /// to: `BringTaskDetails::ThingsFinder` / `ThingsTaker`.
     Bring { item: String, who: String },
     /// `eliminate(faction, level)` — ≙ `PoL::EliminateTask`, v-table `0x69A458`. The only task with
     /// state of its own: it overrides slots 4/5/6 and holds a `TaskDatabase::Connection`.
+    ///
+    /// ⚠️ Inert, like [`Self::KillFaction`] and for the same reason. [ДАН] 15 live occurrences, both
+    /// arguments always present (`s_service,club_out`, `rich_guard,suburbia`, `police,gigamarket`,
+    /// `army,crossroad`) — a faction and a map. `recon-script-03` names the class and its database
+    /// connection and takes the semantics no further. [`Registry::task_eliminate_done`] is the seam
+    /// the recon round that settles it will call.
     Eliminate { faction: String, level: String },
     /// `stub` — ≙ `PoL::StubTask`, v-table `0x69A124`. Every slot is the base stub: it can never
     /// finish by itself, and the author moves it with `qsend` from a trigger.
@@ -231,6 +252,23 @@ impl Registry {
     #[must_use]
     pub fn task_node_count(&self) -> usize {
         self.task_nodes.len()
+    }
+
+    /// Every task object, in construction order — what a coverage count is taken over.
+    #[must_use]
+    pub fn task_nodes(&self) -> &[TaskNode] {
+        &self.task_nodes
+    }
+
+    /// Can this criterion ever complete on its own? `false` for `stub` (by design) and for the
+    /// three the port deliberately leaves standing still: [`TaskKind::KillFaction`],
+    /// [`TaskKind::Eliminate`], [`TaskKind::Unmapped`] — plus `bring`, whose seam nothing calls yet.
+    #[must_use]
+    pub fn task_is_driven(&self, id: TaskNodeId) -> bool {
+        matches!(
+            self.task_nodes[id.index()].kind,
+            TaskKind::Talk { .. } | TaskKind::Dead { .. } | TaskKind::List(_)
+        )
     }
 
     /// Every task verb the port could not map to a class, in construction order — the log line that
@@ -332,7 +370,7 @@ impl Registry {
                 .entry(SignalKind::Talk)
                 .or_default()
                 .push(id),
-            TaskKind::Kill { .. } => {
+            TaskKind::Dead { .. } => {
                 for signal in [SignalKind::Kill, SignalKind::Dead] {
                     self.task_signal_leaves.entry(signal).or_default().push(id);
                 }
@@ -493,7 +531,7 @@ impl Registry {
             .iter()
             .copied()
             .filter(|id| match &self.task_nodes[id.index()].kind {
-                TaskKind::Talk { who } | TaskKind::Kill { who } => who.eq_ignore_ascii_case(key),
+                TaskKind::Talk { who } | TaskKind::Dead { who } => who.eq_ignore_ascii_case(key),
                 _ => false,
             })
             .collect();
@@ -578,7 +616,11 @@ fn task_kind(verb: &TaskVerb) -> TaskKind {
         .to_ascii_lowercase();
     match verb.kind {
         TaskVerbKind::Talk => TaskKind::Talk { who: first },
-        TaskVerbKind::Kill | TaskVerbKind::Dead => TaskKind::Kill { who: first },
+        // ⚠️ The two verbs build the same class in the original and are split here because their
+        // ARGUMENTS are measurably different things: `dead(X)` names a body 49 times out of 49,
+        // `kill(X)` names a faction in its single live use. See [`TaskKind::KillFaction`].
+        TaskVerbKind::Dead => TaskKind::Dead { who: first },
+        TaskVerbKind::Kill => TaskKind::KillFaction { faction: first },
         TaskVerbKind::Bring => TaskKind::Bring {
             item: first,
             who: second,
