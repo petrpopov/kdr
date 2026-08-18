@@ -42,6 +42,12 @@ _ROW = re.compile(r"^\|\s*`?(?P<mod>[\w]+)`?\s*\|\s*(?P<date>\d{4}-\d{2}-\d{2})\
                   r"\s*(?P<why>[^|]*?)\s*\|\s*$")
 
 
+def _label(repo, crate, mod):
+    """`logic/foo.rs` or `logic/foo/` -- a module may be a file or a directory."""
+    d = os.path.join(repo, "crates", crate, "src", "logic", mod)
+    return f"logic/{mod}/" if os.path.isdir(d) else f"logic/{mod}.rs"
+
+
 def read_waivers(path):
     """{module: (date, reason)} from the markdown table; malformed rows reported."""
     out, bad = {}, []
@@ -103,7 +109,7 @@ def main():
                     age_s += f" -- СТАРШЕ {STALE_DAYS} ДНЕЙ, это уже не отсрочка"
             except ValueError:
                 age_s = "дата не разобрана"
-            print(f"  logic/{m}.rs ({dead[m]} строк) -- {date} ({age_s}): {why}")
+            print(f"  {_label(args.repo, args.crate, m)} ({dead[m]} строк) -- {date} ({age_s}): {why}")
         print()
 
     if stale:
@@ -122,7 +128,7 @@ def main():
     if undeclared:
         print("ПРОВАЛ: модуль logic/ не вызывается из игры и не внесён в файл отсрочек.")
         for m in undeclared:
-            print(f"  logic/{m}.rs -- {dead[m]} строк, вызывающих нет")
+            print(f"  {_label(args.repo, args.crate, m)} -- {dead[m]} строк, вызывающих нет")
         print()
         print("Модуль не готов, пока он не подключён -- см. docs/06-spec-driven-porting.md.")
         print(f"Либо проведите вызов из рантайма, либо внесите строку в {WAIVERS}")

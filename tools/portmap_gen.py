@@ -184,24 +184,40 @@ def logic_reachability(repo=REPO, crate="kdgame"):
     logic_dir = os.path.join(src, "logic")
     if not os.path.isdir(logic_dir):
         return set(), []
-    mods = sorted(f[:-3] for f in os.listdir(logic_dir)
-                  if f.endswith(".rs") and f != "mod.rs")
+    # A `logic/` module is either one `foo.rs` or one `foo/` directory carrying a
+    # `mod.rs`. The directory form was added 2026-08-18 with `logic/pol/`: until
+    # then this listed only top-level files, so a whole subsystem in a
+    # subdirectory was INVISIBLE to the gate -- it could be dead and the tool
+    # would not say so. Found by the agent that wrote `logic/pol/`, not by the
+    # gate itself, which is the same blind spot the 2026-08-08 audit was about.
+    mods, mod_files = [], {}
+    for entry in sorted(os.listdir(logic_dir)):
+        full = os.path.join(logic_dir, entry)
+        if entry.endswith(".rs") and entry != "mod.rs":
+            mods.append(entry[:-3])
+            mod_files[entry[:-3]] = [full]
+        elif os.path.isdir(full) and os.path.exists(os.path.join(full, "mod.rs")):
+            mods.append(entry)
+            mod_files[entry] = sorted(rust_files(full))
     rx = {m: re.compile(r"\b(?:logic::|super::)?" + re.escape(m) + r"::")
           for m in mods}
+    # every file under logic/ belongs to exactly one module: a top-level file to
+    # itself, a nested file to the directory that names it.
+    owner = {os.path.abspath(p): m for m, ps in mod_files.items() for p in ps}
 
     bodies, frontier = {}, []
     for path in rust_files(src):
         rel = os.path.relpath(path, repo)
         body = prod_text(path)
-        is_logic_mod = "/logic/" in rel and not rel.endswith("/logic/mod.rs")
-        if is_logic_mod:
-            bodies[os.path.basename(path)[:-3]] = body
+        m = owner.get(os.path.abspath(path))
+        if m is not None:
+            bodies[m] = bodies.get(m, "") + "\n" + body
             continue
         if rel.endswith("/logic/mod.rs"):
             continue          # `pub mod x;` is a declaration, not a call site
-        for m in mods:
-            if rx[m].search(body):
-                frontier.append(m)                   # named from outside logic/
+        for name in mods:
+            if rx[name].search(body):
+                frontier.append(name)                # named from outside logic/
     reachable = set()
     while frontier:
         m = frontier.pop()
@@ -214,9 +230,11 @@ def logic_reachability(repo=REPO, crate="kdgame"):
     unwired = []
     for m in mods:
         if m not in reachable:
-            src_file = os.path.join(logic_dir, m + ".rs")
-            with open(src_file, encoding="utf-8", errors="replace") as fh:
-                unwired.append((m, sum(1 for _ in fh)))
+            n = 0
+            for p in mod_files[m]:
+                with open(p, encoding="utf-8", errors="replace") as fh:
+                    n += sum(1 for _ in fh)
+            unwired.append((m, n))
     return reachable, sorted(unwired, key=lambda r: -r[1])
 
 
