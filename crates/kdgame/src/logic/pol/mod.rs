@@ -17,6 +17,8 @@
 //! | [`lex`] | tokenizer: 103 keywords, CP1251, `/* */` and `//` | `ActScriptLexer`, `sub_5F9330` |
 //! | [`ast`] | the syntax tree, numbered like the original's imaginary tokens 4..=125 | `off_7097F8` |
 //! | [`parse`] | recursive descent over the EBNF of recon §2.2 | `ActScriptParser`, `sub_6105E0` |
+//! | [`act`] | the ten-slot act interface, `&`/`\|`, `sscene`, and a stub per verb | `PoL::*Act`, ~40 classes |
+//! | [`sched`] | the queue of top-level acts; only its head runs | `sub_5C27D0`, singleton `dword_7112C0` |
 //!
 //! Everything else the milestone needs — the registry and deferred name resolution, the
 //! subscription graph, the quest state machine, the act scheduler and the wiring into `Shell` —
@@ -39,9 +41,11 @@
 //! plan, and it is deliberately a task of its own, because three green merges once produced a
 //! silent loading screen for exactly the reason that the wiring lay BETWEEN the tasks.
 
+pub mod act;
 pub mod ast;
 pub mod lex;
 pub mod parse;
+pub mod sched;
 
 pub use ast::{Decl, DeclKind, Script};
 pub use parse::{parse, parse_str};

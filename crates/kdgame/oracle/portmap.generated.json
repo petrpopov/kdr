@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 4732,
-  "distinct_addresses": 2199,
-  "distinct_symbols": 1589,
-  "wired_false": 180,
+  "entries": 4768,
+  "distinct_addresses": 2221,
+  "distinct_symbols": 1603,
+  "wired_false": 216,
   "verified_gold": 297,
-  "verified_test": 2389,
-  "verified_none": 2046,
+  "verified_test": 2394,
+  "verified_none": 2077,
   "unwired_logic_modules": [
    "pol",
    "locale",
@@ -45839,6 +45839,30 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C1E80",
+   "ours": "logic::pol::sched",
+   "at": "crates/kdgame/src/logic/pol/sched.rs:1",
+   "role": "The act scheduler: one queue of top-level acts, and only its HEAD runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_5C1E80",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_5C1E80",
+   "ours": "logic::pol::sched::ActQueue::drained_count",
+   "at": "crates/kdgame/src/logic/pol/sched.rs:160",
+   "role": "How many times the queue has gone from non-empty to empty — every one of these is a call to",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5C1E80",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_5C2060",
    "ours": "level::scene::GameScene::finish_trade_approach",
    "at": "crates/kdgame/src/level/scene.rs:8474",
@@ -45870,6 +45894,42 @@
    "cited_as": "sub_5C27D0",
    "kind": "fn",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C27D0",
+   "ours": "logic::pol",
+   "at": "crates/kdgame/src/logic/pol/mod.rs:1",
+   "role": "`PoL::` — the campaign scripting engine embedded in `kdgame.exe`: quests, triggers, acts.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_5C27D0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_5C27D0",
+   "ours": "logic::pol::act",
+   "at": "crates/kdgame/src/logic/pol/act.rs:1",
+   "role": "`PoL::Act` — the ten-slot act interface and every act object the scheduler runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_5C27D0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_5C27D0",
+   "ours": "logic::pol::sched",
+   "at": "crates/kdgame/src/logic/pol/sched.rs:1",
+   "role": "The act scheduler: one queue of top-level acts, and only its HEAD runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_5C27D0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5C2970",
@@ -46695,6 +46755,18 @@
    "unwired_reason": "unwired-module"
   },
   {
+   "rva_fn": "sub_5C6A00",
+   "ours": "logic::pol::sched",
+   "at": "crates/kdgame/src/logic/pol/sched.rs:1",
+   "role": "The act scheduler: one queue of top-level acts, and only its HEAD runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_5C6A00",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_5C8420",
    "ours": "logic::pol",
    "at": "crates/kdgame/src/logic/pol/mod.rs:1",
@@ -46727,6 +46799,18 @@
    "wired": false,
    "cited_as": "sub_5C8420",
    "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_5C97D0",
+   "ours": "logic::pol::act::ActResolver",
+   "at": "crates/kdgame/src/logic/pol/act.rs:777",
+   "role": "Where [`build`] looks up `REF_ACT` names.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5C97D0",
+   "kind": "trait",
    "noisy_symbol": false,
    "unwired_reason": "unwired-module"
   },
@@ -47675,6 +47759,66 @@
    "unwired_reason": "unwired-module"
   },
   {
+   "rva_fn": "sub_6299F0",
+   "ours": "logic::pol::act::ParallelAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:528",
+   "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x6299F0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_62B2C0",
+   "ours": "logic::pol::act::ParallelAct::is_terminating",
+   "at": "crates/kdgame/src/logic/pol/act.rs:580",
+   "role": "`sub_62B2C0`: `total != 0`.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_62B2C0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_62B2D0",
+   "ours": "logic::pol::act",
+   "at": "crates/kdgame/src/logic/pol/act.rs:1",
+   "role": "`PoL::Act` — the ten-slot act interface and every act object the scheduler runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x62B2D0",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_62B2D0",
+   "ours": "logic::pol::act::ParallelAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:528",
+   "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x62B2D0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_62B2F0",
+   "ours": "logic::pol::act::SequentialAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:414",
+   "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x62B2F0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_62B300",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::is_visible",
    "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:253",
@@ -47694,6 +47838,18 @@
    "wired": false,
    "cited_as": "sub_62E2A0",
    "kind": "enum",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_62FEF0",
+   "ours": "logic::pol::act",
+   "at": "crates/kdgame/src/logic/pol/act.rs:1",
+   "role": "`PoL::Act` — the ten-slot act interface and every act object the scheduler runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x62FEF0",
+   "kind": "module",
    "noisy_symbol": false,
    "unwired_reason": "unwired-module"
   },
@@ -47720,6 +47876,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_630B90",
+   "ours": "logic::pol::act",
+   "at": "crates/kdgame/src/logic/pol/act.rs:1",
+   "role": "`PoL::Act` — the ten-slot act interface and every act object the scheduler runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x630B90",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_630BCB",
    "ours": "level::scene::GameScene::resync_combat_mode_silently",
    "at": "crates/kdgame/src/level/scene.rs:10184",
@@ -47731,6 +47899,42 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_631990",
+   "ours": "logic::pol::act::ParallelAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:528",
+   "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x631990",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_6319C0",
+   "ours": "logic::pol::act::ParallelAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:528",
+   "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x6319C0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_6319F0",
+   "ours": "logic::pol::act::ParallelAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:528",
+   "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x6319F0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_631EA0",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
    "at": "crates/kdgame/src/level/camera.rs:168",
@@ -47740,6 +47944,18 @@
    "cited_as": "sub_631EA0",
    "kind": "const",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_631EA0",
+   "ours": "logic::pol::act::CAMFOLLOW_SMOOTHING",
+   "at": "crates/kdgame/src/logic/pol/act.rs:79",
+   "role": "How hard `camfollow` pulls the camera, in seconds of smoothing — the immediate `0x3E4CCCCD` in",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x631EA0",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_631EBE",
@@ -47797,6 +48013,102 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_633B90",
+   "ours": "logic::pol::act::SequentialAct::is_terminating",
+   "at": "crates/kdgame/src/logic/pol/act.rs:490",
+   "role": "`sub_633B90`, cached in the constructor: \"does at least one child ever finish\".",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_633B90",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_633BC0",
+   "ours": "logic::pol::act::SequentialAct::guard",
+   "at": "crates/kdgame/src/logic/pol/act.rs:438",
+   "role": "`sub_633BC0`, read instruction by instruction in the recon (`cmp ebx,1; ja fail; jne ok`,",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_633BC0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_633BC0",
+   "ours": "logic::pol::act::build",
+   "at": "crates/kdgame/src/logic/pol/act.rs:836",
+   "role": "Turn a parsed action expression into the object tree the scheduler runs.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_633BC0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_633C30",
+   "ours": "logic::pol::act",
+   "at": "crates/kdgame/src/logic/pol/act.rs:1",
+   "role": "`PoL::Act` — the ten-slot act interface and every act object the scheduler runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x633C30",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_633C30",
+   "ours": "logic::pol::act::SequentialAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:414",
+   "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x633C30",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_633C60",
+   "ours": "logic::pol::act",
+   "at": "crates/kdgame/src/logic/pol/act.rs:1",
+   "role": "`PoL::Act` — the ten-slot act interface and every act object the scheduler runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x633C60",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_633C60",
+   "ours": "logic::pol::act::SequentialAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:414",
+   "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x633C60",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_633C90",
+   "ours": "logic::pol::act::SequentialAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:414",
+   "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x633C90",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
    "rva_fn": "sub_633E20",
    "ours": "level::camera::Camera::LOOK_AT_SECONDS",
    "at": "crates/kdgame/src/level/camera.rs:168",
@@ -47806,6 +48118,78 @@
    "cited_as": "0x633E20",
    "kind": "const",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6341B0",
+   "ours": "logic::pol::act::SceneAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:622",
+   "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_6341B0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_6341B0",
+   "ours": "logic::pol::act::SceneAct::gate_open",
+   "at": "crates/kdgame/src/logic/pol/act.rs:643",
+   "role": "`sub_6341B0` — is the screen free for a cutscene? Always, until S8 has widgets to ask.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_6341B0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_634250",
+   "ours": "logic::pol::act::SceneAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:622",
+   "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x634250",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_6342E0",
+   "ours": "logic::pol::act::SceneAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:622",
+   "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x6342E0",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_634300",
+   "ours": "logic::pol::act::SceneAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:622",
+   "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x634300",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_634320",
+   "ours": "logic::pol::act::SceneAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:622",
+   "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x634320",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_63FA50",
@@ -48688,6 +49072,30 @@
    "cited_as": "0x682AB4",
    "kind": "const",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_682AB4",
+   "ours": "logic::pol::act",
+   "at": "crates/kdgame/src/logic/pol/act.rs:1",
+   "role": "`PoL::Act` — the ten-slot act interface and every act object the scheduler runs.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x682AB4",
+   "kind": "module",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_682AB4",
+   "ours": "logic::pol::act::CAMFOCUS_SECONDS",
+   "at": "crates/kdgame/src/logic/pol/act.rs:75",
+   "role": "How long `camfocus` flies, in seconds. `[ДИЗ]` the `.rdata` constant at VA `0x682AB4` is",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x682AB4",
+   "kind": "const",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_682AB4",
@@ -50695,6 +51103,30 @@
    "cited_as": "0x6981EC",
    "kind": "module",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_69A370",
+   "ours": "logic::pol::act::ParallelAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:528",
+   "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x69A370",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
+  },
+  {
+   "rva_fn": "sub_69A39C",
+   "ours": "logic::pol::act::SequentialAct",
+   "at": "crates/kdgame/src/logic/pol/act.rs:414",
+   "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "0x69A39C",
+   "kind": "struct",
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_69A9F4",
