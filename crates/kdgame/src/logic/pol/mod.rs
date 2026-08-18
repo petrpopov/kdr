@@ -40,8 +40,12 @@
 //! silent loading screen for exactly the reason that the wiring lay BETWEEN the tasks.
 
 pub mod ast;
+pub mod cond;
+pub mod counter;
 pub mod lex;
 pub mod parse;
+pub mod registry;
+pub mod signal;
 
 pub use ast::{Decl, DeclKind, Script};
 pub use parse::{parse, parse_str};

@@ -1,0 +1,644 @@
+//! The script graph, driven the way the game drives it: by EVENTS.
+//!
+//! ⚠️ Every test here goes through a public entry point the game will use — `signal(...)`,
+//! `set_context(...)`, `counter_inc(...)` — and never through an internal helper. The project has
+//! twice had a full green run miss a change because the tests covered the formula and not the path
+//! to it (round 7, and the click tests that missed that no button worked at all).
+//!
+//! What is being defended here, in one line each:
+//!
+//! * a signal is an IMPULSE — it goes up and back down inside one call, so two signals joined by
+//!   `&` can never be true at the same moment;
+//! * there is no per-frame poll — a signal that arrives BETWEEN two frames still fires its trigger,
+//!   and a frame that polls afterwards sees nothing;
+//! * `strigger` fires once, `trigger` fires on every rising edge;
+//! * a counter crossing a comparison's threshold wakes the trigger by itself;
+//! * a name may be used before it is declared, in another file.
+
+mod shipped_corpus;
+
+use kdgame::logic::pol::ast::DeclKind;
+use kdgame::logic::pol::cond::CondKind;
+use kdgame::logic::pol::parse;
+use kdgame::logic::pol::parse_str;
+use kdgame::logic::pol::registry::{RefKind, Registry, RegistryBuilder};
+use kdgame::logic::pol::signal::SignalKind;
+use shipped_corpus::{game_dir, shipped_files};
+use std::path::PathBuf;
+
+/// Build a registry out of `(file name, source)` pairs. The builder sorts by file name, exactly as
+/// the engine's `std::sort` over the directory listing does, so the pairs may be given in any order.
+fn registry(files: &[(&str, &str)]) -> Registry {
+    let mut builder = RegistryBuilder::new();
+    for (name, source) in files {
+        builder.add_file(*name, parse_str(source));
+    }
+    builder.build()
+}
+
+fn one(source: &str) -> Registry {
+    registry(&[("test.act", source)])
+}
+
+/// The names of the triggers that have fired since the last call, in fire order.
+fn fired(registry: &mut Registry) -> Vec<String> {
+    registry
+        .take_fired()
+        .into_iter()
+        .map(|act| act.name)
+        .collect()
+}
+
+/// What a port built around polling would do once a frame: re-derive the trigger's condition.
+///
+/// It is here to be shown INEFFECTIVE — every test that calls it asserts that nothing comes out.
+fn poll(registry: &mut Registry, trigger: &str) {
+    let id = registry.trigger_by_name(trigger).expect("trigger declared");
+    let root = registry.trigger(id).condition.expect("condition built");
+    registry.cond_recompute(root);
+}
+
+// ---------------------------------------------------------------------------
+// 1. two signals joined by `&` never coincide
+// ---------------------------------------------------------------------------
+
+/// ⭐ The single most load-bearing fact of the milestone, and it looks like a bug until it is read:
+/// `on_kill(a) & on_kill(b)` can NEVER fire. Each signal is raised and dropped inside its own
+/// emission (`0x62E2A0`), so the two are never true at the same moment — in either order, at any
+/// distance apart, however many times.
+///
+/// The shipped campaign is written around it: signals are joined to each other only by `|`, and the
+/// grammar has no `AND_SIGNAL` token at all.
+#[test]
+fn two_signals_joined_by_and_never_fire_together() {
+    let mut registry = one("trigger both = on_kill(alpha) & on_kill(beta) : wait(1);
+         trigger either = on_kill(alpha) | on_kill(beta) : wait(1);");
+
+    for _ in 0..3 {
+        registry.signal(SignalKind::Kill, "alpha");
+        registry.signal(SignalKind::Kill, "beta");
+        registry.signal(SignalKind::Kill, "beta");
+        registry.signal(SignalKind::Kill, "alpha");
+    }
+
+    let names = fired(&mut registry);
+    assert!(
+        !names.iter().any(|name| name == "both"),
+        "`&` of two signals fired {names:?}; the port has latched signals instead of pulsing them"
+    );
+    assert_eq!(
+        names.iter().filter(|name| *name == "either").count(),
+        12,
+        "every emission must reach the `|` trigger, or the test is measuring nothing"
+    );
+}
+
+/// The same fact from the other side: after an emission the signal leaf is back at false, so a
+/// second signal arriving later finds nothing waiting for it.
+#[test]
+fn a_signal_leaf_is_false_again_the_moment_its_emission_returns() {
+    let mut registry = one("trigger t = on_talk(bob) : wait(1);");
+
+    registry.signal(SignalKind::Talk, "bob");
+    assert_eq!(fired(&mut registry), ["t"]);
+
+    let id = registry.trigger_by_name("t").expect("trigger declared");
+    let leaf = registry.trigger(id).condition.expect("condition built");
+    assert!(
+        matches!(registry.condition(leaf).kind, CondKind::Signal(_)),
+        "the trigger's condition should BE the signal leaf here"
+    );
+    assert!(
+        !registry.cond_state(leaf) && !registry.cond_internal(leaf),
+        "a signal that stayed true is a latch, not an impulse"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 2. the context has to be true BEFORE the signal
+// ---------------------------------------------------------------------------
+
+/// `(context(a) | context(b)) & (on_kill(x) | on_kill(y))` — the shape 21 shipped triggers use.
+/// The level condition holds a state, the signal does not, so the trigger fires only when the level
+/// was already right at the instant of the kill.
+#[test]
+fn a_signal_fires_only_while_its_context_already_holds() {
+    let mut registry = one("trigger police_dept_kill_trigger =
+             (context(police_dept,2) | context(police_dept,3))
+           & (on_kill(specops) | on_kill(stormtrooper)) : wait(1);");
+
+    // Wrong level: the kill is lost, and nothing about it is remembered.
+    registry.signal(SignalKind::Kill, "specops");
+    assert!(fired(&mut registry).is_empty());
+
+    // Right level, wrong phase: still lost.
+    registry.set_context("police_dept", 0);
+    registry.signal(SignalKind::Kill, "specops");
+    assert!(fired(&mut registry).is_empty());
+
+    // Right level and phase: the kill goes through.
+    registry.set_context("police_dept", 2);
+    registry.signal(SignalKind::Kill, "specops");
+    assert_eq!(fired(&mut registry), ["police_dept_kill_trigger"]);
+
+    // The other half of each `|` works too.
+    registry.set_context("police_dept", 3);
+    registry.signal(SignalKind::Kill, "stormtrooper");
+    assert_eq!(fired(&mut registry), ["police_dept_kill_trigger"]);
+
+    // Arriving at the right level AFTER the kill changes nothing: there is nothing left to satisfy.
+    registry.set_context("bar", 0);
+    registry.signal(SignalKind::Kill, "specops");
+    registry.set_context("police_dept", 2);
+    assert!(fired(&mut registry).is_empty());
+}
+
+/// Level conditions on both sides, in contrast, meet whenever the last of them becomes true — in
+/// either order. This is `strigger start_game = context(h_house,0) & hero(player)` from `__sys.act`,
+/// and it is what makes the impulse asymmetry above a property of the LEAF and not of the `&`.
+#[test]
+fn two_level_conditions_meet_in_either_order() {
+    let source = "strigger start_game = context(h_house,0) & hero(player) : wait(1);";
+
+    let mut context_last = one(source);
+    context_last.set_hero("player", true);
+    assert!(fired(&mut context_last).is_empty());
+    context_last.set_context("h_house", 0);
+    assert_eq!(fired(&mut context_last), ["start_game"]);
+
+    let mut hero_last = one(source);
+    hero_last.set_context("h_house", 0);
+    assert!(fired(&mut hero_last).is_empty());
+    hero_last.set_hero("player", true);
+    assert_eq!(fired(&mut hero_last), ["start_game"]);
+}
+
+// ---------------------------------------------------------------------------
+// 3. `strigger` once, `trigger` every time
+// ---------------------------------------------------------------------------
+
+/// Token 95 passes 1 to the constructor and token 94 passes 0 (`sub_5F6730`); the flag decides
+/// whether the "has fired" mark blocks the next rising edge.
+#[test]
+fn strigger_fires_once_and_trigger_fires_every_time() {
+    let mut registry = one("trigger every = on_talk(bartolomiu) : wait(1);
+         strigger once = on_talk(bartolomiu) : wait(1);");
+
+    for _ in 0..4 {
+        registry.signal(SignalKind::Talk, "bartolomiu");
+    }
+
+    let names = fired(&mut registry);
+    assert_eq!(names.iter().filter(|name| *name == "every").count(), 4);
+    assert_eq!(names.iter().filter(|name| *name == "once").count(), 1);
+
+    let once = registry.trigger_by_name("once").expect("declared");
+    let every = registry.trigger_by_name("every").expect("declared");
+    assert!(registry.trigger(once).single_shot);
+    assert!(!registry.trigger(every).single_shot);
+    assert!(registry.trigger(once).fired && registry.trigger(every).fired);
+}
+
+/// A `trigger` fires on the EDGE, not while the condition holds: entering the same level twice
+/// gives two fires, and staying there gives none.
+#[test]
+fn a_trigger_fires_on_the_rising_edge_only() {
+    let mut registry = one("trigger arrive = context(china_town) : wait(1);");
+
+    registry.set_context("china_town", 0);
+    assert_eq!(fired(&mut registry), ["arrive"]);
+
+    registry.set_context("china_town", 1);
+    assert!(
+        fired(&mut registry).is_empty(),
+        "the condition never became false, so there was no new edge"
+    );
+
+    registry.set_context("bar", 0);
+    registry.set_context("china_town", 0);
+    assert_eq!(fired(&mut registry), ["arrive"]);
+}
+
+// ---------------------------------------------------------------------------
+// 4. a counter crossing a threshold wakes the trigger by itself
+// ---------------------------------------------------------------------------
+
+/// `inc(nturns)` walks up through the comparison to the trigger inside the call that wrote the
+/// counter. No frame is involved, and none is available: `Counter` has no Update slot either.
+#[test]
+fn a_counter_crossing_a_threshold_wakes_the_trigger_with_no_poll() {
+    let mut registry = one("counter nturns;
+         trigger long_enough = nturns >= 3 : wait(1);");
+    let nturns = registry.counter_by_name("nturns").expect("declared");
+
+    registry.counter_inc(nturns);
+    registry.counter_inc(nturns);
+    assert!(fired(&mut registry).is_empty(), "2 is below the threshold");
+
+    registry.counter_inc(nturns);
+    assert_eq!(fired(&mut registry), ["long_enough"]);
+    assert_eq!(registry.counter_value(nturns), 3);
+
+    // Above the threshold the comparison does not move, so nothing fires again.
+    registry.counter_inc(nturns);
+    assert!(fired(&mut registry).is_empty());
+
+    // `reset` has to notify, or every comparison on this counter would stay stuck at its stale
+    // result. `trigger clear_nturns_a = on_leave_level(h_house) ... : reset(nturns).` exists for it.
+    registry.counter_reset(nturns);
+    assert_eq!(registry.counter_value(nturns), 0);
+    for _ in 0..3 {
+        registry.counter_inc(nturns);
+    }
+    assert_eq!(
+        fired(&mut registry),
+        ["long_enough"],
+        "after a reset the threshold is a fresh edge"
+    );
+}
+
+/// The six operators, signed, through the language rather than through the comparison function:
+/// `=` in a condition is equality (token `EQUAL_COND` → opcode `sete`), and negative literals are
+/// compared as signed values.
+#[test]
+fn the_six_comparison_operators_are_signed() {
+    let mut registry = one("counter c;
+         trigger gt = c > 1 : wait(1);
+         trigger lt = c < 0 : wait(1);
+         trigger ge = c >= 2 : wait(1);
+         trigger le = c <= -2 : wait(1);
+         trigger eq = c = 2 : wait(1);
+         trigger ne = c != 0 : wait(1);");
+    let counter = registry.counter_by_name("c").expect("declared");
+
+    registry.counter_set(counter, 2);
+    let mut names = fired(&mut registry);
+    names.sort();
+    assert_eq!(names, ["eq", "ge", "gt", "ne"]);
+
+    registry.counter_set(counter, -2);
+    let mut names = fired(&mut registry);
+    names.sort();
+    assert_eq!(
+        names,
+        ["le", "lt"],
+        "an unsigned comparison would make -2 the biggest number there is"
+    );
+}
+
+/// `pulse(X, N)` is the only way the language has to give a COUNTER the impulse shape a signal has
+/// natively: the value goes up, the graph is notified, and it comes straight back down.
+/// Zero shipped occurrences — this is here so the runtime is complete, not because anything uses it.
+#[test]
+fn a_counter_pulse_is_two_waves_and_leaves_the_value_alone() {
+    let mut registry = one("counter c;
+         trigger up = c > 0 : wait(1);");
+    let counter = registry.counter_by_name("c").expect("declared");
+
+    registry.counter_pulse(counter, 5);
+
+    assert_eq!(fired(&mut registry), ["up"]);
+    assert_eq!(registry.counter_value(counter), 0);
+}
+
+// ---------------------------------------------------------------------------
+// 5. a name may be used before it is declared, in another file
+// ---------------------------------------------------------------------------
+
+/// The registry is one namespace for the whole campaign, and resolution is a phase of its own that
+/// runs after every file has been parsed. `a_first.act` here refers to a counter and to an act that
+/// only `b_second.act` declares — and `b_second.act` is parsed second, because the builder sorts by
+/// file name exactly as the engine's `std::sort` does.
+#[test]
+fn a_forward_reference_into_a_later_file_resolves() {
+    let mut registry = registry(&[
+        (
+            "a_first.act",
+            "trigger needs_later = nturns > 0 : late_act;",
+        ),
+        (
+            "b_second.act",
+            "counter nturns;
+             late_act = say(bartolomiu, hello);",
+        ),
+    ]);
+
+    assert_eq!(registry.files(), ["a_first.act", "b_second.act"]);
+    assert!(
+        registry.unresolved().is_empty(),
+        "forward references were left unresolved: {:?}",
+        registry.unresolved()
+    );
+
+    let late = registry.act_by_name("late_act").expect("act declared");
+    let nturns = registry
+        .counter_by_name("nturns")
+        .expect("counter declared");
+
+    registry.counter_inc(nturns);
+
+    let fired = registry.take_fired();
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0].name, "needs_later");
+    assert_eq!(
+        fired[0].act.and_then(|id| registry.act(id).name.clone()),
+        None,
+        "a trigger's act is its own inline body"
+    );
+    assert_eq!(
+        registry.act(late).name.as_deref(),
+        Some("late_act"),
+        "and the act it calls resolves by name at run time"
+    );
+}
+
+/// A name that resolves to nothing must not take the campaign down with it: it is recorded and made
+/// permanently false, the same way the parser records a declaration it had to drop.
+#[test]
+fn a_broken_reference_is_recorded_and_never_fires() {
+    let mut registry = one("trigger typo = nturnss > 0 : missing_act;
+         trigger sane = on_talk(bob) : wait(1);");
+
+    let kinds: Vec<RefKind> = registry.unresolved().iter().map(|item| item.kind).collect();
+    assert_eq!(kinds, [RefKind::Counter, RefKind::Act]);
+    assert_eq!(registry.unresolved()[0].name, "nturnss");
+    assert_eq!(registry.unresolved()[0].owner, "typo");
+
+    registry.signal(SignalKind::Talk, "bob");
+    assert_eq!(
+        fired(&mut registry),
+        ["sane"],
+        "the rest of the file has to keep working"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 6. no poll, proved from the frame's side
+// ---------------------------------------------------------------------------
+
+/// ⭐ The anti-poll test. The signal arrives BETWEEN two frames: it fires the trigger by itself, and
+/// the frame that follows sees a condition that is already false again.
+///
+/// A port that fired triggers by re-deriving conditions once a frame would produce the exact
+/// opposite of every assertion here — nothing at emission time, nothing at poll time.
+#[test]
+fn a_signal_between_two_frames_still_wakes_the_trigger() {
+    let mut registry = one("trigger door = context(h_house) & on_use(door_9) : wait(1);
+         counter c;
+         trigger counted = c > 0 : wait(1);");
+    registry.set_context("h_house", 0);
+    let counter = registry.counter_by_name("c").expect("declared");
+
+    // frame N — a polling port would look here, and there is nothing to see.
+    poll(&mut registry, "door");
+    poll(&mut registry, "counted");
+    assert!(fired(&mut registry).is_empty());
+
+    // between frames: the game reports a door being used, and a counter being written.
+    registry.signal(SignalKind::Use, "door_9");
+    registry.counter_inc(counter);
+    let mut names = fired(&mut registry);
+    names.sort();
+    assert_eq!(
+        names,
+        ["counted", "door"],
+        "both fired inside the emitting call, with no frame in between"
+    );
+
+    // frame N+1 — the impulse is over; polling finds nothing and must not fire anything twice.
+    poll(&mut registry, "door");
+    poll(&mut registry, "counted");
+    assert!(fired(&mut registry).is_empty());
+}
+
+/// `on_start_turn` takes no argument, so every emission reaches it. Same for the empty-string form
+/// of `on_leave_level`, which the original's handler treats as "any level".
+#[test]
+fn an_argument_less_signal_matches_every_emission() {
+    let mut registry = one("counter nturns;
+         trigger inc_nturns = on_start_turn : inc(nturns);
+         trigger leaving = on_leave_level(china_town) : wait(1);");
+
+    for _ in 0..3 {
+        registry.signal(SignalKind::StartTurn, "");
+    }
+    assert_eq!(
+        fired(&mut registry)
+            .iter()
+            .filter(|n| *n == "inc_nturns")
+            .count(),
+        3
+    );
+
+    registry.signal(SignalKind::LeaveLevel, "h_house");
+    assert!(fired(&mut registry).is_empty());
+    registry.signal(SignalKind::LeaveLevel, "china_town");
+    assert_eq!(fired(&mut registry), ["leaving"]);
+}
+
+/// `alive`/`dead` mirror the world; nobody is dead until the game says so.
+///
+/// ⭐ And a consequence worth stating out loud, because it decides the order of A5's wiring:
+/// **a condition that is ALREADY true when the graph is built never fires its trigger.** The
+/// original computes the whole tree once, silently (`Init` passes 0 for "notify"), and the trigger's
+/// callback only ever runs on a CHANGE. So `trigger guarded = alive(husky)` sits there quietly
+/// until husky actually dies and comes back — and, in the same way, the game must load the scripts
+/// BEFORE it announces the first level, or `strigger start_game = context(h_house,0) & ...` will
+/// have been true since birth and will never go off.
+#[test]
+fn alive_and_dead_are_a_mirror_the_game_updates() {
+    let mut registry = one("trigger avenged = dead(stream) : wait(1);
+         trigger guarded = alive(husky) : wait(1);");
+
+    assert!(
+        fired(&mut registry).is_empty(),
+        "`alive(husky)` is true from the start, and a value that never changed is not an edge"
+    );
+
+    registry.set_alive("stream", false);
+    assert_eq!(fired(&mut registry), ["avenged"]);
+
+    registry.set_alive("husky", false);
+    assert!(
+        fired(&mut registry).is_empty(),
+        "a falling edge fires nothing"
+    );
+    registry.set_alive("husky", true);
+    assert_eq!(
+        fired(&mut registry),
+        ["guarded"],
+        "coming back to life is a rising edge"
+    );
+}
+
+/// ⭐ One name, two declarations, in two different files — and both objects are live.
+///
+/// This is not a hypothetical: `strigger kill_lil` is declared in `__sys.act` AND in
+/// `_trade_co.act`, with different conditions and different acts. In the original the id is the
+/// hash of the name, so the second object takes over the NAME, but the first one is still
+/// subscribed to its own condition and still fires. A registry that keeps one object per NAME
+/// instead of one per DECLARATION drops half of that behaviour silently.
+#[test]
+fn a_name_declared_twice_leaves_both_triggers_alive() {
+    let mut registry = registry(&[
+        (
+            "__sys.act",
+            "strigger kill_lil = on_kill(lil) & hero(husky) : wait(1);",
+        ),
+        (
+            "_trade_co.act",
+            "strigger kill_lil = on_kill(lil) : wait(2);",
+        ),
+    ]);
+
+    assert_eq!(registry.trigger_count(), 2);
+    assert_eq!(registry.duplicates().len(), 1);
+    assert_eq!(registry.duplicates()[0].name, "kill_lil");
+
+    registry.set_hero("husky", true);
+    registry.signal(SignalKind::Kill, "lil");
+    assert_eq!(
+        fired(&mut registry),
+        ["kill_lil", "kill_lil"],
+        "both declarations have to run, in declaration order"
+    );
+}
+
+/// Quest predicates are declared and parked. Until session B builds the state machine they answer
+/// "don't know", which leaves the node where it is — never a silent false that would fire a trigger
+/// or, worse, satisfy one half of an `&`.
+#[test]
+fn quest_predicates_are_stubs_that_do_not_answer_yet() {
+    let mut registry = one(
+        "quest bartolomiu_1 = task : talk(bartolomiu); holder : bartolomiu; .
+         trigger after = passed(bartolomiu_1) : wait(1);
+         trigger unknown_quest = completed(no_such_quest) : wait(1);",
+    );
+
+    assert_eq!(registry.quest_count(), 1);
+    assert!(
+        fired(&mut registry).is_empty(),
+        "a stub must not fire anything at build time"
+    );
+
+    let after = registry.trigger_by_name("after").expect("declared");
+    let root = registry.trigger(after).condition.expect("built");
+    assert!(matches!(
+        registry.condition(root).kind,
+        CondKind::Quest { .. }
+    ));
+    registry.cond_recompute(root);
+    assert!(fired(&mut registry).is_empty());
+
+    let names: Vec<&str> = registry
+        .unresolved()
+        .iter()
+        .filter(|item| item.kind == RefKind::Quest)
+        .map(|item| item.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["no_such_quest"],
+        "a predicate naming a quest nobody declares is a finding, not a crash"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// the shipped campaign
+// ---------------------------------------------------------------------------
+
+fn acts_dir() -> PathBuf {
+    game_dir().join("Data_unpacked/kdr_scripts/Scripts/acts")
+}
+
+/// Build the registry the game will build: all 53 shipped files, one namespace, sorted.
+fn shipped_registry() -> Option<Registry> {
+    let directory = acts_dir();
+    if !directory.is_dir() {
+        eprintln!("skip: KDR act corpus unavailable ({})", directory.display());
+        return None;
+    }
+    let mut builder = RegistryBuilder::new();
+    for path in shipped_files(&directory, "act") {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        let bytes = std::fs::read(&path).expect("read act");
+        builder.add_file(name, parse(&bytes));
+    }
+    Some(builder.build())
+}
+
+/// The whole campaign builds into one namespace, and the numbers are measured here.
+///
+/// ⚠️ The recon report's §5 says "313 triggers (178 `trigger` + 135 `strigger`)". Counted through
+/// the port's own parser the campaign holds **312**: 177 + 135. The `strigger` half agrees exactly;
+/// the `trigger` half is one short, which is what a text count over files that are 66% commented
+/// out tends to be. 111 counters and 34 named acts agree with the report to the unit.
+///
+/// The counter arena is much larger than the 111 declared, because every literal in a comparison
+/// becomes a counter of its own — exactly as in the original, where both sides of a comparison are
+/// read through the `Counter` v-table and a literal therefore has to be an object.
+#[test]
+fn the_shipped_campaign_builds_into_one_namespace() {
+    let Some(registry) = shipped_registry() else {
+        return;
+    };
+
+    assert_eq!(registry.files().len(), 53);
+    assert_eq!(registry.trigger_count(), 312);
+    assert_eq!(registry.quest_count(), 105);
+    assert_eq!(registry.counter_count(), 360);
+    assert_eq!(registry.condition_count(), 1294);
+
+    let declared: usize = shipped_files(&acts_dir(), "act")
+        .iter()
+        .map(|path| parse(&std::fs::read(path).expect("read act")).count(DeclKind::Counter))
+        .sum();
+    assert_eq!(declared, 111, "the recon report's counter count");
+    assert_eq!(
+        registry.counter_count() - declared,
+        249,
+        "the rest are the literals comparisons wrap"
+    );
+}
+
+/// The campaign declares exactly one name twice, and the port keeps both objects.
+#[test]
+fn the_shipped_campaign_declares_one_name_twice() {
+    let Some(registry) = shipped_registry() else {
+        return;
+    };
+
+    let collisions: Vec<(&str, &str)> = registry
+        .duplicates()
+        .iter()
+        .map(|item| (item.file.as_str(), item.name.as_str()))
+        .collect();
+    assert_eq!(collisions, [("_trade_co.act", "kill_lil")]);
+}
+
+/// ⭐ **Not one name in the whole campaign resolves to nothing** — counters, acts, quests, bare
+/// condition names, all of them.
+///
+/// Measured, not assumed, and it is the strongest evidence the deferred-resolution design is right:
+/// a resolver that only looked backwards would have to invent something for every forward
+/// reference, and here there would be nothing to tell a forward reference from a typo.
+#[test]
+fn the_shipped_campaign_has_no_dangling_names_at_all() {
+    let Some(registry) = shipped_registry() else {
+        return;
+    };
+
+    let dangling: Vec<(RefKind, &str, &str)> = registry
+        .unresolved()
+        .iter()
+        .map(|item| (item.kind, item.owner.as_str(), item.name.as_str()))
+        .collect();
+    assert!(
+        dangling.is_empty(),
+        "names that resolve to nothing: {dangling:?}"
+    );
+}
