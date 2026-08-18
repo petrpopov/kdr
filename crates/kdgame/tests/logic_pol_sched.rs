@@ -1,0 +1,513 @@
+//! Гейт планировщика актов `PoL::` — задача A4 плана `2026-08-16-script-engine-plan.md`.
+//!
+//! ⚠️ **Каждый тест здесь прогоняет КАДРЫ.** Ни один не зовёт `start`/`update` у акта напрямую:
+//! в оригинале гонщик `sub_5C27D0` — это `if (!isStarted()) start(); else update(dt);`, и тест,
+//! который зовёт две половины подряд, меряет то, чего игра не делает никогда. Урок раунда 7:
+//! дважды подряд полный `--lib` прошёл правку зелёным, потому что покрыта была формула, а не путь
+//! к ней.
+//!
+//! Что здесь сторожится, по разведке `docs/audit/recon-script-04-acts.md`:
+//!
+//! * `|` кончается по ПОСЛЕДНЕМУ ребёнку, но считает только тех, у кого `isTerminating()` истинно;
+//! * `camfocus` длится ровно 0.5 с (константа `0x682AB4` = `0.5f`), `wait(N)` — N секунд;
+//! * `camfollow` не терминирует: он не задерживает `|` и НИКОГДА не заканчивается сам;
+//! * `start()` и первый `update()` — в разных кадрах;
+//! * очередь верхнего уровня крутит только голову.
+
+use kdgame::logic::pol::act::{ActResolver, ActMap};
+use kdgame::logic::pol::ast::Decl;
+use kdgame::logic::pol::parse_str;
+use kdgame::logic::pol::sched::ActQueue;
+
+/// Сколько кадров тест готов ждать, прежде чем признать акт зависшим.
+const FRAME_LIMIT: u64 = 4000;
+
+/// Разобрать исходник и собрать реестр именованных актов.
+fn acts(source: &str) -> ActMap {
+    let script = parse_str(source);
+    assert!(
+        script.skipped.is_empty(),
+        "образец теста не разобрался: {:?}",
+        script.skipped
+    );
+    let mut map = ActMap::new();
+    for decl in &script.decls {
+        if let Decl::Act(def) = decl {
+            map.insert(&def.name, def.action.clone());
+        }
+    }
+    assert!(!map.is_empty(), "в образце нет ни одного именованного акта");
+    map
+}
+
+/// Очередь с перечисленными актами, в указанном порядке. Ни одного кадра ещё не было.
+fn queue(source: &str, names: &[&str]) -> ActQueue {
+    let map = acts(source);
+    let mut queue = ActQueue::new();
+    for name in names {
+        let expr = map
+            .resolve(name)
+            .unwrap_or_else(|| panic!("акт `{name}` не объявлен в образце"));
+        queue.push_expr(expr, &map);
+    }
+    queue
+}
+
+/// Крутить кадры, пока очередь не опустеет. Возвращает номер последнего кадра.
+fn run_to_empty(queue: &mut ActQueue, dt: f32) -> u64 {
+    while !queue.is_empty() {
+        assert!(
+            queue.frame() < FRAME_LIMIT,
+            "очередь не опустела за {FRAME_LIMIT} кадров: {:?}",
+            queue.log().texts()
+        );
+        queue.tick(dt);
+    }
+    queue.frame()
+}
+
+/// Сколько СЕКУНД занял единственный акт очереди, считая от кадра, в котором он стартовал.
+///
+/// Старт всегда приходится на кадр 1 (очередь наполняется до первого тика), то есть на момент
+/// `dt` по часам планировщика — поэтому длительность и меряется от него.
+fn seconds_of(source: &str, name: &str, dt: f32) -> f32 {
+    let mut queue = queue(source, &[name]);
+    run_to_empty(&mut queue, dt);
+    queue.time() - dt
+}
+
+// ---------------------------------------------------------------------------
+// 1. `|` кончается по последнему: camfocus = 0.5 с против wait
+// ---------------------------------------------------------------------------
+
+/// ⭐ Мнимое противоречие образца `(camfocus(x) | wait(1))` снимается длительностями: `camfocus`
+/// летит ровно 0.5 с, `wait(1)` ждёт 1 с, группа кончается по ПОСЛЕДНЕМУ — за 1 с.
+/// А при `wait(0.2)` последним оказывается уже `camfocus`, и та же группа длится 0.5 с.
+///
+/// Шаг `dt` берётся четырьмя разными значениями, все — точные двоичные дроби: дробный шаг это то
+/// место, где `f64` вместо `f32` и накопленная ошибка вычитания видны сразу.
+#[test]
+fn parallel_ends_with_the_last_terminating_child() {
+    const SOURCE: &str = "
+        long_wait  = (camfocus(armored_vechicle) | wait(1));
+        short_wait = (camfocus(armored_vechicle) | wait(0.2));
+        bare_focus = camfocus(armored_vechicle);
+    ";
+    for dt in [0.5_f32, 0.25, 0.125, 0.015_625] {
+        assert_eq!(
+            seconds_of(SOURCE, "long_wait", dt),
+            1.0,
+            "(camfocus | wait(1)) при dt = {dt}"
+        );
+        assert_eq!(
+            seconds_of(SOURCE, "short_wait", dt),
+            0.5,
+            "(camfocus | wait(0.2)) при dt = {dt}"
+        );
+        assert_eq!(
+            seconds_of(SOURCE, "bare_focus", dt),
+            0.5,
+            "одинокий camfocus при dt = {dt}"
+        );
+    }
+}
+
+/// `wait(N)` — это N СЕКУНД реального времени, а не ходов и не кадров: одна и та же секунда
+/// набирается любым шагом.
+#[test]
+fn wait_counts_seconds_not_frames() {
+    const SOURCE: &str = "
+        one   = wait(1);
+        two   = wait(2);
+        third = wait(0.25);
+    ";
+    for dt in [0.5_f32, 0.25, 0.125, 0.015_625] {
+        assert_eq!(seconds_of(SOURCE, "one", dt), 1.0, "wait(1) при dt = {dt}");
+        assert_eq!(seconds_of(SOURCE, "two", dt), 2.0, "wait(2) при dt = {dt}");
+    }
+    // Шаг крупнее самого ожидания: акт кончается на первом же `update`, лишнего кадра нет.
+    assert_eq!(seconds_of(SOURCE, "third", 1.0), 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// 2. camfollow: не задерживает `|` и не кончается сам
+// ---------------------------------------------------------------------------
+
+/// `camfollow` не входит в `total` группы `|` (`isTerminating() == false`), поэтому не задерживает
+/// сцену ни на кадр: `(camfollow | wait(1))` длится ровно столько же, сколько `wait(1)` один.
+#[test]
+fn camfollow_never_holds_a_parallel_up() {
+    const SOURCE: &str = "
+        follow_and_wait = (camfollow(specops_3) | wait(1));
+        just_wait       = wait(1);
+    ";
+    for dt in [0.5_f32, 0.25, 0.125] {
+        assert_eq!(
+            seconds_of(SOURCE, "follow_and_wait", dt),
+            seconds_of(SOURCE, "just_wait", dt),
+            "camfollow добавил времени при dt = {dt}"
+        );
+        assert_eq!(seconds_of(SOURCE, "follow_and_wait", dt), 1.0);
+    }
+}
+
+/// ⚠️ **Поправка к постановке задачи.** Одинокий `camfollow` НЕ завершается мгновенно — он не
+/// завершается вовсе: `CamFollowAct::isDone` (0x631EA0) возвращает 0 безусловно, а гонщик снимает
+/// голову со списка только по `isDone`. Значит `trigger x = … : camfollow(y);` намертво затыкает
+/// очередь актов оригинала, и порт обязан вести себя так же.
+///
+/// В живых данных `camfollow` встречается 7 раз и всегда внутри `|` рядом с завершаемым актом —
+/// то есть авторы этой ямы не касались.
+#[test]
+fn a_lone_camfollow_never_finishes_and_jams_the_queue() {
+    const SOURCE: &str = "lone_follow = camfollow(specops_3);";
+    let mut queue = queue(SOURCE, &["lone_follow"]);
+    for _ in 0..1000 {
+        queue.tick(0.25);
+    }
+    assert_eq!(queue.len(), 1, "акт снялся с очереди, хотя не может кончиться");
+    assert_eq!(queue.drained_count(), 0, "очередь считает себя опустевшей");
+    assert_eq!(
+        queue.log().texts(),
+        ["camfollow(specops_3)"],
+        "заглушка должна отметиться ровно один раз за все 250 секунд"
+    );
+}
+
+/// `|`, у которого ВСЕ дети незавершаемы, имеет `total == 0` и не кончается никогда — то же
+/// `isDone` = `total != 0 && done == total`, только с другой стороны.
+#[test]
+fn a_parallel_of_only_camfollows_never_finishes() {
+    const SOURCE: &str = "two_follows = (camfollow(a) | camfollow(b));";
+    let mut queue = queue(SOURCE, &["two_follows"]);
+    for _ in 0..200 {
+        queue.tick(0.25);
+    }
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue.log().texts(), ["camfollow(a)", "camfollow(b)"]);
+}
+
+// ---------------------------------------------------------------------------
+// 3. `&` действительно ждёт
+// ---------------------------------------------------------------------------
+
+/// `&` — это ВРЕМЕННА́Я композиция: второй `wait(1)` не начинается, пока не кончился первый.
+/// Если бы `&` работал как `|`, вышла бы 1 секунда вместо двух.
+#[test]
+fn sequential_waits_for_the_previous_act() {
+    const SOURCE: &str = "
+        two_waits   = wait(1) & wait(1);
+        three_waits = wait(1) & wait(1) & wait(1);
+        mixed       = wait(1) & (camfocus(x) | wait(1));
+    ";
+    for dt in [0.5_f32, 0.25, 0.125] {
+        assert_eq!(seconds_of(SOURCE, "two_waits", dt), 2.0, "dt = {dt}");
+        assert_eq!(seconds_of(SOURCE, "three_waits", dt), 3.0, "dt = {dt}");
+        assert_eq!(seconds_of(SOURCE, "mixed", dt), 2.0, "dt = {dt}");
+    }
+}
+
+/// Гард `sub_633BC0`: последовательность с двумя незавершаемыми детьми не запускается вовсе —
+/// `cur = end`, и весь `&` молча считается выполненным. Ни одна заглушка не отмечается.
+#[test]
+fn the_sequential_guard_drops_a_sequence_that_could_never_finish() {
+    const SOURCE: &str = "doomed = camfollow(a) & camfollow(b);";
+    let mut queue = queue(SOURCE, &["doomed"]);
+    queue.tick(0.25);
+    assert!(queue.is_empty(), "гард обязан снять акт в первом же кадре");
+    assert!(
+        queue.log().is_empty(),
+        "ни один ребёнок не должен был стартовать: {:?}",
+        queue.log().texts()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 4. start() и первый update() — в РАЗНЫХ кадрах
+// ---------------------------------------------------------------------------
+
+/// Прицельный тест на `if (!isStarted()) start(); else update(dt);`.
+///
+/// Мгновенный акт занимает ДВА кадра гонщика: в первом он только стартует и ничего не делает, во
+/// втором делает своё дело и снимается с очереди. Планировщик, слепивший старт и первый `update`,
+/// прошёл бы всё остальное в этом файле и сломался бы ровно здесь.
+#[test]
+fn start_and_the_first_update_are_two_different_frames() {
+    const SOURCE: &str = "one_shot = disappear(controller);";
+    let mut queue = queue(SOURCE, &["one_shot"]);
+
+    queue.tick(0.25);
+    assert!(queue.head_started(), "первый кадр обязан быть стартом");
+    assert!(
+        queue.log().is_empty(),
+        "в кадре старта акт ничего не делает: {:?}",
+        queue.log().texts()
+    );
+    assert_eq!(queue.len(), 1);
+
+    queue.tick(0.25);
+    assert_eq!(queue.log().texts(), ["disappear(controller)"]);
+    assert!(queue.is_empty());
+    assert_eq!(queue.drained_count(), 1);
+}
+
+/// То же самое, но измерением: `dt` кадра, в котором акт СТАРТУЕТ, не попадает в `wait`.
+///
+/// Первый кадр здесь длиной в 100 секунд. Если бы старт и первый `update` жили в одном кадре,
+/// `wait(1)` кончился бы немедленно; вместо этого он отсчитывает свою секунду по кадрам ПОСЛЕ
+/// старта.
+#[test]
+fn the_frame_that_starts_an_act_does_not_feed_its_timer() {
+    const SOURCE: &str = "patient = wait(1);";
+    let mut queue = queue(SOURCE, &["patient"]);
+
+    queue.tick(100.0);
+    assert!(queue.head_started());
+    assert_eq!(queue.len(), 1, "стокадровый кадр старта съел ожидание");
+
+    for _ in 0..4 {
+        queue.tick(0.25);
+    }
+    assert!(queue.is_empty());
+    assert_eq!(queue.time() - 100.0, 1.0, "ожидание должно быть ровно 1 с");
+}
+
+// ---------------------------------------------------------------------------
+// 5. крутится только голова очереди
+// ---------------------------------------------------------------------------
+
+/// Очередь верхнего уровня — строгая FIFO с ОДНОЙ работающей головой: второй акт не подаёт
+/// признаков жизни, пока первый не снят. Два акта верхнего уровня не идут параллельно никогда —
+/// параллельность в языке даёт только `|`.
+#[test]
+fn only_the_head_of_the_queue_runs() {
+    const SOURCE: &str = "
+        slow = wait(1);
+        fast = disappear(controller);
+    ";
+    let mut queue = queue(SOURCE, &["slow", "fast"]);
+    assert_eq!(queue.len(), 2);
+
+    // Кадр 1 — старт `slow`, кадры 2..4 — три четверти его секунды.
+    for _ in 0..4 {
+        queue.tick(0.25);
+    }
+    assert_eq!(queue.len(), 2, "`slow` ещё идёт");
+    assert_eq!(
+        queue.log().texts(),
+        ["wait(1)"],
+        "`fast` не имел права даже стартовать"
+    );
+
+    run_to_empty(&mut queue, 0.25);
+    assert_eq!(queue.log().texts(), ["wait(1)", "disappear(controller)"]);
+    assert_eq!(
+        queue.drained_count(),
+        1,
+        "очередь опустела ровно один раз, а не после каждого акта"
+    );
+}
+
+/// Голова, которая не кончается, не пропускает вперёд никого — очередь за одиноким `camfollow`
+/// стоит целиком.
+#[test]
+fn a_jammed_head_blocks_everything_behind_it() {
+    const SOURCE: &str = "
+        jam  = camfollow(specops_3);
+        next = say(specops_1,shturm_start_game_01);
+    ";
+    let mut queue = queue(SOURCE, &["jam", "next"]);
+    for _ in 0..200 {
+        queue.tick(0.25);
+    }
+    assert_eq!(queue.len(), 2);
+    assert_eq!(queue.log().texts(), ["camfollow(specops_3)"]);
+}
+
+// ---------------------------------------------------------------------------
+// 6. потактовый прогон первой сцены игры
+// ---------------------------------------------------------------------------
+
+/// `first_scene_act` из `Scripts/acts/__sys.act:45–57` — дословно, включая имя `armored_vechicle`
+/// с авторской опечаткой. Вызывается он из
+/// `strigger start_game = context(h_house,0) & hero(player) : … & first_scene_act.`, то есть при
+/// заходе на первый уровень игры.
+const FIRST_SCENE: &str = "
+first_scene_act = sscene(
+        disappear(controller) & disappear(controller_n) & disappear(controller_w)
+      & disappear(controller_w_n) & disappear(patrol_drone)
+      & spawnz(armored_vechicle) & spawnz(specops) & spawnz(specops_1)
+      & spawnz(specops_2) & spawnz(specops_3)
+      & run(specops_2,28,36) & run(specops_3,23,37) & run(specops_1,25,34)
+      & (camfocus(armored_vechicle) | wait(1))
+      & (camfocus(specops) | wait(1))
+      & say(specops_1,shturm_start_game_01) & say(specops_2,shturm_start_game_02)
+      & (run(specops_2,27,31) | run(specops_3,24,31) | camfollow(specops_3))
+      & say(specops_3,shturm_start_game_03)
+      & say(specops_1,shturm_start_game_04)
+      & (camfocus(specops_3) | runz(specops_1,loris))
+      & qsend(bartolomiu_1,quest_start_task_completed)
+      );
+";
+
+/// Первая сцена игры по тактам, шаг 0.25 с — эффектов ещё нет, проверяются ПОРЯДОК и МОМЕНТЫ.
+///
+/// Разбор такт-в-такт — `docs/audit/recon-script-04-acts.md` §4. Читается таблица так:
+///
+/// * кадр 1 — вход в режим катсцены и `start` первого ребёнка; сама сцена ещё ничего не сделала;
+/// * кадры 2..14 — тринадцать мгновенных актов, **ровно по одному в кадр**: пять `disappear`,
+///   пять `spawnz`, три `run` (движение здесь заглушка, поэтому мгновенно; с настоящим
+///   `MoveActivity` эти три такта растянутся, а порядок останется);
+/// * кадры 15 и 19 — две «постановочные» камеры по секунде: `camfocus` отмечается вместе с
+///   `wait(1)`, но кончается вдвое раньше, и группу держит `wait`;
+/// * кадры 23, 24, 26, 27 — четыре реплики подряд, БЕЗ пауз между ними: `say` мгновенный,
+///   `&` его не ждёт;
+/// * кадр 25 — совместная пробежка со слежением: оба `run` и `camfollow` стартуют разом, группа
+///   кончается по последнему из ДВУХ считаемых детей;
+/// * кадр 28 — `camfocus` и `runz` вместе, группу держит `camfocus` со своими 0.5 с;
+/// * кадр 30 — `qsend` и в том же кадре выход из режима сцены.
+///
+/// ⚠️ Расхождение с таблицей разведки, в пользу её же псевдокода: выход из сцены (её такт T23)
+/// приходится на ТОТ ЖЕ кадр, в котором закончился внутренний акт, потому что `ScriptSceneAct::
+/// update` ставит `done` и снимает замок сразу после `inner->update`. Отдельным кадром это быть
+/// не может. По той же причине опустошение очереди (T24) — тоже кадр 30.
+#[test]
+fn the_first_scene_of_the_game_runs_tick_by_tick() {
+    let expected: &[(u64, &str)] = &[
+        (1, "sscene(enter)"),
+        (2, "disappear(controller)"),
+        (3, "disappear(controller_n)"),
+        (4, "disappear(controller_w)"),
+        (5, "disappear(controller_w_n)"),
+        (6, "disappear(patrol_drone)"),
+        (7, "spawnz(armored_vechicle)"),
+        (8, "spawnz(specops)"),
+        (9, "spawnz(specops_1)"),
+        (10, "spawnz(specops_2)"),
+        (11, "spawnz(specops_3)"),
+        (12, "run(specops_2,28,36)"),
+        (13, "run(specops_3,23,37)"),
+        (14, "run(specops_1,25,34)"),
+        (15, "camfocus(armored_vechicle)"),
+        (15, "wait(1)"),
+        (19, "camfocus(specops)"),
+        (19, "wait(1)"),
+        (23, "say(specops_1,shturm_start_game_01)"),
+        (24, "say(specops_2,shturm_start_game_02)"),
+        (25, "run(specops_2,27,31)"),
+        (25, "run(specops_3,24,31)"),
+        (25, "camfollow(specops_3)"),
+        (26, "say(specops_3,shturm_start_game_03)"),
+        (27, "say(specops_1,shturm_start_game_04)"),
+        (28, "camfocus(specops_3)"),
+        (28, "runz(specops_1,loris)"),
+        (30, "qsend(bartolomiu_1,quest_start_task_completed)"),
+        (30, "sscene(leave)"),
+    ];
+
+    let mut queue = queue(FIRST_SCENE, &["first_scene_act"]);
+    let last = run_to_empty(&mut queue, 0.25);
+
+    assert_eq!(queue.log().frames(), expected);
+    assert_eq!(last, 30, "сцена обязана уложиться ровно в 30 кадров");
+    assert_eq!(queue.drained_count(), 1);
+}
+
+/// Та же сцена при другом шаге кадра: длительности в СЕКУНДАХ те же, число кадров — нет.
+///
+/// Две секундные камеры и одна половинная — единственное время в сцене, всё прочее мгновенно, так
+/// что сцена длится 2.5 с плюс по кадру на каждый мгновенный такт. Тест сторожит не число, а то,
+/// что порядок событий от шага не зависит.
+#[test]
+fn the_first_scene_keeps_its_order_at_any_frame_step() {
+    let mut coarse = queue(FIRST_SCENE, &["first_scene_act"]);
+    run_to_empty(&mut coarse, 0.25);
+    let coarse_order: Vec<String> = coarse
+        .log()
+        .texts()
+        .iter()
+        .map(|text| (*text).to_owned())
+        .collect();
+
+    let mut fine = queue(FIRST_SCENE, &["first_scene_act"]);
+    run_to_empty(&mut fine, 0.015_625);
+    let fine_order: Vec<String> = fine
+        .log()
+        .texts()
+        .iter()
+        .map(|text| (*text).to_owned())
+        .collect();
+
+    assert_eq!(coarse_order, fine_order);
+    assert!(
+        fine.frame() > coarse.frame(),
+        "мелкий шаг обязан дать больше кадров: {} против {}",
+        fine.frame(),
+        coarse.frame()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// прочее: ссылки, sscene, конец игры
+// ---------------------------------------------------------------------------
+
+/// `REF_ACT` — ссылка на акт, объявленный по имени, возможно в другом файле. Разрешается
+/// БЕЗ учёта регистра: оригинал приводит ключ к нижнему регистру (`sub_5C97D0`).
+#[test]
+fn an_act_reference_runs_the_act_it_names() {
+    const SOURCE: &str = "
+        outer = say(a,b) & Inner_Act;
+        inner_act = qsend(bartolomiu_1,quest_task_completed);
+    ";
+    let mut queue = queue(SOURCE, &["outer"]);
+    run_to_empty(&mut queue, 0.25);
+    assert_eq!(
+        queue.log().texts(),
+        ["say(a,b)", "qsend(bartolomiu_1,quest_task_completed)"]
+    );
+}
+
+/// Ссылка в никуда не роняет сцену и не исчезает бесследно: акт кончается за кадр, а промах
+/// виден вызывающему. Оригинал в этом месте молчит.
+#[test]
+fn an_unresolved_reference_finishes_instead_of_hanging() {
+    const SOURCE: &str = "outer = say(a,b) & no_such_act & say(c,d);";
+    let mut queue = queue(SOURCE, &["outer"]);
+    run_to_empty(&mut queue, 0.25);
+    assert_eq!(queue.log().texts(), ["say(a,b)", "say(c,d)"]);
+}
+
+/// `sscene` — декоратор: режим держится ровно столько, сколько идёт внутренний акт, и снимается
+/// в том же кадре, в котором тот кончился.
+#[test]
+fn a_cutscene_wraps_exactly_its_inner_act() {
+    const SOURCE: &str = "scene = sscene(wait(1) & say(a,b));";
+    let mut queue = queue(SOURCE, &["scene"]);
+    run_to_empty(&mut queue, 0.25);
+    assert_eq!(
+        queue.log().frames(),
+        [
+            (1, "sscene(enter)"),
+            (2, "wait(1)"),
+            (6, "say(a,b)"),
+            (6, "sscene(leave)"),
+        ]
+    );
+}
+
+/// `isGameEnding` — десятый слот, истинный только у `wingame`/`loosegame`. Пока его никто не
+/// читает, но очередь его показывает: конец кампании ставится именно так.
+#[test]
+fn only_wingame_reports_that_it_ends_the_game() {
+    const SOURCE: &str = "
+        victory = wingame;
+        ordinary = say(a,b);
+    ";
+    let mut winner = queue(SOURCE, &["victory"]);
+    winner.tick(0.25);
+    assert!(winner.head_ends_game());
+
+    let mut plain = queue(SOURCE, &["ordinary"]);
+    plain.tick(0.25);
+    assert!(!plain.head_ends_game());
+}
