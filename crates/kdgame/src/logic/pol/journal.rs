@@ -68,7 +68,7 @@
 //!   "the diary changed" notification whose subscribers were not read. Nothing in the port listens
 //!   for it, and inventing a listener is how a feature gets silently disabled.
 //!
-//! # ⛔ Where this will be called from — it is NOT called from anywhere yet
+//! # ✅ Where this is called from — wired 2026-08-18, task B5
 //!
 //! The original's caller is `PoL::JournalAct::Do` (slot 6, `sub_630AD0`, vtable `0x69A860`), which
 //! branches on its own `mode` byte (`[ДИЗ]` `0x630ad3 cmp byte ptr [esi + 0x2c], 0`) into
@@ -76,15 +76,18 @@
 //! `PoL::AddNewsAct::Do` (`sub_6308C0`).
 //!
 //! In this port those three verbs reach [`super::act::LeafAct`], which logs its call text and
-//! finishes. The seam that turns that log back into an effect already exists and already has one
-//! tenant: [`super::runtime::PolRuntime`]'s `apply_new_effects`, which walks the new
-//! [`super::act::ActEvent`]s and applies `apply_counter_verb`. **That is the one place** the
-//! journal joins the running game — a `QuestLog` and a `NewsPool` beside the registry in
-//! `PolRuntime`, and an `apply_journal_verb` beside `apply_counter_verb` that reads
-//! [`super::ast::ActVerbKind::AddRec`] / `EraseRec` / `AddNews` out of the event's `args`, resolves
-//! the two locale keys through [`super::super::locale::Locale::string`], and calls
-//! [`QuestLog::add_rec`]. Wiring it is a task of its own, deliberately: this module is the model
-//! and nothing in the game reads it yet.
+//! finishes, and [`super::runtime::PolRuntime`]'s `apply_new_effects` turns that log back into an
+//! effect: a [`QuestLog`] and a [`NewsPool`] live beside the registry there, and
+//! `apply_journal_verb` reads [`super::ast::ActVerbKind::AddRec`] / `EraseRec` / `AddNews` out of
+//! the event's `args`, resolves the two locale keys through
+//! [`super::super::locale::Locale::string`] — **the act resolves them, not this module** — and
+//! calls [`QuestLog::add_rec`].
+//!
+//! ⭐ Live proof rather than a claim: entering `h_house` fires `__sys.act`'s
+//! `strigger start_game`, whose act opens with three `addrec(...)` calls, and the boot log prints
+//! `kdr pol: journal + one_manual_q -- РУКОВОДСТВО/СОВЕТЫ по игре`. What is still missing is the
+//! READER: `JournalScreen` / `JF_DiarySheet` are a separate block, so the records exist and nothing
+//! draws them.
 
 use super::super::locale2::Locale2;
 use super::super::table::{Row, Table};

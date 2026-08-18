@@ -743,9 +743,8 @@ fn a_live_quest_files_the_locale_text_in_the_journal_not_the_key() {
     // `on start` was queued by the load; it runs on frames, like every other act.
     run_level_frames(&mut scene, 30);
 
-    let theme = journal_theme_text("revengeq").unwrap_or_else(|| {
-        panic!("`on start : addrec(revengeq,...)` never reached the journal")
-    });
+    let theme = journal_theme_text("revengeq")
+        .unwrap_or_else(|| panic!("`on start : addrec(revengeq,...)` never reached the journal"));
     assert_eq!(
         theme, HEADER_TEXT,
         "the header must be the locale's text for `bartolomiu_2_header`, not the key"
