@@ -18,11 +18,12 @@
   "entries": 4732,
   "distinct_addresses": 2199,
   "distinct_symbols": 1589,
-  "wired_false": 103,
+  "wired_false": 180,
   "verified_gold": 297,
   "verified_test": 2389,
   "verified_none": 2046,
   "unwired_logic_modules": [
+   "pol",
    "locale",
    "flags",
    "hotline"
@@ -14540,10 +14541,11 @@
    "at": "crates/kdgame/src/logic/pol/mod.rs:1",
    "role": "`PoL::` — the campaign scripting engine embedded in `kdgame.exe`: quests, triggers, acts.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_4AE070",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_4AE740",
@@ -46698,10 +46700,11 @@
    "at": "crates/kdgame/src/logic/pol/mod.rs:1",
    "role": "`PoL::` — the campaign scripting engine embedded in `kdgame.exe`: quests, triggers, acts.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5C8420",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5C8420",
@@ -46709,10 +46712,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:483",
    "role": "One top-level declaration.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5C8420",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5C8420",
@@ -46720,10 +46724,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:368",
    "role": "A character the lexer could not begin any token with.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5C8420",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5C97D0",
@@ -46731,10 +46736,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:502",
    "role": "The declared name. Names are matched case-insensitively when resolved (`sub_5C97D0`",
    "verified": "gold",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5C97D0",
    "kind": "fn",
-   "noisy_symbol": true
+   "noisy_symbol": true,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5CB3B0",
@@ -46822,10 +46828,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:1",
    "role": "The `.act` syntax tree: what [`super::parse`] builds and what every later `PoL::` task reads.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5EA860",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5F9330",
@@ -46833,10 +46840,11 @@
    "at": "crates/kdgame/src/logic/pol/mod.rs:1",
    "role": "`PoL::` — the campaign scripting engine embedded in `kdgame.exe`: quests, triggers, acts.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5F9330",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5F9330",
@@ -46844,10 +46852,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:1",
    "role": "The `.act` lexer — `ActScriptLexer`, ≙ `sub_5F9330` (constructor) and `sub_5F9910`",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5F9330",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5F9910",
@@ -46855,10 +46864,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:1",
    "role": "The `.act` lexer — `ActScriptLexer`, ≙ `sub_5F9330` (constructor) and `sub_5F9910`",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5F9910",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5F9910",
@@ -46866,10 +46876,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:226",
    "role": "The 103 keyword literals of `initLiterals` (`sub_5F9910`), in token-number order.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5F9910",
    "kind": "const",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FC598",
@@ -46877,10 +46888,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:1",
    "role": "The `.act` lexer — `ActScriptLexer`, ≙ `sub_5F9330` (constructor) and `sub_5F9910`",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "0x5FC598",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FC630",
@@ -46888,10 +46900,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:1",
    "role": "The `.act` lexer — `ActScriptLexer`, ≙ `sub_5F9330` (constructor) and `sub_5F9910`",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5FC630",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FC630",
@@ -46899,10 +46912,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:560",
    "role": "`INT_OR_FLOAT` ≙ `sub_5FC630`.",
    "verified": "gold",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5FC630",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FDE00",
@@ -46910,10 +46924,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:420",
    "role": "Consume one character, keeping the line/column cursor. `\\r\\n` counts as one line break, and",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5FDE00",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FE5C0",
@@ -46921,10 +46936,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:588",
    "role": "`NAME = <act> ;` ≙ `sub_5FE5C0` — a named act, referenced from triggers and other acts.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5FE5C0",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FE5C0",
@@ -46932,10 +46948,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:650",
    "role": "`IDENT = actExpr term` ≙ `sub_5FE5C0` — a named act.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5FE5C0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FE828",
@@ -46943,10 +46960,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:217",
    "role": "Is this token one of the two interchangeable declaration terminators?",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "0x5FE828",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FE828",
@@ -46954,10 +46972,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:489",
    "role": "`.` or `;` — one terminator with two spellings (`0x5FE828`..`0x5FE838`).",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "0x5FE828",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FE838",
@@ -46965,10 +46984,11 @@
    "at": "crates/kdgame/src/logic/pol/lex.rs:217",
    "role": "Is this token one of the two interchangeable declaration terminators?",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "0x5FE838",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FE838",
@@ -46976,10 +46996,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:489",
    "role": "`.` or `;` — one terminator with two spellings (`0x5FE828`..`0x5FE838`).",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "0x5FE838",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_5FE970",
@@ -46987,10 +47008,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:142",
    "role": "An action expression: the right-hand side of a trigger, of an `on <hook>` quest field or of a",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_5FE970",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6008C0",
@@ -46998,10 +47020,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:308",
    "role": "A condition (or signal) expression: the left-hand side of a trigger, a `remind`/`depends_on`",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6008C0",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6008C0",
@@ -47009,10 +47032,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6008C0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6008C0",
@@ -47020,10 +47044,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:816",
    "role": "`condAnd = condPrim [ \"&\" condAnd ]` ≙ `sub_6008C0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6008C0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6030B0",
@@ -47031,10 +47056,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:170",
    "role": "A built-in action verb with its already-arity-checked arguments.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6030B0",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6030B0",
@@ -47042,10 +47068,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6030B0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6030B0",
@@ -47053,10 +47080,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:87",
    "role": "The signature of one action verb — one row per rule of the 46-way dispatcher `sub_6030B0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6030B0",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_603840",
@@ -47064,10 +47092,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:349",
    "role": "A built-in condition/signal verb with its arity-checked arguments.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_603840",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_603840",
@@ -47075,10 +47104,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_603840",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_603840",
@@ -47086,10 +47116,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:237",
    "role": "The signature of one condition/signal verb — the 20-way dispatcher `sub_603840`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_603840",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_603F90",
@@ -47097,10 +47128,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:444",
    "role": "A built-in task verb. Rows: [`super::parse::TASK_VERBS`], dispatcher `sub_603F90`.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_603F90",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_603F90",
@@ -47108,10 +47140,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_603F90",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_603F90",
@@ -47119,10 +47152,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:330",
    "role": "The signature of one task verb — the 10-way dispatcher `sub_603F90` (base 157, span 33, which",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_603F90",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6042C0",
@@ -47130,10 +47164,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:564",
    "role": "`condition NAME = <cond> ;` ≙ `sub_6042C0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6042C0",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6042C0",
@@ -47141,10 +47176,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:608",
    "role": "`condition IDENT = condExpr term` ≙ `sub_6042C0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6042C0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_604680",
@@ -47152,10 +47188,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:308",
    "role": "A condition (or signal) expression: the left-hand side of a trigger, a `remind`/`depends_on`",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_604680",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_604F30",
@@ -47163,10 +47200,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:543",
    "role": "`counter [disabled] NAME [= INTEGER] { (inc|dec) : <cond> ; } ;` ≙ `sub_604F30`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_604F30",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_604F30",
@@ -47174,10 +47212,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:577",
    "role": "`counter [disabled] IDENT [= INTEGER] { (inc|dec) : condExpr term } term` ≙ `sub_604F30`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_604F30",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_608970",
@@ -47185,10 +47224,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:159",
    "role": "`IDENT [ \"(\" (IDENT|INTEGER) { \",\" (IDENT|INTEGER) } \")\" ]` in action position — a call of a",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_608970",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_608970",
@@ -47196,10 +47236,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:776",
    "role": "`actRef = IDENT [ \"(\" arg { \",\" arg } \")\" ]` ≙ `sub_616A60` → `sub_608970`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_608970",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_609B20",
@@ -47207,10 +47248,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:984",
    "role": "`INTEGER | FLOATTYPE` ≙ `sub_609B20`.",
    "verified": "gold",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_609B20",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60B8A0",
@@ -47218,10 +47260,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60B8A0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60BC00",
@@ -47229,10 +47272,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60BC00",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60EEF0",
@@ -47240,10 +47284,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:308",
    "role": "A condition (or signal) expression: the left-hand side of a trigger, a `remind`/`depends_on`",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60EEF0",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60EEF0",
@@ -47251,10 +47296,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60EEF0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60EEF0",
@@ -47262,10 +47308,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:806",
    "role": "`condExpr = condAnd [ \"|\" condExpr ]` ≙ `sub_60EEF0` — same shape as [`Self::act_expr`],",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60EEF0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60F270",
@@ -47273,10 +47320,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:142",
    "role": "An action expression: the right-hand side of a trigger, of an `on <hook>` quest field or of a",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60F270",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60F270",
@@ -47284,10 +47332,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60F270",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60F270",
@@ -47295,10 +47344,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:740",
    "role": "`actExpr = actAnd [ \"|\" actExpr ]` ≙ `sub_60F270`: the OUTER rule, so `|` is the LOWER",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60F270",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60FC40",
@@ -47306,10 +47356,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:142",
    "role": "An action expression: the right-hand side of a trigger, of an `on <hook>` quest field or of a",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60FC40",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60FC40",
@@ -47317,10 +47368,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:760",
    "role": "`actPrim = \"(\" actExpr \")\" | actVerb | actRef` ≙ `sub_60FC40`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60FC40",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60FF70",
@@ -47328,10 +47380,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:308",
    "role": "A condition (or signal) expression: the left-hand side of a trigger, a `remind`/`depends_on`",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60FF70",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_60FF70",
@@ -47339,10 +47392,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:826",
    "role": "`condPrim = \"(\" condExpr \")\" | condVerb | counterTest` ≙ `sub_60FF70`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_60FF70",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6105E0",
@@ -47350,10 +47404,11 @@
    "at": "crates/kdgame/src/logic/pol/mod.rs:1",
    "role": "`PoL::` — the campaign scripting engine embedded in `kdgame.exe`: quests, triggers, acts.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6105E0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6105E0",
@@ -47361,10 +47416,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:1",
    "role": "The `.act` syntax tree: what [`super::parse`] builds and what every later `PoL::` task reads.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6105E0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6105E0",
@@ -47372,10 +47428,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6105E0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6105E0",
@@ -47383,10 +47440,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:561",
    "role": "`declaration = counterDef | conditionDef | questDef | taskDef | triggerDef | actDef`,",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6105E0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6105E0",
@@ -47394,10 +47452,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:510",
    "role": "`script = { declaration } EOF` ≙ `sub_6105E0`.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6105E0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_611300",
@@ -47405,10 +47464,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:595",
    "role": "`quest NAME [disabled] = <fields> .` ≙ `sub_611300`.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_611300",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_611300",
@@ -47416,10 +47476,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:661",
    "role": "`quest IDENT [disabled] = { questField } term` ≙ `sub_611300`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_611300",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_6124A0",
@@ -47427,10 +47488,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1000",
    "role": "The second argument of `qsend` ≙ `sub_6124A0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_6124A0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_614470",
@@ -47438,10 +47500,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:605",
    "role": "One field of a quest body. ≙ the 13-way dispatcher `sub_614470`.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_614470",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_614470",
@@ -47449,10 +47512,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:680",
    "role": "One quest field ≙ the 13-way dispatcher `sub_614470`. Every field carries its own",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_614470",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_616A60",
@@ -47460,10 +47524,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:159",
    "role": "`IDENT [ \"(\" (IDENT|INTEGER) { \",\" (IDENT|INTEGER) } \")\" ]` in action position — a call of a",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_616A60",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_616A60",
@@ -47471,10 +47536,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:776",
    "role": "`actRef = IDENT [ \"(\" arg { \",\" arg } \")\" ]` ≙ `sub_616A60` → `sub_608970`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_616A60",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_617CD0",
@@ -47482,10 +47548,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:142",
    "role": "An action expression: the right-hand side of a trigger, of an `on <hook>` quest field or of a",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_617CD0",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_617CD0",
@@ -47493,10 +47560,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_617CD0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_617CD0",
@@ -47504,10 +47572,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:750",
    "role": "`actAnd = actPrim [ \"&\" actAnd ]` ≙ `sub_617CD0`: the INNER rule — `&` binds tighter.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_617CD0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_619AF0",
@@ -47515,10 +47584,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:571",
    "role": "`task [NAME] = <task> ;` ≙ `sub_619AF0`. The name is optional in the grammar.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_619AF0",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_619AF0",
@@ -47526,10 +47596,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:618",
    "role": "`task [IDENT] = taskExpr term` ≙ `sub_619AF0`. The name is optional in the grammar.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_619AF0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_61A400",
@@ -47537,10 +47608,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:429",
    "role": "A task expression. ≙ `sub_61A400` → `sub_61AFF0`.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_61A400",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_61AFF0",
@@ -47548,10 +47620,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:429",
    "role": "A task expression. ≙ `sub_61A400` → `sub_61AFF0`.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_61AFF0",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_61AFF0",
@@ -47559,10 +47632,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:1",
    "role": "Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_61AFF0",
    "kind": "module",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_61AFF0",
@@ -47570,10 +47644,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:869",
    "role": "`taskExpr = taskPrim { taskPrim }` ≙ `sub_61AFF0`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_61AFF0",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_61B200",
@@ -47581,10 +47656,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:578",
    "role": "`trigger`/`strigger NAME = <cond> : <act> ;` ≙ `sub_61B200`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_61B200",
    "kind": "struct",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_61B200",
@@ -47592,10 +47668,11 @@
    "at": "crates/kdgame/src/logic/pol/parse.rs:632",
    "role": "`(trigger|strigger) IDENT = condExpr : actExpr term` ≙ `sub_61B200`.",
    "verified": "none",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_61B200",
    "kind": "fn",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_62B300",
@@ -47614,10 +47691,11 @@
    "at": "crates/kdgame/src/logic/pol/ast.rs:371",
    "role": "Which condition verb.",
    "verified": "test",
-   "wired": true,
+   "wired": false,
    "cited_as": "sub_62E2A0",
    "kind": "enum",
-   "noisy_symbol": false
+   "noisy_symbol": false,
+   "unwired_reason": "unwired-module"
   },
   {
    "rva_fn": "sub_630B80",
