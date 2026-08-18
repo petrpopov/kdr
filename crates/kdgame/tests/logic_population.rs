@@ -286,7 +286,8 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
         // колонкой фазы во всех 33 таблицах. Здесь техника сошлась БЕЗ ОСТАТКА, в отличие от
         // общего числа: ни одна машина не была потеряна прежними двумя проходами на конкуренции
         // за клетки. Разбор -- `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
-        total_vehicles, 156,
+        total_vehicles,
+        156,
         "placed `Section::Vehicles` bodies across the whole shipped corpus at phase 0"
     );
 }
@@ -673,7 +674,14 @@ fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
         7,
         "h_house at phase 0 must hold 5 controllers + 2 patrol drones and nothing else: {hostiles:?}"
     );
-    for scripted in ["specops", "specops_1", "specops_2", "specops_3", "armored_vechicle", "loris"] {
+    for scripted in [
+        "specops",
+        "specops_1",
+        "specops_2",
+        "specops_3",
+        "armored_vechicle",
+        "loris",
+    ] {
         assert!(
             !hostiles.contains(&scripted),
             "{scripted:?} sits on an empty-phase row: only `spawnz` may place it, never a level \
