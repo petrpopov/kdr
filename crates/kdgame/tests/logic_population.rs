@@ -9,9 +9,11 @@
 //! "level load" sentinel. It is not: it is the literal the script action `spawnz(X)` passes
 //! (`sub_54B490`, vtable slot 12), and it selects rows whose `phase` column is EMPTY. Since "phase
 //! N" and "empty phase" are disjoint and together cover the table, running both passes placed the
-//! WHOLE table — 21 enemies on `h_house` instead of 7, and 117 extra bodies corpus-wide. The golden
-//! totals below dropped by exactly that much; see `every_spawned_facing_is_a_clock_hour…`'s own doc
-//! for the per-number accounting.
+//! WHOLE table -- 21 enemies on `h_house` instead of 7. Corpus-wide the golden total drops 912 -> 800,
+//! and the accounting closes exactly: 118 bodies live in empty-phase rows (87 `people` + 31
+//! `vehicles`, summed over the 33 shipped tables), while 6 more now DO seat that the two-pass
+//! version lost to hex competition -- the `-1` pass claimed a zone's hexes first. 118 - 6 = 112.
+//! One of the six is a trader, which is why `health_none_traders` rises 14 -> 15 instead of falling.
 //!
 //! Prints its numbers (`cargo test -p kdgame --release --test logic_population -- --nocapture`)
 //! so a report can quote them; the assertions themselves only check for gross regressions (a
@@ -280,7 +282,11 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     // `game.type` -- `ceil(quantity * 0.8)` at the shipped default -- so seven of those vehicles
     // were bodies the original never places.
     assert_eq!(
-        total_vehicles, 187,
+        // 2026-08-18: 187 -> 156, разница ровно 31 -- столько тел в строках `vehicles` с ПУСТОЙ
+        // колонкой фазы во всех 33 таблицах. Здесь техника сошлась БЕЗ ОСТАТКА, в отличие от
+        // общего числа: ни одна машина не была потеряна прежними двумя проходами на конкуренции
+        // за клетки. Разбор -- `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
+        total_vehicles, 156,
         "placed `Section::Vehicles` bodies across the whole shipped corpus at phase 0"
     );
 }
@@ -582,16 +588,27 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
          bodies",
         levels.len()
     );
+    // ⭐ Числа пересняты 2026-08-18, когда загрузка уровня перестала делать второй проход с
+    // `phase == -1`. Арифметика, сошедшаяся полностью (замер координатора, не рапорт агента):
+    //
+    //   было 912 = 800 (фаза 0) + 118 (пустая фаза) − 6
+    //
+    // 118 -- сумма `quantity` по строкам с ПУСТОЙ колонкой фазы во всех 33 таблицах
+    // `Scripts/Spawn/*.txt` (87 в `people`, 31 в `vehicles`); ровно они и уходят.
+    // А 6 -- тела, которые ДВА прохода теряли на конкуренции за клетки: проход `-1` занимал
+    // хексы зоны первым, и столько же строк фазы 0 не могли сесть. Сняв его, они садятся, и
+    // одно из них -- торговец, отчего `health_none_traders` не упал, а ВЫРОС на единицу.
+    // Техника сошлась без остатка: 187 − 31 = 156, см. второй тест этого файла.
     assert_eq!(
-        checked, 912,
+        checked, 800,
         "total placed bodies across the shipped corpus"
     );
     assert_eq!(
-        health_some, 898,
+        health_some, 785,
         "placed bodies that resolve a live HP pool"
     );
     assert_eq!(
-        health_none_traders, 14,
+        health_none_traders, 15,
         "placed Section::Traders bodies (never have HP)"
     );
 }
