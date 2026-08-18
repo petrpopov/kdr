@@ -10421,8 +10421,10 @@ impl GameScene {
                         }
                         self.last_progress_logged = -1.0;
                         self.begin_side_turn(started);
-                        // ⭐ A5: `on_start_turn`. Only the PLAYER's turn counts as one -- the
-                        // reasoning, and what in the shipped campaign settles it, is in
+                        // ⭐ A5: `on_start_turn`. Only the PLAYER's turn counts as one, and that
+                        // is the original's own filter: the script observer `sub_556210` drops
+                        // every side but 4 before a signal exists (`[ДИЗ]` `0x5563ca cmp dword
+                        // ptr [eax], 4`). Details in
                         // `crate::logic::pol::runtime::PolRuntime::start_turn`'s own doc. Emitted
                         // AFTER `begin_side_turn` so that a script reading the world sees the turn
                         // already begun rather than half-begun.
@@ -10458,6 +10460,18 @@ impl GameScene {
                         self.combat_mode,
                         self.effects.len(),
                     );
+                    // ⭐ `on_end_turn` — the mirror of the `Started` branch's `on_start_turn` and
+                    // gated by the same instruction: the script observer `sub_556210` takes
+                    // message `2` and rejects everything but side 4 (`[ДИЗ]` `0x5563ca cmp dword
+                    // ptr [eax], 4`), then routes phase `1` to `sub_5C2150` → kind 5 (`[ДИЗ]`
+                    // `0x5563e1`/`0x5563ea`). No shipped `.act` subscribes to it; see
+                    // `crate::logic::pol::runtime::PolRuntime::end_turn` for why it is wired
+                    // regardless.
+                    if turn::Side::from_code(side) == Some(turn::Side::Player) {
+                        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                            campaign.end_turn();
+                        });
+                    }
                 }
                 TurnEvent::Message(message) => {
                     // ⚠️ `game_new_*_turn` still goes nowhere, and that is deliberate rather than
@@ -11850,7 +11864,10 @@ impl GameScene {
             let torn_apart = bullet
                 .damage
                 .is_some_and(|block| damage::tears_the_body_apart(block.total, &inv));
-            self.retire_dead_body(target_index, torn_apart);
+            // The killer is the body that pulled the trigger: `sub_518BC0(victim, killer_entity)`
+            // is reached from the damage path with the shooter's entity id, and that id is what
+            // `sub_5D0020` looks the side up by.
+            self.retire_dead_body(target_index, torn_apart, Some(shooter));
         }
     }
 
@@ -12258,7 +12275,9 @@ impl GameScene {
                 if hit.torn_apart { ", TORN APART" } else { "" },
             );
             if hit.died {
-                self.retire_dead_body(index, hit.torn_apart);
+                // A blast has an owner too: `ParadiseExpMan` carries the thrower down into the
+                // same `sub_518BC0`, so a grenade kill is credited exactly like a bullet kill.
+                self.retire_dead_body(index, hit.torn_apart, Some(thrower_index));
             } else if hit.health_lost > 0 {
                 // M7.3: taking damage is what makes a body panic, blast or bullet.
                 self.roll_panic(index);
@@ -13188,7 +13207,23 @@ impl GameScene {
         self.sound.play_cue(&cue, position);
     }
 
-    fn retire_dead_body(&mut self, index: usize, torn_apart: bool) {
+    /// `killer` is the placement index of whoever landed the killing damage, and `None` for a
+    /// death nobody owns (a scripted `die(X)`, and every path a later session adds where the
+    /// damage has no shooter). It exists for exactly one reason: `on_kill` is not "somebody killed
+    /// X" but "the PLAYER's side killed X" — `[ДИЗ]` `sub_5D0020`, `0x5d0197 call 0x516670` reads
+    /// `*(byte*)(entity+8)` and `0x5d019c cmp eax, 4` compares it against the player's side code.
+    /// `sub_516670` is the same byte this port calls [`turn::side_of_team`]
+    /// ([`crate::logic::turn_ring`]'s `PLAYER_SIDE_CODE = 4`), so the predicate is transcribed and
+    /// not approximated. The earlier gate at `0x5d0172` (the killer's `sys_id` is empty) and the
+    /// one at `0x5d0191` (the killer is no longer in the entity table) are the two `None`-like
+    /// cases, and both fall out of the `Option` plus the lookup below.
+    fn retire_dead_body(&mut self, index: usize, torn_apart: bool, killer: Option<usize>) {
+        let killed_by_player_side = killer
+            .and_then(|killer| self.population_placements.get(killer))
+            .is_some_and(|killer| {
+                !killer.sys_name.is_empty()
+                    && turn::side_of_team(&killer.team) == Some(turn::Side::Player)
+            });
         self.play_voice(index, sound::EVENT_DEATH);
         if self.selected == Some(index) {
             self.selected = None;
@@ -13223,6 +13258,7 @@ impl GameScene {
                 // "stripped exactly once" gate on purpose -- this is the port's only place that is
                 // guaranteed to run once per body, and a `strigger` woken twice would be a
                 // different bug on every level with a body the shot pipeline notices twice.
+                // WHICH of the two signals goes out is `killed_by_player_side` above.
                 died_sys_name = Some(placement.sys_name.clone());
                 // Where the loot lands: the CENTRE of the hex the body fell on, which is what
                 // `sub_546900`/`sub_546160` look up before scattering. The body's own `position` is
@@ -13256,11 +13292,22 @@ impl GameScene {
         }
         if let Some(sys_name) = died_sys_name {
             crate::logic::pol::runtime::with(&self.assets, |campaign| {
-                campaign.body_died(&sys_name);
+                campaign.body_died(&sys_name, killed_by_player_side);
             });
         }
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
+    }
+
+    /// Test seam: the death path with a chosen killer — [`Self::retire_dead_body`] without a
+    /// bullet or a grenade to carry it.
+    ///
+    /// The two live callers are the shot pipeline and the blast pipeline, and both need a loaded
+    /// weapon, a target in range and a roll that goes the right way before a body dies at all. An
+    /// integration test that wants to measure WHOSE kill it was needs neither: it needs real
+    /// placements with their real `team` strings, which is what this hands the real function.
+    pub fn debug_kill_body(&mut self, index: usize, killer: Option<usize>) {
+        self.retire_dead_body(index, false, killer);
     }
 
     /// M11-fix test/capture seam: the level's registry of dropped loot
@@ -27378,7 +27425,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .count();
         assert_eq!(scene.debug_world_drops().len(), 0, "nothing is dropped yet");
 
-        scene.retire_dead_body(index, false);
+        scene.retire_dead_body(index, false, None);
 
         assert_eq!(
             scene.debug_world_drops().len(),
@@ -27411,7 +27458,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // Idempotent: something noticing the death a second time must not re-drop an empty body.
         let dropped = scene.debug_world_drops().len();
-        scene.retire_dead_body(index, false);
+        scene.retire_dead_body(index, false, None);
         assert_eq!(scene.debug_world_drops().len(), dropped);
     }
 
@@ -27437,7 +27484,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .expect("h_house must place at least one body carrying something");
 
-        scene.retire_dead_body(index, true);
+        scene.retire_dead_body(index, true, None);
 
         assert_eq!(
             scene.population_placements[index].corpse,
@@ -27485,7 +27532,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("h_house must place a SECOND person with a move-point balance");
         assert_ne!(victim, taker, "подбирает ДРУГОЕ тело, а не труп");
 
-        scene.retire_dead_body(victim, false);
+        scene.retire_dead_body(victim, false, None);
         let on_the_ground = scene.debug_world_drops().iter().count();
         assert!(on_the_ground > 0, "смерть обязана что-то уронить");
 
@@ -27566,7 +27613,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     && body.health.is_some()
             })
             .expect("h_house must place a SECOND person with a move-point balance");
-        scene.retire_dead_body(victim, false);
+        scene.retire_dead_body(victim, false, None);
         let where_it_fell = scene.population_placements[victim].position;
         scene.population_placements[taker].position = where_it_fell;
         scene.debug_set_current_mp(taker, 0);
