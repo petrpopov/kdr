@@ -820,6 +820,51 @@ fn add_news_from_a_live_quest_reaches_the_news_feed() {
     );
 }
 
+/// ⭐ The same three verbs, driven by the SHIPPED campaign on a SHIPPED map — no test campaign
+/// anywhere in this one.
+///
+/// `__sys.act:165` says `strigger dead_motty = on_dead(motty) : phase(1) & alignment(…) &
+/// add_news(news_06_ug).`, and `motty` is placed on `sewer` (`Scripts/Spawn/sewer.txt`). So the
+/// whole chain — a real body dying on a real map, the shipped `on_dead` signal, the shipped
+/// trigger, the shipped act, `news.txt` and `locale2.txt` — is under test at once, and this is the
+/// one place in the file where nothing was written for the test.
+///
+/// ⚠️ It is `on_dead` and not a QUEST, and that is the finding of this task rather than a shortcut:
+/// every one of the campaign's `task : dead(X)` quests is handed out by `talk(...)`, so none of
+/// them can close until the conversation tract exists. See the module header of `logic/pol/task.rs`
+/// for the count — 181 `talk` task objects out of 266.
+#[test]
+fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(assets, "sewer") else {
+        return;
+    };
+    let victim = scene
+        .population_placements()
+        .iter()
+        .position(|body| body.sys_name == "motty")
+        .expect("`sewer` places `motty`");
+    assert!(
+        news_names().is_empty(),
+        "the feed starts empty; got {:?}",
+        news_names()
+    );
+
+    scene.debug_kill_body(victim, None);
+    run_level_frames(&mut scene, 200);
+
+    assert!(
+        news_names().contains(&"news_06_ug".to_owned()),
+        "`strigger dead_motty` has to file `news_06_ug`; feed holds {:?}",
+        news_names()
+    );
+}
+
 /// One quest's state, by name, out of the loaded campaign.
 fn quest_state(name: &str) -> Option<QuestState> {
     runtime::peek(|campaign| campaign.registry().quest_state(name)).flatten()
