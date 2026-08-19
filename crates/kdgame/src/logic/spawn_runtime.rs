@@ -549,6 +549,123 @@ pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity
     alive.max(floor_count).max(0) as u32
 }
 
+/// The rule list one spawn pass runs every table record through — ≙ the
+/// `std::list<Spawner::Rule*>` that BOTH public entries of `SpawnDetail::UsualSpawner` build and
+/// hand to `sub_549BC0`. There are exactly two such lists in the whole binary, one per entry, and
+/// they have nothing in common.
+///
+/// # The rule protocol, taken from the loop that applies it
+///
+/// `[ДИЗ]` `0x54C4D4`, inside `sub_54C000`, walks the list and calls slot 2 of each rule
+/// (`mov ecx,[esi+8]; mov eax,[ecx]; mov eax,[eax+8]; call eax`). The FIRST rule whose slot 2
+/// answers non-zero wins (`test al,al; jne 0x54C600`), and only that one rule's slot 1 runs, at
+/// `0x54C600`, to produce the record's new `quantity`; a record no rule claims keeps the column
+/// untouched. So a rule is the pair "does this rule take the record" / "how many bodies then", at
+/// most one rule ever speaks per record — which is why this is one enum with one method rather than
+/// a chain of adjustments.
+///
+/// Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §1, §4.2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpawnRules<'a> {
+    /// ≙ the five rules `sub_50C4C0` (`GameLogicDetail::UsualLogicFrame`'s constructor) builds
+    /// before it calls vtable slot 11 `sub_54DD60` — the level load.
+    ///
+    /// `[ПСК]` the list is `DoNotSpawnTeammateRule`, two `DoNotSpawnKilledEntityRule`s (heroes,
+    /// traders), `DoNotSpawnKilledVehiclesRule`, and last `DifficultyRespawnerRule`, whose own
+    /// `Applies` (`sub_4DC160`) is a constant `return 1` — a catch-all that therefore speaks for
+    /// every record the four vetoes ahead of it did not claim. Only that last rule lives here: the
+    /// port has no level-state persistence for the three "killed earlier" lists (see
+    /// [`difficulty_respawner_adjust`]'s own `killed` argument), and the trader veto is
+    /// [`DeadTraders`], checked by [`populate_with_rules`] beside this.
+    LevelLoad { difficulty: Difficulty },
+    /// ≙ the ONE rule `PoL::SpawnAct::execute` (`sub_630730`) puts in its list before it calls
+    /// vtable slot 12 `sub_54B490` — the script action `spawnz(X)`.
+    ///
+    /// `[ДИЗ]` `sub_630710`, the rule's slot 2, is `operator!=` on two `std::string`s:
+    /// `0x630713 lea eax,[ecx+4]` (the name copied off the script) against `0x63071A add eax, 4`
+    /// (the candidate record's `sys_id` column), through `0x63071E call 0x403FE0`. So the rule
+    /// TAKES a record whose `sys_id` did NOT match, and its slot 1 is `sub_52AD50` = `return 0` —
+    /// that record places nothing. A record whose `sys_id` DID match is claimed by no rule at all
+    /// (the list holds one element) and keeps the table's own `quantity`.
+    ///
+    /// ⚠️ **The five standing rules are absent from this list**, and that is the original's shape
+    /// rather than an omission of the port: scripted spawn is NOT scaled by difficulty, does NOT
+    /// consult any "killed earlier" list, and does not skip teammates.
+    OnlyWithSysId(&'a str),
+}
+
+impl SpawnRules<'_> {
+    /// How many bodies this record places under these rules, or `None` when it places nothing at
+    /// all because a veto rule claimed it and answered `0`.
+    ///
+    /// `None` and `Some(0)` are deliberately different: `None` means the record never reaches the
+    /// seating loop, so it raises no [`SpawnProblem`] about a zone it was never going to use.
+    fn quantity_for(self, entry: &SpawnEntry) -> Option<u32> {
+        match self {
+            // `sub_50D980`, the one standing rule that is not a veto: the column is scaled by the
+            // difficulty before a single body is seated. `killed` is 0 because the port has no
+            // `RespawnerDeadList` to read it from -- see `difficulty_respawner_adjust`'s own doc.
+            Self::LevelLoad { difficulty } => {
+                Some(difficulty_respawner_adjust(difficulty, 0, entry.quantity))
+            }
+            // The column verbatim: no rule in a one-element list claims a matching record.
+            Self::OnlyWithSysId(sys_id) => (entry.people == sys_id).then_some(entry.quantity),
+        }
+    }
+}
+
+/// ⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of
+/// `SpawnDetail::UsualSpawner`, the entry `PoL::SpawnAct::execute` (`sub_630730`) calls and the
+/// only caller that entry has in the whole binary.
+///
+/// Every row of ALL THREE sections (`people`, `vehicles`, `traders`) whose `phase` cell is EMPTY
+/// and whose `sys_id` column equals `sys_id` is seated, with the `quantity` the table states.
+///
+/// # Why those two filters and no others
+///
+/// * **the empty phase** — `[ПСК]` `sub_54B490` hands `sub_549BC0` the phase as a LITERAL `-1`,
+///   not out of the campaign-phase global `dword_70FD68` that the level load (slot 11
+///   `sub_54DD60`) reads. `-1` is [`phase_matches`]' "the rows only a script may place" selector,
+///   and the two sets are disjoint, so a row that carries a phase cell is unreachable from here;
+/// * **the `sys_id`** — the one-element rule list [`SpawnRules::OnlyWithSysId`] documents.
+///
+/// No difficulty, no "killed earlier" list, no teammate skip: those five rules belong to the level
+/// load's list and are simply not in this one. Hence no [`Difficulty`] parameter — adding one would
+/// invent a rule the original does not install here.
+///
+/// # Two consequences the shipped data leans on
+///
+/// * **One `sys_id` may name SEVERAL rows, and one act seats all of them.** `[ДАН]` `h_house.txt`
+///   carries `specops` twice (zone `mercenaries`, quantity 4; zone `cyberspider`, quantity 3), so
+///   `spawnz(specops)` puts **7** bodies on the map in one go.
+/// * **A `sys_id` whose row on THIS map carries a phase places nothing, silently.** `[ДАН]`
+///   `spawnz(job)` is written for `prison`, where `job`'s row has an empty phase; the same name on
+///   `china_town` carries `0.1.2.3`, and there the same call would place nothing. That is not an
+///   error condition, and the original reports none.
+///
+/// `occupied` is the LIVE occupancy of the running map, not a fresh set: the original's scripted
+/// spawn runs against the level's own entity registry, so a body cannot sit down where somebody is
+/// already standing. Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §4, §9.
+#[must_use]
+pub fn spawn_by_sys_id(
+    table: &SpawnTable,
+    grid: &Grid,
+    people: &PeopleTables,
+    sys_id: &str,
+    rng: &mut Lehmer,
+    occupied: &mut Occupancy,
+) -> Population {
+    populate_with_rules(
+        table,
+        grid,
+        people,
+        -1,
+        rng,
+        occupied,
+        SpawnRules::OnlyWithSysId(sys_id),
+    )
+}
+
 /// Turns a level's spawn table into placed characters against its grid, starting from a fresh,
 /// all-free [`Occupancy`] — the single-call convenience wrapper every existing caller that only
 /// ever ran one spawn pass at a time keeps using. See [`populate_into`] for the shared-occupancy
@@ -641,6 +758,33 @@ pub fn populate_into_with_difficulty(
     occupied: &mut Occupancy,
     difficulty: Difficulty,
 ) -> Population {
+    populate_with_rules(
+        table,
+        grid,
+        people,
+        phase,
+        rng,
+        occupied,
+        SpawnRules::LevelLoad { difficulty },
+    )
+}
+
+/// `sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE
+/// rule list, seating whatever survives both. The two public entries of the original's spawner
+/// differ in exactly those two arguments and in nothing else, so they differ here in exactly those
+/// two arguments too — [`populate_into_with_difficulty`] (level load, slot 11) and
+/// [`spawn_by_sys_id`] (`spawnz`, slot 12).
+///
+/// See [`populate_into`] for the zone/space bookkeeping and [`SpawnRules`] for the rule protocol.
+fn populate_with_rules(
+    table: &SpawnTable,
+    grid: &Grid,
+    people: &PeopleTables,
+    phase: i32,
+    rng: &mut Lehmer,
+    occupied: &mut Occupancy,
+    rules: SpawnRules<'_>,
+) -> Population {
     let regions = grid.regions();
     let mut placed = Vec::new();
     let mut problems = Vec::new();
@@ -659,6 +803,11 @@ pub fn populate_into_with_difficulty(
         if dead_traders.blocks(entry) {
             continue;
         }
+        // The rule list speaks first, exactly as `0x54C4D4` runs it before anything is seated: a
+        // record a veto rule claims places nothing and never reaches the zone lookup below.
+        let Some(wanted) = rules.quantity_for(entry) else {
+            continue;
+        };
         if !person_is_known(people, entry.section, &entry.people) {
             problems.push(SpawnProblem::UnknownPerson {
                 record: entry.record,
@@ -684,11 +833,6 @@ pub fn populate_into_with_difficulty(
             .tech
             .get(&entry.people)
             .map_or(0, |tech| tech.size.occupied_rings());
-
-        // `sub_50D980`, the one spawn rule that is not a veto: the column is scaled by the
-        // difficulty before a single body is seated. `killed` is 0 because the port has no
-        // `RespawnerDeadList` to read it from -- see `difficulty_respawner_adjust`'s own doc.
-        let wanted = difficulty_respawner_adjust(difficulty, 0, entry.quantity);
 
         let mut spawned = 0u32;
         while spawned < wanted {
@@ -1870,5 +2014,130 @@ mod tests {
             entry.section = Section::Traders;
             entry.people = "toru".to_owned();
         })));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // C2: `spawn_by_sys_id` -- the scripted spawn, vtable slot 12
+    // -----------------------------------------------------------------------------------------
+
+    /// The two filters of `spawnz(X)`, each one able to fail on its own: the row must carry an
+    /// EMPTY phase cell AND its `sys_id` must be the one asked for. Three rows, one answer.
+    #[test]
+    fn spawn_by_sys_id_takes_the_named_empty_phase_rows_and_nothing_else() {
+        let grid = grid_with_zone_of(20);
+        let table = table_of(vec![
+            // asked for, empty phase -> seated
+            entry(|entry| {
+                entry.people = "loris".to_owned();
+                entry.record = 1;
+            }),
+            // asked for, but the row carries a phase -> unreachable from a script
+            entry(|entry| {
+                entry.people = "loris".to_owned();
+                entry.phase = vec![0, 1, 2];
+                entry.record = 2;
+            }),
+            // empty phase, but a different `sys_id` -> vetoed by `SpawnOnlyWithSysId`
+            entry(|entry| {
+                entry.people = "patrol_drone".to_owned();
+                entry.section = Section::Vehicles;
+                entry.record = 3;
+            }),
+        ]);
+        let mut rng = Lehmer::new(5);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let population = spawn_by_sys_id(
+            &table,
+            &grid,
+            &people_tables(),
+            "loris",
+            &mut rng,
+            &mut occupied,
+        );
+        assert_eq!(population.placed.len(), 1);
+        assert_eq!(population.placed[0].record, 1);
+        assert!(
+            population.problems.is_empty(),
+            "a vetoed record must not be diagnosed as a failure: {:?}",
+            population.problems
+        );
+    }
+
+    /// ⭐ **The scripted spawn is NOT scaled by difficulty**, because the five standing rules are
+    /// not in `PoL::SpawnAct`'s one-element list at all. A `quantity 10` row seats 10 bodies here,
+    /// where a level load at the shipped default (`Hard`) would seat 8.
+    #[test]
+    fn spawn_by_sys_id_uses_the_column_verbatim_and_never_the_difficulty() {
+        let grid = grid_with_zone_of(40);
+        let table = table_of(vec![entry(|entry| entry.quantity = 10)]);
+
+        let mut rng = Lehmer::new(11);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let scripted = spawn_by_sys_id(
+            &table,
+            &grid,
+            &people_tables(),
+            "loris",
+            &mut rng,
+            &mut occupied,
+        );
+        assert_eq!(scripted.placed.len(), 10);
+
+        // The level-load entry through the SAME table must still scale, or this test proves
+        // nothing about which rule list ran.
+        let mut rng = Lehmer::new(11);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let loaded = populate_into(&table, &grid, &people_tables(), -1, &mut rng, &mut occupied);
+        assert_eq!(loaded.placed.len(), 8);
+    }
+
+    /// A `sys_id` nobody's row names places nothing, raises no problem and burns no draw: the
+    /// original's `spawnz` of a name the table does not carry is silent (`docs/audit/
+    /// recon-script-09-spawn-phase-and-scripted-spawn.md` §4.3).
+    #[test]
+    fn spawn_by_sys_id_of_an_unknown_name_is_silent_and_costs_nothing() {
+        let grid = grid_with_zone_of(4);
+        let table = table_of(vec![entry(|_| {})]);
+        let mut rng = Lehmer::new(3);
+        let before = rng;
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let population = spawn_by_sys_id(
+            &table,
+            &grid,
+            &people_tables(),
+            "nobody_here",
+            &mut rng,
+            &mut occupied,
+        );
+        assert!(population.placed.is_empty());
+        assert!(population.problems.is_empty());
+        assert_eq!(rng, before, "a vetoed record must not roll a die");
+    }
+
+    /// The occupancy handed in is the LIVE map's: a scripted body cannot sit where somebody is
+    /// already standing, and the hexes it takes are marked for whoever spawns next.
+    #[test]
+    fn spawn_by_sys_id_seats_into_the_live_occupancy() {
+        let grid = grid_with_zone_of(3);
+        let table = table_of(vec![entry(|entry| entry.quantity = 3)]);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        occupied.claim(0);
+        occupied.claim(1);
+        let mut rng = Lehmer::new(7);
+        let population = spawn_by_sys_id(
+            &table,
+            &grid,
+            &people_tables(),
+            "loris",
+            &mut rng,
+            &mut occupied,
+        );
+        assert_eq!(
+            population.placed.len(),
+            1,
+            "only one hex of the zone was free"
+        );
+        assert_eq!(population.placed[0].hex, 2);
+        assert!(!occupied.is_free(2), "the scripted body must claim its hex");
     }
 }
