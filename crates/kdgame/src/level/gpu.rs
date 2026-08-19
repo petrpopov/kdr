@@ -2668,12 +2668,6 @@ pub struct GpuLevel {
     /// and the same "one entry per actual change, not one per frame" shape (the scene diffs against
     /// what it last pushed; `SkinPass::set_held_kind` refuses a no-op on its own side too).
     pending_character_held_kinds: Vec<(usize, Option<usize>)>,
-    /// ⭐ C5: `(character index, whether it is drawn at all)` pairs
-    /// [`Self::set_character_visibility_override`] queued but [`Self::render`] has not yet applied —
-    /// same "caller sets, `render` applies" contract as [`Self::pending_character_held_kinds`], and
-    /// the same "one entry per actual change, not one per frame" shape (the scene diffs against what
-    /// it last pushed; `SkinPass::set_character_hidden` is a sticky flag, not a per-frame pin).
-    pending_character_visibility: Vec<(usize, bool)>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -3207,7 +3201,6 @@ impl GpuLevel {
             pending_character_action_overrides: Vec::new(),
             pending_character_stance_pools: Vec::new(),
             pending_character_held_kinds: Vec::new(),
-            pending_character_visibility: Vec::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3532,15 +3525,6 @@ impl GpuLevel {
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, kind) in self.pending_character_held_kinds.drain(..) {
                 characters.set_held_kind(frame.device, index, kind);
-            }
-        }
-        // ⭐ C5: whatever `Self::set_character_visibility_override` queued -- a body `disappear(X)`
-        // took off the level stops being drawn. Applied before this call's own population update and
-        // shadow update below, so the body is already hidden when the shadows for THIS frame are
-        // laid (`ShadowPass::update` asks `SkinPass::character_hidden`) rather than one frame later.
-        if let Some(characters) = self.character_pass.as_mut() {
-            for (index, visible) in self.pending_character_visibility.drain(..) {
-                characters.set_character_hidden(index, !visible);
             }
         }
         // The population (M4.6) advances on the same level clock: a pinned-clock capture gets the
@@ -3890,38 +3874,6 @@ impl GpuLevel {
     /// per-frame pin: the prop stays until something swaps it again.
     pub fn set_character_held_kind_override(&mut self, index: usize, kind: Option<usize>) {
         self.pending_character_held_kinds.push((index, kind));
-    }
-
-    /// ⭐ C5: queues a request for body `index` to be drawn, or to stop being drawn
-    /// (`SkinPass::set_character_hidden`'s own doc). [`Self::render`]'s NEXT call applies it, same
-    /// "caller sets, `render` applies" contract as [`Self::set_character_held_kind_override`];
-    /// `index` is the same index that method uses — ⛔ i.e. an index into
-    /// [`PreparedLevel::characters`], NOT a `crate::level::scene::PopulationPlacement` index, and
-    /// the one translator is `crate::level::scene::GameScene::drawn_body`
-    /// ([`Self::set_character_transform_override`]'s own ⛔ note).
-    ///
-    /// **Порт вводит структуру, которой в оригинале нет, и это сказано прямо.** `[ДИЗ]`
-    /// `PoL::DisappearAct` `0x633460` вычёркивает сущность из реестра уровня целиком
-    /// (`while (e = sub_5C6A50(X)) sub_5C6960(e);`), так что «рисовать ли исчезнувшее тело» —
-    /// вопрос, которого у оригинала не существует. У порта список нарисованных тел собран один раз
-    /// на загрузке и адресуется индексом, удалить из него элемент нельзя
-    /// (`PopulationPlacement::vanished`'s own doc), поэтому «не в реестре» выражается флагом
-    /// видимости. `oracle/KNOWN_DIVERGENCES.md`, раздел задачи C2.
-    ///
-    /// Like the transform override and unlike the action one, this is sticky: one call is enough.
-    pub fn set_character_visibility_override(&mut self, index: usize, visible: bool) {
-        self.pending_character_visibility.push((index, visible));
-    }
-
-    /// Whether body `index` is currently held back from drawing — `false` for a level with no
-    /// character pass at all. Diagnostic/test seam, the same role [`Self::character_held_kind`]
-    /// plays for the prop; ⚠️ reads the state the LAST [`Self::render`] applied, so a
-    /// queued-but-unapplied override is not visible here.
-    #[must_use]
-    pub fn character_hidden(&self, index: usize) -> bool {
-        self.character_pass
-            .as_ref()
-            .is_some_and(|pass| pass.character_hidden(index))
     }
 
     /// Which kind body `index` is holding as a prop right now — `None` for an empty hand, and for
