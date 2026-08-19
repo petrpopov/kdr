@@ -73,6 +73,21 @@ pub enum UiEvent {
         physical_size: (u32, u32),
     },
     Focused(bool),
+    /// ⭐ The CURRENT state of the modifier keys, as the platform knows it — not an edge.
+    ///
+    /// winit reports this whenever the modifier set changes, including when a window regains the
+    /// focus with a modifier already held, so it is the one source that cannot go stale. A scene
+    /// that rebuilds "is Shift down" from key press/release edges alone loses the release that
+    /// happened while another application had the focus; `kdgame`'s cursor chain reads a HELD-key
+    /// array (`byte_70DC88[DIK]`, kept live by DirectInput) and needs the same guarantee.
+    Modifiers {
+        shift: bool,
+        ctrl: bool,
+        alt: bool,
+        /// Cmd on macOS, the Windows key elsewhere. Carried for completeness; no scene reads it
+        /// yet.
+        logo: bool,
+    },
     Close,
 }
 

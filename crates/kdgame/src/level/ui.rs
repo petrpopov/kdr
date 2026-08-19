@@ -608,39 +608,94 @@ impl<'a> UiBuilder<'a> {
         color: [f32; 4],
         clip: Rect,
     ) {
+        self.paragraph_upto(face, paragraph, box_x, box_y, box_h, color, clip, None);
+    }
+
+    /// ⭐ **L8 (переделка)** ≙ `sub_4BE3E0` (`0x4BE3E0`): та же прогулка по раскладке, но с
+    /// ПОТОЛКОМ по счётчику знаков — `to` в оригинале.
+    ///
+    /// `limit = None` ≙ обычной отрисовке ([`Self::paragraph`], `sub_4B9F50`): рисуется всё.
+    /// `limit = Some(n)` — знаки с номерами `>= n` не рисуются, и прогулка обрывается ровно там,
+    /// `[ДИЗ]` `0x4BE4F0`: `cmp esi, [ebp+0x20]; jge` — то есть Y остаётся на строке, где набор
+    /// остановился, и туда же встаёт курсор.
+    ///
+    /// Возвращает положение пера в момент остановки — `[ДИЗ]` `0x4BE5F2`..`0x4BE5FF` кладёт ровно
+    /// эту пару в выходные аргументы, а стратегия отдаёт её виджету `caret` (`vt[96]`).
+    /// Счётчик знаков включает пробелы между словами (`0x4BE58B`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn paragraph_upto(
+        &mut self,
+        face: &str,
+        paragraph: &Paragraph,
+        box_x: i32,
+        box_y: i32,
+        box_h: i32,
+        color: [f32; 4],
+        clip: Rect,
+        limit: Option<usize>,
+    ) -> Option<(i32, i32)> {
         let Some(font) = self.resources.font(face) else {
             if !face.is_empty() {
                 self.missing.insert(format!("fonts/{face}.mlf"));
             }
-            return;
+            return None;
         };
         let font = Arc::clone(font);
         let key = font_key(face);
         let texture = self.slot(&key, &font.atlas);
         let line_height = font.font.line_height as i32;
         let mut y = paragraph.y_offset;
+        // ≙ `esi` в `sub_4BE3E0`: сколько знаков уже пройдено, считая пробелы между словами.
+        let mut drawn = 0usize;
+        let mut pen_at_stop = (0, y);
         for line in &paragraph.lines {
             if y >= box_h {
                 break;
             }
-            if y + line_height > 0 {
-                let mut pen = line.x;
-                let last = line.words.len().saturating_sub(1);
-                for (index, word) in line.words.iter().enumerate() {
-                    for &byte in word {
-                        pen = self.glyph(&font, texture, byte, box_x, box_y, pen, y, color, clip);
+            let mut pen = line.x;
+            let visible_row = y + line_height > 0;
+            let last = line.words.len().saturating_sub(1);
+            let mut stopped = false;
+            for (index, word) in line.words.iter().enumerate() {
+                for &byte in word {
+                    if limit.is_some_and(|limit| drawn >= limit) {
+                        stopped = true;
+                        break;
                     }
-                    if index != last {
-                        // `sub_4B9F50` draws the separating space itself; it is not stored in the
-                        // line's words.
-                        pen = self.glyph(&font, texture, b' ', box_x, box_y, pen, y, color, clip);
-                    }
-                    // Justification (`wide`) spreads the slack after every word.
-                    pen += line.extra;
+                    pen = if visible_row {
+                        self.glyph(&font, texture, byte, box_x, box_y, pen, y, color, clip)
+                    } else {
+                        pen + crate::model::text::measure(&font.font, &[byte])
+                    };
+                    drawn += 1;
                 }
+                if stopped {
+                    break;
+                }
+                if index != last {
+                    if limit.is_some_and(|limit| drawn >= limit) {
+                        stopped = true;
+                        break;
+                    }
+                    // `sub_4B9F50` draws the separating space itself; it is not stored in the
+                    // line's words.
+                    pen = if visible_row {
+                        self.glyph(&font, texture, b' ', box_x, box_y, pen, y, color, clip)
+                    } else {
+                        pen + crate::model::text::measure(&font.font, b" ")
+                    };
+                    drawn += 1;
+                }
+                // Justification (`wide`) spreads the slack after every word.
+                pen += line.extra;
+            }
+            pen_at_stop = (pen, y);
+            if stopped {
+                return Some(pen_at_stop);
             }
             y += line_height;
         }
+        Some(pen_at_stop)
     }
 
     /// ≙ `sub_4B9580` (`0x4B9580`): blit one glyph and answer where the next one starts.
@@ -787,9 +842,16 @@ impl<'a> UiBuilder<'a> {
                 }
             }
             // `sub_48AF60` installs three pictures indexed by STATE, and the constructor leaves
-            // the button in `Normal`. Which state a live button shows is the input block's job.
+            // the button in `Normal`.
+            //
+            // ⭐ **Живой прогон 2026-08-19, находка 2 («кнопка ОК без анимации нажатия»):** тут
+            // стояло `images[0]` литералом с припиской «какое состояние показывает живая кнопка —
+            // дело блока ввода». Состояние теперь ведёт сама кнопка
+            // ([`crate::logic::interface::Button::state`] ≙ `Button+0x40`, `[ДИЗ]` `sub_4BD3E0`),
+            // и картинка выбирается по нему — иначе нажатие не видно НИКОГДА, а у кнопки `back`
+            // окна реплики нажатие — единственная картинка, которая у неё вообще есть.
             Body::Button(button) => {
-                let image = button.images[0].clone();
+                let image = button.image(button.state).to_owned();
                 self.picture(&image, x, y, clip);
             }
             // `sub_48BA10` + `sub_4BC060`: `static_states` pictures, the current one showing.
@@ -804,14 +866,12 @@ impl<'a> UiBuilder<'a> {
             Body::Text(style) => {
                 self.styled_text(&style.font, &style.text, style, region, clip);
             }
+            // ⭐ **L8 (переделка):** у текстбокса СВОЯ раскладка (`sub_4BEDE0`), а не та, что у
+            // `text`-виджета (`sub_4C0C50`), и отличий у неё два: последняя строка не растягивается
+            // ([`crate::model::text::drop_last_line_justification`]) и `mode=console` рисует не всю
+            // строку, а первые `revealed` знаков, ставя за ними курсор.
             Body::TextBox(box_) => {
-                self.styled_text(
-                    &box_.style.font,
-                    &box_.style.text,
-                    &box_.style,
-                    region,
-                    clip,
-                );
+                self.text_box(box_, region, clip);
             }
             Body::Edit(edit) | Body::MultiEdit(edit) => {
                 self.styled_text(
@@ -868,6 +928,85 @@ impl<'a> UiBuilder<'a> {
             text_color(style.color),
             clip,
         );
+    }
+
+    /// ⭐ **L8 (переделка)** ≙ `sub_4BEDE0` (раскладка+отрисовка `TextBox`) плюс, для
+    /// `mode=console`, кадровый шаг стратегии `sub_4885F0`.
+    ///
+    /// Два отличия от [`Self::styled_text`], и оба сняты с оригинала:
+    ///
+    /// 1. `[ДИЗ]` `0x4BEF30`: при `align=wide` последней строке снимается растяжка
+    ///    ([`crate::model::text::drop_last_line_justification`]);
+    /// 2. `[ДИЗ]` `0x4BE3E0`: набор — это ПОТОЛОК по счётчику знаков над раскладкой ВСЕГО текста,
+    ///    поэтому строка кладётся в раскладку целиком, а рисуются первые `revealed` знаков. Курсор
+    ///    (`"_"`, `[ДИЗ]` `0x68903C`) встаёт туда, где остановилось перо — отдельным виджетом
+    ///    `caret`, а не знаком в строке.
+    fn text_box(&mut self, box_: &crate::logic::interface::TextBox, region: Rect, clip: Rect) {
+        let style = &box_.style;
+        let face = style.font.as_str();
+        if style.text.is_empty() || face.is_empty() {
+            return;
+        }
+        let Some(font) = self.resources.font(face) else {
+            self.missing.insert(format!("fonts/{face}.mlf"));
+            return;
+        };
+        let (width, height) = (region[2] - region[0], region[3] - region[1]);
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        let bytes = cp1251_bytes(&style.text);
+        let mut paragraph = layout_paragraph(
+            &font.font,
+            &bytes,
+            style.align.horizontal(),
+            style.align.vertical(),
+            width as u32,
+            height as u32,
+            0,
+        );
+        crate::model::text::drop_last_line_justification(&mut paragraph);
+        let color = text_color(style.color);
+        let pen = self.paragraph_upto(
+            face,
+            &paragraph,
+            region[0],
+            region[1],
+            height,
+            color,
+            clip,
+            box_.reveal.map(|reveal| reveal.revealed),
+        );
+        // Курсор рисуется только у консольного текстбокса и только когда он виден.
+        if let (Some(reveal), Some((pen_x, pen_y))) = (box_.reveal, pen) {
+            if reveal.caret {
+                for byte in cp1251_bytes(crate::logic::say::CARET_TEXT) {
+                    self.glyph_at(face, byte, region[0], region[1], pen_x, pen_y, color, clip);
+                }
+            }
+        }
+    }
+
+    /// One glyph by face name — [`Self::glyph`] for callers that hold a face rather than a
+    /// [`UiFont`]. Returns nothing: the caret is one glyph and nothing follows it.
+    #[allow(clippy::too_many_arguments)]
+    fn glyph_at(
+        &mut self,
+        face: &str,
+        byte: u8,
+        box_x: i32,
+        box_y: i32,
+        pen: i32,
+        y: i32,
+        color: [f32; 4],
+        clip: Rect,
+    ) {
+        let Some(font) = self.resources.font(face) else {
+            return;
+        };
+        let font = Arc::clone(font);
+        let texture = self.slot(&font_key(face), &font.atlas);
+        self.glyph(&font, texture, byte, box_x, box_y, pen, y, color, clip);
     }
 }
 
@@ -1117,6 +1256,99 @@ metal\twidget\t0,0,10,0,50,20,0,20\twide.tga\r\n";
         builder.paragraph("msg_s", &paragraph, 0, 0, 12, PLAIN, [0, 0, 640, 480]);
         let frame = builder.finish();
         assert_eq!(frame.counts(), (0, 2), "the third line is past the box");
+    }
+
+    /// ⭐ **L8 (переделка 2026-08-19), находка владельца 3:** «буквы летят справа налево, а слева
+    /// остаётся пробел».
+    ///
+    /// Замер один и он же приговор: X КАЖДОЙ буквы обязан совпадать с тем, где эта буква стоит в
+    /// набранной до конца строке. Порт до правки резал строку ДО раскладки, и при `align=wide`
+    /// растяжка между словами пересчитывалась на каждый знак — слова ползли влево.
+    /// `[ДИЗ]` `sub_4BE3E0`: набор — диапазон по раскладке ВСЕГО текста.
+    #[test]
+    fn a_console_text_box_types_left_to_right_without_moving_a_single_letter() {
+        use crate::logic::interface::{Body, ConsoleReveal};
+
+        // `wide|top` и `console` — ровно как у `content` в `DialogScreen.txt`; рамка заметно шире
+        // строки, иначе растягивать было бы нечего.
+        let table = "name\ttype\tregion\ttextbox_font\ttextbox_color\ttextbox_text\t\
+textbox_align\ttextbox_mode\r\n\t\t0,0,640,480\t\t\t\t\t\r\n\
+content\ttextbox\t0,0,400,60\tmsg_s\t65280\tab cd ef\twide|top\tconsole\r\n";
+        let resources = resources();
+        let glyph_xs = |revealed: Option<usize>| -> Vec<i32> {
+            let mut screen = Screen::parse("D.txt", table.as_bytes()).expect("parse");
+            if let Some(Body::TextBox(box_)) =
+                screen.widget_mut("content").map(|widget| &mut widget.body)
+            {
+                box_.reveal = revealed.map(|revealed| ConsoleReveal {
+                    revealed,
+                    caret: false,
+                });
+            }
+            let mut builder = UiBuilder::new(&resources);
+            builder.screen(&screen, [0, 0, 640, 480]);
+            builder
+                .finish()
+                .quads
+                .iter()
+                .filter(|quad| quad.blend == UiBlend::Glyph)
+                .map(|quad| quad.dst[0])
+                .collect()
+        };
+
+        // Восемь знаков: `ab cd ef` -- шесть букв и два пробела; пробелы шрифт `block_font` рисует
+        // тоже (у него все 256 глифов -- квадратики), так что в кадр попадают все восемь.
+        let full = glyph_xs(Some(8));
+        assert_eq!(full.len(), 8, "строка набрана целиком");
+        for shown in 0..=8 {
+            let partial = glyph_xs(Some(shown));
+            assert_eq!(partial.len(), shown, "нарисовано ровно {shown} знаков");
+            assert_eq!(
+                partial,
+                full[..shown],
+                "при {shown} знаках буквы стоят не там, где встанут в готовой строке"
+            );
+        }
+        // Первая буква стоит у ЛЕВОГО края рамки с самого первого знака -- «слева пробел» не
+        // остаётся.
+        assert_eq!(glyph_xs(Some(1)), vec![0]);
+        // Обычный (не консольный) текстбокс рисует всё и ведёт себя так же -- последней строке
+        // растяжка снята (`[ДИЗ]` 0x4BEF30), поэтому позиции те же.
+        assert_eq!(glyph_xs(None), full);
+    }
+
+    /// Курсор `"_"` встаёт ровно за последним набранным знаком, а не в конце строки, и гаснет,
+    /// когда стратегия говорит «не виден».
+    #[test]
+    fn the_caret_stands_where_the_pen_stopped() {
+        use crate::logic::interface::{Body, ConsoleReveal};
+
+        let table = "name\ttype\tregion\ttextbox_font\ttextbox_color\ttextbox_text\t\
+textbox_align\ttextbox_mode\r\n\t\t0,0,640,480\t\t\t\t\t\r\n\
+content\ttextbox\t0,0,400,60\tmsg_s\t65280\tabcd\twide|top\tconsole\r\n";
+        let resources = resources();
+        let draw = |revealed: usize, caret: bool| -> Vec<i32> {
+            let mut screen = Screen::parse("D.txt", table.as_bytes()).expect("parse");
+            if let Some(Body::TextBox(box_)) =
+                screen.widget_mut("content").map(|widget| &mut widget.body)
+            {
+                box_.reveal = Some(ConsoleReveal { revealed, caret });
+            }
+            let mut builder = UiBuilder::new(&resources);
+            builder.screen(&screen, [0, 0, 640, 480]);
+            builder
+                .finish()
+                .quads
+                .iter()
+                .filter(|quad| quad.blend == UiBlend::Glyph)
+                .map(|quad| quad.dst[0])
+                .collect()
+        };
+        // Глиф шрифта теста шириной 4: два знака набрано -> курсор на X = 8.
+        assert_eq!(draw(2, true), vec![0, 4, 8]);
+        assert_eq!(draw(2, false), vec![0, 4], "погасший курсор не рисуется");
+        // Набрано всё -> курсор за последней буквой, на той же строке.
+        assert_eq!(draw(4, true), vec![0, 4, 8, 12, 16]);
     }
 
     #[test]

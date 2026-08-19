@@ -139,6 +139,35 @@ impl Default for Paragraph {
     }
 }
 
+/// ⭐ **Правило ТЕКСТБОКСА, которого нет у `text`-виджета: последняя строка не растягивается.**
+///
+/// `[ДИЗ]` `0x4BEF30`..`0x4BEF51` внутри `sub_4BEDE0` (раскладка+отрисовка `TextBox`), дословно:
+///
+/// ```text
+/// 0x4BEF30  test cl, 0x10                       ; флаг `wide` (таблица 0x689280: wide = 16)
+/// 0x4BEF33  je   0x4BEF53                       ; не `wide` -- нечего снимать
+/// 0x4BEF3C  test eax, 0xFFFFFFE0                ; есть ли хоть одна строка (шаг записи 32)
+/// 0x4BEF4B  mov  dword ptr [eax + ecx - 0x14], 0 ; последней строке extra := 0
+/// ```
+///
+/// `0x20 - 0x14 = 0x0C` — это и есть [`Line::extra`] (`+12` в записи строки).
+///
+/// ⛔ **В `sub_4C0C50` такого шага НЕТ** — там выравнивание `wide` растягивает все строки, включая
+/// последнюю. Поэтому правило живёт отдельной функцией и применяется ровно к текстбоксам, а не
+/// внутри [`layout_paragraph`].
+///
+/// `[ДАН]` Подтверждено замером оригинала (`docs/bugs/img/2026-08-19-original-dialog-window.png`):
+/// в `DialogScreen` реплика из четырёх слов при `align=wide|top` и ширине рамки 289 px нарисована
+/// natural-шириной 245 px со штатными пробелами шрифта `mila_s`, а не растянута по рамке.
+pub fn drop_last_line_justification(paragraph: &mut Paragraph) {
+    if paragraph.halign != HAlign::Wide {
+        return;
+    }
+    if let Some(last) = paragraph.lines.last_mut() {
+        last.extra = 0;
+    }
+}
+
 /// How far the pen moves over one CP1251 byte — `sub_4B9D80`'s first out-word, the sum of the
 /// three metrics. A byte the font has no row for cannot happen (the table is always 256 long), but
 /// a truncated font reads as zero rather than panicking.
@@ -376,6 +405,39 @@ mod tests {
         let accumulated = advance("a") + advance("b") + advance("c") + 2 * advance(" ");
         assert_eq!(line.width, accumulated);
         assert_eq!(line.extra, (1000 - accumulated) / 2);
+    }
+
+    /// ⭐ Правило текстбокса (`[ДИЗ]` `0x4BEF30`): растягивается всё, кроме ПОСЛЕДНЕЙ строки.
+    /// Одна строка — она же последняя, значит растягивать нечего вовсе; именно так оригинал
+    /// показывает реплику в `DialogScreen`.
+    #[test]
+    fn a_text_box_never_justifies_its_last_line() {
+        let font = synthetic_font();
+        let one_line = bytes("a b c");
+        let mut paragraph =
+            layout_paragraph(&font, &one_line, HAlign::Wide, VAlign::Top, 1000, 100, 0);
+        assert!(paragraph.lines[0].extra > 0, "раскладка растянула строку");
+        drop_last_line_justification(&mut paragraph);
+        assert_eq!(
+            paragraph.lines[0].extra, 0,
+            "единственная строка — последняя, растяжки быть не должно"
+        );
+
+        // Две строки: первой растяжка остаётся, последней — снимается.
+        let two = bytes("aa bb\ncc dd");
+        let mut paragraph = layout_paragraph(&font, &two, HAlign::Wide, VAlign::Top, 1000, 100, 0);
+        assert_eq!(paragraph.lines.len(), 2);
+        let first = paragraph.lines[0].extra;
+        assert!(first > 0);
+        drop_last_line_justification(&mut paragraph);
+        assert_eq!(paragraph.lines[0].extra, first);
+        assert_eq!(paragraph.lines[1].extra, 0);
+
+        // Не `wide` — функция не касается ничего.
+        let mut left = layout_paragraph(&font, &one_line, HAlign::Left, VAlign::Top, 1000, 100, 0);
+        left.lines[0].extra = 7;
+        drop_last_line_justification(&mut left);
+        assert_eq!(left.lines[0].extra, 7);
     }
 
     #[test]

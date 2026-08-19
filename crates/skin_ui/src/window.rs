@@ -358,6 +358,18 @@ impl InputRouter {
         UiEvent::Close
     }
 
+    /// The platform's own view of which modifiers are down right now — see
+    /// [`UiEvent::Modifiers`] for why an edge-rebuilt copy is not good enough.
+    pub fn modifiers(&self, state: &winit::event::Modifiers) -> UiEvent {
+        let state = state.state();
+        UiEvent::Modifiers {
+            shift: state.shift_key(),
+            ctrl: state.control_key(),
+            alt: state.alt_key(),
+            logo: state.super_key(),
+        }
+    }
+
     /// Raw device motion, for any GPU scene — **not only a captured one.**
     ///
     /// ⛔ This used to be gated on [`CursorMode::Captured`], which left the ordinary (uncaptured)
@@ -1387,6 +1399,12 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 let event = self.input.focus(focused);
                 self.dispatch(event, el);
                 self.apply_cursor();
+            }
+            // ⭐ Состояние модификаторов приходит от платформы целиком, а не рёбрами: это то же
+            // самое, что для оригинала делает DirectInput своим массивом «клавиша нажата».
+            WindowEvent::ModifiersChanged(state) => {
+                let event = self.input.modifiers(&state);
+                self.dispatch(event, el);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let target = self.input_target();

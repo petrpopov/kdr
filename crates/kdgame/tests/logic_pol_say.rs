@@ -233,9 +233,56 @@ fn the_window_is_centred_and_the_ok_button_takes_a_mouse_click() {
         scene.debug_screen_click(cx, cy, 800, 600),
         "открытый экран забирает клик себе"
     );
+    // ⭐ **Находка владельца 2026-08-19, находка 2: «кнопка ОК без анимации нажатия».**
+    // `[ДИЗ]` `sub_4BD3E0`: нажатие ставит `Pushed` и НЕ делает действия — окно ещё висит, а
+    // кнопка уже нарисована вдавленной. У `back` в `DialogScreen.txt` (`[ДАН]`) заполнена только
+    // колонка `button_image_pushed`, так что эта картинка — вся её анимация.
+    assert_eq!(
+        scene.debug_screen_button_state("DialogScreen", "back"),
+        Some(kdgame::logic::interface::ButtonState::Pushed),
+        "нажатая кнопка обязана быть в состоянии `Pushed`"
+    );
+    assert!(
+        scene.say_line().is_some(),
+        "одно нажатие ничего не закрывает: действие за отпусканием (`sub_4BD3E0`)"
+    );
+
+    // ...и вот отпускание над той же кнопкой закрывает окно.
+    scene.debug_screen_release(cx, cy, 800, 600);
     assert!(
         scene.say_line().is_none(),
         "клик по `back` обязан закрывать реплику — до L1 кнопка была не там, где её рисовали"
+    );
+}
+
+/// ⭐ **Находка владельца 2026-08-19, находка 2, обратная половина:** нажал на кнопку, увёл
+/// курсор, отпустил — действия НЕТ, и кнопка возвращается в `Normal`.
+///
+/// `[ДИЗ]` `sub_4BD5F0` (`0x4BD5F0`): уход курсора роняет состояние в `Normal`, а действие (слот
+/// 48) выполняет только ветка отпускания в `sub_4BD3E0`, до которой в этом случае не доходит.
+#[test]
+fn a_press_released_off_the_button_does_nothing_at_all() {
+    let Some(mut scene) =
+        h_house("strigger e1 = context(h_house,0) : say(bartolomiu,bartolomiu_1_start).\n")
+    else {
+        return;
+    };
+    assert!(run_until_window(&mut scene, 20), "окно не открылось");
+    let rect = scene
+        .debug_screen_widget_rect("DialogScreen", "back", 800, 600)
+        .expect("виджет `back`");
+    let (cx, cy) = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2);
+    assert!(scene.debug_screen_click(cx, cy, 800, 600));
+    // Отпускание в стороне от кнопки — внутри рамки окна, но не на кнопке.
+    scene.debug_screen_release(rect[0] - 40, cy, 800, 600);
+    assert!(
+        scene.say_line().is_some(),
+        "отпускание мимо кнопки не выполняет её действия"
+    );
+    assert_eq!(
+        scene.debug_screen_button_state("DialogScreen", "back"),
+        Some(kdgame::logic::interface::ButtonState::Normal),
+        "и кнопка возвращается в обычное состояние"
     );
 }
 

@@ -890,6 +890,15 @@ pub struct GameScene {
     /// [`crate::logic::screens::Screens`] deliberately keeps ONE current screen and no stack --
     /// the receiver of the original's event `0xE` was never read (`recon-screens.md` §11.1).
     screen_page: usize,
+    /// ⭐ **Кнопка открытого экрана, ЗАЖАТАЯ прямо сейчас** — `Button+0x40 == 1` (`Pushed`) у
+    /// оригинала, и одновременно ответ на вопрос «по какой кнопке было нажатие», без которого
+    /// отпускание не знает, чьё действие выполнять.
+    ///
+    /// `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`) разводит их так: НАЖАТИЕ ставит `Pushed` и больше ничего,
+    /// а действие (слот 48 у хозяина) выполняет ОТПУСКАНИЕ, возвращая кнопку в `Selected`. Порт
+    /// делал действие прямо на нажатии, поэтому нажатую картинку не успевал показать никто:
+    /// окно реплики закрывалось в том же кадре (находка владельца 2026-08-19, находка 2).
+    armed_screen_button: Option<String>,
     /// ⭐ B3 ≙ `GameScreen`'s OWN `OptionsScreen` child, the one `sub_465160` news with
     /// `operator new(0xA8)` -> `sub_47CCC0` and immediately puts into **mode 1** (`0x4651E6
     /// push 1; call 0x4807E0`). `M` (DIK `0x32`) and HUD button 8 both open it (`sub_56B350`), and
@@ -3419,6 +3428,7 @@ impl GameScene {
             exit_question: None,
             in_game_screens,
             screen_page: 0,
+            armed_screen_button: None,
             inventory_slot_table: None,
             held_item: None,
             // ⭐ Блок A: память пуста до первого открытия экрана -- ровно то состояние, которое
@@ -5780,16 +5790,24 @@ impl GameScene {
         // ≙ `sub_45EBF0` (`0x45EBF0`), первая половина: `content->vt[164](строка)`. Вторая
         // (портрет) рисуется отдельно, в [`Self::interface_overlay`]: виджет `portrait` объявлен в
         // `DialogScreen.txt` типом `widget`, картинки у него НЕТ — её ставит код.
-        // ⭐ **L8:** в текстбокс уходит НАБРАННАЯ часть строки с курсором на конце — текстбокс
-        // объявлен `mode=console` (`[ДАН]` `DialogScreen.txt`), а это `TextBox::ConsoleStrategy`,
-        // и она печатает по знакам ([`crate::logic::say::SayWindow::visible_line`]).
-        if let Some(line) = self
+        // ⭐ **L8 (переделка 2026-08-19):** в текстбокс уходит ВСЯ строка плюс сколько знаков уже
+        // набрано. Текстбокс объявлен `mode=console` (`[ДАН]` `DialogScreen.txt`), а это
+        // `TextBox::ConsoleStrategy`, и набор у неё — ДИАПАЗОН по готовой раскладке
+        // (`[ДИЗ]` `sub_4BE3E0`), а не обрезанная строка: иначе раскладка пересчитывается каждый
+        // кадр и при `align=wide` текст едет влево ([`crate::logic::say::SayWindow::reveal`]).
+        if let Some((line, reveal)) = self
             .say_window
             .as_ref()
-            .map(crate::logic::say::SayWindow::visible_line)
+            .map(|window| (window.line().to_owned(), window.reveal()))
         {
             if let Some(screen) = self.in_game_screens.get_mut("DialogScreen") {
                 set_widget_text(screen, crate::logic::say::CONTENT_WIDGET, line);
+                if let Some(crate::logic::interface::Body::TextBox(box_)) = screen
+                    .widget_mut(crate::logic::say::CONTENT_WIDGET)
+                    .map(|widget| &mut widget.body)
+                {
+                    box_.reveal = Some(reveal);
+                }
             }
         }
 
@@ -6326,6 +6344,13 @@ impl GameScene {
         }
         self.sync_in_game_screens();
         self.layout_in_game_screens(width_px, height_px);
+        // ⭐ Состояние кнопок открытого экрана — КАДРОВОЕ, как у оригинала: `sub_4BD3E0`
+        // (`0x4BD3E0`) и есть кадровый обработчик виджета под курсором, а не подписка на
+        // «вошёл/вышел». Считается ПОСЛЕ раскладки: до неё лист стоит не там, где по нему целится
+        // игрок ([`Self::refresh_screen_button_states`]).
+        if let Some((x, y)) = self.cursor_screen {
+            self.refresh_screen_button_states(x as i32, y as i32);
+        }
         self.forms.layout(width_px, height_px);
         // ⭐ D3: the cutscene's two bars are measured against the DEVICE (`sub_493130`/`sub_493140`
         // inside `sub_4748A0`), so this is where they learn their size -- see
@@ -7727,6 +7752,17 @@ impl GameScene {
             let hit = screen
                 .and_then(|screen| screen.hit_test(x, y))
                 .map(|widget| widget.name.clone());
+            // ⭐ **КНОПКА на нажатии только ВДАВЛИВАЕТСЯ** (`[ДИЗ]` `sub_4BD3E0`): её действие
+            // выполнит отпускание ([`Self::screen_release`]). Всё остальное — сетки слотов,
+            // статики-закладки — как было, на нажатии: у них своего состояния нет, и разводить их
+            // по двум событиям было бы изобретением.
+            if let Some(widget) = hit.as_deref() {
+                if self.screen_widget_is_button(name, widget) {
+                    self.armed_screen_button = Some(widget.to_owned());
+                    self.refresh_screen_button_states(x, y);
+                    return true;
+                }
+            }
             // ⭐ **L1:** сетка ячеек приходит из своей таблицы в АВТОРСКИХ координатах листа, а
             // лист стоит по центру устройства — клик переводится в его систему, ровно как
             // `Screen::hit_test` строчкой выше делает это для виджетов.
@@ -7747,6 +7783,72 @@ impl GameScene {
             return true;
         }
         self.handle_hud_click(x, y, width, height)
+    }
+
+    /// Кнопка ли этот виджет открытого экрана — то, по чему [`Self::screen_click`] решает, ждать
+    /// отпускания или действовать сразу.
+    fn screen_widget_is_button(&self, screen: &str, widget: &str) -> bool {
+        matches!(
+            self.in_game_screens
+                .get(screen)
+                .and_then(|sheet| sheet.widget(widget))
+                .map(|widget| &widget.body),
+            Some(crate::logic::interface::Body::Button(_))
+        )
+    }
+
+    /// ⭐ **Отпускание левой кнопки над открытым экраном** ≙ ветка `a2[284] || a2[412]` в
+    /// `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`): кнопка возвращается в `Selected` и ВОТ ТУТ выполняется её
+    /// действие — но только если отпустили над той же кнопкой, которую вдавили
+    /// (`sub_4BD5F0`, `0x4BD5F0`: ушёл курсор — состояние падает в `Normal`, действия нет).
+    fn screen_release(&mut self, x: i32, y: i32) {
+        let Some(armed) = self.armed_screen_button.take() else {
+            return;
+        };
+        let Some(name) = self.screens.current_name() else {
+            self.refresh_screen_button_states(x, y);
+            return;
+        };
+        let over = self
+            .in_game_screens
+            .get(name)
+            .and_then(|screen| screen.hit_test(x, y))
+            .is_some_and(|widget| widget.name == armed);
+        self.refresh_screen_button_states(x, y);
+        if over {
+            self.handle_screen_widget(name, &armed);
+        }
+    }
+
+    /// ⭐ Три состояния кнопки открытого экрана по одному кадровому вопросу «где курсор»
+    /// (`[ДИЗ]` `sub_4BD3E0` + `sub_4BD5F0`): вдавленная — `Pushed`, та, что под курсором —
+    /// `Selected`, остальные — `Normal`.
+    ///
+    /// У оригинала это события `MouseEnter`/`MouseLeave` конкретного виджета; порт спрашивает про
+    /// весь лист сразу, потому что хит-тест у него один на лист
+    /// ([`crate::logic::interface::Screen::hit_test`]) и второй копии цепочки быть не должно.
+    fn refresh_screen_button_states(&mut self, x: i32, y: i32) {
+        use crate::logic::interface::{Body, ButtonState};
+
+        let Some(name) = self.screens.current_name() else {
+            return;
+        };
+        let armed = self.armed_screen_button.clone();
+        let Some(screen) = self.in_game_screens.get_mut(name) else {
+            return;
+        };
+        let hovered = screen.hit_test(x, y).map(|widget| widget.name.clone());
+        for widget in &mut screen.widgets {
+            if let Body::Button(button) = &mut widget.body {
+                button.state = if armed.as_deref() == Some(widget.name.as_str()) {
+                    ButtonState::Pushed
+                } else if hovered.as_deref() == Some(widget.name.as_str()) {
+                    ButtonState::Selected
+                } else {
+                    ButtonState::Normal
+                };
+            }
+        }
     }
 
     /// The frame actions this port can honestly do: close itself, switch tabs (`JournalScreen`'s
@@ -13462,6 +13564,34 @@ impl GameScene {
     pub fn debug_screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
         self.layout_in_game_screens(width, height);
         self.screen_click(x, y, width, height)
+    }
+
+    /// ⭐ test/capture seam: ОТПУСКАНИЕ левой кнопки в той же точке — вторая половина настоящего
+    /// нажатия кнопки экрана ([`Self::screen_release`], `[ДИЗ]` `sub_4BD3E0`: действие выполняет
+    /// отпускание, а не нажатие).
+    pub fn debug_screen_release(&mut self, x: i32, y: i32, width: i32, height: i32) {
+        self.layout_in_game_screens(width, height);
+        self.screen_release(x, y);
+    }
+
+    /// ⭐ test/capture seam: какую из трёх картинок кнопка открытого экрана рисует ПРЯМО СЕЙЧАС
+    /// (`Button+0x40` оригинала). Нужен затем, чтобы тест видел анимацию нажатия — то, чего
+    /// владелец не увидел на кнопке `Ok` 2026-08-19.
+    #[must_use]
+    pub fn debug_screen_button_state(
+        &self,
+        screen: &str,
+        widget: &str,
+    ) -> Option<crate::logic::interface::ButtonState> {
+        match self
+            .in_game_screens
+            .get(screen)?
+            .widget(widget)
+            .map(|widget| &widget.body)
+        {
+            Some(crate::logic::interface::Body::Button(button)) => Some(button.state),
+            _ => None,
+        }
     }
 
     /// ⭐ **L1** test/capture seam: АБСОЛЮТНЫЙ прямоугольник виджета открытого экрана при окне
@@ -21187,6 +21317,32 @@ impl GpuScene for GameScene {
                 _ => {}
             }
         }
+        // ⭐⭐ **L3б, вторая попытка** (живой прогон 2026-08-19: «после перехода на `china_town`
+        // по-прежнему нельзя ходить, в лог сыплется „поворот курсором“»).
+        //
+        // `Shift` у порта собирался ТОЛЬКО из рёбер «нажал/отпустил», а `Rotate` выбирается им и
+        // ничем иным (`[ДИЗ]` `sub_56DCB0`: `byte_70DCB2` / `byte_70DCBE`, никаких других
+        // источников). Любое потерянное отпускание — `Cmd`+`Tab`, системная комбинация, окно
+        // поверх — оставляло флаг взведённым навсегда, и каждый клик по карте становился поворотом.
+        // Первая правка чистила флаг по потере фокуса; этого не хватило.
+        //
+        // ⛔ Причина глубже, и она структурная: **у оригинала нет рёбер.** `sub_56A420` каждый кадр
+        // ЧИТАЕТ массив `byte_70DC88[DIK]`, который DirectInput держит актуальным сам. Точный
+        // аналог этого массива на winit — `WindowEvent::ModifiersChanged`, где приходит ПОЛНОЕ
+        // текущее состояние модификаторов, в том числе при возврате фокуса. Здесь оно и берётся:
+        // рёбра выше остаются (буквы `H`/`G` таким событием не приходят), но три модификатора
+        // сверху перезаписываются состоянием платформы.
+        if let UiEvent::Modifiers {
+            shift, ctrl, alt, ..
+        } = &event
+        {
+            self.held_keys.shift = *shift;
+            self.held_keys.ctrl = *ctrl;
+            self.held_keys.alt = *alt;
+            // `Self::pressed` держит ту же защёлку `Shift` для камеры (`PressedKeys::shift`), и
+            // расходиться им нельзя: стрелки и колесо спрашивают именно её.
+            self.pressed.shift = *shift;
+        }
         // ⭐ **Собственный курсор порта** ≙ `CMouse::poll`, и он стоит ВЫШЕ оверлеев намеренно: в
         // оригинале устройство опрашивается ниже формы, поэтому курсор ходит и под открытым
         // диалогом — иначе кнопки «да/нет» модального вопроса стали бы недостижимы, как только
@@ -21608,6 +21764,19 @@ impl GpuScene for GameScene {
                 self.handle_tactical_click();
                 SceneCmd::Redraw
             }
+            // ⭐ **Отпускание левой кнопки — это и есть «нажали кнопку»** (`[ДИЗ]` `sub_4BD3E0`).
+            // До этой ветки у уровня не было обработчика отпускания вовсе, поэтому кнопка не могла
+            // ни показать нажатую картинку, ни отработать по правилам оригинала.
+            UiEvent::MouseButton {
+                state: UiElementState::Released,
+                button: UiMouseButton::Left,
+            } => {
+                let (x, y) = self
+                    .cursor_screen
+                    .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
+                self.screen_release(x, y);
+                SceneCmd::Redraw
+            }
             UiEvent::MouseButton {
                 state: UiElementState::Pressed,
                 ..
@@ -21724,6 +21893,10 @@ impl GpuScene for GameScene {
                 // восстанавливает массив из событий, значит и обнулять его обязан на том же
                 // событии, что и остальные защёлки.
                 self.held_keys = cursor_manager::HeldKeys::default();
+                // ...и вдавленная кнопка открытого экрана: отпускание уйдёт в чужое окно, а
+                // `sub_4BD5F0` (`0x4BD5F0`) на потерю курсора возвращает кнопку в `Normal` без
+                // всякого действия.
+                self.armed_screen_button = None;
                 // ⛔ ...and the same for the overlay dialogs, which keep a press of their own: the
                 // `Released` edge goes to the window that took the focus, so a settings button
                 // would stay drawn pressed and a half-answered question would still count its
@@ -26367,6 +26540,68 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             crate::logic::cursor_manager::HeldKeys::default(),
             "снимаются ВСЕ пять, а не только те, что перечислены выше"
         );
+    }
+
+    /// ⭐⭐ **L3б, вторая попытка** (живой прогон 2026-08-19: «после перехода на `china_town`
+    /// по-прежнему нельзя ходить»).
+    ///
+    /// Чистки по потере фокуса не хватило: отпускание `Shift`а теряется и там, где события фокуса
+    /// не приходят вовсе (системная комбинация, окно поверх, переключение раскладки). У оригинала
+    /// такого класса дефектов нет ПО УСТРОЙСТВУ — `sub_56A420` каждый кадр читает живой массив
+    /// DirectInput, а не собирает его из рёбер. Аналог этого массива у порта —
+    /// [`UiEvent::Modifiers`], и он обязан ПЕРЕБИВАТЬ защёлку.
+    ///
+    /// Тест меряет то, из-за чего владелец не мог ходить: после сообщения платформы «`Shift` не
+    /// нажат» клик по карте обязан выбирать менеджер ХОДЬБЫ, а не поворота.
+    #[test]
+    fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        // Нажатие пришло, отпускание потерялось — ровно то состояние, в котором оказывался владелец.
+        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
+        assert!(scene.held_keys.shift);
+        assert!(
+            crate::logic::cursor_manager::adviser(scene.held_keys, scene.sticky_modes()).rotate,
+            "залипший `Shift` — это и есть `Rotate`: `sub_56DCB0` не смотрит больше ни на что"
+        );
+
+        // Платформа сообщает ПОЛНОЕ состояние: ничего не нажато.
+        scene.on_event(
+            UiEvent::Modifiers {
+                shift: false,
+                ctrl: false,
+                alt: false,
+                logo: false,
+            },
+            &mut ctx,
+        );
+        assert!(
+            !scene.held_keys.shift,
+            "состояние платформы обязано перебивать защёлку — иначе клик по карте так и останется поворотом"
+        );
+        assert!(!scene.pressed.shift, "и второй массив порта тоже");
+        assert!(
+            !crate::logic::cursor_manager::adviser(scene.held_keys, scene.sticky_modes()).rotate
+        );
+
+        // ...и обратная сторона: платформа говорит «зажат» — флаг встаёт, даже если ребра не было.
+        scene.on_event(
+            UiEvent::Modifiers {
+                shift: true,
+                ctrl: true,
+                alt: false,
+                logo: true,
+            },
+            &mut ctx,
+        );
+        assert!(scene.held_keys.shift && scene.held_keys.ctrl && !scene.held_keys.alt);
+        assert!(scene.pressed.shift);
     }
 
     /// M5.4 review fix #4: [`GameScene::debug_select_by_hex`] must go through the SAME

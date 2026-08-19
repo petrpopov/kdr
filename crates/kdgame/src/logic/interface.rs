@@ -582,8 +582,13 @@ pub fn parse_color(value: &str) -> u32 {
 /// Which picture/sound slot a button state uses. The COLUMN order is normal/selected/pushed but
 /// the SLOT order is normal/pushed/selected — `sub_48AF60` calls `sub_4BD660(state, image)` with
 /// `selected → 2` and `pushed → 1`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// ⭐ Это ровно те три значения, которые оригинал держит в `Button+0x40` и по которым выбирает
+/// картинку `Button+0x18`: `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`) пишет `0`/`1`/`2` и рядом кладёт
+/// `+0x44`/`+0x48`/`+0x4C` — три картинки в том же порядке.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ButtonState {
+    #[default]
     Normal = 0,
     Pushed = 1,
     Selected = 2,
@@ -596,6 +601,15 @@ pub struct Button {
     pub images: [String; 3],
     /// Same indexing.
     pub sounds: [String; 3],
+    /// ⭐ **Живое состояние кнопки** ≙ `Button+0x40`, которое ведёт `[ДИЗ]` `sub_4BD3E0`:
+    /// наведение → `Selected`, нажатие → `Pushed`, отпускание → снова `Selected` И действие;
+    /// уход курсора (`sub_4BD5F0`, `0x4BD5F0`) → `Normal`.
+    ///
+    /// ⛔ Порт рисовал ВСЕГДА `images[0]`, и на кнопке `back` окна реплики это означало «ничего»:
+    /// в `DialogScreen.txt` (`[ДАН]`) у неё заполнена ТОЛЬКО колонка `button_image_pushed`, а
+    /// надпись `Ok` нарисована в фоне `dialog.tga`. Нажатие и было той единственной картинкой,
+    /// которой порт не показывал — находка владельца 2026-08-19 «кнопка ОК без анимации нажатия».
+    pub state: ButtonState,
 }
 
 impl Button {
@@ -653,6 +667,31 @@ pub struct TextBox {
     /// alignment — `normal = 0`, `console = 1`.
     pub console_mode: bool,
     pub scroll: Option<Scroll>,
+    /// ⭐ **L8 (переделка):** сколько знаков уже НАБРАНО и где курсор — то, что `mode=console`
+    /// держит в своей стратегии (`TextBox::ConsoleStrategy+0x8` и виджет `caret`), а не в тексте.
+    ///
+    /// `None` — обычный текстбокс: рисуется вся строка, курсора нет.
+    pub reveal: Option<ConsoleReveal>,
+}
+
+/// ⭐ **L8 (переделка)** ≙ живое состояние `TextBox::ConsoleStrategy`: сколько знаков уже
+/// показано и виден ли сейчас курсор.
+///
+/// ⛔ **Строка при этом ЦЕЛАЯ.** `[ДИЗ]` `sub_4BE3E0` (`0x4BE487`..`0x4BE4EC`) получает раскладку
+/// ВСЕГО текста и диапазон `[from, to)` по счётчику знаков: знак с номером меньше `from` не
+/// рисуется, но пером по нему проходят (`0x4BE4C5`: `add edi, left+ink+right`). ⇒ Положение каждой
+/// буквы в оригинале НЕ ЗАВИСИТ от того, сколько уже набрано.
+///
+/// Порт до этой правки резал строку ДО раскладки, и при выравнивании `wide` буквы ехали влево по
+/// мере набора — находка владельца от 2026-08-19 («буквы летят справа налево, слева остаётся
+/// пробел»).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ConsoleReveal {
+    /// ≙ `ConsoleStrategy+0x8`: счётчик НАРИСОВАННЫХ знаков, включая пробелы между словами
+    /// (`0x4BE58B`: `inc esi` стоит и в ветке пробела).
+    pub revealed: usize,
+    /// ≙ виден ли виджет `caret` прямо сейчас (`Caret` слот 17, `0x4885F0`).
+    pub caret: bool,
 }
 
 /// `edit` / `multiedit` (`sub_48B0E0` / `sub_48B340`, not disassembled — fields from the columns).
@@ -944,6 +983,8 @@ fn body_of(table: &Table, row: usize, kind: WidgetKind) -> Body {
                     column("button_sound_pushed"),
                     column("button_sound_selected"),
                 ],
+                // `sub_48AF60` оставляет свежую кнопку в `Normal`.
+                state: ButtonState::Normal,
             })
         }
         WidgetKind::Static => {
@@ -969,6 +1010,8 @@ fn body_of(table: &Table, row: usize, kind: WidgetKind) -> Body {
                 style: style("textbox"),
                 console_mode: table.cell(row, "textbox_mode") == "console",
                 scroll,
+                // Живое состояние набора приходит от того, кто показывает текст, а не из таблицы.
+                reveal: None,
             })
         }
         WidgetKind::Edit => Body::Edit(Edit {
