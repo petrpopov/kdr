@@ -6683,13 +6683,13 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_465E58",
+   "rva_fn": "sub_465E9C",
    "ours": "logic::script_scene::ScriptSceneScreen",
    "at": "crates/kdgame/src/logic/script_scene.rs:136",
    "role": "≙ `ScriptSceneScreen` (vtable `0x6875E4`) as `sub_4748A0` (`0x4748A0`) leaves it: a dialog the",
    "verified": "test",
    "wired": true,
-   "cited_as": "0x465E58",
+   "cited_as": "0x465E9C",
    "kind": "struct",
    "noisy_symbol": false
   },
@@ -55178,13 +55178,24 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_634D96",
+   "rva_fn": "sub_634DF0",
    "ours": "logic::script_scene::KEPT_SCREEN",
    "at": "crates/kdgame/src/logic/script_scene.rs:93",
    "role": "`[ДИЗ]` `off_6F1F84 -> 0x685050 -> \"DialogScreen\"`: the one child of `GameScreen` the enter loop",
    "verified": "test",
    "wired": true,
-   "cited_as": "0x634D96",
+   "cited_as": "0x634DF0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_634DF7",
+   "ours": "logic::script_scene::KEPT_SCREEN",
+   "at": "crates/kdgame/src/logic/script_scene.rs:93",
+   "role": "`[ДИЗ]` `off_6F1F84 -> 0x685050 -> \"DialogScreen\"`: the one child of `GameScreen` the enter loop",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x634DF7",
    "kind": "const",
    "noisy_symbol": false
   },
@@ -55266,36 +55277,25 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_6352F8",
+   "rva_fn": "sub_635380",
    "ours": "level::scene::GameScene::set_anispeed",
    "at": "crates/kdgame/src/level/scene.rs:3583",
    "role": "⭐ D3 ≙ the pair of writes `PoL::ScriptSceneAct` makes to `dword_70C378` / `dword_6F1EAC`",
    "verified": "test",
    "wired": true,
-   "cited_as": "0x6352F8",
+   "cited_as": "0x635380",
    "kind": "fn",
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_6352FE",
+   "rva_fn": "sub_63538D",
    "ours": "level::scene::GameScene::set_anispeed",
    "at": "crates/kdgame/src/level/scene.rs:3583",
    "role": "⭐ D3 ≙ the pair of writes `PoL::ScriptSceneAct` makes to `dword_70C378` / `dword_6F1EAC`",
    "verified": "test",
    "wired": true,
-   "cited_as": "0x6352FE",
+   "cited_as": "0x63538D",
    "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_635C5A",
-   "ours": "logic::script_scene::CURTAIN_COLOR",
-   "at": "crates/kdgame/src/logic/script_scene.rs:83",
-   "role": "`[ДИЗ]` `sub_474BF0` (`0x474BF0`) fills the curtain's whole surface with",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "0x635C5A",
-   "kind": "const",
    "noisy_symbol": false
   },
   {
