@@ -1801,11 +1801,49 @@ pub struct PopulationPlacement {
     /// It is also the idempotence guard: a body is stripped exactly once, however many times
     /// something notices it is dead.
     pub corpse: Option<crate::logic::death::CorpseFate>,
+    /// C2: `disappear(X)` took this body off the level — ≙ `PoL::DisappearAct` (`sub_633460`)
+    /// having run `sub_5C6960` on it, i.e. the entity is no longer in the level's registry.
+    ///
+    /// ⚠️ **This is NOT a death**, and reading it as one would be wrong in three visible ways:
+    /// no death signal is raised, no corpse is left, and no "killed earlier" list records the name
+    /// (`docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §5). `first_scene_act` on
+    /// `h_house` removes all seven of the map's starting enemies this way; if that counted as
+    /// killing them, the player would be credited with seven kills he never made.
+    ///
+    /// # Why a flag rather than an actual removal
+    ///
+    /// The original really does erase the entity. This port's
+    /// [`GameScene::population_placements`] is addressed by INDEX from a dozen places at once
+    /// (`selected`, the active walk, the turn ring, the AI rosters, the render list, the drawn
+    /// instance vector built once at load), so removing an element would silently renumber every
+    /// one of them. Decision of the coordinator, `docs/superpowers/specs/
+    /// 2026-08-19-script-engine-session-c-seam.md` §5; recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// Everything that asks "is this body still in the game" goes through
+    /// [`Self::is_gone`]/[`GameScene::is_gone`], which is `dead OR vanished`.
+    pub vanished: bool,
     /// The body's biography — what `HeroInfoScreen`'s `content` textbox shows.
     pub description: String,
 }
 
 impl PopulationPlacement {
+    /// **Is this body out of the game** — dead, or taken off the level by `disappear(X)`.
+    ///
+    /// The one predicate every "may this body still act / may anything still act on it" check goes
+    /// through, in both of its spellings: this one, for a caller that already holds the placement,
+    /// and [`GameScene::is_gone`], for a caller that holds an index. Before C2 the same question
+    /// was spelled `health.is_some_and(Health::is_dead)` in ten places and
+    /// `GameScene::is_dead(index)` in fifteen more, and a second reason for a body to be gone had
+    /// nowhere to be added.
+    ///
+    /// `false` for a body this port tracks no health for at all (a vehicle, a trader) unless it
+    /// vanished — that is a DIFFERENT statement from "at zero HP" ([`Self::health`]'s own doc), and
+    /// treating it as gone would take every vehicle out of the game.
+    #[must_use]
+    pub fn is_gone(&self) -> bool {
+        self.vanished || self.health.is_some_and(|health| health.is_dead())
+    }
+
     /// M5.9: the root-motion speed of the clip this body would ACTUALLY play if sent walking right
     /// now -- picked by BOTH live posture axes, `(stance, gait)`, out of the four measurements this
     /// struct carries. There is no speed constant and no run/crouch multiplier anywhere in the
@@ -4276,7 +4314,7 @@ impl GameScene {
             // where it fell: nothing here removes the body or drops its loot
             // (`crate::logic::death::corpse_fate` is written and NOT wired), so the visible model
             // stays upright on that hex.
-            if placement.health.is_some_and(|health| health.is_dead()) {
+            if placement.is_gone() {
                 continue;
             }
             for hex in Self::footprint_hexes(grid, placement) {
@@ -6461,7 +6499,7 @@ impl GameScene {
             .enumerate()
             .filter(|(index, placement)| {
                 turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
-                    && !self.is_dead(*index)
+                    && !self.is_gone(*index)
             })
             .map(|(index, _)| index)
             .collect();
@@ -6513,7 +6551,7 @@ impl GameScene {
                     // РОВНО `player` (2 = enemy, 8 = civilian). Без этого условия панели
                     // показывали каждого живого робота карты, включая чужих.
                     && placement.team == squad::PLAYER_TEAM
-                    && !self.is_dead(*index)
+                    && !self.is_gone(*index)
             })
             .map(|(index, placement)| icons::HackEntry {
                 body: index,
@@ -8561,7 +8599,7 @@ impl GameScene {
             .filter(|(index, body)| {
                 body.section == Section::People
                     && squad::can_select(&body.team, self.possess_any)
-                    && !self.is_dead(*index)
+                    && !self.is_gone(*index)
                     && crate::logic::trade::within_hero_radius(centre, body.position)
             })
             .map(|(index, _)| index)
@@ -8631,7 +8669,7 @@ impl GameScene {
         // M7.6: the fifth place a corpse had to be stopped, and the one the first pass missed --
         // a live run walked a DEAD body across the map on the move points it had left when it
         // died. Every route into the mover goes through here, so this is the gate.
-        if self.is_dead(index) {
+        if self.is_gone(index) {
             eprintln!(
                 "kdr level {}: body {index} is dead and cannot move",
                 self.level_name
@@ -9811,7 +9849,7 @@ impl GameScene {
         // M7.6: a corpse is not a soldier. Until this gate existed, a body whose HP had reached
         // zero stayed selectable, kept its move points refilled every turn and could fire -- a live
         // run had a DEAD player kill an enemy on the turn after his own death.
-        if self.is_dead(index) {
+        if self.is_gone(index) {
             if self.refused_selection_diagnostics.insert(index) {
                 eprintln!(
                     "kdr level {}: cannot select body #{index} sys_name={:?}: it is dead",
@@ -10109,7 +10147,7 @@ impl GameScene {
             Some(turn::Side::Enemy | turn::Side::Civilian) => {}
             _ => return false,
         }
-        if placement.health.is_some_and(|health| health.is_dead()) {
+        if placement.is_gone() {
             return false;
         }
         self.alignment
@@ -10259,14 +10297,16 @@ impl GameScene {
     /// [`turn::combat_flip_mp_restore`]'s doc for the disassembly and why reproducing it here would
     /// be noise rather than fidelity.
     fn restore_mp_on_combat_flip(&mut self) {
-        let dead: Vec<bool> = (0..self.population_placements.len())
-            .map(|index| self.is_dead(index))
+        // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
+        // refilled either (`PopulationPlacement::vanished`).
+        let gone: Vec<bool> = (0..self.population_placements.len())
+            .map(|index| self.is_gone(index))
             .collect();
         let bodies = self
             .population_placements
             .iter()
             .enumerate()
-            .filter(|&(index, _)| !dead[index])
+            .filter(|&(index, _)| !gone[index])
             .map(|(index, placement)| {
                 (
                     index,
@@ -10897,14 +10937,16 @@ impl GameScene {
     fn begin_side_turn(&mut self, started: turn::Side) {
         // M7.6: a dead body is not refilled. It kept getting a fresh turn's worth of move points
         // every round before this, which is how a corpse could go on shooting.
-        let dead: Vec<bool> = (0..self.population_placements.len())
-            .map(|index| self.is_dead(index))
+        // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
+        // refilled either (`PopulationPlacement::vanished`).
+        let gone: Vec<bool> = (0..self.population_placements.len())
+            .map(|index| self.is_gone(index))
             .collect();
         let bodies = self
             .population_placements
             .iter()
             .enumerate()
-            .filter(|&(index, _)| !dead[index])
+            .filter(|&(index, _)| !gone[index])
             .map(|(index, placement)| {
                 (
                     index,
@@ -10936,7 +10978,7 @@ impl GameScene {
             .iter()
             .enumerate()
             .filter(|&(index, placement)| {
-                turn::side_of_team(&placement.team) == Some(started) && !dead[index]
+                turn::side_of_team(&placement.team) == Some(started) && !gone[index]
             })
             .count();
         // M8.6: one loud banner per turn. A live run's log is hundreds of lines of walks and
@@ -11031,14 +11073,14 @@ impl GameScene {
         // M7.6: neither end of a shot may be a corpse. The shooter case is the one a live run
         // caught (a dead body kept firing); the target case keeps a killed body from soaking the
         // rest of a turn's ammunition.
-        if self.is_dead(shooter_index) {
+        if self.is_gone(shooter_index) {
             eprintln!(
                 "kdr level {}: body {shooter_index} is dead and cannot fire",
                 self.level_name
             );
             return false;
         }
-        if self.is_dead(target_index) {
+        if self.is_gone(target_index) {
             eprintln!(
                 "kdr level {}: body {target_index} is already dead",
                 self.level_name
@@ -11299,7 +11341,7 @@ impl GameScene {
     /// [`crate::logic::ai_bot::BotWorld::shoot_above_self`] -- the ONE caller `sub_5B71F0` has in
     /// the whole engine.
     fn shoot_at_point(&mut self, shooter_index: usize, aim: [f32; 3]) -> bool {
-        if self.is_dead(shooter_index) {
+        if self.is_gone(shooter_index) {
             eprintln!(
                 "kdr level {}: body {shooter_index} is dead and cannot fire",
                 self.level_name
@@ -11779,7 +11821,7 @@ impl GameScene {
         let Some(inv) = self.unit_inv else {
             return;
         };
-        if self.is_dead(target_index) {
+        if self.is_gone(target_index) {
             return;
         }
         let Some(health) = self
@@ -12117,7 +12159,7 @@ impl GameScene {
     /// Returns `false` when nothing was thrown: no `unit_inv.txt`, a dead thrower, no throwable
     /// active item, no `people.txt` stats to throw with, or the point out of reach.
     fn throw_between(&mut self, thrower_index: usize, aim: [f32; 3]) -> bool {
-        if self.is_dead(thrower_index) {
+        if self.is_gone(thrower_index) {
             eprintln!(
                 "kdr level {}: body {thrower_index} is dead and cannot throw",
                 self.level_name
@@ -12200,7 +12242,7 @@ impl GameScene {
             .population_placements
             .iter()
             .enumerate()
-            .filter(|&(index, placement)| !self.is_dead(index) && placement.health.is_some())
+            .filter(|&(index, placement)| !self.is_gone(index) && placement.health.is_some())
             .map(|(index, placement)| blast::BlastTarget {
                 id: index as u32,
                 position: placement.position,
@@ -13028,13 +13070,13 @@ impl GameScene {
         let target_body = target.and_then(|index| self.population_placements.get(index));
         // Gate 1 also refuses a corpse: a dead body is not an actor anywhere else in this scene
         // either ([`Self::try_select`]'s own gate).
-        let has_actor = actor_body.is_some() && !actor.is_some_and(|index| self.is_dead(index));
+        let has_actor = actor_body.is_some() && !actor.is_some_and(|index| self.is_gone(index));
         hack::HackAttempt {
             has_actor,
             // Gate 2 is `sub_517300(target->data)` -- `tech.txt::type == robot`. A dead robot is
             // refused here for the same reason a dead actor is refused above.
             target_is_robot: target_body.is_some_and(|body| body.is_robot)
-                && !target.is_some_and(|index| self.is_dead(index)),
+                && !target.is_some_and(|index| self.is_gone(index)),
             // Gate 3 is `force(target) != force(actor)`: the same faction code
             // (`crate::logic::turn::Side::code`) on both sides means "already hacked".
             same_force: match (actor_body, target_body) {
@@ -13331,16 +13373,35 @@ impl GameScene {
     /// DIFFERENT statement from "at zero HP" ([`PopulationPlacement::health`]'s own doc), and
     /// treating it as dead would take every vehicle out of the game.
     ///
-    /// This is the one predicate every "is it still in the game" check goes through: selection,
-    /// firing (as shooter and as target), the move-point refill, the AI's own roster, hex
-    /// occupancy and the turn-start body count. Before it existed each of those decided for itself,
-    /// and most of them decided wrong.
+    /// ⚠️ **Death alone.** Every "is it still in the game" gate asks [`Self::is_gone`] instead,
+    /// which is this OR `disappear(X)` — see [`PopulationPlacement::vanished`]. What is left here
+    /// is the death question itself, for the two places that really do mean death: the corpse path
+    /// and its tests.
     #[must_use]
     fn is_dead(&self, index: usize) -> bool {
         self.population_placements
             .get(index)
             .and_then(|placement| placement.health)
             .is_some_and(|health| health.is_dead())
+    }
+
+    /// **Is this body out of the game** — [`Self::is_dead`], or taken off the level by
+    /// `disappear(X)` ([`PopulationPlacement::vanished`]).
+    ///
+    /// This is the one predicate every "is it still in the game" check goes through: selection,
+    /// firing (as shooter and as target), the move-point refill, the AI's own roster, hex
+    /// occupancy and the turn-start body count. Before it existed each of those decided for itself,
+    /// and most of them decided wrong.
+    ///
+    /// `false` for an index no placement answers to, which is what every caller here already
+    /// assumed of [`Self::is_dead`].
+    #[must_use]
+    pub fn is_gone(&self, index: usize) -> bool {
+        self.is_dead(index)
+            || self
+                .population_placements
+                .get(index)
+                .is_some_and(|placement| placement.vanished)
     }
 
     /// M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).
@@ -13439,7 +13500,7 @@ impl GameScene {
         ) else {
             return false;
         };
-        if object.health.is_some_and(|health| health.is_dead()) {
+        if object.is_gone() {
             return false;
         }
         !subject.subteam.is_empty()
@@ -14107,9 +14168,10 @@ impl GameScene {
     /// The engine's `*(cells + 56 * index + 52) != 0` rejection, as this port spells it: a cell
     /// somebody already stands on.
     fn civilian_cell_is_free(&self, cell: usize) -> bool {
-        !self.population_placements.iter().any(|placement| {
-            placement.hex == cell && !placement.health.is_some_and(|health| health.is_dead())
-        })
+        !self
+            .population_placements
+            .iter()
+            .any(|placement| placement.hex == cell && !placement.is_gone())
     }
 
     /// M12 (P1-12): the body scan of `sub_598550` -- the first LIVING body whose faction code is in
@@ -14127,7 +14189,7 @@ impl GameScene {
             .enumerate()
             .position(|(index, placement)| {
                 index != body
-                    && !placement.health.is_some_and(|health| health.is_dead())
+                    && !placement.is_gone()
                     && turn::side_of_team(&placement.team)
                         .is_some_and(|side| side.code() & factions != 0)
                     && self.ai_can_fire(body, index)
@@ -14169,7 +14231,7 @@ impl GameScene {
             .enumerate()
             .filter(|(index, placement)| {
                 *index != shooter
-                    && !placement.health.is_some_and(|health| health.is_dead())
+                    && !placement.is_gone()
                     && (target == Some(*index)
                         || distance3(placement.position, impact) < NEAR_MISS_RADIUS)
             })
@@ -14828,7 +14890,7 @@ impl GameScene {
                 placement.team == squad::PLAYER_TEAM
                     && placement.section == Section::People
                     && !placement.is_vehicle
-                    && !placement.health.is_some_and(|health| health.is_dead())
+                    && !placement.is_gone()
             })
             .map(|(index, placement)| {
                 let mask = grid
@@ -17124,6 +17186,8 @@ fn load_population(
                 stat_penalties: crate::logic::treatment::StatPenalties::default(),
                 // M11-fix: alive.
                 corpse: None,
+                // C2: on the level. Only `disappear(X)` ever sets this.
+                vanished: false,
                 // The overlay, not the table -- see the `locale2` binding's own comment. `people`
                 // first and `tech` second, matching every other row lookup in this literal; a
                 // missing key yields an empty biography, which is what the original shows too
@@ -18185,7 +18249,7 @@ impl AiWorld for GameScene {
             .iter()
             .enumerate()
             .filter(|(_, placement)| turn::side_of_team(&placement.team) == Some(side))
-            .filter(|(_, placement)| !placement.health.is_some_and(|health| health.is_dead()))
+            .filter(|(_, placement)| !placement.is_gone())
             .map(|(index, _)| index)
             .collect()
     }
@@ -18493,7 +18557,7 @@ impl AiWorld for GameScene {
     fn bot_visible_targets(&mut self, body: usize, zone: Option<ai_bot::BotZone>) -> Vec<usize> {
         let cells = zone.map(|zone| self.bot_zone_cells(zone));
         self.visible_bodies_matching(body, |other| {
-            if self.is_dead(other) {
+            if self.is_gone(other) {
                 return false;
             }
             match (&cells, self.body_hex(other)) {
@@ -18537,7 +18601,7 @@ impl AiWorld for GameScene {
     }
 
     fn bot_can_see(&self, body: usize, target: usize) -> bool {
-        !self.is_dead(target) && self.sees_any_matching(body, |other| other == target)
+        !self.is_gone(target) && self.sees_any_matching(body, |other| other == target)
     }
 
     fn bot_target_in_zone(&self, body: usize, target: usize, zone: ai_bot::BotZone) -> bool {
@@ -18555,7 +18619,7 @@ impl AiWorld for GameScene {
     /// engine's calcer would have chosen beside it.
     fn bot_approach_cell(&mut self, body: usize, target: usize) -> Option<usize> {
         let _ = body;
-        if self.is_dead(target) {
+        if self.is_gone(target) {
             return None;
         }
         self.body_hex(target)
@@ -18674,7 +18738,7 @@ impl AiWorld for GameScene {
             if turn::side_of_team(&placement.team) != side {
                 continue;
             }
-            if placement.health.is_some_and(|health| health.is_dead()) {
+            if placement.is_gone() {
                 continue;
             }
             let listener = placement.position;
@@ -28883,7 +28947,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 continue;
             }
             let expected = turn::side_of_team(&placement.team) == speaker_side
-                && !placement.health.is_some_and(|health| health.is_dead())
+                && !placement.is_gone()
                 && distance3(placement.position, origin) <= ALERT_RADIUS;
             assert_eq!(
                 placement.reported_enemy_at.is_some(),
