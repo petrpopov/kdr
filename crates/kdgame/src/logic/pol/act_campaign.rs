@@ -38,7 +38,7 @@
 //! with `addrec(bartolomiu_1q,…) & level(china_town)`.
 
 use super::act::ActCtx;
-use super::ast::{Arg, ActVerbKind};
+use super::ast::{ActVerbKind, Arg};
 use crate::logic::campaign;
 
 /// The per-act state the two multi-takt campaign verbs need.
@@ -94,7 +94,11 @@ fn set_level_enabled(args: &[Arg], on: bool, ctx: &mut ActCtx<'_>) {
     campaign::with(|campaign| campaign.set_level_enabled(name, on));
     eprintln!(
         "kdr campaign: {} {name}",
-        if on { "level allowed" } else { "LEVEL FORBIDDEN" }
+        if on {
+            "level allowed"
+        } else {
+            "LEVEL FORBIDDEN"
+        }
     );
     // The second half of `sub_549CF0`: the current map's exit-zone mask, recomputed at once.
     ctx.world().refresh_exit_mask();
