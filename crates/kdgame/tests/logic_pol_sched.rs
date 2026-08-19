@@ -602,6 +602,23 @@ impl ScriptWorld for SpyWorld {
     fn end_game(&mut self, _win: bool) {
         self.calls.push("end_game");
     }
+
+    /// ⭐ D2. Шпион отвечает «тело есть» на ЛЮБОЕ имя, чтобы `camfocus` дошёл до камеры первым же
+    /// способом — иначе сторож ниже проверял бы ветку промаха, а не провод.
+    ///
+    /// Лукапы `&self`, записать их шпион не может (та же причина, что у `squad_size`); что порядок
+    /// трёх способов именно такой, доказывает `logic_pol_cam.rs`.
+    fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
+        Some([1.0, 2.0, 3.0])
+    }
+
+    fn object_position(&self, _name: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {
+        self.calls.push("camera_move_to");
+    }
 }
 
 /// Мир ДОХОДИТ до тела акта, и его зовут ровно те глаголы, которые уже оживлены.

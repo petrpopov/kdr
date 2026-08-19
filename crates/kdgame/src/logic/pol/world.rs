@@ -93,13 +93,47 @@ pub trait ScriptWorld {
 
     /// ≙ `WinGameAct` / `LooseGameAct`: raise the "the game is over" flag.
     fn end_game(&mut self, win: bool);
+
+    // --- D2: the camera -----------------------------------------------------
+    //
+    // Three methods, not one, because the ORDER in which `camfocus` tries them is the original's
+    // own and lives in the act body ([`super::act_cam`], `PoL::CameraFocusAct::start` `0x633E20`).
+    // A single `look_up_this_name` on the world would hide that order inside the level and make it
+    // unobservable — and the order is exactly what decides which of two things sharing a name the
+    // camera flies to.
+    //
+    // ⚠️ The SECOND of `camfocus`'s three steps is deliberately absent here: it reads the global
+    // registry of death places ([`super::death_place`]), which the original also reaches through a
+    // singleton (`sub_5C6A10` → `sub_5CF9E0()`) rather than through the level.
+
+    /// ≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)`: where the body carrying this `sys_id`
+    /// stands RIGHT NOW, or nothing when no body on this level carries it.
+    ///
+    /// The first of `camfocus`'s three resolution steps, and the only one `camfollow` has.
+    fn entity_position(&self, sys_id: &str) -> Option<[f32; 3]>;
+
+    /// ≙ `sub_4315D0(objects, name)` → the object record's `+372/+376/+380`: where the level object
+    /// with this editor name sits. The third and last of `camfocus`'s resolution steps — this is
+    /// what makes `camfocus(door_entrance02)` and `camfocus(super_door_a)` work.
+    fn object_position(&self, name: &str) -> Option<[f32; 3]>;
+
+    /// ≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo`, the one primitive both
+    /// camera verbs end in. `seconds` is the destination keyframe's TIME on the camera track, which
+    /// is what the two acts pass their constants as: `0.5f` for `camfocus`, `0.2f` for `camfollow`.
+    ///
+    /// ⚠️ The point is the target's RAW position. The one-metre lift of
+    /// [`crate::logic::camera_take::EntityTake::FOCUS_HEIGHT`] belongs to `EntityFocus::visit`
+    /// (`sub_530660`), a different caller of the same primitive; neither camera verb goes through
+    /// it, and adding the metre here would aim every scripted shot above its subject.
+    fn camera_move_to(&mut self, point: [f32; 3], seconds: f32);
 }
 
 /// The world that is not there: the campaign ticks outside a level too, and in every unit test.
 ///
 /// Every method does nothing; `spawn_by_sys_id`/`disappear` answer `0`, `door` answers `0.0` — the
 /// same answer the original gives for a door it cannot find, so an act handed this world finishes
-/// exactly as it does today.
+/// exactly as it does today. The two lookups behind `camfocus` answer `None`, which is the
+/// original's "not found" and therefore the branch that ends the act on its first `update`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoWorld;
 
@@ -147,4 +181,17 @@ impl ScriptWorld for NoWorld {
     fn play_movie(&mut self, _name: &str) {}
 
     fn end_game(&mut self, _win: bool) {}
+
+    /// Nobody is anywhere: `camfocus` falls through to its next resolution step and `camfollow`
+    /// never aims at all — the same answer the original gives off a level.
+    fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn object_position(&self, _name: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    /// There is no camera outside a level, and `MoveTo` on nothing is nothing.
+    fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {}
 }

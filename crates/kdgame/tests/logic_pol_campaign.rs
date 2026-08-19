@@ -133,6 +133,19 @@ impl ScriptWorld for SpyWorld {
         self.calls.push("end_game");
         self.ended.push(win);
     }
+
+    /// D2: кампанийные глаголы камеры не трогают — мир без тел и объектов.
+    fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn object_position(&self, _name: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {
+        self.calls.push("camera_move_to");
+    }
 }
 
 /// Разобрать исходник и собрать реестр именованных актов.

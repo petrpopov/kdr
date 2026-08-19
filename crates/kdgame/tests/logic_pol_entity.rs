@@ -173,6 +173,20 @@ impl ScriptWorld for SpyWorld {
     fn end_game(&mut self, win: bool) {
         self.calls.push(format!("end_game({win})"));
     }
+
+    /// D2: глаголы сущностей камеры не трогают — мир без тел и объектов.
+    fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn object_position(&self, _name: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
+        self.calls
+            .push(format!("camera_move_to({point:?},{seconds})"));
+    }
 }
 
 // ---------------------------------------------------------------------------

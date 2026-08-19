@@ -16176,6 +16176,75 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             if win { "wingame" } else { "loosegame" }
         );
     }
+
+    /// ≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — where the body carrying this
+    /// `sys_id` is RIGHT NOW.
+    ///
+    /// "Right now" and not "where its placement says": a body in the middle of a walk lives on
+    /// [`ActiveMovement::body`] and its [`PopulationPlacement::position`] is only written back when
+    /// the walk ends ([`Self::advance_active_movement`]). The original has no such split — the
+    /// entity IS the walker — so asking the placement would park a `camfollow` on the hex the body
+    /// set off from, which is the very defect [`Self::advance_camera_take`] exists to avoid.
+    ///
+    /// A body that `disappear(X)` took off the level, or that is a corpse, is not there to be aimed
+    /// at: the original's registry no longer holds it either, and `camfocus` is meant to fall
+    /// through to its next step in that case (which for a dead body is the place it fell — see
+    /// [`crate::logic::pol::death_place`]).
+    fn entity_position(&self, sys_id: &str) -> Option<[f32; 3]> {
+        let index = self
+            .population_placements
+            .iter()
+            .position(|placement| placement.sys_name == sys_id && !placement.is_gone())?;
+        if let Some(active) = self.active_movement.as_ref() {
+            if active.index == index {
+                return Some(active.body.position().to_array());
+            }
+        }
+        self.population_placements
+            .get(index)
+            .map(|placement| placement.position)
+    }
+
+    /// ≙ `sub_4315D0(objects, name)` → the record's `+372/+376/+380`.
+    ///
+    /// `[ВЫВ]` those three consecutive floats are read here as the object's world POSITION, which
+    /// is what `docs/audit/recon-script-04-acts.md` §Q9 calls them; in this port that is the
+    /// translation of the placement matrix ([`crate::logic::objects::LevelObject::world`], row
+    /// vectors, elements 12/13/14 — the same three [`GameScene`]'s own effect placements read).
+    ///
+    /// ⚠️ **The FIRST placement of the name wins**, because names repeat: `h_house` places two
+    /// different doors both called `edoor` ([`objects::LevelObjects::by_name`]'s own doc). The
+    /// original's `sub_4315D0` is a single-answer find over the same list, so first-wins is its
+    /// behaviour as well as this port's.
+    fn object_position(&self, name: &str) -> Option<[f32; 3]> {
+        let object = self.level_objects.by_name(name).next()?;
+        let position = [object.world.0[12], object.world.0[13], object.world.0[14]];
+        position
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(position)
+    }
+
+    /// ≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo`, reached here through the
+    /// scene's own [`Self::center_camera_on_over`], i.e. through the same
+    /// [`crate::logic::camera_focus::choose_focus_direction`] search (`sub_4939E0`) every other
+    /// focus in this port goes through.
+    ///
+    /// ⚠️ **The script wins the camera while it is aiming, and it does NOT hold it.** A scripted
+    /// flight is an ordinary [`Camera::fly_to`], so the first thing the player does with mouse or
+    /// keyboard cancels it ([`Camera::cancel_flight`]) — the same rule the port already applies to
+    /// the follow timer ([`Self::suspend_camera_take`]). What the ORIGINAL does with the mouse
+    /// during a scripted camera move is not disassembled anywhere; cutscenes block input by a
+    /// different mechanism (`ScriptSceneScreen`, task D3), and inventing a second one here would be
+    /// prohibition 2. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// A scripted move also SUSPENDS any running follow timer, for the same reason the player's own
+    /// input does: two owners re-aiming the same camera 0.2 s apart would fight, and the script is
+    /// the one that just spoke.
+    fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
+        self.suspend_camera_take();
+        self.center_camera_on_over(point, seconds);
+    }
 }
 
 /// Projects M2 world geometry.  A level's transient floor-basis meshes are already in world
