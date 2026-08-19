@@ -436,7 +436,16 @@ impl PolRuntime {
     /// hostile when the squad did. Raising both — this port's behaviour until 2026-08-18 — hung
     /// other people's kills on the player. Recon: `docs/audit/
     /// recon-script-08-death-and-turn-signals.md` §1, §2.2, §2.4.
-    pub fn body_died(&mut self, sys_name: &str, killed_by_player_side: bool) {
+    ///
+    /// ⭐ **`died_at` is not decoration — it is a third thing this one emitter does.** Before either
+    /// signal goes out, `sub_5D0020` writes `{victim sys_id → the victim's position}` into the bus's
+    /// fourth hash map (`[ДИЗ]` `0x5D0143 lea ecx, [ebx + 0x3c]`, `0x5D0146 call 0x5cf8d0`), and
+    /// that map is what `camfocus`'s SECOND resolution step reads for a body the entity registry no
+    /// longer holds. It is written from here rather than beside the caller because splitting one
+    /// emitter of the original into two port entry points is defect №6 of `docs/REGLAMENT.md` §6.
+    /// See [`super::death_place`] for the disassembly of both ends of that field.
+    pub fn body_died(&mut self, sys_name: &str, killed_by_player_side: bool, died_at: [f32; 3]) {
+        super::death_place::record(sys_name, died_at);
         self.registry.set_alive(sys_name, false);
         if killed_by_player_side {
             self.registry.signal(SignalKind::Kill, sys_name);

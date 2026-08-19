@@ -373,7 +373,7 @@ fn leaving_a_level_signals_the_level_being_left() {
 fn only_a_kill_by_the_players_side_raises_on_kill() {
     let mut by_the_player = campaign(&death_watch("loris"));
     by_the_player.enter_level("h_house", 0, &[]);
-    by_the_player.body_died("loris", true);
+    by_the_player.body_died("loris", true, [0.0, 0.0, 0.0]);
     run_frames(&mut by_the_player, 8);
     assert_eq!(by_the_player.counter("killed"), Some(1));
     assert_eq!(by_the_player.counter("deaded"), Some(1));
@@ -385,7 +385,7 @@ fn only_a_kill_by_the_players_side_raises_on_kill() {
 
     let mut by_somebody_else = campaign(&death_watch("loris"));
     by_somebody_else.enter_level("h_house", 0, &[]);
-    by_somebody_else.body_died("loris", false);
+    by_somebody_else.body_died("loris", false, [0.0, 0.0, 0.0]);
     run_frames(&mut by_somebody_else, 8);
     assert_eq!(
         by_somebody_else.counter("killed"),

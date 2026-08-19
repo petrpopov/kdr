@@ -161,7 +161,7 @@ fn on_death(source: &str, victim: &str, squad: usize) -> Vec<Touch> {
     let mut runtime = campaign(source);
     let mut world = SpyWorld::with_squad(squad);
     runtime.enter_level("h_house", 0, &[]);
-    runtime.body_died(victim, true);
+    runtime.body_died(victim, true, [0.0, 0.0, 0.0]);
     run_to_empty(&mut runtime, &mut world);
     world.touches
 }
@@ -359,7 +359,7 @@ fn an_unknown_relation_word_touches_nothing() {
         campaign("strigger nonsense = on_dead(samlee) : alignment(player,samlee,vragi);\n");
     let mut world = SpyWorld::with_squad(3);
     runtime.enter_level("h_house", 0, &[]);
-    runtime.body_died("samlee", true);
+    runtime.body_died("samlee", true, [0.0, 0.0, 0.0]);
     run_to_empty(&mut runtime, &mut world);
 
     // ⚠️ Без этой половины тест был бы пустым: «мир не тронут» верно и тогда, когда триггер вообще

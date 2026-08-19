@@ -13395,7 +13395,7 @@ impl GameScene {
         // Split borrows: `die_over_hex` needs the body's own inventory, the scene's registry and
         // the scene's generator at once, and a whole-`self` method borrow cannot give all three.
         // The campaign is told AFTER the block, for the same reason -- it needs `self.assets`.
-        let mut died_sys_name: Option<String> = None;
+        let mut died_sys_name: Option<(String, [f32; 3])> = None;
         let Self {
             population_placements,
             world_drops,
@@ -13415,7 +13415,12 @@ impl GameScene {
                 // guaranteed to run once per body, and a `strigger` woken twice would be a
                 // different bug on every level with a body the shot pipeline notices twice.
                 // WHICH of the two signals goes out is `killed_by_player_side` above.
-                died_sys_name = Some(placement.sys_name.clone());
+                // ⭐ D2: the emitter also files WHERE he fell — `sub_5D0020` takes the victim's own
+                // position (`sub_546990`) and puts it in the bus's fourth map, which is the map
+                // `camfocus` falls back to once the body is off the entity registry. The body's
+                // `position`, not `hex_centre` below: the original asks the entity, and a body that
+                // died mid-walk is between hexes.
+                died_sys_name = Some((placement.sys_name.clone(), placement.position));
                 // Where the loot lands: the CENTRE of the hex the body fell on, which is what
                 // `sub_546900`/`sub_546160` look up before scattering. The body's own `position` is
                 // that same centre for a body that has not moved, but a walker's is wherever it
@@ -13446,9 +13451,9 @@ impl GameScene {
                 );
             }
         }
-        if let Some(sys_name) = died_sys_name {
+        if let Some((sys_name, died_at)) = died_sys_name {
             crate::logic::pol::runtime::with(&self.assets, |campaign| {
-                campaign.body_died(&sys_name, killed_by_player_side);
+                campaign.body_died(&sys_name, killed_by_player_side, died_at);
             });
         }
         self.anchored_overlay = None;
