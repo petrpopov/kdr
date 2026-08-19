@@ -48,13 +48,15 @@
 //! | `camfocus` | real, 0.5 s | S7 adds the target lookup |
 //! | `camfollow` | real, never finishes and never counts | S7 adds the camera |
 //! | `sscene` | real decorator: runs its inner act, one event per mode change | S8 adds curtains, `anispeed`, muting |
-//! | `walk`/`run`/`open`/`movie`/… | stub, finishes in its first `update` | S6/S7 make them last as long as the world takes |
-//! | everything instant (`say`, `spawnz`, `exp`, …) | stub, faithful timing already | S6 hangs the real effect on the same call |
+//! | `open`/`close` | ⭐ C2: real — the DOOR hands `start` the duration ([`super::act_entity`]) | the duration itself, once a door can animate |
+//! | `walk`/`run`/`movie`/… | stub, finishes in its first `update` | S6/S7 make them last as long as the world takes |
+//! | everything instant (`say`, `spawnz`, `exp`, …) | faithful timing already | C1–C3 hang the real effect on the same call |
 //!
 //! Since task C0 an act is also handed a [`world`](super::world::ScriptWorld) beside the log — the
 //! seam sessions C and D hang those effects on
-//! (`docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`). C0 wired it and nothing
-//! else: every verb above is still exactly the stub this table describes.
+//! (`docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`). C0 laid the wire; task C2
+//! is the first to use it, for the eight verbs [`super::act_entity`] owns. Everything else in the
+//! table above is still exactly the stub it describes.
 //!
 //! ⚠️ **One deliberate divergence in `camfocus`.** The original resolves its target three ways and,
 //! when all three miss, back-dates the start by 0.5 s so the act ends on its first `update`. With
@@ -285,6 +287,11 @@ enum Timing {
     CamFocus { started_at: f32 },
     /// `camfollow` — never done, never counted.
     CamFollow,
+    /// C2: `open(X)`/`close(X)` — `PoL::DoorAct`. The remainder is NOT known when the act is built:
+    /// `start` (`0x62FFA0`) asks the door itself for it and only then is there anything to count
+    /// down. `update` (`0x630040`) then subtracts `dt` exactly as `wait` does. See
+    /// [`super::act_entity`]'s module doc.
+    Door { remaining: f32 },
 }
 
 /// One verb of the language: a stub that logs its call, plus the real timing of the three verbs
@@ -317,6 +324,9 @@ impl LeafAct {
             },
             ActVerbKind::CamFocus => Timing::CamFocus { started_at: 0.0 },
             ActVerbKind::CamFollow => Timing::CamFollow,
+            // C2: `PoL::DoorAct`'s constructor `sub_62FF20` leaves `+24` (the remainder) at 0 and
+            // `start` fills it in — so does this.
+            ActVerbKind::Open | ActVerbKind::Close => Timing::Door { remaining: 0.0 },
             _ => Timing::Instant,
         };
         Self {
@@ -341,9 +351,15 @@ impl LeafAct {
 impl Act for LeafAct {
     fn start(&mut self, ctx: &mut ActCtx<'_>) {
         self.started = true;
-        if let Timing::CamFocus { started_at } = &mut self.timing {
+        match &mut self.timing {
             // `CameraFocusAct::start` 0x633E20 stamps the clock and asks the camera to fly.
-            *started_at = ctx.time;
+            Timing::CamFocus { started_at } => *started_at = ctx.time,
+            // C2: `PoL::DoorAct::start` 0x62FFA0 moves the door and takes its duration back.
+            Timing::Door { .. } => {
+                let seconds = super::act_entity::door_start(self.verb, &self.args, ctx);
+                self.timing = Timing::Door { remaining: seconds };
+            }
+            Timing::Instant | Timing::Wait { .. } | Timing::CamFollow => {}
         }
     }
 
@@ -351,6 +367,10 @@ impl Act for LeafAct {
         if !self.logged {
             self.logged = true;
             ctx.record_call(self.verb, self.text.clone(), self.args.clone());
+            // C2: the instant verbs that touch the level do it HERE, in the frame the original's
+            // instant acts run their body and set `done = 1`. `open`/`close` are absent by design —
+            // their work happened in `start` above.
+            super::act_entity::perform(self.verb, &self.args, ctx);
         }
         match &mut self.timing {
             Timing::Instant => self.done = true,
@@ -368,6 +388,14 @@ impl Act for LeafAct {
                 }
             }
             Timing::CamFollow => {}
+            // C2: `PoL::DoorAct::update` 0x630040 is `wait`'s countdown over the remainder `start`
+            // took off the door.
+            Timing::Door { remaining } => {
+                *remaining -= dt;
+                if *remaining <= 0.0 {
+                    self.done = true;
+                }
+            }
         }
     }
 
