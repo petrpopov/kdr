@@ -493,6 +493,51 @@ impl<'a> UiBuilder<'a> {
         index
     }
 
+    /// ⭐ D3 ≙ a `DDBLT_COLORFILL` blit — a rectangle of one flat colour, with no picture behind
+    /// it.
+    ///
+    /// The original has exactly this primitive and reaches it through DirectDraw rather than
+    /// through a widget: `sub_474BF0` (`0x474BF0`), the fill of `ScriptSceneScreen::Curtain`, is
+    /// disassembled at `0x474C28..0x474C64` as
+    ///
+    /// ```text
+    /// memset(&fx, 0, 0x64); fx.dwSize = 0x64; fx.dwFillColor = 0   ; [ebp-0x94] = fx + 80
+    /// surface->vt[5](0, 0, 0, 0x400 /* DDBLT_COLORFILL */, &fx)
+    /// ```
+    ///
+    /// So the seam is this port's (a quad list instead of a surface), and the pixels are the
+    /// original's. Implemented with a 1x1 opaque-white texel that the quad's colour modulates,
+    /// which is the only quad shape [`super::ui_pass`] knows; it is the one place in this module
+    /// where a source rectangle is STRETCHED rather than blitted 1:1, and it is safe precisely
+    /// because the source is uniform.
+    pub fn fill(&mut self, color: [f32; 4], dst: Rect, clip: Rect) {
+        let out = intersect(dst, clip);
+        if is_empty_rect(out) {
+            return;
+        }
+        let texture = self.solid_slot();
+        self.frame.quads.push(UiQuad {
+            texture,
+            dst: out,
+            src: [0, 0, 1, 1],
+            color,
+            blend: UiBlend::Picture,
+        });
+    }
+
+    /// The 1x1 white texel every [`Self::fill`] of one frame shares. Keyed under a name no asset
+    /// path can collide with, since a logical path always carries an extension.
+    fn solid_slot(&mut self) -> usize {
+        const SOLID: &str = "#solid";
+        if let Some(index) = self.slots.get(SOLID) {
+            return *index;
+        }
+        let image = Arc::new(
+            DecodedTexture::new(1, 1, vec![0xFF; 4]).expect("a 1x1 RGBA texel is always valid"),
+        );
+        self.slot(SOLID, &image)
+    }
+
     /// One picture at `(x, y)`, its own size, clipped. Silently draws nothing for a picture the
     /// cache does not hold, which is exactly what an unloaded `WidgetImage` does in the original
     /// (`sub_460320` answers `0` for a null surface).
