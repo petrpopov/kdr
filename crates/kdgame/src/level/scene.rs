@@ -29825,17 +29825,37 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// committed to), so without the force this test would measure nothing at all. That it has to
     /// be forced is itself worth knowing.
     ///
-    /// ⭐ **C4: the campaign is emptied for the duration of this test, and that is a FINDING, not a
-    /// convenience.** The subject here is the civilian AI, and since task C4 wired the script engine
-    /// into the level, `china_town`'s own trigger `china_train_01_spawn` seats two buses
-    /// (`spawnz(city_bus_02)`, `spawnz(city_bus_02_2)`) on the very first turn — and with those two
-    /// extra bodies standing on the map **not one of the five bots walks at all**. Measured three
-    /// ways: with the bodies seated the turn ends with all 26 civilians spent and none of 51..55
-    /// moved; with the same bodies seated and marked gone, every bot walks as before; the bodies'
-    /// TEAM makes no difference. So it is their mere presence, through
-    /// `BotWorld::reachable_cells`/`roll_int`, and it is a defect of the bot machine rather than of
-    /// the wiring. Named in the C4 report for a task of its own; here the campaign is replaced by an
-    /// empty one so that this test keeps measuring what it was written to measure.
+    /// ⭐ **C4: the campaign is emptied for the duration of this test.** Since task C4 wired the
+    /// script engine into the level, `china_town`'s own trigger `china_train_01_spawn` seats two
+    /// buses (`spawnz(city_bus_02)`, `spawnz(city_bus_02_2)`) on the very first turn, and with them
+    /// on the map the number of bots that walk drops from 1 of 5 to 0 of 5 — which is exactly the
+    /// number this test asserts on.
+    ///
+    /// ⚠️ **The note that stood here blamed the buses' mere presence, «through
+    /// `BotWorld::reachable_cells`/`roll_int`». That reading is WRONG, and it was measured out on
+    /// 2026-08-19:**
+    ///
+    /// * `reachable_cells` is never empty and hardly moves. Without the buses the five bots reach
+    ///   1907 / 1467 / 1360 / 1667 / 1451 cells; with them, 1888 / 1447 / 1332 / 1667 / 1451. Two
+    ///   19-cell `huge` footprints take ~20 cells out of ~1500 and seal nothing off;
+    /// * the bots do not walk WITHOUT the buses either — 1 of 5 on the untouched stream. Burning N
+    ///   numbers off [`Self::rng`] instead of seating anything gives 1, 0, 0, 1, 1, 2, 0, 1 moved
+    ///   for N = 1..8, so the count is a coin toss that ANY perturbation re-flips;
+    /// * the same run on `2b658cf`, the commit before session C, also reports 1 of 5 in 3523 frames
+    ///   — identical to this tree with an empty campaign. The defect predates the wiring entirely.
+    ///
+    /// The real cause is [`crate::logic::ai_turn::AiWorld::bot_approach_cell`] answering the
+    /// TARGET'S OWN cell (`oracle/KNOWN_DIVERGENCES.md`, `sub_55CC20`/`sub_55CAA0`).
+    /// [`ai_bot::BotNode`]'s `thinkSearching` sends a bot into `Attack` the moment it sees ANY body
+    /// — and on this map all five see at least one at the top of the turn — after which
+    /// `thinkAttack` walks it at that cell. That cell is occupied by the target itself, so
+    /// [`crate::logic::path::PassField`] refuses to route to it, `walk_to` answers `false`,
+    /// `leave_attack` parks the node in `Rest`, and the body's whole turn is gone. Measured: all 15
+    /// (bot, visible target) pairs on this map route `false` to the target's own cell and `true` to
+    /// its free ring neighbours, and every one of the five nodes ends this turn in `Rest` with a
+    /// `target` set. Closing it needs the cell the engine's `PassFieldCalcer` picks, which no recon
+    /// pass has read — a task of its own. Until then the campaign is replaced by an empty one so
+    /// that this test keeps measuring what it was written to measure.
     #[test]
     fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
         crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
