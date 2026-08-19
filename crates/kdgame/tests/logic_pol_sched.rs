@@ -611,21 +611,26 @@ impl ScriptWorld for SpyWorld {
 /// * провод есть — цепочка `ActQueue::tick(dt, world)` → `ActCtx` крутится с ЧУЖИМ миром,
 ///   не только с [`NoWorld`];
 /// * граница «провод/эффект» видна поимённо, и порядок вызовов повторяет порядок глаголов в
-///   `&`-цепочке: четыре от задачи C1 (`exp`, `money`, `give`, `alignment`), затем пять от шести
-///   глаголов задачи C3 — `enable_level`/`disable_level` дают по пересчёту маски зон каждый
-///   (вторая половина `sub_549CF0`), `movie(intro)` — ролик без уровня после него,
-///   `level(china_town)` — запрос смены уровня, `wingame` — конец игры, и он приходит
-///   **вторым тактом** акта;
-/// * ⛔ семь глаголов задачи C2 (`disappear`, `spawnz`, `destruct`, `open`, `close`,
-///   `force_add_hero`, `remove_hero`) стоят в скрипте ПЕРВЫМИ и обязаны не звать мир вовсе —
-///   «ноль вызовов» для них по-прежнему правда.
+///   `&`-цепочке.
 ///
-/// ⚠️ Он обязан краснеть на каждой задаче сессии C: это и есть его смысл. C1 и C3 свои строки уже
-/// вписали; C2 обязана дописать свои — и НЕ обязана трогать чужие.
+/// После слияния C1, C2 и C3 в мир уходят ВСЕ шестнадцать глаголов сессии C. Три места, где
+/// вызовов не столько же, сколько глаголов, и каждое — факт оригинала, а не случайность:
+///
+/// * `force_add_hero` даёт ДВА вызова, и порядок не косметика: `roster_set` идёт ПЕРЕД
+///   `squad_add`, потому что вступление (`sub_5C62E0`) спрашивает ростер (`sub_5CA0A0`) и
+///   отказывает имени, которого там нет. Переставить их местами — сломать все двенадцать живых
+///   `force_add_hero`;
+/// * `remove_hero` без `force_` ростера не трогает — один вызов;
+/// * `enable_level`/`disable_level` дают по пересчёту маски зон каждый (вторая половина
+///   `sub_549CF0`), а `wingame` зовёт мир **вторым тактом** акта, а не первым.
 ///
 /// ⚠️ `squad_size` в списке нет намеренно: метод берёт `&self`, шпион его записать не может.
 /// Что размер отряда действительно спрашивается у мира, доказывает `logic_pol_world.rs`
 /// (`the_squad_size_comes_from_the_world`).
+///
+/// ⚠️ Тест обязан краснеть на каждой задаче, которая подключает глагол — это и есть его смысл.
+/// C1, C2 и C3 свои строки вписали; задаче C4 менять его НЕ придётся: она даёт миру настоящее
+/// тело, а не новые вызовы.
 #[test]
 fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
     const SOURCE: &str = "
@@ -684,16 +689,24 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
     assert_eq!(
         spy.calls,
         [
+            "disappear",         // disappear(controller)  C2
+            "spawn_by_sys_id",   // spawnz(specops)        C2
+            "destruct",          // destruct(barrel)       C2
+            "door",              // open(gate)             C2, из start
+            "door",              // close(gate)            C2, из start
             "grant_experience",  // exp(200)               C1
             "give_money",        // money(50)              C1
             "give",              // give(pistol)           C1
             "set_alignment",     // alignment(...)         C1
+            "roster_set",        // force_add_hero(loris)  C2, ПЕРЕД вступлением
+            "squad_add",         // force_add_hero(loris)  C2
+            "squad_remove",      // remove_hero(loris)     C2, ростер не трогает
             "refresh_exit_mask", // enable_level(plaza)    C3
             "refresh_exit_mask", // disable_level(sewer)   C3
             "play_movie",        // movie(intro)           C3
             "request_level",     // level(china_town)      C3
             "end_game",          // wingame                C3, вторым тактом
         ],
-        "мир обязан слышать ровно глаголы C1 и C3 — не меньше и, пока C2 не пришла, не больше"
+        "в мир ушёл не тот набор вызовов, который подключён"
     );
 }

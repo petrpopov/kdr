@@ -37,6 +37,7 @@ use super::grid::Grid;
 use super::movepoints::{Gait, Stance};
 use super::spawn::Section;
 use super::spawn_runtime::{Occupancy, PlacedCharacter};
+use std::collections::BTreeSet;
 
 /// `SpawnEntry::team` value marking a body as a squad member (`sub_549160`'s `player`/`p` → the
 /// faction constant `4`).
@@ -194,6 +195,139 @@ impl Squad {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.members.is_empty()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// C2: the roster of characters allowed to join
+// ---------------------------------------------------------------------------
+
+/// ≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the
+/// squad. It is not the squad: a name can sit here for a whole episode before its owner joins, and
+/// it stays here after he leaves.
+///
+/// # Why it exists at all, and why nothing joins without it
+///
+/// `[ПСК]` `PoL::HeroAct` (`sub_5D11E0`, `docs/audit/recon-script-06-campaign.md` §Вопрос 6):
+///
+/// ```text
+/// if (add) {
+///     if (force) sub_5C9640(sub_5CA090(), name);   // force_add_hero: write into the roster
+///     e = find(name); if (e) { sub_5C62E0(e, …); }
+/// } else {
+///     if (force) sub_5CA730(sub_5CA090(), name);   // erase from the roster
+///     e = find(name); if (e) sub_5C71A0(e);
+/// }
+/// ```
+///
+/// and `sub_5C62E0` — joining — opens with `sub_5CA0A0(name)`, "is this name in the roster". So
+/// **`add_hero(X)` for a name nobody ever wrote into the roster does nothing, silently**, and
+/// `force_add_hero` is exactly "write it in, then join".
+///
+/// # ⚠️ What is NOT established, and is therefore empty here
+///
+/// **What the roster holds when a new game starts.** The recon did not find the writer that seeds
+/// it, and inventing a seed is prohibited (`docs/REGLAMENT.md`, prohibition 2). It starts empty,
+/// which is honest and which has a stated price: `[ДАН]` the shipped campaign writes `add_hero` 34
+/// times and `force_add_hero` 12, so until the seed is found, those 34 do nothing unless the same
+/// name went through a `force_add_hero` earlier in the run. Recorded in
+/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+///
+/// ⚠️ `force_remove_hero` is not a keyword of the language, so the erase half (`sub_5CA730`) is
+/// unreachable from shipped data: this roster only ever grows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeroRoster {
+    allowed: BTreeSet<String>,
+}
+
+impl HeroRoster {
+    /// An empty roster — see the type's own doc for why that is the honest starting state.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// ≙ `sub_5C9640` — write `sys_id` in. Answers whether it was not there before.
+    pub fn allow(&mut self, sys_id: &str) -> bool {
+        self.allowed.insert(sys_id.to_owned())
+    }
+
+    /// ≙ `sub_5CA730` — strike `sys_id` out. Answers whether it was there.
+    ///
+    /// ⚠️ Unreachable from shipped data (no `force_remove_hero` keyword); here because the original
+    /// has it and a mod could reach it through the same act.
+    pub fn forbid(&mut self, sys_id: &str) -> bool {
+        self.allowed.remove(sys_id)
+    }
+
+    /// ≙ `sub_5CA0A0` — the check the squad-join path opens with before it lets a body in.
+    ///
+    /// ⛔ **Nothing in the port calls it yet**: the join itself is `ScriptWorld::squad_add`, and
+    /// `GameScene`'s implementation of that trait is task C4. Until then this predicate is written
+    /// and unreached — stated here rather than left for the reader to discover, because "written,
+    /// proved, never called" is this project's most repeated defect.
+    #[must_use]
+    pub fn allows(&self, sys_id: &str) -> bool {
+        self.allowed.contains(sys_id)
+    }
+
+    /// Every allowed `sys_id`, in sorted order — for diagnostics and tests.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.allowed.iter().map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.allowed.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.allowed.is_empty()
+    }
+}
+
+/// The single [`HeroRoster`] of a run — ≙ the singleton `sub_5CA090()` returns.
+///
+/// It lives here rather than on `GameScene` because **it outlives a level**:
+/// `docs/audit/recon-script-06-campaign.md` §Вопрос 5 — the squad is global, and so is the list of
+/// who may be in it. `sub_5CA090()` is a process-wide accessor, not a field of the level.
+///
+/// Per THREAD rather than per process, and for the same two reasons
+/// [`crate::logic::pol::runtime`]'s own singleton is: the game runs its logic on one thread, so the
+/// two are the same thing at run time, while `cargo test` gives every test its own thread and
+/// therefore its own clean roster with no ordering between tests.
+///
+/// There is no `init`: unlike the campaign there is nothing to load — the roster is built by the
+/// acts that run, and its starting content is the open question the type's own doc states.
+pub mod roster {
+    use super::HeroRoster;
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// ≙ the object behind `sub_5CA090()`.
+        static ROSTER: RefCell<HeroRoster> = RefCell::new(HeroRoster::new());
+    }
+
+    /// Do something with the roster.
+    ///
+    /// # Panics
+    /// If called re-entrantly (a closure that calls `with` again). Nothing does.
+    pub fn with<R>(body: impl FnOnce(&mut HeroRoster) -> R) -> R {
+        ROSTER.with(|cell| body(&mut cell.borrow_mut()))
+    }
+
+    /// Read the roster without being able to change it.
+    ///
+    /// # Panics
+    /// If called from inside [`with`].
+    pub fn peek<R>(body: impl FnOnce(&HeroRoster) -> R) -> R {
+        ROSTER.with(|cell| body(&cell.borrow()))
+    }
+
+    /// Empty the roster — a new run, or a test that wants the starting state stated out loud.
+    pub fn reset() {
+        ROSTER.with(|cell| *cell.borrow_mut() = HeroRoster::new());
     }
 }
 
@@ -741,6 +875,66 @@ mod tests {
                 "a hex `land` hands out must be marked claimed for the next caller"
             );
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // C2: the roster (`sub_5CA090()`)
+    // -----------------------------------------------------------------------------------------
+
+    /// ⭐ The starting state, stated out loud rather than left implicit: **empty**, because what
+    /// seeds it in the original was never established. The moment recon finds the writer, this
+    /// test is the one that has to change, and it is here so that the change is deliberate.
+    #[test]
+    fn a_fresh_roster_is_empty_and_admits_nobody() {
+        let roster = HeroRoster::new();
+        assert!(roster.is_empty());
+        assert_eq!(roster.len(), 0);
+        for name in ["player", "job", "tony", "loris"] {
+            assert!(
+                !roster.allows(name),
+                "{name} must not be admitted by an unseeded roster"
+            );
+        }
+    }
+
+    #[test]
+    fn writing_a_name_in_is_what_makes_the_join_check_pass() {
+        let mut roster = HeroRoster::new();
+        assert!(roster.allow("job"), "a name not there before");
+        assert!(!roster.allow("job"), "writing it twice changes nothing");
+        assert!(roster.allows("job"));
+        assert!(!roster.allows("tony"));
+        assert_eq!(roster.names().collect::<Vec<_>>(), ["job"]);
+    }
+
+    #[test]
+    fn striking_a_name_out_takes_the_join_check_back() {
+        let mut roster = HeroRoster::new();
+        roster.allow("job");
+        assert!(roster.forbid("job"));
+        assert!(!roster.forbid("job"), "striking out twice changes nothing");
+        assert!(!roster.allows("job"));
+    }
+
+    /// The roster is matched EXACTLY, the way `std::string`'s own `operator<` in the original's set
+    /// matches. Nothing in the recon says the names are folded, so nothing here folds them.
+    #[test]
+    fn roster_names_are_matched_exactly() {
+        let mut roster = HeroRoster::new();
+        roster.allow("Job");
+        assert!(roster.allows("Job"));
+        assert!(!roster.allows("job"));
+    }
+
+    /// The singleton is the one `add_hero` will ask, and a test thread starts it empty.
+    #[test]
+    fn the_roster_singleton_starts_empty_and_remembers_what_is_written_to_it() {
+        roster::reset();
+        assert!(roster::peek(HeroRoster::is_empty));
+        roster::with(|roster| roster.allow("loris"));
+        assert!(roster::peek(|roster| roster.allows("loris")));
+        roster::reset();
+        assert!(!roster::peek(|roster| roster.allows("loris")));
     }
 
     #[test]

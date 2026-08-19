@@ -19,6 +19,7 @@
 //! | [`parse`] | recursive descent over the EBNF of recon §2.2 | `ActScriptParser`, `sub_6105E0` |
 //! | [`act`] | the ten-slot act interface, `&`/`\|`, `sscene`, and a stub per verb | `PoL::*Act`, ~40 classes |
 //! | [`act_world`] | what `exp`/`give`/`money`/`alignment` do TO the level | `PoL::GiveExpAct` &co. |
+//! | [`act_entity`] | what `spawnz`/`disappear`/`destruct`/`open`/`close`/`*_hero` do to the level | `PoL::{Spawn,Disappear,Destruct,Door,Hero}Act` |
 //! | [`act_campaign`] | the six campaign verbs: `enable_level`/`disable_level`, `phase`, `level`, `movie`, `wingame`/`loosegame` | wrappers over the spawner's slots 3/7/8/10 |
 //! | [`sched`] | the queue of top-level acts; only its head runs | `sub_5C27D0`, singleton `dword_7112C0` |
 //! | [`registry`] | one namespace for the campaign, name resolution as a phase | `dword_711328` |
@@ -53,6 +54,7 @@
 
 pub mod act;
 pub mod act_campaign;
+pub mod act_entity;
 pub mod act_world;
 pub mod ast;
 pub mod cond;
