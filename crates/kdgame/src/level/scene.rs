@@ -1822,6 +1822,16 @@ pub struct PopulationPlacement {
     /// Everything that asks "is this body still in the game" goes through
     /// [`Self::is_gone`]/[`GameScene::is_gone`], which is `dead OR vanished`.
     pub vanished: bool,
+    /// ⭐ C5: whether the RENDERER was last told to hold this body back from drawing — the diff
+    /// [`GameScene::take_visibility_changes`] pushes
+    /// [`crate::level::gpu::GpuLevel::set_character_visibility_override`] off, exactly the role
+    /// [`Self::drawn_prop_kind`] plays for the prop in the hand.
+    ///
+    /// Starts `false` and means "what the renderer has been told", not "what is true": a freshly
+    /// built [`crate::level::gpu::GpuLevel`] draws every body it was given, so a body that arrives
+    /// on a new map already [`Self::vanished`] (carried across a level change) still needs its one
+    /// push, and gets it on that map's first frame.
+    pub drawn_hidden: bool,
     /// The body's biography — what `HeroInfoScreen`'s `content` textbox shows.
     pub description: String,
 }
@@ -5433,6 +5443,34 @@ impl GameScene {
         changes
     }
 
+    /// ⭐ C5: every body whose «рисовать ли её» disagrees with what the renderer was last told,
+    /// paired with `visible` — and the record ([`PopulationPlacement::drawn_hidden`]) updated, so
+    /// the next frame pushes nothing. Same diff shape, and for the same reason, as
+    /// [`Self::take_held_kind_changes`]; the receiving flag
+    /// (`crate::level::skin_pass::SkinPass::set_character_hidden`) is sticky, so one push is the
+    /// whole request.
+    ///
+    /// ⛔ **The question asked is [`PopulationPlacement::vanished`], NOT
+    /// [`PopulationPlacement::is_gone`].** They differ by exactly the case that must NOT be hidden:
+    /// a DEAD body is still on the level and still drawn (it is the corpse the player sees), while
+    /// `disappear(X)` took its body off the level altogether — `[ДИЗ]` `PoL::DisappearAct`
+    /// `0x633460` runs `sub_5C6960` per entity and the entity leaves the level registry, mesh and
+    /// all. Asking `is_gone` here would delete every corpse on the map.
+    ///
+    /// ⚠️ The index is a [`PopulationPlacement`] index and is translated by [`Self::drawn_body`] in
+    /// [`Self::take_character_pushes`], like every other push in this file.
+    fn take_visibility_changes(&mut self) -> Vec<(usize, bool)> {
+        let mut changes = Vec::new();
+        for (index, placement) in self.population_placements.iter_mut().enumerate() {
+            if placement.drawn_hidden == placement.vanished {
+                continue;
+            }
+            placement.drawn_hidden = placement.vanished;
+            changes.push((index, !placement.drawn_hidden));
+        }
+        changes
+    }
+
     /// The name a message calls one carried item by: the item card's own `name`
     /// ([`item_common`]), falling back to the `sys_name` for the variants no table backs.
     #[must_use]
@@ -9022,6 +9060,8 @@ impl GameScene {
     /// * `stance_pools` — то, что наставил [`Self::set_stance`] (`sub_449800`).
     /// * `held_kinds` — предметы в руках, сменившиеся с прошлого кадра
     ///   ([`Self::take_held_kind_changes`], `sub_548020`).
+    /// * `visibility` — тела, которые с прошлого кадра ушли с уровня по `disappear(X)`
+    ///   ([`Self::take_visibility_changes`], `PoL::DisappearAct` `0x633460`).
     ///
     /// Тело, которое не рисуется вовсе (торговец, несобравшийся скин), из каждого списка просто
     /// выпадает: рисовать нечего, и слепой пуш в чужой слот — как раз то, чем этот дефект был.
@@ -9033,6 +9073,7 @@ impl GameScene {
         let shot = self.take_shot_action();
         let stances: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
         let held = self.take_held_kind_changes();
+        let visibility = self.take_visibility_changes();
         CharacterPushes {
             transforms: facing
                 .into_iter()
@@ -9054,6 +9095,10 @@ impl GameScene {
             held_kinds: held
                 .into_iter()
                 .filter_map(|(index, kind)| Some((self.drawn_body(index)?, kind)))
+                .collect(),
+            visibility: visibility
+                .into_iter()
+                .filter_map(|(index, visible)| Some((self.drawn_body(index)?, visible)))
                 .collect(),
         }
     }
@@ -16385,6 +16430,8 @@ struct CharacterPushes {
     actions: Vec<(usize, Action)>,
     stance_pools: Vec<(usize, StancePools)>,
     held_kinds: Vec<(usize, Option<usize>)>,
+    /// ⭐ C5: `(рисуемое тело, рисовать ли его)` — [`GameScene::take_visibility_changes`].
+    visibility: Vec<(usize, bool)>,
 }
 
 /// Result of [`load_population`]: every distinct skin+material set the level's population needs,
@@ -17188,6 +17235,9 @@ fn load_population(
                 corpse: None,
                 // C2: on the level. Only `disappear(X)` ever sets this.
                 vanished: false,
+                // C5: the renderer has not been told to hide anybody yet -- it draws every body
+                // this load hands it.
+                drawn_hidden: false,
                 // The overlay, not the table -- see the `locale2` binding's own comment. `people`
                 // first and `tech` second, matching every other row lookup in this literal; a
                 // missing key yields an empty biography, which is what the original shows too
@@ -19685,6 +19735,13 @@ impl GpuScene for GameScene {
             // (`Self::take_held_kind_changes`), so a still level pushes nothing at all.
             for (index, kind) in character_pushes.held_kinds {
                 gpu.set_character_held_kind_override(index, kind);
+            }
+            // ⭐ C5 ≙ `PoL::DisappearAct` (`0x633460`): тело, которое скрипт снял с уровня, надо
+            // ещё и перестать рисовать. Оригиналу этот пуш не нужен — он вычёркивает сущность из
+            // реестра вместе с мешем; у порта список рисуемых тел собран на загрузке, поэтому
+            // «нет в реестре» выражается флагом видимости (`GpuLevel::set_character_visibility_override`).
+            for (index, visible) in character_pushes.visibility {
+                gpu.set_character_visibility_override(index, visible);
             }
             // M8.4 ⭐ the HUD and the message pane, over the finished frame. The pictures and
             // glyph atlases are uploaded on first sight and cached by key; the quad list is
