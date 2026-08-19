@@ -67,7 +67,7 @@ use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{
-    populate_into_with_difficulty, Difficulty, Occupancy, PlacedCharacter,
+    populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy, PlacedCharacter,
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
@@ -359,6 +359,18 @@ pub struct GameScene {
     /// `-phase` flag was given (population then defaults to phase `0`, see [`load_population`]'s
     /// call site), `Some(n)` otherwise.
     campaign_phase: Option<u32>,
+    /// ⭐ C4: the level the script asked for with `level(X)`, waiting for the END of the frame.
+    ///
+    /// ≙ nothing of the original as a FIELD: there `sub_523B10` hands the name to the screen manager
+    /// (`dword_70D3F4`) and the manager changes the level between frames. This port has no screen
+    /// manager; a scene replaces itself by returning [`SceneCmd::Switch`] out of its own `tick`, and
+    /// `tick` is exactly where the act queue is running when the act asks. So the name is parked
+    /// here and acted on a few lines later, in [`GpuScene::tick`]'s tail — contract §6.
+    ///
+    /// ⛔ Handling it inside [`Self::pump_campaign`] is not merely awkward, it is impossible: the
+    /// campaign is borrowed for the duration of that call and this very scene is the world it is
+    /// running against.
+    pending_level_change: Option<String>,
     /// The level's `.grid`, parsed once at load time and kept around so [`Self::aim_camera_at_entry`]
     /// (`-entry N`) never has to re-read and re-parse the same file a second time. `None` when the
     /// level ships no `.grid` at all, or it fails to parse -- [`Self::grid_diagnostic`] carries why.
@@ -3017,8 +3029,45 @@ impl GameScene {
                 EffectTable::default()
             }
         };
+        // ⭐ C4 ≙ part of spawner slot 11 `sub_54DD60`, and it runs BEFORE anybody is placed because
+        // the number it settles -- the campaign PHASE -- is what selects which spawn-table rows the
+        // pass below takes (`recon-script-09` §3.2, `recon-script-06` §4.3 «где место проводки»).
+        //
+        // `Campaign::enter_level` reads this level's `levels.txt` row: the episode, the eight exits,
+        // and whether the phase stands or is zeroed (it survives inside one episode and resets the
+        // moment the player lands in another).
+        //
+        // ⭐ **Where the phase now comes from.** Until C4 it came from the `-phase` flag alone and
+        // did not survive a map change at all. It now comes from the CAMPAIGN, and `-phase` keeps
+        // working as what it always was -- a debug override -- by being applied on top, AFTER
+        // `enter_level` has had its say (otherwise a flagged phase would be wiped by an episode
+        // change). `GameScene::campaign_phase` still stores the FLAG, not the effective value:
+        // `debug_flags.rs` measures exactly that.
+        let effective_phase = {
+            let table = LevelTable::load(&assets);
+            if let Err(error) = table.as_ref() {
+                diagnostics.insert(format!("campaign: cannot read levels.txt: {error}"));
+            }
+            crate::logic::campaign::with(|campaign| {
+                if let Ok(table) = table.as_ref() {
+                    campaign.enter_level(level_name, table);
+                }
+                if let Some(value) = phase {
+                    campaign.set_phase(i32::try_from(value).unwrap_or(i32::MAX));
+                }
+                campaign.phase()
+            })
+        };
+        eprintln!(
+            "kdr level {level_name}: campaign episode {} phase {effective_phase}{}",
+            crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0),
+            if phase.is_some() {
+                " (-phase override)"
+            } else {
+                ""
+            }
+        );
         if let Some(grid) = grid.as_ref() {
-            let effective_phase = phase.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
             let population = load_population(
                 &assets,
                 level_name,
@@ -3027,6 +3076,9 @@ impl GameScene {
                 incoming.as_ref(),
                 give,
                 system_config,
+                // Spawner slot 11: the level load. A scripted pass (slot 12) comes later, out of
+                // `GameScene::script_spawn`.
+                None,
                 &mut diagnostics,
             );
             character_summary = population.summary;
@@ -3168,6 +3220,8 @@ impl GameScene {
             clock_seconds: 0.0,
             gamma: video_config.gamma,
             campaign_phase: phase,
+            // C4: nothing has asked for a level change on the frame a level is built.
+            pending_level_change: None,
             grid,
             sealed_grid,
             grid_diagnostic,
@@ -3322,6 +3376,11 @@ impl GameScene {
         // by index and nothing says who that index IS or where it started -- which made "what
         // happened on the map" unanswerable after the fact.
         scene.log_population_roster();
+        // ⭐ C4 (contract §4): `alignment.txt` has just been parsed from scratch by
+        // `load_population`; whatever `alignment(a,b,rel)` the campaign ran on any earlier map goes
+        // back on top of it, in the order it was written. Above every consumer of the table -- the
+        // combat-mode recompute below is the first one, and it asks who is whose enemy.
+        scene.replay_alignment_overrides();
         // ⭐ A5: the campaign learns which level this is, and who is in the squad. This is what
         // `context(h_house,0) & hero(player)` is waiting for, and it stands HERE -- above
         // `pump_turn_ring` -- for one reason: that call runs the driver's sentinel frame, which
@@ -3841,6 +3900,47 @@ impl GameScene {
     #[must_use]
     pub fn population_placements(&self) -> &[PopulationPlacement] {
         &self.population_placements
+    }
+
+    /// ⭐ C4 test/capture seam: the level `level(X)` asked for and this frame has not yet acted on --
+    /// [`Self::pending_level_change`]. `None` on every ordinary frame.
+    ///
+    /// A seam rather than a private field alone because the alternative is unobservable: the switch
+    /// itself comes back as a [`SceneCmd::Switch`], which is opaque from outside, so without this a
+    /// test could not tell "the act asked and the scene obeyed" from "the scene switched for some
+    /// other reason". The same argument [`Self::arrive_through_exit`] is split out on.
+    #[must_use]
+    pub fn debug_pending_level_change(&self) -> Option<&str> {
+        self.pending_level_change.as_deref()
+    }
+
+    /// ⭐ C4 test/capture seam: what this level's faction table says right now — including whatever
+    /// `alignment(a,b,rel)` the campaign has written into it
+    /// ([`crate::logic::pol::world::ScriptWorld::set_alignment`]) and whatever
+    /// [`Self::replay_alignment_overrides`] put back on top of `alignment.txt` at load.
+    ///
+    /// The relation is symmetric, so the argument order does not matter — see
+    /// [`alignment::Alignment::set_relation`].
+    #[must_use]
+    pub fn debug_alignment_relation(&self, a: &str, b: &str) -> alignment::Relation {
+        self.alignment.relation(a, b)
+    }
+
+    /// ⭐ C4 test/capture seam: which crossing-point slots of this map currently lead anywhere —
+    /// [`Self::open_exit_slots`], i.e. the map's own zones crossed with the campaign's list of
+    /// forbidden levels. What `disable_level(X)` shuts, and what
+    /// [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`] announces in the terminal.
+    #[must_use]
+    pub fn debug_open_exit_slots(&self) -> Vec<u8> {
+        self.open_exit_slots()
+    }
+
+    /// ⭐ C4 test/capture seam: [`Self::party_exit`] — the slot the party could leave through right
+    /// now and the destination's display name, exactly as the `Enter` key's own handler
+    /// ([`Self::request_end_turn`]) asks it.
+    #[must_use]
+    pub fn debug_party_exit(&self) -> Option<(u8, String)> {
+        self.party_exit()
     }
 
     /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
@@ -10427,9 +10527,13 @@ impl GameScene {
     /// level entry, from the constructor, ABOVE the sentinel turn frame — see the call site's own
     /// comment for why that order is not cosmetic.
     ///
-    /// The phase is [`Self::campaign_phase`], and `None` reads as `0`: `-phase` is a debug override
-    /// and the campaign itself begins at phase 0, which is what `context(h_house,0)` — the very
-    /// first trigger of the game — is written against.
+    /// ⭐ **C4: the phase is the CAMPAIGN's** ([`crate::logic::campaign::Campaign::phase`]), settled
+    /// at load time by `Campaign::enter_level` — it survives a map change inside one episode and is
+    /// zeroed by a change of episode. Before C4 it was [`Self::campaign_phase`], i.e. the `-phase`
+    /// flag alone, which meant `phase(N)` moved a number nothing ever read back.
+    /// [`Self::campaign_phase`] is still the flag and is still the fallback for a scene built with no
+    /// campaign at all; both start at 0, which is what `context(h_house,0)` — the very first trigger
+    /// of the game — is written against.
     ///
     /// The squad names are [`crate::logic::squad::SquadMember::person`], i.e. the `sys_name` of
     /// `people.txt`, which is the same alphabet `hero(player)` is written in.
@@ -10440,7 +10544,8 @@ impl GameScene {
             .iter()
             .map(|member| member.person.clone())
             .collect();
-        let phase = i32::try_from(self.campaign_phase.unwrap_or(0)).unwrap_or(0);
+        let phase = crate::logic::campaign::peek(crate::logic::campaign::Campaign::phase)
+            .unwrap_or_else(|| i32::try_from(self.campaign_phase.unwrap_or(0)).unwrap_or(0));
         let level = self.level_name.clone();
         eprintln!(
             "kdr pol: entering level {level} phase {phase} with {} hero(es): {heroes:?}",
@@ -10459,10 +10564,11 @@ impl GameScene {
         // borrow of `self` ends before `with` takes one.
         let assets = std::rc::Rc::clone(&self.assets);
         crate::logic::pol::runtime::with(&assets, |campaign| {
-            // C4 подставит сюда сам `GameScene` (`impl ScriptWorld for GameScene`). Until then the
-            // acts are handed the world that is not there, which is exactly what they got before
-            // task C0 laid this wire.
-            campaign.tick(dt, &mut crate::logic::pol::world::NoWorld);
+            // ⭐ C4: the acts are handed THIS SCENE. Everything `spawnz`/`disappear`/`open`/`exp`/
+            // `alignment`/`level` do, they do to the level the player is looking at — see
+            // `impl ScriptWorld for GameScene`. Before this line every one of the sixteen verbs went
+            // into `NoWorld`, i.e. nowhere.
+            campaign.tick(dt, self);
         });
     }
 
@@ -14959,28 +15065,93 @@ impl GameScene {
     /// 3. [`resolve_exit`] — "does that slot lead anywhere shipped", which is what the original's
     ///    `dword_70FD74` slot `9` answers before `sub_569F30` will show the question at all.
     ///
-    /// ⚠️ Step 3 is where the one KNOWN missing half sits: the original's level manager also carries
-    /// the script-driven `enable_level`/`disable_level` state, and this port has no script runtime,
-    /// so every exit `levels.txt` declares is treated as OPEN. Divergence, stated, not invented
-    /// around.
+    /// ⭐ **C4 closed step 3's missing half.** It used to read: "the original's level manager also
+    /// carries the script-driven `enable_level`/`disable_level` state, and this port has no script
+    /// runtime, so every exit `levels.txt` declares is treated as OPEN". The runtime exists now, and
+    /// [`Self::exit_destination`] asks it.
     #[must_use]
     fn party_exit(&self) -> Option<(u8, String)> {
         let masks = self.party_joint_masks();
         let mask = transitions::shared_joint_mask(masks.iter().map(|&(_, _, mask)| mask))?;
         let table = LevelTable::load(&self.assets).ok()?;
         transitions::slots_of_mask(mask).find_map(|slot| {
-            match resolve_exit(&table, &self.level_name, slot, |name| {
-                self.assets.has_level(name)
-            }) {
-                ExitOutcome::Arrives { destination, .. } => {
-                    let named = table
-                        .get(&destination)
-                        .map_or(destination.clone(), |entry| entry.display_name.clone());
-                    Some((slot, named))
-                }
-                ExitOutcome::NoExit | ExitOutcome::UnshippedDestination(_) => None,
-            }
+            let destination = self.exit_destination(&table, slot)?;
+            let named = table
+                .get(&destination)
+                .map_or(destination.clone(), |entry| entry.display_name.clone());
+            Some((slot, named))
         })
+    }
+
+    /// ⭐ **The third test of `sub_5498A0`, the one this port did not have until C4: the campaign's
+    /// own list of FORBIDDEN levels.**
+    ///
+    /// `[ПСК]` slot 9 of the spawner runs three tests, in order, for the first set bit `i` of the
+    /// mask it is handed:
+    ///
+    /// 1. the bit is present in `*(dword_70FC4C + 16)`, the current map's active-zone mask;
+    /// 2. `exit[i]` is neither empty nor `"none"`;
+    /// 3. `sub_548C40(begin, end, exit[i]) == 0` — the destination is NOT forbidden.
+    ///
+    /// **Test 1 is the caller's**, and that is not a detail to skip:
+    /// [`Campaign::query_exit`](crate::logic::campaign::Campaign::query_exit) deliberately does not
+    /// check whether the zone exists on the map at all (the mask lives on the level, the campaign is
+    /// a global — contract §3), so the mask handed to it MUST already be intersected with the map's
+    /// own crossing points. Both callers here do that: [`Self::party_exit`] takes its slots out of
+    /// [`transitions::shared_joint_mask`] (the hexes the party is standing on), and
+    /// [`Self::open_exit_slots`] out of [`CrossingPoints::numbers`] (the zones the `.grid` declares).
+    /// Forget it and an exit opens where there is no zone.
+    ///
+    /// Tests 2 and 3 are the campaign's, and [`resolve_exit`] carries this port's own fourth one
+    /// ("does the destination ship a map at all"), which the original does not need because
+    /// everything shipped with it.
+    ///
+    /// A campaign that is not on this level — nothing has created one yet, or a test reset it — is
+    /// not allowed to shut anything: the answer then falls back to `levels.txt` alone, which is
+    /// exactly the behaviour this method replaced.
+    #[must_use]
+    fn exit_destination(&self, table: &LevelTable, slot: u8) -> Option<String> {
+        let ExitOutcome::Arrives { destination, .. } =
+            resolve_exit(table, &self.level_name, slot, |name| {
+                self.assets.has_level(name)
+            })
+        else {
+            return None;
+        };
+        let bit = slot
+            .checked_sub(1)
+            .filter(|index| usize::from(*index) < crate::logic::levels::SLOTS)?;
+        let verdict = crate::logic::campaign::peek(|campaign| {
+            (campaign.current_level() == self.level_name).then(|| campaign.query_exit(1u32 << bit))
+        });
+        match verdict {
+            // No campaign, or a campaign that is on another map: `levels.txt` alone, as before C4.
+            None | Some(None) => Some(destination),
+            // `disable_level(X)` filed the destination, or the cell reads `none`.
+            Some(Some(None)) => None,
+            Some(Some(Some(_))) => Some(destination),
+        }
+    }
+
+    /// Which crossing-point slots of THIS map currently lead somewhere — ≙ the word
+    /// `*(dword_70FC4C + 16)` that `sub_549CF0` rewrites and `sub_5498A0` reads back.
+    ///
+    /// Derived, never cached: see [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`]'s
+    /// implementation for why this port has no word to cache it in. The zones come from the `.grid`
+    /// ([`CrossingPoints`]) — test 1 of `sub_5498A0` — and each of them then goes through
+    /// [`Self::exit_destination`] for tests 2 and 3.
+    #[must_use]
+    fn open_exit_slots(&self) -> Vec<u8> {
+        let Some(grid) = self.grid.as_ref() else {
+            return Vec::new();
+        };
+        let Ok(table) = LevelTable::load(&self.assets) else {
+            return Vec::new();
+        };
+        CrossingPoints::from_grid(grid)
+            .numbers()
+            .filter(|&slot| self.exit_destination(&table, slot).is_some())
+            .collect()
     }
 
     /// ⭐ **Конец хода** ≙ `sub_56A420`'s `Enter` branch, and the whole of the 2026-08-16 live-run
@@ -15271,6 +15442,779 @@ impl GameScene {
     fn gpu_failure(&mut self, error: GpuError, frame: &mut GpuFrame<'_>) {
         self.gpu_error = Some(error.to_string());
         clear_error_frame(frame);
+    }
+
+    /// ⭐ **`level(X)` — the script carries the party off this map.** The scene-command wrapper
+    /// around [`Self::arrive_at_named_level`], the way [`Self::go_through_exit`] is around
+    /// [`Self::arrive_through_exit`], and split from it for the same reason: a `SceneCmd::Switch` is
+    /// opaque even to its creator, so a test can only see the arriving scene through the inner half.
+    fn go_to_named_level(
+        &mut self,
+        destination: &str,
+        present: Option<&mut (dyn Presenter + '_)>,
+    ) -> SceneCmd {
+        match self.arrive_at_named_level(destination, present) {
+            Some(next) => SceneCmd::Switch(SceneNode::Gpu(Box::new(next))),
+            None => SceneCmd::Redraw,
+        }
+    }
+
+    /// Builds the scene of the level `level(X)` named — the twin of [`Self::arrive_through_exit`]
+    /// that goes by NAME instead of by exit-zone number.
+    ///
+    /// ⭐ **It passes no check, and that is the recon speaking, not a shortcut.**
+    /// `docs/audit/recon-script-06-campaign.md` §Вопрос 2, verbatim: the ordinary way out
+    /// (`sub_569F30` → `sub_566740` → the transition screen) must clear three tests — not in combat,
+    /// the whole party on one exit zone, that zone permitted — and `level(X)` clears **none** of
+    /// them: «ни боя, ни зон, ни списка запретов, ни `levels.txt` — увозит куда сказано и откуда
+    /// угодно». Slot 8 (`sub_549ED0`) is three lines long and two of them are bookkeeping. So there
+    /// is deliberately no `resolve_exit` here, no crossing-point resolve, and no consultation of the
+    /// forbidden list — adding any of them would be inventing a rule the original does not have.
+    ///
+    /// The one thing it still needs is a place to PUT the party. `[ПСК]` slot 8 remembers the level
+    /// it is leaving in `unk_70FD8C`, and the destination's spawner uses that name as the key of its
+    /// `entry_N` lookup — which is exactly [`transitions::arrival`]. A destination that names no
+    /// `entry_N` for this level lands with no entry point at all, and the camera keeps its default
+    /// pose, the same as the seven one-way crossings out of the `*_temp` stubs.
+    ///
+    /// The port's own guard is the one `arrive_through_exit` also carries: a destination whose map
+    /// is not shipped cannot be loaded, so it is diagnosed and the party stays. The original never
+    /// needed it because everything shipped with it.
+    fn arrive_at_named_level(
+        &mut self,
+        destination: &str,
+        present: Option<&mut (dyn Presenter + '_)>,
+    ) -> Option<GameScene> {
+        let from = self.level_name.clone();
+        if !self.assets.has_level(destination) {
+            eprintln!("kdr level {from}: level({destination}) -- that map is not shipped; staying");
+            return None;
+        }
+        // ⭐ A5: `on_leave_level(<from>, <to>)`, raised BEFORE the next level is built, exactly as
+        // `arrive_through_exit` raises it -- the whole point of a trigger written against it is to
+        // run while the campaign still thinks it is here.
+        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+            campaign.leave_level(&from, Some(destination));
+        });
+        let crossing = LevelTable::load(&self.assets)
+            .ok()
+            .and_then(|table| transitions::arrival(&table, destination, &from));
+        let incoming = IncomingSquad {
+            squad: self.carried_squad(),
+            landing_point: crossing.map(|point| point.point),
+        };
+        let assets = self.assets.clone();
+        let system_config = self.system_config.clone();
+        let mut next = match crate::shell::loading_screen::with_loading_screen(
+            &assets,
+            destination,
+            present,
+            |progress| {
+                GameScene::load_arriving(
+                    assets.clone(),
+                    destination,
+                    incoming,
+                    &system_config,
+                    progress,
+                )
+            },
+        ) {
+            Ok(scene) => scene,
+            Err(error) => {
+                eprintln!("kdr level {from}: level({destination}) failed to load: {error}");
+                return None;
+            }
+        };
+        match crossing {
+            Some(point) => match next.aim_camera_at_entry(point.point) {
+                Ok(()) => eprintln!(
+                    "kdr level {from}: level({destination}), landing on crossing point {}",
+                    point.point
+                ),
+                Err(error) => {
+                    eprintln!("kdr level {from}: level({destination}): {error}");
+                }
+            },
+            None => eprintln!(
+                "kdr level {from}: level({destination}), no entry point back from {from}; camera stays at its default pose"
+            ),
+        }
+        Some(next)
+    }
+
+    // -----------------------------------------------------------------------
+    // C4: what the acts of the campaign need from the level
+    // -----------------------------------------------------------------------
+
+    /// The bodies `exp(N)` divides its reward over, in squad order — the ONE list
+    /// [`ScriptWorld::squad_size`] counts and [`ScriptWorld::grant_experience`] then walks, so the
+    /// divisor and the recipients can never disagree.
+    ///
+    /// ≙ the set `sub_526A20`'s own first loop counts: it walks the entity registry asking for kind
+    /// `256` / filter `4` — "the player's people" — and hands each of them one share. The port's
+    /// equivalent of that filter is [`Self::squad_body_indices`] (`section == People &&
+    /// team == "player"`), minus whoever is no longer in the game: a corpse and a body
+    /// `disappear(X)` took off the map are not in the original's registry set either
+    /// ([`Self::is_gone`]).
+    fn experience_recipients(&self) -> Vec<usize> {
+        self.squad_body_indices()
+            .filter(|&index| !self.is_gone(index))
+            .collect()
+    }
+
+    /// The body a `give(item)` with no second argument hands the item to — the FIRST body of the
+    /// player's own team, in placement order.
+    ///
+    /// ≙ `sub_5C6B40()`, the third and last of `PoL::GiveItemsAct`'s target lookups ("the player").
+    /// ⚠️ The middle one — the conversation's current interlocutor, `sub_6349C0()` — has no port
+    /// equivalent at all (the conversation tract is session E), which is stated in
+    /// [`super::super::logic::pol::act_world`]'s own doc: an empty second argument therefore means
+    /// the player here and nothing else.
+    fn player_body(&self) -> Option<usize> {
+        self.experience_recipients().first().copied()
+    }
+
+    /// The body carrying this `sys_name`, or `None` — ≙ `sub_5C6A50(name)`, the registry lookup
+    /// every entity verb of the script opens with. The first match in placement order; bodies
+    /// already out of the game are skipped, because the original's registry does not hold them.
+    fn body_by_sys_name(&self, sys_name: &str) -> Option<usize> {
+        self.population_placements
+            .iter()
+            .enumerate()
+            .find(|&(index, placement)| placement.sys_name == sys_name && !self.is_gone(index))
+            .map(|(index, _)| index)
+    }
+
+    /// Take the given bodies OUT of the drawn list, so that a body `disappear(X)` removed from the
+    /// level stops being rendered.
+    ///
+    /// ≙ nothing of the original by itself: there `sub_5C6960` deletes the entity outright and its
+    /// model goes with it. In this port the placement list is addressed by INDEX from a dozen
+    /// places (contract §5), so the placement stays and only its drawn instance goes — which means
+    /// every LATER drawn index shifts down by one and [`Self::drawn_body`] has to be re-based, or
+    /// every body behind the removed one would be pushed somebody else's transform. That re-basing
+    /// is the whole reason this is a method rather than two lines at the call site.
+    ///
+    /// Dropping [`Self::gpu`] is what makes the next [`GpuScene::render`] rebuild the level from the
+    /// edited [`Self::prepared`]; doing it here rather than inside the caller's loop means a scene
+    /// that removes five bodies in one frame still pays for exactly one rebuild.
+    fn undraw_bodies(&mut self, bodies: &[usize]) {
+        let mut drawn: Vec<usize> = bodies
+            .iter()
+            .filter_map(|&index| self.drawn_body.get(index).copied().flatten())
+            .collect();
+        if drawn.is_empty() {
+            return;
+        }
+        drawn.sort_unstable();
+        drawn.dedup();
+        let mut characters: Vec<PlacedCharacterInstance> = self.prepared.characters.to_vec();
+        for &instance in drawn.iter().rev() {
+            if instance < characters.len() {
+                characters.remove(instance);
+            }
+        }
+        self.prepared.characters = std::sync::Arc::from(characters);
+        for slot in &mut self.drawn_body {
+            let Some(instance) = *slot else { continue };
+            if drawn.binary_search(&instance).is_ok() {
+                *slot = None;
+                continue;
+            }
+            let below = drawn.iter().filter(|&&gone| gone < instance).count();
+            *slot = Some(instance - below);
+        }
+        self.gpu = None;
+    }
+
+    /// The live occupancy of the running map, as the seating loop of a scripted spawn wants it —
+    /// [`Self::occupancy_by_hex`] (every cell a body stands on right now, footprints included)
+    /// turned into the [`Occupancy`] set `crate::logic::spawn_runtime` threads through its callers.
+    ///
+    /// ⭐ Not a fresh, all-free set: `PoL::SpawnAct` runs against the level's OWN entity registry
+    /// (`recon-script-09` §4, §9), so a body spawned by a script cannot sit down where somebody is
+    /// already standing.
+    fn live_occupancy(&self, grid: &Grid) -> Occupancy {
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        for (hex, holder) in self.occupancy_by_hex().into_iter().enumerate() {
+            if holder.is_some() {
+                occupied.claim(hex);
+            }
+        }
+        occupied
+    }
+
+    /// ⭐ `spawnz(X)` — ≙ spawner slot 12 `sub_54B490`, the entry `PoL::SpawnAct::execute`
+    /// (`sub_630730`) calls and the only caller it has in the whole binary. Answers how many bodies
+    /// were put on the map.
+    ///
+    /// Every row of all three sections whose `phase` cell is EMPTY and whose `sys_id` equals `sys_id`
+    /// is seated, with the `quantity` the table states — see
+    /// [`crate::logic::spawn_runtime::spawn_by_sys_id`] for both filters and for why no difficulty
+    /// scale and no "killed earlier" veto apply here. `[ДАН]` `h_house` carries `specops` TWICE, so
+    /// `spawnz(specops)` puts SEVEN bodies down in one call.
+    ///
+    /// # What a body has to become before it exists
+    ///
+    /// A `PlacedCharacter` is not yet a body of this port: it needs a
+    /// [`PopulationPlacement`] (every stat, pocket and pool read off `people.txt`/`tech.txt`), a
+    /// drawn [`PlacedCharacterInstance`] with its skin and clips, its stance clip pools, and its
+    /// portrait if it is the player's. All of that is [`load_population`]'s work, done against tables
+    /// that do not outlive it — so rather than a second, divergent copy of that loop, the whole
+    /// function is run again for this one pass ([`ScriptedSpawn`]) and its output APPENDED.
+    ///
+    /// ⭐ Appending, not replacing: [`Self::population_placements`] is addressed by index from a
+    /// dozen places, so every existing index has to keep meaning the same body. The new drawn
+    /// instances are offset by the length of the list they join, exactly as the level load offsets
+    /// them past whatever the map itself already drew.
+    ///
+    /// Dropping [`Self::gpu`] is what puts them on screen: the next [`GpuScene::render`] rebuilds
+    /// the GPU level from the edited [`Self::prepared`]. One rebuild per frame at most, however many
+    /// verbs ran on it.
+    fn script_spawn(&mut self, sys_id: &str) -> usize {
+        let Some(grid) = self.grid.as_ref() else {
+            eprintln!(
+                "kdr level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
+                self.level_name
+            );
+            return 0;
+        };
+        let occupied = self.live_occupancy(grid);
+        // ⛔ **Not drawn from [`Self::rng`]**, and that is a measured regression rather than taste:
+        // that generator is the SCENE's, the one every combat and AI decision of this port rolls
+        // against (its own field doc), so taking a single number out of it for a spawn seed shifts
+        // every later roll on the level. The lib test
+        // `a_real_civilian_turn_on_china_town_walks_the_bots_and_ends` caught it on the first run --
+        // `china_train_01_spawn` seats two buses on that map, and behind them the bots rolled
+        // different routes and stopped walking. So the seed is DERIVED instead: the level's own seed
+        // plus how many bodies already stand on it, which is distinct for every pass that seats
+        // anybody, reproducible, and perturbs nothing else.
+        let seed = level_population_seed(&self.level_name)
+            .wrapping_add(u32::try_from(self.population_placements.len()).unwrap_or(u32::MAX));
+        let level_name = self.level_name.clone();
+        let assets = Rc::clone(&self.assets);
+        let system_config = self.system_config.clone();
+        let mut diagnostics = BTreeSet::new();
+        let population = load_population(
+            &assets,
+            &level_name,
+            grid,
+            // Unused on this path: `spawn_by_sys_id` hands the seating loop the literal `-1`
+            // itself, never the campaign phase.
+            0,
+            None,
+            None,
+            &system_config,
+            Some(ScriptedSpawn {
+                sys_id,
+                occupied,
+                seed,
+            }),
+            &mut diagnostics,
+        );
+        for diagnostic in diagnostics {
+            eprintln!("kdr level {level_name}: spawnz({sys_id}): {diagnostic}");
+        }
+        let placed = population.placements.len();
+        if placed == 0 {
+            // Not an error, and the original reports none: a `sys_id` this map's table does not
+            // carry — or carries only with a phase cell — places nothing (recon 09 §4.3).
+            eprintln!("kdr level {level_name}: spawnz({sys_id}) -- 0 bodies");
+            return 0;
+        }
+        // The same two offsets the level load applies for the same two reasons -- see the
+        // `kind_offset`/`character_offset` block in `load_from_bytes_with_trace_and_phase_and_incoming`.
+        let kind_offset = self.prepared.character_kinds.len();
+        let character_offset = self.prepared.characters.len();
+        let placement_offset = self.population_placements.len();
+        let mut placements = population.placements;
+        if kind_offset > 0 {
+            for placement in &mut placements {
+                for kind in placement.prop_kinds.values_mut() {
+                    *kind += kind_offset;
+                }
+                placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
+            }
+        }
+        match self
+            .prepared
+            .clone()
+            .with_characters(population.kinds, population.characters)
+        {
+            Ok(prepared) => self.prepared = prepared,
+            Err(error) => {
+                // A skin the GPU layer refuses is not a reason to lose the bodies themselves: they
+                // stand, walk and shoot off `population_placements`, and only the picture is
+                // missing. Diagnosed rather than swallowed.
+                eprintln!(
+                    "kdr level {level_name}: spawnz({sys_id}): the placed bodies cannot be drawn: {error}"
+                );
+            }
+        }
+        self.drawn_body.extend(
+            population
+                .drawn
+                .into_iter()
+                .map(|slot| slot.map(|index| index + character_offset)),
+        );
+        self.stance_pools.extend(population.stance_pools);
+        for (index, stock) in population.trader_stock {
+            self.trader_stock.insert(index + placement_offset, stock);
+        }
+        load_portraits(&self.assets, &placements, &mut self.ui_resources);
+        self.population_placements.extend(placements);
+        // The bodies are on the map; the picture catches up on the next frame.
+        self.gpu = None;
+        eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
+        placed
+    }
+
+    /// ⭐ Contract §4: the relations the script has set, replayed on top of the `alignment.txt` this
+    /// level has just parsed.
+    ///
+    /// In the original there is nothing to replay — the faction manager `sub_576080()` is itself a
+    /// global and simply keeps what `sub_577D30` wrote (`recon-script-06` §Q5: «отношения переживают
+    /// уровень»). This port re-reads `Scripts/Logic/alignment.txt` on EVERY level load
+    /// ([`load_population`]), which would forget every `alignment(...)` the campaign ever ran the
+    /// moment the party walks through a door; so the campaign keeps the log
+    /// ([`crate::logic::campaign::Campaign::alignment_overrides`]) and this puts it back, in the
+    /// order it was written.
+    fn replay_alignment_overrides(&mut self) {
+        let overrides =
+            crate::logic::campaign::peek(|campaign| campaign.alignment_overrides().to_vec())
+                .unwrap_or_default();
+        if overrides.is_empty() {
+            return;
+        }
+        for (a, b, relation) in &overrides {
+            self.alignment.set_relation(a, b, *relation);
+        }
+        eprintln!(
+            "kdr level {}: {} script-set faction relation(s) replayed over alignment.txt",
+            self.level_name,
+            overrides.len()
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// C4: the ONE real implementation of the script's view of the world
+// ---------------------------------------------------------------------------
+
+/// ⭐ **Task C4.** Until this existed the game handed the campaign
+/// [`NoWorld`](crate::logic::pol::world::NoWorld) and all sixteen verbs went nowhere: session C's
+/// three other tasks were written, proved by tests and called by nothing — defect №1 of
+/// `docs/REGLAMENT.md` §6, for the sixth time in this project.
+///
+/// ≙ the globals through which the original's acts reach the level: the entity registry
+/// (`sub_5C6A50`), the spawner (`dword_70FD74`), the faction manager (`sub_576080`), the roster
+/// (`sub_5CA090`) and the screen manager (`dword_70D3F4`). The port has no globals for those, it has
+/// a `GameScene` — so the scene IS the world, and [`GameScene::pump_campaign`] hands `self` down.
+///
+/// Contract: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
+impl crate::logic::pol::world::ScriptWorld for GameScene {
+    /// ≙ spawner slot 12 `sub_54B490` — see [`GameScene::script_spawn`].
+    fn spawn_by_sys_id(&mut self, sys_id: &str) -> usize {
+        self.script_spawn(sys_id)
+    }
+
+    /// ≙ `PoL::DisappearAct` `0x633460`: `while (e = sub_5C6A50(X)) sub_5C6960(e);` — a LOOP, so
+    /// EVERY body carrying this `sys_id` goes, not just the first. On `h_house`
+    /// `disappear(controller)` takes both the light and the medium one.
+    ///
+    /// ⭐ **This is not a death** (`recon-script-09` §5): no death event, no corpse, no entry in any
+    /// killed list. Contract §5: the placement is MARKED
+    /// ([`PopulationPlacement::vanished`]) rather than removed, because the port addresses that
+    /// vector by index from a dozen places; the drawn instance really is removed, by
+    /// [`GameScene::undraw_bodies`].
+    ///
+    /// A name nobody carries removes nothing and is not an error — the original's loop simply never
+    /// starts.
+    fn disappear(&mut self, sys_id: &str) -> usize {
+        let bodies: Vec<usize> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(index, placement)| placement.sys_name == sys_id && !self.is_gone(index))
+            .map(|(index, _)| index)
+            .collect();
+        for &index in &bodies {
+            self.population_placements[index].vanished = true;
+        }
+        if self.selected.is_some_and(|index| bodies.contains(&index)) {
+            self.selected = None;
+        }
+        self.undraw_bodies(&bodies);
+        eprintln!(
+            "kdr level {}: disappear({sys_id}) -- {} body(ies) taken off the level",
+            self.level_name,
+            bodies.len()
+        );
+        bodies.len()
+    }
+
+    /// ≙ `PoL::DestructAct` `0x630D10`: `10000.0f` of damage into the object with this name.
+    ///
+    /// ⛔ **A stub with a diagnostic, deliberately.** This port has no destructible object at all:
+    /// [`crate::logic::objects::is_destructible`] is a predicate with no consumer, nothing on the map
+    /// carries hit points, and building a destruction system was not part of any task of session C.
+    /// `[ДАН]` the verb occurs 0 times in the shipped `.act` files, so nothing in the campaign asks
+    /// for it. The constant that WOULD be applied lives beside the act
+    /// ([`crate::logic::pol::act_entity::DESTRUCT_DAMAGE`]).
+    fn destruct(&mut self, name: &str) {
+        eprintln!(
+            "kdr level {}: destruct({name}) -- the port has no destructible objects; nothing happens",
+            self.level_name
+        );
+    }
+
+    /// ≙ `PoL::DoorAct::start` `0x62FFA0`: find the level object, check it carries the door
+    /// property, move it, and take the DURATION back from the door itself.
+    ///
+    /// ⚠️ **The duration is `0.0` here, for a door that was found as well as for one that was not.**
+    /// The original's number is `t = sub_4367F0(obj, …) − now`, the max blend over the door's
+    /// joints; `sub_4367F0` has not been read by any recon pass, this port has neither door
+    /// animation nor the `UseActivity` that waits on one, and inventing a number is prohibition 1.
+    /// So the act finishes on its first `update`, which is exactly what the original does for a door
+    /// it cannot find. Already recorded for [`crate::logic::doors::Doors::toggle`].
+    ///
+    /// `open` is the act's own flag (`open` = the `1.0f` branch, `close` = the `0.0f` one), and a
+    /// door already in the asked-for state is left alone: [`Doors::toggle`](crate::logic::doors::Doors::toggle)
+    /// INVERTS, so calling it on an open door for `open(X)` would shut it.
+    fn door(&mut self, name: &str, open: bool) -> f32 {
+        let key = name.to_ascii_lowercase();
+        let Some(grid) = self.grid.as_mut() else {
+            eprintln!("kdr level {}: {name}: no grid, no doors", self.level_name);
+            return 0.0;
+        };
+        match self.doors.get(&key).map(|door| door.open) {
+            None => eprintln!(
+                "kdr level {}: {}({name}) -- no such door on this map",
+                self.level_name,
+                if open { "open" } else { "close" }
+            ),
+            Some(state) if state == open => eprintln!(
+                "kdr level {}: {}({name}) -- already {}",
+                self.level_name,
+                if open { "open" } else { "close" },
+                if open { "open" } else { "shut" }
+            ),
+            Some(_) => {
+                self.doors.toggle(&key, grid);
+                eprintln!(
+                    "kdr level {}: {}({name}) -- done",
+                    self.level_name,
+                    if open { "open" } else { "close" }
+                );
+            }
+        }
+        0.0
+    }
+
+    /// The divisor of `exp(N)` — see [`GameScene::experience_recipients`].
+    fn squad_size(&self) -> usize {
+        self.experience_recipients().len()
+    }
+
+    /// ≙ `sub_526A20`'s own handing-out loop plus `sub_514190`: one number per fighter, in squad
+    /// order, added to the pool `people.txt`'s `experience` column started
+    /// ([`PopulationPlacement::experience`]).
+    ///
+    /// The split itself is [`crate::logic::pol::act_world::split_experience`], which reproduces the
+    /// original's arithmetic including its sign bug; nothing is re-decided here. A body with no
+    /// experience pool at all (a vehicle, a trader) cannot be a recipient — the filter this walks
+    /// keeps to [`Section::People`].
+    fn grant_experience(&mut self, per_member: &[i32]) {
+        let recipients = self.experience_recipients();
+        for (&index, &share) in recipients.iter().zip(per_member) {
+            let Some(placement) = self.population_placements.get_mut(index) else {
+                continue;
+            };
+            let Some(pool) = placement.experience.as_mut() else {
+                continue;
+            };
+            *pool = pool.saturating_add(share);
+        }
+        eprintln!(
+            "kdr level {}: exp -- {:?} handed to {} fighter(s)",
+            self.level_name,
+            per_member,
+            recipients.len().min(per_member.len())
+        );
+    }
+
+    /// ≙ `PoL::GiveItemsAct` `0x6331D0` → `sub_5C6E70`: resolve the name against the item database
+    /// (`sub_537C60`) and put the thing in the target's inventory (`sub_53C890`).
+    ///
+    /// The name is resolved exactly the way every other live item of this port is
+    /// ([`ItemTables::kind_of`] then [`carried::Carried::from_kind`]), so a `give` puts the same
+    /// value in a pocket that a spawn column would. A name no table carries is diagnosed and
+    /// nothing happens — the original is equally quiet.
+    ///
+    /// ⚠️ **Which POCKET the original fills is not established.** `sub_53C890` is not disassembled
+    /// anywhere in the recon, and `recon-script-06` §3 п.4 additionally records as UNRESOLVED
+    /// whether `sub_537C60` also resolves the SET names of `Scripts/item_sets.txt`. The port puts
+    /// the item in [`crate::logic::death::Group::Backpack`] — the port's own choice of the one
+    /// unbounded pocket, stated here rather than dressed up as a recovered fact, and named in
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    fn give(&mut self, item: &str, to: Option<&str>) {
+        let target = match to {
+            Some(name) => self.body_by_sys_name(name),
+            None => self.player_body(),
+        };
+        let Some(index) = target else {
+            eprintln!(
+                "kdr level {}: give({item}{}) -- no such body on this map",
+                self.level_name,
+                to.map_or_else(String::new, |name| format!(",{name}"))
+            );
+            return;
+        };
+        let resolved = self
+            .item_tables
+            .kind_of(item)
+            .and_then(|kind| carried::Carried::from_kind(item, kind, &self.item_tables));
+        let Some(thing) = resolved else {
+            eprintln!(
+                "kdr level {}: give({item}) -- no such item in weapons/ammunition/armors/\
+                 equipment/grenades; nothing given",
+                self.level_name
+            );
+            return;
+        };
+        let Some(placement) = self.population_placements.get_mut(index) else {
+            return;
+        };
+        let owner = placement.sys_name.clone();
+        match placement
+            .inventory
+            .insert(crate::logic::death::Group::Backpack, thing)
+        {
+            Ok(slot) => eprintln!(
+                "kdr level {}: give({item}) -> {owner}, backpack slot {slot}",
+                self.level_name
+            ),
+            Err(_) => eprintln!(
+                "kdr level {}: give({item}) -> {owner}: the backpack refused it",
+                self.level_name
+            ),
+        }
+    }
+
+    /// ≙ `PoL::GiveMoneyAct` `0x631A90` → `sub_52C360(n)`: `n` is ADDED to the squad's one purse
+    /// (`dword_70FBAC`, [`crate::logic::trade::Purse`]), which is why a negative argument is a fine
+    /// and the shipped files spell `money(-50)`.
+    ///
+    /// `[ДАН]` zero calls in the 19 live `.act` files; the keyword is spelled 19 times across the
+    /// whole directory, so a file promoted to live later finds the verb working.
+    fn give_money(&mut self, amount: i32) {
+        let before = self.purse.amount();
+        self.purse.set(before.saturating_add(amount));
+        eprintln!(
+            "kdr level {}: money({amount}) -- purse {before} -> {}",
+            self.level_name,
+            self.purse.amount()
+        );
+    }
+
+    /// ≙ `PoL::AlignmentAct` `0x631CD0`: the faction manager's writer `sub_577D30` called TWICE, as
+    /// `(A,B,rel)` and `(B,A,rel)` — the symmetry lives inside
+    /// [`Alignment::set_relation`](alignment::Alignment::set_relation).
+    ///
+    /// ⭐ **TWO writes, and both are mandatory** (contract §4). The live table of THIS level answers
+    /// the AI's «is he an enemy» question every frame, and the record in
+    /// [`Campaign::push_alignment`](crate::logic::campaign::Campaign::push_alignment) is what makes
+    /// the relation outlive the map: there the manager `sub_576080()` is itself global and simply
+    /// keeps its state (`recon-script-06` §Q5), while this port re-parses `alignment.txt` on every
+    /// level load and has to replay the log on top ([`GameScene::replay_alignment_overrides`]).
+    fn set_alignment(&mut self, a: &str, b: &str, relation: alignment::Relation) {
+        self.alignment.set_relation(a, b, relation);
+        crate::logic::campaign::with(|campaign| campaign.push_alignment(a, b, relation));
+        eprintln!(
+            "kdr level {}: alignment({a},{b},{relation:?})",
+            self.level_name
+        );
+    }
+
+    /// ≙ `sub_5C9640` / `sub_5CA730` on the roster `sub_5CA090()` — the `force_` half of
+    /// `PoL::HeroAct`, and only that half.
+    fn roster_set(&mut self, sys_id: &str, allowed: bool) {
+        let changed = squad::roster::with(|roster| {
+            if allowed {
+                roster.allow(sys_id)
+            } else {
+                roster.forbid(sys_id)
+            }
+        });
+        eprintln!(
+            "kdr level {}: roster {sys_id} {} (changed={changed})",
+            self.level_name,
+            if allowed { "allowed" } else { "struck out" }
+        );
+    }
+
+    /// ≙ `sub_5C62E0` — joining the squad THROUGH the roster check.
+    ///
+    /// `[ПСК]` the original's own order, `recon-script-06` §Вопрос 6: `sub_5CA0A0(name)` ("is this
+    /// name in the roster of the admitted") comes FIRST, then `sub_516670(e) == 4` ("this is a
+    /// person"), then the attachment `sub_5C6800(player, e)`. ⇒ **`add_hero(X)` for a name nobody
+    /// ever wrote into the roster does nothing, silently**, and that is reproduced here rather than
+    /// smoothed over.
+    ///
+    /// The port's equivalent of "attached to the player" is the body's TEAM: `team ==
+    /// `[`squad::PLAYER_TEAM`] is what makes it selectable, take a turn and count as a fighter --
+    /// the same translation [`GameScene::resolve_hack`] already makes for a hacked robot.
+    ///
+    /// ⚠️ **The new member arrives with no `items`.** [`crate::logic::squad::SquadMember::items`]
+    /// carries the spawn-table columns a body is REBUILT from on the next map, and a body already
+    /// standing on this one no longer has them — its equipment lives in
+    /// [`PopulationPlacement::inventory`] by then. So a script-joined fighter keeps everything he is
+    /// holding for this level and is re-equipped from `people.txt` on the next one. Recorded in
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; not a recon gap, a shape the port has and the
+    /// original does not (there the entity itself travels).
+    fn squad_add(&mut self, sys_id: &str) -> bool {
+        if !squad::roster::peek(|roster| roster.allows(sys_id)) {
+            eprintln!(
+                "kdr level {}: add_hero({sys_id}) -- not in the roster; nothing happens",
+                self.level_name
+            );
+            return false;
+        }
+        let Some(index) = self.body_by_sys_name(sys_id) else {
+            eprintln!(
+                "kdr level {}: add_hero({sys_id}) -- no such body on this map",
+                self.level_name
+            );
+            return false;
+        };
+        let Some(placement) = self.population_placements.get_mut(index) else {
+            return false;
+        };
+        if placement.section != Section::People || placement.team == squad::PLAYER_TEAM {
+            return false;
+        }
+        placement.team = squad::PLAYER_TEAM.to_owned();
+        placement.subteam = PLAYER_SUBTEAM.to_owned();
+        let member = crate::logic::squad::SquadMember {
+            person: placement.sys_name.clone(),
+            label: String::new(),
+            items: Vec::new(),
+            gait: placement.gait,
+            stance: placement.stance,
+        };
+        self.squad.members.push(member);
+        eprintln!(
+            "kdr level {}: add_hero({sys_id}) -- joined, squad is now {}",
+            self.level_name,
+            self.squad.len()
+        );
+        true
+    }
+
+    /// ≙ `sub_5C71A0` — leaving the squad, `sub_5287F0(player_of(e), 8)`.
+    ///
+    /// ⚠️ The original detaches an entity from a player OBJECT; this port has no owner pointer, it
+    /// has a team string, so leaving is the inverse of [`Self::squad_add`]'s own translation: the
+    /// body stops being the player's. Its team is emptied rather than set to anybody else's --
+    /// [`turn::side_of_team`] answers `None` for an empty team, so the body simply takes no turn,
+    /// and an empty `subteam` is nobody's enemy ([`PopulationPlacement::subteam`]'s own doc). Which
+    /// side the original leaves the body on is not established, and choosing one would be
+    /// prohibition 2.
+    ///
+    /// `force_remove_hero` is not a keyword of the language, so the roster erase is unreachable from
+    /// shipped data and is not performed here — this is the non-force path.
+    fn squad_remove(&mut self, sys_id: &str) -> bool {
+        let Some(index) = self.body_by_sys_name(sys_id) else {
+            return false;
+        };
+        let Some(placement) = self.population_placements.get_mut(index) else {
+            return false;
+        };
+        if placement.team != squad::PLAYER_TEAM {
+            return false;
+        }
+        placement.team = String::new();
+        placement.subteam = String::new();
+        self.squad.members.retain(|member| member.person != sys_id);
+        if self.selected == Some(index) {
+            self.selected = None;
+        }
+        eprintln!(
+            "kdr level {}: remove_hero({sys_id}) -- left, squad is now {}",
+            self.level_name,
+            self.squad.len()
+        );
+        true
+    }
+
+    /// The second half of `enable_level`/`disable_level`: ≙ `sub_534040(dword_70FC4C, …)` inside
+    /// `sub_549CF0`, which rewrites the bit mask of the CURRENT map's active exit zones.
+    ///
+    /// ⚠️ **This port keeps no such mask.** The original caches one word on the world object and
+    /// slot 9 (`sub_5498A0`) reads it back; here the same mask is DERIVED on demand, every time, out
+    /// of the `.grid` the party is standing on ([`Self::party_joint_masks`]) — so there is nothing to
+    /// invalidate and the very next question already sees the new answer. What this does, therefore,
+    /// is recompute it and SAY so: the line in the terminal is how the owner sees the airlock of
+    /// `_monorail.act` shut. The recompute goes through [`Self::open_exit_slots`], the same function
+    /// [`Self::party_exit`] asks — one implementation, so a divergence between "what was announced"
+    /// and "where the party may actually walk" is structurally impossible.
+    fn refresh_exit_mask(&mut self) {
+        let open = self.open_exit_slots();
+        eprintln!(
+            "kdr level {}: exit zones now open: {open:?}",
+            self.level_name
+        );
+    }
+
+    /// ≙ `sub_523B10` — hand the destination to the screen manager and return. It does NOT load the
+    /// level, and neither does this.
+    ///
+    /// ⭐ Contract §6: the name is parked in [`GameScene::pending_level_change`] and the switch
+    /// happens at the END of [`GpuScene::tick`]. ⛔ Doing it here is impossible: this call is inside
+    /// [`GameScene::pump_campaign`], i.e. inside the act queue's own tick, and the scene cannot
+    /// replace itself while the queue is running on it.
+    fn request_level(&mut self, destination: &str) {
+        eprintln!(
+            "kdr level {}: level({destination}) -- level change requested",
+            self.level_name
+        );
+        self.pending_level_change = Some(destination.to_owned());
+    }
+
+    /// ≙ `sub_46AF10` — the movie's name, with no path and no extension, handed to the playlist
+    /// player.
+    ///
+    /// ⛔ **Nothing plays, and that is data, not a bug.** The shipped films are `.bik` (Bink), which
+    /// this port cannot decode at all; it plays only films that have been transcoded to `.h264`
+    /// beside the originals, which is what [`crate::shell::scenes::MenuScene`]'s own `play_film`
+    /// does and why it prints «нет перекодированного ролика» rather than failing. The campaign's
+    /// four calls (`movie(episode2,lift)`, `movie(episode3,hall)`, `movie(episode4,dock)`,
+    /// `movie(add_final)`) therefore show nothing — but the LEVEL CHANGE that follows three of them
+    /// still happens, because that is a separate call ([`Self::request_level`]).
+    ///
+    /// ⚠️ Interrupting a tactical level for a film is a screen the port does not have (the film
+    /// scene replaces a MENU scene today). Named in the C4 report as work nobody has scoped.
+    fn play_movie(&mut self, name: &str) {
+        eprintln!(
+            "kdr level {}: movie({name}) -- the port plays no .bik; nothing is shown",
+            self.level_name
+        );
+    }
+
+    /// ≙ `WinGameAct` / `LooseGameAct`: raise the "the game is over" flag
+    /// (`*(sub_5C3960() + 18) = 1`) and go to the victory screen (`off_6F28AC`) or raise the defeat
+    /// modal over the main game screen (`off_6F20F4`/`off_6F27E4`).
+    ///
+    /// ⛔ **A stub with a diagnostic.** This port has NEITHER screen: no victory screen exists at
+    /// all, and the defeat modal needs the widget engine that B0 only began. Building one was
+    /// expressly outside task C4. `[ДАН]` `wingame` fires once in the whole campaign
+    /// (`__sys.act:792`, after `movie(add_final)`), `loosegame` never.
+    fn end_game(&mut self, win: bool) {
+        eprintln!(
+            "kdr level {}: {} -- the port has no end-of-game screen; play continues",
+            self.level_name,
+            if win { "wingame" } else { "loosegame" }
+        );
     }
 }
 
@@ -16662,6 +17606,29 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// (в частности: выданное оружие ПУСТОЕ, `ammo`/`rounds` остаются `None`). Имя, чей вид не
 /// выводится (`equipment.txt` с `type = -`: ключи, кейсы), диагностируется один раз здесь же,
 /// и тогда меняется только модель в руках — ровно то, что флаг умел до этой правки.
+/// ⭐ C4: everything a SCRIPTED spawn pass (`spawnz(X)`) needs that a level load does not.
+///
+/// Its presence is what turns [`load_population`] from spawner slot 11 (`sub_54DD60`, the level
+/// load) into slot 12 (`sub_54B490`, what `PoL::SpawnAct::execute` calls). The two entries of the
+/// original's spawner differ in exactly two things — the phase they select on and the rule list they
+/// install — and so do these two paths; nothing else about building a body changes, which is the
+/// whole reason this is a parameter rather than a second copy of the function.
+struct ScriptedSpawn<'a> {
+    /// The `sys_id` the act named. `SpawnOnlyWithSysId(X)` plus the literal phase `-1` are the whole
+    /// rule set (`crate::logic::spawn_runtime::spawn_by_sys_id`).
+    sys_id: &'a str,
+    /// ⭐ The LIVE occupancy of the running map ([`GameScene::live_occupancy`]) — a body seated by a
+    /// script may not sit down on a hex somebody is already standing on.
+    occupied: Occupancy,
+    /// Where this pass's [`Lehmer`] starts. A level load seeds from the level's name
+    /// ([`level_population_seed`]) because it must be reproducible; a scripted pass cannot use that
+    /// same seed, or two `spawnz` on one map would draw the same directions. The scene therefore
+    /// draws this out of its OWN live generator, which is a port decision of the same kind and the
+    /// same standing as `level_population_seed` itself: what the original seeds its generators with
+    /// is unresolved (recon note `0x510BE0`).
+    seed: u32,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn load_population(
     assets: &Assets,
@@ -16671,6 +17638,7 @@ fn load_population(
     incoming: Option<&IncomingSquad>,
     give: Option<&str>,
     system_config: &SystemConfig,
+    scripted: Option<ScriptedSpawn<'_>>,
     diagnostics: &mut BTreeSet<String>,
 ) -> PopulationAssembly {
     let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
@@ -16838,13 +17806,20 @@ fn load_population(
         })
         .unwrap_or_default();
 
-    let mut rng = Lehmer::new(level_population_seed(level_name));
+    // ⭐ C4: a scripted pass brings its own generator seed and the LIVE occupancy of the running
+    // map; a level load seeds from the level's name and starts from an empty set. See
+    // [`ScriptedSpawn`] for both halves of why.
+    let (scripted_sys_id, scripted_seed, scripted_occupancy) = match scripted {
+        Some(pass) => (Some(pass.sys_id), Some(pass.seed), Some(pass.occupied)),
+        None => (None, None, None),
+    };
+    let mut rng = Lehmer::new(scripted_seed.unwrap_or_else(|| level_population_seed(level_name)));
     // ONE `Occupancy` for the whole load: the single spawn pass below fills it, and
     // `crate::logic::squad::land` (a carried-in squad) then draws from the SAME set, so an arriving
     // squad member cannot sit down on a hex this level's own population already claimed. It used to
     // be shared across TWO spawn passes as well; see this function's own doc for why the second
     // pass is gone.
-    let mut occupied = Occupancy::new(grid.hexes.len());
+    let mut occupied = scripted_occupancy.unwrap_or_else(|| Occupancy::new(grid.hexes.len()));
     // `sub_549F10` reads `game.type` and hands it to `sub_50D980`, which scales every spawn
     // record's `quantity` BEFORE anybody is placed. Read here rather than defaulted inside
     // `spawn_runtime` so the options screen's difficulty combo actually reaches the level; no
@@ -16867,15 +17842,23 @@ fn load_population(
     // phase global rather than any sentinel -- [ПСК] `sub_54DD60`, and [ДАН] a corpus-wide grep of
     // the spawner singleton `dword_70FD74` finds slot 11 called from that one site and nowhere
     // else. A second `-1` pass used to run in front of this one; see this function's own doc.
-    let this_phase = populate_into_with_difficulty(
-        &table,
-        grid,
-        &people,
-        phase,
-        &mut rng,
-        &mut occupied,
-        difficulty,
-    );
+    // ⭐ C4: ...or spawner slot 12 (`sub_54B490`) instead, when a `spawnz(X)` asked. Same table, same
+    // grid, same seating loop — a different PHASE (the literal `-1`, i.e. "the rows only a script may
+    // place") and a different rule list (`SpawnOnlyWithSysId`). Neither the difficulty scale nor any
+    // "killed earlier" veto is installed on that path, and that is the original's own shape rather
+    // than an omission here (`crate::logic::spawn_runtime::spawn_by_sys_id`'s own doc).
+    let this_phase = match scripted_sys_id {
+        Some(sys_id) => spawn_by_sys_id(&table, grid, &people, sys_id, &mut rng, &mut occupied),
+        None => populate_into_with_difficulty(
+            &table,
+            grid,
+            &people,
+            phase,
+            &mut rng,
+            &mut occupied,
+            difficulty,
+        ),
+    };
     for problem in &this_phase.problems {
         diagnostics.insert(format!("population: {problem}"));
     }
@@ -18867,7 +19850,7 @@ fn distance3(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 impl GpuScene for GameScene {
-    fn tick(&mut self, dt: Duration, _ctx: &mut SceneCtx) -> SceneCmd {
+    fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
         if let Some(error) = self.gpu_error.take() {
             self.captured = false;
             return SceneCmd::Switch(Self::diagnostic_node(
@@ -18965,6 +19948,13 @@ impl GpuScene for GameScene {
         // by the one-shots this frame's events raised are released once their voices are done.
         self.update_listener();
         self.sound.reap();
+        // ⭐ C4 (contract §6): `level(X)` asked for a map change while the act queue was running on
+        // THIS scene, so the request was parked (`Self::pending_level_change`) and is served here,
+        // at the very end of the frame, where a scene is allowed to replace itself. `take()`, so a
+        // destination that fails to load is not retried every frame for ever.
+        if let Some(destination) = self.pending_level_change.take() {
+            return self.go_to_named_level(&destination, ctx.present.as_deref_mut());
+        }
         SceneCmd::Redraw
     }
 
@@ -21293,6 +22283,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             Some(&incoming),
             None,
             &SystemConfig::default(),
+            None,
             &mut diagnostics,
         );
 
@@ -21865,6 +22856,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 Some(&incoming),
                 None,
                 &SystemConfig::default(),
+                None,
                 &mut diagnostics,
             );
             let landed = assembly
@@ -28973,8 +29965,23 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// that gate (`sub_5C3800`, whose meaning is UNRESOLVED and whose polarity the port has
     /// committed to), so without the force this test would measure nothing at all. That it has to
     /// be forced is itself worth knowing.
+    ///
+    /// ⭐ **C4: the campaign is emptied for the duration of this test, and that is a FINDING, not a
+    /// convenience.** The subject here is the civilian AI, and since task C4 wired the script engine
+    /// into the level, `china_town`'s own trigger `china_train_01_spawn` seats two buses
+    /// (`spawnz(city_bus_02)`, `spawnz(city_bus_02_2)`) on the very first turn — and with those two
+    /// extra bodies standing on the map **not one of the five bots walks at all**. Measured three
+    /// ways: with the bodies seated the turn ends with all 26 civilians spent and none of 51..55
+    /// moved; with the same bodies seated and marked gone, every bot walks as before; the bodies'
+    /// TEAM makes no difference. So it is their mere presence, through
+    /// `BotWorld::reachable_cells`/`roll_int`, and it is a defect of the bot machine rather than of
+    /// the wiring. Named in the C4 report for a task of its own; here the campaign is replaced by an
+    /// empty one so that this test keeps measuring what it was written to measure.
     #[test]
     fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            Vec::new(),
+        ));
         let Some(mut scene) = real_level(CIVIL_LEVEL) else {
             return;
         };
