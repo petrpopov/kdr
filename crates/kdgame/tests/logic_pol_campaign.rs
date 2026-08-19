@@ -190,10 +190,6 @@ impl ScriptWorld for SpyWorld {
     }
 
     fn say_finish(&mut self) {}
-
-    fn take_spoken(&mut self) -> Vec<String> {
-        Vec::new()
-    }
 }
 
 /// Разобрать исходник и собрать реестр именованных актов.

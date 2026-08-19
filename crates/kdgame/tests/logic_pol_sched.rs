@@ -683,10 +683,6 @@ impl ScriptWorld for SpyWorld {
     fn say_finish(&mut self) {
         self.calls.push("say_finish");
     }
-
-    fn take_spoken(&mut self) -> Vec<String> {
-        Vec::new()
-    }
 }
 
 /// Мир ДОХОДИТ до тела акта, и его зовут ровно те глаголы, которые уже оживлены.
@@ -908,10 +904,6 @@ impl ScriptWorld for TalkingWorld {
 
     fn say_finish(&mut self) {
         self.finished += 1;
-    }
-
-    fn take_spoken(&mut self) -> Vec<String> {
-        Vec::new()
     }
 }
 

@@ -336,6 +336,22 @@ fn walk_it_out(scene: &mut GameScene) -> usize {
     frames
 }
 
+/// ⭐ **E3:** дать скрипту доиграть — иначе гейт 5 (`sub_5C2060`) прилавок не пустит.
+///
+/// Этот тест двигает тела `debug_advance_movement`'ом, то есть кампанию не крутит вовсе, и очередь
+/// актов у него не пустеет сама: в ней с загрузки уровня висит `inc(nturns)`. В живой игре она
+/// пустеет за несколько кадров, поэтому здесь она прокручивается явно.
+fn settle_script(scene: &mut GameScene) {
+    for _ in 0..2000 {
+        if !scene.script_leads_the_game() {
+            return;
+        }
+        // Реплика ждёт игрока: досмотреть и закрыть, иначе очередь стоит вечно.
+        scene.debug_dismiss_line();
+        scene.debug_pump_campaign(Duration::from_millis(50));
+    }
+}
+
 /// ⭐ Гвоздь блока C: боец идёт к торговцу НАСТОЯЩИМ путём, и по прибытии экран открывается САМ, а
 /// партнёром оказывается тот торговец, к которому подошли, — **не первый посаженный на уровне**.
 ///
@@ -361,10 +377,22 @@ fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
             continue;
         };
         assert!(scene.debug_select(walker), "possess_any must allow this");
-        if !scene.debug_trade_with(target) {
+        // ⭐ E3: скрипт не должен вести игру в момент прибытия -- иначе `sub_572110` выходит на
+        // шаге 2 и прилавка не будет (это поведение оригинала, у него свой тест).
+        settle_script(&mut scene);
+        if !scene.debug_use_body(target) {
             continue;
         }
         walk_it_out(&mut scene);
+        if scene.current_screen() != Some("TradeScreen") && scene.script_leads_the_game() {
+            // ⭐ E3, гейт 5: у торговца оказались свои `on_talk`-реплики, и в ЭТОТ клик прилавок
+            // не открывается вовсе -- `sub_572110` выходит на шаге 2. Так ведёт себя оригинал:
+            // сначала разговор, торговля отдельным кликом. Досматриваем и кликаем ещё раз, уже
+            // стоя вплотную (маршрут пустой -> визитор срабатывает сразу).
+            settle_script(&mut scene);
+            scene.debug_use_body(target);
+            walk_it_out(&mut scene);
+        }
         if scene.current_screen() == Some("TradeScreen") {
             opened = Some((target, walker));
             break;
@@ -412,7 +440,7 @@ fn the_screen_stays_shut_while_the_body_is_still_walking() {
             continue;
         };
         assert!(scene.debug_select(walker));
-        if !scene.debug_trade_with(target) || !scene.is_moving() {
+        if !scene.debug_use_body(target) || !scene.is_moving() {
             continue;
         }
         assert_eq!(

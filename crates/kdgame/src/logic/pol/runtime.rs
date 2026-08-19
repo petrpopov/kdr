@@ -162,6 +162,10 @@ pub struct PolRuntime {
     news: NewsPool,
     /// ≙ the three dictionaries the verbs above read. Empty until [`PolRuntime::load_data`] runs.
     data: ScriptData,
+    /// ⭐ **E2:** сколько разговоров начато — ≙ счётчику `QuestServer+148` (`[ДИЗ]` `0x5D0551
+    /// inc dword ptr [ebx+0x94]`). Что оригинал делает с этим числом, разведка не установила;
+    /// здесь оно — наблюдаемый выход тракта [`PolRuntime::talk`].
+    talks: u64,
 }
 
 impl PolRuntime {
@@ -257,6 +261,7 @@ impl PolRuntime {
             journal: QuestLog::new(),
             news: NewsPool::new(),
             data: ScriptData::default(),
+            talks: 0,
         }
     }
 
@@ -462,6 +467,70 @@ impl PolRuntime {
     pub fn object_used(&mut self, what: &str, who: Option<&str>) {
         self.registry.signal_about(SignalKind::Use, what, who);
         self.pump();
+    }
+
+    /// ⭐ **E2.** Боец заговорил с кем-то. ≙ `QuestServer::onTalk` (`sub_5D04B0`, `0x5D04B0`) —
+    /// вид сигнала **3**, ключ — `sys_name` СОБЕСЕДНИКА.
+    ///
+    /// `[ДИЗ]` 0x5D0529…0x5D0575, весь стык:
+    ///
+    /// ```text
+    /// 0x005d0529  mov  eax, [ebp+8]          ; запись события
+    /// 0x005d052c  add  eax, 0x20             ; +32 = STL-строка sys_name ЦЕЛИ
+    /// 0x005d0551  inc  dword ptr [ebx+0x94]  ; ++счётчик разговоров (+148)
+    /// 0x005d056e  push 3                     ; <<< ВИД СИГНАЛА = 3
+    /// 0x005d0570  push dword ptr [ebp-0x10]  ; ключ = sys_name цели
+    /// 0x005d0575  call 0x5cfa60              ; QuestServer::raise(key, kind)
+    /// ```
+    ///
+    /// ⚠️ **Ключ — цель, а не говорящий.** `on_talk(samlee)` срабатывает, когда игрок подошёл к
+    /// Сэм Ли, кто бы из отряда к нему ни подошёл; чей боец это был, язык `.act` назвать не умеет.
+    /// Тот же импульс закрывает и задачу `talk(X)` квеста ([`super::task`]) — у оригинала это два
+    /// подписчика одного сигнала, и здесь тоже.
+    ///
+    /// **Момент — по завершении ПОДХОДА**, до всякого экрана: событие 7 — первый оператор тела
+    /// обоих визиторов `EntityUseManager` (`sub_5723F0` для обычного NPC, `sub_572110` для
+    /// торговца), и у торговца прилавок открывается только ПОСЛЕ него
+    /// (`docs/audit/recon-script-05-dialogs.md` §2.4, §2.8).
+    ///
+    /// ⛔ **Двух вещей, которые оригинал делает следом, здесь нет, и обе названы:**
+    ///
+    /// * **предложение вступить в отряд** (`sub_5C6BF0` + `QuestionBox` `gqs_add_hero`) — функция
+    ///   разведкой не разбиралась, кто именно вербуется, не установлено. Домысливать запрещено
+    ///   (`docs/REGLAMENT.md`, запрет 2), поэтому порт не предлагает никому;
+    /// * **отметка «этот говорил»** (`sub_5CECF0` → множество `QuestServer+152`) — см.
+    ///   [`crate::level::scene::GameScene`]'s `finish_say_window`: у оригинала реплики уходят в
+    ///   ОЧЕРЕДЬ и играются позже, а множество опрашивается здесь же, поэтому его роль целиком
+    ///   берёт на себя третье условие болтовни, [`Self::script_holds_the_game`].
+    pub fn talk(&mut self, target_sys_name: &str) {
+        self.talks += 1;
+        eprintln!(
+            "kdr pol: on_talk({target_sys_name}) -- разговор #{}",
+            self.talks
+        );
+        self.registry.signal(SignalKind::Talk, target_sys_name);
+        self.pump();
+    }
+
+    /// ≙ `sub_5C2060()` — «в очереди планировщика есть хотя бы один акт», прикладной смысл:
+    /// **скрипт сейчас ведёт игру**.
+    ///
+    /// Шесть потребителей у оригинала (`docs/audit/recon-script-10-say-and-modality.md` §2.4); в
+    /// порту первыми появились два: `TradeScreen` не открывается, пока это истинно
+    /// (`sub_572110`, шаг 2), и болтовня `random_phrases.txt` не звучит (`sub_5D04B0`).
+    ///
+    /// ⚠️ НЕ путать с соседним `sub_5C1FF0` — тот отдаёт байт `+8`, реентрантный замок тика
+    /// ([`super::sched::ActQueue::is_held`]).
+    #[must_use]
+    pub fn script_holds_the_game(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    /// Сколько разговоров начато с загрузки — ≙ счётчику `QuestServer+148`, который `sub_5D04B0`
+    /// увеличивает на каждом входе. Наблюдаемый выход тракта для тестов.
+    #[must_use]
+    pub fn talks(&self) -> u64 {
+        self.talks
     }
 
     // -- the frame ----------------------------------------------------------

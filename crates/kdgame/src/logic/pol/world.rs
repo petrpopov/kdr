@@ -306,17 +306,6 @@ pub trait ScriptWorld {
     /// back and restore whatever the show took away. Called exactly once per shown line, in the
     /// frame the window is first found closed.
     fn say_finish(&mut self);
-
-    /// ⭐ **E1.** Which speakers have actually SHOWN a line since the last call, `sys_name` each.
-    ///
-    /// ≙ `sub_5CECF0` (`0x5CECF0`), which files the entity's id in the quest server's set at
-    /// `+152` — but only while a conversation event is running (`QuestServer+145 != 0`), and the
-    /// set is what silences the `random_phrases.txt` chatter for somebody who has just spoken
-    /// (`recon-script-05-dialogs.md` §2.7). In this port the quest server is
-    /// [`super::runtime::PolRuntime`] and the fact "the line was really shown" is known only to the
-    /// world, so the world hands it up rather than the runtime guessing it from the act log —
-    /// contract §5.
-    fn take_spoken(&mut self) -> Vec<String>;
 }
 
 /// The world that is not there: the campaign ticks outside a level too, and in every unit test.
@@ -422,8 +411,4 @@ impl ScriptWorld for NoWorld {
     }
 
     fn say_finish(&mut self) {}
-
-    fn take_spoken(&mut self) -> Vec<String> {
-        Vec::new()
-    }
 }

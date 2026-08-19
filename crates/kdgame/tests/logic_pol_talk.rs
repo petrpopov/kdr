@@ -1,0 +1,244 @@
+//! ⭐ Задачи E2 и E3: тракт разговора — клик по NPC, подход, `on_talk(X)`, и только потом прилавок.
+//!
+//! Разведка: `docs/audit/recon-script-05-dialogs.md` §2.3 (шов от клика), §2.4 (`on_talk`),
+//! §2.8 (торговля). Контракт: `docs/superpowers/specs/2026-08-19-script-engine-session-e-say.md`.
+//!
+//! ⚠️ Каждый тест грузит настоящий уровень и ходит настоящим бойцом по настоящему пути. Сигнал
+//! читается по его наблюдаемому следствию — сработавшему триггеру кампании, — а не вызовом
+//! `PolRuntime::talk` напрямую: реестр повторяющихся ошибок, №9.
+//!
+//! Что здесь сторожится:
+//!
+//! * клик по обычному NPC поднимает `on_talk(<sys_name>)` — до E2 не поднимался НИКОГДА, и весь
+//!   сюжет (125 вхождений `on_talk` в живой кампании) был мёртв;
+//! * сигнал приходит по завершении ПОДХОДА, а не в момент клика;
+//! * ключ сигнала — собеседник, а не тот, кто подошёл;
+//! * ⭐ E3: пока скрипт ведёт игру (`sub_5C2060`), прилавок не открывается.
+
+use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::logic::campaign;
+use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::logic::spawn::Section;
+use kdgame::shell::Assets;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+}
+
+fn corpus_available(base: &Path) -> bool {
+    base.join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
+        .is_file()
+}
+
+/// Уровень с подставленной кампанией и `-possess-any`, чтобы можно было вести любое тело.
+fn level(name: &str, source: &str) -> Option<GameScene> {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return None;
+    }
+    runtime::reset();
+    campaign::reset();
+    runtime::install(PolRuntime::from_sources(vec![(
+        "e2.act".to_owned(),
+        source.as_bytes().to_vec(),
+    )]));
+    let assets = Rc::new(Assets::new(base));
+    let options = DebugOptions {
+        possess_any: true,
+        sandbox: true,
+        ..DebugOptions::default()
+    };
+    GameScene::load_debug(
+        assets,
+        name,
+        &options,
+        &kdgame::core::config::SystemConfig::default(),
+    )
+    .ok()
+}
+
+/// Довести подход до конца, крутя И движение, И кампанию: сигнал поднимается по прибытии, а его
+/// последствия (сработавший триггер, его акт) живут в очереди актов.
+fn walk_and_pump(scene: &mut GameScene) {
+    for _ in 0..4000 {
+        scene.debug_advance_movement(Duration::from_millis(50));
+        scene.debug_pump_campaign(Duration::from_millis(50));
+        if !scene.is_moving() {
+            break;
+        }
+    }
+    for _ in 0..20 {
+        scene.debug_pump_campaign(Duration::from_millis(50));
+    }
+}
+
+fn counter(name: &str) -> Option<i32> {
+    runtime::peek(|campaign| campaign.counter(name)).flatten()
+}
+
+fn talks() -> u64 {
+    runtime::peek(PolRuntime::talks).unwrap_or(0)
+}
+
+/// Тело с этим `sys_name` и ближайшее к нему тело игрока — пара «кто к кому идёт».
+fn pair(scene: &GameScene, target_sys: &str) -> Option<(usize, usize)> {
+    let target = scene
+        .population_placements()
+        .iter()
+        .position(|body| body.sys_name == target_sys)?;
+    let target_hex = scene.population_placements()[target].hex;
+    let walker = scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .filter(|(index, body)| {
+            *index != target && body.section == Section::People && !body.is_gone()
+        })
+        .min_by_key(|(_, body)| body.hex.abs_diff(target_hex))
+        .map(|(index, _)| index)?;
+    Some((walker, target))
+}
+
+// ---------------------------------------------------------------------------
+// 1. Главный тест E2
+// ---------------------------------------------------------------------------
+
+/// ⭐ **Клик по обычному NPC поднимает `on_talk(<sys_name>)`.**
+///
+/// До E2 в порту не было ни одного эмитента этого сигнала: клик по NPC проваливался в объектную
+/// ветку и не делал ничего. `[ДАН]` в живой кампании `on_talk` встречается 125 раз, и вход в
+/// каждый шипнутый квест с задачей `dead(X)` — через него.
+#[test]
+fn walking_up_to_an_npc_raises_on_talk_with_the_targets_name() {
+    let Some(mut scene) = level(
+        "h_house",
+        "counter talked_to_him = 0.\n\
+         counter talked_to_somebody_else = 0.\n\
+         strigger e2 = on_talk(bartolomiu) : inc(talked_to_him).\n\
+         strigger e2b = on_talk(player) : inc(talked_to_somebody_else).\n",
+    ) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(
+        scene.debug_select(walker),
+        "-possess-any разрешает вести всех"
+    );
+    assert_eq!(counter("talked_to_him"), Some(0));
+
+    assert!(
+        scene.debug_use_body(target),
+        "клик по телу обязан быть съеден веткой «использовать», а не провалиться в объекты"
+    );
+    // ⭐ Сигнал приходит НЕ в момент клика: сначала боец идёт.
+    if scene.is_moving() {
+        assert_eq!(
+            counter("talked_to_him"),
+            Some(0),
+            "on_talk не имеет права сработать, пока боец в пути"
+        );
+    }
+    walk_and_pump(&mut scene);
+
+    assert_eq!(
+        counter("talked_to_him"),
+        Some(1),
+        "триггер `on_talk(bartolomiu)` обязан сработать по завершении подхода"
+    );
+    assert_eq!(
+        counter("talked_to_somebody_else"),
+        Some(0),
+        "ключ сигнала — СОБЕСЕДНИК, а не тот, кто подошёл"
+    );
+    assert_eq!(talks(), 1, "разговор ровно один (QuestServer+148)");
+}
+
+/// Второй клик по тому же телу поднимает сигнал ВТОРОЙ раз: `sub_5D04B0` ничего не запоминает про
+/// «уже разговаривали», а одноразовость живёт в самом триггере (`strigger` = single trigger).
+#[test]
+fn a_second_approach_raises_the_signal_again() {
+    let Some(mut scene) = level(
+        "h_house",
+        "counter times = 0.\n\
+         trigger e2 = on_talk(bartolomiu) : inc(times).\n",
+    ) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+    scene.debug_use_body(target);
+    walk_and_pump(&mut scene);
+    assert_eq!(counter("times"), Some(1));
+    // Боец уже стоит вплотную: маршрут пустой, визитор срабатывает сразу.
+    scene.debug_use_body(target);
+    walk_and_pump(&mut scene);
+    assert_eq!(counter("times"), Some(2));
+    assert_eq!(talks(), 2);
+}
+
+/// Кликнуть по САМОМУ выделенному бойцу нельзя — `sub_5734AE`: визитор на себе просто выходит.
+#[test]
+fn clicking_the_selected_body_itself_does_nothing() {
+    let Some(mut scene) = level(
+        "h_house",
+        "counter times = 0.\n\
+         trigger e2 = on_talk(player) : inc(times).\n",
+    ) else {
+        return;
+    };
+    let Some((_, target)) = pair(&scene, "player") else {
+        return;
+    };
+    assert!(scene.debug_select(target));
+    assert!(
+        !scene.debug_use_body(target),
+        "клик по себе не съедается веткой «использовать»"
+    );
+    walk_and_pump(&mut scene);
+    assert_eq!(counter("times"), Some(0));
+    assert_eq!(talks(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// 2. E3: порядок «сначала разговор, потом прилавок»
+// ---------------------------------------------------------------------------
+
+/// ⭐ **`TradeScreen` не открывается, пока очередь скриптовых актов не пуста** — шаг 2 `sub_572110`,
+/// гейт `sub_5C2060()`.
+///
+/// Тест ставит триггер, который на разговор с торговцем вешает долгую цепочку (`wait(5)`), и
+/// проверяет, что в этот клик прилавка нет вовсе. Это поведение оригинала, а не поблажка порта:
+/// «поговорить» и «торговать» — последовательность одного действия, и торговля идёт ПОСЛЕ всех
+/// `on_talk`-триггеров.
+#[test]
+fn a_trader_with_a_script_line_does_not_open_the_counter_in_that_click() {
+    let Some(mut scene) = level("china_town", "strigger e3 = on_talk(doshi) : wait(5).\n") else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "doshi") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+    if !scene.debug_use_body(target) {
+        return; // до этого торговца на карте не дойти -- гейт 3, мерить нечего
+    }
+    walk_and_pump(&mut scene);
+    if !scene.script_leads_the_game() {
+        return; // подход не дошёл (гейт 4) -- см. отдельный тест торговли
+    }
+    assert_ne!(
+        scene.current_screen(),
+        Some("TradeScreen"),
+        "пока скрипт ведёт игру, прилавок открываться не имеет права"
+    );
+    assert!(talks() >= 1, "но событие разговора при этом состоялось");
+}
