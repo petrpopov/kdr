@@ -16236,19 +16236,21 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// [`crate::logic::camera_focus::choose_focus_direction`] search (`sub_4939E0`) every other
     /// focus in this port goes through.
     ///
-    /// ⚠️ **The script wins the camera while it is aiming, and it does NOT hold it.** A scripted
-    /// flight is an ordinary [`Camera::fly_to`], so the first thing the player does with mouse or
-    /// keyboard cancels it ([`Camera::cancel_flight`]) — the same rule the port already applies to
-    /// the follow timer ([`Self::suspend_camera_take`]). What the ORIGINAL does with the mouse
-    /// during a scripted camera move is not disassembled anywhere; cutscenes block input by a
-    /// different mechanism (`ScriptSceneScreen`, task D3), and inventing a second one here would be
-    /// prohibition 2. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// ⚠️ **This does nothing but aim, and that is deliberate.** `sub_494300` is a leaf: it clears
+    /// the cameraman's key track and lays a new one. It does not touch `CameramanImp`'s activity
+    /// take, it does not lock the player out, and it does not announce anything. So neither does
+    /// this — a scripted flight is an ordinary [`Camera::fly_to`], and the first thing the player
+    /// does with mouse or keyboard cancels it ([`Camera::cancel_flight`]), exactly as it cancels
+    /// every other flight in this port.
     ///
-    /// A scripted move also SUSPENDS any running follow timer, for the same reason the player's own
-    /// input does: two owners re-aiming the same camera 0.2 s apart would fight, and the script is
-    /// the one that just spoke.
+    /// ⛔ **Who wins when the script and the player want the camera at once is NOT settled here.**
+    /// An earlier revision of this method suspended [`Self::camera_take`] "because the script just
+    /// spoke"; that is an architectural decision nobody measured, and it silently broke the follow
+    /// this port already had. What the original does with the mouse during a scripted move is not
+    /// disassembled anywhere, and a cutscene locks input by a different mechanism entirely
+    /// (`ScriptSceneScreen`, task D3). Named in the D2 report as an open question for the
+    /// coordinator rather than answered here (`docs/REGLAMENT.md` §2, prohibition 2).
     fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
-        self.suspend_camera_take();
         self.center_camera_on_over(point, seconds);
     }
 }
@@ -23199,11 +23201,27 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let frame = Duration::from_millis(16);
 
         // The opening camera move (`squad_introduced`) is a FLIGHT (`Cameraman::MoveTo`, 0.2 s), so
-        // it takes more than one frame to land; after it, an untouched level leaves its own camera
-        // exactly where it is.
-        for _ in 0..40 {
+        // it takes more than one frame to land.
+        //
+        // ⭐ D2: it is no longer the only thing moving this camera. `h_house` is the map the shipped
+        // campaign opens on, and `__sys.act:45`'s `first_scene_act` really drives the view now — two
+        // `camfocus` flights of 0.5 s each and a `camfollow`, spread over ~2.5 s of scripted time.
+        // "Idle" therefore means "the act queue has run dry AND nothing is in the air", not "40
+        // frames have passed"; waiting a fixed number of frames instead would make this test a
+        // stopwatch race against the campaign.
+        for _ in 0..1200 {
             scene.tick(frame, &mut ctx);
+            let quiet = crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
+                .unwrap_or(true);
+            if quiet && !scene.camera.is_flying() {
+                break;
+            }
         }
+        assert!(
+            crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
+                .unwrap_or(true),
+            "the opening scene never finished -- the measurement below would race it"
+        );
         let idle = scene.camera.pose();
         scene.tick(frame, &mut ctx);
         assert_eq!(
