@@ -145,6 +145,27 @@ impl ScriptWorld for SpyWorld {
     fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {
         self.touches.push(Touch::Other("camera_move_to"));
     }
+
+    /// D1 к задаче C1 отношения не имеет: шпион записывает вызов и отвечает «никто не пошёл»,
+    /// то есть акт движения кончается на первом же `update` — как у оригинала, когда сущность с
+    /// таким `sys_id` не нашлась.
+    fn script_move(
+        &mut self,
+        _sys_id: &str,
+        _target: kdgame::logic::pol::world::MoveTarget<'_>,
+        _gait: kdgame::logic::pol::world::MoveGait,
+    ) -> Option<kdgame::logic::pol::world::ScriptMove> {
+        self.touches.push(Touch::Other("script_move"));
+        None
+    }
+
+    fn script_move_running(&self, _body: usize) -> bool {
+        false
+    }
+
+    fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {
+        self.touches.push(Touch::Other("script_move_finish"));
+    }
 }
 
 // ---------------------------------------------------------------------------

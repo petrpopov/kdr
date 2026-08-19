@@ -151,6 +151,23 @@ impl ScriptWorld for SpyWorld {
     fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
         self.aims.push((point, seconds));
     }
+
+    /// D1 к задаче D2 отношения не имеет: «никто не пошёл», акт движения кончается на первом
+    /// `update`. Шпион камеры движение не меряет — его меряет `logic_pol_move.rs`.
+    fn script_move(
+        &mut self,
+        _sys_id: &str,
+        _target: kdgame::logic::pol::world::MoveTarget<'_>,
+        _gait: kdgame::logic::pol::world::MoveGait,
+    ) -> Option<kdgame::logic::pol::world::ScriptMove> {
+        None
+    }
+
+    fn script_move_running(&self, _body: usize) -> bool {
+        false
+    }
+
+    fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {}
 }
 
 // ---------------------------------------------------------------------------

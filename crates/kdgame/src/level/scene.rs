@@ -8804,6 +8804,15 @@ impl GameScene {
         let start_position = Vec3::from_array(placement.position);
         let start_facing = placement.facing_degrees.to_radians();
         let hex_center = |hex: usize| sealed.hexes[hex].center;
+        // ⭐ D1: which movement-point decorators this ORDER carries, read off its own flag word
+        // rather than assumed. `UpdateMPDrv` (`0x1`) is the only class that spends a point, and it
+        // still only spends in combat (`sub_518DF0`'s own `sub_5C3800` gate); the two limiters
+        // (`0x4`/`0x8`) are what refuse a move and cut a route short. Every order this port issued
+        // before D1 carries one of each, so both expressions are exactly the old `self.combat_mode`
+        // and the old unconditional gate for the player and the AI; a SCRIPTED walk (`0x80020`)
+        // carries none of the three. See `crate::logic::activity`'s constants for the disassembly.
+        let bills_movement_points = mask & activity::DRV_UPDATE_MP != 0 && self.combat_mode;
+        let mp_limited = mask & activity::DRV_MOVE_POINT_LIMITERS != 0;
         let Some(body) = movement::MovingBody::start(
             start_position,
             start_facing,
@@ -8812,7 +8821,8 @@ impl GameScene {
             current_mp,
             movement_snapshot.mp_per_hex,
             movement_snapshot.overloaded,
-            self.combat_mode,
+            bills_movement_points,
+            mp_limited,
             speed,
             self.anispeed,
         ) else {
@@ -9352,6 +9362,88 @@ impl GameScene {
     fn invalidate_move_range(&mut self) {
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
+    }
+
+    /// ⭐ **Task D1, step 6 of `PoL::MovePersonAct::start` (`0x633810`)**: overwrite the mover's
+    /// three movement parameters with the `3 * gait` row of `dword_70AAD8/70AADC/70AAE0`, keeping
+    /// what was there so `update` (`0x633AB0`) can put it back.
+    ///
+    /// The row itself, and the bytes it was read out of, are in
+    /// [`MoveGait::parameters`](crate::logic::pol::world::MoveGait::parameters); the third column
+    /// never varies and is the constructor's own value, so there are two parameters here, not three.
+    ///
+    /// ⚠️ **This is NOT [`Self::set_stance`].** That method is the player's posture BUTTON:
+    /// `sub_5731D0`/`sub_573240` gate it on `sub_561630` (7 movement points) and bill for it. The
+    /// script reaches the setters `sub_545F70`/`sub_545FC0` DIRECTLY, with no gate and no bill —
+    /// which is the same thing the missing `UpdateMPDrv` says about the walk itself
+    /// ([`activity::MASK_MOVE_SCRIPT`]).
+    ///
+    /// `None` only for a body index that is not there.
+    fn script_apply_gait(
+        &mut self,
+        body: usize,
+        gait: crate::logic::pol::world::MoveGait,
+    ) -> Option<crate::logic::pol::world::ScriptMove> {
+        let placement = self.population_placements.get(body)?;
+        let saved = crate::logic::pol::world::ScriptMove {
+            body,
+            saved_gait: placement.gait,
+            saved_stance: placement.stance,
+        };
+        let (want_gait, want_stance) = gait.parameters();
+        self.write_movement_parameters(body, want_gait, want_stance);
+        Some(saved)
+    }
+
+    /// ⭐ **Task D1**: the mirror of [`Self::script_apply_gait`], run from the act's `update` in the
+    /// frame the walk stops.
+    fn script_restore_gait(&mut self, body: usize, saved: crate::logic::pol::world::ScriptMove) {
+        self.write_movement_parameters(body, saved.saved_gait, saved.saved_stance);
+    }
+
+    /// The two raw setters, `sub_545F70` (gait, `GraphHuman+44`) and `sub_545FC0` (tactical stance,
+    /// `+48`), plus the bookkeeping the port hangs off the `0x18`/`0x15` events they broadcast.
+    ///
+    /// `sub_545F70`'s own run VETO is applied (`if (!canRun) result = 2`), which is why a `run(...)`
+    /// on a body that may not run walks: the veto substitutes a walk, it does not skip the write.
+    /// The re-priced [`crate::logic::movepoints::mp_per_hex`], the crouch clip pool and the dropped
+    /// move-range flood are the same three consequences [`Self::set_stance`] has — they follow from
+    /// the field changing, not from who changed it.
+    fn write_movement_parameters(
+        &mut self,
+        body: usize,
+        gait: movepoints::Gait,
+        stance: movepoints::Stance,
+    ) {
+        let unit_inv = self.unit_inv;
+        let Some(placement) = self.population_placements.get_mut(body) else {
+            return;
+        };
+        let stance_changed = placement.stance != stance;
+        placement.stance = stance;
+        placement.can_run = placement.can_run_in(stance);
+        placement.gait = movepoints::set_gait(placement.gait, gait, placement.can_run).gait;
+        let gait = placement.gait;
+        if let (Some(unit_inv), Some(movement)) = (unit_inv, placement.movement.as_mut()) {
+            movement.mp_per_hex =
+                movepoints::mp_per_hex(movement.dexterity, stance, gait, &unit_inv);
+        }
+        if !stance_changed {
+            return;
+        }
+        if let Some(Some(pools)) = self.stance_pools.get(body) {
+            let pools = if stance.is_crouching() {
+                pools.crouch.clone()
+            } else {
+                pools.stand.clone()
+            };
+            self.pending_stance_pools.push((body, pools));
+        }
+        self.invalidate_move_range();
+        // A posture change is a visibility event (`StanceChangeDrv : … public SpectatorObserver`),
+        // and the one thing this scene caches off visibility is combat mode — `Self::set_stance`'s
+        // own closing note.
+        self.refresh_combat_mode();
     }
 
     /// M5.9: the body shared by all three posture BUTTONS (`Switch2Sit` `sub_573240`,
@@ -16174,6 +16266,153 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             "kdr level {}: {} -- the port has no end-of-game screen; play continues",
             self.level_name,
             if win { "wingame" } else { "loosegame" }
+        );
+    }
+
+    // -- D1: the six walking verbs ---------------------------------------------------------------
+
+    /// ⭐ **Task D1.** ≙ `PoL::MovePersonAct::start` (`0x633810`), step for step. The order of the
+    /// give-ups is the original's, not a convenience: a name that resolves to nobody is checked
+    /// before the coordinates are, and the coordinates before the path.
+    ///
+    /// 1. `sub_5C6A50(sys_id)` — a sweep over the level's entities comparing `entity->info->sysId`.
+    ///    ⚠️ **`sys_id`, not the display name**, and the port's own equivalent is
+    ///    [`PopulationPlacement::sys_name`], which is what `disappear`/`spawnz` already key on.
+    /// 2. a [`MoveTarget::Zone`] is resolved by `sub_633720`
+    ///    ([`crate::logic::grid::Grid::named_cell`]); a name no cell carries gives up.
+    /// 3. `0 <= x < width && 0 <= y < height`, against the grid's own size.
+    /// 4. a body already standing on the target cell gives up (`sub_6336F0`).
+    /// 5. `sub_55C2E0(entity, x, y, &path)` builds the route; **an empty route gives up, silently
+    ///    and with no error of any kind** — this port's equivalent is
+    ///    [`crate::logic::path::PassField::path_to`].
+    /// 6. the three movement parameters are overwritten from the `3 * gait` row and the old ones
+    ///    kept ([`MoveGait::parameters`], whose doc carries the bytes).
+    /// 7. `sub_5AD870(entity, path, 0x80020)` builds the activity —
+    ///    [`Self::start_move_along`] with [`activity::MASK_MOVE_SCRIPT`].
+    ///
+    /// ⚠️ **The port has ONE mover, the original has one per body.** A scripted walk therefore
+    /// replaces whatever [`Self::active_movement`] held, exactly as a second click already does
+    /// ([`ActiveMovement`]'s own doc). A `|` group that walks two bodies at once — `[ДАН]`
+    /// `__sys.act:458`, `(run(specops_2,27,31) | run(specops_3,24,31) | camfollow(specops_3))` —
+    /// therefore walks them one after another here, with the earlier one snapping to wherever it
+    /// had got to. That is a known divergence of the port's activity model, not of this verb, and
+    /// it is recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    fn script_move(
+        &mut self,
+        sys_id: &str,
+        target: crate::logic::pol::world::MoveTarget<'_>,
+        gait: crate::logic::pol::world::MoveGait,
+    ) -> Option<crate::logic::pol::world::ScriptMove> {
+        use crate::logic::pol::world::MoveTarget;
+
+        // Step 1. `sub_5C6A50` walks the WHOLE entity list and takes the first match; a body this
+        // port has marked gone is no longer on that list at all (`Self::is_gone`).
+        let Some(body) = self
+            .population_placements
+            .iter()
+            .position(|placement| placement.sys_name == sys_id)
+            .filter(|&index| !self.is_gone(index))
+        else {
+            eprintln!(
+                "kdr level {}: script move: no entity with sys_id {sys_id:?}",
+                self.level_name
+            );
+            return None;
+        };
+        let grid = self.grid.as_ref()?;
+        // Step 2. The zone form. `sub_633720` answers the FIRST cell carrying the name, in the
+        // original's own storage order -- see `Grid::named_cell` for why that is not file order.
+        let (x, y) = match target {
+            MoveTarget::Cell { x, y } => (x, y),
+            MoveTarget::Zone(name) => match grid.named_cell(name) {
+                Some((x, y)) => (
+                    i32::try_from(x).unwrap_or(i32::MAX),
+                    i32::try_from(y).unwrap_or(i32::MAX),
+                ),
+                None => {
+                    eprintln!(
+                        "kdr level {}: script move: no cell on this map is labelled {name:?}",
+                        self.level_name
+                    );
+                    return None;
+                }
+            },
+        };
+        // Step 3. The bounds check, against `dword_70FC4C+4`/`+8`.
+        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
+            eprintln!(
+                "kdr level {}: script move: ({x},{y}) is off the map",
+                self.level_name
+            );
+            return None;
+        };
+        let Some(target_hex) = grid.index(x, y) else {
+            eprintln!(
+                "kdr level {}: script move: ({x},{y}) is off a {}x{} map",
+                self.level_name, grid.width, grid.height
+            );
+            return None;
+        };
+        // Step 4. Already there.
+        let start_hex = self.population_placements[body].hex;
+        if start_hex == target_hex {
+            eprintln!(
+                "kdr level {}: script move: {sys_id} already stands on ({x},{y})",
+                self.level_name
+            );
+            return None;
+        }
+        // Step 5. The route. `sub_55C2E0` is preceded by `sub_55C270(entity, 0, 0, 3)` -- a fresh
+        // flood -- which is what recomputing the field here is.
+        let sealed = self.sealed_grid.as_ref()?;
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
+        let sealed = self.sealed_grid.as_ref()?;
+        let path = field.path_to(sealed, target_hex).unwrap_or_default();
+        if path.is_empty() {
+            eprintln!(
+                "kdr level {}: script move: hex {target_hex} is unreachable from {start_hex} for \
+                 {sys_id} -- the act finishes, silently, as the original's does",
+                self.level_name
+            );
+            return None;
+        }
+        // Step 6. The gait row, and what it displaced.
+        let saved = self.script_apply_gait(body, gait)?;
+        // Step 7. The activity. On the (diagnosed) refusals `start_move_along` still has --- no
+        // movement snapshot, no measurable clip speed --- the parameters go straight back, so a
+        // body that could not be walked is not left crouching for the rest of the level.
+        if !self.start_move_along(body, &path, activity::MASK_MOVE_SCRIPT) {
+            self.script_restore_gait(body, saved);
+            return None;
+        }
+        Some(saved)
+    }
+
+    /// ⭐ **Task D1.** ≙ `activity->isRunning()` in `PoL::MovePersonAct::update` (`0x633AB0`).
+    ///
+    /// The port's single [`Self::active_movement`] stands in for the act's own `+64`: the walk this
+    /// act started is still going exactly while the mover is the one it started. A DIFFERENT body
+    /// having taken the mover over means this act's activity is gone, which is the same answer the
+    /// original gives once its own activity has stopped.
+    fn script_move_running(&self, body: usize) -> bool {
+        self.active_movement
+            .as_ref()
+            .is_some_and(|active| active.index == body)
+    }
+
+    /// ⭐ **Task D1.** ≙ the restore half of `PoL::MovePersonAct::update` (`0x633AB0`):
+    /// `sub_545F70`/`sub_545FC0`/`sub_5460C0` with the act's own saved `+52/+56/+60`, then the
+    /// activity is released.
+    fn script_move_finish(&mut self, handle: crate::logic::pol::world::ScriptMove) {
+        self.script_restore_gait(handle.body, handle);
+        eprintln!(
+            "kdr level {}: script move of body #{} finished on hex {}",
+            self.level_name,
+            handle.body,
+            self.population_placements
+                .get(handle.body)
+                .map_or(usize::MAX, |placement| placement.hex)
         );
     }
 
@@ -23209,7 +23448,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // "Idle" therefore means "the act queue has run dry AND nothing is in the air", not "40
         // frames have passed"; waiting a fixed number of frames instead would make this test a
         // stopwatch race against the campaign.
-        for _ in 0..1200 {
+        //
+        // ⭐ D1 raised the bound from 1200 to 4000, and the number is MEASURED, not guessed: with
+        // `run`/`runz` finally walking bodies instead of finishing instantly, the opening scene
+        // settles after 1610 frames (16 ms each, so ~26 s of scripted time -- three runs plus
+        // `wait(1) + wait(1) + wait(3)`). 1200 cut it off mid-walk. The bound stays finite on
+        // purpose: it is what turns "the scene hangs" into a failure instead of a hang.
+        for _ in 0..4000 {
             scene.tick(frame, &mut ctx);
             let quiet = crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
                 .unwrap_or(true);
@@ -27440,7 +27685,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///
     /// The route is picked off `Self::sealed_grid` -- the very table `start_move_to_cursor` reads --
     /// rather than a fresh seal, for the reason `tests/logic_movement.rs` spells out at length.
+    ///
+    /// ⚠️ **The shipped campaign is replaced by an empty one first, and that is not cosmetic.**
+    /// Since task D1 the verbs `walk`/`run` really move bodies, and `h_house`'s own opening scene
+    /// (`__sys.act:449`, `first_scene_act`) contains three `run(...)` calls that fire on the first
+    /// frames of the level. This port has ONE mover for the whole scene
+    /// (`GameScene::active_movement`), so a scripted run STARTED HERE would take the mover -- and
+    /// the camera take with it -- away from the walk these two tests are about, which is exactly
+    /// what it did the first time D1 was run against the full `--lib`. The divergence itself is
+    /// recorded in `oracle/KNOWN_DIVERGENCES.md`; what the helper needs is a level where nothing
+    /// else competes for the mover.
     fn start_a_long_watched_walk(scene: &mut GameScene) -> Option<usize> {
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            Vec::new(),
+        ));
         let sealed = scene.sealed_grid.clone()?;
         let (index, start_hex) = scene
             .population_placements

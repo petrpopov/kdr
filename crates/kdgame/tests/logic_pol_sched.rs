@@ -611,6 +611,33 @@ impl ScriptWorld for SpyWorld {
         self.calls.push("end_game");
     }
 
+    /// ⭐ D1. Шпион отвечает «пошёл, тело 0» ровно ОДИН раз на вызов и тут же — что тот, кто
+    /// «пошёл», уже стоит: так акт движения проходит ОБЕ свои половины (запрос и завершение с
+    /// возвратом параметров) за те же два кадра, что и любой другой глагол, и очередь в тесте
+    /// не зависает.
+    fn script_move(
+        &mut self,
+        _sys_id: &str,
+        _target: kdgame::logic::pol::world::MoveTarget<'_>,
+        _gait: kdgame::logic::pol::world::MoveGait,
+    ) -> Option<kdgame::logic::pol::world::ScriptMove> {
+        self.calls.push("script_move");
+        Some(kdgame::logic::pol::world::ScriptMove {
+            body: 0,
+            saved_gait: kdgame::logic::movepoints::Gait::Walk,
+            saved_stance: kdgame::logic::movepoints::Stance::SimpleStand,
+        })
+    }
+
+    /// `&self` — как и `squad_size`, шпион его записать не может; см. оговорку у теста ниже.
+    fn script_move_running(&self, _body: usize) -> bool {
+        false
+    }
+
+    fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {
+        self.calls.push("script_move_finish");
+    }
+
     /// ⭐ D2. Шпион отвечает «тело есть» на ЛЮБОЕ имя, чтобы `camfocus` дошёл до камеры первым же
     /// способом — иначе сторож ниже проверял бы ветку промаха, а не провод.
     ///
@@ -653,20 +680,24 @@ impl ScriptWorld for SpyWorld {
 /// Что размер отряда действительно спрашивается у мира, доказывает `logic_pol_world.rs`
 /// (`the_squad_size_comes_from_the_world`).
 ///
-/// ⭐ Задача D2 дописала два глагола камеры, и у обоих вызов приходится НЕ на ту половину акта,
-/// где у всех остальных:
+/// ⭐ Задачи D1 и D2 дописали строку про «вызовов не столько же, сколько глаголов», каждая свою.
 ///
-/// * `camfocus` наводит камеру из `start` (`0x633ED8`/`0x633EE5`), то есть в кадре, где предыдущий
-///   акт цепочки только что закончился, — раньше собственной записи в журнал;
-/// * `camfollow` наводит из `update`, зато КАЖДЫЙ кадр; здесь он живёт ровно один кадр, потому что
-///   группу закрывает `wait(0.25)` — сам он не кончается никогда.
+/// * `run`/`runz` (D1) — первые ДЛИТЕЛЬНЫЕ глаголы, у которых мир зовётся ДВАЖДЫ и в разных
+///   тактах: `script_move` из `start` (кадр `n`), `script_move_finish` из того `update`, в котором
+///   ходьба кончилась (`0x633AB0`: сначала `isRunning()`, потом возврат сохранённых параметров,
+///   потом `done = 1`). Между ними стоит `script_move_running`, которого в списке нет по той же
+///   причине, что и `squad_size` — метод берёт `&self`;
+/// * `camfocus` (D2) наводит камеру из `start` (`0x633ED8`/`0x633EE5`), то есть в кадре, где
+///   предыдущий акт цепочки только что закончился, — раньше собственной записи в журнал;
+/// * `camfollow` (D2) наводит из `update`, зато КАЖДЫЙ кадр; здесь он живёт ровно один кадр,
+///   потому что группу закрывает `wait(0.25)` — сам он не кончается никогда.
 ///
 /// Лукапы (`entity_position`/`object_position`) в списке отсутствуют по той же причине, что и
 /// `squad_size`: они берут `&self`. Их порядок сторожит `logic_pol_cam.rs`.
 ///
 /// ⚠️ Тест обязан краснеть на каждой задаче, которая подключает глагол — это и есть его смысл.
-/// C1, C2, C3 и D2 свои строки вписали; задаче C4 менять его НЕ пришлось: она дала миру настоящее
-/// тело, а не новые вызовы.
+/// C1, C2, C3, D1 и D2 свои строки вписали; задаче C4 менять его НЕ пришлось: она дала миру
+/// настоящее тело, а не новые вызовы.
 #[test]
 fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
     const SOURCE: &str = "
@@ -686,6 +717,8 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
             disable_level(sewer) &
             movie(intro) &
             level(china_town) &
+            run(specops_2,27,31) &
+            runz(player,hacker_leave) &
             camfocus(bartolomiu) &
             (camfollow(specops_3) | wait(0.25)) &
             wingame;
@@ -720,6 +753,8 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
             "disable_level(sewer)",
             "movie(intro)",
             "level(china_town)",
+            "run(specops_2,27,31)",
+            "runz(player,hacker_leave)",
             "camfocus(bartolomiu)",
             "camfollow(specops_3)",
             "wait(0.25)",
@@ -730,25 +765,29 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
     assert_eq!(
         spy.calls,
         [
-            "disappear",         // disappear(controller)  C2
-            "spawn_by_sys_id",   // spawnz(specops)        C2
-            "destruct",          // destruct(barrel)       C2
-            "door",              // open(gate)             C2, из start
-            "door",              // close(gate)            C2, из start
-            "grant_experience",  // exp(200)               C1
-            "give_money",        // money(50)              C1
-            "give",              // give(pistol)           C1
-            "set_alignment",     // alignment(...)         C1
-            "roster_set",        // force_add_hero(loris)  C2, ПЕРЕД вступлением
-            "squad_add",         // force_add_hero(loris)  C2
-            "squad_remove",      // remove_hero(loris)     C2, ростер не трогает
-            "refresh_exit_mask", // enable_level(plaza)    C3
-            "refresh_exit_mask", // disable_level(sewer)   C3
-            "play_movie",        // movie(intro)           C3
-            "request_level",     // level(china_town)      C3
-            "camera_move_to",    // camfocus(bartolomiu)   D2, из start
-            "camera_move_to",    // camfollow(specops_3)   D2, из update, раз в кадр
-            "end_game",          // wingame                C3, вторым тактом
+            "disappear",          // disappear(controller)  C2
+            "spawn_by_sys_id",    // spawnz(specops)        C2
+            "destruct",           // destruct(barrel)       C2
+            "door",               // open(gate)             C2, из start
+            "door",               // close(gate)            C2, из start
+            "grant_experience",   // exp(200)               C1
+            "give_money",         // money(50)              C1
+            "give",               // give(pistol)           C1
+            "set_alignment",      // alignment(...)         C1
+            "roster_set",         // force_add_hero(loris)  C2, ПЕРЕД вступлением
+            "squad_add",          // force_add_hero(loris)  C2
+            "squad_remove",       // remove_hero(loris)     C2, ростер не трогает
+            "refresh_exit_mask",  // enable_level(plaza)    C3
+            "refresh_exit_mask",  // disable_level(sewer)   C3
+            "play_movie",         // movie(intro)           C3
+            "request_level",      // level(china_town)      C3
+            "script_move",        // run(specops_2,27,31)   D1, из start
+            "script_move_finish", // ...и из update, когда ходьба кончилась
+            "script_move",        // runz(player,hacker_leave) D1
+            "script_move_finish",
+            "camera_move_to", // camfocus(bartolomiu)   D2, из start
+            "camera_move_to", // camfollow(specops_3)   D2, из update, раз в кадр
+            "end_game",       // wingame                C3, вторым тактом
         ],
         "в мир ушёл не тот набор вызовов, который подключён"
     );
