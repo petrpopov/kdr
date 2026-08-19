@@ -94,8 +94,16 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
             let removed = ctx.world().disappear(name);
             eprintln!("kdr pol: disappear({name}) -> {removed} body(ies)");
         }
-        // `PoL::DestructAct` `0x630D10`, see `DESTRUCT_DAMAGE`.
-        ActVerbKind::Destruct => ctx.world().destruct(name),
+        // `PoL::DestructAct` `0x630D10`, see `DESTRUCT_DAMAGE`. The damage is in the diagnostic
+        // rather than in an argument on purpose: the world has nothing to apply it to yet, and a
+        // parameter nobody reads would look like the mechanic exists.
+        ActVerbKind::Destruct => {
+            ctx.world().destruct(name);
+            eprintln!(
+                "kdr pol: destruct({name}) -- {} damage, nothing takes it yet",
+                DESTRUCT_DAMAGE
+            );
+        }
         // `PoL::HeroAct` `0x5D11E0`. The `force_` prefix is the ROSTER half and only that half:
         // write the name in first (`sub_5C9640(sub_5CA090(), name)`), because the join itself
         // (`sub_5C62E0`) opens with `sub_5CA0A0(name)` and refuses a name that is not there.

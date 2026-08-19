@@ -260,7 +260,12 @@ impl HeroRoster {
         self.allowed.remove(sys_id)
     }
 
-    /// ≙ `sub_5CA0A0` — the check `sub_5C62E0` makes before it lets a body into the squad.
+    /// ≙ `sub_5CA0A0` — the check the squad-join path opens with before it lets a body in.
+    ///
+    /// ⛔ **Nothing in the port calls it yet**: the join itself is `ScriptWorld::squad_add`, and
+    /// `GameScene`'s implementation of that trait is task C4. Until then this predicate is written
+    /// and unreached — stated here rather than left for the reader to discover, because "written,
+    /// proved, never called" is this project's most repeated defect.
     #[must_use]
     pub fn allows(&self, sys_id: &str) -> bool {
         self.allowed.contains(sys_id)
