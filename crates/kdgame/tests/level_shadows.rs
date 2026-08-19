@@ -651,7 +651,9 @@ fn a_hidden_body_lays_no_shadow() {
     let before_hidden = quad(&shadows, 0);
     let before_other = quad(&shadows, 1);
     assert!(
-        before_hidden.iter().any(|corner| *corner != before_hidden[0]),
+        before_hidden
+            .iter()
+            .any(|corner| *corner != before_hidden[0]),
         "тень тела #0 обязана быть невырожденной до скрытия, иначе тест ничего не ловит"
     );
     let (half_u, half_v) = shadows.quad_half_extents(0);
