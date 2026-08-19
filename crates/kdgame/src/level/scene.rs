@@ -293,6 +293,11 @@ impl LiveSettings {
     }
 }
 
+/// One of the cutscene's two black bars as [`GameScene::debug_scene_curtains`] hands it out:
+/// `(left, top, right, bottom)` in device pixels, the same shape
+/// [`crate::logic::interface::Region::bounds`] answers in.
+pub type CurtainBox = (i32, i32, i32, i32);
+
 /// **[ДАН]** `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».
 ///
 /// **[ДИЗ]** the key is a string at `0x69425C` with exactly ONE xref in the image, `sub_569F30`
@@ -855,6 +860,19 @@ pub struct GameScene {
     /// (≙ `ComputerPlayer`'s vtable-2 slot 1, `sub_5574D0` → `FormMgr::enter_hm`), lowered on the
     /// player's own (≙ `sub_556CA0`/`sub_557090` → `FormMgr::enter_game`).
     forms: crate::logic::hidden_movement_screen::FormMgr,
+    /// ⭐ D3 ≙ the counter `dword_711688` and the state `sub_634BD0`/`sub_6350B0` swap around it:
+    /// the `sscene(...)` cutscene MODE ([`crate::logic::script_scene::ScriptSceneMode`]).
+    ///
+    /// Raised and lowered by the campaign's own acts through
+    /// [`crate::logic::pol::world::ScriptWorld::enter_scene_mode`] — nothing else may touch it, the
+    /// way nothing but a `SceneLock` touches the original's counter.
+    scene_mode: crate::logic::script_scene::ScriptSceneMode,
+    /// The device size [`Self::interface_overlay`] last drew at, which is what
+    /// [`crate::logic::script_scene::ScriptSceneScreen`] measures its two bars against
+    /// (≙ `sub_493130`/`sub_493140`, which the original reads inside the screen's constructor).
+    /// Seeded with the authored base, so a scene that starts before the first frame still gets
+    /// bars of the right proportion.
+    scene_mode_size: (i32, i32),
     /// M8 block 4: the five other screens of the milestone, each parsed from its own
     /// `Scripts/interface/*.txt` and keyed by the stem
     /// [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name)
@@ -3310,6 +3328,12 @@ impl GameScene {
             ui_resources,
             screens: crate::logic::screens::Screens::new(),
             forms,
+            // ⭐ D3: no cutscene is running at level entry -- `dword_711688` is BSS, i.e. zero.
+            scene_mode: crate::logic::script_scene::ScriptSceneMode::new(),
+            scene_mode_size: (
+                crate::logic::interface::BASE_WIDTH,
+                crate::logic::interface::BASE_HEIGHT,
+            ),
             // B3: nothing is open at level entry -- `sub_465160` builds the child lazily, on the
             // first `M`.
             options: None,
@@ -3545,6 +3569,23 @@ impl GameScene {
             self.mouse_sensitivity = live.sensitivity;
         }
         self.live_settings = live;
+    }
+
+    /// ⭐ D3 ≙ the pair of writes `PoL::ScriptSceneAct` makes to `dword_70C378` / `dword_6F1EAC`
+    /// (`0x634CFC`, `0x634D06` on the way in; `0x635380`, `0x63538D` on the way out).
+    ///
+    /// The same two lines [`Self::refresh_live_settings`] runs when the SLIDER moves, because a
+    /// change of the value has the same consequences whoever made it: the field feeds the renderer
+    /// and the per-body speeds were measured against the old one. Kept separate rather than folded
+    /// into that method because the scene does NOT go through the settings registry — the original
+    /// writes the two engine cells and leaves the registry key alone, which is exactly why the
+    /// player's own value is still there to restore.
+    fn set_anispeed(&mut self, value: f32) {
+        if value == self.anispeed {
+            return;
+        }
+        self.rescale_walk_speeds(self.anispeed, value);
+        self.anispeed = value;
     }
 
     /// The `anispeed` half of [`Self::refresh_live_settings`]: the per-body root-motion speeds are
@@ -3902,6 +3943,42 @@ impl GameScene {
     #[must_use]
     pub fn debug_pending_level_change(&self) -> Option<&str> {
         self.pending_level_change.as_deref()
+    }
+
+    /// ⭐ D3 test/capture seam: `dword_711688`, how many `sscene` locks are alive right now.
+    ///
+    /// See also [`Self::debug_scene_curtains`], whose pair of boxes is [`CurtainBox`].
+    /// `0` is «no cutscene», and anything above `1` is a nested one.
+    #[must_use]
+    pub fn debug_scene_depth(&self) -> u32 {
+        self.scene_mode.depth()
+    }
+
+    /// ⭐ D3 test/capture seam: the two black bars, `(top, bottom)` as `(l, t, r, b)`, or `None`
+    /// when no cutscene is running. They are measured against the size
+    /// [`Self::interface_overlay`] last drew at ([`Self::scene_mode_size`]).
+    #[must_use]
+    pub fn debug_scene_curtains(&self) -> Option<(CurtainBox, CurtainBox)> {
+        let screen = self.scene_mode.screen()?;
+        Some((
+            screen.curtain(crate::logic::script_scene::CURTAIN_TOP)?,
+            screen.curtain(crate::logic::script_scene::CURTAIN_BOTTOM)?,
+        ))
+    }
+
+    /// ⭐ D3 test/capture seam: the live `game.anispeed` — forced for as long as a cutscene runs
+    /// and the player's own value otherwise. [`Self::set_anispeed`] carries the addresses.
+    #[must_use]
+    pub fn debug_anispeed(&self) -> f32 {
+        self.anispeed
+    }
+
+    /// ⭐ D3 test/capture seam: is this HUD row showing? `None` when the level has no interface.
+    /// The cutscene hides every row by name and puts each back the way it found it.
+    #[must_use]
+    pub fn debug_hud_row_visible(&self, name: &str) -> Option<bool> {
+        let hud = self.hud.as_ref()?;
+        hud.screen.widget(name).map(|widget| widget.visible)
     }
 
     /// ⭐ C4 test/capture seam: what this level's faction table says right now — including whatever
@@ -6079,7 +6156,9 @@ impl GameScene {
         // мониторов (`Hud::free_panel_top`, `Hud::monitor_panel_right`), а она знает свой размер и
         // число живых панелей только после этих двух вызовов. Пустой кадр, когда открыт любой
         // внутриигровой экран: иконки -- дети `GameScreen`, а `sub_466FC0` гасит весь HUD целиком.
-        let icons = if self.screens.current_name().is_none() {
+        // ⭐ D3: и во время катсцены тоже пусто -- оба менеджера иконок создаёт `GameScreen::ctor`,
+        // то есть они такие же дети `GameScreen`, как и всё, что гасит вход `sub_634BD0`.
+        let icons = if self.screens.current_name().is_none() && !self.scene_mode.is_active() {
             self.icon_frame(width_px, height_px)
         } else {
             crate::level::enemy_icons::IconFrame::default()
@@ -6113,6 +6192,11 @@ impl GameScene {
             crate::logic::screens::apply_anchors(screen, width_px, height_px);
         }
         self.forms.layout(width_px, height_px);
+        // ⭐ D3: the cutscene's two bars are measured against the DEVICE (`sub_493130`/`sub_493140`
+        // inside `sub_4748A0`), so this is where they learn their size -- see
+        // [`Self::scene_mode_size`].
+        self.scene_mode_size = (width_px, height_px);
+        self.scene_mode.layout(width_px, height_px);
         let inventory_layout = self.inventory_layout();
         let trade_layout = self.trade_layout();
         let trade_commodity_icon = self.trade_commodity_icon();
@@ -6247,7 +6331,13 @@ impl GameScene {
                 }
             }
             None => {
-                if let Some(hud) = self.hud.as_ref() {
+                // ⭐ D3 ≙ the enter loop of `sub_634BD0`: while a cutscene runs, every child of
+                // `GameScreen` bar `DialogScreen` is switched off. The by-name pass in
+                // [`crate::logic::script_scene::ScriptSceneMode`] already clears the visibility of
+                // the HUD's own rows; the panels this port keeps OUTSIDE that widget list (the six
+                // person monitors, the message window, both icon managers) are children of
+                // `GameScreen` in the original and are covered by the same guard here.
+                if let (false, Some(hud)) = (self.scene_mode.is_active(), self.hud.as_ref()) {
                     hud.draw(&mut builder, clip);
                 }
                 // ⭐ Блок G: ПОВЕРХ HUD и ДО курсора. Оба менеджера иконок создаются
@@ -6257,6 +6347,11 @@ impl GameScene {
                 draw_icons(&mut builder, &icons, clip);
             }
         }
+        // ⭐ D3 ≙ `sub_465E40`: `ScriptSceneScreen` is added to `GameScreen` at layer 5, i.e. over
+        // everything the child list already held. Its two `Curtain` children are the only thing a
+        // cutscene puts on the frame; the world under them keeps drawing, because the enter asserts
+        // `sub_522560(1)` rather than clearing it (unlike the hidden-movement curtain above).
+        self.scene_mode.draw(&mut builder, clip);
         // ⭐ B3: the in-game menu on top of the HUD and of any open screen -- it is the PENDING
         // form, drawn over whatever the game form left on the frame, and the world keeps showing
         // around its 471×420 frame (`OptionsScreen` overrides no render slot, unlike
@@ -16491,6 +16586,54 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// coordinator rather than answered here (`docs/REGLAMENT.md` §2, prohibition 2).
     fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
         self.center_camera_on_over(point, seconds);
+    }
+
+    /// ⭐ D3 ≙ `sub_6341B0` (`0x6341B0`): the scene waits for the `"LoadingScreen"` widget to go.
+    /// [`crate::logic::script_scene::ScriptSceneMode::gate_open`] carries the whole reading of
+    /// that function, including why a level scene of this port answers "open".
+    fn scene_gate_open(&self) -> bool {
+        crate::logic::script_scene::ScriptSceneMode::gate_open(self.screens)
+    }
+
+    /// ⭐ D3 ≙ `SceneLock::SceneLock` (`sub_634B80`): one more `sscene` is running.
+    ///
+    /// The `game.anispeed` the mode asks for travels back out and is installed through
+    /// [`Self::set_anispeed`], because a live change has to re-scale the bodies' MEASURED
+    /// root-motion speeds and only the scene can do that.
+    fn enter_scene_mode(&mut self) {
+        let (width, height) = self.scene_mode_size;
+        let anispeed = self.anispeed;
+        let stage = crate::logic::script_scene::SceneStage {
+            hud: self.hud.as_mut().map(|hud| &mut hud.screen),
+            screens: &mut self.screens,
+            width,
+            height,
+        };
+        if let Some(forced) = self.scene_mode.acquire(stage, anispeed) {
+            eprintln!(
+                "kdr level {}: sscene -- cutscene mode on, anispeed {anispeed} -> {forced}",
+                self.level_name
+            );
+            self.set_anispeed(forced);
+        }
+    }
+
+    /// ⭐ D3 ≙ `SceneLock::~SceneLock` (`sub_634BB0`).
+    fn leave_scene_mode(&mut self) {
+        let (width, height) = self.scene_mode_size;
+        let stage = crate::logic::script_scene::SceneStage {
+            hud: self.hud.as_mut().map(|hud| &mut hud.screen),
+            screens: &mut self.screens,
+            width,
+            height,
+        };
+        if let Some(restored) = self.scene_mode.release(stage) {
+            eprintln!(
+                "kdr level {}: sscene -- cutscene mode off, anispeed back to {restored}",
+                self.level_name
+            );
+            self.set_anispeed(restored);
+        }
     }
 }
 

@@ -654,6 +654,20 @@ impl ScriptWorld for SpyWorld {
     fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {
         self.calls.push("camera_move_to");
     }
+
+    /// ⚠️ Как и `squad_size`, берёт `&self` — шпион записать его не может. Что ворота действительно
+    /// спрашивают у мира, доказывает `logic_pol_scene.rs`.
+    fn scene_gate_open(&self) -> bool {
+        true
+    }
+
+    fn enter_scene_mode(&mut self) {
+        self.calls.push("enter_scene_mode");
+    }
+
+    fn leave_scene_mode(&mut self) {
+        self.calls.push("leave_scene_mode");
+    }
 }
 
 /// Мир ДОХОДИТ до тела акта, и его зовут ровно те глаголы, которые уже оживлены.

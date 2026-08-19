@@ -168,6 +168,16 @@ impl ScriptWorld for SpyWorld {
     }
 
     fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {}
+
+    /// D3 к задаче D2 отношения не имеет: шпион камеры режим катсцены не меряет — его меряет
+    /// `logic_pol_scene.rs`. Ворота открыты, чтобы `sscene` в образцах не зависал.
+    fn scene_gate_open(&self) -> bool {
+        true
+    }
+
+    fn enter_scene_mode(&mut self) {}
+
+    fn leave_scene_mode(&mut self) {}
 }
 
 // ---------------------------------------------------------------------------

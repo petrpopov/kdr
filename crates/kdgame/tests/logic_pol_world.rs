@@ -166,6 +166,18 @@ impl ScriptWorld for SpyWorld {
     fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {
         self.touches.push(Touch::Other("script_move_finish"));
     }
+
+    fn scene_gate_open(&self) -> bool {
+        true
+    }
+
+    fn enter_scene_mode(&mut self) {
+        self.touches.push(Touch::Other("enter_scene_mode"));
+    }
+
+    fn leave_scene_mode(&mut self) {
+        self.touches.push(Touch::Other("leave_scene_mode"));
+    }
 }
 
 // ---------------------------------------------------------------------------
