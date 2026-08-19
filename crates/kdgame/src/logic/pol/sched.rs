@@ -41,6 +41,7 @@
 
 use super::act::{Act, ActCtx, ActLog, ActResolver};
 use super::ast::ActExpr;
+use super::world::ScriptWorld;
 use std::collections::VecDeque;
 
 /// The global queue of top-level acts — the original's singleton `dword_7112C0`.
@@ -75,7 +76,10 @@ impl ActQueue {
     ///
     /// Starts the head if it has not started, updates it otherwise — **never both**, which is the
     /// single most load-bearing line in this module.
-    pub fn tick(&mut self, dt: f32) {
+    ///
+    /// `world` is passed straight through into [`ActCtx`] and is not read here: the queue owns the
+    /// clock, the acts own the effects (task C0, contract §1).
+    pub fn tick(&mut self, dt: f32, world: &mut dyn ScriptWorld) {
         // `this[8]` — the original's re-entrancy guard. Nothing re-enters yet; `on pre_success`
         // (task B) pumps this same scheduler from inside an act, and then it will.
         if self.ticking {
@@ -88,7 +92,7 @@ impl ActQueue {
         let (frame, time) = (self.frame, self.time);
         let mut finished = false;
         if let Some(head) = self.queue.front_mut() {
-            let mut ctx = ActCtx::new(frame, time, &mut self.log);
+            let mut ctx = ActCtx::new(frame, time, &mut self.log, world);
             if head.is_started() {
                 head.update(&mut ctx, dt);
             } else {
@@ -110,9 +114,9 @@ impl ActQueue {
     /// Not a slot of the original's queue — the original's own answer to "what happens to the queue
     /// when the level changes" is listed UNRESOLVED in the recon (§5.1). This is the port's hook
     /// for that decision, and nothing calls it until the decision is made.
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self, world: &mut dyn ScriptWorld) {
         if let Some(head) = self.queue.front_mut() {
-            let mut ctx = ActCtx::new(self.frame, self.time, &mut self.log);
+            let mut ctx = ActCtx::new(self.frame, self.time, &mut self.log, world);
             head.stop(&mut ctx);
         }
         self.queue.clear();

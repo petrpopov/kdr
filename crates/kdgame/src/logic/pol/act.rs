@@ -51,6 +51,11 @@
 //! | `walk`/`run`/`open`/`movie`/… | stub, finishes in its first `update` | S6/S7 make them last as long as the world takes |
 //! | everything instant (`say`, `spawnz`, `exp`, …) | stub, faithful timing already | S6 hangs the real effect on the same call |
 //!
+//! Since task C0 an act is also handed a [`world`](super::world::ScriptWorld) beside the log — the
+//! seam sessions C and D hang those effects on
+//! (`docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`). C0 wired it and nothing
+//! else: every verb above is still exactly the stub this table describes.
+//!
 //! ⚠️ **One deliberate divergence in `camfocus`.** The original resolves its target three ways and,
 //! when all three miss, back-dates the start by 0.5 s so the act ends on its first `update`. With
 //! no world to look in, a faithful port of that branch would make `camfocus` instant ALWAYS and
@@ -67,6 +72,7 @@
 //! composite that logs, because entering and leaving the mode is itself an observable effect.
 
 use super::ast::{ActExpr, ActVerb, ActVerbKind, Arg, QuestMsg};
+use super::world::ScriptWorld;
 use std::collections::HashMap;
 
 /// How long `camfocus` flies, in seconds. `[ДИЗ]` the `.rdata` constant at VA `0x682AB4` is
@@ -161,24 +167,48 @@ impl ActLog {
     }
 }
 
-/// What an act is handed on `start`/`update`/`stop`.
+/// What an act is handed on `start`/`update`/`stop`: the clock, the log, and the world.
 ///
-/// Today it carries the clock and the log. When the world arrives (S6–S8) it grows a `&mut World`
-/// beside them; the act objects here already take it by `&mut`, so that addition does not reshape
-/// the trait.
-#[derive(Debug)]
+/// The world arrived with task C0 — `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`,
+/// decision 1. It is a [`ScriptWorld`] rather than a concrete level because the campaign ticks
+/// outside a level too, and because every test runs it against [`NoWorld`](super::world::NoWorld).
+/// C0 only lays the wire: no verb calls a single method of it yet, and none of the timings below
+/// changed. C1–C3 hang the effects on it, one verb group at a time.
 pub struct ActCtx<'a> {
     /// The scheduler frame, counting from 1.
     pub frame: u64,
     /// The scheduler clock, in seconds. `PoL` reads it from `dword_70D960`.
     pub time: f32,
     log: &'a mut ActLog,
+    world: &'a mut dyn ScriptWorld,
+}
+
+/// Hand-written because [`ScriptWorld`] is an interface over the whole level and has no business
+/// being printable; the two fields worth reading in a trace are the clock's.
+impl std::fmt::Debug for ActCtx<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ActCtx")
+            .field("frame", &self.frame)
+            .field("time", &self.time)
+            .field("log", &self.log)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> ActCtx<'a> {
-    /// Wrap a log for one frame.
-    pub fn new(frame: u64, time: f32, log: &'a mut ActLog) -> Self {
-        Self { frame, time, log }
+    /// Wrap a log and a world for one frame.
+    pub fn new(frame: u64, time: f32, log: &'a mut ActLog, world: &'a mut dyn ScriptWorld) -> Self {
+        Self {
+            frame,
+            time,
+            log,
+            world,
+        }
+    }
+
+    /// The level this act may touch. ⛔ Nothing calls it in task C0 — C1–C3 do.
+    pub fn world(&mut self) -> &mut dyn ScriptWorld {
+        self.world
     }
 
     /// Record one firing, with the arguments the call carried.

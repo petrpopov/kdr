@@ -10370,7 +10370,15 @@ impl GameScene {
     /// per-frame update drives; `dt` is the same real-time delta every other activity on this frame
     /// already took.
     fn pump_campaign(&mut self, dt: f32) {
-        crate::logic::pol::runtime::with(&self.assets, |campaign| campaign.tick(dt));
+        // `self.assets` is an `Rc`, and the closure below needs `self` free: clone the handle so the
+        // borrow of `self` ends before `with` takes one.
+        let assets = std::rc::Rc::clone(&self.assets);
+        crate::logic::pol::runtime::with(&assets, |campaign| {
+            // C4 подставит сюда сам `GameScene` (`impl ScriptWorld for GameScene`). Until then the
+            // acts are handed the world that is not there, which is exactly what they got before
+            // task C0 laid this wire.
+            campaign.tick(dt, &mut crate::logic::pol::world::NoWorld);
+        });
     }
 
     fn pump_turn_ring(&mut self) {

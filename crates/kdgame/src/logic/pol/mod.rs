@@ -25,6 +25,7 @@
 //! | [`quest`] | the ten-state machine, its five handler edges and `qsend` | `PoL::Quest`, `sub_625E10` |
 //! | [`task`] | the completion criteria a quest is built out of | `PoL::Task` + 5 subclasses |
 //! | [`runtime`] | ⭐ **the seam into the running game** — load, tick, signals | `sub_5C8420` |
+//! | [`world`] | ⭐ **the seam into the LEVEL** — what an act may touch, handed down to the act body | the globals `sub_5C6A50`, `dword_70FD74`, `sub_576080`, `sub_5CA090`, `dword_70D3F4` |
 //!
 //! Everything else the milestone needs — the journal, the real acts — is a separate session and
 //! will arrive as separate submodules here.
@@ -61,6 +62,7 @@ pub mod runtime;
 pub mod sched;
 pub mod signal;
 pub mod task;
+pub mod world;
 
 pub use ast::{Decl, DeclKind, Script};
 pub use parse::{parse, parse_str};

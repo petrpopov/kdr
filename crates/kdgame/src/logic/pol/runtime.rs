@@ -76,6 +76,7 @@ use super::parse::parse;
 use super::registry::{Registry, RegistryBuilder};
 use super::sched::ActQueue;
 use super::signal::SignalKind;
+use super::world::ScriptWorld;
 use crate::logic::locale::Locale;
 use crate::logic::locale2::Locale2;
 use crate::logic::table::Table;
@@ -462,12 +463,17 @@ impl PolRuntime {
     /// frame of the head act, apply the writes that frame produced — which can fire further
     /// triggers and move quests, inside this call — queue those too, and only then honour a
     /// quest that is waiting on `on pre_success`.
-    pub fn tick(&mut self, dt: f32) {
+    ///
+    /// `world` is the level the acts may touch ([`ScriptWorld`], task C0). It is threaded straight
+    /// down to the act bodies and read nowhere in this module: `apply_new_effects` below stays the
+    /// applier of the counter, journal and `qsend` verbs, whose addressee is the registry rather
+    /// than the level (`docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md` §1).
+    pub fn tick(&mut self, dt: f32, world: &mut dyn ScriptWorld) {
         self.pump();
-        self.queue.tick(dt);
+        self.queue.tick(dt, world);
         self.apply_new_effects();
         self.pump();
-        self.drain_pre_success(dt);
+        self.drain_pre_success(dt, world);
     }
 
     /// Drain [`Registry::take_fired`] into the scheduler, resolving `REF_ACT` names as it goes.
@@ -551,7 +557,7 @@ impl PolRuntime {
     /// ⛔ Nothing reaches this yet, and that is honest rather than hidden: the only route into
     /// [`Registry::quest_pre_success`] is [`Registry::task_bring_found`], and the port has no
     /// carried-item delivery to call it. What is live is the POLL — every frame, on every map.
-    fn drain_pre_success(&mut self, dt: f32) {
+    fn drain_pre_success(&mut self, dt: f32, world: &mut dyn ScriptWorld) {
         if self.registry.quest_pre_success_pending().is_empty() {
             return;
         }
@@ -566,7 +572,7 @@ impl PolRuntime {
                 break;
             }
             ticks += 1;
-            self.queue.tick(dt);
+            self.queue.tick(dt, world);
             self.apply_new_effects();
             self.pump();
         }
