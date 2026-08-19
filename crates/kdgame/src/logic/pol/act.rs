@@ -71,6 +71,7 @@
 //! of the timing, and it buys a trace in which one frame means one act. `sscene` is the one
 //! composite that logs, because entering and leaving the mode is itself an observable effect.
 
+use super::act_campaign::{self, CampaignState};
 use super::ast::{ActExpr, ActVerb, ActVerbKind, Arg, QuestMsg};
 use super::world::ScriptWorld;
 use std::collections::HashMap;
@@ -300,6 +301,9 @@ pub struct LeafAct {
     started: bool,
     done: bool,
     logged: bool,
+    /// Task C3: the per-act fields the two multi-takt campaign verbs keep — `WinGameAct+12` and
+    /// `MovieAct+34`. See [`super::act_campaign`].
+    campaign: CampaignState,
 }
 
 impl LeafAct {
@@ -328,6 +332,7 @@ impl LeafAct {
             started: false,
             done: false,
             logged: false,
+            campaign: CampaignState::default(),
         }
     }
 
@@ -352,8 +357,12 @@ impl Act for LeafAct {
             self.logged = true;
             ctx.record_call(self.verb, self.text.clone(), self.args.clone());
         }
+        // Task C3. `ready` is false only while a multi-takt campaign verb is still running
+        // (`wingame`'s first takt, `movie(X, level)`'s first takt); every other verb answers true
+        // and this line changes nothing about the timings above.
+        let ready = act_campaign::perform(self.verb, &self.args, &mut self.campaign, ctx);
         match &mut self.timing {
-            Timing::Instant => self.done = true,
+            Timing::Instant => self.done = ready,
             Timing::Wait { remaining } => {
                 // `[ДИЗ]` 0x62FEF0: `subss` then `comiss xmm0(0.0), remaining; jb skip`, i.e. keep
                 // waiting while `0.0 < remaining`. Spelled `<= 0.0` the NaN case matches too.
