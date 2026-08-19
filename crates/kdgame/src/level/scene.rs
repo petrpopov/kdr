@@ -13395,7 +13395,7 @@ impl GameScene {
         // Split borrows: `die_over_hex` needs the body's own inventory, the scene's registry and
         // the scene's generator at once, and a whole-`self` method borrow cannot give all three.
         // The campaign is told AFTER the block, for the same reason -- it needs `self.assets`.
-        let mut died_sys_name: Option<String> = None;
+        let mut died_sys_name: Option<(String, [f32; 3])> = None;
         let Self {
             population_placements,
             world_drops,
@@ -13415,7 +13415,12 @@ impl GameScene {
                 // guaranteed to run once per body, and a `strigger` woken twice would be a
                 // different bug on every level with a body the shot pipeline notices twice.
                 // WHICH of the two signals goes out is `killed_by_player_side` above.
-                died_sys_name = Some(placement.sys_name.clone());
+                // ⭐ D2: the emitter also files WHERE he fell — `sub_5D0020` takes the victim's own
+                // position (`sub_546990`) and puts it in the bus's fourth map, which is the map
+                // `camfocus` falls back to once the body is off the entity registry. The body's
+                // `position`, not `hex_centre` below: the original asks the entity, and a body that
+                // died mid-walk is between hexes.
+                died_sys_name = Some((placement.sys_name.clone(), placement.position));
                 // Where the loot lands: the CENTRE of the hex the body fell on, which is what
                 // `sub_546900`/`sub_546160` look up before scattering. The body's own `position` is
                 // that same centre for a body that has not moved, but a walker's is wherever it
@@ -13446,9 +13451,9 @@ impl GameScene {
                 );
             }
         }
-        if let Some(sys_name) = died_sys_name {
+        if let Some((sys_name, died_at)) = died_sys_name {
             crate::logic::pol::runtime::with(&self.assets, |campaign| {
-                campaign.body_died(&sys_name, killed_by_player_side);
+                campaign.body_died(&sys_name, killed_by_player_side, died_at);
             });
         }
         self.anchored_overlay = None;
@@ -16170,6 +16175,83 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.level_name,
             if win { "wingame" } else { "loosegame" }
         );
+    }
+
+    /// ≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — where the body carrying this
+    /// `sys_id` is RIGHT NOW.
+    ///
+    /// "Right now" and not "where its placement says": a body in the middle of a walk lives on
+    /// [`ActiveMovement::body`] and its [`PopulationPlacement::position`] is only written back when
+    /// the walk ends ([`Self::advance_active_movement`]). The original has no such split — the
+    /// entity IS the walker — so asking the placement would park a `camfollow` on the hex the body
+    /// set off from, which is the very defect [`Self::advance_camera_take`] exists to avoid.
+    ///
+    /// ⚠️ **A CORPSE is not an answer, and that is `[ВЫВ]` from the original's own structure rather
+    /// than a measurement.** Whether `sub_5C6A50`'s iterator (`sub_5205F0(reg, it, 0x700, 0xFF, …)`)
+    /// still yields a dead entity is not established anywhere in the recon. It cannot be yielding
+    /// one, though: the death emitter `sub_5D0020` files the victim's position in the map that
+    /// `camfocus`'s SECOND step reads, and that step only ever runs when the FIRST one missed — so a
+    /// registry that kept its dead would make the original's own write unreachable. Named in the D2
+    /// report as an inference, not a fact.
+    ///
+    /// The test that `debug_kill_body` leaves behind is why this asks for
+    /// [`PopulationPlacement::corpse`] as well as [`Self::is_gone`]: the death seam lays a corpse
+    /// without emptying the HP pool, and `is_gone` is the HP question.
+    fn entity_position(&self, sys_id: &str) -> Option<[f32; 3]> {
+        let index = self.population_placements.iter().position(|placement| {
+            placement.sys_name == sys_id && !placement.is_gone() && placement.corpse.is_none()
+        })?;
+        if let Some(active) = self.active_movement.as_ref() {
+            if active.index == index {
+                return Some(active.body.position().to_array());
+            }
+        }
+        self.population_placements
+            .get(index)
+            .map(|placement| placement.position)
+    }
+
+    /// ≙ `sub_4315D0(objects, name)` → the record's `+372/+376/+380`.
+    ///
+    /// `[ВЫВ]` those three consecutive floats are read here as the object's world POSITION, which
+    /// is what `docs/audit/recon-script-04-acts.md` §Q9 calls them; in this port that is the
+    /// translation of the placement matrix ([`crate::logic::objects::LevelObject::world`], row
+    /// vectors, elements 12/13/14 — the same three [`GameScene`]'s own effect placements read).
+    ///
+    /// ⚠️ **The FIRST placement of the name wins**, because names repeat: `h_house` places two
+    /// different doors both called `edoor` ([`objects::LevelObjects::by_name`]'s own doc). The
+    /// original's `sub_4315D0` is a single-answer find over the same list, so first-wins is its
+    /// behaviour as well as this port's.
+    fn object_position(&self, name: &str) -> Option<[f32; 3]> {
+        let object = self.level_objects.by_name(name).next()?;
+        let position = [object.world.0[12], object.world.0[13], object.world.0[14]];
+        position
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(position)
+    }
+
+    /// ≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo`, reached here through the
+    /// scene's own [`Self::center_camera_on_over`], i.e. through the same
+    /// [`crate::logic::camera_focus::choose_focus_direction`] search (`sub_4939E0`) every other
+    /// focus in this port goes through.
+    ///
+    /// ⚠️ **This does nothing but aim, and that is deliberate.** `sub_494300` is a leaf: it clears
+    /// the cameraman's key track and lays a new one. It does not touch `CameramanImp`'s activity
+    /// take, it does not lock the player out, and it does not announce anything. So neither does
+    /// this — a scripted flight is an ordinary [`Camera::fly_to`], and the first thing the player
+    /// does with mouse or keyboard cancels it ([`Camera::cancel_flight`]), exactly as it cancels
+    /// every other flight in this port.
+    ///
+    /// ⛔ **Who wins when the script and the player want the camera at once is NOT settled here.**
+    /// An earlier revision of this method suspended [`Self::camera_take`] "because the script just
+    /// spoke"; that is an architectural decision nobody measured, and it silently broke the follow
+    /// this port already had. What the original does with the mouse during a scripted move is not
+    /// disassembled anywhere, and a cutscene locks input by a different mechanism entirely
+    /// (`ScriptSceneScreen`, task D3). Named in the D2 report as an open question for the
+    /// coordinator rather than answered here (`docs/REGLAMENT.md` §2, prohibition 2).
+    fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
+        self.center_camera_on_over(point, seconds);
     }
 }
 
@@ -23119,11 +23201,27 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let frame = Duration::from_millis(16);
 
         // The opening camera move (`squad_introduced`) is a FLIGHT (`Cameraman::MoveTo`, 0.2 s), so
-        // it takes more than one frame to land; after it, an untouched level leaves its own camera
-        // exactly where it is.
-        for _ in 0..40 {
+        // it takes more than one frame to land.
+        //
+        // ⭐ D2: it is no longer the only thing moving this camera. `h_house` is the map the shipped
+        // campaign opens on, and `__sys.act:45`'s `first_scene_act` really drives the view now — two
+        // `camfocus` flights of 0.5 s each and a `camfollow`, spread over ~2.5 s of scripted time.
+        // "Idle" therefore means "the act queue has run dry AND nothing is in the air", not "40
+        // frames have passed"; waiting a fixed number of frames instead would make this test a
+        // stopwatch race against the campaign.
+        for _ in 0..1200 {
             scene.tick(frame, &mut ctx);
+            let quiet = crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
+                .unwrap_or(true);
+            if quiet && !scene.camera.is_flying() {
+                break;
+            }
         }
+        assert!(
+            crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
+                .unwrap_or(true),
+            "the opening scene never finished -- the measurement below would race it"
+        );
         let idle = scene.camera.pose();
         scene.tick(frame, &mut ctx);
         assert_eq!(

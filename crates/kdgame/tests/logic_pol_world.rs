@@ -131,6 +131,20 @@ impl ScriptWorld for SpyWorld {
     fn end_game(&mut self, _win: bool) {
         self.touches.push(Touch::Other("end_game"));
     }
+
+    /// D2: камеру этот файл не проверяет — в мире, где никого и ничего нет, `camfocus` уходит в
+    /// ветку промаха. Камера разобрана в `logic_pol_cam.rs`.
+    fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn object_position(&self, _name: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {
+        self.touches.push(Touch::Other("camera_move_to"));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -161,7 +175,7 @@ fn on_death(source: &str, victim: &str, squad: usize) -> Vec<Touch> {
     let mut runtime = campaign(source);
     let mut world = SpyWorld::with_squad(squad);
     runtime.enter_level("h_house", 0, &[]);
-    runtime.body_died(victim, true);
+    runtime.body_died(victim, true, [0.0, 0.0, 0.0]);
     run_to_empty(&mut runtime, &mut world);
     world.touches
 }
@@ -359,7 +373,7 @@ fn an_unknown_relation_word_touches_nothing() {
         campaign("strigger nonsense = on_dead(samlee) : alignment(player,samlee,vragi);\n");
     let mut world = SpyWorld::with_squad(3);
     runtime.enter_level("h_house", 0, &[]);
-    runtime.body_died("samlee", true);
+    runtime.body_died("samlee", true, [0.0, 0.0, 0.0]);
     run_to_empty(&mut runtime, &mut world);
 
     // ⚠️ Без этой половины тест был бы пустым: «мир не тронут» верно и тогда, когда триггер вообще

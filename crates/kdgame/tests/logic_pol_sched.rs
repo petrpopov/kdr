@@ -56,14 +56,22 @@ fn queue(source: &str, names: &[&str]) -> ActQueue {
 }
 
 /// Крутить кадры, пока очередь не опустеет. Возвращает номер последнего кадра.
+///
+/// ⚠️ **Мир здесь [`SpyWorld`], а не [`NoWorld`], и это не мелочь.** С задачи D2 `camfocus`
+/// резолвит цель, и цель, которую НЕ нашли, откатывает часы акта на пол-секунды назад
+/// (`[ДИЗ]` `0x633F02`) — акт кончается на первом же `update`. Значит на пустом мире все
+/// длительности ниже стали бы нулевыми, а таблица тактов первой сцены съехала бы на восемь кадров.
+/// `SpyWorld` отвечает «тело есть» на любое имя, то есть меряется ветка попадания — та самая, ради
+/// которой писались эти числа. Ветка промаха проверяется в `logic_pol_cam.rs`.
 fn run_to_empty(queue: &mut ActQueue, dt: f32) -> u64 {
+    let mut world = SpyWorld::default();
     while !queue.is_empty() {
         assert!(
             queue.frame() < FRAME_LIMIT,
             "очередь не опустела за {FRAME_LIMIT} кадров: {:?}",
             queue.log().texts()
         );
-        queue.tick(dt, &mut NoWorld);
+        queue.tick(dt, &mut world);
     }
     queue.frame()
 }
@@ -602,6 +610,23 @@ impl ScriptWorld for SpyWorld {
     fn end_game(&mut self, _win: bool) {
         self.calls.push("end_game");
     }
+
+    /// ⭐ D2. Шпион отвечает «тело есть» на ЛЮБОЕ имя, чтобы `camfocus` дошёл до камеры первым же
+    /// способом — иначе сторож ниже проверял бы ветку промаха, а не провод.
+    ///
+    /// Лукапы `&self`, записать их шпион не может (та же причина, что у `squad_size`); что порядок
+    /// трёх способов именно такой, доказывает `logic_pol_cam.rs`.
+    fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
+        Some([1.0, 2.0, 3.0])
+    }
+
+    fn object_position(&self, _name: &str) -> Option<[f32; 3]> {
+        None
+    }
+
+    fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {
+        self.calls.push("camera_move_to");
+    }
 }
 
 /// Мир ДОХОДИТ до тела акта, и его зовут ровно те глаголы, которые уже оживлены.
@@ -628,8 +653,19 @@ impl ScriptWorld for SpyWorld {
 /// Что размер отряда действительно спрашивается у мира, доказывает `logic_pol_world.rs`
 /// (`the_squad_size_comes_from_the_world`).
 ///
+/// ⭐ Задача D2 дописала два глагола камеры, и у обоих вызов приходится НЕ на ту половину акта,
+/// где у всех остальных:
+///
+/// * `camfocus` наводит камеру из `start` (`0x633ED8`/`0x633EE5`), то есть в кадре, где предыдущий
+///   акт цепочки только что закончился, — раньше собственной записи в журнал;
+/// * `camfollow` наводит из `update`, зато КАЖДЫЙ кадр; здесь он живёт ровно один кадр, потому что
+///   группу закрывает `wait(0.25)` — сам он не кончается никогда.
+///
+/// Лукапы (`entity_position`/`object_position`) в списке отсутствуют по той же причине, что и
+/// `squad_size`: они берут `&self`. Их порядок сторожит `logic_pol_cam.rs`.
+///
 /// ⚠️ Тест обязан краснеть на каждой задаче, которая подключает глагол — это и есть его смысл.
-/// C1, C2 и C3 свои строки вписали; задаче C4 менять его НЕ придётся: она даёт миру настоящее
+/// C1, C2, C3 и D2 свои строки вписали; задаче C4 менять его НЕ пришлось: она дала миру настоящее
 /// тело, а не новые вызовы.
 #[test]
 fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
@@ -650,6 +686,8 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
             disable_level(sewer) &
             movie(intro) &
             level(china_town) &
+            camfocus(bartolomiu) &
+            (camfollow(specops_3) | wait(0.25)) &
             wingame;
     ";
 
@@ -682,6 +720,9 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
             "disable_level(sewer)",
             "movie(intro)",
             "level(china_town)",
+            "camfocus(bartolomiu)",
+            "camfollow(specops_3)",
+            "wait(0.25)",
             "wingame",
         ],
         "журнал актов от оживления глаголов не меняется: он пишется до эффекта"
@@ -705,6 +746,8 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
             "refresh_exit_mask", // disable_level(sewer)   C3
             "play_movie",        // movie(intro)           C3
             "request_level",     // level(china_town)      C3
+            "camera_move_to",    // camfocus(bartolomiu)   D2, из start
+            "camera_move_to",    // camfollow(specops_3)   D2, из update, раз в кадр
             "end_game",          // wingame                C3, вторым тактом
         ],
         "в мир ушёл не тот набор вызовов, который подключён"
