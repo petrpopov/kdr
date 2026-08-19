@@ -18,7 +18,7 @@
   "entries": 5459,
   "distinct_addresses": 2545,
   "distinct_symbols": 1808,
-  "wired_false": 106,
+  "wired_false": 103,
   "verified_gold": 345,
   "verified_test": 2710,
   "verified_none": 2404,
@@ -43394,11 +43394,10 @@
    "at": "crates/kdgame/src/logic/activity.rs:194",
    "role": "`sub_5AD870`'s LAST argument rather than a decorator — `MoveActivity+76`",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "sub_5AD870",
    "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_5AD870",
@@ -47449,11 +47448,10 @@
    "at": "crates/kdgame/src/logic/activity.rs:194",
    "role": "`sub_5AD870`'s LAST argument rather than a decorator — `MoveActivity+76`",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "sub_5BB5D0",
    "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_5BB5D0",
@@ -54877,11 +54875,10 @@
    "at": "crates/kdgame/src/logic/activity.rs:194",
    "role": "`sub_5AD870`'s LAST argument rather than a decorator — `MoveActivity+76`",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x633810",
    "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_633810",

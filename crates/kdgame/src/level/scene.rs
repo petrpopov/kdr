@@ -27581,7 +27581,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///
     /// The route is picked off `Self::sealed_grid` -- the very table `start_move_to_cursor` reads --
     /// rather than a fresh seal, for the reason `tests/logic_movement.rs` spells out at length.
+    ///
+    /// ⚠️ **The shipped campaign is replaced by an empty one first, and that is not cosmetic.**
+    /// Since task D1 the verbs `walk`/`run` really move bodies, and `h_house`'s own opening scene
+    /// (`__sys.act:449`, `first_scene_act`) contains three `run(...)` calls that fire on the first
+    /// frames of the level. This port has ONE mover for the whole scene
+    /// (`GameScene::active_movement`), so a scripted run STARTED HERE would take the mover -- and
+    /// the camera take with it -- away from the walk these two tests are about, which is exactly
+    /// what it did the first time D1 was run against the full `--lib`. The divergence itself is
+    /// recorded in `oracle/KNOWN_DIVERGENCES.md`; what the helper needs is a level where nothing
+    /// else competes for the mover.
     fn start_a_long_watched_walk(scene: &mut GameScene) -> Option<usize> {
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            Vec::new(),
+        ));
         let sealed = scene.sealed_grid.clone()?;
         let (index, start_hex) = scene
             .population_placements

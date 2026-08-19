@@ -202,7 +202,7 @@ pub const DRV_FORCED_MOVER: u32 = 0x8_0000;
 /// [`DRV_MP_LIMIT`], nor [`DRV_STEP_LIMIT`], nor [`DRV_PATH_SHOW`]** — so a scripted walk spends
 /// nothing, is never refused for want of points, always walks its whole route, and does not light
 /// the player's grey route. `docs/audit/recon-script-04-acts.md` §Q5 carries the call site.
-pub const MASK_MOVE_SCRIPT: u32 = 0x8_0020;
+pub const MASK_MOVE_SCRIPT: u32 = DRV_FORCED_MOVER | 0x20;
 
 /// A sweep leg of the look-round: `0x100 | 0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_SWEEP: u32 = 0x187;
@@ -817,7 +817,9 @@ mod tests {
     /// deliberately.
     #[test]
     fn only_the_scripted_walk_carries_no_movement_point_decorator() {
-        assert_eq!(MASK_MOVE_SCRIPT, DRV_FORCED_MOVER | 0x20);
+        // The literal, not the expression the constant is spelled with -- otherwise this line
+        // would assert nothing at all.
+        assert_eq!(MASK_MOVE_SCRIPT, 0x8_0020);
         for (name, mask) in [
             ("script", MASK_MOVE_SCRIPT),
             ("player", MASK_MOVE_PLAYER),
