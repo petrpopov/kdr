@@ -144,7 +144,7 @@ fn shipped_scene_chain(base: &Path) -> Option<String> {
 ///
 /// * the counter `dword_711688` goes `0 -> 1 -> 0` — the mode is entered once and left once;
 /// * `game.anispeed` is `2.0` throughout (`0x634CFC`) and the player's own value afterwards
-///   (`0x6352F8`) — the one effect of the mode a player feels rather than sees;
+///   (`0x635380`) — the one effect of the mode a player feels rather than sees;
 /// * the two curtains exist while it runs and are gone afterwards (`sub_465E40` / `sub_464790`);
 /// * the HUD is hidden while it runs and is back afterwards, by name.
 #[test]
@@ -370,8 +370,8 @@ fn the_level_keeps_ticking_while_a_cutscene_runs() {
 
 /// ⭐ **The HUD goes down for the scene and comes back by NAME.**
 ///
-/// The enter pushes each child's name and its two bits (`0x634D9F` onwards); the exit looks each
-/// name up again and writes the saved bit back (`0x6351F8`). What is measured on the real level is
+/// The enter pushes each child's name and its two bits (`0x634DFD` onwards); the exit looks each
+/// name up again and writes the saved bit back (`0x635233..0x635376`). What is measured on the real level is
 /// that both halves reach a real `GameScreen.txt`: three named rows are down inside the scene and
 /// up again after it.
 ///

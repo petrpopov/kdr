@@ -3572,7 +3572,7 @@ impl GameScene {
     }
 
     /// ⭐ D3 ≙ the pair of writes `PoL::ScriptSceneAct` makes to `dword_70C378` / `dword_6F1EAC`
-    /// (`0x634CFC`, `0x634D06` on the way in; `0x6352F8`, `0x6352FE` on the way out).
+    /// (`0x634CFC`, `0x634D06` on the way in; `0x635380`, `0x63538D` on the way out).
     ///
     /// The same two lines [`Self::refresh_live_settings`] runs when the SLIDER moves, because a
     /// change of the value has the same consequences whoever made it: the field feeds the renderer

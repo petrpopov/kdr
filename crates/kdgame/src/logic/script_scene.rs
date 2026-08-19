@@ -77,7 +77,7 @@ pub const CURTAIN_BOTTOM: &str = "bottom";
 
 /// `[ДИЗ]` `sub_474BF0` (`0x474BF0`) fills the curtain's whole surface with
 /// `IDirectDrawSurface7::Blt(nullptr, nullptr, nullptr, 0x400 /* DDBLT_COLORFILL */, &fx)` where
-/// `fx.dwSize = 0x64` and `fx.dwFillColor` (offset 80, written at `0x635C5A`... `0x474C5A`) is
+/// `fx.dwSize = 0x64` and `fx.dwFillColor` (offset 80, written at `0x474C5A`) is
 /// **zero**. Opaque black, no picture involved — which is why no `.tga` and no
 /// `Scripts/interface/ScriptSceneScreen.txt` exist for this screen.
 pub const CURTAIN_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -89,7 +89,7 @@ pub const CURTAIN_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 pub const SCENE_ANISPEED: f32 = 2.0;
 
 /// `[ДИЗ]` `off_6F1F84 -> 0x685050 -> "DialogScreen"`: the one child of `GameScreen` the enter loop
-/// steps over (`if ( v19 != sub_481960() )` at `0x634D96`). `PoL::SayAct` writes its line into it.
+/// steps over (`call sub_481960; cmp esi, eax; je` at `0x634DF0..0x634DF7`). `PoL::SayAct` writes its line into it.
 pub const KEPT_SCREEN: &str = "DialogScreen";
 
 /// `[ДИЗ]` `off_6F27E4 -> 0x687394 -> "HiddenMovementScreen"`: the child whose visibility the enter
@@ -108,7 +108,7 @@ pub const GATE_SCREEN: &str = "LoadingScreen";
 ///
 /// `[ДИЗ]` The screen is known to the widget manager by the name `off_6F27EC -> 0x6873BC ->
 /// `"ScriptSceneScreen"`: `sub_465E40` looks that name up before it builds one and adds the result
-/// at **layer 5** (`push 5` at `0x465E58`), and `sub_464790` removes the same name on the way out.
+/// at **layer 5** (`push 5` at `0x465E9C`), and `sub_464790` removes the same name on the way out.
 /// Neither is a constant here, because this port holds the screen in a field rather than in a
 /// child list — [`ScriptSceneMode::screen`].
 ///
@@ -385,7 +385,7 @@ impl ScriptSceneMode {
             screen_state,
             widgets: Vec::new(),
         };
-        // The child walk, `0x634D5F..0x634E9C`: every child of `GameScreen` except `DialogScreen`
+        // The child walk, `0x634DF0..0x634F56`: every child of `GameScreen` except `DialogScreen`
         // has its name and its two bits pushed and is then switched off --
         // `vt[100](child, 0)` = SetEnabled, `vt[68](child, 0)` = SetVisible.
         if let Some(sheet) = hud {
@@ -438,7 +438,7 @@ impl ScriptSceneMode {
         screens.set_sound_groups(lit);
         // ...and the screen itself goes back up, which in this port is the state machine's field.
         screens.show(saved.screen_state);
-        // The restore loop, `0x6351F8..0x6352F1`: for each SAVED NAME, look the widget up again
+        // The restore loop, `0x635233..0x635376`: for each SAVED NAME, look the widget up again
         // (`GameScreen->vt[16](name)`) and put both bits back. A name that is no longer there is
         // skipped -- `if ( v20 != 0 )` -- and a widget that was already hidden before the scene
         // gets its `false` back, which is the whole point of saving the bit rather than assuming.
@@ -451,7 +451,8 @@ impl ScriptSceneMode {
                 set_visible(widget, entry.visible);
             }
         }
-        // `dword_70C378 = *this; dword_6F1EAC = *(this + 1)` -- the very last thing it does.
+        // `0x63537C..0x63538D`: `movss [0x70c378], xmm0` / `movss [0x6f1eac], xmm0` -- the very
+        // last thing the exit does.
         Some(saved.anispeed)
     }
 
