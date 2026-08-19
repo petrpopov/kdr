@@ -16186,15 +16186,21 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// entity IS the walker — so asking the placement would park a `camfollow` on the hex the body
     /// set off from, which is the very defect [`Self::advance_camera_take`] exists to avoid.
     ///
-    /// A body that `disappear(X)` took off the level, or that is a corpse, is not there to be aimed
-    /// at: the original's registry no longer holds it either, and `camfocus` is meant to fall
-    /// through to its next step in that case (which for a dead body is the place it fell — see
-    /// [`crate::logic::pol::death_place`]).
+    /// ⚠️ **A CORPSE is not an answer, and that is `[ВЫВ]` from the original's own structure rather
+    /// than a measurement.** Whether `sub_5C6A50`'s iterator (`sub_5205F0(reg, it, 0x700, 0xFF, …)`)
+    /// still yields a dead entity is not established anywhere in the recon. It cannot be yielding
+    /// one, though: the death emitter `sub_5D0020` files the victim's position in the map that
+    /// `camfocus`'s SECOND step reads, and that step only ever runs when the FIRST one missed — so a
+    /// registry that kept its dead would make the original's own write unreachable. Named in the D2
+    /// report as an inference, not a fact.
+    ///
+    /// The test that `debug_kill_body` leaves behind is why this asks for
+    /// [`PopulationPlacement::corpse`] as well as [`Self::is_gone`]: the death seam lays a corpse
+    /// without emptying the HP pool, and `is_gone` is the HP question.
     fn entity_position(&self, sys_id: &str) -> Option<[f32; 3]> {
-        let index = self
-            .population_placements
-            .iter()
-            .position(|placement| placement.sys_name == sys_id && !placement.is_gone())?;
+        let index = self.population_placements.iter().position(|placement| {
+            placement.sys_name == sys_id && !placement.is_gone() && placement.corpse.is_none()
+        })?;
         if let Some(active) = self.active_movement.as_ref() {
             if active.index == index {
                 return Some(active.body.position().to_array());
