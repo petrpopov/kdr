@@ -130,6 +130,11 @@ fn ending_a_turn_moves_the_shipped_nturns_counter() {
 fn run_until(scene: &mut GameScene, frames: usize, wanted: impl Fn(i32) -> bool) -> Option<i32> {
     for _ in 0..frames {
         run_level_frames(scene, 1);
+        // ⭐ E1: сцена кампании теперь ГОВОРИТ, и каждая реплика ждёт игрока -- `PoL::SayAct` не
+        // возвращается из своего `update`, пока открыто окно, а `inc(nturns)` стоит в очереди за
+        // всей сценой. Без этого нажатия счётчик не дождался бы никогда: это доказательство, что
+        // окно работает, а не помеха тесту.
+        scene.debug_dismiss_line();
         let value = counter("nturns")?;
         if wanted(value) {
             return Some(value);
