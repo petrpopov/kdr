@@ -18,7 +18,7 @@
   "entries": 5713,
   "distinct_addresses": 2647,
   "distinct_symbols": 1882,
-  "wired_false": 106,
+  "wired_false": 101,
   "verified_gold": 352,
   "verified_test": 2811,
   "verified_none": 2550,
@@ -1416,7 +1416,7 @@
   {
    "rva_fn": "sub_40CE40",
    "ours": "logic::say::set_master_volume",
-   "at": "crates/kdgame/src/logic/say.rs:187",
+   "at": "crates/kdgame/src/logic/say.rs:197",
    "role": "≙ `sub_40CE40(gain)` — общая громкость. Отдельная функция, потому что зовут её ДВА конца",
    "verified": "none",
    "wired": true,
@@ -6255,7 +6255,7 @@
   {
    "rva_fn": "sub_45E870",
    "ours": "logic::say::SayWindow",
-   "at": "crates/kdgame/src/logic/say.rs:162",
+   "at": "crates/kdgame/src/logic/say.rs:172",
    "role": "Показанная реплика вместе с ответом на единственный вопрос, который задаёт ей акт: «игрок уже",
    "verified": "none",
    "wired": true,
@@ -6310,7 +6310,7 @@
   {
    "rva_fn": "sub_45EBF0",
    "ours": "logic::say::SayWindow",
-   "at": "crates/kdgame/src/logic/say.rs:162",
+   "at": "crates/kdgame/src/logic/say.rs:172",
    "role": "Показанная реплика вместе с ответом на единственный вопрос, который задаёт ей акт: «игрок уже",
    "verified": "none",
    "wired": true,
@@ -6321,7 +6321,7 @@
   {
    "rva_fn": "sub_45ECC1",
    "ours": "logic::say::SayRecord::portrait_path",
-   "at": "crates/kdgame/src/logic/say.rs:129",
+   "at": "crates/kdgame/src/logic/say.rs:135",
    "role": "`[ДИЗ]` 0x45ECC1…0x45ECDA: `off_6F1F88 + sys_name + off_6F1F8C`.",
    "verified": "test",
    "wired": true,
@@ -6332,7 +6332,7 @@
   {
    "rva_fn": "sub_45ECDA",
    "ours": "logic::say::SayRecord::portrait_path",
-   "at": "crates/kdgame/src/logic/say.rs:129",
+   "at": "crates/kdgame/src/logic/say.rs:135",
    "role": "`[ДИЗ]` 0x45ECC1…0x45ECDA: `off_6F1F88 + sys_name + off_6F1F8C`.",
    "verified": "test",
    "wired": true,
@@ -6387,7 +6387,7 @@
   {
    "rva_fn": "sub_45F6F0",
    "ours": "logic::say::SayWindow",
-   "at": "crates/kdgame/src/logic/say.rs:162",
+   "at": "crates/kdgame/src/logic/say.rs:172",
    "role": "Показанная реплика вместе с ответом на единственный вопрос, который задаёт ей акт: «игрок уже",
    "verified": "none",
    "wired": true,
@@ -53151,7 +53151,7 @@
   {
    "rva_fn": "sub_5CECF0",
    "ours": "logic::say::SayWindow",
-   "at": "crates/kdgame/src/logic/say.rs:162",
+   "at": "crates/kdgame/src/logic/say.rs:172",
    "role": "Показанная реплика вместе с ответом на единственный вопрос, который задаёт ей акт: «игрок уже",
    "verified": "none",
    "wired": true,
@@ -59453,11 +59453,10 @@
    "at": "crates/kdgame/src/logic/say.rs:43",
    "role": "`[ДИЗ]` `0x6F1F88 → 0x685060`: начало пути к портрету разговора.",
    "verified": "none",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x685060",
    "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_685080",
@@ -59465,11 +59464,10 @@
    "at": "crates/kdgame/src/logic/say.rs:46",
    "role": "`[ДИЗ]` `0x6F1F8C → 0x685080`: его хвост.",
    "verified": "none",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x685080",
    "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_685650",
@@ -60193,11 +60191,10 @@
    "at": "crates/kdgame/src/logic/say.rs:49",
    "role": "`[ДИЗ]` `0x692BCC` = `3A 20 00`. Между именем и текстом, без вариантов.",
    "verified": "none",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x692BCC",
    "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_693164",
@@ -61406,11 +61403,10 @@
    "at": "crates/kdgame/src/logic/say.rs:43",
    "role": "`[ДИЗ]` `0x6F1F88 → 0x685060`: начало пути к портрету разговора.",
    "verified": "none",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x6F1F88",
    "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_6F1F8C",
@@ -61418,11 +61414,10 @@
    "at": "crates/kdgame/src/logic/say.rs:46",
    "role": "`[ДИЗ]` `0x6F1F8C → 0x685080`: его хвост.",
    "verified": "none",
-   "wired": false,
+   "wired": true,
    "cited_as": "0x6F1F8C",
    "kind": "const",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_6F20EC",

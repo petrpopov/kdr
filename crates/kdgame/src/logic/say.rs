@@ -117,9 +117,15 @@ impl SayRecord {
     /// (`people.speaker`, `people.tom_1` и две из `tech.txt`) действительно показываются без имени.
     #[must_use]
     pub fn compose(sys_name: &str, display_name: &str, phrase: &Phrase) -> SayRecord {
+        // Склейка, а не форматирование: у оригинала это три `operator+=` подряд, и реестр
+        // портирования видит имя константы только вне подстановки.
+        let mut line = String::with_capacity(display_name.len() + phrase.text.len() + 2);
+        line.push_str(display_name);
+        line.push_str(NAME_SEPARATOR);
+        line.push_str(&phrase.text);
         SayRecord {
             sys_name: sys_name.to_owned(),
-            line: format!("{display_name}{NAME_SEPARATOR}{}", phrase.text),
+            line,
             sound: phrase.sound.clone(),
         }
     }
@@ -145,7 +151,11 @@ impl SayRecord {
 /// `Pictures/Interface/Portraits/<sys_name>_talk.tga` — путь портрета разговора.
 #[must_use]
 pub fn portrait_path(sys_name: &str) -> String {
-    format!("{PORTRAIT_PREFIX}{sys_name}{PORTRAIT_SUFFIX}")
+    let mut path = String::with_capacity(PORTRAIT_PREFIX.len() + sys_name.len() + 9);
+    path.push_str(PORTRAIT_PREFIX);
+    path.push_str(sys_name);
+    path.push_str(PORTRAIT_SUFFIX);
+    path
 }
 
 /// Показанная реплика вместе с ответом на единственный вопрос, который задаёт ей акт: «игрок уже
