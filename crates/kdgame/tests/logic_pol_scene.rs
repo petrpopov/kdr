@@ -24,11 +24,12 @@ use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::script_scene::SCENE_ANISPEED;
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx};
+use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
+use winit::keyboard::KeyCode;
 
 /// How many 50 ms frames a test will wait for a scene to end before it calls that a failure. The
 /// shipped chain below is about 5.5 s of game time, so this is a wide margin and not a threshold
@@ -85,6 +86,33 @@ fn frame(scene: &mut GameScene) {
     scene.tick(Duration::from_millis(50), &mut ctx);
 }
 
+/// Закрыть окно реплики, если оно открыто, — тем же событием ввода, что и живой игрок.
+///
+/// ⭐ **E1 сделала это обязательным.** Шипнутая сцена `_bartolomiu.act` содержит две реплики, и
+/// каждая из них теперь ЖДЁТ нажатия: `PoL::SayAct::update` не возвращается, пока открыто
+/// модальное окно, а очередь актов стоит на реентрантном замке. Без этого шага сцена не кончилась
+/// бы никогда — что и есть доказательство, что окно работает.
+fn dismiss_line(scene: &mut GameScene) {
+    if scene.say_line().is_none() {
+        return;
+    }
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::Key {
+            code: KeyCode::Space,
+            state: UiElementState::Pressed,
+            repeat: false,
+        },
+        &mut ctx,
+    );
+}
+
 /// Run frames until `stop` answers `true`, or until [`FRAME_LIMIT`]. Answers how many ran.
 fn run_until(scene: &mut GameScene, stop: impl Fn(&GameScene) -> bool) -> usize {
     for count in 0..FRAME_LIMIT {
@@ -92,6 +120,7 @@ fn run_until(scene: &mut GameScene, stop: impl Fn(&GameScene) -> bool) -> usize 
             return count;
         }
         frame(scene);
+        dismiss_line(scene);
     }
     FRAME_LIMIT
 }

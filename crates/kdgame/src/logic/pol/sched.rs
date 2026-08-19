@@ -53,6 +53,15 @@ pub struct ActQueue {
     frame: u64,
     drained: u64,
     ticking: bool,
+    /// ⭐ **E1.** Держал ли ПРОШЛЫЙ кадр очередь — то есть сидит ли голова внутри вызова, из
+    /// которого оригинал не возвращается (модальное окно реплики). Пишется из
+    /// [`ActCtx::is_held`](super::act::ActCtx::is_held).
+    held: bool,
+    /// ⭐ **E1.** Сколько секунд прошло, пока очередь стояла. Это `now − this[+4]` оригинала: там
+    /// время «прошлого тика» ставится ДО `update`, поэтому весь показ окна попадает в `dt`
+    /// СЛЕДУЮЩЕГО акта — и `wait(3)` сразу за репликой обнуляется, если игрок читал ≥ 3 с
+    /// (`docs/audit/recon-script-10-say-and-modality.md` §2.3).
+    carry: f32,
 }
 
 impl ActQueue {
@@ -86,20 +95,38 @@ impl ActQueue {
             return;
         }
         self.ticking = true;
-        self.frame += 1;
-        self.time += dt;
+        // ⭐ E1. Пока голова держит очередь (открыто окно реплики), кадр планировщика в оригинале
+        // ФИЗИЧЕСКИ не наступает: он весь сидит внутри одного `update`. Поэтому здесь не растут ни
+        // номер кадра, ни часы, а `dt` уходит в [`Self::carry`] и достаётся следующему акту
+        // целиком — это и есть съеденный `wait(3)` из §2.3 отчёта.
+        //
+        // ⚠️ Тик при этом ВСЁ РАВНО доходит до головы, с `dt = 0`: кто-то должен спросить у мира,
+        // не закрыл ли игрок окно, а у оригинала этот вопрос задаёт сам вложенный цикл.
+        let effective = if self.held {
+            self.carry += dt;
+            0.0
+        } else {
+            dt + std::mem::take(&mut self.carry)
+        };
+        if !self.held {
+            self.frame += 1;
+            self.time += effective;
+        }
 
         let (frame, time) = (self.frame, self.time);
         let mut finished = false;
+        let mut held = false;
         if let Some(head) = self.queue.front_mut() {
             let mut ctx = ActCtx::new(frame, time, &mut self.log, world);
             if head.is_started() {
-                head.update(&mut ctx, dt);
+                head.update(&mut ctx, effective);
             } else {
                 head.start(&mut ctx);
             }
+            held = ctx.is_held();
             finished = head.is_done();
         }
+        self.held = held;
         if finished {
             self.queue.pop_front();
             if self.queue.is_empty() {
@@ -120,6 +147,24 @@ impl ActQueue {
             head.stop(&mut ctx);
         }
         self.queue.clear();
+        // ⭐ E1. Голова ушла вместе с очередью — держать больше некому, и накопленное ею время
+        // некому отдать.
+        self.held = false;
+        self.carry = 0.0;
+    }
+
+    /// ⭐ **E1.** Стоит ли очередь на модальном окне прямо сейчас — то самое «скрипт сидит внутри
+    /// одного `update`». Наблюдаемо снаружи, потому что от этого зависит вся картина кадра.
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        self.held
+    }
+
+    /// ⭐ **E1.** Сколько секунд накопилось, пока очередь стояла: столько получит `dt` первого же
+    /// кадра после закрытия окна.
+    #[must_use]
+    pub fn carried_seconds(&self) -> f32 {
+        self.carry
     }
 
     /// How many acts are queued, the running one included.

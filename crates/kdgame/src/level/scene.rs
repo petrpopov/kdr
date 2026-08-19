@@ -941,6 +941,32 @@ pub struct GameScene {
     /// Empty when the table is unreadable, which makes every message resolve to the blank
     /// `sub_5230E0` itself produces for an unknown key.
     strings: crate::logic::str_res::StringTable,
+    /// ⭐ **E1: `Scripts/pol/locale.txt`** — текст и озвучка каждой реплики кампании.
+    ///
+    /// ≙ ленивому синглтону `sub_5C6100` оригинала. Лежит на сцене, а не в
+    /// [`crate::logic::pol::runtime::PolRuntime`] (где своя копия уже есть — её читает `addrec`),
+    /// потому что спрашивает его МИР: `say` доходит до уровня через
+    /// [`crate::logic::pol::world::ScriptWorld::say_show`], а тот вызван ИЗНУТРИ
+    /// `runtime::with(...)` — второй заход в тот же `RefCell` был бы отказом на ровном месте.
+    /// Файл читается один раз на загрузку уровня; промах ключа не ошибка, а показанная игроку
+    /// строка `No such phrase: <key>` ([`crate::logic::locale::Locale::say`]).
+    phrases: crate::logic::locale::Locale,
+    /// ⭐ **E1: открытое окно реплики** — ≙ `DialogScreen` в состоянии «жетон `+92` ещё не взведён».
+    ///
+    /// `Some` ровно тогда, когда очередь скриптовых актов заморожена ожиданием игрока
+    /// ([`crate::logic::pol::act_say`]). Закрывают его только кнопка `back` и четыре клавиши
+    /// [`crate::logic::say::CLOSING_KEYS`] — ни таймера, ни автозакрытия по звуку в оригинале нет
+    /// (`docs/audit/recon-script-10-say-and-modality.md` §2.2).
+    say_window: Option<crate::logic::say::SayWindow>,
+    /// ⭐ **E1:** какой экран был открыт ДО реплики. `[ПСК]` `sub_45D720` запоминает состояние
+    /// каждого брата-виджета в битовую маску и восстанавливает его на выходе; у порта «братья» —
+    /// это один текущий экран ([`crate::logic::screens::Screens`]'s own doc), поэтому и
+    /// запоминается один.
+    say_screen_before: crate::logic::screens::GameScreenState,
+    /// ⭐ **E1:** `sys_name` тех, кто с прошлого опроса ПОКАЗАЛ реплику — ≙ множеству
+    /// `QuestServer+152`, которое наполняет `sub_5CECF0` и которое гасит болтовню
+    /// `random_phrases.txt`. Забирает [`crate::logic::pol::world::ScriptWorld::take_spoken`].
+    spoken: Vec<String>,
     /// M8.3: ≙ the original's message pane -- the lines `sub_56E350` posts, newest last.
     ///
     /// The original's pane fades entries out on a timer this port has not read; here they are kept
@@ -1854,6 +1880,16 @@ pub struct PopulationPlacement {
     pub vanished: bool,
     /// The body's biography — what `HeroInfoScreen`'s `content` textbox shows.
     pub description: String,
+    /// ⭐ **E1: отображаемое имя** — то, что даёт `sub_52B5B0` и что `sub_550FB0` ставит перед
+    /// `": "` в строке реплики.
+    ///
+    /// Снимок, как и [`Self::sight`]/[`Self::movement`], и по той же причине: сцена не держит
+    /// [`crate::logic::people::PeopleTables`] после загрузки. Значение уже локализовано
+    /// ([`crate::logic::people::PeopleTables::localize`]), то есть это `people.<sys_name>.name` /
+    /// `tech.<sys_name>.name` из `locale2.txt`, а НЕ колонка `name` таблицы: они расходятся на 210
+    /// из 316 шипнутых строк. Пусто там, где пуст ключ overlay'я — четыре шипнутые строки, и
+    /// оригинал их тоже показывает без имени.
+    pub display_name: String,
 }
 
 impl PopulationPlacement {
@@ -2408,7 +2444,12 @@ const HIDDEN_MOVEMENT_SCREEN: &str = "HiddenMovementScreen";
 /// [`crate::shell::assets`] already mounts under `kdr_scripts`. It is one line long — a single
 /// `content` textbox, `link=center`, font `biggest`, colour `16777215`, text `PANIC` — and
 /// `sub_550B40` overwrites that text with the panicking body's own before showing it.
+/// ⭐ **E1 добавила сюда `DialogScreen`** — окно реплики. Оно ребёнок `GameScreen` ровно так же,
+/// как остальные (`sub_45D0F0` регистрирует имя `off_6F1F84` из конструктора `GameScreen`
+/// `sub_461C70`), и `sub_4816D0` знает его под кодом 4. До E1 порт его не грузил, и `say` было
+/// нечем показать.
 const IN_GAME_SCREENS: &[&str] = &[
+    "DialogScreen",
     "InventoryScreen",
     "HeroInfoScreen",
     "DescriptionScreen",
@@ -3209,6 +3250,13 @@ impl GameScene {
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
         // M8.3/M8.4: read before `assets` is moved into the scene below.
         let strings = load_string_table(&assets);
+        // ⭐ E1: тем же порядком и по той же причине — читается до переезда `assets` в сцену.
+        // Нечитаемый файл не отказ загрузки: без него каждая реплика покажет `No such phrase:`,
+        // ровно как в оригинале с пустой таблицей.
+        let phrases = crate::logic::locale::Locale::load(&assets).unwrap_or_else(|error| {
+            eprintln!("kdr level {level_name}: no locale.txt, every line will be blank: {error}");
+            crate::logic::locale::Locale::default()
+        });
         let (hud, in_game_screens, mut ui_resources, fonts, forms, cursor_table) =
             load_interface(&assets, &strings);
         load_portraits(&assets, &population_placements, &mut ui_resources);
@@ -3362,6 +3410,12 @@ impl GameScene {
             trade_with: None,
             pending_trade: None,
             strings,
+            phrases,
+            // ⭐ E1: до первого `say` окна нет, и это не «пустое значение по умолчанию», а
+            // состояние «очередь актов идёт своим ходом».
+            say_window: None,
+            say_screen_before: crate::logic::screens::GameScreenState::None,
+            spoken: Vec::new(),
             messages: Vec::new(),
             rng: Lehmer::new(level_population_seed(level_name)),
             // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
@@ -5693,6 +5747,21 @@ impl GameScene {
             }
         }
 
+        // --- DialogScreen (E1) ---
+        //
+        // ≙ `sub_45EBF0` (`0x45EBF0`), первая половина: `content->vt[164](строка)`. Вторая
+        // (портрет) рисуется отдельно, в [`Self::interface_overlay`]: виджет `portrait` объявлен в
+        // `DialogScreen.txt` типом `widget`, картинки у него НЕТ — её ставит код.
+        if let Some(line) = self
+            .say_window
+            .as_ref()
+            .map(|window| window.record.line.clone())
+        {
+            if let Some(screen) = self.in_game_screens.get_mut("DialogScreen") {
+                set_widget_text(screen, crate::logic::say::CONTENT_WIDGET, line);
+            }
+        }
+
         // --- DescriptionScreen ---
         if let Some(screen) = self.in_game_screens.get_mut("DescriptionScreen") {
             match weapon_card {
@@ -6272,6 +6341,23 @@ impl GameScene {
         {
             Some((name, screen)) => {
                 builder.screen(screen, clip);
+                // ⭐ E1 ≙ вторая половина `sub_45EBF0`: `portrait->vt[76](sub_460010(путь))`.
+                // Виджет `portrait` объявлен типом `widget` и картинки в таблице не несёт, поэтому
+                // `builder.screen` его не рисует вовсе — портрет кладётся сюда, ПОВЕРХ фона окна и
+                // по центру авторской рамки, как это делает `WidgetImage` оригинала.
+                if name == "DialogScreen" {
+                    if let (Some(window), Some(widget)) = (
+                        self.say_window.as_ref(),
+                        screen.widget(crate::logic::say::PORTRAIT_WIDGET),
+                    ) {
+                        let (left, top, right, bottom) = widget.region.bounds();
+                        builder.picture_centered(
+                            &window.record.portrait_path(),
+                            [left, top, right, bottom],
+                            clip,
+                        );
+                    }
+                }
                 // `JournalScreen` shows one of its three sheets inside itself.
                 if name == "JournalScreen" {
                     if let Some(sheet) = JOURNAL_TABS
@@ -7591,6 +7677,16 @@ impl GameScene {
     /// листаются бойцы У ПРИЛАВКА. См. [`Self::scroll_trade_hero`].
     fn handle_screen_widget(&mut self, screen: &str, widget: &str) {
         use crate::logic::screens::GameScreenState;
+        // ⭐ E1: `DialogScreen` — единственный экран, который НЕ закрывается кликом сам. Клик по
+        // `back` (`sub_45E870`) только взводит жетон `+92`; экран снимает `SayAct`, вернувшись из
+        // вложенного цикла ([`Self::finish_say_window`]). Ветка стоит ПЕРЕД общей, потому что имя
+        // кнопки здесь то же самое — `back`.
+        if screen == "DialogScreen" {
+            if widget == crate::logic::say::BACK_BUTTON {
+                self.close_say_window();
+            }
+            return;
+        }
         // `is_tip_back` = «Закрыть (Esc)», and every one of the five sheets carries the same widget
         // name for it (`back` on the inventory and the trade screen, `ok` on the hero info,
         // `power` on the journal).
@@ -13046,6 +13142,25 @@ impl GameScene {
         self.screens.current_name()
     }
 
+    /// ⭐ **E1:** строка, которую показывает открытое окно реплики, — `«Имя: текст»` целиком.
+    /// `None`, когда окна нет. Наблюдаемый выход всей цепочки `say`, для тестов и снимков.
+    #[must_use]
+    pub fn say_line(&self) -> Option<&str> {
+        self.say_window
+            .as_ref()
+            .filter(|window| window.open)
+            .map(|window| window.record.line.as_str())
+    }
+
+    /// ⭐ **E1:** путь к портрету открытого окна — `<sys_name>_talk.tga`.
+    #[must_use]
+    pub fn say_portrait(&self) -> Option<String> {
+        self.say_window
+            .as_ref()
+            .filter(|window| window.open)
+            .map(|window| window.record.portrait_path())
+    }
+
     /// M8 block 4 test/capture seam: [`Self::open_screen`] without a click or a key — the same
     /// `Screens::show` (`sub_4816D0`) path, so a capture proves the real one.
     ///
@@ -15732,6 +15847,159 @@ impl GameScene {
             .map(|(index, _)| index)
     }
 
+    /// Где тело стоит ПРЯМО СЕЙЧАС — та же оговорка, что у
+    /// [`ScriptWorld::entity_position`](crate::logic::pol::world::ScriptWorld::entity_position):
+    /// идущее тело живёт на [`ActiveMovement::body`], а его [`PopulationPlacement::position`]
+    /// дописывается только по концу ходьбы.
+    fn entity_world_position(&self, index: usize) -> Option<[f32; 3]> {
+        if let Some(active) = self.active_movement.as_ref() {
+            if active.index == index {
+                return Some(active.body.position().to_array());
+            }
+        }
+        self.population_placements
+            .get(index)
+            .map(|placement| placement.position)
+    }
+
+    /// ⭐ **E1** ≙ `sub_550FB0` (`0x550FB0`) — единственная «покажи реплику» во всём образе, до
+    /// блокирующего вызова включительно.
+    ///
+    /// Порядок шагов — оригинала, и он наблюдаем: камера уезжает к говорящему ДО того, как экран
+    /// закроет собой кадр, поэтому игрок видит собеседника за окном.
+    ///
+    /// | # | оригинал | здесь |
+    /// |---|---|---|
+    /// | 1 | `sub_5C6A50(sys_name)` | [`Self::body_by_sys_name`] |
+    /// | 2 | `sub_5CFA30(&tmp, key)` | [`Self::phrases`] — промах ключа ПОКАЗЫВАЕТСЯ игроком |
+    /// | 3 | `sub_52B5B0` + литерал `": "` | [`crate::logic::say::SayRecord::compose`] |
+    /// | 4 | `sub_40CE40(vol * 0.5)` | [`Self::set_master_volume`] |
+    /// | 5 | `sub_52B850()->vt[2](e, 0.2f)` | [`Self::center_camera_on_over`] |
+    /// | 6 | `sub_48CAC0(wav, "COMMON", 2.0f)` | [`crate::logic::sound::SoundBridge::emit_2d`] |
+    /// | 7 | `sub_45D720(экран, &запись)` | [`Self::open_screen`] с кодом 4 |
+    ///
+    /// `false` = показывать нечего (нет сущности, нет экрана), и акт кончается в этом же кадре —
+    /// молчаливая ветка оригинала.
+    ///
+    /// ⚠️ **Ждать конца WAV НЕЛЬЗЯ:** `sub_45EBF0` результат `sub_48CAC0` не сохраняет, и
+    /// длительность не опрашивается нигде (`recon-script-10-say-and-modality.md` §2.2). Звук здесь
+    /// — обычный fire-and-forget, окно живёт своей жизнью.
+    fn show_say_window(&mut self, who: &str, phrase_key: &str) -> bool {
+        use crate::logic::say::{SayRecord, SPEECH_GROUP, VOLUME_SCALE};
+        use crate::logic::screens::GameScreenState;
+
+        let Some(body) = self.body_by_sys_name(who) else {
+            eprintln!(
+                "kdr level {}: say({who},{phrase_key}) -- нет сущности с таким sys_name; \
+                 реплика молча не показывается",
+                self.level_name
+            );
+            return false;
+        };
+        // Реплика поверх реплики: у оригинала это вложенный `ModalLoop` (жетоны цепляются через
+        // `+4`, `sub_4AF750` рекурсивна), но очередь актов при этом стоит на замке `+8`, и второй
+        // `SayAct` физически не может начаться. Значит и здесь второго окна быть не может.
+        if self.say_window.is_some() {
+            eprintln!(
+                "kdr level {}: say({who},{phrase_key}) -- окно реплики уже открыто; это дефект \
+                 планировщика, а не данных",
+                self.level_name
+            );
+            return false;
+        }
+        let phrase = self.phrases.say(phrase_key);
+        let display = self
+            .population_placements
+            .get(body)
+            .map(|placement| placement.display_name.clone())
+            .unwrap_or_default();
+        let record = SayRecord::compose(who, &display, &phrase);
+
+        let before = self.screens.current();
+        self.open_screen(GameScreenState::Dialog);
+        if self.screens.current() != GameScreenState::Dialog {
+            // `DialogScreen.txt` не загрузился — `Self::open_screen` уже сказал об этом. Реплики
+            // не будет, и держать очередь ради несуществующего окна нельзя.
+            return false;
+        }
+        self.say_screen_before = before;
+        // Портрет `<sys_name>_talk.tga` не назван ни одним виджетом `DialogScreen.txt` (там
+        // `portrait` — пустой `widget`, картинку ставит код), поэтому предзагрузка по
+        // `ui::screen_assets` его не видит: догружаем так же лениво, как иконки инвентаря.
+        self.ensure_picture(&record.portrait_path());
+        crate::logic::say::set_master_volume(VOLUME_SCALE);
+        if let Some(position) = self.entity_world_position(body) {
+            self.center_camera_on_over(position, crate::logic::say::CAMERA_SECONDS);
+        }
+        if record.has_sound() {
+            self.sound.emit_2d(SPEECH_GROUP, &record.sound);
+        }
+        eprintln!(
+            "kdr level {}: say({who},{phrase_key}) -- {}",
+            self.level_name, record.line
+        );
+        self.say_window = Some(crate::logic::say::SayWindow::new(record));
+        true
+    }
+
+    /// ⭐ **E1** ≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back`
+    /// (`sub_45E870`) и четыре клавиши (`sub_45F6F0`), и НИЧТО другое: ни таймер, ни конец звука.
+    ///
+    /// Уборку (громкость, экран) делает не это, а [`Self::finish_say_window`] в следующем кадре
+    /// скриптовой очереди — потому что у оригинала она стоит ПОСЛЕ возврата из вложенного цикла,
+    /// то есть внутри того же `SayAct::update`.
+    ///
+    /// `true`, когда закрывать было что.
+    fn close_say_window(&mut self) -> bool {
+        let Some(window) = self.say_window.as_mut() else {
+            return false;
+        };
+        if !window.open {
+            return false;
+        }
+        window.open = false;
+        eprintln!(
+            "kdr level {}: окно реплики закрыто игроком",
+            self.level_name
+        );
+        true
+    }
+
+    /// ⭐ **E1:** скан-код этой клавиши, если она из тех, которыми оригинал закрывает реплику.
+    ///
+    /// Перевод `winit` → DIK стоит здесь, а не в [`crate::logic::say`]: тот модуль знает четыре
+    /// НОМЕРА оригинала (`sub_45F6F0`), и знать про оконную библиотеку ему незачем.
+    #[must_use]
+    fn say_closing_key(code: KeyCode) -> Option<u8> {
+        let dik = match code {
+            KeyCode::Escape => 0x01,
+            KeyCode::Enter => 0x1C,
+            KeyCode::Space => 0x39,
+            KeyCode::NumpadEnter => 0x9C,
+            _ => return None,
+        };
+        crate::logic::say::closes_window(dik).then_some(dik)
+    }
+
+    /// ⭐ **E1** ≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран,
+    /// отметить «этот говорил» (`sub_5CECF0`).
+    fn finish_say_window(&mut self) {
+        crate::logic::say::set_master_volume(1.0);
+        // ≙ `sub_5CECF0(sub_5CF9E0(), sub_59C750(говорящий))`: «этот произнёс реплику». Множество
+        // живёт в квест-сервере, то есть в `PolRuntime`, и забирает список он же
+        // ([`crate::logic::pol::world::ScriptWorld::take_spoken`]) — контракт §5.
+        if let Some(window) = self.say_window.take() {
+            self.spoken.push(window.record.sys_name);
+        }
+        // Экран возвращается туда, где был. У оригинала это битовая маска состояний братьев; у
+        // порта братьев нет, есть один текущий экран.
+        let before = self.say_screen_before;
+        self.say_screen_before = crate::logic::screens::GameScreenState::None;
+        if self.screens.current() == crate::logic::screens::GameScreenState::Dialog {
+            self.open_screen(before);
+        }
+    }
+
     /// Take the given bodies OUT of the drawn list, so that a body `disappear(X)` removed from the
     /// level stops being rendered.
     ///
@@ -16634,6 +16902,27 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             self.set_anispeed(restored);
         }
+    }
+
+    /// ⭐ **E1** — вся первая половина `sub_62FCD0`/`sub_550FB0` лежит в
+    /// [`GameScene::show_say_window`], здесь только шов.
+    fn say_show(&mut self, who: &str, phrase_key: &str) -> bool {
+        self.show_say_window(who, phrase_key)
+    }
+
+    /// ⭐ **E1** ≙ жетон `DialogScreen+92`: пока `true`, вся очередь скриптовых актов стоит.
+    fn say_window_open(&self) -> bool {
+        self.say_window.as_ref().is_some_and(|window| window.open)
+    }
+
+    /// ⭐ **E1** ≙ уборка после возврата из вложенного цикла.
+    fn say_finish(&mut self) {
+        self.finish_say_window();
+    }
+
+    /// ⭐ **E1** ≙ содержимое множества `QuestServer+152`, накопленное с прошлого опроса.
+    fn take_spoken(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.spoken)
     }
 }
 
@@ -18647,6 +18936,15 @@ fn load_population(
                         from_people.to_owned()
                     }
                 },
+                // ⭐ E1: имя для строки реплики. Берётся из УЖЕ локализованных таблиц (`load`
+                // зовёт `localize`), `people` первым и `tech` вторым — тот же порядок, что у
+                // строки выше и у всякого другого поиска в этом литерале.
+                display_name: people
+                    .people
+                    .get(&body.person)
+                    .map(|person| person.name.clone())
+                    .or_else(|| people.tech.get(&body.person).map(|tech| tech.name.clone()))
+                    .unwrap_or_default(),
             }
         })
         .collect();
@@ -20617,6 +20915,26 @@ impl GpuScene for GameScene {
                 if code == KeyCode::KeyL && !repeat {
                     self.grid_overlay_visible = pressed;
                     self.grid_overlay_dirty = true;
+                }
+
+                // ⭐ E1: пока висит реплика, четыре клавиши закрывают ЕЁ и никуда дальше не идут.
+                // `[ПСК]` `sub_45F6F0` гасит сработавший флаг, поэтому нажатие «съедается»: иначе
+                // `Пробел` увёл бы камеру, а `Enter` сдал бы ход прямо из-под окна.
+                //
+                // Стоит ПЕРЕД веткой `Esc` ниже и перед «при открытом экране клавиши мира мертвы»:
+                // `DialogScreen` — не обычный экран, его снимает акт, а не игрок
+                // ([`Self::handle_screen_widget`]).
+                if pressed && self.say_window.is_some() {
+                    if let Some(dik) = Self::say_closing_key(code) {
+                        eprintln!(
+                            "kdr level {}: реплика закрыта клавишей DIK {dik:#04x}",
+                            self.level_name
+                        );
+                        self.close_say_window();
+                        return SceneCmd::Redraw;
+                    }
+                    // Всё остальное под открытым окном не делает ничего.
+                    return SceneCmd::Continue;
                 }
 
                 // `Esc`: an open screen closes first, then a selection is dropped, then the mouse
@@ -23597,8 +23915,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // settles after 1610 frames (16 ms each, so ~26 s of scripted time -- three runs plus
         // `wait(1) + wait(1) + wait(3)`). 1200 cut it off mid-walk. The bound stays finite on
         // purpose: it is what turns "the scene hangs" into a failure instead of a hang.
+        //
+        // ⭐ E1 добавила сюда нажатие: сцена теперь ГОВОРИТ, и каждая реплика ждёт игрока
+        // (`PoL::SayAct` не возвращается из своего `update`, пока открыто окно). Без этого цикл
+        // упирался бы в первую же реплику — что и есть доказательство, что окно работает.
         for _ in 0..4000 {
             scene.tick(frame, &mut ctx);
+            if scene.say_line().is_some() {
+                scene.on_event(key_event(KeyCode::Space, true), &mut ctx);
+            }
             let quiet = crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
                 .unwrap_or(true);
             if quiet && !scene.camera.is_flying() {

@@ -202,6 +202,11 @@ pub struct ActCtx<'a> {
     pub time: f32,
     log: &'a mut ActLog,
     world: &'a mut dyn ScriptWorld,
+    /// ⭐ **E1.** Whether the act that just ran is INSIDE a blocking call of the original — the
+    /// port's stand-in for the nested game loop `PoL::SayAct::update` never returns from until the
+    /// player closes the window (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Raised by
+    /// [`Self::hold_queue`], read by [`super::sched::ActQueue::tick`], cleared every frame.
+    hold: bool,
 }
 
 /// Hand-written because [`ScriptWorld`] is an interface over the whole level and has no business
@@ -224,7 +229,23 @@ impl<'a> ActCtx<'a> {
             time,
             log,
             world,
+            hold: false,
         }
+    }
+
+    /// ⭐ **E1.** «Этот `update` в оригинале ещё не вернулся»: пока флаг поднят, планировщик не
+    /// двигает ни очередь, ни свои часы — ≙ реентрантный замок `+8` синглтона `dword_7112C0`,
+    /// который держит `sub_5C27D0` на всё время вложенного цикла (`[ДИЗ]` `0x5C27FD`,
+    /// `0x46BAD2`). Поднимает только [`super::act_say`]; см.
+    /// [`super::sched::ActQueue::tick`] — там же и вся арифметика `dt`.
+    pub fn hold_queue(&mut self) {
+        self.hold = true;
+    }
+
+    /// Держит ли акт очередь после этого кадра.
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        self.hold
     }
 
     /// The level this act may touch. ⛔ Nothing calls it in task C0 — C1–C3 do.
@@ -334,6 +355,12 @@ enum Timing {
     Move {
         started: Option<super::world::ScriptMove>,
     },
+    /// ⭐ **E1: `say` — единственный акт, который ждёт ИГРОКА.** `PoL::SayAct::update`
+    /// (`0x62FCD0`) ставит `+9 = 1` безусловно, то есть завершается за один вызов; но этот вызов
+    /// не возвращается, пока открыто модальное окно (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Порт
+    /// разворачивает один вызов в состояние [`super::act_say::SayState`] и на всё время показа
+    /// ЗАМОРАЖИВАЕТ очередь ([`ActCtx::hold_queue`]) — см. [`super::act_say`].
+    Say { state: super::act_say::SayState },
 }
 
 /// One verb of the language: a stub that logs its call, plus the real timing of the three verbs
@@ -376,6 +403,11 @@ impl LeafAct {
             // D1: `PoL::MovePersonAct`'s constructor leaves `+64` (the activity) null and `start`
             // fills it in -- so does this.
             verb if super::act_move::is_move_verb(verb) => Timing::Move { started: None },
+            // E1: `PoL::SayAct`'s constructor stores only the two strings; the window it opens
+            // does not exist until `update` runs -- so does this.
+            ActVerbKind::Say => Timing::Say {
+                state: super::act_say::SayState::NotShown,
+            },
             _ => Timing::Instant,
         };
         Self {
@@ -430,7 +462,9 @@ impl Act for LeafAct {
                 let started = super::act_move::move_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Move { started };
             }
-            Timing::Instant | Timing::Wait { .. } => {}
+            // E1: `PoL::SayAct` overrides no `start` at all -- slot 5 is the base's, and every
+            // thing it does lives in slot 6. So does this.
+            Timing::Instant | Timing::Wait { .. } | Timing::Say { .. } => {}
         }
     }
 
@@ -482,6 +516,14 @@ impl Act for LeafAct {
             Timing::Move { started } => {
                 let started = *started;
                 self.done = super::act_move::move_update(started, ctx);
+            }
+            // ⭐ E1: показать окно и держать очередь, пока игрок его не закроет. Единственный
+            // `match`-рукав, который может НЕ завершиться в первом же `update` и при этом не
+            // тратить `dt`: время показа копится в планировщике для следующего акта.
+            Timing::Say { state } => {
+                let mut state_now = *state;
+                self.done = super::act_say::update(&self.args, &mut state_now, ctx);
+                self.timing = Timing::Say { state: state_now };
             }
         }
     }

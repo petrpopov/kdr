@@ -19,7 +19,7 @@ use kdgame::logic::pol::act::{ActMap, ActResolver};
 use kdgame::logic::pol::ast::Decl;
 use kdgame::logic::pol::parse_str;
 use kdgame::logic::pol::sched::ActQueue;
-use kdgame::logic::pol::world::{NoWorld, ScriptWorld};
+use kdgame::logic::pol::world::{MoveGait, MoveTarget, NoWorld, ScriptMove, ScriptWorld};
 
 /// Сколько кадров тест готов ждать, прежде чем признать акт зависшим.
 const FRAME_LIMIT: u64 = 4000;
@@ -668,6 +668,25 @@ impl ScriptWorld for SpyWorld {
     fn leave_scene_mode(&mut self) {
         self.calls.push("leave_scene_mode");
     }
+
+    /// E1: у шпиона нет ни экрана, ни сущностей — говорить некому, и акт кончается в своём первом
+    /// `update`, как у оригинала с ненайденным `sys_name`. Настоящее окно меряет [`TalkingWorld`].
+    fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
+        self.calls.push("say_show");
+        false
+    }
+
+    fn say_window_open(&self) -> bool {
+        false
+    }
+
+    fn say_finish(&mut self) {
+        self.calls.push("say_finish");
+    }
+
+    fn take_spoken(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Мир ДОХОДИТ до тела акта, и его зовут ровно те глаголы, которые уже оживлены.
@@ -804,5 +823,192 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
             "end_game",       // wingame                C3, вторым тактом
         ],
         "в мир ушёл не тот набор вызовов, который подключён"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// ⭐ E1: модальная реплика замораживает очередь, а её время достаётся следующему акту
+// ---------------------------------------------------------------------------
+
+/// Мир с НАСТОЯЩИМ окном: открывается по `say_show`, закрывается снаружи, как это делает игрок.
+///
+/// Здесь мерится арифметика планировщика, а не сцена: что при открытом окне не двигаются ни
+/// часы, ни номер кадра, ни очередь, и что накопленное время уходит в `dt` следующего акта
+/// целиком (`docs/audit/recon-script-10-say-and-modality.md` §2.3).
+#[derive(Debug, Default)]
+struct TalkingWorld {
+    open: bool,
+    shown: Vec<String>,
+    finished: usize,
+}
+
+impl ScriptWorld for TalkingWorld {
+    fn spawn_by_sys_id(&mut self, _sys_id: &str) -> usize {
+        0
+    }
+    fn disappear(&mut self, _sys_id: &str) -> usize {
+        0
+    }
+    fn destruct(&mut self, _name: &str) {}
+    fn door(&mut self, _name: &str, _open: bool) -> f32 {
+        0.0
+    }
+    fn squad_size(&self) -> usize {
+        0
+    }
+    fn grant_experience(&mut self, _per_member: &[i32]) {}
+    fn give(&mut self, _item: &str, _to: Option<&str>) {}
+    fn give_money(&mut self, _amount: i32) {}
+    fn set_alignment(&mut self, _a: &str, _b: &str, _relation: Relation) {}
+    fn roster_set(&mut self, _sys_id: &str, _allowed: bool) {}
+    fn squad_add(&mut self, _sys_id: &str) -> bool {
+        false
+    }
+    fn squad_remove(&mut self, _sys_id: &str) -> bool {
+        false
+    }
+    fn refresh_exit_mask(&mut self) {}
+    fn request_level(&mut self, _destination: &str) {}
+    fn play_movie(&mut self, _name: &str) {}
+    fn end_game(&mut self, _win: bool) {}
+    fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
+        None
+    }
+    fn object_position(&self, _name: &str) -> Option<[f32; 3]> {
+        None
+    }
+    fn camera_move_to(&mut self, _point: [f32; 3], _seconds: f32) {}
+    fn script_move(
+        &mut self,
+        _sys_id: &str,
+        _target: MoveTarget<'_>,
+        _gait: MoveGait,
+    ) -> Option<ScriptMove> {
+        None
+    }
+    fn script_move_running(&self, _body: usize) -> bool {
+        false
+    }
+    fn script_move_finish(&mut self, _handle: ScriptMove) {}
+    fn scene_gate_open(&self) -> bool {
+        true
+    }
+    fn enter_scene_mode(&mut self) {}
+    fn leave_scene_mode(&mut self) {}
+
+    fn say_show(&mut self, who: &str, phrase_key: &str) -> bool {
+        self.shown.push(format!("{who}/{phrase_key}"));
+        self.open = true;
+        true
+    }
+
+    fn say_window_open(&self) -> bool {
+        self.open
+    }
+
+    fn say_finish(&mut self) {
+        self.finished += 1;
+    }
+
+    fn take_spoken(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// ⭐ **Пока окно открыто, планировщик стоит целиком: ни кадра, ни секунды, ни следующего акта.**
+///
+/// `[ДИЗ]` `sub_5C27D0` держит реентрантный замок `+8` на всё время вложенного цикла `0x4AEB40`,
+/// и кадровая функция `sub_46B900` спрашивает этот замок ПЕРВЫМ (`0x46BAD2`). То есть ни один акт
+/// не тикается, сколько бы кадров ни прокрутило окно.
+#[test]
+fn an_open_line_freezes_the_frame_counter_the_clock_and_the_queue() {
+    let mut queue = queue(
+        "line_act = say(bartolomiu,bartolomiu_1_start) & wait(3) & inc(after);",
+        &["line_act"],
+    );
+    let mut world = TalkingWorld::default();
+    // Кадр 1 — `start` цепочки, кадр 2 — первый `update`, он и открывает окно.
+    queue.tick(0.25, &mut world);
+    queue.tick(0.25, &mut world);
+    assert_eq!(world.shown, ["bartolomiu/bartolomiu_1_start"]);
+    assert!(queue.is_held(), "окно открыто -> очередь держат");
+    let (frame, time) = (queue.frame(), queue.time());
+
+    // Двадцать кадров по четверти секунды — пять секунд чтения.
+    for _ in 0..20 {
+        queue.tick(0.25, &mut world);
+    }
+    assert_eq!(queue.frame(), frame, "номер кадра планировщика не растёт");
+    assert!(
+        (queue.time() - time).abs() < f32::EPSILON,
+        "часы планировщика стоят: у оригинала их двигает вход в тик, а входа нет"
+    );
+    assert!(
+        (queue.carried_seconds() - 5.0).abs() < 1e-3,
+        "накоплено {} с вместо пяти",
+        queue.carried_seconds()
+    );
+    assert_eq!(world.finished, 0, "уборка ещё не наступила");
+    assert_eq!(
+        queue.log().texts(),
+        ["say(bartolomiu,bartolomiu_1_start)"],
+        "следующие акты цепочки под окном не выполняются"
+    );
+
+    // Игрок нажал.
+    world.open = false;
+    queue.tick(0.25, &mut world);
+    assert_eq!(world.finished, 1, "уборка ровно один раз");
+    assert!(!queue.is_held());
+
+    // ⭐ И следующий кадр получает всё накопленное время: `wait(3)` съеден.
+    queue.tick(0.25, &mut world);
+    assert_eq!(
+        queue.log().texts(),
+        ["say(bartolomiu,bartolomiu_1_start)", "wait(3)"],
+        "wait стартовал в кадре закрытия и отработал в следующем"
+    );
+    queue.tick(0.25, &mut world);
+    assert_eq!(
+        queue.log().texts(),
+        [
+            "say(bartolomiu,bartolomiu_1_start)",
+            "wait(3)",
+            "inc(after)"
+        ],
+        "трёхсекундная пауза обязана быть съедена пятью секундами чтения"
+    );
+}
+
+/// Обратная сторона: короткий показ съедает только свою долю, остаток `wait` отрабатывается.
+#[test]
+fn a_short_line_leaves_the_rest_of_the_wait_alone() {
+    let mut queue = queue(
+        "line_act = say(job,job_talk) & wait(3) & inc(after);",
+        &["line_act"],
+    );
+    let mut world = TalkingWorld::default();
+    queue.tick(0.25, &mut world);
+    queue.tick(0.25, &mut world);
+    assert!(queue.is_held());
+    // Полсекунды чтения.
+    queue.tick(0.25, &mut world);
+    queue.tick(0.25, &mut world);
+    world.open = false;
+    // Кадр закрытия + кадр `wait`: 0.5 накопленных + 0.25 = 0.75 из трёх.
+    queue.tick(0.25, &mut world);
+    queue.tick(0.25, &mut world);
+    assert_eq!(
+        queue.log().texts(),
+        ["say(job,job_talk)", "wait(3)"],
+        "пауза ещё идёт"
+    );
+    for _ in 0..12 {
+        queue.tick(0.25, &mut world);
+    }
+    assert_eq!(
+        queue.log().texts(),
+        ["say(job,job_talk)", "wait(3)", "inc(after)"],
+        "и кончается своим чередом"
     );
 }

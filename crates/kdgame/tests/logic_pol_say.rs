@@ -1,0 +1,347 @@
+//! ⭐ Задача E1: реплика `say(<кто>,<ключ>)` — приёмка НА НАСТОЯЩЕЙ КАРТЕ.
+//!
+//! Разведка: `docs/audit/recon-script-10-say-and-modality.md`. Контракт:
+//! `docs/superpowers/specs/2026-08-19-script-engine-session-e-say.md`.
+//!
+//! ⚠️ Ни один тест здесь не зовёт `act_say::update` напрямую: каждый ставит настоящую кампанию,
+//! грузит `h_house` и крутит настоящие КАДРЫ, а окно закрывает настоящим событием ввода. Реестр
+//! повторяющихся ошибок, №9: тест, зовущий внутреннюю функцию, покрывает формулу, а не путь к ней.
+//!
+//! Что здесь сторожится:
+//!
+//! * окно открывается, строка собрана как `«Имя: текст»`, портрет — `<sys_name>_talk.tga`;
+//! * пока окно открыто, **очередь актов стоит**: следующий акт цепочки не выполняется;
+//! * каждая из четырёх клавиш оригинала (`Esc`, `Enter`, `NumEnter`, `Пробел`) закрывает окно;
+//! * ⭐ `wait(3)` сразу за репликой **съедается**, если игрок читал дольше — иначе сцена
+//!   разъедется с оригиналом при внешне правильном окне (`recon` §2.3);
+//! * `say` с именем, которого нет на карте, не показывает ничего и кончается сразу.
+
+use kdgame::level::scene::GameScene;
+use kdgame::logic::campaign;
+use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::shell::Assets;
+use skin_ui::audio::SilentPlayer;
+use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+use winit::keyboard::KeyCode;
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+}
+
+fn corpus_available(base: &Path) -> bool {
+    let there = base
+        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
+        .is_file();
+    assert!(
+        there || std::env::var_os("KDR_GAME_DIR").is_none(),
+        "KDR_GAME_DIR указывает на {base:?}, где нет Scripts/acts"
+    );
+    there
+}
+
+/// Уровень `h_house` с подставленной кампанией. `None`, когда файлов игры нет.
+fn h_house(source: &str) -> Option<GameScene> {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return None;
+    }
+    runtime::reset();
+    campaign::reset();
+    runtime::install(PolRuntime::from_sources(vec![(
+        "e1.act".to_owned(),
+        source.as_bytes().to_vec(),
+    )]));
+    let assets = Rc::new(Assets::new(base));
+    GameScene::load(assets, "h_house").ok()
+}
+
+/// Прогнать `frames` настоящих кадров уровня по 50 мс.
+fn run_frames(scene: &mut GameScene, frames: usize) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    for _ in 0..frames {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.tick(Duration::from_millis(50), &mut ctx);
+    }
+}
+
+/// Крутить кадры, пока окно не появится; `false`, если так и не появилось.
+fn run_until_window(scene: &mut GameScene, limit: usize) -> bool {
+    for _ in 0..limit {
+        if scene.say_line().is_some() {
+            return true;
+        }
+        run_frames(scene, 1);
+    }
+    false
+}
+
+/// Нажать клавишу настоящим событием ввода.
+fn press(scene: &mut GameScene, code: KeyCode) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::Key {
+            code,
+            state: UiElementState::Pressed,
+            repeat: false,
+        },
+        &mut ctx,
+    );
+}
+
+/// Значение счётчика кампании.
+fn counter(name: &str) -> Option<i32> {
+    runtime::peek(|campaign| campaign.counter(name)).flatten()
+}
+
+/// Стоит ли очередь актов на модальном окне.
+fn held() -> bool {
+    runtime::peek(|campaign| campaign.queue().is_held()).unwrap_or(false)
+}
+
+// ---------------------------------------------------------------------------
+// 1. Главный тест: окно открывается, держит очередь, закрывается клавишей
+// ---------------------------------------------------------------------------
+
+/// ⭐ Вся цепочка разом: объявление уровня → условие `context` → триггер → очередь актов →
+/// `ScriptWorld::say_show` → поиск сущности по `sys_name` → `locale.txt` → окно.
+///
+/// И главное — **следующий акт цепочки не выполняется, пока окно открыто**. До E1 у порта
+/// реплики не было вовсе, и `say` завершался в своём первом `update`, то есть сцена проматывалась
+/// мимо игрока.
+#[test]
+fn the_window_opens_holds_the_queue_and_the_space_key_closes_it() {
+    let Some(mut scene) = h_house(
+        "counter after_say = 0.\n\
+         strigger e1 = context(h_house,0) : say(bartolomiu,bartolomiu_1_start) & inc(after_say).\n",
+    ) else {
+        return;
+    };
+    assert!(
+        run_until_window(&mut scene, 20),
+        "триггер `context(h_house,0)` обязан сработать и показать реплику"
+    );
+
+    let line = scene.say_line().expect("окно открыто").to_owned();
+    assert!(
+        line.contains(": "),
+        "строка окна — «Имя: текст», разделитель — литерал 0x692BCC; получено {line:?}"
+    );
+    assert!(
+        !line.starts_with("No such phrase"),
+        "ключ `bartolomiu_1_start` есть в шипнутом locale.txt; получено {line:?}"
+    );
+    assert_eq!(
+        scene.say_portrait().as_deref(),
+        Some("Pictures/Interface/Portraits/bartolomiu_talk.tga"),
+        "портрет разговора — отдельный файл `<sys_name>_talk.tga`"
+    );
+    assert_eq!(
+        scene.current_screen(),
+        Some("DialogScreen"),
+        "реплика показывается ребёнком GameScreen с кодом 4 (`sub_4816D0`)"
+    );
+
+    // ⭐ Очередь стоит. Двадцать кадров — секунда игры; счётчик не двигается.
+    run_frames(&mut scene, 20);
+    assert!(
+        held(),
+        "пока окно открыто, планировщик актов стоит на замке"
+    );
+    assert!(scene.say_line().is_some(), "само окно не закрывается");
+    assert_eq!(
+        counter("after_say"),
+        Some(0),
+        "акт `inc(after_say)` стоит ЗА репликой и не имеет права выполниться под окном"
+    );
+
+    // `Пробел` — DIK 0x39, одна из четырёх клавиш `sub_45F6F0`.
+    press(&mut scene, KeyCode::Space);
+    assert!(scene.say_line().is_none(), "клавиша взводит жетон +92");
+
+    run_frames(&mut scene, 5);
+    assert!(!held(), "очередь пошла дальше");
+    assert_eq!(
+        counter("after_say"),
+        Some(1),
+        "следующий акт цепочки выполняется сразу после закрытия окна"
+    );
+    assert_eq!(
+        scene.current_screen(),
+        None,
+        "экран возвращается туда, где был до реплики"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 2. Четыре клавиши оригинала — и только они
+// ---------------------------------------------------------------------------
+
+/// `[ПСК]` `sub_45F6F0`: `Esc` (0x01), `Enter` (0x1C), `Пробел` (0x39), `NumEnter` (0x9C).
+/// Каждая проверяется на своём прогоне: закрытие одноразовое, второй раз мерить нечего.
+#[test]
+fn each_of_the_four_original_keys_closes_the_window() {
+    for code in [
+        KeyCode::Escape,
+        KeyCode::Enter,
+        KeyCode::NumpadEnter,
+        KeyCode::Space,
+    ] {
+        let Some(mut scene) =
+            h_house("strigger e1 = context(h_house,0) : say(bartolomiu,bartolomiu_1_start).\n")
+        else {
+            return;
+        };
+        assert!(
+            run_until_window(&mut scene, 20),
+            "{code:?}: окно не открылось"
+        );
+        press(&mut scene, code);
+        assert!(
+            scene.say_line().is_none(),
+            "{code:?} обязана закрывать реплику"
+        );
+    }
+}
+
+/// Клавиша НЕ из четвёрки под окном не делает ничего — ни закрытия, ни своего обычного действия.
+/// `Enter` в игре сдаёт ход, `Пробел` уводит камеру: если бы нажатие не «съедалось», реплика
+/// стреляла бы игровыми командами.
+#[test]
+fn a_key_outside_the_four_neither_closes_the_window_nor_reaches_the_game() {
+    let Some(mut scene) =
+        h_house("strigger e1 = context(h_house,0) : say(bartolomiu,bartolomiu_1_start).\n")
+    else {
+        return;
+    };
+    assert!(run_until_window(&mut scene, 20));
+    // `I` открывает инвентарь — единственная клавиша, которая это делает.
+    press(&mut scene, KeyCode::KeyI);
+    assert!(scene.say_line().is_some(), "реплика осталась на экране");
+    assert_eq!(
+        scene.current_screen(),
+        Some("DialogScreen"),
+        "инвентарь под открытой репликой не открывается"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 3. ⭐ Съеденный `wait`
+// ---------------------------------------------------------------------------
+
+/// ⭐ **`wait(3)` сразу за репликой обнуляется, если окно висело дольше трёх секунд.**
+///
+/// `[ДИЗ]` `sub_5C27D0` берёт `dt = now − this[+4]`, а `this[+4]` пишется ДО вызова `update` —
+/// значит всё время показа окна попадает в `dt` следующего акта (`recon` §2.3). Именно это видел
+/// владелец: нажал «ОК» — хакер побежал сразу, без паузы. Порт копит это время в планировщике
+/// ([`ActQueue::carried_seconds`]).
+///
+/// Цепочка теста — та же, что в `_bartolomiu.act:7`: `say & wait(3) & <дальше>`.
+#[test]
+fn a_wait_right_after_a_line_is_eaten_by_the_time_the_player_spent_reading() {
+    let Some(mut scene) = h_house(
+        "counter after_wait = 0.\n\
+         strigger e1 = context(h_house,0) : \
+           say(bartolomiu,bartolomiu_1_start) & wait(3) & inc(after_wait).\n",
+    ) else {
+        return;
+    };
+    assert!(run_until_window(&mut scene, 20));
+
+    // Игрок читает: 100 кадров по 50 мс = 5 секунд, больше трёх.
+    run_frames(&mut scene, 100);
+    assert_eq!(counter("after_wait"), Some(0));
+
+    press(&mut scene, KeyCode::Enter);
+    // Три кадра = 150 мс. Если бы время показа не попало в `dt`, `wait(3)` отсчитал бы честные
+    // три секунды и счётчик остался бы на нуле ещё шестьдесят кадров.
+    run_frames(&mut scene, 3);
+    assert_eq!(
+        counter("after_wait"),
+        Some(1),
+        "wait(3) обязан быть съеден пятью секундами чтения"
+    );
+}
+
+/// Обратная сторона того же правила: если игрок закрыл окно БЫСТРО, `wait` отрабатывает остаток.
+/// Иначе «съедание» превратилось бы в «wait после say не работает никогда».
+#[test]
+fn a_wait_after_a_quickly_closed_line_still_waits_out_the_remainder() {
+    let Some(mut scene) = h_house(
+        "counter after_wait = 0.\n\
+         strigger e1 = context(h_house,0) : \
+           say(bartolomiu,bartolomiu_1_start) & wait(3) & inc(after_wait).\n",
+    ) else {
+        return;
+    };
+    assert!(run_until_window(&mut scene, 20));
+    // Один кадр чтения — 50 мс.
+    run_frames(&mut scene, 1);
+    press(&mut scene, KeyCode::Escape);
+    run_frames(&mut scene, 10); // полсекунды
+    assert_eq!(
+        counter("after_wait"),
+        Some(0),
+        "трёхсекундная пауза ещё идёт"
+    );
+    run_frames(&mut scene, 60); // ещё три секунды
+    assert_eq!(counter("after_wait"), Some(1), "и она кончается");
+}
+
+// ---------------------------------------------------------------------------
+// 4. Молчаливые ветки оригинала
+// ---------------------------------------------------------------------------
+
+/// `[ПСК]` `sub_62FCD0`: сущность ищется по `sys_name` (`sub_5C6A50`), и если её на уровне нет —
+/// не показывается НИЧЕГО, а акт всё равно готов (`+9 = 1` стоит без ветки).
+#[test]
+fn a_line_from_somebody_who_is_not_on_the_map_shows_nothing_and_ends_at_once() {
+    let Some(mut scene) = h_house(
+        "counter after_say = 0.\n\
+         strigger e1 = context(h_house,0) : \
+           say(nobody_of_that_name,bartolomiu_1_start) & inc(after_say).\n",
+    ) else {
+        return;
+    };
+    run_frames(&mut scene, 10);
+    assert!(scene.say_line().is_none(), "окна нет");
+    assert!(!held(), "и очередь никто не держит");
+    assert_eq!(
+        counter("after_say"),
+        Some(1),
+        "цепочка идёт дальше без паузы"
+    );
+}
+
+/// Промах ключа локали ПОКАЗЫВАЕТСЯ игроку: `sub_5C5930` возвращает текст
+/// `No such phrase: <key>`, и это единственный словарь порта, который печатает свои промахи.
+#[test]
+fn a_missing_phrase_key_is_shown_rather_than_swallowed() {
+    let Some(mut scene) =
+        h_house("strigger e1 = context(h_house,0) : say(bartolomiu,no_such_key_at_all).\n")
+    else {
+        return;
+    };
+    assert!(run_until_window(&mut scene, 20));
+    let line = scene.say_line().expect("окно открыто").to_owned();
+    assert!(
+        line.contains("No such phrase: no_such_key_at_all"),
+        "получено {line:?}"
+    );
+}

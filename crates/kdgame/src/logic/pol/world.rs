@@ -271,6 +271,52 @@ pub trait ScriptWorld {
     /// ≙ `SceneLock::~SceneLock` (`sub_634BB0`, `0x634BB0`): `--dword_711688`, and the mode is left
     /// only on the `1 -> 0` transition.
     fn leave_scene_mode(&mut self);
+
+    // --- E1: the spoken line ------------------------------------------------
+    //
+    // Three methods, not one, because the original's own show and its cleanup stand on either side
+    // of a call that does not return: `sub_550FB0` mutes, aims the camera, opens the window
+    // (`sub_45D720`), and only after the nested game loop `0x4AEB40` has ended puts the volume
+    // back. The port has no nested loop (contract §1), so the two halves become two calls and the
+    // question in between becomes the third.
+
+    /// ⭐ **E1.** ≙ `PoL::SayAct::update` (`0x62FCD0`) down to `sub_550FB0` (`0x550FB0`), i.e.
+    /// everything up to the blocking call:
+    ///
+    /// 1. find the entity by `sys_name` (`sub_5C6A50`, a sweep over the level's entities);
+    /// 2. **nobody carries the name ⇒ nothing is shown at all**, and the act is done in this same
+    ///    `update` — the original's own silent branch;
+    /// 3. resolve the phrase in `locale.txt` (`sub_5CFA30`), which never fails: a missing key comes
+    ///    back as the text `No such phrase: <key>` and is SHOWN;
+    /// 4. hide the HUD, halve the master volume, fly the camera to the speaker over
+    ///    [`crate::logic::say::CAMERA_SECONDS`], start the `.wav`;
+    /// 5. open `DialogScreen` with the composed record ([`crate::logic::say::SayRecord`]).
+    ///
+    /// `true` when a window really opened and the act must now wait for the player.
+    fn say_show(&mut self, who: &str, phrase_key: &str) -> bool;
+
+    /// ⭐ **E1.** ≙ the loop condition `sub_4AF750` reads — the byte `DialogScreen+92`, raised by a
+    /// click on `back` (`sub_45E870`) or by any of the four keys of
+    /// [`crate::logic::say::CLOSING_KEYS`] (`sub_45F6F0`).
+    ///
+    /// `true` = the player has not closed the window yet, so the act holds the whole queue.
+    fn say_window_open(&self) -> bool;
+
+    /// ⭐ **E1.** ≙ the tail of `sub_45D720` plus the tail of `sub_550FB0`: put the master volume
+    /// back and restore whatever the show took away. Called exactly once per shown line, in the
+    /// frame the window is first found closed.
+    fn say_finish(&mut self);
+
+    /// ⭐ **E1.** Which speakers have actually SHOWN a line since the last call, `sys_name` each.
+    ///
+    /// ≙ `sub_5CECF0` (`0x5CECF0`), which files the entity's id in the quest server's set at
+    /// `+152` — but only while a conversation event is running (`QuestServer+145 != 0`), and the
+    /// set is what silences the `random_phrases.txt` chatter for somebody who has just spoken
+    /// (`recon-script-05-dialogs.md` §2.7). In this port the quest server is
+    /// [`super::runtime::PolRuntime`] and the fact "the line was really shown" is known only to the
+    /// world, so the world hands it up rather than the runtime guessing it from the act log —
+    /// contract §5.
+    fn take_spoken(&mut self) -> Vec<String>;
 }
 
 /// The world that is not there: the campaign ticks outside a level too, and in every unit test.
@@ -364,4 +410,20 @@ impl ScriptWorld for NoWorld {
     fn enter_scene_mode(&mut self) {}
 
     fn leave_scene_mode(&mut self) {}
+
+    /// Никого нет — значит, и говорить некому: `sub_5C6A50` не находит сущность, окно не
+    /// открывается, акт кончается на своём первом `update`. Ровно то же делает оригинал вне уровня.
+    fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
+        false
+    }
+
+    fn say_window_open(&self) -> bool {
+        false
+    }
+
+    fn say_finish(&mut self) {}
+
+    fn take_spoken(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }

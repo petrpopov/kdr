@@ -178,6 +178,22 @@ impl ScriptWorld for SpyWorld {
     fn enter_scene_mode(&mut self) {}
 
     fn leave_scene_mode(&mut self) {}
+
+    /// E1: шпиону говорить нечем — ни экрана, ни сущностей у него нет, и `say` кончается в своём
+    /// первом `update`, как у оригинала с ненайденным `sys_name`.
+    fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
+        false
+    }
+
+    fn say_window_open(&self) -> bool {
+        false
+    }
+
+    fn say_finish(&mut self) {}
+
+    fn take_spoken(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 // ---------------------------------------------------------------------------
