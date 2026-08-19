@@ -858,6 +858,91 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
     );
 }
 
+/// ⭐ **L4** (живой прогон 2026-08-19, находка 6): кольцо выделения ЕДЕТ С БОЙЦОМ.
+///
+/// Оно рисовалось от [`PopulationPlacement::position`], а та дописывается только по концу ходьбы,
+/// — кольцо оставалось на клетке, с которой боец ушёл, и прыгало к нему в конце. У оригинала
+/// такого разделения нет: сущность и есть ходок.
+///
+/// ⚠️ Зона хода при этом стоять ОБЯЗАНА — это отдельное, уже закреплённое поведение
+/// (`the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking` прямо под этим тестом).
+/// Тест сторожит и это, чтобы правка кольца не утащила за собой оверлей.
+#[test]
+fn the_selection_ring_travels_with_the_walking_body() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let level = "radar";
+    let Some(mut scene) = load(level) else {
+        eprintln!("skip: {level} failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some((index, start_hex, target_hex, _hexes)) = pick_a_long_route(&scene) else {
+        eprintln!("skip: {level} has no eligible body/route");
+        return;
+    };
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex));
+    scene.debug_set_cursor_hex(Some(target_hex));
+
+    let ring_origin = |scene: &GameScene| -> Option<[f32; 3]> {
+        scene
+            .debug_selection_ring_sprites()
+            .first()
+            .and_then(|(_, sprites)| sprites.first())
+            .map(|sprite| sprite.position)
+    };
+    let Some(at_rest) = ring_origin(&scene) else {
+        eprintln!("skip: {level} has no `small_selection` effect in 3DEffects.txt");
+        return;
+    };
+    let standing = scene.population_placements()[index].position;
+    assert!(
+        (at_rest[0] - standing[0]).abs() < 2.0 && (at_rest[1] - standing[1]).abs() < 2.0,
+        "{level}: кольцо стоящего бойца обязано быть под ним: {at_rest:?} против {standing:?}"
+    );
+
+    scene.debug_start_move();
+    assert_started_moving(&scene, level, start_hex, target_hex);
+
+    let tick = Duration::from_secs_f32(1.0 / 30.0);
+    let mut ticks = 0usize;
+    let mut moved_away = false;
+    while scene.is_moving() && ticks < 100_000 {
+        scene.debug_advance_movement(tick);
+        ticks += 1;
+        if !scene.is_moving() {
+            break;
+        }
+        let (Some(ring), Some(body)) =
+            (ring_origin(&scene), scene.debug_body_world_position(index))
+        else {
+            continue;
+        };
+        // Сравниваются СМЕЩЕНИЯ, а не абсолютные точки: спрайт живёт на своём месте внутри
+        // системы частиц (у первого это `+0.5` по x и по z от центра). Часы теста не идут, то
+        // есть рисунок кольца заморожен, и всё, что может двигаться, — его центр.
+        let ring_shift = [ring[0] - at_rest[0], ring[1] - at_rest[1]];
+        let body_shift = [body[0] - standing[0], body[1] - standing[1]];
+        assert!(
+            (ring_shift[0] - body_shift[0]).abs() < 1e-3
+                && (ring_shift[1] - body_shift[1]).abs() < 1e-3,
+            "{level}: такт {ticks}: кольцо сместилось на {ring_shift:?}, а фигура на {body_shift:?}"
+        );
+        if body_shift[0].hypot(body_shift[1]) > 3.0 {
+            moved_away = true;
+        }
+    }
+    assert!(!scene.is_moving(), "{level}: ходьба обязана закончиться");
+    assert!(
+        moved_away,
+        "{level}: фигура ни разу не отошла от старта дальше трёх единиц -- тест выше ничего не \
+         доказал"
+    );
+}
+
 /// The OTHER half of the test above, and the one that actually pins the M5.7-followup behaviour
 /// change: while the number comes down hex by hex, **the drawn move-range zone does not move at
 /// all**. Overlay layer `1` is published from exactly two places in the whole image -- `sub_527060`

@@ -4407,14 +4407,14 @@ impl GameScene {
     /// the camera's question. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
     #[must_use]
     fn focus_subject_position(&self) -> Option<[f32; 3]> {
-        self.selected
-            .and_then(|index| self.population_placements.get(index))
-            .or_else(|| {
-                self.population_placements.iter().find(|placement| {
-                    placement.team == squad::PLAYER_TEAM && placement.section == Section::People
-                })
+        // ⭐ **L4:** через [`Self::entity_world_position`], а не через размещение — иначе `Пробел`,
+        // нажатый во время ходьбы, наводит камеру на клетку, с которой боец УЖЕ ушёл.
+        let index = self.selected.or_else(|| {
+            self.population_placements.iter().position(|placement| {
+                placement.team == squad::PLAYER_TEAM && placement.section == Section::People
             })
-            .map(|placement| placement.position)
+        })?;
+        self.entity_world_position(index)
     }
 
     /// M5.4: the hex [`Self::grid_overlay_layers`]'s `front`/`path` layers anchor from --
@@ -11379,10 +11379,16 @@ impl GameScene {
         let Some(selected) = self.selected else {
             return Vec::new();
         };
-        let Some(placement) = self.population_placements.get(selected) else {
+        // ⭐ **L4** (живой прогон 2026-08-19, находка 6): «где тело ПРЯМО СЕЙЧАС», а не «где стоит
+        // его размещение». Идущее тело живёт на [`ActiveMovement::body`], а
+        // [`PopulationPlacement::position`] дописывается только по концу ходьбы
+        // ([`Self::advance_active_movement`]) — кольцо оставалось на клетке, с которой боец ушёл, и
+        // прыгало к нему в конце. У оригинала такого разделения нет вовсе: сущность И ЕСТЬ ходок
+        // ([`Self::entity_position`]'s own doc), поэтому спрашивать надо
+        // [`Self::entity_world_position`], как это уже делает камера.
+        let Some(origin) = self.entity_world_position(selected) else {
             return Vec::new();
         };
-        let origin = placement.position;
         self.effect_table
             .effects(effects::SMALL_SELECTION)
             .iter()
@@ -12977,6 +12983,26 @@ impl GameScene {
         now: f32,
     ) -> Vec<(String, Vec<super::particles::ParticleSprite>)> {
         self.effects.sprites_by_material(now)
+    }
+
+    /// ⭐ **L4** test/capture seam: где тело ПРЯМО СЕЙЧАС —
+    /// [`Self::entity_world_position`]'s own public seam. Во время ходьбы это точка на маршруте, а
+    /// не клетка, с которой боец ушёл.
+    #[must_use]
+    pub fn debug_body_world_position(&self, index: usize) -> Option<[f32; 3]> {
+        self.entity_world_position(index)
+    }
+
+    /// ⭐ **L4** test/capture seam: спрайты кольца выделения ПРЯМО СЕЙЧАС —
+    /// [`Self::selection_ring_sprites`]'s own public seam.
+    ///
+    /// Нужен ровно затем, чтобы тест мерил то, что видит игрок: где кольцо нарисовано, пока боец
+    /// идёт. Живой прогон 2026-08-19, находка 6.
+    #[must_use]
+    pub fn debug_selection_ring_sprites(
+        &self,
+    ) -> Vec<(String, Vec<super::particles::ParticleSprite>)> {
+        self.selection_ring_sprites()
     }
 
     /// ⭐ Блок D: кадровый тик менеджера на заданных часах — для капчура, который двигает время
