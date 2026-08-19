@@ -133,6 +133,18 @@ impl ScriptWorld for SpyWorld {
         self.calls.push("end_game");
         self.ended.push(win);
     }
+
+    fn scene_gate_open(&self) -> bool {
+        true
+    }
+
+    fn enter_scene_mode(&mut self) {
+        self.calls.push("enter_scene_mode");
+    }
+
+    fn leave_scene_mode(&mut self) {
+        self.calls.push("leave_scene_mode");
+    }
 }
 
 /// Разобрать исходник и собрать реестр именованных актов.

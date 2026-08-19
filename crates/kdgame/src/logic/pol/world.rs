@@ -93,6 +93,24 @@ pub trait ScriptWorld {
 
     /// ≙ `WinGameAct` / `LooseGameAct`: raise the "the game is over" flag.
     fn end_game(&mut self, win: bool);
+
+    // --- D3: the cutscene mode ----------------------------------------------
+
+    /// ≙ the gate `sub_6341B0` (`0x6341B0`): may a scene start on this frame?
+    ///
+    /// The original asks the widget manager for a child named `"LoadingScreen"` (`off_6F27E0`,
+    /// read from the image at `0x687384`) and answers yes when there is none or it is invisible —
+    /// so a scene declared on `on start` WAITS OUT the level load instead of playing under it.
+    /// See [`crate::logic::script_scene::ScriptSceneMode::gate_open`].
+    fn scene_gate_open(&self) -> bool;
+
+    /// ≙ `SceneLock::SceneLock` (`sub_634B80`, `0x634B80`): `dword_711688++`, and the mode is
+    /// entered only on the `0 -> 1` transition ([`crate::logic::script_scene::ScriptSceneMode`]).
+    fn enter_scene_mode(&mut self);
+
+    /// ≙ `SceneLock::~SceneLock` (`sub_634BB0`, `0x634BB0`): `--dword_711688`, and the mode is left
+    /// only on the `1 -> 0` transition.
+    fn leave_scene_mode(&mut self);
 }
 
 /// The world that is not there: the campaign ticks outside a level too, and in every unit test.
@@ -147,4 +165,14 @@ impl ScriptWorld for NoWorld {
     fn play_movie(&mut self, _name: &str) {}
 
     fn end_game(&mut self, _win: bool) {}
+
+    /// Open, because a world that is not there has no `LoadingScreen` in it — the same answer the
+    /// original gives when the lookup misses.
+    fn scene_gate_open(&self) -> bool {
+        true
+    }
+
+    fn enter_scene_mode(&mut self) {}
+
+    fn leave_scene_mode(&mut self) {}
 }

@@ -222,6 +222,14 @@ impl<'a> ActCtx<'a> {
         self.world
     }
 
+    /// The one question an act asks the world through a SHARED borrow — see
+    /// [`ScriptWorld::scene_gate_open`]. Spelled out here because [`Self::world`] hands out a `&mut`
+    /// and [`SceneAct`]'s gate is asked from a `&self` position.
+    #[must_use]
+    pub fn scene_gate_open(&self) -> bool {
+        self.world.scene_gate_open()
+    }
+
     /// Record one firing, with the arguments the call carried.
     pub fn record_call(&mut self, verb: ActVerbKind, text: String, args: Vec<Arg>) {
         self.log.events.push(ActEvent {
@@ -701,17 +709,20 @@ impl Act for ParallelAct {
 /// stop   0x6342E0: inner->stop(); started = 0;
 /// ```
 ///
-/// The mode itself — HUD hidden by name, the `top`/`bottom` curtains, muted sound groups,
-/// `game.anispeed` forced to 2.0, a nesting counter — is task S8. Here it is two log events, so
-/// that the ORDER of entering and leaving is pinned before the visuals exist.
+/// ⭐ **D3: the mode is real.** The lock is [`ScriptWorld::enter_scene_mode`] /
+/// [`ScriptWorld::leave_scene_mode`] — the counter `dword_711688` and everything its `0 -> 1`
+/// transition takes away, which lives in [`crate::logic::script_scene`]. The two log events stay,
+/// because the ORDER of entering and leaving is what the scheduler tests measure.
+///
+/// ⭐ **The gate is real too.** `gate_open` was a stub returning `true` «until S8 has widgets»;
+/// it now asks the world, i.e. `sub_6341B0` (`0x6341B0`) — «is the `LoadingScreen` gone».
 ///
 /// ⚠️ Note the `done = 1` sits in the SAME `update` that finished the inner act: the scene leaves
 /// its mode in the frame the last inner act ends, not a frame later. The recon's tick table lists
 /// the exit as a takt of its own (T23), which its own pseudocode contradicts.
 ///
-/// ⚠️ Two divergences, both away from getting stuck: the gate (`sub_6341B0`, "is the screen free")
-/// is always open, because there are no widgets yet; and `stop()` leaves the mode, whereas the
-/// original relies on the RAII lock being destroyed together with the act.
+/// ⚠️ One divergence, away from getting stuck: `stop()` leaves the mode, whereas the original
+/// relies on the RAII lock being destroyed together with the act.
 #[derive(Debug)]
 pub struct SceneAct {
     inner: Box<dyn Act>,
@@ -732,28 +743,34 @@ impl SceneAct {
         }
     }
 
-    /// `sub_6341B0` — is the screen free for a cutscene? Always, until S8 has widgets to ask.
+    /// `sub_6341B0` — may a scene start yet? The world answers, because the widget the original
+    /// asks about (`"LoadingScreen"`) belongs to the level, not to the act.
     #[allow(clippy::unused_self)]
-    fn gate_open(&self) -> bool {
-        true
+    fn gate_open(&self, ctx: &ActCtx<'_>) -> bool {
+        ctx.scene_gate_open()
     }
 
+    /// ≙ `sub_634250`: `inner->start(); lock = new SceneLock;` — and the lock's constructor is the
+    /// counter (`sub_634B80`), which is why the mode is entered through the world.
     fn enter(&mut self, ctx: &mut ActCtx<'_>) {
         self.entered = true;
         ctx.record(ActVerbKind::SScene, "sscene(enter)".to_owned());
+        ctx.world().enter_scene_mode();
         self.inner.start(ctx);
     }
 
+    /// ≙ the lock's destructor (`sub_634BB0`).
     fn leave(&mut self, ctx: &mut ActCtx<'_>) {
         self.entered = false;
         ctx.record(ActVerbKind::SScene, "sscene(leave)".to_owned());
+        ctx.world().leave_scene_mode();
     }
 }
 
 impl Act for SceneAct {
     fn start(&mut self, ctx: &mut ActCtx<'_>) {
         self.started = true;
-        if self.gate_open() {
+        if self.gate_open(ctx) {
             self.enter(ctx);
         }
     }
@@ -767,7 +784,7 @@ impl Act for SceneAct {
                 self.done = true;
                 self.leave(ctx);
             }
-        } else if self.gate_open() {
+        } else if self.gate_open(ctx) {
             self.enter(ctx);
         }
     }

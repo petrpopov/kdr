@@ -173,6 +173,18 @@ impl ScriptWorld for SpyWorld {
     fn end_game(&mut self, win: bool) {
         self.calls.push(format!("end_game({win})"));
     }
+
+    fn scene_gate_open(&self) -> bool {
+        true
+    }
+
+    fn enter_scene_mode(&mut self) {
+        self.calls.push("enter_scene_mode".to_owned());
+    }
+
+    fn leave_scene_mode(&mut self) {
+        self.calls.push("leave_scene_mode".to_owned());
+    }
 }
 
 // ---------------------------------------------------------------------------

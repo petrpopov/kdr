@@ -131,6 +131,18 @@ impl ScriptWorld for SpyWorld {
     fn end_game(&mut self, _win: bool) {
         self.touches.push(Touch::Other("end_game"));
     }
+
+    fn scene_gate_open(&self) -> bool {
+        true
+    }
+
+    fn enter_scene_mode(&mut self) {
+        self.touches.push(Touch::Other("enter_scene_mode"));
+    }
+
+    fn leave_scene_mode(&mut self) {
+        self.touches.push(Touch::Other("leave_scene_mode"));
+    }
 }
 
 // ---------------------------------------------------------------------------
