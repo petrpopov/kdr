@@ -149,10 +149,10 @@ pub const DRV_UPDATE_MP: u32 = 0x1;
 /// `0x5BF7D6 mov dword ptr [ecx], 0x69804C` and `0x5BF7DC mov dword ptr [ecx+8], 0x698060` —
 /// `MPLimitDrv`'s two vftables.
 ///
-/// ⚠️ **No mask in this port carries it, and none in the original does either** — the player's
-/// `0x8FBB` and every AI word lack the bit (the recon note at `sub_5BF8E0` records the sweep that
-/// established it). Named here because a bit that is absent everywhere is exactly the kind of fact
-/// a later pass re-derives wrongly.
+/// ⚠️ **The player's word does NOT carry it and every AI word does** — `0x8FBB & 4 == 0`, while
+/// `0x3A7`, `0x227`, `0x47`, `0x27` all have it. The recon note at `sub_5BF8E0` records the sweep
+/// that established this, and the split is the reverse of [`DRV_STEP_LIMIT`]'s: the player is
+/// limited by the step limiter, the AI by this one, and the script by neither.
 pub const DRV_MP_LIMIT: u32 = 0x4;
 
 /// `sub_5AD870`'s decorator bit for `StepLimitDrv` — the limiter that decides whether ANOTHER hex
@@ -165,9 +165,24 @@ pub const DRV_MP_LIMIT: u32 = 0x4;
 /// [`crate::logic::movepoints::hex_budget`]) before the mover ever starts, and `sub_5BBA40` asks it
 /// again after every hex entered.
 ///
-/// ⇒ **a move whose mask lacks this bit is never refused for want of points and never stops short
-/// of its route's end.**
+/// ⚠️ **Only the PLAYER's word carries it** (`0x8FBB`); every AI word takes [`DRV_MP_LIMIT`]
+/// instead, and the script's takes neither.
 pub const DRV_STEP_LIMIT: u32 = 0x8;
+
+/// ⭐ **Task D1.** "Is this order limited by movement points at all" — the union of the two
+/// limiters, and the flag [`crate::logic::movement::MovingBody::start`] actually takes.
+///
+/// The two classes are NOT the same: [`DRV_STEP_LIMIT`] refuses with reason `6` and has no combat
+/// gate, [`DRV_MP_LIMIT`] refuses with reason `7` and only looks at anything while
+/// `sub_5C3800` says combat. **This port collapses them into one `hex_budget` test**, which it has
+/// done since M5 and which task D1 did not revisit — the recon that would separate them
+/// (`sub_5BF8E0`'s per-route question against `sub_5C03E0`'s per-step one) has not been done, and
+/// inventing the difference here would be prohibition 1.
+///
+/// What D1 DOES establish is the only thing it needs to: **the scripted word carries neither**, so
+/// for a scripted walk the collapsed test is simply switched off, and no order that carried one of
+/// them before carries fewer now.
+pub const DRV_MOVE_POINT_LIMITERS: u32 = DRV_MP_LIMIT | DRV_STEP_LIMIT;
 
 /// `sub_5AD870`'s LAST argument rather than a decorator — `MoveActivity+76`
 /// (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, filled with `(mask & 0x80000) != 0`), the "forced
@@ -809,24 +824,23 @@ mod tests {
             ("ai", MASK_MOVE),
             ("ai-remembered", MASK_MOVE_REMEMBERED),
         ] {
-            let billed = mask & DRV_UPDATE_MP != 0;
-            let limited = mask & DRV_STEP_LIMIT != 0;
+            let scripted = name == "script";
             assert_eq!(
-                (billed, limited),
-                (name != "script", name != "script"),
-                "{name}: the movement-point decorators of `sub_5AD870`"
+                mask & DRV_UPDATE_MP != 0,
+                !scripted,
+                "{name}: only the scripted order lacks the class that SPENDS points"
+            );
+            assert_eq!(
+                mask & DRV_MOVE_POINT_LIMITERS != 0,
+                !scripted,
+                "{name}: only the scripted order lacks BOTH limiters"
             );
         }
-        // `MPLimitDrv` is in no word at all -- see `DRV_MP_LIMIT`.
-        for mask in [
-            MASK_MOVE_SCRIPT,
-            MASK_MOVE_PLAYER,
-            MASK_MOVE,
-            MASK_MOVE_REMEMBERED,
-        ] {
-            assert_eq!(mask & DRV_MP_LIMIT, 0);
-        }
-        // ...and the forced mover is in exactly one.
+        // ...and which limiter it is splits player from AI, the reverse way round each time.
+        assert_eq!(MASK_MOVE_PLAYER & DRV_MOVE_POINT_LIMITERS, DRV_STEP_LIMIT);
+        assert_eq!(MASK_MOVE & DRV_MOVE_POINT_LIMITERS, DRV_MP_LIMIT);
+        assert_eq!(MASK_MOVE_REMEMBERED & DRV_MOVE_POINT_LIMITERS, DRV_MP_LIMIT);
+        // The forced mover is in exactly one word of the whole image.
         assert_eq!(MASK_MOVE_SCRIPT & DRV_FORCED_MOVER, DRV_FORCED_MOVER);
         assert_eq!(MASK_MOVE_PLAYER & DRV_FORCED_MOVER, 0);
         assert_eq!(MASK_MOVE & DRV_FORCED_MOVER, 0);
