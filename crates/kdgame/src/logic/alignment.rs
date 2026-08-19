@@ -29,9 +29,30 @@
 //!
 //! # The relation codes
 //!
-//! `GameLogicDetail::PrintForceRelationChange` (`sub_510CB0`) names them, and it is the only place
-//! in the binary that does: `0` neutral, `1` enemy, `2` friend. That function only logs -- what
-//! changes a relation at runtime is unresolved (`PoL::AlignmentAct` is a lead, not a fact).
+//! `GameLogicDetail::PrintForceRelationChange` (`sub_510CB0`) names them, and it used to be the
+//! only place in the binary that did: `0` neutral, `1` enemy, `2` friend.
+//!
+//! Task C1 settled it a second, independent way. `[ДИЗ]` `0x631AB0` is `PoL::AlignmentAct`'s
+//! constructor -- it stores `&PoL::AlignmentAct::vftable` and then turns the script's third
+//! argument into the very field the act's body passes to the writer:
+//!
+//! ```text
+//! "friends" | "friend" | "friendly"      -> *(this+12) = 2
+//! "enemy"   | "enemies" | "hostile"      -> *(this+12) = 1
+//! "neutral" | "neutrals" | "neutrally"   -> *(this+12) = 0
+//! (anything else)                        -> *(this+12) is never written
+//! ```
+//!
+//! ⚠️ `docs/audit/recon-script-06-campaign.md` §Вопрос 6 and §5 п.4 state the opposite
+//! (`1 = friends`, `2 = enemy`). That report read the writer `sub_577D30` from pseudocode and
+//! labelled its two containers backwards. `[ДИЗ]` settles it: `0x577E15` dispatches `rel == 1` to
+//! `sub_577B90`, which writes the container at `this+0x28`, and `0x577E18` sends `rel == 2` to
+//! `sub_577C60`, which writes `this+0x34`. The container at `this+0x28` is the ENEMIES one --
+//! it is what the hostility questions read (`[ДИЗ]` `sub_5767A0` at `0x5767E4` and
+//! `sub_576A80` at `0x576AF7`, both `this + 10` dwords = byte `0x28`). So `1` really is enemy.
+//!
+//! What changes a relation at runtime is no longer unresolved either: the act `alignment(a,b,rel)`
+//! does, through [`Alignment::set_relation`].
 
 use std::collections::BTreeMap;
 
@@ -168,6 +189,73 @@ impl Alignment {
         }
         Relation::Neutral
     }
+
+    /// Set the relation between two factions, in BOTH directions. ≙ `PoL::AlignmentAct`'s body
+    /// `sub_631CD0`, which fetches the faction manager and calls the writer `sub_577D30` twice --
+    /// once as `(A, B, rel)` and once as `(B, A, rel)`. That is why the shipped campaign writes
+    /// `alignment(police,player,neutral)` and `alignment(player,syndicate,neutral)` with no visible
+    /// difference: the order of the two names does not matter.
+    ///
+    /// A name that is not a faction of this table is a silent no-op, the same answer
+    /// [`Self::is_enemy`] gives it. That is the original's own answer too: `[ДИЗ]` `0x577D5B
+    /// test esi, esi` / `0x577D5D je` and `0x577D63 test eax, eax` / `0x577D65 je` leave
+    /// `sub_577D30` immediately when either id came back `0`, and ids start at `1`
+    /// ([`PLAYER_FACTION`]). ⚠️ In the shipped campaign this fires often: `alignment(...)` names
+    /// 25 different subteams across the `.act` files and only 14 of them have a row in
+    /// `alignment.txt` -- `crazy_bot`, `htpd`, `freehunters`, `hostage` and ten more do nothing at
+    /// all, in the original as here.
+    pub fn set_relation(&mut self, a: &str, b: &str, relation: Relation) {
+        self.set_one_way(a, b, relation);
+        self.set_one_way(b, a, relation);
+    }
+
+    /// One half of [`Self::set_relation`] — one call of `sub_577D30`.
+    ///
+    /// `[ДИЗ]` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: nothing happens at all when the
+    /// relation already holds. Otherwise `0x577E0C call 0x575D70` drops the pair from BOTH of the
+    /// subject's containers first (that call is what spells `neutral`, which has no container of
+    /// its own), and only then `0x577E29`/`0x577E1E` add it back to the enemies or the friends
+    /// list.
+    fn set_one_way(&mut self, subject: &str, other: &str, relation: Relation) {
+        let (Some(&index), Some(_)) = (self.by_subteam.get(subject), self.by_subteam.get(other))
+        else {
+            return;
+        };
+        if self.writer_relation(subject, other) == relation {
+            return;
+        }
+        let faction = &mut self.factions[index];
+        faction.enemies.retain(|name| name != other);
+        faction.friends.retain(|name| name != other);
+        match relation {
+            Relation::Enemy => faction.enemies.push(other.to_owned()),
+            Relation::Friend => faction.friends.push(other.to_owned()),
+            Relation::Neutral => {}
+        }
+    }
+
+    /// What the WRITER considers the current relation — deliberately not [`Self::relation`].
+    ///
+    /// `[ДИЗ]` `sub_577D30` builds it in two steps, and the second overwrites the first:
+    /// `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` off the enemies container, then
+    /// `0x577DF5 mov edx, 2` / `0x577DFA cmovne esi, edx` off the friends one. So a pair that
+    /// somehow sits in both lists reads back as FRIEND here, while [`Self::relation`] — which
+    /// models the hostility question `sub_5767A0`, a function that never looks at friends — reads
+    /// it back as ENEMY. The two disagree only on data no shipped row produces; they are kept
+    /// apart because they are two different functions of the original.
+    fn writer_relation(&self, subject: &str, other: &str) -> Relation {
+        let Some(faction) = self.get(subject) else {
+            return Relation::Neutral;
+        };
+        let mut current = Relation::Neutral;
+        if faction.enemies.iter().any(|name| name == other) {
+            current = Relation::Enemy;
+        }
+        if faction.friends.iter().any(|name| name == other) {
+            current = Relation::Friend;
+        }
+        current
+    }
 }
 
 /// Split one `enemies`/`friends` cell. The literal `none` is the empty list; extra spaces produce
@@ -295,6 +383,88 @@ mod tests {
         }
         assert_eq!(Relation::from_code(3), None);
         assert_eq!(Relation::from_code(-1), None);
+    }
+
+    /// `alignment(a,b,enemy)` writes BOTH rows — the act calls `sub_577D30` twice.
+    #[test]
+    fn set_relation_writes_both_directions() {
+        let mut a = sample_table();
+        assert_eq!(a.relation("syndicate", "player"), Relation::Neutral);
+        assert_eq!(a.relation("player", "syndicate"), Relation::Neutral);
+
+        a.set_relation("player", "syndicate", Relation::Enemy);
+
+        assert_eq!(a.relation("player", "syndicate"), Relation::Enemy);
+        assert_eq!(
+            a.relation("syndicate", "player"),
+            Relation::Enemy,
+            "the writer is called for (B,A) as well, so the back row must move too"
+        );
+        assert!(a.is_enemy("syndicate", "player"));
+    }
+
+    /// `neutral` has no container of its own: it is the removal from both lists that `sub_575D70`
+    /// performs, and it has to undo a friendship as readily as an enmity.
+    #[test]
+    fn neutral_clears_whichever_list_held_the_pair() {
+        let mut a = sample_table();
+        assert_eq!(a.relation("player", "police"), Relation::Enemy);
+        a.set_relation("player", "police", Relation::Neutral);
+        assert_eq!(a.relation("player", "police"), Relation::Neutral);
+        assert_eq!(a.relation("police", "player"), Relation::Neutral);
+        assert!(!a.is_enemy("player", "police"));
+
+        assert_eq!(a.relation("bar_guard", "syndicate"), Relation::Friend);
+        a.set_relation("bar_guard", "syndicate", Relation::Neutral);
+        assert_eq!(a.relation("bar_guard", "syndicate"), Relation::Neutral);
+        assert_eq!(a.relation("syndicate", "bar_guard"), Relation::Neutral);
+    }
+
+    /// Switching sides moves the pair from one list to the other rather than leaving it in both.
+    #[test]
+    fn an_enemy_can_become_a_friend() {
+        let mut a = sample_table();
+        a.set_relation("player", "police", Relation::Friend);
+        assert_eq!(a.relation("player", "police"), Relation::Friend);
+        assert!(
+            !a.get("player")
+                .unwrap()
+                .enemies
+                .iter()
+                .any(|e| e == "police"),
+            "`sub_575D70` drops the pair from the enemies container before the friends one grows"
+        );
+        assert!(!a.is_enemy("player", "police"));
+        assert!(!a.is_enemy("police", "player"));
+    }
+
+    /// Writing the relation that already holds changes nothing — and, in particular, does not
+    /// duplicate the name in the list.
+    #[test]
+    fn setting_the_relation_that_already_holds_is_a_no_op() {
+        let mut a = sample_table();
+        let before = a.get("player").unwrap().enemies.clone();
+        a.set_relation("player", "police", Relation::Enemy);
+        assert_eq!(a.get("player").unwrap().enemies, before);
+    }
+
+    /// A subteam this table never declared is a silent refusal, in BOTH argument positions.
+    /// The shipped campaign leans on it: `alignment(player,htpd,enemy)` names a subteam
+    /// `alignment.txt` has no row for.
+    #[test]
+    fn an_unknown_faction_is_refused_silently() {
+        let mut a = sample_table();
+        a.set_relation("player", "htpd", Relation::Enemy);
+        assert!(a.get("htpd").is_none());
+        assert_eq!(a.relation("player", "htpd"), Relation::Neutral);
+        assert_eq!(
+            a.get("player").unwrap().enemies,
+            vec!["police", "mercenaries", "army", "s_service", "crusader"],
+            "an unresolvable name must not grow the list either"
+        );
+
+        a.set_relation("htpd", "player", Relation::Enemy);
+        assert_eq!(a.relation("player", "htpd"), Relation::Neutral);
     }
 
     #[test]

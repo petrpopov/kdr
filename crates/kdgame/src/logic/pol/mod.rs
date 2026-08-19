@@ -18,6 +18,7 @@
 //! | [`ast`] | the syntax tree, numbered like the original's imaginary tokens 4..=125 | `off_7097F8` |
 //! | [`parse`] | recursive descent over the EBNF of recon §2.2 | `ActScriptParser`, `sub_6105E0` |
 //! | [`act`] | the ten-slot act interface, `&`/`\|`, `sscene`, and a stub per verb | `PoL::*Act`, ~40 classes |
+//! | [`act_world`] | what `exp`/`give`/`money`/`alignment` do TO the level | `PoL::GiveExpAct` &co. |
 //! | [`sched`] | the queue of top-level acts; only its head runs | `sub_5C27D0`, singleton `dword_7112C0` |
 //! | [`registry`] | one namespace for the campaign, name resolution as a phase | `dword_711328` |
 //! | [`cond`], [`counter`], [`signal`] | the subscription graph and its leaves | `PoL::Condition` &co. |
@@ -50,6 +51,7 @@
 //! parsed BEFORE the game announces a level, and no automatic check can see it if they are not.
 
 pub mod act;
+pub mod act_world;
 pub mod ast;
 pub mod cond;
 pub mod counter;

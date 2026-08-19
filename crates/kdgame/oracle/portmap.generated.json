@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 5160,
-  "distinct_addresses": 2438,
-  "distinct_symbols": 1723,
-  "wired_false": 103,
+  "entries": 5219,
+  "distinct_addresses": 2481,
+  "distinct_symbols": 1732,
+  "wired_false": 109,
   "verified_gold": 316,
-  "verified_test": 2561,
-  "verified_none": 2283,
+  "verified_test": 2583,
+  "verified_none": 2320,
   "unwired_logic_modules": [
    "flags",
    "hotline"
@@ -18585,6 +18585,17 @@
   },
   {
    "rva_fn": "sub_514190",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_514190",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_514190",
    "ours": "logic::pol::world::grant_experience",
    "at": "crates/kdgame/src/logic/pol/world.rs:60",
    "role": "Hand out one increment per fighter, in squad order. ≙ `sub_526A20` + `sub_514190`.",
@@ -22053,12 +22064,177 @@
   },
   {
    "rva_fn": "sub_526A20",
+   "ours": "logic::pol::act_world::perform_exp",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:54",
+   "role": "`exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40`, whose body is `sub_526A20(total, 4)` followed by a",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_526A20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526A20",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_526A20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526A20",
    "ours": "logic::pol::world::grant_experience",
    "at": "crates/kdgame/src/logic/pol/world.rs:60",
    "role": "Hand out one increment per fighter, in squad order. ≙ `sub_526A20` + `sub_514190`.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_526A20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526A9F",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526A9F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526AA1",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526aa1",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526AA3",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526aa3",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526AA5",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526aa5",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526AA6",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526aa6",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526AA8",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526aa8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526AB1",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526ab1",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526AB4",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526ab4",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526AB9",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526ab9",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526B10",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526b10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526B13",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526b13",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526B16",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526b16",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526B18",
+   "ours": "logic::pol::act_world::split_experience",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:103",
+   "role": "How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x526B18",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -24166,6 +24342,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_52C360",
+   "ours": "logic::pol::act_world::perform_money",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:160",
+   "role": "`money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` adds `n` to the global purse",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52C360",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_52C780",
    "ours": "logic::pol::journal::Diary::add",
    "at": "crates/kdgame/src/logic/pol/journal.rs:170",
@@ -26190,6 +26377,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_537C60",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_537C60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_537EF0",
    "ours": "level::scene::GameScene::ai_walk_radius",
    "at": "crates/kdgame/src/level/scene.rs:13791",
@@ -26781,6 +26979,17 @@
    "verified": "gold",
    "wired": true,
    "cited_as": "sub_53BCF0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_53C890",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_53C890",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -35746,12 +35955,23 @@
   {
    "rva_fn": "sub_575330",
    "ours": "logic::alignment::PLAYER_FACTION",
-   "at": "crates/kdgame/src/logic/alignment.rs:48",
+   "at": "crates/kdgame/src/logic/alignment.rs:69",
    "role": "The one faction the engine looks up BY NAME: `sub_576A80` builds its whole answer out of",
    "verified": "gold",
    "wired": true,
    "cited_as": "sub_575330",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_575D70",
+   "ours": "logic::alignment::Alignment::set_one_way",
+   "at": "crates/kdgame/src/logic/alignment.rs:219",
+   "role": "One half of [`Self::set_relation`] — one call of `sub_577D30`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x575D70",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -35778,6 +35998,17 @@
   },
   {
    "rva_fn": "sub_576080",
+   "ours": "logic::pol::act_world::perform_alignment",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:175",
+   "role": "`alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`, whose body fetches the faction",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_576080",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_576080",
    "ours": "logic::pol::world::ScriptWorld",
    "at": "crates/kdgame/src/logic/pol/world.rs:36",
    "role": "Everything an act can touch in the world. ≙ the globals through which the original's acts reach",
@@ -35790,7 +36021,7 @@
   {
    "rva_fn": "sub_576360",
    "ours": "logic::alignment::PLAYER_FACTION",
-   "at": "crates/kdgame/src/logic/alignment.rs:48",
+   "at": "crates/kdgame/src/logic/alignment.rs:69",
    "role": "The one faction the engine looks up BY NAME: `sub_576A80` builds its whole answer out of",
    "verified": "gold",
    "wired": true,
@@ -35833,6 +36064,17 @@
   },
   {
    "rva_fn": "sub_5767A0",
+   "ours": "logic::alignment::Alignment::writer_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:246",
+   "role": "What the WRITER considers the current relation — deliberately not [`Self::relation`].",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5767A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5767A0",
    "ours": "logic::cursor_manager::visit_vehicle",
    "at": "crates/kdgame/src/logic/cursor_manager.rs:557",
    "role": "`UsualCursorSelector`'s EntityVisitor slot 1, `sub_573620` — the selected unit is a VEHICLE (or",
@@ -35840,6 +36082,17 @@
    "wired": true,
    "cited_as": "0x5767A0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5767E4",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5767E4",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -35855,8 +36108,19 @@
   },
   {
    "rva_fn": "sub_576A80",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_576A80",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_576A80",
    "ours": "logic::alignment::PLAYER_FACTION",
-   "at": "crates/kdgame/src/logic/alignment.rs:48",
+   "at": "crates/kdgame/src/logic/alignment.rs:69",
    "role": "The one faction the engine looks up BY NAME: `sub_576A80` builds its whole answer out of",
    "verified": "gold",
    "wired": true,
@@ -35883,6 +36147,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_576A80",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_576AF7",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x576AF7",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -35931,6 +36206,84 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_577B90",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_577B90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577C60",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_577C60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577D30",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_577D30",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577D30",
+   "ours": "logic::alignment::Alignment::set_one_way",
+   "at": "crates/kdgame/src/logic/alignment.rs:219",
+   "role": "One half of [`Self::set_relation`] — one call of `sub_577D30`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_577D30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577D30",
+   "ours": "logic::alignment::Alignment::set_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:207",
+   "role": "Set the relation between two factions, in BOTH directions. ≙ `PoL::AlignmentAct`'s body",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_577D30",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_577D30",
+   "ours": "logic::alignment::Alignment::writer_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:246",
+   "role": "What the WRITER considers the current relation — deliberately not [`Self::relation`].",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_577D30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577D30",
+   "ours": "logic::pol::act_world::perform_alignment",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:175",
+   "role": "`alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`, whose body fetches the faction",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_577D30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_577D30",
    "ours": "logic::pol::world::set_alignment",
    "at": "crates/kdgame/src/logic/pol/world.rs:69",
@@ -35938,6 +36291,175 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_577D30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577D5B",
+   "ours": "logic::alignment::Alignment::set_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:207",
+   "role": "Set the relation between two factions, in BOTH directions. ≙ `PoL::AlignmentAct`'s body",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x577D5B",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_577D5D",
+   "ours": "logic::alignment::Alignment::set_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:207",
+   "role": "Set the relation between two factions, in BOTH directions. ≙ `PoL::AlignmentAct`'s body",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x577D5D",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_577D63",
+   "ours": "logic::alignment::Alignment::set_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:207",
+   "role": "Set the relation between two factions, in BOTH directions. ≙ `PoL::AlignmentAct`'s body",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x577D63",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_577D65",
+   "ours": "logic::alignment::Alignment::set_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:207",
+   "role": "Set the relation between two factions, in BOTH directions. ≙ `PoL::AlignmentAct`'s body",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x577D65",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_577DAB",
+   "ours": "logic::alignment::Alignment::writer_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:246",
+   "role": "What the WRITER considers the current relation — deliberately not [`Self::relation`].",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577DAB",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577DB0",
+   "ours": "logic::alignment::Alignment::writer_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:246",
+   "role": "What the WRITER considers the current relation — deliberately not [`Self::relation`].",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577DB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577DF5",
+   "ours": "logic::alignment::Alignment::writer_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:246",
+   "role": "What the WRITER considers the current relation — deliberately not [`Self::relation`].",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577DF5",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577DFA",
+   "ours": "logic::alignment::Alignment::writer_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:246",
+   "role": "What the WRITER considers the current relation — deliberately not [`Self::relation`].",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577DFA",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577DFD",
+   "ours": "logic::alignment::Alignment::set_one_way",
+   "at": "crates/kdgame/src/logic/alignment.rs:219",
+   "role": "One half of [`Self::set_relation`] — one call of `sub_577D30`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577DFD",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577E00",
+   "ours": "logic::alignment::Alignment::set_one_way",
+   "at": "crates/kdgame/src/logic/alignment.rs:219",
+   "role": "One half of [`Self::set_relation`] — one call of `sub_577D30`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577E00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577E0C",
+   "ours": "logic::alignment::Alignment::set_one_way",
+   "at": "crates/kdgame/src/logic/alignment.rs:219",
+   "role": "One half of [`Self::set_relation`] — one call of `sub_577D30`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577E0C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577E15",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577E15",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577E18",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577E18",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577E1E",
+   "ours": "logic::alignment::Alignment::set_one_way",
+   "at": "crates/kdgame/src/logic/alignment.rs:219",
+   "role": "One half of [`Self::set_relation`] — one call of `sub_577D30`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577E1E",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_577E29",
+   "ours": "logic::alignment::Alignment::set_one_way",
+   "at": "crates/kdgame/src/logic/alignment.rs:219",
+   "role": "One half of [`Self::set_relation`] — one call of `sub_577D30`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x577E29",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -48008,6 +48530,17 @@
   },
   {
    "rva_fn": "sub_5C6A50",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C6A50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C6A50",
    "ours": "logic::pol::world::ScriptWorld",
    "at": "crates/kdgame/src/logic/pol/world.rs:36",
    "role": "Everything an act can touch in the world. ≙ the globals through which the original's acts reach",
@@ -48015,6 +48548,28 @@
    "wired": true,
    "cited_as": "sub_5C6A50",
    "kind": "trait",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C6B40",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C6B40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C6E70",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C6E70",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -48141,7 +48696,7 @@
   {
    "rva_fn": "sub_5C97D0",
    "ours": "logic::pol::act::ActResolver",
-   "at": "crates/kdgame/src/logic/pol/act.rs:825",
+   "at": "crates/kdgame/src/logic/pol/act.rs:829",
    "role": "Where [`build`] looks up `REF_ACT` names.",
    "verified": "test",
    "wired": true,
@@ -50454,6 +51009,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_624520",
+   "ours": "logic::pol::act_world::perform_money",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:160",
+   "role": "`money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` adds `n` to the global purse",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_624520",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_624610",
    "ours": "logic::pol::task",
    "at": "crates/kdgame/src/logic/pol/task.rs:1",
@@ -51074,7 +51640,7 @@
   {
    "rva_fn": "sub_6299F0",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:576",
+   "at": "crates/kdgame/src/logic/pol/act.rs:580",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -51085,7 +51651,7 @@
   {
    "rva_fn": "sub_62B2C0",
    "ours": "logic::pol::act::ParallelAct::is_terminating",
-   "at": "crates/kdgame/src/logic/pol/act.rs:628",
+   "at": "crates/kdgame/src/logic/pol/act.rs:632",
    "role": "`sub_62B2C0`: `total != 0`.",
    "verified": "test",
    "wired": true,
@@ -51107,7 +51673,7 @@
   {
    "rva_fn": "sub_62B2D0",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:576",
+   "at": "crates/kdgame/src/logic/pol/act.rs:580",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -51118,7 +51684,7 @@
   {
    "rva_fn": "sub_62B2F0",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:462",
+   "at": "crates/kdgame/src/logic/pol/act.rs:466",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
@@ -51755,6 +52321,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_630B40",
+   "ours": "logic::pol::act_world::perform_exp",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:54",
+   "role": "`exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40`, whose body is `sub_526A20(total, 4)` followed by a",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630B40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_630B80",
    "ours": "shell::question_box::QuestionBox::on_event",
    "at": "crates/kdgame/src/shell/question_box.rs:234",
@@ -51812,7 +52389,7 @@
   {
    "rva_fn": "sub_631990",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:576",
+   "at": "crates/kdgame/src/logic/pol/act.rs:580",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -51823,7 +52400,7 @@
   {
    "rva_fn": "sub_6319C0",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:576",
+   "at": "crates/kdgame/src/logic/pol/act.rs:580",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -51834,12 +52411,23 @@
   {
    "rva_fn": "sub_6319F0",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:576",
+   "at": "crates/kdgame/src/logic/pol/act.rs:580",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x6319F0",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_631A90",
+   "ours": "logic::pol::act_world::perform_money",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:160",
+   "role": "`money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` adds `n` to the global purse",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x631A90",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -51850,6 +52438,51 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x631A90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_631AB0",
+   "ours": "logic::alignment",
+   "at": "crates/kdgame/src/logic/alignment.rs:1",
+   "role": "M7.5: factions -- `Scripts/Logic/alignment.txt` and the \"is this one my enemy?\" question.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x631AB0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_631AB0",
+   "ours": "logic::pol::act_world::relation_from_keyword",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:210",
+   "role": "The third argument of `alignment(...)`, as the original's own constructor spells it.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x631AB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_631CD0",
+   "ours": "logic::alignment::Alignment::set_relation",
+   "at": "crates/kdgame/src/logic/alignment.rs:207",
+   "role": "Set the relation between two factions, in BOTH directions. ≙ `PoL::AlignmentAct`'s body",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_631CD0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_631CD0",
+   "ours": "logic::pol::act_world::perform_alignment",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:175",
+   "role": "`alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`, whose body fetches the faction",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x631CD0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -51867,7 +52500,7 @@
   {
    "rva_fn": "sub_631EA0",
    "ours": "logic::pol::act::CAMFOLLOW_SMOOTHING",
-   "at": "crates/kdgame/src/logic/pol/act.rs:85",
+   "at": "crates/kdgame/src/logic/pol/act.rs:88",
    "role": "How hard `camfollow` pulls the camera, in seconds of smoothing — the immediate `0x3E4CCCCD` in",
    "verified": "none",
    "wired": false,
@@ -51896,6 +52529,17 @@
    "wired": true,
    "cited_as": "0x631EDC",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6331D0",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6331D0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -51956,7 +52600,7 @@
   {
    "rva_fn": "sub_633B90",
    "ours": "logic::pol::act::SequentialAct::is_terminating",
-   "at": "crates/kdgame/src/logic/pol/act.rs:538",
+   "at": "crates/kdgame/src/logic/pol/act.rs:542",
    "role": "`sub_633B90`, cached in the constructor: \"does at least one child ever finish\".",
    "verified": "test",
    "wired": true,
@@ -51967,7 +52611,7 @@
   {
    "rva_fn": "sub_633BC0",
    "ours": "logic::pol::act::SequentialAct::guard",
-   "at": "crates/kdgame/src/logic/pol/act.rs:486",
+   "at": "crates/kdgame/src/logic/pol/act.rs:490",
    "role": "`sub_633BC0`, read instruction by instruction in the recon (`cmp ebx,1; ja fail; jne ok`,",
    "verified": "none",
    "wired": true,
@@ -51978,7 +52622,7 @@
   {
    "rva_fn": "sub_633BC0",
    "ours": "logic::pol::act::build",
-   "at": "crates/kdgame/src/logic/pol/act.rs:884",
+   "at": "crates/kdgame/src/logic/pol/act.rs:888",
    "role": "Turn a parsed action expression into the object tree the scheduler runs.",
    "verified": "test",
    "wired": true,
@@ -52000,7 +52644,7 @@
   {
    "rva_fn": "sub_633C30",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:462",
+   "at": "crates/kdgame/src/logic/pol/act.rs:466",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
@@ -52022,7 +52666,7 @@
   {
    "rva_fn": "sub_633C60",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:462",
+   "at": "crates/kdgame/src/logic/pol/act.rs:466",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
@@ -52033,7 +52677,7 @@
   {
    "rva_fn": "sub_633C90",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:462",
+   "at": "crates/kdgame/src/logic/pol/act.rs:466",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
@@ -52055,7 +52699,7 @@
   {
    "rva_fn": "sub_6341B0",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:670",
+   "at": "crates/kdgame/src/logic/pol/act.rs:674",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52066,7 +52710,7 @@
   {
    "rva_fn": "sub_6341B0",
    "ours": "logic::pol::act::SceneAct::gate_open",
-   "at": "crates/kdgame/src/logic/pol/act.rs:691",
+   "at": "crates/kdgame/src/logic/pol/act.rs:695",
    "role": "`sub_6341B0` — is the screen free for a cutscene? Always, until S8 has widgets to ask.",
    "verified": "none",
    "wired": true,
@@ -52077,7 +52721,7 @@
   {
    "rva_fn": "sub_634250",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:670",
+   "at": "crates/kdgame/src/logic/pol/act.rs:674",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52088,7 +52732,7 @@
   {
    "rva_fn": "sub_6342E0",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:670",
+   "at": "crates/kdgame/src/logic/pol/act.rs:674",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52099,7 +52743,7 @@
   {
    "rva_fn": "sub_634300",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:670",
+   "at": "crates/kdgame/src/logic/pol/act.rs:674",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52110,7 +52754,7 @@
   {
    "rva_fn": "sub_634320",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:670",
+   "at": "crates/kdgame/src/logic/pol/act.rs:674",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52137,6 +52781,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x634770",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6349C0",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6349C0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -53102,7 +53757,7 @@
   {
    "rva_fn": "sub_682AB4",
    "ours": "logic::pol::act::CAMFOCUS_SECONDS",
-   "at": "crates/kdgame/src/logic/pol/act.rs:81",
+   "at": "crates/kdgame/src/logic/pol/act.rs:84",
    "role": "How long `camfocus` flies, in seconds. `[ДИЗ]` the `.rdata` constant at VA `0x682AB4` is",
    "verified": "none",
    "wired": true,
@@ -55153,7 +55808,7 @@
   {
    "rva_fn": "sub_69A370",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:576",
+   "at": "crates/kdgame/src/logic/pol/act.rs:580",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -55164,7 +55819,7 @@
   {
    "rva_fn": "sub_69A39C",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:462",
+   "at": "crates/kdgame/src/logic/pol/act.rs:466",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,

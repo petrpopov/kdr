@@ -1,0 +1,416 @@
+//! Задача C1: награды, счётчики и отношения доходят до МИРА.
+//!
+//! Спека шва: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
+//! Разведка: `docs/audit/recon-script-06-campaign.md` §Вопрос 6.
+//!
+//! ⚠️ **Ни один тест глагола здесь не зовёт `act_world::perform` напрямую.** Каждый разбирает
+//! настоящий текст скрипта, подаёт событие игры (`on_dead`, `on_use`, вход на уровень) и крутит
+//! КАДРЫ через `PolRuntime`, после чего смотрит, что записал мир-шпион. Реестр повторяющихся
+//! ошибок, №9: тест, зовущий внутреннюю функцию, покрывает формулу, а не путь к ней, и дважды
+//! подряд пропускал правку зелёной.
+//!
+//! Чистая арифметика раздачи опыта — исключение и живёт в `--lib` рядом с самой функцией: там
+//! проверяется таблица голденов, к которой путь отношения не имеет.
+//!
+//! Тексты вызовов взяты из файлов игры: `_bartolomiu.act` (`exp(100)`, `exp(-500)`,
+//! `alignment(player,samlee,enemy)`), `give(mutant_key,player)` — единственный двухаргументный
+//! `give` во всей кампании.
+
+use kdgame::logic::alignment::{Alignment, Relation};
+use kdgame::logic::pol::runtime::PolRuntime;
+use kdgame::logic::pol::world::ScriptWorld;
+
+/// Сколько кадров тест готов ждать, прежде чем признать очередь зависшей.
+const FRAME_LIMIT: usize = 400;
+
+// ---------------------------------------------------------------------------
+// мир-шпион
+// ---------------------------------------------------------------------------
+
+/// Один вызов мира, со всем, что акт в него передал.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Touch {
+    Experience(Vec<i32>),
+    Give {
+        item: String,
+        to: Option<String>,
+    },
+    Money(i32),
+    Alignment(String, String, Relation),
+    /// Всё, что сессия C ещё не оживила: имя метода без аргументов.
+    Other(&'static str),
+}
+
+/// Мир, который ничего не делает и всё записывает. Размер отряда задаётся тестом — это
+/// единственное, что `exp(N)` у мира спрашивает.
+#[derive(Debug, Default)]
+struct SpyWorld {
+    squad: usize,
+    touches: Vec<Touch>,
+}
+
+impl SpyWorld {
+    fn with_squad(squad: usize) -> Self {
+        Self {
+            squad,
+            touches: Vec::new(),
+        }
+    }
+}
+
+impl ScriptWorld for SpyWorld {
+    fn spawn_by_sys_id(&mut self, _sys_id: &str) -> usize {
+        self.touches.push(Touch::Other("spawn_by_sys_id"));
+        0
+    }
+
+    fn disappear(&mut self, _sys_id: &str) -> usize {
+        self.touches.push(Touch::Other("disappear"));
+        0
+    }
+
+    fn destruct(&mut self, _name: &str) {
+        self.touches.push(Touch::Other("destruct"));
+    }
+
+    fn door(&mut self, _name: &str, _open: bool) -> f32 {
+        self.touches.push(Touch::Other("door"));
+        0.0
+    }
+
+    fn squad_size(&self) -> usize {
+        self.squad
+    }
+
+    fn grant_experience(&mut self, per_member: &[i32]) {
+        self.touches.push(Touch::Experience(per_member.to_vec()));
+    }
+
+    fn give(&mut self, item: &str, to: Option<&str>) {
+        self.touches.push(Touch::Give {
+            item: item.to_owned(),
+            to: to.map(str::to_owned),
+        });
+    }
+
+    fn give_money(&mut self, amount: i32) {
+        self.touches.push(Touch::Money(amount));
+    }
+
+    fn set_alignment(&mut self, a: &str, b: &str, relation: Relation) {
+        self.touches
+            .push(Touch::Alignment(a.to_owned(), b.to_owned(), relation));
+    }
+
+    fn roster_set(&mut self, _sys_id: &str, _allowed: bool) {
+        self.touches.push(Touch::Other("roster_set"));
+    }
+
+    fn squad_add(&mut self, _sys_id: &str) -> bool {
+        self.touches.push(Touch::Other("squad_add"));
+        false
+    }
+
+    fn squad_remove(&mut self, _sys_id: &str) -> bool {
+        self.touches.push(Touch::Other("squad_remove"));
+        false
+    }
+
+    fn refresh_exit_mask(&mut self) {
+        self.touches.push(Touch::Other("refresh_exit_mask"));
+    }
+
+    fn request_level(&mut self, _destination: &str) {
+        self.touches.push(Touch::Other("request_level"));
+    }
+
+    fn play_movie(&mut self, _name: &str) {
+        self.touches.push(Touch::Other("play_movie"));
+    }
+
+    fn end_game(&mut self, _win: bool) {
+        self.touches.push(Touch::Other("end_game"));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// вспомогательное
+// ---------------------------------------------------------------------------
+
+fn campaign(source: &str) -> PolRuntime {
+    PolRuntime::from_sources(vec![("test.act".to_owned(), source.as_bytes().to_vec())])
+}
+
+/// Крутить настоящие кадры, пока очередь актов не опустеет.
+fn run_to_empty(runtime: &mut PolRuntime, world: &mut SpyWorld) {
+    for _ in 0..FRAME_LIMIT {
+        if runtime.queue().is_empty() {
+            return;
+        }
+        runtime.tick(0.05, world);
+    }
+    panic!(
+        "очередь не опустела за {FRAME_LIMIT} кадров: {:?}",
+        runtime.queue().log().texts()
+    );
+}
+
+/// Кампания из одного `strigger`, событие «кто-то умер» и прогон кадров. Возвращает всё, чего
+/// коснулся мир.
+fn on_death(source: &str, victim: &str, squad: usize) -> Vec<Touch> {
+    let mut runtime = campaign(source);
+    let mut world = SpyWorld::with_squad(squad);
+    runtime.enter_level("h_house", 0, &[]);
+    runtime.body_died(victim, true);
+    run_to_empty(&mut runtime, &mut world);
+    world.touches
+}
+
+// ---------------------------------------------------------------------------
+// exp(N)
+// ---------------------------------------------------------------------------
+
+/// ⭐ Приёмка `exp`: строка из `_bartolomiu.act` доходит от события до мира, и мир получает
+/// РАЗДЕЛЁННУЮ на отряд награду, а не число из скрипта.
+#[test]
+fn a_reward_reaches_the_world_split_over_the_squad() {
+    let touches = on_death("strigger paid = on_dead(samlee) : exp(100);\n", "samlee", 6);
+    assert_eq!(
+        touches,
+        vec![Touch::Experience(vec![17, 17, 17, 17, 16, 16])],
+        "`sub_526A20` делит 100 на шестерых: 16 каждому, остаток 4 — первым четверым"
+    );
+}
+
+/// Размер отряда спрашивается у МИРА, а не берётся из воздуха: тот же скрипт на другом отряде
+/// даёт другую раздачу.
+#[test]
+fn the_squad_size_comes_from_the_world() {
+    const SOURCE: &str = "strigger paid = on_dead(samlee) : exp(1500);\n";
+    assert_eq!(
+        on_death(SOURCE, "samlee", 4),
+        vec![Touch::Experience(vec![375, 375, 375, 375])]
+    );
+    assert_eq!(
+        on_death(SOURCE, "samlee", 7),
+        vec![Touch::Experience(vec![215, 215, 214, 214, 214, 214, 214])]
+    );
+}
+
+/// Пустой отряд: акт всё равно доходит до мира и всё равно ничего не раздаёт — цикл оригинала
+/// крутится ноль раз.
+#[test]
+fn an_empty_squad_still_reaches_the_world_and_gets_nothing() {
+    assert_eq!(
+        on_death(
+            "strigger paid = on_dead(samlee) : exp(1500);\n",
+            "samlee",
+            0
+        ),
+        vec![Touch::Experience(Vec::new())]
+    );
+}
+
+/// Штраф из живых данных (`_bartolomiu.act`, `on failure`) уходит в мир отрицательным.
+///
+/// ⚠️ И теряет остаток: `-500 / 6 = -83`, шестеро по -83 — это -498, а не -500. Знаковый `setl`
+/// оригинала (`[ДИЗ]` `0x526B13`) сравнивает с ОТРИЦАТЕЛЬНЫМ остатком, и бонус не достаётся
+/// никому. Это поведение оригинала, а не округление порта.
+#[test]
+fn a_penalty_reaches_the_world_negative_and_loses_its_remainder() {
+    let touches = on_death(
+        "strigger punished = on_dead(samlee) : exp(-500);\n",
+        "samlee",
+        6,
+    );
+    assert_eq!(
+        touches,
+        vec![Touch::Experience(vec![-83, -83, -83, -83, -83, -83])]
+    );
+    let total: i32 = match &touches[0] {
+        Touch::Experience(shares) => shares.iter().sum(),
+        other => panic!("не раздача опыта: {other:?}"),
+    };
+    assert_eq!(total, -498, "остаток -2 испаряется, как в оригинале");
+}
+
+/// Шипнутый баг знака, доведённый до мира настоящим путём: штраф меньше отряда становится
+/// наградой. Держится намеренно (`2026-08-16-script-engine.md` §8).
+#[test]
+fn a_tiny_penalty_arrives_as_a_reward() {
+    assert_eq!(
+        on_death(
+            "strigger punished = on_dead(samlee) : exp(-5);\n",
+            "samlee",
+            6
+        ),
+        vec![Touch::Experience(vec![1, 1, 1, 1, 1, 1])]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// give / money
+// ---------------------------------------------------------------------------
+
+/// `give(item)` без второго аргумента адресуется игроку — у порта это `None`.
+#[test]
+fn a_gift_without_a_target_goes_to_the_player() {
+    assert_eq!(
+        on_death(
+            "strigger loot = on_dead(samlee) : give(advanced_medikit);\n",
+            "samlee",
+            1
+        ),
+        vec![Touch::Give {
+            item: "advanced_medikit".to_owned(),
+            to: None,
+        }]
+    );
+}
+
+/// Единственный двухаргументный `give` во всей кампании — имя цели доходит как есть.
+#[test]
+fn an_explicit_target_reaches_the_world_by_name() {
+    let mut runtime = campaign("strigger loot = on_use(cache) : give(mutant_key,player);\n");
+    let mut world = SpyWorld::with_squad(3);
+    runtime.enter_level("h_house", 0, &[]);
+    runtime.object_used("cache", Some("player"));
+    run_to_empty(&mut runtime, &mut world);
+    assert_eq!(
+        world.touches,
+        vec![Touch::Give {
+            item: "mutant_key".to_owned(),
+            to: Some("player".to_owned()),
+        }]
+    );
+}
+
+/// `money(N)` доходит до мира со знаком; в файлах игры есть и `money(-50)`, и `money(2000)`.
+#[test]
+fn money_reaches_the_world_with_its_sign() {
+    assert_eq!(
+        on_death(
+            "strigger payoff = on_dead(samlee) : money(2000) & money(-50);\n",
+            "samlee",
+            3
+        ),
+        vec![Touch::Money(2000), Touch::Money(-50)]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// alignment(a, b, relation)
+// ---------------------------------------------------------------------------
+
+/// ⭐ Приёмка `alignment`: строка из `_bartolomiu.act` доходит до мира, и слово `enemy`
+/// превращается в [`Relation::Enemy`] — код `1` конструктора `PoL::AlignmentAct` (`[ДИЗ]`
+/// `0x631AB0`).
+#[test]
+fn alignment_reaches_the_world_with_the_relation_the_original_encodes() {
+    assert_eq!(
+        on_death(
+            "strigger fallout = on_dead(samlee) : alignment(player,samlee,enemy);\n",
+            "samlee",
+            3
+        ),
+        vec![Touch::Alignment(
+            "player".to_owned(),
+            "samlee".to_owned(),
+            Relation::Enemy
+        )]
+    );
+}
+
+/// Все три слова, которые встречаются в файлах игры, плюс синоним `friend`.
+#[test]
+fn every_shipped_relation_word_reaches_the_world() {
+    let touches = on_death(
+        "strigger words = on_dead(samlee) : \
+         alignment(player,police,neutral) & \
+         alignment(player,syndicate,friends) & \
+         alignment(player,army,friend) & \
+         alignment(player,crusader,hostile);\n",
+        "samlee",
+        3,
+    );
+    assert_eq!(
+        touches,
+        vec![
+            Touch::Alignment("player".to_owned(), "police".to_owned(), Relation::Neutral),
+            Touch::Alignment(
+                "player".to_owned(),
+                "syndicate".to_owned(),
+                Relation::Friend
+            ),
+            Touch::Alignment("player".to_owned(), "army".to_owned(), Relation::Friend),
+            Touch::Alignment("player".to_owned(), "crusader".to_owned(), Relation::Enemy),
+        ]
+    );
+}
+
+/// Слово, которого оригинал не знает, до мира не доходит вовсе.
+///
+/// В оригинале поле `+12` в этом случае остаётся непроинициализированным (`[ДИЗ]` `0x631AB0`:
+/// конструктор пишет его только в трёх ветвях), то есть отношение ставится случайное.
+/// Неопределённое поведение портировать нельзя — порт молчит. В файлах игры такого слова нет.
+#[test]
+fn an_unknown_relation_word_touches_nothing() {
+    let mut runtime =
+        campaign("strigger nonsense = on_dead(samlee) : alignment(player,samlee,vragi);\n");
+    let mut world = SpyWorld::with_squad(3);
+    runtime.enter_level("h_house", 0, &[]);
+    runtime.body_died("samlee", true);
+    run_to_empty(&mut runtime, &mut world);
+
+    // ⚠️ Без этой половины тест был бы пустым: «мир не тронут» верно и тогда, когда триггер вообще
+    // не сработал. Акт ДОЛЖЕН был отработать — и промолчать.
+    assert_eq!(
+        runtime.queue().log().texts(),
+        ["alignment(player,samlee,vragi)"],
+        "акт обязан был отработать, иначе тест ничего не меряет"
+    );
+    assert_eq!(world.touches, Vec::new());
+}
+
+// ---------------------------------------------------------------------------
+// таблица фракций, которую мир будет править
+// ---------------------------------------------------------------------------
+
+/// Отношение, поставленное скриптом, ложится в ОБЕ строки таблицы: `PoL::AlignmentAct` зовёт
+/// писателя `sub_577D30` дважды — `(A,B,rel)` и `(B,A,rel)`.
+///
+/// Разбирается настоящая таблица игры: `Scripts/Logic/alignment.txt`, первые строки как есть.
+#[test]
+fn the_faction_table_takes_the_relation_both_ways() {
+    let mut table = shipped_rows();
+    assert!(!table.is_enemy("player", "syndicate"));
+    assert!(!table.is_enemy("syndicate", "player"));
+
+    table.set_relation("player", "syndicate", Relation::Enemy);
+
+    assert!(table.is_enemy("player", "syndicate"));
+    assert!(
+        table.is_enemy("syndicate", "player"),
+        "второй вызов писателя правит обратную строку"
+    );
+}
+
+/// Фракции, которой в `alignment.txt` нет, скрипт назначить отношение не может — и в оригинале
+/// тоже: `sub_577D30` выходит на нулевом id. В кампании таких имён 11 из 25.
+#[test]
+fn a_subteam_without_a_row_is_refused() {
+    let mut table = shipped_rows();
+    table.set_relation("player", "htpd", Relation::Enemy);
+    assert!(table.get("htpd").is_none());
+    assert!(!table.is_enemy("player", "htpd"));
+}
+
+/// Четыре строки настоящего `alignment.txt` (CP1251, табуляции), с колонками `name`/`description`.
+fn shipped_rows() -> Alignment {
+    let bytes = b"subteam\tenemies\tfriends\tname\tdescription\r\n\
+player\tpolice mercenaries army s_service crusader\tnone\t\xc8\xb3\xf2\xee\xea\t...\r\n\
+police\tplayer syndicate\tarmy s_service mercenaries trade_coalition pub_security rich_guard bar_guard\t\xcf\xee\xeb\xee\xf6\xe8\xff\t...\r\n\
+syndicate\tpolice trade_coalition\tbar_guard\t\xd1\xe8\xed\xe4\xe8\xea\xe0\xf2\t...\r\n\
+army\tsyndicate player\tpolice s_service\t\xc0\xf0\xec\xe8\xff\t...\r\n";
+    Alignment::parse(bytes).expect("образец alignment.txt не разобрался")
+}
