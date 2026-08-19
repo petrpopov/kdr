@@ -951,6 +951,16 @@ pub struct GameScene {
     /// Файл читается один раз на загрузку уровня; промах ключа не ошибка, а показанная игроку
     /// строка `No such phrase: <key>` ([`crate::logic::locale::Locale::say`]).
     phrases: crate::logic::locale::Locale,
+    /// ⭐ **E4: `Scripts/pol/random_phrases.txt`** — кому какие типовые фразы позволены.
+    /// ≙ ленивому синглтону `dword_71135C` (`sub_5CD4C0`). Пустая таблица = болтовня молчит, и это
+    /// поведение оригинала без файла.
+    random_phrases: crate::logic::random_phrases::RandomPhrases,
+    /// ⭐ **E4:** собственный генератор выбора болтовни — ≙ голому `rand()` оригинала.
+    ///
+    /// Отдельный от [`Self::rng`] по той же причине, по которой свой держит
+    /// [`crate::logic::sound::SoundBridge`]: реплика прохожего не имеет права сдвинуть поток
+    /// бросков, на котором стоят разброс выстрела, паника и попадания.
+    chatter_rng: Lehmer,
     /// ⭐ **E1: открытое окно реплики** — ≙ `DialogScreen` в состоянии «жетон `+92` ещё не взведён».
     ///
     /// `Some` ровно тогда, когда очередь скриптовых актов заморожена ожиданием игрока
@@ -3255,6 +3265,8 @@ impl GameScene {
             eprintln!("kdr level {level_name}: no locale.txt, every line will be blank: {error}");
             crate::logic::locale::Locale::default()
         });
+        // ⭐ E4: тем же порядком. Нечитаемый файл — молчащая болтовня, не отказ загрузки.
+        let random_phrases = crate::logic::random_phrases::RandomPhrases::load_or_empty(&assets);
         let (hud, in_game_screens, mut ui_resources, fonts, forms, cursor_table) =
             load_interface(&assets, &strings);
         load_portraits(&assets, &population_placements, &mut ui_resources);
@@ -3412,6 +3424,8 @@ impl GameScene {
             // ⭐ E1: до первого `say` окна нет, и это не «пустое значение по умолчанию», а
             // состояние «очередь актов идёт своим ходом».
             say_window: None,
+            random_phrases,
+            chatter_rng: Lehmer::new(CHATTER_SEED),
             say_screen_before: crate::logic::screens::GameScreenState::None,
             messages: Vec::new(),
             rng: Lehmer::new(level_population_seed(level_name)),
@@ -8890,17 +8904,25 @@ impl GameScene {
             return;
         };
         let assets = std::rc::Rc::clone(&self.assets);
-        crate::logic::pol::runtime::with(&assets, |campaign| campaign.talk(&target_name));
+        let chatter_allowed =
+            crate::logic::pol::runtime::with(&assets, |campaign| campaign.talk(&target_name));
+        // ⭐ E4 ≙ вторая половина `sub_5D04B0`: скрипт промолчал -- отвечает сам NPC. Стоит ЗДЕСЬ,
+        // то есть внутри события 7 и ДО гейтов торговли, ровно как у оригинала.
+        //
+        // ⛔ Первого условия оригинала («не предложили вступить в отряд», `sub_5C6BF0`) здесь нет:
+        // порт не предлагает никому, потому что кого именно вербуют, разведка не установила.
+        // Второе («этот уже сказал сюжетную фразу в этом событии», `sub_5CF9F0`) у оригинала
+        // проверяется до того, как хоть одна поставленная в очередь реплика успела показаться, —
+        // работу делает третье, и оно здесь есть.
+        if chatter_allowed {
+            self.play_random_phrase(&target_name);
+        }
         // Дальше — только ветка торговца (`sub_572110`); у обычного NPC тело визитора кончилось.
         if !self.trader_stock.contains_key(&pending.target) {
             return;
         }
         // Шаг 2, гейт 5.
-        let script_leads = crate::logic::pol::runtime::peek(
-            crate::logic::pol::runtime::PolRuntime::script_holds_the_game,
-        )
-        .unwrap_or(false);
-        if script_leads {
+        if self.script_leads_the_game() {
             eprintln!(
                 "kdr level {}: TradeScreen НЕ открывается -- очередь скриптовых актов не пуста \
                  (sub_5C2060, шаг 2 sub_572110)",
@@ -9463,12 +9485,13 @@ impl GameScene {
     /// [`GpuScene::tick`] — [`Self::pump_campaign`]'s own public seam, парный к
     /// [`Self::debug_advance_movement`].
     ///
-    /// Нужен ровно потому, что появился гейт `sub_5C2060`: тест, который двигает тело
+    /// Нужен ровно потому, что появился гейт очереди актов: тест, который двигает тело
     /// `debug_advance_movement`'ом и ни разу не крутит кампанию, живёт с вечно непустой очередью
     /// актов — и торговля у него не откроется никогда, хотя в живой игре очередь пустеет за
     /// несколько кадров.
     pub fn debug_pump_campaign(&mut self, dt: Duration) {
         self.pump_campaign(dt.as_secs_f32());
+        self.settle_unowned_line();
     }
 
     /// ⭐ **E1** test/capture seam: закрыть окно реплики — тот же [`Self::close_say_window`],
@@ -16000,7 +16023,12 @@ impl GameScene {
     /// ⚠️ **Ждать конца WAV НЕЛЬЗЯ:** `sub_45EBF0` результат `sub_48CAC0` не сохраняет, и
     /// длительность не опрашивается нигде (`recon-script-10-say-and-modality.md` §2.2). Звук здесь
     /// — обычный fire-and-forget, окно живёт своей жизнью.
-    fn show_say_window(&mut self, who: &str, phrase_key: &str) -> bool {
+    fn show_say_window(
+        &mut self,
+        who: &str,
+        phrase_key: &str,
+        owner: crate::logic::say::SayOwner,
+    ) -> bool {
         use crate::logic::say::{SayRecord, SPEECH_GROUP, VOLUME_SCALE};
         use crate::logic::screens::GameScreenState;
 
@@ -16054,8 +16082,80 @@ impl GameScene {
             "kdr level {}: say({who},{phrase_key}) -- {}",
             self.level_name, record.line
         );
-        self.say_window = Some(crate::logic::say::SayWindow::new(record));
+        self.say_window = Some(crate::logic::say::SayWindow::new(record, owner));
         true
+    }
+
+    /// ⭐ **E4** ≙ `sub_5D0D00` (`0x5D0D00`) — болтовня, которой NPC отвечает, когда скрипт про
+    /// него промолчал.
+    ///
+    /// ```text
+    /// row  = random_phrases[sys_name]                  // sub_5CD4C0, ленивая загрузка
+    /// key  = row[эпизод][rand() % size]                // sub_5CF490
+    /// показ = sub_550FB0(entity, sub_5CFA30(key))      // ТОТ ЖЕ DialogScreen, что и у say()
+    /// ```
+    ///
+    /// С точки зрения игрока болтовня неотличима от сюжетной реплики — окно, портрет, озвучка те
+    /// же. Отличие ровно одно и внутреннее: показ идёт **синхронно из события разговора**, минуя
+    /// очередь актов, поэтому убирать за окном будет [`Self::settle_unowned_line`], а не акт
+    /// ([`crate::logic::say::SayOwner`]).
+    ///
+    /// Три условия, при которых оригинал сюда доходит (`recon-script-05-dialogs.md` §2.7), стоят у
+    /// вызывающего: два в [`crate::logic::pol::runtime::PolRuntime::talk`], третье — у порта
+    /// вырождено (предлагать вступить в отряд он не умеет вовсе).
+    fn play_random_phrase(&mut self, sys_name: &str) {
+        let episode = crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode)
+            .unwrap_or(0)
+            .max(0);
+        let episode = usize::try_from(episode).unwrap_or(0);
+        // ⚠️ Генератор СВОЙ, а не сценовый `Self::rng`. Причина та же, по которой отдельный
+        // генератор держит `crate::logic::sound::SoundBridge`: реплика прохожего не должна сдвигать
+        // поток бросков, на котором стоят разброс выстрела, паника и попадания. У оригинала это и
+        // есть отдельный источник — голый `rand()`, а не генератор боя.
+        // Бросок делается ТОЛЬКО когда выбирать есть из чего: на шипнутых данных в корзине ровно
+        // один ключ, и холостой шаг генератора там был бы чистой потерей.
+        let size = self.random_phrases.bucket(sys_name, episode).len();
+        if size == 0 {
+            eprintln!(
+                "kdr level {}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
+                 её корзина для эпизода {episode} пуста",
+                self.level_name
+            );
+            return;
+        }
+        let roll = if size > 1 {
+            self.chatter_rng
+                .next_below(u32::try_from(size).unwrap_or(u32::MAX))
+        } else {
+            0
+        };
+        let Some(key) = self
+            .random_phrases
+            .pick(sys_name, episode, roll)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        eprintln!(
+            "kdr level {}: болтовня {sys_name} -> {key} (эпизод {episode}, sub_5D0D00)",
+            self.level_name
+        );
+        self.show_say_window(sys_name, &key, crate::logic::say::SayOwner::Chatter);
+    }
+
+    /// ⭐ **E4:** прибрать за окном, у которого нет акта-хозяина.
+    ///
+    /// Болтовню оригинал показывает синхронно, и громкость возвращает хвост той же `sub_550FB0`.
+    /// У порта окно живёт до нажатия, а нажатие приходит кадрами позже — значит уборку делает
+    /// кадр. Окно, открытое `PoL::SayAct`, сюда не попадает: за ним приходит сам акт, и делать это
+    /// дважды нельзя (второй раз вернул бы громкость поверх уже вернувшейся и снял бы чужой экран).
+    fn settle_unowned_line(&mut self) {
+        let unowned = self.say_window.as_ref().is_some_and(|window| {
+            !window.open && window.owner == crate::logic::say::SayOwner::Chatter
+        });
+        if unowned {
+            self.finish_say_window();
+        }
     }
 
     /// ⭐ **E1** ≙ взведение жетона `DialogScreen+92` — то, что делают клик по `back`
@@ -17026,7 +17126,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ⭐ **E1** — вся первая половина `sub_62FCD0`/`sub_550FB0` лежит в
     /// [`GameScene::show_say_window`], здесь только шов.
     fn say_show(&mut self, who: &str, phrase_key: &str) -> bool {
-        self.show_say_window(who, phrase_key)
+        self.show_say_window(who, phrase_key, crate::logic::say::SayOwner::Act)
     }
 
     /// ⭐ **E1** ≙ жетон `DialogScreen+92`: пока `true`, вся очередь скриптовых актов стоит.
@@ -18314,6 +18414,12 @@ const PLAYER_SUBTEAM: &str = "player";
 /// reads it from is unresolved -- a narrow cone is the honest neutral choice, because a wide one
 /// makes `cone_radius` negative and silently disables the gate.
 const SHOT_CONE_ANGLE_DEGREES: f32 = 1.0;
+
+/// ⭐ **E4:** зерно генератора болтовни ([`GameScene::chatter_rng`]). Собственное число порта,
+/// как и [`crate::logic::sound::SOUND_SEED`] у звука: оригинал берёт болтовню голым `rand()`, то
+/// есть из общего потока, а порт держит её в стороне, чтобы одна фраза прохожего не сдвигала
+/// боевую арифметику. `"CHTR"`.
+const CHATTER_SEED: u32 = 0x4348_5452;
 
 /// A deterministic, level-name-derived seed for [`load_population`]'s shared spawn RNG
 /// (`crate::logic::rng::Lehmer`). **Not a recovered fact**: the original's actual seeding source
@@ -20770,6 +20876,9 @@ impl GpuScene for GameScene {
         // a frame late. Inside the pause guard above, like every other piece of level logic: the
         // original's clock (`dword_70D960`) stops advancing while `byte_70D970` is up.
         self.pump_campaign(dt.as_secs_f32());
+        // ⭐ E4: за болтовнёй (окном без акта-хозяина) прибирает кадр, и обязательно ПОСЛЕ
+        // `pump_campaign`: за репликой акта приходит сам акт, и делать это дважды нельзя.
+        self.settle_unowned_line();
         // The audio engine's own frame: the listener follows the camera, and the emitters parked
         // by the one-shots this frame's events raised are released once their voices are done.
         self.update_listener();

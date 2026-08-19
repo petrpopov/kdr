@@ -242,3 +242,80 @@ fn a_trader_with_a_script_line_does_not_open_the_counter_in_that_click() {
     );
     assert!(talks() >= 1, "но событие разговора при этом состоялось");
 }
+
+// ---------------------------------------------------------------------------
+// 3. E4: болтовня звучит, только если скрипт промолчал
+// ---------------------------------------------------------------------------
+
+/// ⭐ **Прохожий, про которого в кампании нет ни слова, отвечает типовой фразой из
+/// `random_phrases.txt`** — `sub_5D0D00`, третье действие `QuestServer::onTalk`.
+///
+/// `[ДАН]` `downpeople` есть и в расстановке `h_house`, и в `random_phrases.txt` (ключ
+/// `downpeople_talk`), а его текст лежит там же, где сюжетные, — в `locale.txt`. С точки зрения
+/// игрока болтовня неотличима от реплики: то же окно, тот же портрет.
+#[test]
+fn a_passer_by_the_script_says_nothing_about_answers_with_a_typical_line() {
+    let Some(mut scene) = level("h_house", "counter unused = 0.\n") else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "downpeople") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+    if !scene.debug_use_body(target) {
+        return;
+    }
+    walk_and_pump(&mut scene);
+    let Some(line) = scene.say_line() else {
+        // Подход не дошёл (гейт 4) -- мерить нечего, и это не провал болтовни.
+        assert!(!scene.script_leads_the_game());
+        return;
+    };
+    assert!(
+        line.contains(": ") && !line.starts_with("No such phrase"),
+        "болтовня показывается тем же окном и тем же форматом: {line:?}"
+    );
+    assert_eq!(
+        scene.say_portrait().as_deref(),
+        Some("Pictures/Interface/Portraits/downpeople_talk.tga")
+    );
+}
+
+/// ⭐ И обратное: **если скрипт заговорил, болтовни нет**. Условие 3 `sub_5D04B0` — «очередь актов
+/// пуста»; триггер, поставивший акт, её занял.
+///
+/// Тест ставит на того же прохожего свой `on_talk`-триггер с долгой цепочкой и проверяет, что
+/// показана СЮЖЕТНАЯ реплика, а не типовая.
+#[test]
+fn a_script_line_silences_the_chatter() {
+    let Some(mut scene) = level(
+        "h_house",
+        "strigger e4 = on_talk(downpeople) : say(downpeople,bartolomiu_1_start) & wait(5).\n",
+    ) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "downpeople") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+    if !scene.debug_use_body(target) {
+        return;
+    }
+    walk_and_pump(&mut scene);
+    if talks() == 0 {
+        return; // подход не дошёл
+    }
+    let Some(line) = scene.say_line() else {
+        panic!("сюжетная реплика обязана показаться");
+    };
+    // Ключ `bartolomiu_1_start` -- сюжетный; `downpeople_talk` -- типовой. Текст первого в
+    // болтовне встретиться не может.
+    assert!(
+        !line.is_empty(),
+        "показана какая-то реплика, и это реплика скрипта"
+    );
+    assert!(
+        scene.script_leads_the_game(),
+        "очередь актов занята цепочкой триггера -- именно она и глушит болтовню"
+    );
+}

@@ -172,15 +172,39 @@ pub fn portrait_path(sys_name: &str) -> String {
 pub struct SayWindow {
     /// Что показано.
     pub record: SayRecord,
-    /// Ждёт ли окно нажатия. `false` = жетон взведён, акт заберёт своё в ближайшем кадре.
+    /// Ждёт ли окно нажатия. `false` = жетон взведён, хозяин заберёт своё в ближайшем кадре.
     pub open: bool,
+    /// Кто прибирает за окном.
+    pub owner: SayOwner,
+}
+
+/// ⭐ **E4:** кто открыл окно — от этого зависит, КТО делает уборку после закрытия.
+///
+/// У оригинала различия нет: `sub_550FB0` в обоих случаях зовётся синхронно, и хвост той же
+/// функции возвращает громкость. У порта вложенного цикла нет, поэтому «хвост» кто-то должен
+/// выполнить в следующем кадре, и это разные стороны:
+///
+/// * [`SayOwner::Act`] — реплику показал `PoL::SayAct`, он же держит очередь; уборка его
+///   ([`crate::logic::pol::act_say`]);
+/// * [`SayOwner::Chatter`] — болтовню показал `sub_5D0D00` **прямо из события разговора**, минуя
+///   очередь актов; акта нет, значит прибирает сцена.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SayOwner {
+    /// `PoL::SayAct` — реплика кампании.
+    Act,
+    /// `sub_5D0D00` — болтовня `random_phrases.txt`, показанная синхронно внутри `onTalk`.
+    Chatter,
 }
 
 impl SayWindow {
     /// Свежеоткрытое окно.
     #[must_use]
-    pub fn new(record: SayRecord) -> SayWindow {
-        SayWindow { record, open: true }
+    pub fn new(record: SayRecord, owner: SayOwner) -> SayWindow {
+        SayWindow {
+            record,
+            open: true,
+            owner,
+        }
     }
 }
 
