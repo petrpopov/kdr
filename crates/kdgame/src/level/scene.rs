@@ -13392,7 +13392,8 @@ impl GameScene {
     }
 
     /// ⭐ **L8:** что стоит в текстбоксе ПРЯМО СЕЙЧАС — набранная часть строки плюс курсор `_`.
-    /// Наблюдаемый выход `TextBox::ConsoleStrategy` (`sub_4885F0`).
+    /// Наблюдаемый выход [`crate::logic::say::SayWindow::advance_typing`], где и стоит разбор
+    /// стратегии `console`.
     #[must_use]
     pub fn say_visible_line(&self) -> Option<String> {
         self.say_window
@@ -13467,7 +13468,8 @@ impl GameScene {
     /// `width × height` — то есть ровно то место, куда его рисует кадр.
     ///
     /// Регион виджета хранится относительно начала листа, поэтому здесь к нему прибавляется угол
-    /// листа, как это делает `Widget::RecalcAbsolute` (слот 38, `sub_4BAE00`) в оригинале.
+    /// листа — ровно то, что делают [`crate::logic::interface::Screen::hit_test`] и
+    /// [`crate::level::ui::UiBuilder::screen_at`], каждый со своей стороны.
     pub fn debug_screen_widget_rect(
         &mut self,
         screen: &str,
@@ -16178,7 +16180,7 @@ impl GameScene {
     /// | 3 | `sub_52B5B0` + литерал `": "` | [`crate::logic::say::SayRecord::compose`] |
     /// | 4 | `sub_40CE40(vol * 0.5)` | [`Self::set_master_volume`] |
     /// | 5 | `sub_52B850()->vt[2](e, 0.2f)` | [`Self::center_camera_on_over`] |
-    /// | 6 | `sub_48CAC0(wav, "COMMON", 2.0f)` | [`crate::logic::sound::SoundBridge::emit_2d`] |
+    /// | 6 | `sub_48CAC0(wav, "COMMON", 2.0f)` | [`crate::logic::sound::SoundBridge::speak`] |
     /// | 7 | `sub_45D720(экран, &запись)` | [`Self::open_screen`] с кодом 4 |
     ///
     /// `false` = показывать нечего (нет сущности, нет экрана), и акт кончается в этом же кадре —

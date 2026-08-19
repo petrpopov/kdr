@@ -392,12 +392,6 @@ impl SoundBridge {
         true
     }
 
-    /// ≙ `SndPlayerImp::sub_558740` (`0x558740`): the non-positional form, `emitSound(group,
-    /// variant, …)`. No emitter is kept: `emitSound` is fire-and-forget on the `muffle` side too.
-    pub fn emit_2d(&mut self, group: &str, variant: &str) -> bool {
-        muffle::Sound::with(|sound| sound.emit_sound_variant(group, variant, 1.0)).is_some()
-    }
-
     /// Plays one character-voice cue at a body: rolls the cell's percentage, picks one of its
     /// names, and emits it in the 3-D [`GROUP_CHARACTER`] group.
     ///
@@ -702,7 +696,18 @@ mod tests {
             "no other test in this binary may initialise the audio singleton"
         );
         assert!(!bridge.emit_at(GROUP_ONETIME, "sounds/weapons/amc4_s.wav", [1.0, 2.0, 3.0]));
-        assert!(!bridge.emit_2d(GROUP_LOGIC_2D, "sounds/interface/pickup.wav"));
+        assert!(!bridge.speak(GROUP_LOGIC_2D, "sounds/interface/pickup.wav"));
+        // ⭐ L2б: дескриптор заводится ДАЖЕ без звуковой системы -- ровно так же, как
+        // `sub_48CAC0` безусловно строит `Reference`, а голос в его поле `+8` появляется только
+        // внутри `sub_48CE90` под проверкой `ISound::instance()`.
+        assert_eq!(
+            bridge.speech_held(),
+            Some("sounds/interface/pickup.wav"),
+            "без устройства голоса нет, а дескриптор есть"
+        );
+        assert!(!bridge.speaking());
+        bridge.stop_speech();
+        assert_eq!(bridge.speech_held(), None);
         bridge.reap();
         assert_eq!(bridge.parked(), 0);
 
