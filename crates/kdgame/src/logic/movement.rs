@@ -483,6 +483,15 @@ pub struct MovingBody {
     /// call site so BOTH the first-step gate and the per-step re-ask see it, exactly as the original
     /// re-runs the same strategy method for both.
     overloaded: bool,
+    /// ⭐ D1: whether this order carries a movement-point LIMITER at all
+    /// ([`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`]) — `false` switches off both the
+    /// first-step gate in [`Self::start`] and the per-step re-ask in [`Self::advance`].
+    ///
+    /// `true` for every order this port issued before task D1 (the player's `0x8FBB` carries
+    /// `StepLimitDrv`, every AI word carries `MPLimitDrv`); `false` only for a SCRIPTED walk, whose
+    /// `0x80020` carries neither. That is the one thing the mask decides here, and it is a bit read
+    /// off `sub_5AD870` with a disassembler, not a policy.
+    mp_limited: bool,
     hexes_traveled: u32,
 }
 
@@ -528,6 +537,16 @@ impl MovingBody {
     /// reactor/roby_soul       turn_start_mp=0   mp_per_hex=12  overloaded=false
     /// ```
     ///
+    /// ⭐ **Task D1: `mp_limited` switches that gate — and the per-step re-ask — off entirely.**
+    /// Both are `StepLimitDrv`/`MPLimitDrv` behaviour, and both are DECORATORS the order's own flag
+    /// word decides ([`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`], each constant carrying the
+    /// `test bl, N` that gates it). Every order this port issued before D1 carries one of the two,
+    /// so nothing about the player's or the AI's walk changed; a SCRIPTED walk (`0x80020`) carries
+    /// neither, so it is never refused, never stops short, and — since it also lacks
+    /// [`crate::logic::activity::DRV_UPDATE_MP`] — never pays. A cutscene therefore runs the same
+    /// whether the body it moves has any points left or not, which is what
+    /// `docs/audit/recon-script-04-acts.md` §Q5 describes and what the campaign needs of it.
+    ///
     /// A previous revision of this doc claimed the un-gating "changes nothing on shipped data,
     /// since ... every body starts its turn on a full
     /// [`crate::logic::movepoints::turn_start_mp`]". That reasoning was wrong: a full turn's worth
@@ -547,13 +566,14 @@ impl MovingBody {
         mp_per_hex: i32,
         overloaded: bool,
         mp_accounting_enabled: bool,
+        mp_limited: bool,
         speed: f32,
         anispeed: f32,
     ) -> Option<Self> {
         if path.is_empty() || speed <= 0.0 || anispeed <= 0.0 {
             return None;
         }
-        if movepoints::hex_budget(mp, mp_per_hex, overloaded) == 0 {
+        if mp_limited && movepoints::hex_budget(mp, mp_per_hex, overloaded) == 0 {
             return None;
         }
         let hex_centers: Vec<Vec3> = path
@@ -581,6 +601,7 @@ impl MovingBody {
             mp,
             mp_accounting_enabled,
             overloaded,
+            mp_limited,
             hexes_traveled: 0,
         })
     }
@@ -626,8 +647,11 @@ impl MovingBody {
                 // asked in EVERY mode, exactly as `sub_5C03E0`/`sub_581A90` are (neither consults
                 // `sub_5C3800`); out of combat the answer simply never changes, because `spend_mp`'s
                 // own gate deducted nothing and the balance that passed `Self::start`'s gate is
-                // still there.
-                if movepoints::hex_budget(self.mp, self.mp_per_hex, self.overloaded) == 0 {
+                // still there. ⭐ D1: unless the order carries no limiter at all, in which case
+                // there is nobody in the chain to ask (`Self::mp_limited`).
+                if self.mp_limited
+                    && movepoints::hex_budget(self.mp, self.mp_per_hex, self.overloaded) == 0
+                {
                     self.arrived = true;
                     break;
                 }
@@ -1153,6 +1177,7 @@ mod tests {
             mp_per_hex,
             false, // not overloaded -- `overloaded_starts_no_walk_at_all` covers the other case
             mp_accounting_enabled,
+            true, // the order carries a limiter -- `a_scripted_walk_*` covers the other case
             speed,
             1.0,
         )
@@ -1358,19 +1383,23 @@ mod tests {
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
         assert!(
-            MovingBody::start(start, 0.0, &path, center_of, 0, 4, false, true, 2.0, 1.0).is_none(),
+            MovingBody::start(start, 0.0, &path, center_of, 0, 4, false, true, true, 2.0, 1.0)
+                .is_none(),
             "no MP at all"
         );
         assert!(
-            MovingBody::start(start, 0.0, &path, center_of, 2, 4, false, true, 2.0, 1.0).is_none(),
+            MovingBody::start(start, 0.0, &path, center_of, 2, 4, false, true, true, 2.0, 1.0)
+                .is_none(),
             "2 MP does not buy a 4 MP hex"
         );
         assert!(
-            MovingBody::start(start, 0.0, &path, center_of, 2, 4, false, false, 2.0, 1.0).is_none(),
+            MovingBody::start(start, 0.0, &path, center_of, 2, 4, false, false, true, 2.0, 1.0)
+                .is_none(),
             "and the gate has no combat term: sub_581A90 refuses out of combat just the same"
         );
         assert!(
-            MovingBody::start(start, 0.0, &path, center_of, 4, 4, false, true, 2.0, 1.0).is_some(),
+            MovingBody::start(start, 0.0, &path, center_of, 4, 4, false, true, true, 2.0, 1.0)
+                .is_some(),
             "exactly one hex's worth is enough to set off"
         );
     }
@@ -1384,19 +1413,70 @@ mod tests {
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
         assert!(
-            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, true, true, 2.0, 1.0)
+            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, true, true, true, 2.0, 1.0)
                 .is_none(),
             "1000 MP at 4 MP/hex, but overloaded"
         );
         assert!(
-            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, true, false, 2.0, 1.0)
+            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, true, false, true, 2.0, 1.0)
                 .is_none(),
             "and out of combat too -- sub_581A90 has no combat gate"
         );
         assert!(
-            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, false, true, 2.0, 1.0)
+            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, false, true, true, 2.0, 1.0)
                 .is_some(),
             "the SAME body, not overloaded, walks"
+        );
+    }
+
+    /// ⭐ **Task D1: an order with no movement-point limiter in its chain is refused by nobody.**
+    ///
+    /// `PoL::MovePersonAct::start` (`0x633810`) hands `sub_5AD870` the word `0x80020`, which carries
+    /// neither `StepLimitDrv` (`0x8`) nor `MPLimitDrv` (`0x4`) nor `UpdateMPDrv` (`0x1`) — see
+    /// [`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`] for the `test bl, N` behind each. So a
+    /// cutscene walks a body with no points left, an overloaded body, and a whole route none of them
+    /// could pay for, taking nothing off the balance on the way.
+    ///
+    /// Both refusal cases of the two tests above are re-run here with the limiter off, which is the
+    /// only difference between them.
+    #[test]
+    fn a_scripted_walk_carries_no_limiter_and_is_refused_by_nothing() {
+        let (start, centers) = straight_line_centers();
+        let path: Vec<usize> = (0..centers.len()).collect();
+        let center_of = |hex: usize| centers[hex].to_array();
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 0, 4, false, false, false, 2.0, 1.0)
+                .is_some(),
+            "0 MP: the first-step gate is StepLimitDrv, and the script's word has none"
+        );
+        assert!(
+            MovingBody::start(start, 0.0, &path, center_of, 1000, 4, true, false, false, 2.0, 1.0)
+                .is_some(),
+            "overloaded: the same gate, the same absent decorator"
+        );
+
+        // ...and the WHOLE route is walked, with the balance untouched, on a route the body could
+        // never afford: 4 MP at 4 MP/hex buys exactly one hex under the player's own word.
+        let mut body = MovingBody::start(
+            start, 0.0, &path, center_of, 4, 4, false, false, false, 2.0, 1.0,
+        )
+        .expect("a scripted walk starts");
+        for _ in 0..2000 {
+            if body.is_arrived() {
+                break;
+            }
+            body.advance(0.05);
+        }
+        assert!(body.is_arrived(), "the scripted walk must reach its end");
+        assert_eq!(
+            body.hexes_traveled() as usize,
+            path.len(),
+            "no limiter means no stopping short"
+        );
+        assert_eq!(
+            body.mp_remaining(),
+            4,
+            "and no UpdateMPDrv means nothing was ever taken off"
         );
     }
 
@@ -1412,6 +1492,7 @@ mod tests {
             4,
             false,
             true,
+            true,
             2.0,
             1.0
         )
@@ -1425,9 +1506,10 @@ mod tests {
         let center_of = |hex: usize| centers[hex].to_array();
         // A stored facing of `0` looks along `-Y` (`crate::logic::facing`), 90 deg away from the
         // `+X` direction the path actually goes -- so this body must turn before it walks.
-        let mut body =
-            MovingBody::start(start, 0.0, &path, center_of, 100, 4, false, true, 2.0, 1.0)
-                .expect("valid inputs");
+        let mut body = MovingBody::start(
+            start, 0.0, &path, center_of, 100, 4, false, true, true, 2.0, 1.0,
+        )
+        .expect("valid inputs");
         assert_eq!(body.progress(), Progress::Turning);
         assert_eq!(
             body.position(),
@@ -1490,9 +1572,10 @@ mod tests {
         let (start, centers) = straight_line_centers();
         let path: Vec<usize> = (0..centers.len()).collect();
         let center_of = |hex: usize| centers[hex].to_array();
-        let mut body =
-            MovingBody::start(start, 0.0, &path, center_of, 100, 4, false, true, 2.0, 1.0)
-                .expect("valid inputs");
+        let mut body = MovingBody::start(
+            start, 0.0, &path, center_of, 100, 4, false, true, true, 2.0, 1.0,
+        )
+        .expect("valid inputs");
         assert_eq!(body.progress(), Progress::Turning);
         for _ in 0..1000 {
             if body.progress() != Progress::Turning {

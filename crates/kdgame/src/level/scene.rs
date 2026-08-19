@@ -8804,6 +8804,15 @@ impl GameScene {
         let start_position = Vec3::from_array(placement.position);
         let start_facing = placement.facing_degrees.to_radians();
         let hex_center = |hex: usize| sealed.hexes[hex].center;
+        // ⭐ D1: which movement-point decorators this ORDER carries, read off its own flag word
+        // rather than assumed. `UpdateMPDrv` (`0x1`) is the only class that spends a point, and it
+        // still only spends in combat (`sub_518DF0`'s own `sub_5C3800` gate); the two limiters
+        // (`0x4`/`0x8`) are what refuse a move and cut a route short. Every order this port issued
+        // before D1 carries one of each, so both expressions are exactly the old `self.combat_mode`
+        // and the old unconditional gate for the player and the AI; a SCRIPTED walk (`0x80020`)
+        // carries none of the three. See `crate::logic::activity`'s constants for the disassembly.
+        let bills_movement_points = mask & activity::DRV_UPDATE_MP != 0 && self.combat_mode;
+        let mp_limited = mask & activity::DRV_MOVE_POINT_LIMITERS != 0;
         let Some(body) = movement::MovingBody::start(
             start_position,
             start_facing,
@@ -8812,7 +8821,8 @@ impl GameScene {
             current_mp,
             movement_snapshot.mp_per_hex,
             movement_snapshot.overloaded,
-            self.combat_mode,
+            bills_movement_points,
+            mp_limited,
             speed,
             self.anispeed,
         ) else {
