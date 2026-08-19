@@ -416,20 +416,6 @@ struct Instance {
     /// view-from-a-soldier camera; nothing else needs it, and nothing may re-sample the clip to get
     /// its own copy (see the assignment site).
     last_pose: Option<Pose>,
-    /// ⭐ C5: this body is not drawn at all ([`SkinPass::set_character_hidden`]). `false` for every
-    /// body at load — nothing this port places starts invisible.
-    ///
-    /// **Структура порта, которой в оригинале НЕТ, и это сказано прямо.** `[ДИЗ]`
-    /// `PoL::DisappearAct` `0x633460` крутит `while (e = sub_5C6A50(X)) sub_5C6960(e);` — сущность
-    /// вычёркивается из реестра уровня ЦЕЛИКОМ, вместе со своим мешем, и вопроса «рисовать ли её»
-    /// у оригинала не возникает вовсе. Порт удалить элемент не может (`PopulationPlacement::vanished`
-    /// и её же док-комментарий: список тел адресуется индексом из десятка мест), поэтому "не в
-    /// реестре" превращается здесь в "не выдавать вызов отрисовки".
-    ///
-    /// ⚠️ Это НЕ `draw`'s `hidden` parameter: that one is the single body the camera is inside
-    /// (`sub_445B70`), decided per FRAME by the camera and never stored. This is per BODY and
-    /// sticky, like [`Self::position`], because what set it is a game event, not a viewpoint.
-    hidden: bool,
 }
 
 /// A body's clip switches at most this many times in one [`SkinPass::update`] call before giving up
@@ -765,34 +751,6 @@ impl SkinPass {
         }
     }
 
-    /// ⭐ C5: draw body `index`, or stop drawing it ([`Instance::hidden`]'s own doc for why this
-    /// structure exists at all — the original erases the entity instead, `PoL::DisappearAct`
-    /// `0x633460` / `sub_5C6960`, and never has to answer this question).
-    ///
-    /// Sticky, like [`Self::set_transform`] and unlike [`Self::set_character_action`]: one call is
-    /// enough, the body stays hidden until something asks for it back. Its held prop goes with it,
-    /// exactly as [`Self::draw`]'s camera `hidden` arm already does for the same reason.
-    ///
-    /// The body keeps animating — [`Self::update`] still poses it every frame. That is deliberate
-    /// and cheap to change later if it ever matters: nothing may depend on the pose of a body that
-    /// is out of the game, and skipping the update would make a body that came BACK pop out of a
-    /// stale pose. Out of range `index` is a silent no-op, same convention as [`Self::set_transform`].
-    pub fn set_character_hidden(&mut self, index: usize, hidden: bool) {
-        if let Some(instance) = self.instances.get_mut(index) {
-            instance.hidden = hidden;
-        }
-    }
-
-    /// Whether body `index` is currently held back from drawing ([`Self::set_character_hidden`]).
-    /// `false` for an index no body answers to. Exists so a test — and `level/shadow_pass.rs`, which
-    /// must not lay a shadow for a body nobody draws — can see the flag without a framebuffer.
-    #[must_use]
-    pub fn character_hidden(&self, index: usize) -> bool {
-        self.instances
-            .get(index)
-            .is_some_and(|instance| instance.hidden)
-    }
-
     /// Which kind body `index` is currently holding as a prop, or `None` for an empty hand.
     /// Exists so a test can see [`Self::set_held_kind`] without a framebuffer.
     #[must_use]
@@ -975,10 +933,6 @@ impl SkinPass {
     /// `dword_70E844` is set in exactly one place, `sub_4B7C10`, to the mesh whose bone the camera
     /// was just attached to. Its held prop goes with it: the prop hangs off the same hand, and half
     /// a body filling the screen is worse than none.
-    ///
-    /// ⭐ C5 adds the second reason a body is skipped: [`Instance::hidden`], its own sticky flag
-    /// ([`Self::set_character_hidden`]). The camera's `hidden` is one body per frame and belongs to
-    /// the viewpoint; that one is per body and belongs to the game.
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
@@ -987,7 +941,7 @@ impl SkinPass {
     ) {
         pass.set_bind_group(0, camera_bind_group, &[]);
         for (index, instance) in self.instances.iter().enumerate() {
-            if hidden == Some(index) || instance.hidden {
+            if hidden == Some(index) {
                 continue;
             }
             let kind = &self.kinds[instance.kind];
@@ -1450,8 +1404,6 @@ impl Instance {
             pieces,
             held,
             last_pose: None,
-            // C5: every placed body is drawn until something takes it off the level.
-            hidden: false,
         }
     }
 

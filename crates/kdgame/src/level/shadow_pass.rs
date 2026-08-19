@@ -928,27 +928,13 @@ impl ShadowPass {
     pub fn update(&mut self, queue: &wgpu::Queue, characters: &SkinPass, now: f32) {
         self.vertices.clear();
         for index in 0..self.states.len() {
-            // ⭐ C5: a body nobody draws (`SkinPass::set_character_hidden` — `disappear(X)` took it
-            // off the level) casts nothing. Handled HERE rather than inside `Self::rebuild` so it
-            // takes effect on the very next frame instead of on this body's next throttled rebuild,
-            // which is up to `shadow_rate` away: the shadow must go when the body goes, not a
-            // tenth of a second later. The quad is collapsed onto its own ground point rather than
-            // dropped, because `Self::draw` submits exactly `states.len() * VERTICES_PER_SHADOW`
-            // vertices and every one of them carries its own array layer -- skipping the push would
-            // shift every later body's shadow onto the wrong body.
-            let hidden = characters.character_hidden(index);
-            let due = !hidden
-                && self.states[index]
-                    .last_update
-                    .is_none_or(|last| now - last >= self.shadow_rate);
+            let due = self.states[index]
+                .last_update
+                .is_none_or(|last| now - last >= self.shadow_rate);
             if due {
                 self.rebuild(queue, characters, index, now);
             }
-            let corners = if hidden {
-                [self.ground_positions[index]; 4]
-            } else {
-                self.states[index].corners
-            };
+            let corners = self.states[index].corners;
             for (&triangle_corner, uv) in SHADOW_TRIANGLE_CORNERS.iter().zip(SHADOW_TRIANGLE_UVS) {
                 self.vertices.push(ShadowVertex {
                     position: corners[triangle_corner].to_array(),
