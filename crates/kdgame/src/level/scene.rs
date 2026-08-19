@@ -21682,6 +21682,18 @@ impl GpuScene for GameScene {
                 self.cursor_delta = (0.0, 0.0);
                 self.captured = false;
                 self.pressed.clear();
+                // ⭐ **L3б** (живой прогон 2026-08-19, находка 5): и КЛАВИШИ-СОСТОЯНИЯ тоже.
+                // Здесь чистился только `Self::pressed`, а `Self::held_keys` оставался как был —
+                // владелец выходит из запертого указателя через `Cmd`+`Tab`, отпускание `Shift`
+                // уходит в чужое окно, и флаг залипал навсегда. Дальше каждый клик по карте
+                // становился `Rotate` (`[ДИЗ]` `sub_56DCB0`: поворот выбирается `Shift`ом и ничем
+                // иным), а поворот у порта не подключён — боец переставал слушаться мыши.
+                //
+                // У оригинала этого окна нет по устройству: `byte_70DC88[DIK]` держит
+                // DirectInput, и он же сбрасывает массив при потере фокуса устройства. Порт
+                // восстанавливает массив из событий, значит и обнулять его обязан на том же
+                // событии, что и остальные защёлки.
+                self.held_keys = cursor_manager::HeldKeys::default();
                 // ⛔ ...and the same for the overlay dialogs, which keep a press of their own: the
                 // `Released` edge goes to the window that took the focus, so a settings button
                 // would stay drawn pressed and a half-answered question would still count its
@@ -26280,6 +26292,51 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.on_event(key_event(KeyCode::ShiftLeft, false), &mut ctx);
         assert!(!scene.pressed.shift, "...and so does the release");
         assert!(!scene.held_keys.shift);
+    }
+
+    /// ⭐ **L3б** (живой прогон 2026-08-19, находка 5): уход фокуса окна снимает `Shift`.
+    ///
+    /// Владелец выходит из запертого указателя через `Cmd`+`Tab`; отпускание уходит в чужое окно и
+    /// до сцены не доходит вовсе. Здесь чистился только [`PressedKeys`], а
+    /// [`crate::logic::cursor_manager::HeldKeys`] оставался как был — каждый следующий клик по
+    /// карте становился `Rotate` (`[ДИЗ]` `sub_56DCB0`), и в лог падало «поворот курсором ещё не
+    /// подключён» на каждый клик.
+    ///
+    /// Тест сторожит ОБА массива: мутант, чистящий один из них, его не переживёт.
+    #[test]
+    fn losing_the_window_focus_clears_the_held_modifiers_too() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::ControlLeft, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::AltLeft, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyH, true), &mut ctx);
+        scene.on_event(key_event(KeyCode::KeyG, true), &mut ctx);
+        assert!(scene.held_keys.shift, "`Shift` down latches");
+        assert!(scene.held_keys.ctrl && scene.held_keys.alt);
+        assert!(scene.held_keys.hack && scene.held_keys.swap);
+        assert!(scene.pressed.shift);
+
+        // ⭐ Отпускания НЕТ — окно просто потеряло фокус, как при `Cmd`+`Tab`.
+        scene.on_event(UiEvent::Focused(false), &mut ctx);
+        assert!(
+            !scene.held_keys.shift,
+            "залипший `Shift` превращает каждый клик по карте в поворот курсором"
+        );
+        assert!(!scene.held_keys.ctrl && !scene.held_keys.alt);
+        assert!(!scene.held_keys.hack && !scene.held_keys.swap);
+        assert!(!scene.pressed.shift, "и второй массив порта тоже");
+        assert_eq!(
+            scene.held_keys,
+            crate::logic::cursor_manager::HeldKeys::default(),
+            "снимаются ВСЕ пять, а не только те, что перечислены выше"
+        );
     }
 
     /// M5.4 review fix #4: [`GameScene::debug_select_by_hex`] must go through the SAME
