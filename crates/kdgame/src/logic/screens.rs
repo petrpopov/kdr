@@ -354,6 +354,49 @@ pub fn apply_anchors(screen: &mut Screen, width: i32, height: i32) {
     }
 }
 
+/// ⭐ **L1** ≙ `sub_45CC10` `case 5` as `GameScreen` applies it to a NESTED SCREEN: put the whole
+/// window in the middle of the device and move nothing inside it.
+///
+/// # Why a nested screen is not anchored like a widget sheet
+///
+/// `[ДИЗ]` `sub_461C70` (the `GameScreen` constructor) builds every in-game screen and registers
+/// each one with the SAME call — `sub_45CDC0(this, child, 5)`, where `5` is [`Link::Center`]:
+/// `InventoryScreen`, `TradeScreen`, `JournalScreen`, `DialogScreen`, `HeroInfoScreen`,
+/// `HelperScreen`, `FlagDescScreen`, `HiddenMovementScreen`, `PanicScreen`. The three panels the
+/// HUD owns are in the same list with the other codes (`WeaponIcon` `2`, `MessageWindow` `4`, six
+/// `VehicleMonitor`s `3`), which is what [`crate::level::hud::Hud`]'s own placement already does.
+///
+/// Slot 40 ([`apply_anchors`]) is then called on the HOST sheet and on nothing else: its four
+/// direct callers in the image are `sub_461C70` (`GameScreen`) and the constructors of the three
+/// shell menus, `sub_475660` / `sub_4757D0` / `sub_4758F0`, each of which registers its content
+/// with code `5` and immediately anchors ITSELF. So a nested screen never has its own children
+/// re-anchored; it is placed as a unit, and its contents keep the places the sheet gives them
+/// because `SetPos` (slot 23, `sub_4BABC0`) writes a TRANSLATION MATRIX into `Widget::Location`
+/// rather than moving rectangles.
+///
+/// In this port a widget region is already stored RELATIVE to
+/// [`Screen::origin`](super::interface::Screen::origin) (`Screen::from_table` subtracts it at load,
+/// `Screen::hit_test` and `UiBuilder::screen_at` add it back), so translating the sheet IS the
+/// translation matrix — nothing inside has to be touched.
+///
+/// Returns the window's new top-left corner, i.e. the offset any layer drawn in the screen's own
+/// coordinates has to add — the slot grids of `InventoryScreen`/`TradeScreen` and the three nested
+/// sheets of `JournalScreen` come from their own tables and are not widgets of this screen.
+///
+/// ⛔ Before L1 this port ran [`apply_anchors`] over these screens instead. On the one sheet whose
+/// backdrop is smaller than the window (`DialogScreen`, `0,0,500,300`) that put the frame in the
+/// corner, the text in the middle of the SCREEN and the `back` button in the screen's bottom-right
+/// — the live run of 2026-08-19, findings 1 and 2.
+pub fn center_child_screen(screen: &mut Screen, width: i32, height: i32) -> (i32, i32) {
+    let (left, top, right, bottom) = screen.sheet.bounds();
+    // The same signed, truncating-toward-zero halving `apply_anchors` proves for `Link::Center`
+    // (`cdq; sub eax,edx; sar eax,1`), and the same absolute `MoveTo` (slot 24, `sub_4BAC20`).
+    let x = (width - (right - left)) / 2;
+    let y = (height - (bottom - top)) / 2;
+    screen.sheet.translate(x - left, y - top);
+    (x, y)
+}
+
 /// ≙ `Static::SetState` (`sub_4BC060`, `0x4BC060`): pick which of a `static`'s pictures shows.
 ///
 /// The original guards the index against the picture COUNT (`this[19] = i; this[6] = images[i]`
@@ -654,6 +697,77 @@ lamp\tstatic\t0,0,10,10\t\t2\ta.tga\tb.tga\r\n";
             screen.hit_test(50, 700).map(|widget| widget.name.as_str()),
             Some("hud")
         );
+    }
+
+    /// ⭐ **L1.** The 500x300 window of `DialogScreen.txt`, with the two anchors it really carries.
+    const WINDOW: &str = "name\ttype\tregion\tlink\timage\r\n\
+\t\t0,0,500,300\t\tpictures/interface/DialogScreen/dialog.tga\r\n\
+back\tbutton\t418,263,486,291\tright_bottom\t\r\n\
+content\ttextbox\t120,25,409,286\tcenter\t\r\n\
+portrait\twidget\t5,155,115,284\t\t\r\n";
+
+    fn window() -> Screen {
+        Screen::parse("DialogScreen.txt", WINDOW.as_bytes()).expect("parse")
+    }
+
+    /// ⭐ **L1.** A nested screen moves as ONE unit: the sheet lands in the middle of the device and
+    /// every widget keeps its authored place INSIDE the frame.
+    #[test]
+    fn a_nested_screen_is_centred_whole_and_nothing_inside_it_moves() {
+        let mut screen = window();
+        let authored = screen.widget("back").expect("back").region.bounds();
+        let origin = center_child_screen(&mut screen, 800, 600);
+        // (800 - 500) / 2, (600 - 300) / 2 -- the same absolute `MoveTo` a `center` widget gets.
+        assert_eq!(origin, (150, 150));
+        assert_eq!(screen.sheet.bounds(), (150, 150, 650, 450));
+        assert_eq!(screen.origin(), (150, 150));
+        // Widget regions are stored relative to the origin, so NONE of them changed...
+        assert_eq!(
+            screen.widget("back").expect("back").region.bounds(),
+            authored,
+            "the button keeps its place inside the frame"
+        );
+        // ...and the button is hit-testable exactly where the frame now draws it.
+        assert_eq!(
+            screen
+                .hit_test(150 + 450, 150 + 275)
+                .map(|widget| widget.name.as_str()),
+            Some("back")
+        );
+        // The top-left corner, where the whole window used to sit, answers nothing at all now.
+        assert_eq!(screen.hit_test(10, 10).map(|w| w.name.as_str()), None);
+        // ...and the point the button occupied while the window was in the corner is now plain
+        // window background, which is exactly the miss the player got before L1.
+        assert_eq!(
+            screen.hit_test(450, 275).map(|w| w.name.as_str()),
+            Some("content")
+        );
+    }
+
+    /// Re-placing at the same size must not drift — `MoveTo` is absolute, not a shift, and the
+    /// overlay calls this every frame.
+    #[test]
+    fn centring_a_nested_screen_twice_lands_it_in_the_same_place() {
+        let mut screen = window();
+        let first = center_child_screen(&mut screen, 1600, 1200);
+        let bounds = screen.sheet.bounds();
+        let second = center_child_screen(&mut screen, 1600, 1200);
+        assert_eq!(first, second);
+        assert_eq!(screen.sheet.bounds(), bounds);
+        // ...and a change of size moves it to the new middle, not by a delta from the old one.
+        let third = center_child_screen(&mut screen, 800, 600);
+        assert_eq!(third, (150, 150));
+        assert_eq!(screen.sheet.bounds(), (150, 150, 650, 450));
+    }
+
+    /// A window WIDER than the device: the halving truncates toward zero, exactly as the
+    /// `center` branch of `apply_anchors` does, and the sheet lands at the origin rather than at
+    /// the huge positive number an unsigned shift would give.
+    #[test]
+    fn a_nested_screen_larger_than_the_device_lands_at_the_corner() {
+        let mut screen = window();
+        assert_eq!(center_child_screen(&mut screen, 499, 299), (0, 0));
+        assert_eq!(screen.sheet.bounds(), (0, 0, 500, 300));
     }
 
     #[test]

@@ -2266,17 +2266,34 @@ fn draw_icons(
 /// `[группа][предмет]`. Он выбирает ИНДЕКС растра, а не тонирование в кадре: у объекта вида
 /// оригинала четыре готовые текстуры, и подсветка — это `[view+0x5C + 4*idx]`. Пустой срез = всё
 /// на базовом растре, что и есть поведение до этого блока.
+///
+/// ⭐ **L1:** `origin` — угол, в котором стоит сам экран
+/// ([`crate::logic::screens::center_child_screen`]). Раскладка ячеек приходит из СВОЕЙ таблицы
+/// (`InventorySlots.txt` / `TradeSlots.txt`) в авторских координатах листа, поэтому её приходится
+/// сдвигать здесь; в оригинале за это отвечает матрица переноса родителя (слот 23, `sub_4BABC0`),
+/// через которую рисуются все его дети. Курсор для попадания переводится в ту же авторскую
+/// систему; перетаскиваемый предмет — нет, он висит НА КУРСОРЕ и живёт в координатах устройства.
 fn draw_inventory_slots(
     builder: &mut crate::level::ui::UiBuilder<'_>,
     layout: &crate::logic::slot_view::SlotLayout,
     variants: &[Vec<crate::logic::slot_view::IconVariant>],
     held: Option<&crate::logic::slot_drag::Held>,
     cursor: Option<(i32, i32)>,
+    origin: (i32, i32),
     clip: crate::level::ui::Rect,
 ) {
     use crate::logic::slot_view::SlotHit;
+    let (origin_x, origin_y) = origin;
+    let shifted = |rect: [i32; 4]| {
+        [
+            rect[0] + origin_x,
+            rect[1] + origin_y,
+            rect[2] + origin_x,
+            rect[3] + origin_y,
+        ]
+    };
     if let Some((x, y)) = cursor {
-        let hovered_group = match layout.hit(x, y) {
+        let hovered_group = match layout.hit(x - origin_x, y - origin_y) {
             Some(SlotHit::Item { group, .. } | SlotHit::Cell { group, .. }) => Some(group),
             None => None,
         };
@@ -2284,8 +2301,8 @@ fn draw_inventory_slots(
             if !group.def.selected_image.is_empty() {
                 builder.picture(
                     &group.def.selected_image,
-                    group.def.si_x,
-                    group.def.si_y,
+                    group.def.si_x + origin_x,
+                    group.def.si_y + origin_y,
                     clip,
                 );
             }
@@ -2299,7 +2316,7 @@ fn draw_inventory_slots(
                 .copied()
                 .unwrap_or_default();
             let icon = crate::logic::slot_view::variant_path(&item.icon, variant);
-            builder.picture_centered(&icon, item.rect, clip);
+            builder.picture_centered(&icon, shifted(item.rect), clip);
         }
     }
     if let (Some(held), Some((x, y))) = (held, cursor) {
@@ -6097,7 +6114,19 @@ impl GameScene {
         let screen = self.in_game_screens.get("TradeScreen")?;
         let widget = screen.widget("commodity")?;
         let (left, top, right, bottom) = widget.region.bounds();
-        Some((icon, [left, top, right, bottom]))
+        // ⭐ **L1:** регион виджета хранится ОТНОСИТЕЛЬНО начала листа, а лист стоит по центру
+        // устройства ([`crate::logic::screens::center_child_screen`]) — прибавляем его угол, как
+        // это делает `Widget::RecalcAbsolute` (слот 38) в оригинале.
+        let (origin_x, origin_y) = screen.origin();
+        Some((
+            icon,
+            [
+                left + origin_x,
+                top + origin_y,
+                right + origin_x,
+                bottom + origin_y,
+            ],
+        ))
     }
 
     #[must_use]
@@ -6172,6 +6201,31 @@ impl GameScene {
             return None;
         }
         list.into_iter().nth(self.trade_selected.min(len - 1))
+    }
+
+    /// ⭐ **L1** ≙ `sub_45CDC0(gameScreen, экран, 5)` + `sub_45CC10` `case 5`: поставить каждый
+    /// внутриигровой экран туда, где его держит `GameScreen`.
+    ///
+    /// Все они — дети `GameScreen` с меткой `center` (`sub_461C70` регистрирует каждого одним и
+    /// тем же вызовом), поэтому каждый ставится ЦЕЛИКОМ и ничего внутри не двигается:
+    /// [`crate::logic::screens::center_child_screen`]. До L1 здесь по каждому листу гонялся
+    /// `apply_anchors`, и на окне реплики `500×300` это давало рамку в углу, текст посреди экрана
+    /// и кнопку в углу экрана — находки 1 и 2 живого прогона 2026-08-19.
+    ///
+    /// Три листа `JournalScreen` (`JournalSheet`/`DatabaseSheet`/`NavigationSheet`) пропускаются:
+    /// у оригинала они дети ЖУРНАЛА, а не `GameScreen` (`sub_46ECB0` кладёт все четыре через
+    /// `sub_45CDC0`), и едут вместе с ним — их рисует [`Self::interface_overlay`] со смещением
+    /// журнала.
+    ///
+    /// Отдельный метод, а не строки внутри отрисовки, потому что раскладка и клик обязаны
+    /// договориться: [`Self::debug_screen_click`] зовёт ровно это.
+    fn layout_in_game_screens(&mut self, width: i32, height: i32) {
+        for (name, screen) in &mut self.in_game_screens {
+            if JOURNAL_TABS.iter().any(|(_, sheet)| sheet == name) {
+                continue;
+            }
+            crate::logic::screens::center_child_screen(screen, width, height);
+        }
     }
 
     /// ⭐ M8.4: the whole interface overlay for one frame — the HUD, then the message pane on top.
@@ -6268,9 +6322,7 @@ impl GameScene {
             self.ensure_trader_table();
         }
         self.sync_in_game_screens();
-        for screen in self.in_game_screens.values_mut() {
-            crate::logic::screens::apply_anchors(screen, width_px, height_px);
-        }
+        self.layout_in_game_screens(width_px, height_px);
         self.forms.layout(width_px, height_px);
         // ⭐ D3: the cutscene's two bars are measured against the DEVICE (`sub_493130`/`sub_493140`
         // inside `sub_4748A0`), so this is where they learn their size -- see
@@ -6351,6 +6403,11 @@ impl GameScene {
             .and_then(|name| self.in_game_screens.get(name).map(|screen| (name, screen)))
         {
             Some((name, screen)) => {
+                // ⭐ **L1:** окно стоит по центру устройства, а всё, что рисуется в ЕГО координатах
+                // — портрет, сетки ячеек, вложенные листы журнала, — сдвигается на этот же угол.
+                // Регионы виджетов сдвига не требуют: `Screen::from_table` хранит их ОТНОСИТЕЛЬНО
+                // начала листа, и `UiBuilder::screen_at`/`Screen::hit_test` прибавляют его сами.
+                let (origin_x, origin_y) = screen.origin();
                 builder.screen(screen, clip);
                 // ⭐ E1 ≙ вторая половина `sub_45EBF0`: `portrait->vt[76](sub_460010(путь))`.
                 // Виджет `portrait` объявлен типом `widget` и картинки в таблице не несёт, поэтому
@@ -6364,18 +6421,25 @@ impl GameScene {
                         let (left, top, right, bottom) = widget.region.bounds();
                         builder.picture_centered(
                             &window.record.portrait_path(),
-                            [left, top, right, bottom],
+                            [
+                                left + origin_x,
+                                top + origin_y,
+                                right + origin_x,
+                                bottom + origin_y,
+                            ],
                             clip,
                         );
                     }
                 }
-                // `JournalScreen` shows one of its three sheets inside itself.
+                // `JournalScreen` shows one of its three sheets inside itself. ⭐ **L1:** лист
+                // журнала — ребёнок журнала, а не `GameScreen` (`sub_46ECB0` кладёт все четыре
+                // через `sub_45CDC0`), поэтому он едет вместе с ним, а не центрируется сам.
                 if name == "JournalScreen" {
                     if let Some(sheet) = JOURNAL_TABS
                         .get(self.screen_page)
                         .and_then(|(_, sheet)| self.in_game_screens.get(*sheet))
                     {
-                        builder.screen(sheet, clip);
+                        builder.screen_at(sheet, origin_x, origin_y, clip);
                     }
                 }
                 // M8/B3-1: the slot grid has no widgets of its own in `InventoryScreen.txt` (its
@@ -6389,6 +6453,7 @@ impl GameScene {
                             &inventory_variants,
                             self.held_item.as_ref(),
                             cursor_point,
+                            (origin_x, origin_y),
                             clip,
                         );
                     }
@@ -6422,6 +6487,7 @@ impl GameScene {
                             &trade_variants,
                             self.held_item.as_ref(),
                             cursor_point,
+                            (origin_x, origin_y),
                             clip,
                         );
                     }
@@ -7654,20 +7720,25 @@ impl GameScene {
     /// screen, so the HUD and the world under it stop answering the mouse.
     fn screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
         if let Some(name) = self.screens.current_name() {
-            let hit = self
-                .in_game_screens
-                .get(name)
+            let screen = self.in_game_screens.get(name);
+            let hit = screen
                 .and_then(|screen| screen.hit_test(x, y))
                 .map(|widget| widget.name.clone());
+            // ⭐ **L1:** сетка ячеек приходит из своей таблицы в АВТОРСКИХ координатах листа, а
+            // лист стоит по центру устройства — клик переводится в его систему, ровно как
+            // `Screen::hit_test` строчкой выше делает это для виджетов.
+            let (origin_x, origin_y) =
+                screen.map_or((0, 0), crate::logic::interface::Screen::origin);
+            let (local_x, local_y) = (x - origin_x, y - origin_y);
             match hit {
                 Some(widget) => self.handle_screen_widget(name, &widget),
                 // M8/B3-1: `InventoryScreen`'s slot grid has no widget of its own -- a click that
                 // missed every REAL widget is the game's own signal that the click landed on the
                 // grid instead, and this is where `SlotLayout::hit` gets asked about it.
-                None if name == "InventoryScreen" => self.click_inventory_slot(x, y),
+                None if name == "InventoryScreen" => self.click_inventory_slot(local_x, local_y),
                 // M8/B3-3: same reason, over `TradeScreen`'s own merged layout
                 // ([`Self::trade_layout`]).
-                None if name == "TradeScreen" => self.click_trade_slot(x, y),
+                None if name == "TradeScreen" => self.click_trade_slot(local_x, local_y),
                 None => {}
             }
             return true;
@@ -13321,6 +13392,43 @@ impl GameScene {
             }
         }
         self.open_screen(state);
+    }
+
+    /// ⭐ **L1** test/capture seam: клик мышью по интерфейсу в точке устройства.
+    ///
+    /// Мимо проходит ровно одно звено настоящего пути — чтение [`Self::cursor_screen`] и
+    /// [`Self::frame_size`], которые пишет только [`Self::render`], то есть без кадра их нет.
+    /// Всё остальное настоящее: экраны расставляются ТЕМ ЖЕ [`Self::layout_in_game_screens`], что
+    /// и в отрисовке, а дальше идёт обычный [`Self::screen_click`].
+    ///
+    /// `true` — клик съеден интерфейсом.
+    pub fn debug_screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
+        self.layout_in_game_screens(width, height);
+        self.screen_click(x, y, width, height)
+    }
+
+    /// ⭐ **L1** test/capture seam: АБСОЛЮТНЫЙ прямоугольник виджета открытого экрана при окне
+    /// `width × height` — то есть ровно то место, куда его рисует кадр.
+    ///
+    /// Регион виджета хранится относительно начала листа, поэтому здесь к нему прибавляется угол
+    /// листа, как это делает `Widget::RecalcAbsolute` (слот 38, `sub_4BAE00`) в оригинале.
+    pub fn debug_screen_widget_rect(
+        &mut self,
+        screen: &str,
+        widget: &str,
+        width: i32,
+        height: i32,
+    ) -> Option<[i32; 4]> {
+        self.layout_in_game_screens(width, height);
+        let sheet = self.in_game_screens.get(screen)?;
+        let (origin_x, origin_y) = sheet.origin();
+        let (left, top, right, bottom) = sheet.widget(widget)?.region.bounds();
+        Some([
+            left + origin_x,
+            top + origin_y,
+            right + origin_x,
+            bottom + origin_y,
+        ])
     }
 
     /// ⭐ Блок F test/capture seam: поставить курсор в центр предмета раскладки инвентаря и

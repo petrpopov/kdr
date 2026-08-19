@@ -511,12 +511,15 @@ impl Hud {
     /// `left_top` throughout, `MessageWindow.txt` `right_bottom`, `VehicleMonitor.txt`
     /// `right_top`.
     ///
-    /// ⚠️ **This is the port's reading, and it is marked as such.** WHEN the original calls slot 40
-    /// on a nested `Dialog` is UNRESOLVED: the only direct callers recon found are the constructors
-    /// of `GameScreen` and `LoadingMenu` (`docs/audit/m8/recon-widget-engine.md` §B.6). Moving the
-    /// panel as a unit is the smaller assumption than moving each of its rows and stretching its
-    /// backdrop to the window, which is what running [`crate::logic::screens::apply_anchors`] on it
-    /// would do.
+    /// ⭐ **L1 (2026-08-19) закрыл это как факт — раньше здесь стояло «ЭТО ЧТЕНИЕ ПОРТА».**
+    /// `[ДИЗ]` `sub_461C70` регистрирует каждую панель одним вызовом `sub_45CDC0(this, панель,
+    /// код)` — `WeaponIcon` `2`, `MessageWindow` `4`, шесть `VehicleMonitor` `3`, — а слот 40
+    /// (`sub_45CC10`) зовётся ТОЛЬКО на листе-хозяине: четыре прямых вызывающих во всём образе —
+    /// `sub_461C70` и конструкторы трёх меню оболочки. То есть вложенный лист двигается ЦЕЛИКОМ по
+    /// одной метке, ровно как здесь, и его собственные строки не переякориваются никогда.
+    /// Разбор — `docs/audit/recon-l1-l2b-dialog-window-and-voice.md` §1.
+    /// Метку `center` того же механизма реализует
+    /// [`crate::logic::screens::center_child_screen`].
     #[must_use]
     fn panel_offset(link: Link, width: i32, height: i32) -> (i32, i32) {
         let (dx, dy) = (
