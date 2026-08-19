@@ -339,6 +339,62 @@ fn a_second_line_replaces_the_voice_of_the_first() {
 }
 
 // ---------------------------------------------------------------------------
+// 1г. ⭐ L8: реплика набирается по знакам, за строкой стоит курсор
+// ---------------------------------------------------------------------------
+
+/// ⭐ **L8** (сверка владельца с оригиналом 2026-08-19: «текст... в одну строку, с
+/// курсором-подчёркиванием `_` в конце»).
+///
+/// `[ДАН]` `DialogScreen.txt`: у текстбокса `content` стоит `textbox_mode=console`, а это
+/// `TextBox::ConsoleStrategy`. `[ДИЗ]` `sub_487360` кладёт ей скорость `0x41A00000` = 20 знаков в
+/// секунду и заводит виджет `caret` со строкой `"_"` (`0x68903C`); `sub_4885F0` печатает.
+#[test]
+fn the_line_is_typed_out_character_by_character_with_a_caret_behind_it() {
+    let Some(mut scene) =
+        h_house("strigger e1 = context(h_house,0) : say(bartolomiu,bartolomiu_1_start).\n")
+    else {
+        return;
+    };
+    assert!(run_until_window(&mut scene, 20), "окно не открылось");
+    let full = scene.say_line().expect("окно открыто").to_owned();
+    assert!(
+        full.chars().count() > 40,
+        "реплика Бартоломью длинная -- иначе набор кончится за первый же кадр"
+    );
+
+    // Первые кадры: показана только ЧАСТЬ строки, и за ней курсор.
+    run_frames(&mut scene, 2);
+    let early = scene.say_visible_line().expect("окно открыто");
+    assert!(
+        early.ends_with('_'),
+        "за набираемой строкой обязан стоять курсор: {early:?}"
+    );
+    assert!(
+        early.chars().count() < full.chars().count(),
+        "строка обязана появляться по знакам, а не целиком: {early:?}"
+    );
+    assert!(
+        full.starts_with(early.trim_end_matches('_')),
+        "показанное -- ПРЕФИКС реплики, а не что-то своё: {early:?}"
+    );
+    assert!(!scene.say_fully_typed(), "набор ещё идёт");
+
+    // ...и через несколько секунд игрового времени она набрана целиком.
+    for _ in 0..40 {
+        if scene.say_fully_typed() {
+            break;
+        }
+        run_frames(&mut scene, 10);
+    }
+    assert!(scene.say_fully_typed(), "набор обязан закончиться сам");
+    let done = scene.say_visible_line().expect("окно открыто");
+    assert!(
+        done == format!("{full}_") || done == full,
+        "по концу набора видна вся реплика (курсор мигает): {done:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // 2. Четыре клавиши оригинала — и только они
 // ---------------------------------------------------------------------------
 

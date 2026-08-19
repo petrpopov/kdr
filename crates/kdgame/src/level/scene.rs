@@ -5780,10 +5780,13 @@ impl GameScene {
         // ≙ `sub_45EBF0` (`0x45EBF0`), первая половина: `content->vt[164](строка)`. Вторая
         // (портрет) рисуется отдельно, в [`Self::interface_overlay`]: виджет `portrait` объявлен в
         // `DialogScreen.txt` типом `widget`, картинки у него НЕТ — её ставит код.
+        // ⭐ **L8:** в текстбокс уходит НАБРАННАЯ часть строки с курсором на конце — текстбокс
+        // объявлен `mode=console` (`[ДАН]` `DialogScreen.txt`), а это `TextBox::ConsoleStrategy`,
+        // и она печатает по знакам ([`crate::logic::say::SayWindow::visible_line`]).
         if let Some(line) = self
             .say_window
             .as_ref()
-            .map(|window| window.record.line.clone())
+            .map(crate::logic::say::SayWindow::visible_line)
         {
             if let Some(screen) = self.in_game_screens.get_mut("DialogScreen") {
                 set_widget_text(screen, crate::logic::say::CONTENT_WIDGET, line);
@@ -13386,6 +13389,24 @@ impl GameScene {
             .as_ref()
             .filter(|window| window.open)
             .map(|window| window.record.line.as_str())
+    }
+
+    /// ⭐ **L8:** что стоит в текстбоксе ПРЯМО СЕЙЧАС — набранная часть строки плюс курсор `_`.
+    /// Наблюдаемый выход `TextBox::ConsoleStrategy` (`sub_4885F0`).
+    #[must_use]
+    pub fn say_visible_line(&self) -> Option<String> {
+        self.say_window
+            .as_ref()
+            .filter(|window| window.open)
+            .map(crate::logic::say::SayWindow::visible_line)
+    }
+
+    /// ⭐ **L8:** набралась ли реплика целиком.
+    #[must_use]
+    pub fn say_fully_typed(&self) -> bool {
+        self.say_window
+            .as_ref()
+            .is_some_and(crate::logic::say::SayWindow::fully_typed)
     }
 
     /// ⭐ **E1:** путь к портрету открытого окна — `<sys_name>_talk.tga`.
@@ -21028,6 +21049,13 @@ impl GpuScene for GameScene {
         // a frame late. Inside the pause guard above, like every other piece of level logic: the
         // original's clock (`dword_70D960`) stops advancing while `byte_70D970` is up.
         self.pump_campaign(dt.as_secs_f32());
+        // ⭐ **L8** ≙ `sub_4885F0`, слот 5 стратегии `console`: кадровый шаг набора текста и
+        // мигание курсора. Стоит в тике, а не в отрисовке: это ход ВРЕМЕНИ, а кадр только
+        // показывает результат ([`crate::logic::say::SayWindow::advance_typing`]).
+        let now = self.clock_seconds;
+        if let Some(window) = self.say_window.as_mut() {
+            window.advance_typing(now);
+        }
         // ⭐ E4: за болтовнёй (окном без акта-хозяина) прибирает кадр, и обязательно ПОСЛЕ
         // `pump_campaign`: за репликой акта приходит сам акт, и делать это дважды нельзя.
         self.settle_unowned_line();

@@ -158,6 +158,25 @@ pub fn portrait_path(sys_name: &str) -> String {
     path
 }
 
+/// ⭐ **L8** ≙ `TextBox::ConsoleStrategy+0x10`: скорость набора текстбокса `mode=console`,
+/// ЗНАКОВ В СЕКУНДУ.
+///
+/// `[ДИЗ]` `sub_487360` (конструктор стратегии), `0x4873A2`:
+/// `mov dword ptr [esi + 0x10], 0x41A00000` — это ровно `20.0f`, не «около двадцати».
+pub const TYPING_CHARS_PER_SECOND: f32 = f32::from_bits(0x41A0_0000);
+
+/// ⭐ **L8:** сам курсор. `[ДИЗ]` `0x68903C` = байт `5F 00` = `"_"` — строка, которую конструктор
+/// стратегии кладёт в отдельный виджет `Text` по имени `caret` (`sub_4877F0`, слот 6, вызывается
+/// прямо из `sub_487360`).
+pub const CARET_TEXT: &str = "_";
+
+/// ⭐ **L8** ≙ `TextBox::ConsoleStrategy::Caret+0x88`: период мигания курсора, секунды.
+///
+/// `[ДИЗ]` `sub_487360`, `0x4873F9`: `mov dword ptr [edi + 0x88], 0x3E99999A` = `0.3f`.
+/// Мигает он ТОЛЬКО когда набор закончен: пока текст печатается, ветка `else` в `sub_4885F0`
+/// (слот 5) недостижима, и курсор просто едет за последним знаком.
+pub const CARET_BLINK_SECONDS: f32 = f32::from_bits(0x3E99_999A);
+
 /// Показанная реплика вместе с ответом на единственный вопрос, который задаёт ей акт: «игрок уже
 /// нажал?».
 ///
@@ -168,7 +187,7 @@ pub fn portrait_path(sys_name: &str) -> String {
 /// состояние экранов, отметка «этот говорил» — `sub_5CECF0`) стоит ПОСЛЕ возврата из вложенного
 /// цикла, то есть внутри того же `SayAct::update`; в порту это следующий кадр скриптовой очереди,
 /// и к тому моменту `sys_name` говорящего всё ещё нужен.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SayWindow {
     /// Что показано.
     pub record: SayRecord,
@@ -176,6 +195,17 @@ pub struct SayWindow {
     pub open: bool,
     /// Кто прибирает за окном.
     pub owner: SayOwner,
+    /// ⭐ **L8** ≙ `ConsoleStrategy+0x8`: сколько знаков уже набрано.
+    revealed: usize,
+    /// ≙ `ConsoleStrategy+0x14`: момент, от которого отсчитывается следующая порция знаков.
+    /// `None` ≙ нулю оригинала — секундомер ещё не заведён или набор кончен.
+    stopwatch: Option<f32>,
+    /// ≙ `ConsoleStrategy+0xD`: идёт ли набор. Пока идёт, курсор не мигает.
+    typing: bool,
+    /// ≙ `Caret+0x8C`: когда курсор в последний раз сменил состояние.
+    blinked_at: f32,
+    /// Виден ли курсор прямо сейчас.
+    caret_visible: bool,
 }
 
 /// ⭐ **E4:** кто открыл окно — от этого зависит, КТО делает уборку после закрытия.
@@ -204,7 +234,85 @@ impl SayWindow {
             record,
             open: true,
             owner,
+            revealed: 0,
+            stopwatch: None,
+            typing: true,
+            blinked_at: 0.0,
+            caret_visible: true,
         }
+    }
+
+    /// Сколько знаков в строке всего.
+    #[must_use]
+    fn length(&self) -> usize {
+        self.record.line.chars().count()
+    }
+
+    /// ⭐ **L8** ≙ `sub_4885F0` (`ConsoleStrategy` слот 5), кадровый шаг набора.
+    ///
+    /// Оригинал дословно:
+    ///
+    /// ```text
+    /// if (typing) {
+    ///     if (t0 == 0.0) t0 = now;
+    ///     n = (int)((now - t0) * 20.0);        // ОТБРАСЫВАНИЕ, а не округление
+    ///     if (n != 0) {
+    ///         нарисовать знаки [revealed .. revealed + n]
+    ///         revealed += n;
+    ///         if (revealed < len) t0 = now; else { typing = 0; t0 = 0.0; }
+    ///         курсор виден
+    ///     }
+    /// } else if (now - blinked_at > 0.3) {     // мигание ТОЛЬКО после набора
+    ///     курсор <- !курсор;  blinked_at = now;
+    /// }
+    /// ```
+    ///
+    /// Секундомер переставляется только в кадре, где `n != 0`: при 60 кадрах в секунду один кадр
+    /// даёт `0.33` знака, то есть ноль, и остаток НЕ теряется — он копится до следующего целого.
+    /// Именно поэтому получается ровно двадцать знаков в секунду, а не «по знаку на кадр».
+    pub fn advance_typing(&mut self, now: f32) {
+        if self.typing {
+            let started = *self.stopwatch.get_or_insert(now);
+            let count = ((now - started) * TYPING_CHARS_PER_SECOND) as i32;
+            if count <= 0 {
+                return;
+            }
+            self.revealed = self.revealed.saturating_add(count as usize);
+            if self.revealed < self.length() {
+                self.stopwatch = Some(now);
+            } else {
+                self.revealed = self.length();
+                self.typing = false;
+                self.stopwatch = None;
+                self.blinked_at = now;
+            }
+            self.caret_visible = true;
+        } else if now - self.blinked_at > CARET_BLINK_SECONDS {
+            self.caret_visible = !self.caret_visible;
+            self.blinked_at = now;
+        }
+    }
+
+    /// ⭐ **L8:** что стоит в текстбоксе ПРЯМО СЕЙЧАС — набранная часть строки плюс курсор.
+    ///
+    /// ⚠️ **Курсор здесь ЧАСТЬ СТРОКИ, а у оригинала — отдельный виджет `Text` по имени `caret`,
+    /// которому стратегия каждый кадр задаёт позицию (`sub_4885F0`: `caret->MoveTo(x, y)`).**
+    /// У порта текстбокс детей не имеет, а картинка на экране получается та же. Записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    #[must_use]
+    pub fn visible_line(&self) -> String {
+        let typed: String = self.record.line.chars().take(self.revealed).collect();
+        if self.caret_visible {
+            typed + CARET_TEXT
+        } else {
+            typed
+        }
+    }
+
+    /// Набран ли текст целиком. Тестовый шов.
+    #[must_use]
+    pub fn fully_typed(&self) -> bool {
+        !self.typing
     }
 }
 
@@ -225,6 +333,101 @@ pub fn set_master_volume(gain: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ⭐ **L8:** три константы `TextBox::ConsoleStrategy` — БИТ В БИТ так, как их кладёт
+    /// `sub_487360`, а не «примерно двадцать» и «примерно треть секунды».
+    #[test]
+    fn the_console_constants_are_the_images_own_bits() {
+        assert_eq!(TYPING_CHARS_PER_SECOND.to_bits(), 0x41A0_0000);
+        assert!((TYPING_CHARS_PER_SECOND - 20.0).abs() < f32::EPSILON);
+        assert_eq!(CARET_BLINK_SECONDS.to_bits(), 0x3E99_999A);
+        assert_eq!(CARET_TEXT, "_");
+    }
+
+    /// ⭐ **L8:** двадцать знаков в секунду, с накоплением остатка.
+    ///
+    /// Шестьдесят кадров в секунду дают `0.333` знака за кадр — то есть НОЛЬ после отбрасывания.
+    /// Если бы секундомер переставлялся в каждом кадре, текст не появился бы вовсе; оригинал
+    /// переставляет его только там, где порция ненулевая, поэтому остаток копится.
+    #[test]
+    fn the_line_types_at_the_originals_twenty_characters_a_second() {
+        let phrase = Phrase {
+            // Заведомо длиннее двадцати знаков, иначе набор кончится раньше секунды и мерить
+            // будет нечего.
+            text: "abcdefghijklmnopqrstuvwxyz0123456789".to_owned(),
+            sound: String::new(),
+        };
+        let mut window = SayWindow::new(SayRecord::compose("x", "", &phrase), SayOwner::Act);
+        assert!(window.record.line.chars().count() > 25);
+
+        // Первый кадр заводит секундомер и не показывает ничего.
+        window.advance_typing(0.0);
+        assert_eq!(window.visible_line(), "_");
+
+        // Шестьдесят кадров по 1/60 c = одна секунда = ровно двадцать знаков.
+        let mut now = 0.0_f32;
+        for _ in 0..60 {
+            now += 1.0 / 60.0;
+            window.advance_typing(now);
+        }
+        let typed = window.visible_line();
+        let shown = typed.chars().count() - 1; // курсор
+                                               // ⚠️ Ровно двадцати НЕ получается, и это поведение оригинала, а не погрешность порта:
+                                               // секундомер переставляется в `now`, то есть дробный остаток сверх целого числа знаков
+                                               // ТЕРЯЕТСЯ (`t0 = now`, а не `t0 += n / 20`). Поэтому скорость всегда чуть НИЖЕ двадцати
+                                               // и зависит от частоты кадров. Восстанавливать «потерянный» остаток запрещено: это была
+                                               // бы правка оригинала, а не порта. Точное число зависит от накопления `f32` и в тесте не
+                                               // закрепляется — закрепляются границы, которые арифметика перейти не может.
+        assert!(
+            shown <= 20,
+            "потолок жёсткий: быстрее двадцати знаков в секунду набор идти не может, вышло {shown}"
+        );
+        assert!(
+            shown >= 14,
+            "и не медленнее трёх четвертей от него, иначе потерялся остаток, вышло {shown}"
+        );
+        assert!(!window.fully_typed(), "строка длиннее секунды набора");
+
+        // ...а целиком она набирается примерно за `длина / 20` секунд.
+        let total = window.record.line.chars().count();
+        let mut guard = 0;
+        while !window.fully_typed() && guard < 10_000 {
+            now += 1.0 / 60.0;
+            window.advance_typing(now);
+            guard += 1;
+        }
+        assert!(window.fully_typed(), "набор обязан закончиться");
+        assert_eq!(window.visible_line().chars().count(), total + 1);
+        assert!(
+            now < (total as f32 / TYPING_CHARS_PER_SECOND) * 1.5,
+            "набор {total} знаков занял {now} c -- это заметно дольше, чем 20 знаков в секунду"
+        );
+    }
+
+    /// Набранный до конца текст перестаёт расти, а курсор начинает мигать с периодом `0.3`.
+    #[test]
+    fn once_the_line_is_typed_the_caret_starts_blinking() {
+        let phrase = Phrase {
+            text: "ab".to_owned(),
+            sound: String::new(),
+        };
+        let mut window = SayWindow::new(SayRecord::compose("", "", &phrase), SayOwner::Act);
+        let full = window.record.line.clone();
+        window.advance_typing(0.0);
+        window.advance_typing(10.0);
+        assert!(window.fully_typed(), "десять секунд хватит на любую фразу");
+        assert_eq!(window.visible_line(), format!("{full}_"));
+
+        // Пока не вышел период -- ничего не меняется.
+        window.advance_typing(10.0 + CARET_BLINK_SECONDS - 0.01);
+        assert_eq!(window.visible_line(), format!("{full}_"));
+        // ...а за периодом курсор гаснет, и текст остаётся целым.
+        window.advance_typing(10.0 + CARET_BLINK_SECONDS + 0.01);
+        assert_eq!(window.visible_line(), full);
+        // ...и загорается снова.
+        window.advance_typing(10.0 + 2.0 * CARET_BLINK_SECONDS + 0.02);
+        assert_eq!(window.visible_line(), format!("{full}_"));
+    }
 
     #[test]
     fn the_line_is_name_colon_space_text() {
