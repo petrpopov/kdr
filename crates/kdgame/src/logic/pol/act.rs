@@ -49,7 +49,8 @@
 //! | `camfollow` | real, never finishes and never counts | S7 adds the camera |
 //! | `sscene` | real decorator: runs its inner act, one event per mode change | S8 adds curtains, `anispeed`, muting |
 //! | `open`/`close` | ⭐ C2: real — the DOOR hands `start` the duration ([`super::act_entity`]) | the duration itself, once a door can animate |
-//! | `walk`/`run`/`movie`/… | stub, finishes in its first `update` | S6/S7 make them last as long as the world takes |
+//! | `walk`/`run`/`crawl`(`z`) | ⭐ D1: real — lasts exactly as long as the WALK does ([`super::act_move`]) | — |
+//! | `movie`/… | stub, finishes in its first `update` | later sessions make them last as long as the world takes |
 //! | everything instant (`say`, `spawnz`, `exp`, …) | faithful timing already | C1–C3 hang the real effect on the same call |
 //!
 //! Since task C0 an act is also handed a [`world`](super::world::ScriptWorld) beside the log — the
@@ -62,7 +63,10 @@
 //! * C2 — [`super::act_entity`]: `spawnz`, `disappear`, `destruct`, `open`, `close`, the three
 //!   `*_hero` verbs — and `open`/`close` are the only ones whose TIMING the world decides;
 //! * C3 — [`super::act_campaign`]: `enable_level`, `disable_level`, `phase`, `level`, `movie`,
-//!   `wingame`/`loosegame`.
+//!   `wingame`/`loosegame`;
+//! * D1 — [`super::act_move`]: `walk`, `run`, `crawl`, `walkz`, `runz`, `crawlz`. Unlike all of the
+//!   above these are LASTING, and both halves of the original's own shape are here: `start` asks
+//!   the world for a walk, `update` asks it whether that walk is over.
 //!
 //! Everything else in the table above is still exactly the stub it describes.
 //!
@@ -301,6 +305,15 @@ enum Timing {
     /// down. `update` (`0x630040`) then subtracts `dt` exactly as `wait` does. See
     /// [`super::act_entity`]'s module doc.
     Door { remaining: f32 },
+    /// ⭐ D1: `walk`/`run`/`crawl` and their `z` forms — `PoL::MovePersonAct`. The FIRST verb whose
+    /// end is decided by the world rather than by a clock: `start` (`0x633810`) either creates a
+    /// move activity or does not, and `update` (`0x633AB0`) asks that activity whether it is still
+    /// running, with **no timeout at all**. `None` is every one of `start`'s five silent give-ups,
+    /// and finishes the act in its first `update` — the original's own `if (activity == 0)` falling
+    /// through to `done = 1`. See [`super::act_move`]'s module doc.
+    Move {
+        started: Option<super::world::ScriptMove>,
+    },
 }
 
 /// One verb of the language: a stub that logs its call, plus the real timing of the three verbs
@@ -339,6 +352,9 @@ impl LeafAct {
             // C2: `PoL::DoorAct`'s constructor `sub_62FF20` leaves `+24` (the remainder) at 0 and
             // `start` fills it in — so does this.
             ActVerbKind::Open | ActVerbKind::Close => Timing::Door { remaining: 0.0 },
+            // D1: `PoL::MovePersonAct`'s constructor leaves `+64` (the activity) null and `start`
+            // fills it in -- so does this.
+            verb if super::act_move::is_move_verb(verb) => Timing::Move { started: None },
             _ => Timing::Instant,
         };
         Self {
@@ -371,6 +387,12 @@ impl Act for LeafAct {
             Timing::Door { .. } => {
                 let seconds = super::act_entity::door_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Door { remaining: seconds };
+            }
+            // ⭐ D1: `PoL::MovePersonAct::start` 0x633810 finds the body, resolves the target,
+            // builds the path and creates the move activity -- or gives up, silently.
+            Timing::Move { .. } => {
+                let started = super::act_move::move_start(self.verb, &self.args, ctx);
+                self.timing = Timing::Move { started };
             }
             Timing::Instant | Timing::Wait { .. } | Timing::CamFollow => {}
         }
@@ -413,6 +435,13 @@ impl Act for LeafAct {
                 if *remaining <= 0.0 {
                     self.done = true;
                 }
+            }
+            // ⭐ D1: `PoL::MovePersonAct::update` 0x633AB0 -- ask the activity whether it is still
+            // running, and on the frame it is not, put the saved movement parameters back and
+            // finish. `dt` takes no part: a walk is measured by the walk, not by the clock.
+            Timing::Move { started } => {
+                let started = *started;
+                self.done = super::act_move::move_update(started, ctx);
             }
         }
     }

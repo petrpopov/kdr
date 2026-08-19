@@ -133,6 +133,26 @@ impl ScriptWorld for SpyWorld {
         self.calls.push("end_game");
         self.ended.push(win);
     }
+
+    /// D1 к задаче C3 отношения не имеет: «никто не пошёл», акт движения кончается на первом
+    /// же `update`.
+    fn script_move(
+        &mut self,
+        _sys_id: &str,
+        _target: kdgame::logic::pol::world::MoveTarget<'_>,
+        _gait: kdgame::logic::pol::world::MoveGait,
+    ) -> Option<kdgame::logic::pol::world::ScriptMove> {
+        self.calls.push("script_move");
+        None
+    }
+
+    fn script_move_running(&self, _body: usize) -> bool {
+        false
+    }
+
+    fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {
+        self.calls.push("script_move_finish");
+    }
 }
 
 /// Разобрать исходник и собрать реестр именованных актов.

@@ -26,6 +26,87 @@
 //! prohibition 2); the verb stays a stub and the debt is a line in `PLAN.md`.
 
 use crate::logic::alignment::Relation;
+use crate::logic::movepoints::{Gait, Stance};
+
+/// ⭐ **Task D1.** Where a scripted walk is sent — the two forms the language has for saying it.
+///
+/// `[ПСК]` `PoL::MovePersonAct` keeps both in the same object: `+24`/`+28` are the coordinates,
+/// `+36` the zone name, and `+50` the flag that says which of the two `start` should believe
+/// (`docs/audit/recon-script-04-acts.md` §Q5, step 2). The port makes the flag the discriminant
+/// instead of carrying three fields and a boolean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveTarget<'a> {
+    /// `walk(who, x, y)` / `run` / `crawl` — a pair of grid coordinates, which `start` checks
+    /// against the grid's own size (`0 <= x < width`, `0 <= y < height`) before doing anything else.
+    Cell { x: i32, y: i32 },
+    /// `walkz(who, zone)` / `runz` / `crawlz` — the NAME of a labelled grid cell, resolved by
+    /// `sub_633720` ([`crate::logic::grid::Grid::named_cell`]). A name nothing carries finishes the
+    /// act on the spot, silently.
+    Zone(&'a str),
+}
+
+/// ⭐ **Task D1.** Which of the three gaits the verb asks for — the index `PoL::MovePersonAct`
+/// keeps in `+32` and uses as `3 * gait` into the movement-parameter table.
+///
+/// **The table itself has now been read out of the image** (`[ДАН]` bytes at VA `0x70AAD8`, 36 of
+/// them, three rows of three dwords; recon `docs/audit/recon-script-04-acts.md` §5 listed it as
+/// unread). `start` (`0x633810`) applies each column through a different setter:
+///
+/// | `3 * gait` column | setter | writes | `walk` (0) | `run` (1) | `crawl` (2) |
+/// |---|---|---|---|---|---|
+/// | `dword_70AAD8` | `sub_545FC0` | `GraphHuman+48`, the tactical stance | `2` | `2` | **`1`** |
+/// | `dword_70AADC` | `sub_545F70` | `GraphHuman+44`, the gait | `2` | **`1`** | `2` |
+/// | `dword_70AAE0` | `sub_5460C0` | `GraphHuman+52`, the standing sub-mode | `2` | `2` | `2` |
+///
+/// Every reader of `+48` in the image tests it strictly `== 1`
+/// ([`Stance`]'s own doc), and every reader of `+44` tests `== 1` for "running" — so the rows say,
+/// in order: walk standing, RUN standing, walk CROUCHED. The third column never varies and is the
+/// value the `GraphHuman` constructor already writes (`sub_545720`), i.e. the port has nothing to
+/// reproduce for it.
+///
+/// ⚠️ `sub_545F70` applies the run VETO (`sub_514A70`) to whatever it is handed, exactly as the
+/// player's own gait button does, so `run(...)` on a body that may not run walks instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveGait {
+    /// Row 0 — stance `2`, gait `2`.
+    Walk,
+    /// Row 1 — stance `2`, gait `1`.
+    Run,
+    /// Row 2 — stance **`1`** (crouched), gait `2`. `[ДАН]` 0 occurrences in the shipped campaign.
+    Crawl,
+}
+
+impl MoveGait {
+    /// The row of the table above, as this port's own two posture types.
+    #[must_use]
+    pub const fn parameters(self) -> (Gait, Stance) {
+        match self {
+            MoveGait::Walk => (Gait::Walk, Stance::SimpleStand),
+            MoveGait::Run => (Gait::Run, Stance::SimpleStand),
+            MoveGait::Crawl => (Gait::Walk, Stance::Crouch),
+        }
+    }
+}
+
+/// ⭐ **Task D1.** What [`ScriptWorld::script_move`] hands back when a walk really began — the act's
+/// own `+64` (the `MoveActivity`) and `+52/+56/+60` (the three parameters it overwrote), rolled
+/// into one value.
+///
+/// The saved parameters live in the ACT rather than in the world because that is where the original
+/// keeps them: `start` (`0x633810`) reads the mover's `+44`/`+48`/`+52` into the act's own fields
+/// before writing the gait row over them, and `update` (`0x633AB0`) puts them back the moment the
+/// activity stops. A walk the act never started has nothing to put back, which is why this is
+/// wrapped in an `Option` at the call site rather than carrying a "did it run" flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScriptMove {
+    /// Which body is walking. ≙ the act's `+68` (`HumanEntity*`); in this port a body is an index
+    /// into `crate::level::scene::GameScene::population_placements`.
+    pub body: usize,
+    /// ≙ the act's `+60` — the gait the body had before the verb overwrote it.
+    pub saved_gait: Gait,
+    /// ≙ the act's `+52` — the tactical stance it had.
+    pub saved_stance: Stance,
+}
 
 /// Everything an act can touch in the world. ≙ the globals through which the original's acts reach
 /// the level: the entity registry (`sub_5C6A50`), the spawner (`dword_70FD74`), the faction manager
@@ -93,6 +174,54 @@ pub trait ScriptWorld {
 
     /// ≙ `WinGameAct` / `LooseGameAct`: raise the "the game is over" flag.
     fn end_game(&mut self, win: bool);
+
+    // --- D1: scripted movement ----------------------------------------------
+
+    /// ⭐ **Task D1.** ≙ `PoL::MovePersonAct::start` (`0x633810`), all seven of its steps
+    /// (`docs/audit/recon-script-04-acts.md` §Q5):
+    ///
+    /// 1. find the body by `sys_id` (`sub_5C6A50`, a sweep over the level's entities comparing
+    ///    `entity->info->sysId`, not a name);
+    /// 2. for a [`MoveTarget::Zone`], resolve the name to coordinates (`sub_633720`);
+    /// 3. check `0 <= x < width` and `0 <= y < height`;
+    /// 4. if the body already stands there, give up;
+    /// 5. build the path (`sub_55C2E0`) — **an empty path gives up too, silently and with no
+    ///    error of any kind**;
+    /// 6. overwrite the mover's three movement parameters from the `3 * gait` row
+    ///    ([`MoveGait`]), keeping what was there;
+    /// 7. create the move activity (`sub_5AD870(entity, path, 0x80020)`).
+    ///
+    /// `None` is every one of those give-ups, and the act is then finished by its first `update` —
+    /// the original's own `if (activity == 0) done = 1`. `Some` carries what step 6 saved, for
+    /// [`Self::script_move_finish`] to put back.
+    ///
+    /// ⭐ **A scripted walk spends no movement points and is limited by none.** The word
+    /// `0x80020` carries neither `UpdateMPDrv` (`0x1`) nor `MPLimitDrv` (`0x4`) nor `StepLimitDrv`
+    /// (`0x8`) — see [`crate::logic::activity::MASK_MOVE_SCRIPT`] and its three neighbours for the
+    /// `test bl, N` behind each. So a cutscene moves a body that has nothing left, and moves it the
+    /// whole way.
+    fn script_move(
+        &mut self,
+        sys_id: &str,
+        target: MoveTarget<'_>,
+        gait: MoveGait,
+    ) -> Option<ScriptMove>;
+
+    /// ⭐ **Task D1.** ≙ the question `PoL::MovePersonAct::update` (`0x633AB0`) opens with:
+    /// `activity->isRunning()`. `true` means the act stays; `false` means this frame is its last.
+    ///
+    /// ⚠️ **There is no timeout.** The original has none, and an act whose walk never ends holds
+    /// the whole queue for ever — which is a property of the data, not a bug to guard against here.
+    fn script_move_running(&self, body: usize) -> bool;
+
+    /// ⭐ **Task D1.** ≙ the rest of `PoL::MovePersonAct::update` (`0x633AB0`) once the activity has
+    /// stopped: put the three saved movement parameters back on the mover
+    /// (`sub_545F70`/`sub_545FC0`/`sub_5460C0` with the act's own `+52/+56/+60`) and let the
+    /// activity go.
+    ///
+    /// Called exactly once per walk that really started, in the frame `script_move_running` first
+    /// answers `false`.
+    fn script_move_finish(&mut self, handle: ScriptMove);
 }
 
 /// The world that is not there: the campaign ticks outside a level too, and in every unit test.
@@ -147,4 +276,21 @@ impl ScriptWorld for NoWorld {
     fn play_movie(&mut self, _name: &str) {}
 
     fn end_game(&mut self, _win: bool) {}
+
+    /// Nobody to find, so nothing walks — the same answer the original gives for a `sys_id` no
+    /// entity carries, and the act is done on its first `update`.
+    fn script_move(
+        &mut self,
+        _sys_id: &str,
+        _target: MoveTarget<'_>,
+        _gait: MoveGait,
+    ) -> Option<ScriptMove> {
+        None
+    }
+
+    fn script_move_running(&self, _body: usize) -> bool {
+        false
+    }
+
+    fn script_move_finish(&mut self, _handle: ScriptMove) {}
 }
