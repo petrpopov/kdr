@@ -12,6 +12,7 @@
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::logic::pol::world::NoWorld;
 use kdgame::logic::turn;
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
@@ -321,7 +322,7 @@ fn the_squad_reaches_hero_conditions() {
         without.fired().is_empty(),
         "...and must not, when the squad holds nobody called `player`"
     );
-    without.tick(0.05);
+    without.tick(0.05, &mut NoWorld);
     assert!(without.fired().is_empty());
 }
 
@@ -603,8 +604,8 @@ fn a_fired_act_runs_over_frames_and_not_inside_the_signal() {
         Some(0),
         "the signal queues the act; it does not run it"
     );
-    campaign.tick(0.05);
-    campaign.tick(0.05);
+    campaign.tick(0.05, &mut NoWorld);
+    campaign.tick(0.05, &mut NoWorld);
     assert_eq!(campaign.counter("c"), Some(1));
 }
 
@@ -650,7 +651,7 @@ fn a_counter_moved_by_an_act_wakes_a_comparison() {
 
 fn run_frames(campaign: &mut PolRuntime, frames: usize) {
     for _ in 0..frames {
-        campaign.tick(0.05);
+        campaign.tick(0.05, &mut NoWorld);
     }
 }
 

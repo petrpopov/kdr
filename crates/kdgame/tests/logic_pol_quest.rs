@@ -26,6 +26,7 @@ use kdgame::logic::pol::registry::{Registry, RegistryBuilder};
 use kdgame::logic::pol::sched::ActQueue;
 use kdgame::logic::pol::signal::SignalKind;
 use kdgame::logic::pol::task::{TaskKind, TaskState};
+use kdgame::logic::pol::world::NoWorld;
 use shipped_corpus::game_dir;
 use std::path::PathBuf;
 
@@ -99,7 +100,7 @@ impl Campaign {
     /// quests, queue whatever THAT fired.
     fn tick(&mut self) {
         self.pump();
-        self.queue.tick(DT);
+        self.queue.tick(DT, &mut NoWorld);
         let Campaign {
             registry,
             queue,

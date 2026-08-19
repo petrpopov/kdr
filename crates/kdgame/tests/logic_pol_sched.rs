@@ -14,10 +14,12 @@
 //! * `start()` и первый `update()` — в разных кадрах;
 //! * очередь верхнего уровня крутит только голову.
 
+use kdgame::logic::alignment::Relation;
 use kdgame::logic::pol::act::{ActMap, ActResolver};
 use kdgame::logic::pol::ast::Decl;
 use kdgame::logic::pol::parse_str;
 use kdgame::logic::pol::sched::ActQueue;
+use kdgame::logic::pol::world::{NoWorld, ScriptWorld};
 
 /// Сколько кадров тест готов ждать, прежде чем признать акт зависшим.
 const FRAME_LIMIT: u64 = 4000;
@@ -61,7 +63,7 @@ fn run_to_empty(queue: &mut ActQueue, dt: f32) -> u64 {
             "очередь не опустела за {FRAME_LIMIT} кадров: {:?}",
             queue.log().texts()
         );
-        queue.tick(dt);
+        queue.tick(dt, &mut NoWorld);
     }
     queue.frame()
 }
@@ -163,7 +165,7 @@ fn a_lone_camfollow_never_finishes_and_jams_the_queue() {
     const SOURCE: &str = "lone_follow = camfollow(specops_3);";
     let mut queue = queue(SOURCE, &["lone_follow"]);
     for _ in 0..1000 {
-        queue.tick(0.25);
+        queue.tick(0.25, &mut NoWorld);
     }
     assert_eq!(
         queue.len(),
@@ -185,7 +187,7 @@ fn a_parallel_of_only_camfollows_never_finishes() {
     const SOURCE: &str = "two_follows = (camfollow(a) | camfollow(b));";
     let mut queue = queue(SOURCE, &["two_follows"]);
     for _ in 0..200 {
-        queue.tick(0.25);
+        queue.tick(0.25, &mut NoWorld);
     }
     assert_eq!(queue.len(), 1);
     assert_eq!(queue.log().texts(), ["camfollow(a)", "camfollow(b)"]);
@@ -217,7 +219,7 @@ fn sequential_waits_for_the_previous_act() {
 fn the_sequential_guard_drops_a_sequence_that_could_never_finish() {
     const SOURCE: &str = "doomed = camfollow(a) & camfollow(b);";
     let mut queue = queue(SOURCE, &["doomed"]);
-    queue.tick(0.25);
+    queue.tick(0.25, &mut NoWorld);
     assert!(queue.is_empty(), "гард обязан снять акт в первом же кадре");
     assert!(
         queue.log().is_empty(),
@@ -240,7 +242,7 @@ fn start_and_the_first_update_are_two_different_frames() {
     const SOURCE: &str = "one_shot = disappear(controller);";
     let mut queue = queue(SOURCE, &["one_shot"]);
 
-    queue.tick(0.25);
+    queue.tick(0.25, &mut NoWorld);
     assert!(queue.head_started(), "первый кадр обязан быть стартом");
     assert!(
         queue.log().is_empty(),
@@ -249,7 +251,7 @@ fn start_and_the_first_update_are_two_different_frames() {
     );
     assert_eq!(queue.len(), 1);
 
-    queue.tick(0.25);
+    queue.tick(0.25, &mut NoWorld);
     assert_eq!(queue.log().texts(), ["disappear(controller)"]);
     assert!(queue.is_empty());
     assert_eq!(queue.drained_count(), 1);
@@ -265,12 +267,12 @@ fn the_frame_that_starts_an_act_does_not_feed_its_timer() {
     const SOURCE: &str = "patient = wait(1);";
     let mut queue = queue(SOURCE, &["patient"]);
 
-    queue.tick(100.0);
+    queue.tick(100.0, &mut NoWorld);
     assert!(queue.head_started());
     assert_eq!(queue.len(), 1, "стокадровый кадр старта съел ожидание");
 
     for _ in 0..4 {
-        queue.tick(0.25);
+        queue.tick(0.25, &mut NoWorld);
     }
     assert!(queue.is_empty());
     assert_eq!(queue.time() - 100.0, 1.0, "ожидание должно быть ровно 1 с");
@@ -294,7 +296,7 @@ fn only_the_head_of_the_queue_runs() {
 
     // Кадр 1 — старт `slow`, кадры 2..4 — три четверти его секунды.
     for _ in 0..4 {
-        queue.tick(0.25);
+        queue.tick(0.25, &mut NoWorld);
     }
     assert_eq!(queue.len(), 2, "`slow` ещё идёт");
     assert_eq!(
@@ -322,7 +324,7 @@ fn a_jammed_head_blocks_everything_behind_it() {
     ";
     let mut queue = queue(SOURCE, &["jam", "next"]);
     for _ in 0..200 {
-        queue.tick(0.25);
+        queue.tick(0.25, &mut NoWorld);
     }
     assert_eq!(queue.len(), 2);
     assert_eq!(queue.log().texts(), ["camfollow(specops_3)"]);
@@ -508,10 +510,169 @@ fn only_wingame_reports_that_it_ends_the_game() {
         ordinary = say(a,b);
     ";
     let mut winner = queue(SOURCE, &["victory"]);
-    winner.tick(0.25);
+    winner.tick(0.25, &mut NoWorld);
     assert!(winner.head_ends_game());
 
     let mut plain = queue(SOURCE, &["ordinary"]);
-    plain.tick(0.25);
+    plain.tick(0.25, &mut NoWorld);
     assert!(!plain.head_ends_game());
+}
+
+// ---------------------------------------------------------------------------
+// C0: мир доходит до акта — и ни один глагол его пока не трогает
+// ---------------------------------------------------------------------------
+
+/// Мир-шпион: записывает имя КАЖДОГО вызванного метода и больше ничего не делает.
+///
+/// Задача C0 — только провод: `ScriptWorld` проложен от `GameScene::pump_campaign` через
+/// `PolRuntime::tick` и `ActQueue::tick` в `ActCtx`, но ни один глагол его ещё не зовёт
+/// (`docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`, решения 1 и 2).
+#[derive(Debug, Default)]
+struct SpyWorld {
+    calls: Vec<&'static str>,
+}
+
+impl ScriptWorld for SpyWorld {
+    fn spawn_by_sys_id(&mut self, _sys_id: &str) -> usize {
+        self.calls.push("spawn_by_sys_id");
+        0
+    }
+
+    fn disappear(&mut self, _sys_id: &str) -> usize {
+        self.calls.push("disappear");
+        0
+    }
+
+    fn destruct(&mut self, _name: &str) {
+        self.calls.push("destruct");
+    }
+
+    fn door(&mut self, _name: &str, _open: bool) -> f32 {
+        self.calls.push("door");
+        0.0
+    }
+
+    fn squad_size(&self) -> usize {
+        0
+    }
+
+    fn grant_experience(&mut self, _per_member: &[i32]) {
+        self.calls.push("grant_experience");
+    }
+
+    fn give(&mut self, _item: &str, _to: Option<&str>) {
+        self.calls.push("give");
+    }
+
+    fn give_money(&mut self, _amount: i32) {
+        self.calls.push("give_money");
+    }
+
+    fn set_alignment(&mut self, _a: &str, _b: &str, _relation: Relation) {
+        self.calls.push("set_alignment");
+    }
+
+    fn roster_set(&mut self, _sys_id: &str, _allowed: bool) {
+        self.calls.push("roster_set");
+    }
+
+    fn squad_add(&mut self, _sys_id: &str) -> bool {
+        self.calls.push("squad_add");
+        false
+    }
+
+    fn squad_remove(&mut self, _sys_id: &str) -> bool {
+        self.calls.push("squad_remove");
+        false
+    }
+
+    fn refresh_exit_mask(&mut self) {
+        self.calls.push("refresh_exit_mask");
+    }
+
+    fn request_level(&mut self, _destination: &str) {
+        self.calls.push("request_level");
+    }
+
+    fn play_movie(&mut self, _name: &str) {
+        self.calls.push("play_movie");
+    }
+
+    fn end_game(&mut self, _win: bool) {
+        self.calls.push("end_game");
+    }
+}
+
+/// Мир ДОХОДИТ до тела акта, и на нём пока ноль вызовов.
+///
+/// Тест сторожит обе половины шва разом:
+///
+/// * провод есть — цепочка `ActQueue::tick(dt, world)` → `ActCtx` компилируется и крутится с
+///   ЧУЖИМ миром, не только с [`NoWorld`];
+/// * поведение не менялось — все шестнадцать глаголов, которые сессия C будет оживлять,
+///   отработали как заглушки: очередь опустела, лог полон, счётчик шпиона пуст.
+///
+/// ⚠️ Он обязан покраснеть в C1–C3: как только `exp`/`give`/`disappear` начнут звать мир,
+/// «ноль вызовов» станет неправдой, и строчку `assert` придётся переписать под настоящие вызовы.
+/// Это и есть смысл теста — он отмечает границу между «провод» и «эффект».
+#[test]
+fn the_world_reaches_the_act_body_and_no_verb_touches_it_yet() {
+    const SOURCE: &str = "
+        world_verbs =
+            disappear(controller) &
+            spawnz(specops) &
+            destruct(barrel) &
+            open(gate) &
+            close(gate) &
+            exp(200) &
+            money(50) &
+            give(pistol) &
+            alignment(bar_guard,player,enemy) &
+            force_add_hero(loris) &
+            remove_hero(loris) &
+            enable_level(plaza) &
+            disable_level(sewer) &
+            movie(intro) &
+            level(china_town) &
+            wingame;
+    ";
+
+    let mut queue = queue(SOURCE, &["world_verbs"]);
+    let mut spy = SpyWorld::default();
+    while !queue.is_empty() {
+        assert!(
+            queue.frame() < FRAME_LIMIT,
+            "очередь не опустела за {FRAME_LIMIT} кадров: {:?}",
+            queue.log().texts()
+        );
+        queue.tick(0.25, &mut spy);
+    }
+
+    assert_eq!(
+        queue.log().texts(),
+        [
+            "disappear(controller)",
+            "spawnz(specops)",
+            "destruct(barrel)",
+            "open(gate)",
+            "close(gate)",
+            "exp(200)",
+            "money(50)",
+            "give(pistol)",
+            "alignment(bar_guard,player,enemy)",
+            "force_add_hero(loris)",
+            "remove_hero(loris)",
+            "enable_level(plaza)",
+            "disable_level(sewer)",
+            "movie(intro)",
+            "level(china_town)",
+            "wingame",
+        ],
+        "заглушки перестали быть заглушками, а C0 их не трогала"
+    );
+    assert_eq!(
+        spy.calls,
+        Vec::<&'static str>::new(),
+        "задача C0 не оживляет ни одного глагола, а мир уже кто-то позвал"
+    );
 }
