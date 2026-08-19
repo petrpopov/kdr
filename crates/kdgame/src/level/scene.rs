@@ -24429,6 +24429,90 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(!scene.try_select(victim), "and it must not be selectable");
     }
 
+    /// ⭐ C5: тело, снятое с уровня `disappear(X)`, перестаёт РИСОВАТЬСЯ — и заявка на это уходит
+    /// по индексу РИСУЕМОГО тела, а не по индексу тела.
+    ///
+    /// ⛔ Карта выбрана не случайно. На `h_house` обе нумерации совпадают (`31` = `31`), и тест,
+    /// который перепутал бы их, там прошёл бы зелёным. Поэтому путь тот же, каким пойман живой
+    /// дефект 2026-08-16 (`walking_after_a_level_transition_moves_the_body_on_screen_too`):
+    /// перейти на `china_town`, где три торговца не рисуются вовсе и нумерации расходятся, и взять
+    /// тело, у которого они РАЗНЫЕ. Мутант «отдавать индекс тела как есть» тест не переживёт.
+    ///
+    /// Проверяется то, что уходит в рендер ([`GameScene::take_character_pushes`] — единственный
+    /// сборщик, из которого `render` раздаёт пуши), потому что GPU в тесте недоступен.
+    #[test]
+    fn a_vanished_body_stops_being_drawn_at_its_own_drawn_index() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        if walk_the_party_onto_a_crossing(&mut scene).is_none() {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        }
+        let mut arrived = scene
+            .arrive_through_exit(1, None)
+            .expect("h_house's exit 1 leads to china_town, which ships a map");
+        assert_eq!(arrived.level_name, "china_town");
+
+        // Первый кадр карты забирает всё, что накопилось на загрузке: дальше сравнивать не с чем,
+        // если в списке уже что-то лежит.
+        let initial = arrived.take_character_pushes();
+        assert!(
+            initial.visibility.is_empty(),
+            "свежая карта рисует всех, кого ей дали -- прятать некого"
+        );
+
+        // Тело, у которого нумерации РАСХОДЯТСЯ: без него тест ничего не доказывает.
+        let (victim, drawn) = arrived
+            .population_placements()
+            .iter()
+            .enumerate()
+            .find_map(|(index, _)| {
+                let drawn = arrived.drawn_body(index)?;
+                (drawn != index).then_some((index, drawn))
+            })
+            .expect("china_town пропускает трёх торговцев -- тела после них смещены");
+        let characters = arrived.prepared().characters.len();
+        eprintln!(
+            "china_town: placements={} characters={characters} victim=#{victim} drawn=#{drawn}",
+            arrived.population_placements().len(),
+        );
+
+        // ⭐ То единственное, что делает `ScriptWorld::disappear` (задача C4).
+        arrived.population_placements[victim].vanished = true;
+
+        let pushes = arrived.take_character_pushes();
+        assert_eq!(
+            pushes.visibility,
+            vec![(drawn, false)],
+            "заявка обязана уйти по индексу РИСУЕМОГО тела {drawn}, а не по индексу тела {victim}"
+        );
+        assert!(
+            drawn < characters,
+            "и этот индекс обязан адресовать существующую фигуру ({characters} рисуемых)"
+        );
+
+        // Заявка одноразовая: флаг у прохода отрисовки залипающий, второй кадр молчит.
+        assert!(
+            arrived.take_character_pushes().visibility.is_empty(),
+            "второй кадр не должен слать ту же заявку заново"
+        );
+
+        // Тело, которое не рисуется вовсе, не даёт слепого пуша в чужой слот -- ровно то, чем был
+        // дефект 2026-08-16.
+        let trader = arrived
+            .population_placements()
+            .iter()
+            .position(|placement| placement.section == Section::Traders)
+            .expect("china_town ships traders");
+        assert_eq!(arrived.drawn_body(trader), None, "торговец не рисуется");
+        arrived.population_placements[trader].vanished = true;
+        assert!(
+            arrived.take_character_pushes().visibility.is_empty(),
+            "у нерисуемого тела нечего прятать, и пуш уходил бы в чужой слот"
+        );
+    }
+
     /// M5.4 review fix #4: [`GameScene::occupancy_by_hex`] must mark every non-trader placement's
     /// OWN hex with its OWN placement index -- the exact `occupant` data
     /// [`PassField::compute`]/[`PassField::border`] consume (task brief requirement 6).
