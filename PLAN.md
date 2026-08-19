@@ -73,7 +73,8 @@
 
 | # | задача | размер |
 |---|---|---|
-| 0 | ⚠️ **Красный тест теней** `level_shadows::a_real_characters_shadow_extents_…` — падал ДО сессии C, доказано прогоном на `2b658cf`. `docs/bugs/2026-08-19-shadow-extents-test-red-before-session-c.md` | S |
+| 0 | ⚠️ **Бот идёт в клетку, ЗАНЯТУЮ целью, и теряет ход** — 0–2 бота из 5 ходят на `china_town`. Дефект старше вехи S. ⛔ Первый шаг — РАЗВЕДКА `sub_55CC20`/`sub_55CAA0` (`PassFieldCalcer`): её не читал ни один отчёт. `docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md` | M |
+| 0b | ⚠️ **Красный тест теней** `level_shadows::a_real_characters_shadow_extents_…` — падал ДО сессии C, доказано прогоном на `2b658cf`. `docs/bugs/2026-08-19-shadow-extents-test-red-before-session-c.md` | S |
 | 1 | **D1** — новая игра: `startlevel.txt`, фаза, создание героя и отряда. Разведка `docs/audit/recon-d1-new-game-and-squad.md` | M |
 | 2 | **Звук роликов** — порт `.ogg` не читает вовсе | M |
 | 3 | **Граната по параболе** — модель гранаты по пресету `TracerParabolaModel`, детонация по прилёте | M |
