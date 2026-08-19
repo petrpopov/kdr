@@ -24,6 +24,7 @@
 //! | [`sched`] | the queue of top-level acts; only its head runs | `sub_5C27D0`, singleton `dword_7112C0` |
 //! | [`registry`] | one namespace for the campaign, name resolution as a phase | `dword_711328` |
 //! | [`cond`], [`counter`], [`signal`] | the subscription graph and its leaves | `PoL::Condition` &co. |
+//! | [`act_cam`] | what `camfocus`/`camfollow` do to the CAMERA | `PoL::{CameraFocus,CamFollow}Act` |
 //! | [`death_place`] | ⭐ where each named body died — what `camfocus`'s second resolution step reads | `PoL::TaskDatabase + 0x3C` |
 //! | [`journal`] | the quest log `addrec`/`eraserec` write | `DiaryManagerImp`, `sub_5CB7C0` |
 //! | [`quest`] | the ten-state machine, its five handler edges and `qsend` | `PoL::Quest`, `sub_625E10` |
@@ -54,6 +55,7 @@
 //! parsed BEFORE the game announces a level, and no automatic check can see it if they are not.
 
 pub mod act;
+pub mod act_cam;
 pub mod act_campaign;
 pub mod act_entity;
 pub mod act_world;

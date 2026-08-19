@@ -45,8 +45,8 @@
 //! | verb | here | later |
 //! |---|---|---|
 //! | `wait(N)` | real, N seconds | — |
-//! | `camfocus` | real, 0.5 s | S7 adds the target lookup |
-//! | `camfollow` | real, never finishes and never counts | S7 adds the camera |
+//! | `camfocus` | real, 0.5 s, ⭐ D2: the target lookup and the flight ([`super::act_cam`]) | — |
+//! | `camfollow` | real, never finishes and never counts; ⭐ D2: it really aims, every frame | — |
 //! | `sscene` | real decorator: runs its inner act, one event per mode change | S8 adds curtains, `anispeed`, muting |
 //! | `open`/`close` | ⭐ C2: real — the DOOR hands `start` the duration ([`super::act_entity`]) | the duration itself, once a door can animate |
 //! | `walk`/`run`/`movie`/… | stub, finishes in its first `update` | S6/S7 make them last as long as the world takes |
@@ -62,15 +62,20 @@
 //! * C2 — [`super::act_entity`]: `spawnz`, `disappear`, `destruct`, `open`, `close`, the three
 //!   `*_hero` verbs — and `open`/`close` are the only ones whose TIMING the world decides;
 //! * C3 — [`super::act_campaign`]: `enable_level`, `disable_level`, `phase`, `level`, `movie`,
-//!   `wingame`/`loosegame`.
+//!   `wingame`/`loosegame`;
+//! * ⭐ D2 — [`super::act_cam`]: `camfocus`, `camfollow` — the only two verbs whose work is split
+//!   across `start` AND `update`, which is why they are hooked from [`Timing`] rather than from the
+//!   `perform` line.
 //!
 //! Everything else in the table above is still exactly the stub it describes.
 //!
-//! ⚠️ **One deliberate divergence in `camfocus`.** The original resolves its target three ways and,
-//! when all three miss, back-dates the start by 0.5 s so the act ends on its first `update`. With
-//! no world to look in, a faithful port of that branch would make `camfocus` instant ALWAYS and
-//! would silently shorten every scene in the campaign. The stub therefore assumes the target
-//! resolves; S7 adds the lookup and the miss branch together.
+//! ⭐ **The one deliberate divergence in `camfocus` is gone as of task D2.** The original resolves
+//! its target three ways and, when all three miss, back-dates the start by 0.5 s so the act ends on
+//! its first `update`. Task A4 had no world to look in, so a faithful port of that branch would
+//! have made `camfocus` instant ALWAYS and silently shortened every scene in the campaign; the stub
+//! therefore assumed the target resolves, and said so here. D2 added the lookup and the miss branch
+//! together, as that note required — see [`super::act_cam`] for both, and for the disassembly of
+//! the two tails of `0x633E20`.
 //!
 //! # Where the log is written
 //!
@@ -92,7 +97,8 @@ use std::collections::HashMap;
 pub const CAMFOCUS_SECONDS: f32 = 0.5;
 
 /// How hard `camfollow` pulls the camera, in seconds of smoothing — the immediate `0x3E4CCCCD` in
-/// `PoL::CamFollowAct::update` (0x631EA0). Nothing here uses it yet; S7 does.
+/// `PoL::CamFollowAct::update` (0x631EA0). D2 is what finally passes it to a camera, from
+/// [`super::act_cam::follow_update`].
 pub const CAMFOLLOW_SMOOTHING: f32 = 0.2;
 
 /// How deep [`build`] follows act references before it gives up. The original has no such limit and
@@ -293,9 +299,15 @@ enum Timing {
     /// `wait(N)` — `PoL::WaitAct` 0x62FEF0: `remaining -= dt`, done at `remaining <= 0`.
     Wait { remaining: f32 },
     /// `camfocus` — done when the clock has moved [`CAMFOCUS_SECONDS`] past `started_at`.
+    ///
+    /// D2: `started_at` is `now` when `start` found the target and `now − `[`CAMFOCUS_SECONDS`]
+    /// when it did not — `[ДИЗ]` `0x633F02 subss xmm0, [0x682ab4]`, which is how the original makes
+    /// a missed `camfocus` end on its first `update`.
     CamFocus { started_at: f32 },
-    /// `camfollow` — never done, never counted.
-    CamFollow,
+    /// `camfollow` — never done, never counted. D2: `attached` is what `start` (`0x631E70`) found,
+    /// and `update` (`0x631EA0`) checks the pointer it stored rather than looking the name up
+    /// again — so a body that was not there when the act began is never followed.
+    CamFollow { attached: bool },
     /// C2: `open(X)`/`close(X)` — `PoL::DoorAct`. The remainder is NOT known when the act is built:
     /// `start` (`0x62FFA0`) asks the door itself for it and only then is there anything to count
     /// down. `update` (`0x630040`) then subtracts `dt` exactly as `wait` does. See
@@ -335,7 +347,8 @@ impl LeafAct {
                 remaining: call.args.first().and_then(Arg::as_number).unwrap_or(0.0) as f32,
             },
             ActVerbKind::CamFocus => Timing::CamFocus { started_at: 0.0 },
-            ActVerbKind::CamFollow => Timing::CamFollow,
+            // `PoL::CamFollowAct`'s constructor leaves `+24` (the entity) null; so does this.
+            ActVerbKind::CamFollow => Timing::CamFollow { attached: false },
             // C2: `PoL::DoorAct`'s constructor `sub_62FF20` leaves `+24` (the remainder) at 0 and
             // `start` fills it in — so does this.
             ActVerbKind::Open | ActVerbKind::Close => Timing::Door { remaining: 0.0 },
@@ -365,14 +378,29 @@ impl Act for LeafAct {
     fn start(&mut self, ctx: &mut ActCtx<'_>) {
         self.started = true;
         match &mut self.timing {
-            // `CameraFocusAct::start` 0x633E20 stamps the clock and asks the camera to fly.
-            Timing::CamFocus { started_at } => *started_at = ctx.time,
+            // ⭐ D2: `CameraFocusAct::start` 0x633E20 resolves the target, stamps the clock and asks
+            // the camera to fly -- OR, when all three lookups miss, stamps the clock half a second
+            // in the PAST so the act is over on its first `update` (`0x633F02`). See
+            // [`super::act_cam::focus_start`].
+            Timing::CamFocus { started_at } => {
+                let found = super::act_cam::focus_start(&self.args, ctx);
+                *started_at = if found {
+                    ctx.time
+                } else {
+                    ctx.time - CAMFOCUS_SECONDS
+                };
+            }
+            // ⭐ D2: `CamFollowAct::start` 0x631E70 finds the body ONCE and remembers whether it
+            // was there; the aiming itself happens in every `update` below.
+            Timing::CamFollow { attached } => {
+                *attached = super::act_cam::follow_start(&self.args, ctx);
+            }
             // C2: `PoL::DoorAct::start` 0x62FFA0 moves the door and takes its duration back.
             Timing::Door { .. } => {
                 let seconds = super::act_entity::door_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Door { remaining: seconds };
             }
-            Timing::Instant | Timing::Wait { .. } | Timing::CamFollow => {}
+            Timing::Instant | Timing::Wait { .. } => {}
         }
     }
 
@@ -405,7 +433,11 @@ impl Act for LeafAct {
                     self.done = true;
                 }
             }
-            Timing::CamFollow => {}
+            // ⭐ D2: `CamFollowAct::update` 0x631EA0 re-aims EVERY frame and never sets `done` --
+            // the slot has no completion test in it at all.
+            Timing::CamFollow { attached } => {
+                super::act_cam::follow_update(&self.args, *attached, ctx);
+            }
             // C2: `PoL::DoorAct::update` 0x630040 is `wait`'s countdown over the remainder `start`
             // took off the door.
             Timing::Door { remaining } => {
@@ -426,7 +458,7 @@ impl Act for LeafAct {
     }
 
     fn is_terminating(&self) -> bool {
-        !matches!(self.timing, Timing::CamFollow)
+        !matches!(self.timing, Timing::CamFollow { .. })
     }
 
     fn is_game_ending(&self) -> bool {
