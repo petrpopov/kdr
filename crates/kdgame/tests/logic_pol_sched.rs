@@ -519,14 +519,15 @@ fn only_wingame_reports_that_it_ends_the_game() {
 }
 
 // ---------------------------------------------------------------------------
-// C0: мир доходит до акта — и ни один глагол его пока не трогает
+// C0/C3: мир доходит до акта — и его зовут ровно глаголы кампании
 // ---------------------------------------------------------------------------
 
 /// Мир-шпион: записывает имя КАЖДОГО вызванного метода и больше ничего не делает.
 ///
-/// Задача C0 — только провод: `ScriptWorld` проложен от `GameScene::pump_campaign` через
-/// `PolRuntime::tick` и `ActQueue::tick` в `ActCtx`, но ни один глагол его ещё не зовёт
+/// Задача C0 проложила провод: `ScriptWorld` идёт от `GameScene::pump_campaign` через
+/// `PolRuntime::tick` и `ActQueue::tick` в `ActCtx`
 /// (`docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`, решения 1 и 2).
+/// Задача C3 первой начала им пользоваться — из глаголов кампании.
 #[derive(Debug, Default)]
 struct SpyWorld {
     calls: Vec<&'static str>,
@@ -609,14 +610,18 @@ impl ScriptWorld for SpyWorld {
 ///
 /// * провод есть — цепочка `ActQueue::tick(dt, world)` → `ActCtx` крутится с ЧУЖИМ миром,
 ///   не только с [`NoWorld`];
-/// * ровно четыре глагола задачи C1 (`exp`, `money`, `give`, `alignment`) мир трогают, и в том
-///   порядке, в каком стоят в скрипте; ⛔ остальные двенадцать — ещё заглушки, и «ноль вызовов»
-///   для них по-прежнему обязано быть правдой.
+/// * граница «провод/эффект» видна поимённо, и порядок вызовов повторяет порядок глаголов в
+///   `&`-цепочке: четыре от задачи C1 (`exp`, `money`, `give`, `alignment`), затем пять от шести
+///   глаголов задачи C3 — `enable_level`/`disable_level` дают по пересчёту маски зон каждый
+///   (вторая половина `sub_549CF0`), `movie(intro)` — ролик без уровня после него,
+///   `level(china_town)` — запрос смены уровня, `wingame` — конец игры, и он приходит
+///   **вторым тактом** акта;
+/// * ⛔ семь глаголов задачи C2 (`disappear`, `spawnz`, `destruct`, `open`, `close`,
+///   `force_add_hero`, `remove_hero`) стоят в скрипте ПЕРВЫМИ и обязаны не звать мир вовсе —
+///   «ноль вызовов» для них по-прежнему правда.
 ///
-/// ⚠️ Он обязан краснеть на каждой задаче сессии C. C1 переписала список под свои четыре вызова;
-/// C2 (`disappear`/`spawnz`/`destruct`/`open`/`close`/`force_add_hero`/`remove_hero`) и
-/// C3 (`enable_level`/`disable_level`/`movie`/`level`/`wingame`) обязаны дописать свои —
-/// и НЕ обязаны трогать чужие строки.
+/// ⚠️ Он обязан краснеть на каждой задаче сессии C: это и есть его смысл. C1 и C3 свои строки уже
+/// вписали; C2 обязана дописать свои — и НЕ обязана трогать чужие.
 ///
 /// ⚠️ `squad_size` в списке нет намеренно: метод берёт `&self`, шпион его записать не может.
 /// Что размер отряда действительно спрашивается у мира, доказывает `logic_pol_world.rs`
@@ -679,11 +684,16 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
     assert_eq!(
         spy.calls,
         [
-            "grant_experience", // exp(200)
-            "give_money",       // money(50)
-            "give",             // give(pistol)
-            "set_alignment",    // alignment(bar_guard,player,enemy)
+            "grant_experience",  // exp(200)               C1
+            "give_money",        // money(50)              C1
+            "give",              // give(pistol)           C1
+            "set_alignment",     // alignment(...)         C1
+            "refresh_exit_mask", // enable_level(plaza)    C3
+            "refresh_exit_mask", // disable_level(sewer)   C3
+            "play_movie",        // movie(intro)           C3
+            "request_level",     // level(china_town)      C3
+            "end_game",          // wingame                C3, вторым тактом
         ],
-        "мир обязан слышать ровно четыре глагола C1 — не меньше и, пока C2/C3 не пришли, не больше"
+        "мир обязан слышать ровно глаголы C1 и C3 — не меньше и, пока C2 не пришла, не больше"
     );
 }

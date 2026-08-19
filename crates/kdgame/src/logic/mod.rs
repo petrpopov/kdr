@@ -25,6 +25,7 @@ pub mod blast;
 pub mod camera_focus;
 pub mod camera_input;
 pub mod camera_take;
+pub mod campaign;
 pub mod carried;
 pub mod checkpoints;
 pub mod credits;

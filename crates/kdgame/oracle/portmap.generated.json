@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 5219,
-  "distinct_addresses": 2481,
-  "distinct_symbols": 1732,
-  "wired_false": 109,
-  "verified_gold": 316,
-  "verified_test": 2583,
-  "verified_none": 2320,
+  "entries": 5285,
+  "distinct_addresses": 2509,
+  "distinct_symbols": 1753,
+  "wired_false": 113,
+  "verified_gold": 345,
+  "verified_test": 2592,
+  "verified_none": 2348,
   "unwired_logic_modules": [
    "flags",
    "hotline"
@@ -62,6 +62,7 @@
    "implant_resistance_wrap",
    "interface_polygon_hit",
    "interface_region_build",
+   "level_gates",
    "load_progress_fill",
    "load_progress_phase_range",
    "load_progress_position",
@@ -653,6 +654,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_403D20",
+   "ours": "logic::pol::act_campaign::win_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:215",
+   "role": "`wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_403D20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_403F60",
    "ours": "logic::ai_bus",
    "at": "crates/kdgame/src/logic/ai_bus.rs:1",
@@ -944,7 +956,7 @@
    "ours": "shell::loading_screen::LoadingScreen::open",
    "at": "crates/kdgame/src/shell/loading_screen.rs:242",
    "role": "Собрать экран из шипнутых данных: диапазоны, прямоугольник, случайные картинки, шрифт,",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_408F40",
    "kind": "fn",
@@ -5838,7 +5850,7 @@
    "ours": "shell::options_screen::OptionsScreenView::open",
    "at": "crates/kdgame/src/shell/options_screen.rs:284",
    "role": "Read the five tables and their art, and stage every record's current position.",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_45CAF0",
    "kind": "fn",
@@ -5849,7 +5861,7 @@
    "ours": "shell::question_box::QuestionBox::open",
    "at": "crates/kdgame/src/shell/question_box.rs:91",
    "role": "Read `QuestionBox.txt`, resolve `key` through `str_res.txt`, and centre the sheet.",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_45CAF0",
    "kind": "fn",
@@ -7442,6 +7454,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_46AD10",
+   "ours": "logic::campaign::Campaign::change_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_46AD10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_46AE20",
    "ours": "level::scene::GameScene::own_cursor",
    "at": "crates/kdgame/src/level/scene.rs:4675",
@@ -7590,6 +7613,17 @@
    "at": "crates/kdgame/src/logic/movies.rs:213",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — то место, где бит взводится НА САМОМ ДЕЛЕ.",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_46AF10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46AF10",
+   "ours": "logic::pol::act_campaign::movie",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:169",
+   "role": "`movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_46AF10",
    "kind": "fn",
@@ -7832,6 +7866,17 @@
    "at": "crates/kdgame/src/logic/movies.rs:213",
    "role": "≙ верхний цикл `sub_46BCE0` (`0x46BCE0`) — то место, где бит взводится НА САМОМ ДЕЛЕ.",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_46BCE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46BCE0",
+   "ours": "logic::pol::act_campaign::movie",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:169",
+   "role": "`movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_46BCE0",
    "kind": "fn",
@@ -8474,6 +8519,17 @@
    "cited_as": "sub_475270",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_475270",
+   "ours": "logic::pol::act_campaign::win_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:215",
+   "role": "`wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_475270",
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_475270",
@@ -9415,7 +9471,7 @@
    "ours": "shell::question_box::QuestionBox::answer",
    "at": "crates/kdgame/src/shell/question_box.rs:260",
    "role": "What the box has been told so far — [`Answer::Pending`] ≙ the original's `-1`, i.e. the",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "0x4773A7",
    "kind": "fn",
@@ -9775,6 +9831,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_478FD0",
+   "ours": "logic::pol::act_campaign::win_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:215",
+   "role": "`wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_478FD0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4799F0",
    "ours": "core::boot::next_menu",
    "at": "crates/kdgame/src/core/boot.rs:114",
@@ -9794,6 +9861,17 @@
    "wired": true,
    "cited_as": "sub_479AC0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_479C70",
+   "ours": "logic::campaign::Campaign::change_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_479C70",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -10014,6 +10092,17 @@
    "wired": true,
    "cited_as": "sub_47B240",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47B240",
+   "ours": "logic::pol::act_campaign::win_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:215",
+   "role": "`wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_47B240",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -10792,7 +10881,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_4816D0",
    "kind": "fn",
@@ -15409,7 +15498,7 @@
    "ours": "model::font_mgr::FontMgr::get",
    "at": "crates/kdgame/src/model/font_mgr.rs:55",
    "role": "≙ `FontMgr::Get` (`sub_4B9130`, `0x4B9130`) — the cached face, or `None` if it was asked",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_4B9130",
    "kind": "fn",
@@ -18069,6 +18158,28 @@
    "at": "crates/kdgame/src/level/scene.rs:14901",
    "role": "⭐ **Конец хода** ≙ `sub_56A420`'s `Enter` branch, and the whole of the 2026-08-16 live-run",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_50F660",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50F660",
+   "ours": "logic::campaign::Campaign::change_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_50F660",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50F660",
+   "ours": "logic::campaign::Campaign::set_phase",
+   "at": "crates/kdgame/src/logic/campaign.rs:118",
+   "role": "Slot 3, `SetPhase(n)` `0x54BFD0` — `dword_70FD68 = n`, then the spawner event #2.",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_50F660",
    "kind": "fn",
@@ -21644,6 +21755,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_522AE0",
+   "ours": "logic::campaign::Campaign::change_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_522AE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_522AE0",
+   "ours": "logic::campaign::Campaign::current_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:131",
+   "role": "The level the campaign is on — `spawner+100`, the string `sub_522AE0()` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_522AE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_522AE0",
+   "ours": "logic::pol::act_campaign::movie",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:169",
+   "role": "`movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_522AE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_522ED0",
    "ours": "logic::ai_bus",
    "at": "crates/kdgame/src/logic/ai_bus.rs:1",
@@ -21758,7 +21902,7 @@
    "ours": "logic::str_res::StringTable::get",
    "at": "crates/kdgame/src/logic/str_res.rs:88",
    "role": "≙ `sub_5230E0`: the text for `key`, or **the empty string** when the table has no such row.",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_5230E0",
    "kind": "fn",
@@ -21839,6 +21983,28 @@
    "wired": true,
    "cited_as": "sub_5239C0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_523B10",
+   "ours": "logic::campaign::Campaign::change_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_523B10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_523B10",
+   "ours": "logic::pol::act_campaign::movie",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:169",
+   "role": "`movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_523B10",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -22325,6 +22491,29 @@
    "cited_as": "sub_526E50",
    "kind": "fn",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526E50",
+   "ours": "logic::campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:1",
+   "role": "The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_526E50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526E50",
+   "ours": "logic::campaign::Campaign::query_exit",
+   "at": "crates/kdgame/src/logic/campaign.rs:208",
+   "role": "Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — \"is this exit open, and where does it go?\"",
+   "verified": "gold",
+   "wired": false,
+   "cited_as": "sub_526E50",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_526E50",
@@ -25806,6 +25995,28 @@
   },
   {
    "rva_fn": "sub_534040",
+   "ours": "logic::campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:1",
+   "role": "The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_534040",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_534040",
+   "ours": "logic::campaign::Campaign::set_level_enabled",
+   "at": "crates/kdgame/src/logic/campaign.rs:165",
+   "role": "Slot 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **first half only**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_534040",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_534040",
    "ours": "logic::pol::world::refresh_exit_mask",
    "at": "crates/kdgame/src/logic/pol/world.rs:86",
    "role": "The second half of `enable_level`/`disable_level`: recompute the bit mask of the CURRENT",
@@ -28680,6 +28891,62 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_548920",
+   "ours": "logic::campaign::Campaign::set_level_enabled",
+   "at": "crates/kdgame/src/logic/campaign.rs:165",
+   "role": "Slot 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **first half only**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_548920",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_548C40",
+   "ours": "logic::campaign::Campaign::is_blocked",
+   "at": "crates/kdgame/src/logic/campaign.rs:175",
+   "role": "Is this level in the list of forbidden ones? ≙ `sub_548C40(begin, end, name) != 0`, which is",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_548C40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_548C40",
+   "ours": "logic::campaign::Campaign::query_exit",
+   "at": "crates/kdgame/src/logic/campaign.rs:208",
+   "role": "Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — \"is this exit open, and where does it go?\"",
+   "verified": "gold",
+   "wired": false,
+   "cited_as": "sub_548C40",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_548F90",
+   "ours": "logic::campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:1",
+   "role": "The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_548F90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_548F90",
+   "ours": "logic::campaign::Campaign::new",
+   "at": "crates/kdgame/src/logic/campaign.rs:95",
+   "role": "A campaign at the start of a new game: episode 0, phase 0, no level, no forbidden levels.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_548F90",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
    "rva_fn": "sub_549160",
    "ours": "logic::spawn_runtime",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:1",
@@ -28735,6 +29002,29 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5498A0",
+   "ours": "logic::campaign::Campaign::query_exit",
+   "at": "crates/kdgame/src/logic/campaign.rs:208",
+   "role": "Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — \"is this exit open, and where does it go?\"",
+   "verified": "gold",
+   "wired": false,
+   "cited_as": "0x5498A0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5498A0",
+   "ours": "logic::campaign::NO_EXIT",
+   "at": "crates/kdgame/src/logic/campaign.rs:49",
+   "role": "The literal `levels.txt` writes in an empty slot. `[ПСК]` `sub_5498A0` compares against it",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5498A0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_549970",
    "ours": "logic::trade::assortment",
    "at": "crates/kdgame/src/logic/trade.rs:589",
@@ -28757,6 +29047,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_549A90",
+   "ours": "logic::campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:1",
+   "role": "The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_549A90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549A90",
+   "ours": "logic::campaign::init",
+   "at": "crates/kdgame/src/logic/campaign.rs:334",
+   "role": "Start a campaign if there is none. ≙ `sub_549A90`, which creates the spawner on first demand.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_549A90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::load_population",
    "at": "crates/kdgame/src/level/scene.rs:16557",
@@ -28769,12 +29081,78 @@
   },
   {
    "rva_fn": "sub_549CF0",
+   "ours": "logic::campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:1",
+   "role": "The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_549CF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549CF0",
+   "ours": "logic::campaign::Campaign::set_level_enabled",
+   "at": "crates/kdgame/src/logic/campaign.rs:165",
+   "role": "Slot 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **first half only**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549CF0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549CF0",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_549CF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549CF0",
    "ours": "logic::pol::world::refresh_exit_mask",
    "at": "crates/kdgame/src/logic/pol/world.rs:86",
    "role": "The second half of `enable_level`/`disable_level`: recompute the bit mask of the CURRENT",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_549CF0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549EB0",
+   "ours": "logic::campaign::Campaign::change_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549EB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549ED0",
+   "ours": "logic::campaign::Campaign::change_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549ED0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549ED0",
+   "ours": "logic::pol::act_campaign::level",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:132",
+   "role": "`level(X)` — `PoL::ChangeLevelAct` `0x634050`, spawner slot 8 `sub_549ED0`.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_549ED0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -28797,6 +29175,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_549F10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549F20",
+   "ours": "logic::campaign::Campaign::episode",
+   "at": "crates/kdgame/src/logic/campaign.rs:125",
+   "role": "Slot 4, `GetEpisode()` `0x549F20` — `return dword_70FD6C`. Read by `EpisodeCondition`",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x549F20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549F30",
+   "ours": "logic::campaign::Campaign::phase",
+   "at": "crates/kdgame/src/logic/campaign.rs:104",
+   "role": "Slot 2, `GetPhase()` `0x549F30` — `return dword_70FD68`. Read by `ContextCondition`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549F30",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -29165,6 +29565,17 @@
   },
   {
    "rva_fn": "sub_54AE70",
+   "ours": "logic::campaign::Campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:62",
+   "role": "The campaign's global state: what survives a level change and goes into the `logic_spawner`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54AE70",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54AE70",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
@@ -29172,6 +29583,17 @@
    "wired": true,
    "cited_as": "sub_54AE70",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54B1B0",
+   "ours": "logic::pol::act_campaign::movie",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:169",
+   "role": "`movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54B1B0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -29274,6 +29696,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_54B930",
+   "ours": "logic::campaign::Campaign::enter_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:282",
+   "role": "Part of slot 11, `Spawn(...)` `0x54DD60`: read the level's `levels.txt` row, keep or reset",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_54B930",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_54BF90",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:449",
@@ -29292,6 +29725,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54BF90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54BFD0",
+   "ours": "logic::campaign::Campaign::set_phase",
+   "at": "crates/kdgame/src/logic/campaign.rs:118",
+   "role": "Slot 3, `SetPhase(n)` `0x54BFD0` — `dword_70FD68 = n`, then the spawner event #2.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54BFD0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54BFD0",
+   "ours": "logic::pol::act_campaign::phase",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:112",
+   "role": "`phase(N)` — `PoL::PhaseAct` `0x630210`, spawner slot 3 `sub_54BFD0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54BFD0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -29464,6 +29919,17 @@
   },
   {
    "rva_fn": "sub_54DD60",
+   "ours": "logic::campaign::Campaign::enter_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:282",
+   "role": "Part of slot 11, `Spawn(...)` `0x54DD60`: read the level's `levels.txt` row, keep or reset",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x54DD60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54DD60",
    "ours": "logic::spawn_runtime::phase_matches",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:242",
    "role": "Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).",
@@ -29607,6 +30073,17 @@
   },
   {
    "rva_fn": "sub_54F5D0",
+   "ours": "logic::pol::act_campaign::win_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:215",
+   "role": "`wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_54F5D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54F5D0",
    "ours": "logic::screens::Screens",
    "at": "crates/kdgame/src/logic/screens.rs:184",
    "role": "≙ the `Session` singleton (`dword_70FDE0`, `sub_54F5D0`) as far as screens are concerned: which",
@@ -29709,7 +30186,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_54F7A0",
    "kind": "fn",
@@ -29742,7 +30219,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_54F8F0",
    "kind": "fn",
@@ -29797,7 +30274,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_54FBC0",
    "kind": "fn",
@@ -29907,7 +30384,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_5502B0",
    "kind": "fn",
@@ -29951,7 +30428,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_550490",
    "kind": "fn",
@@ -29985,7 +30462,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_550550",
    "kind": "fn",
@@ -30018,7 +30495,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_550850",
    "kind": "fn",
@@ -30040,9 +30517,20 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_550960",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_550A10",
+   "ours": "logic::pol::act_campaign::win_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:215",
+   "role": "`wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_550A10",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -30117,7 +30605,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_550B40",
    "kind": "fn",
@@ -30161,7 +30649,7 @@
    "ours": "logic::screens::Screens::open",
    "at": "crates/kdgame/src/logic/screens.rs:222",
    "role": "≙ the session opener for `state`: `sub_4816D0` plus whatever gates that particular opener",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_550E90",
    "kind": "fn",
@@ -32430,6 +32918,40 @@
   },
   {
    "rva_fn": "sub_566740",
+   "ours": "logic::campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:1",
+   "role": "The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_566740",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_566740",
+   "ours": "logic::campaign::Campaign::query_exit",
+   "at": "crates/kdgame/src/logic/campaign.rs:208",
+   "role": "Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — \"is this exit open, and where does it go?\"",
+   "verified": "gold",
+   "wired": false,
+   "cited_as": "sub_566740",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_566740",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_566740",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_566740",
    "ours": "logic::transitions::shared_joint_mask",
    "at": "crates/kdgame/src/logic/transitions.rs:210",
    "role": "The `Joint` bits the WHOLE party stands on — the original's own end-of-turn test for «может ли",
@@ -33275,6 +33797,17 @@
    "wired": true,
    "cited_as": "sub_569F30",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_569F30",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_569F30",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -47586,7 +48119,7 @@
    "ours": "logic::locale2::Locale2::get",
    "at": "crates/kdgame/src/logic/locale2.rs:123",
    "role": "≙ `sub_5C31A0` (0x5C31A0): the text for a whole key, or **the empty string** on a miss.",
-   "verified": "test",
+   "verified": "gold",
    "wired": true,
    "cited_as": "sub_5C31A0",
    "kind": "fn",
@@ -48052,6 +48585,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C38F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C3960",
+   "ours": "logic::pol::act_campaign::loose_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:236",
+   "role": "`loosegame` — `PoL::LooseGameAct` `0x6332F0`. One takt.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C3960",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C3960",
+   "ours": "logic::pol::act_campaign::win_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:215",
+   "role": "`wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C3960",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -48696,7 +49251,7 @@
   {
    "rva_fn": "sub_5C97D0",
    "ours": "logic::pol::act::ActResolver",
-   "at": "crates/kdgame/src/logic/pol/act.rs:829",
+   "at": "crates/kdgame/src/logic/pol/act.rs:838",
    "role": "Where [`build`] looks up `REF_ACT` names.",
    "verified": "test",
    "wired": true,
@@ -51640,7 +52195,7 @@
   {
    "rva_fn": "sub_6299F0",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:580",
+   "at": "crates/kdgame/src/logic/pol/act.rs:589",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -51651,7 +52206,7 @@
   {
    "rva_fn": "sub_62B2C0",
    "ours": "logic::pol::act::ParallelAct::is_terminating",
-   "at": "crates/kdgame/src/logic/pol/act.rs:632",
+   "at": "crates/kdgame/src/logic/pol/act.rs:641",
    "role": "`sub_62B2C0`: `total != 0`.",
    "verified": "test",
    "wired": true,
@@ -51673,7 +52228,7 @@
   {
    "rva_fn": "sub_62B2D0",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:580",
+   "at": "crates/kdgame/src/logic/pol/act.rs:589",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -51684,7 +52239,7 @@
   {
    "rva_fn": "sub_62B2F0",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:466",
+   "at": "crates/kdgame/src/logic/pol/act.rs:475",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
@@ -51859,6 +52414,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_62EB50",
+   "ours": "logic::campaign::Campaign::phase",
+   "at": "crates/kdgame/src/logic/campaign.rs:104",
+   "role": "Slot 2, `GetPhase()` `0x549F30` — `return dword_70FD68`. Read by `ContextCondition`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_62EB50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_62EE10",
    "ours": "logic::pol::signal::Registry::signal",
    "at": "crates/kdgame/src/logic/pol/signal.rs:113",
@@ -51866,6 +52432,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x62EE10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_62F0E0",
+   "ours": "logic::campaign::Campaign::episode",
+   "at": "crates/kdgame/src/logic/campaign.rs:125",
+   "role": "Slot 4, `GetEpisode()` `0x549F20` — `return dword_70FD6C`. Read by `EpisodeCondition`",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_62F0E0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -51999,6 +52576,61 @@
    "wired": true,
    "cited_as": "sub_6300E0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630210",
+   "ours": "logic::campaign::Campaign::set_phase",
+   "at": "crates/kdgame/src/logic/campaign.rs:118",
+   "role": "Slot 3, `SetPhase(n)` `0x54BFD0` — `dword_70FD68 = n`, then the spawner event #2.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_630210",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630210",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630210",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630210",
+   "ours": "logic::pol::act_campaign::phase",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:112",
+   "role": "`phase(N)` — `PoL::PhaseAct` `0x630210`, spawner slot 3 `sub_54BFD0`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x630210",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630350",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630350",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630350",
+   "ours": "logic::pol::act_campaign::movie",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:169",
+   "role": "`movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x630350",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -52365,6 +52997,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_630BA0",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630BA0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_630BA0",
+   "ours": "logic::pol::act_campaign::win_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:215",
+   "role": "`wingame` — `PoL::WinGameAct` `0x630BA0`. ⭐ **Two takts, the only such act taken apart.**",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x630BA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_630BCB",
    "ours": "level::scene::GameScene::resync_combat_mode_silently",
    "at": "crates/kdgame/src/level/scene.rs:10192",
@@ -52389,7 +53043,7 @@
   {
    "rva_fn": "sub_631990",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:580",
+   "at": "crates/kdgame/src/logic/pol/act.rs:589",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -52400,7 +53054,7 @@
   {
    "rva_fn": "sub_6319C0",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:580",
+   "at": "crates/kdgame/src/logic/pol/act.rs:589",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -52411,7 +53065,7 @@
   {
    "rva_fn": "sub_6319F0",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:580",
+   "at": "crates/kdgame/src/logic/pol/act.rs:589",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -52500,7 +53154,7 @@
   {
    "rva_fn": "sub_631EA0",
    "ours": "logic::pol::act::CAMFOLLOW_SMOOTHING",
-   "at": "crates/kdgame/src/logic/pol/act.rs:88",
+   "at": "crates/kdgame/src/logic/pol/act.rs:89",
    "role": "How hard `camfollow` pulls the camera, in seconds of smoothing — the immediate `0x3E4CCCCD` in",
    "verified": "none",
    "wired": false,
@@ -52554,6 +53208,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_6332F0",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6332F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6332F0",
+   "ours": "logic::pol::act_campaign::loose_game",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:236",
+   "role": "`loosegame` — `PoL::LooseGameAct` `0x6332F0`. One takt.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x6332F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_63331C",
    "ours": "level::scene::GameScene::resync_combat_mode_silently",
    "at": "crates/kdgame/src/level/scene.rs:10192",
@@ -52600,7 +53276,7 @@
   {
    "rva_fn": "sub_633B90",
    "ours": "logic::pol::act::SequentialAct::is_terminating",
-   "at": "crates/kdgame/src/logic/pol/act.rs:542",
+   "at": "crates/kdgame/src/logic/pol/act.rs:551",
    "role": "`sub_633B90`, cached in the constructor: \"does at least one child ever finish\".",
    "verified": "test",
    "wired": true,
@@ -52611,7 +53287,7 @@
   {
    "rva_fn": "sub_633BC0",
    "ours": "logic::pol::act::SequentialAct::guard",
-   "at": "crates/kdgame/src/logic/pol/act.rs:490",
+   "at": "crates/kdgame/src/logic/pol/act.rs:499",
    "role": "`sub_633BC0`, read instruction by instruction in the recon (`cmp ebx,1; ja fail; jne ok`,",
    "verified": "none",
    "wired": true,
@@ -52622,7 +53298,7 @@
   {
    "rva_fn": "sub_633BC0",
    "ours": "logic::pol::act::build",
-   "at": "crates/kdgame/src/logic/pol/act.rs:888",
+   "at": "crates/kdgame/src/logic/pol/act.rs:897",
    "role": "Turn a parsed action expression into the object tree the scheduler runs.",
    "verified": "test",
    "wired": true,
@@ -52644,7 +53320,7 @@
   {
    "rva_fn": "sub_633C30",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:466",
+   "at": "crates/kdgame/src/logic/pol/act.rs:475",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
@@ -52666,7 +53342,7 @@
   {
    "rva_fn": "sub_633C60",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:466",
+   "at": "crates/kdgame/src/logic/pol/act.rs:475",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
@@ -52677,12 +53353,34 @@
   {
    "rva_fn": "sub_633C90",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:466",
+   "at": "crates/kdgame/src/logic/pol/act.rs:475",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x633C90",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_633D60",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x633D60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_633D60",
+   "ours": "logic::pol::act_campaign::set_level_enabled",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:90",
+   "role": "`enable_level(X)` / `disable_level(X)` — `PoL::EnableLevelAct` `0x633D60`, spawner slot 10.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x633D60",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -52697,9 +53395,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_634050",
+   "ours": "logic::pol::act_campaign",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:1",
+   "role": "The six campaign verbs, hung on the world seam — task C3.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x634050",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_634050",
+   "ours": "logic::pol::act_campaign::level",
+   "at": "crates/kdgame/src/logic/pol/act_campaign.rs:132",
+   "role": "`level(X)` — `PoL::ChangeLevelAct` `0x634050`, spawner slot 8 `sub_549ED0`.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x634050",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_6341B0",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:674",
+   "at": "crates/kdgame/src/logic/pol/act.rs:683",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52710,7 +53430,7 @@
   {
    "rva_fn": "sub_6341B0",
    "ours": "logic::pol::act::SceneAct::gate_open",
-   "at": "crates/kdgame/src/logic/pol/act.rs:695",
+   "at": "crates/kdgame/src/logic/pol/act.rs:704",
    "role": "`sub_6341B0` — is the screen free for a cutscene? Always, until S8 has widgets to ask.",
    "verified": "none",
    "wired": true,
@@ -52721,7 +53441,7 @@
   {
    "rva_fn": "sub_634250",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:674",
+   "at": "crates/kdgame/src/logic/pol/act.rs:683",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52732,7 +53452,7 @@
   {
    "rva_fn": "sub_6342E0",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:674",
+   "at": "crates/kdgame/src/logic/pol/act.rs:683",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52743,7 +53463,7 @@
   {
    "rva_fn": "sub_634300",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:674",
+   "at": "crates/kdgame/src/logic/pol/act.rs:683",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -52754,7 +53474,7 @@
   {
    "rva_fn": "sub_634320",
    "ours": "logic::pol::act::SceneAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:674",
+   "at": "crates/kdgame/src/logic/pol/act.rs:683",
    "role": "`sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene",
    "verified": "none",
    "wired": true,
@@ -53757,7 +54477,7 @@
   {
    "rva_fn": "sub_682AB4",
    "ours": "logic::pol::act::CAMFOCUS_SECONDS",
-   "at": "crates/kdgame/src/logic/pol/act.rs:84",
+   "at": "crates/kdgame/src/logic/pol/act.rs:85",
    "role": "How long `camfocus` flies, in seconds. `[ДИЗ]` the `.rdata` constant at VA `0x682AB4` is",
    "verified": "none",
    "wired": true,
@@ -54913,6 +55633,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_692A8C",
+   "ours": "logic::campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:1",
+   "role": "The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x692A8C",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_692B50",
    "ours": "logic::hidden_movement_screen::HmForm",
    "at": "crates/kdgame/src/logic/hidden_movement_screen.rs:344",
@@ -55808,7 +56539,7 @@
   {
    "rva_fn": "sub_69A370",
    "ours": "logic::pol::act::ParallelAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:580",
+   "at": "crates/kdgame/src/logic/pol/act.rs:589",
    "role": "`|` — `PoL::ParallelAct`, vtable 0x69A370.",
    "verified": "none",
    "wired": true,
@@ -55819,7 +56550,7 @@
   {
    "rva_fn": "sub_69A39C",
    "ours": "logic::pol::act::SequentialAct",
-   "at": "crates/kdgame/src/logic/pol/act.rs:466",
+   "at": "crates/kdgame/src/logic/pol/act.rs:475",
    "role": "`&` — `PoL::SequentialAct`, vtable 0x69A39C.",
    "verified": "none",
    "wired": true,
