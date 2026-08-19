@@ -1126,3 +1126,123 @@ fn the_person_camera_angles_ride_on_top_of_the_bone_and_reset_on_entry() {
     camera.set_person_pose(level);
     assert!(camera.pose().yaw_radians.abs() < 1e-4);
 }
+
+// ---------------------------------------------------------------------------------------------
+// L7: поза, с которой камера оригинала начинает существовать
+// ---------------------------------------------------------------------------------------------
+
+/// `[ДИЗ] sub_4B0FD0`: глаз в начале координат, взгляд `(1/√2, 0, −1/√2)` — по `+X` и 45° вниз.
+/// Углы порта проверяются ПОСЛЕДСТВИЕМ (куда смотрит камера), а не своими значениями: конвенция
+/// `yaw/pitch` — порта, а вектор — оригинала.
+#[test]
+fn the_engine_start_pose_looks_along_plus_x_and_45_degrees_down() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.place_at(Camera::ENGINE_START_POSE);
+
+    assert_vec3_close(camera.position(), Vec3::ZERO);
+    let root_half = 1.0_f32 / 2.0_f32.sqrt();
+    assert_vec3_close(camera.forward(), Vec3::new(root_half, 0.0, -root_half));
+}
+
+/// [`Camera::place_at`] двигает ТОЛЬКО текущую позу: сброс камеры (`F`, приём порта) обязан
+/// возвращать обзорную рамку по габаритам, а не позу оригинала.
+#[test]
+fn placing_the_camera_does_not_move_where_reset_returns_it() {
+    let bounds = bounds();
+    let framed = Camera::from_bounds(&bounds);
+    let mut camera = Camera::from_bounds(&bounds);
+    camera.place_at(Camera::ENGINE_START_POSE);
+    camera.reset();
+
+    assert_vec3_close(camera.position(), framed.position());
+    assert_vec3_close(camera.forward(), framed.forward());
+}
+
+/// Незавершённый перелёт отменяется — иначе он дотянул бы камеру до прежней цели поверх
+/// поставленной позы.
+#[test]
+fn placing_the_camera_cancels_a_flight_in_progress() {
+    let mut camera = Camera::from_bounds(&bounds());
+    camera.focus_on(Vec3::new(10.0, -5.0, 2.0), Vec3::new(0.0, 1.0, 0.0), 1.0);
+    assert!(camera.flight_destination().is_some(), "перелёт начат");
+
+    camera.place_at(Camera::ENGINE_START_POSE);
+    assert!(camera.flight_destination().is_none(), "и отменён");
+    assert_vec3_close(camera.position(), Vec3::ZERO);
+}
+
+/// ⭐⭐ **L7, приёмка на настоящих картах: с какой стороны камера смотрит при заходе.**
+///
+/// Заход на уровень у оригинала — это `GameFormImp` слот 2 (`sub_569F30`), состояние `0`:
+/// выделить бойца (`sub_56B0E0`) и навести на него камеру за `0.2 с` (`Cameraman` слот 2,
+/// `0x3E4CCCCD`). Сторону выбирает поиск `sub_4939E0`, а он берёт азимут из `цель − глаз` —
+/// значит всё решает то, ГДЕ камера стояла до наведения. У оригинала это
+/// [`Camera::ENGINE_START_POSE`] (`[ДИЗ] sub_4B0FD0`: начало координат), у порта была рамка по
+/// габаритам карты, и сторона получалась своя.
+///
+/// Проверяется наблюдаемое следствие: все шестнадцать кандидатов лежат на азимутах
+/// `база + k·22.5°`, где `база = atan2(цель − глаз)`. При глазе в начале координат азимут
+/// «из цели на камеру» обязан отличаться от азимута «из цели на начало координат» ровно на целое
+/// число шагов. С прежней рамкой по габаритам база отсчитывалась от центра карты, и кратности не
+/// было бы.
+#[test]
+fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_implies() {
+    let Some(maps) = corpus_maps() else {
+        eprintln!("skip: KDR level corpus unavailable");
+        return;
+    };
+    let assets = std::rc::Rc::new(kdgame::shell::Assets::new(corpus_game_dir()));
+    let mut checked = 0_usize;
+    for level in ["h_house", "cityhall", "china_town"] {
+        let Ok(bytes) = std::fs::read(maps.join(format!("{level}.mllev"))) else {
+            eprintln!("skip: {level} is not in the corpus");
+            continue;
+        };
+        let Ok(scene) =
+            kdgame::level::scene::GameScene::load_from_bytes(assets.clone(), level, &bytes)
+        else {
+            eprintln!("skip: {level} failed to load");
+            continue;
+        };
+        let Some(index) = scene.selected() else {
+            // Карта, на которую отряд только ПРИЕЗЖАЕТ (`china_town` на фазе 0), при прямой
+            // загрузке никого своего не имеет — наводить не на кого, и это не отказ.
+            eprintln!("skip: {level} at phase 0 has nobody of the player's own to select");
+            continue;
+        };
+        let hero = Vec3::from_array(
+            scene
+                .debug_body_world_position(index)
+                .expect("у выделенного тела есть место"),
+        );
+        let to_camera = scene.camera().position() - hero;
+        let to_origin = -hero;
+        let step = camera_focus::AZIMUTH_STEP_RADIANS;
+        let delta = to_camera.y.atan2(to_camera.x) - to_origin.y.atan2(to_origin.x);
+        let steps = (delta / step).round();
+        let residue = (delta - steps * step).abs();
+        assert!(
+            residue < 1.0e-3,
+            "{level}: камера встала на азимуте, который не отсчитан от начала координат: \
+             остаток {residue} рад (шаг {step}, кандидат #{steps})"
+        );
+        checked += 1;
+    }
+    assert!(
+        checked > 0,
+        "ни одна карта корпуса не дошла до проверки -- тест был бы зелёным впустую"
+    );
+}
+
+fn corpus_game_dir() -> std::path::PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+}
+
+fn corpus_maps() -> Option<std::path::PathBuf> {
+    let maps = std::env::var_os("KDR_MAPS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| corpus_game_dir().join("Data_unpacked/kdr_maps/Maps"));
+    maps.is_dir().then_some(maps)
+}

@@ -336,7 +336,8 @@ fn shipped_levels_render_textured_geometry_offscreen() {
         let prepared = scene.prepared();
         let camera = match pose {
             Some(pose) => Camera::from_pose(&prepared.bounds, pose),
-            None => scene.camera().clone(),
+            // ⭐ L7: рамка по габаритам, названная явно — см. соседние снимки.
+            None => Camera::from_bounds(&prepared.bounds),
         };
         // gamma=1.0: this test measures geometry coverage/pixel stats, not the gamma curve (that
         // has its own dedicated capture below) -- 1.0 is an exact identity, so `CLEAR`'s
@@ -468,7 +469,11 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    let camera = scene.camera().clone();
+    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
+    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
+    // тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    let camera = Camera::from_bounds(&prepared.bounds);
 
     // Two explicit, reproducible clock values -- NOT real wall-clock time (that would make this
     // test nondeterministic, exactly what the plan's determinism requirement forbids). `5.0`
@@ -591,7 +596,11 @@ fn gamma_sweep_on_h_house_moves_mean_luminance_the_recovered_direction() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    let camera = scene.camera().clone();
+    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
+    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
+    // тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    let camera = Camera::from_bounds(&prepared.bounds);
 
     let mut mean_luminance_by_gamma = Vec::new();
     for gamma in [0.5_f32, 0.8, 1.0, 2.0] {
@@ -662,7 +671,11 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    let camera = scene.camera().clone();
+    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
+    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
+    // тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    let camera = Camera::from_bounds(&prepared.bounds);
 
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("frame-time-color"),
@@ -811,7 +824,11 @@ fn halos_add_light_to_the_frame_and_never_subtract_it() {
     without_halos.halos = std::sync::Arc::from(Vec::new());
     without_halos.halo_material = None;
 
-    let camera = scene.camera().clone();
+    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
+    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
+    // тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    let camera = Camera::from_bounds(&with_halos.bounds);
     // Two frames, half a second apart: halos are first observed on frame one and reach full
     // brightness by frame two (`FADE_IN_SECONDS`). One frame alone would render them at zero, which
     // is correct behaviour and useless as a measurement.
@@ -880,7 +897,11 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
     let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
     let scene = GameScene::load_from_bytes(assets, level, &bytes).expect("load level");
     let prepared = scene.prepared();
-    let camera = scene.camera().clone();
+    // ⭐ L7: рамка по габаритам уровня, названная ЯВНО. До 2026-08-19 её отдавала сама сцена, но
+    // теперь камера сцены — игровая: заход на уровень сажает её в позу оригинала
+    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца. Этому
+    // тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    let camera = Camera::from_bounds(&prepared.bounds);
 
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("halo-occlusion"),

@@ -3265,7 +3265,17 @@ impl GameScene {
             assembly.folded_count,
             assembly.general_multipass_count,
         );
+        // ⭐⭐ **L7.** Камера садится не по габаритам уровня, а туда, где оригинал её и держит до
+        // первого наведения — [`Camera::ENGINE_START_POSE`] (`[ДИЗ] sub_4B0FD0`: глаз `(0,0,0)`,
+        // взгляд `+X` и 45° вниз). Это НЕ косметика: заход на уровень кончается наведением на
+        // выделенного бойца ([`Self::select_on_level_entry`]), а сторону выбирает поиск
+        // `sub_4939E0`, который берёт азимут из `цель − глаз`. Пока глаз стоял по габаритам карты,
+        // сторона получалась своя, порта («у нас камера показывает героя спереди, в оригинале — со
+        // спины»). Габариты по-прежнему нужны камере для дальней плоскости и орбиты — за это и
+        // отвечает `from_bounds`, за текущую позу — `place_at` (сброс камеры на `F` остаётся
+        // обзорной рамкой, это приём порта и его никто не отменял).
         let mut camera = Camera::from_bounds(&assembly.prepared.bounds);
+        camera.place_at(Camera::ENGINE_START_POSE);
         // ⭐ A3 ≙ `game.camera_speed` (`sub_402CF0` @ `0x402CF0`). `Camera::CAMERA_SPEED_DEFAULT`
         // (`1.0`) is the original's STATIC initializer at `0x6F1008` and stays right as such -- but
         // the original overwrites it with the config value on the first level tick, behind the
@@ -3534,7 +3544,16 @@ impl GameScene {
             .get(index)
             .map(|placement| placement.position)
         {
-            self.center_camera_on(position);
+            // ⭐ L7: наведение СРАЗУ, а не перелётом за `0.2 с`. Сторона и точка от этого не
+            // зависят — их выбирает поиск `sub_4939E0` один раз, в этой же строке; отличается
+            // только первая пятая секунды уровня. У оригинала камера в этот момент стоит там, где
+            // её оставила предыдущая карта (а на первом уровне запуска — в начале координат,
+            // `Camera::ENGINE_START_POSE`), и он честно пролетает это расстояние. Порт прилетает
+            // мгновенно: пролёт через всю карту из её угла на каждом заходе — это не «как в
+            // оригинале», это следствие того, что позу между картами порт не переносит
+            // (`oracle/KNOWN_DIVERGENCES.md`). Заодно у кадра №1 сразу правильная камера — от неё
+            // считается и попадание курсора.
+            self.center_camera_on_over(position, 0.0);
         }
     }
 
@@ -9538,6 +9557,67 @@ impl GameScene {
             .collect()
     }
 
+    /// ⭐⭐ **В какой СТОЙКЕ каждое тело стоит прямо сейчас** — вторая половина той же пересборки,
+    /// что и [`Self::all_body_transforms`], и заведена тем же живым прогоном.
+    ///
+    /// Владелец, 2026-08-19, `china_town`: «присел, сдал ход; после хода ИИ иконка в HUD показывает,
+    /// что он сидит, а фигурка стоит и ходит стоячей анимацией». Логика при этом цела —
+    /// [`PopulationPlacement::stance`] так и остаётся `Crouch`. Расходится доставка: строку матрицы
+    /// клипов рендер знает только потому, что ему её однажды сообщили ([`Self::set_stance`] ->
+    /// [`Self::pending_stance_pools`], `sub_449800`), а инстансы строятся из
+    /// `PreparedLevel::characters` — слепка ЗАГРУЗКИ, где строка стоячая.
+    ///
+    /// `[ДАН]` Почему это било КАЖДЫЙ ход именно на `china_town`: `Scripts/acts/_bus_turn.act`
+    /// вешает на `on_start_turn` счётчик `bus_turn_counter`, и на его значениях `1..4` идут
+    /// `disappear(city_bus_*) & spawnz(city_bus_*)` — то есть пересборка уровня на каждом из первых
+    /// четырёх ходов цикла (счётчик сбрасывается на `> 6`). Отсюда и «после хода ИИ» в описании
+    /// владельца: ход начинается — автобус переезжает — уровень пересобирается.
+    ///
+    /// Тело, чью строку слепок и так держит, из списка выпадает: пересобранный инстанс уже играет
+    /// её, а лишний пуш пере-выбрал бы клип (`Instance::set_stance_pools` тянет новый номер из
+    /// своего генератора) и завёл бы полусекундное смешение на ровном месте.
+    fn all_body_stance_pools(&self) -> Vec<(usize, StancePools)> {
+        (0..self.population_placements.len())
+            .filter_map(|index| {
+                let drawn = self.drawn_body(index)?;
+                let pools = self.stance_pools.get(index)?.as_ref()?;
+                let placement = self.population_placements.get(index)?;
+                let wanted = if placement.stance.is_crouching() {
+                    &pools.crouch
+                } else {
+                    &pools.stand
+                };
+                let snapshot = self.prepared.characters.get(drawn)?;
+                if std::sync::Arc::ptr_eq(&snapshot.clip_pool, &wanted.stay) {
+                    return None;
+                }
+                Some((drawn, wanted.clone()))
+            })
+            .collect()
+    }
+
+    /// ⭐ **Что у каждого тела в руке прямо сейчас** — третья половина той же пересборки
+    /// ([`Self::all_body_transforms`], [`Self::all_body_stance_pools`]).
+    ///
+    /// Предмет в руке — такой же разовый пуш ([`Self::take_held_kind_changes`], `sub_548020`), и
+    /// теряется он тем же способом: инстанс собирается со слепочным `held_kind`, а
+    /// [`PopulationPlacement::drawn_prop_kind`] помнит «рендеру уже сказали» — то есть после
+    /// пересборки разница не находится НИКОГДА, и в руке навсегда остаётся предмет времён загрузки.
+    ///
+    /// Выпадает тело, у которого слепок и так держит нужный вид.
+    fn all_body_held_kinds(&self) -> Vec<(usize, Option<usize>)> {
+        (0..self.population_placements.len())
+            .filter_map(|index| {
+                let drawn = self.drawn_body(index)?;
+                let wanted = self.active_prop_kind(index);
+                if self.prepared.characters.get(drawn)?.held_kind == wanted {
+                    return None;
+                }
+                Some((drawn, wanted))
+            })
+            .collect()
+    }
+
     /// The bodies [`Self::set_body_facing`] turned since the last frame, as GPU transform pushes.
     ///
     /// Same "drain once per frame" contract as [`Self::take_held_kind_changes`]: a still level
@@ -13610,6 +13690,21 @@ impl GameScene {
     pub fn debug_drawn_body_position(&self, index: usize) -> Option<[f32; 3]> {
         let drawn = self.drawn_body(index)?;
         Some(self.gpu.as_ref()?.character_position(drawn)?.to_array())
+    }
+
+    /// ⭐ test/capture seam: из какой строки матрицы клипов НАРИСОВАННОЕ тело `index` играет прямо
+    /// сейчас — пара к [`Self::debug_drawn_body_position`] и такая же проверка «а дошло ли до
+    /// рендера то, что знает логика».
+    ///
+    /// Разъезжалась ровно эта пара: [`PopulationPlacement::stance`] оставался приседным (HUD
+    /// рисовал «сидит», клетка стоила как в приседе), а инстанс после пересборки уровня играл
+    /// СТОЯЧУЮ строку из слепка загрузки (`docs/bugs/2026-08-19-crouch-lost-on-rebuild.md`).
+    ///
+    /// `None`, если уровень ещё не собран (не было ни одного кадра) или тело не рисуется.
+    #[must_use]
+    pub fn debug_drawn_stance_pools(&self, index: usize) -> Option<StancePools> {
+        let drawn = self.drawn_body(index)?;
+        self.gpu.as_ref()?.character_stance_pools(drawn)
     }
 
     /// ⭐ **L1** test/capture seam: клик мышью по интерфейсу в точке устройства.
@@ -22016,7 +22111,24 @@ impl GpuScene for GameScene {
                     for (drawn, position, facing) in self.all_body_transforms() {
                         gpu.set_character_transform_override(drawn, position, facing);
                     }
+                    // ⭐⭐ **Живой прогон 2026-08-19, дефект L15** (владелец: «иконка в HUD
+                    // показывает, что он сидит, а фигурка стоит»). Место тела было ПЕРВЫМ разовым
+                    // пушем, который нашли; их всего три, и теряются они все вместе, потому что
+                    // причина одна — инстанс собран из слепка загрузки. Список держать полным:
+                    // строка матрицы клипов ([`Self::all_body_stance_pools`], `sub_449800`) и
+                    // предмет в руке ([`Self::all_body_held_kinds`], `sub_548020`).
+                    for (drawn, pools) in self.all_body_stance_pools() {
+                        gpu.set_character_stance_pools_override(drawn, pools);
+                    }
+                    for (drawn, kind) in self.all_body_held_kinds() {
+                        gpu.set_character_held_kind_override(drawn, kind);
+                    }
                     self.gpu = Some(gpu);
+                    // ...и четвёртое разовое: подсветка клеток. Её содержимое лежит в СОБРАННОМ
+                    // уровне и отправляется только по флагу «изменилось», а у свежего уровня
+                    // подсветки нет вовсе — без этой строки после пересборки пропадала бы дальность
+                    // хода и нарисованный путь, ровно до следующего движения курсора.
+                    self.grid_overlay_dirty = true;
                 }
                 Err(error) => {
                     self.gpu_failure(error, frame);
@@ -25858,6 +25970,60 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
     }
 
+    /// ⭐ **Дефект L15, третья разовая вещь: предмет в руке.** Пуш предмета — ДИФФ против
+    /// [`PopulationPlacement::drawn_prop_kind`] («рендеру уже сказали»), а пересборка уровня строит
+    /// инстанс заново из слепка загрузки и рендер забывает. Диффу после этого сказать нечего
+    /// НИКОГДА, поэтому назвать тело обязан список пересборки
+    /// ([`GameScene::all_body_held_kinds`]) — иначе в руке навсегда остаётся предмет времён
+    /// загрузки.
+    ///
+    /// Настоящий путь до самой пересборки сторожит `tests/level_rebuild_transforms.rs` (там
+    /// настоящий `GpuScene::render` и настоящая пересборка); здесь — правило отбора.
+    #[test]
+    fn a_rebuild_re_establishes_the_prop_the_hand_is_really_holding() {
+        let Some(mut scene) = real_level("prison") else {
+            return;
+        };
+        assert!(
+            scene.all_body_held_kinds().is_empty(),
+            "на только что загруженной карте слепок и живой предмет совпадают у всех"
+        );
+        // То же тело, что у `the_prop_in_the_hand_follows_the_active_item`: пистолет в руках и
+        // другой предмет в рюкзаке.
+        let (body, other_slot, other_kind) = scene
+            .population_placements
+            .iter()
+            .enumerate()
+            .find_map(|(index, placement)| {
+                let hands = placement.prop_kinds.get(&3).copied()?;
+                let (slot, kind) = placement
+                    .prop_kinds
+                    .iter()
+                    .find(|(slot, kind)| **slot != 3 && **kind != hands)?;
+                Some((index, *slot, *kind))
+            })
+            .expect("prison arms somebody with a gun in hand and another prop in the pack");
+        let drawn = scene.drawn_body(body).expect("это тело рисуется");
+
+        scene.population_placements[body].fast_access = true;
+        scene.population_placements[body].fast_access_slot = Some(other_slot);
+        assert_eq!(
+            scene.take_held_kind_changes(),
+            vec![(body, Some(other_kind))],
+            "обычный кадр сообщает рендеру смену предмета"
+        );
+        assert!(
+            scene.take_held_kind_changes().is_empty(),
+            "и больше не повторяет: это диффу и положено"
+        );
+
+        assert_eq!(
+            scene.all_body_held_kinds(),
+            vec![(drawn, Some(other_kind))],
+            "а пересборка обязана назвать это тело сама -- диффу сказать уже нечего"
+        );
+    }
+
     /// The load half of the same fix: the prop `.SKIN` is resolved for EVERY hand-holdable slot a
     /// body carries, not for its `hands` cell alone — without that map there is nothing for
     /// [`GameScene::active_prop_kind`] to answer with.
@@ -27030,11 +27196,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///
     /// Written down rather than re-swept per test so a test that stops picking anything FAILS
     /// instead of silently exercising an empty loop.
+    ///
+    /// ⭐ Пересняты 2026-08-19 (L7): камера при заходе больше не рамка по габаритам карты, а поза
+    /// оригинала плюс наведение на выделенного бойца, то есть вид с `11` единиц. Прежняя четвёрка
+    /// (`17/21/31/57` шагов) снималась с обзорной высоты, откуда видно полкарты; с игровой камеры
+    /// дальше `8` шагов на экране просто нет. Это ровно тот случай, который сноска выше и
+    /// предусматривает: тест обязан был упасть, и он упал.
     const H_HOUSE_HEX_POINTS: [((i32, i32), usize); 4] = [
-        ((320, 360), 950),
-        ((280, 360), 412),
-        ((360, 320), 1426),
-        ((440, 280), 2600),
+        ((400, 520), 1862),
+        ((380, 200), 1244),
+        ((380, 540), 1939),
+        ((280, 480), 1937),
     ];
 
     /// One physical mouse move, as the window really reports it.
@@ -29563,14 +29735,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("h_house names exactly one player-team body");
         assert!(scene.debug_select_by_hex(anchor));
 
-        // Ставим курсор левее центра — запас для орбиты вправо.
+        // Ставим курсор туда, где он стоит НАД гексом настоящим событием окна.
         //
         // ⭐ Раунд 9: с тех пор как заморозка заведена, курсор во время орбиты СТОИТ, и гекс под
         // ним меняется потому, что едет камера, а не он. Утверждение `assert_ne!` ниже от этого
         // только окрепло: раньше гекс мог смениться из-за самого переезда курсора.
+        //
+        // ⭐ L7 (2026-08-19): точка названа явно. Раньше здесь стоял относительный сдвиг
+        // `(-100, 100)`, который курсор не двигал вовсе (позицию курсора в порту задаёт
+        // `CursorPosition`), и тест на деле опирался на центр экрана. С камерой захода центр экрана
+        // смотрит В САМОГО бойца, на которого камера и наведена, — гекса под ним нет, и тест падал
+        // не по существу. Точка снята тем же свипом, что и `H_HOUSE_HEX_POINTS`.
         scene.on_event(
-            UiEvent::RelativeMouseMotion {
-                delta: (-100.0, 100.0),
+            UiEvent::CursorPosition {
+                physical: (500.0, 440.0),
             },
             &mut ctx,
         );

@@ -791,6 +791,29 @@ impl SkinPass {
         }
     }
 
+    /// Из какой строки матрицы клипов тело `index` играет ПРЯМО СЕЙЧАС — ровно те семь пулов,
+    /// которые ему когда-то отдал [`Self::set_character_stance_pools`] (или конструктор инстанса,
+    /// если не отдавал никто).
+    ///
+    /// Пара к [`Self::held_kind`] и по той же причине: без этого шва «фигура играет приседные
+    /// клипы» нечем проверить, а именно это и разъехалось у владельца 2026-08-19 — HUD показывал
+    /// присед, фигура стояла (`docs/bugs/2026-08-19-crouch-lost-on-rebuild.md`).
+    ///
+    /// `None` — такого тела в проходе нет.
+    #[must_use]
+    pub fn character_stance_pools(&self, index: usize) -> Option<StancePools> {
+        let instance = self.instances.get(index)?;
+        Some(StancePools {
+            stay: Arc::clone(&instance.stay_pool),
+            lazy: Arc::clone(&instance.lazy_pool),
+            walk: Arc::clone(&instance.walk_pool),
+            run: Arc::clone(&instance.run_pool),
+            turn: Arc::clone(&instance.turn_pool),
+            shoot: Arc::clone(&instance.shoot_pool),
+            shoot_recoil: Arc::clone(&instance.shoot_recoil_pool),
+        })
+    }
+
     /// World-space vertex positions of body `index`'s CURRENT pose, across every piece, in
     /// [`Instance::update`]'s own append order (piece 0's vertices, then piece 1's, ...).
     ///

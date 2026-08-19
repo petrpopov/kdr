@@ -96,6 +96,43 @@ impl Camera {
     /// Elevated overview is deliberately independent of the level's local transform: the free
     /// camera still faces engine +Y horizontally and looks down toward the static-bounds center.
     pub const INITIAL_PITCH_RADIANS: f32 = -core::f32::consts::FRAC_PI_6;
+    /// ⭐⭐ **L7: поза, с которой камера ОРИГИНАЛА начинает существовать** — глаз в начале координат
+    /// мира, взгляд по `+X` и на 45° вниз.
+    ///
+    /// `[ДИЗ]` `sub_4B0FD0` (`0x4B0FD0`), вызывается из конструктора камеры
+    /// `[ДИЗ] 0x4936CD lea ecx, [esi + 0x18]; call 0x4B0FD0` — то есть на подобъект позы, чьи первые
+    /// три `float` и есть глаз, который читает `Cameraman::MoveTo` (`sub_494300`, `this+6..8`):
+    ///
+    /// ```text
+    /// 0x4B0FFE  mov dword ptr [esi], 0        ; глаз = (0, 0, 0)
+    /// 0x4B1004  mov dword ptr [esi + 4], 0
+    /// 0x4B100B  mov dword ptr [esi + 8], 0
+    /// 0x4B10A1  movsd  xmm0, [0x682BC8]       ; 2.0
+    /// 0x4B10A9  sqrtpd xmm0, xmm0
+    /// 0x4B10BC  divss  xmm2, xmm0             ; xmm2 = 1.0 / sqrt(2)
+    /// 0x4B10CD  movss  [esi + 0x0C], xmm2     ; направление.x = +0.70710677
+    /// 0x4B10DD  movss  [esi + 0x10], xmm1     ; .y = xmm2 * 0.0 = 0
+    /// 0x4B10E5  movss  [esi + 0x14], xmm0     ; .z = xmm2 * (-1.0) [0x682C7C]
+    /// ```
+    ///
+    /// ⛔ **Эту позу никто не переустанавливает при заходе на уровень.** У `sub_4B0FD0` ровно два
+    /// вызывающих, и оба — конструкторы (`sub_493670` самой камеры и `sub_4B1630`
+    /// `CameraStrategy`), а сама камера живёт в `GraphPipe+60`, собираемом ОДИН раз на запуск игры
+    /// (`Shell` ctor `sub_4AE070` → `sub_4ADEF0` → `sub_495870`). Значит сторону первого `camfocus`
+    /// решает именно эта поза: заход на уровень у оригинала — это «выделить бойца и навести на него
+    /// камеру за `0.2 с`» (`GameFormImp` слот 2, `sub_569F30`, состояние `0`: `sub_56B0E0` +
+    /// `Cameraman` слот 2 с `0x3E4CCCCD`), а `sub_4939E0` берёт азимут из `цель − глаз`.
+    ///
+    /// ⚠️ Порт сажает сюда КАЖДЫЙ уровень; оригинал — только первый за запуск, дальше камера
+    /// приходит с позой предыдущей карты. Расхождение записано в `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// В углах порта (`Self::forward` = `(sin yaw·cos pitch, cos yaw·cos pitch, sin pitch)`) это
+    /// `yaw = π/2`, `pitch = −π/4`.
+    pub const ENGINE_START_POSE: CameraPose = CameraPose {
+        position: Vec3::ZERO,
+        yaw_radians: core::f32::consts::FRAC_PI_2,
+        pitch_radians: -core::f32::consts::FRAC_PI_4,
+    };
     /// Lower projection aspect bound. This is far outside realistic portrait displays while
     /// preventing `fov_scale / aspect` from overflowing for positive subnormal inputs.
     pub const MIN_ASPECT_RATIO: f32 = 1.0e-3;
@@ -1000,6 +1037,31 @@ impl Camera {
         }
         self.speed =
             (self.speed * 2.0_f32.powf(wheel_units)).clamp(Self::MIN_SPEED, Self::MAX_SPEED);
+    }
+
+    /// ⭐ **L7**: ставит ТЕКУЩУЮ позу, не трогая ту, к которой возвращает [`Self::reset`].
+    ///
+    /// Нужно ровно для одного: посадить камеру в [`Self::ENGINE_START_POSE`] на загрузке уровня,
+    /// оставив «сброс камеры» (`F`, приём порта) там же, где он был, — на обзорной рамке по
+    /// габаритам. `Self::from_pose` для этого не годится: он пишет ОБЕ позы, и `F` уводил бы камеру
+    /// в начало координат карты.
+    ///
+    /// Наклон зажимается тем же коридором, что и всюду ([`Self::look`]); незавершённый перелёт
+    /// отменяется — иначе он дотянул бы камеру до старой цели поверх новой позы.
+    pub fn place_at(&mut self, pose: CameraPose) {
+        if !pose.position.is_finite()
+            || !pose.yaw_radians.is_finite()
+            || !pose.pitch_radians.is_finite()
+        {
+            return;
+        }
+        let max_pitch = core::f32::consts::FRAC_PI_2 - Self::PITCH_MARGIN;
+        self.flight = None;
+        self.pose = CameraPose {
+            position: pose.position,
+            yaw_radians: pose.yaw_radians.rem_euclid(core::f32::consts::TAU),
+            pitch_radians: pose.pitch_radians.clamp(-max_pitch, max_pitch),
+        };
     }
 
     /// Restores precisely the bounds-framed startup position and orientation, along with the orbit

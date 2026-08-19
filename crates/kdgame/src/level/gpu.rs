@@ -3895,6 +3895,15 @@ impl GpuLevel {
         self.character_pass.as_ref()?.held_kind(index)
     }
 
+    /// Какую строку матрицы клипов тело `index` играет прямо сейчас — тот же диагностический шов,
+    /// что [`Self::character_held_kind`], и с той же оговоркой: видно состояние, применённое
+    /// ПОСЛЕДНИМ [`Self::render`], а не поставленное в очередь
+    /// [`Self::set_character_stance_pools_override`].
+    #[must_use]
+    pub fn character_stance_pools(&self, index: usize) -> Option<StancePools> {
+        self.character_pass.as_ref()?.character_stance_pools(index)
+    }
+
     /// Hexes currently drawn per tactical overlay slot (`[path, front, joint, land]`,
     /// [`super::grid_pass::GridOverlayLayers::slots`]'s own order) -- `[0, 0, 0, 0]` when the level
     /// resolved no grid overlay material at all. Diagnostic and device-test seam, the role

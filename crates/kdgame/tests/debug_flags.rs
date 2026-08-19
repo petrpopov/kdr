@@ -7,6 +7,7 @@
 
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
+use kdgame::level::camera::Camera;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::carried;
 use kdgame::logic::grid::Grid;
@@ -203,8 +204,16 @@ fn pose_wins_over_entry_when_both_are_given() {
     );
 }
 
+/// `-phase` не имеет СВОЕГО потребителя со стороны камеры: он двигает население (M4.6), и всё, что
+/// камера от этого чувствует, приходит через ВЫДЕЛЕНИЕ.
+///
+/// ⭐ L7 (2026-08-19) переписал этот тест. Раньше он требовал буквального равенства поз, и это
+/// было верно, только пока камера при заходе вставала по габаритам карты — величине, от населения
+/// не зависящей. Теперь заход наводит камеру на выделенного бойца (как `sub_569F30`, состояние
+/// `0`), а на `h_house` при фазе `5` бойцов игрока на карте нет вовсе: выделять некого, наводить
+/// не на что, и камера остаётся в стартовой позе движка. Проверяется поэтому ПРАВИЛО, а не число.
 #[test]
-fn phase_flag_is_recorded_on_the_scene_without_touching_the_camera() {
+fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     if skip_if_corpus_unavailable() {
         return;
     }
@@ -223,15 +232,29 @@ fn phase_flag_is_recorded_on_the_scene_without_touching_the_camera() {
     )
     .expect("h_house must load");
     assert_eq!(scene.campaign_phase(), Some(5));
-    assert_eq!(
-        scene.camera().pose(),
-        without_phase.camera().pose(),
-        // `-phase` drives POPULATION now (M4.6: it IS the phase `load_population`'s spawn pass
-        // runs at), not the camera -- there is no camera-side consumer to perturb, a different claim
-        // from "no consumer at all" (`phase_flag_changes_which_bodies_populate_places_on_club_out`
-        // below is that consumer's own regression gate).
-        "-phase changes which bodies populate places (M4.6), never the camera pose"
-    );
+
+    for (name, scene) in [("без фазы", &without_phase), ("фаза 5", &scene)] {
+        match scene.selected() {
+            Some(index) => {
+                let body = glam::Vec3::from_array(
+                    scene
+                        .debug_body_world_position(index)
+                        .expect("у выделенного тела есть место"),
+                );
+                let distance = (scene.camera().position() - body).length();
+                assert!(
+                    (distance - Camera::FOCUS_DISTANCE).abs() < 1.0e-3,
+                    "{name}: камера обязана стоять ровно в {} единицах от выделенного бойца, а стоит в {distance}",
+                    Camera::FOCUS_DISTANCE
+                );
+            }
+            None => assert_eq!(
+                scene.camera().pose(),
+                Camera::ENGINE_START_POSE,
+                "{name}: выделять некого -- камера остаётся в стартовой позе движка"
+            ),
+        }
+    }
 }
 
 /// M4.7 review: the comment this test used to carry ("`-phase` has no M9 consumer yet") went stale

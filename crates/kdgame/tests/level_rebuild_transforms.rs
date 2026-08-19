@@ -13,17 +13,26 @@
 //!
 //! Тест идёт настоящим путём: `GpuScene::render` (тот же вызов, что делает оконный драйвер), между
 //! кадрами — настоящая ходьба, и настоящая пересборка через скриптовый спавн.
+//!
+//! ⭐ **Дефект L15, 2026-08-19** — тот же слепок, другая половина: «присел, сдал ход; после хода ИИ
+//! иконка в HUD показывает, что он сидит, а фигурка стоит и ходит стоячей анимацией». Строка
+//! матрицы клипов (`sub_449800`) и предмет в руке (`sub_548020`) — такие же РАЗОВЫЕ пуши, как
+//! место, и пересборка теряла их ровно так же. Второй тест этого файла сторожит стойку.
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use kdgame::level::scene::GameScene;
+use kdgame::logic::movement::walking_speed;
 use kdgame::logic::path::PassField;
+use kdgame::logic::spawn::Section;
 use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
+use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use winit::keyboard::KeyCode;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -114,6 +123,25 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
     scene.render(&mut ctx, &mut frame);
     queue.submit([encoder.finish()]);
     let _ = device.poll(wgpu::Maintain::Wait);
+}
+
+/// Нажать клавишу настоящим событием ввода — тот же путь, каким её получает игра.
+fn press(scene: &mut GameScene, code: KeyCode) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::Key {
+            code,
+            state: UiElementState::Pressed,
+            repeat: false,
+        },
+        &mut ctx,
+    );
 }
 
 #[test]
@@ -208,4 +236,109 @@ fn a_rebuilt_level_keeps_every_body_where_the_game_thinks_it_is() {
         "после пересборки фигура уехала туда, где тело стояло при ЗАГРУЗКЕ: тело {walked:?}, \
          фигура {after:?} (при загрузке было {start:?})"
     );
+}
+
+/// ⭐⭐ **Дефект L15.** Присесть настоящей клавишей, дать кадр, пересобрать уровень — и потребовать,
+/// чтобы фигура играла ТУ ЖЕ строку матрицы клипов, а не стоячую из слепка загрузки.
+///
+/// Владелец увидел это так: HUD показывает «сидит», фигура стоит и ходит стоячей анимацией.
+#[test]
+fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        eprintln!("skip: h_house did not load");
+        return;
+    };
+
+    // Первый кадр собирает уровень.
+    render_frame(&mut scene, &device, &queue);
+
+    // Тело, которое умеет садиться и у которого приседной шаг ОТЛИЧАЕТСЯ от стоячего: без этого
+    // «строка сменилась» нечем отличить от «строка та же» (`tests/logic_stance.rs` требует того же
+    // и по той же причине).
+    let Some((index, hex)) = scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .find(|(index, placement)| {
+            placement.section == Section::People
+                && placement.can_crouch()
+                && placement.walk_speed.is_some()
+                && placement.crouch_walk_speed.is_some()
+                && placement.crouch_walk_speed != placement.walk_speed
+                && scene.debug_drawn_stance_pools(*index).is_some()
+        })
+        .map(|(index, placement)| (index, placement.hex))
+    else {
+        eprintln!("skip: h_house offered no drawn body with a measurably different Sit block");
+        return;
+    };
+    let crouch_walk_speed = scene.population_placements()[index]
+        .crouch_walk_speed
+        .expect("отобрано выше");
+
+    let standing = scene
+        .debug_drawn_stance_pools(index)
+        .expect("тело рисуется");
+
+    // Присед НАСТОЯЩЕЙ клавишей (`S` -> `HudAction::ToggleCrouch` -> `Switch2Sit`), по выделенному
+    // телу — то же, что делает игрок.
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(hex), "тело выделяется");
+    press(&mut scene, KeyCode::KeyS);
+    assert!(
+        scene.population_placements()[index].stance.is_crouching(),
+        "клавиша `S` обязана посадить выделенное тело"
+    );
+    render_frame(&mut scene, &device, &queue);
+
+    let crouched = scene
+        .debug_drawn_stance_pools(index)
+        .expect("тело рисуется");
+    assert!(
+        !Arc::ptr_eq(&standing.walk, &crouched.walk),
+        "кадр после приседа обязан был отдать рендеру ДРУГУЮ строку матрицы клипов"
+    );
+    // Независимый якорь: то, что рендер держит, — это действительно приседной шаг тела, а не
+    // «какая-то другая» строка.
+    let drawn_speed = crouched
+        .walk
+        .first()
+        .map(|clip| walking_speed(clip, scene.debug_anispeed()))
+        .expect("у приседного шага есть клип: отбор требовал `crouch_walk_speed`");
+    assert!(
+        (drawn_speed - crouch_walk_speed).abs() <= f32::EPSILON * 8.0,
+        "нарисованный шаг {drawn_speed} u/s не совпал с приседным шагом тела {crouch_walk_speed} u/s"
+    );
+
+    // ⭐ ПЕРЕСБОРКА — то, что на `china_town` делает каждый ход `_bus_turn.act`.
+    scene.debug_rebuild_level_next_frame();
+    render_frame(&mut scene, &device, &queue);
+
+    let after = scene
+        .debug_drawn_stance_pools(index)
+        .expect("тело рисуется и после пересборки");
+    for (name, before, now) in [
+        ("stay", &crouched.stay, &after.stay),
+        ("lazy", &crouched.lazy, &after.lazy),
+        ("walk", &crouched.walk, &after.walk),
+        ("run", &crouched.run, &after.run),
+        ("turn", &crouched.turn, &after.turn),
+        ("shoot", &crouched.shoot, &after.shoot),
+        ("shoot_recoil", &crouched.shoot_recoil, &after.shoot_recoil),
+    ] {
+        assert!(
+            Arc::ptr_eq(before, now),
+            "после пересборки пул `{name}` вернулся к слепку загрузки: тело по логике сидит \
+             (HUD рисует «сидит»), а фигура играет стоячую строку"
+        );
+    }
 }
