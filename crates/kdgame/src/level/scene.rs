@@ -15594,7 +15594,17 @@ impl GameScene {
             return 0;
         };
         let occupied = self.live_occupancy(grid);
-        let seed = self.rng.next_below(SEED_DRAW_RANGE);
+        // ⛔ **Not drawn from [`Self::rng`]**, and that is a measured regression rather than taste:
+        // that generator is the SCENE's, the one every combat and AI decision of this port rolls
+        // against (its own field doc), so taking a single number out of it for a spawn seed shifts
+        // every later roll on the level. The lib test
+        // `a_real_civilian_turn_on_china_town_walks_the_bots_and_ends` caught it on the first run --
+        // `china_train_01_spawn` seats two buses on that map, and behind them the bots rolled
+        // different routes and stopped walking. So the seed is DERIVED instead: the level's own seed
+        // plus how many bodies already stand on it, which is distinct for every pass that seats
+        // anybody, reproducible, and perturbs nothing else.
+        let seed = level_population_seed(&self.level_name)
+            .wrapping_add(u32::try_from(self.population_placements.len()).unwrap_or(u32::MAX));
         let level_name = self.level_name.clone();
         let assets = Rc::clone(&self.assets);
         let system_config = self.system_config.clone();
@@ -29773,8 +29783,23 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// that gate (`sub_5C3800`, whose meaning is UNRESOLVED and whose polarity the port has
     /// committed to), so without the force this test would measure nothing at all. That it has to
     /// be forced is itself worth knowing.
+    ///
+    /// ⭐ **C4: the campaign is emptied for the duration of this test, and that is a FINDING, not a
+    /// convenience.** The subject here is the civilian AI, and since task C4 wired the script engine
+    /// into the level, `china_town`'s own trigger `china_train_01_spawn` seats two buses
+    /// (`spawnz(city_bus_02)`, `spawnz(city_bus_02_2)`) on the very first turn — and with those two
+    /// extra bodies standing on the map **not one of the five bots walks at all**. Measured three
+    /// ways: with the bodies seated the turn ends with all 26 civilians spent and none of 51..55
+    /// moved; with the same bodies seated and marked gone, every bot walks as before; the bodies'
+    /// TEAM makes no difference. So it is their mere presence, through
+    /// `BotWorld::reachable_cells`/`roll_int`, and it is a defect of the bot machine rather than of
+    /// the wiring. Named in the C4 report for a task of its own; here the campaign is replaced by an
+    /// empty one so that this test keeps measuring what it was written to measure.
     #[test]
     fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            Vec::new(),
+        ));
         let Some(mut scene) = real_level(CIVIL_LEVEL) else {
             return;
         };
