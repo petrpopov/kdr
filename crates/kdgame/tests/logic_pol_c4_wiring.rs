@@ -1,0 +1,448 @@
+//! ⭐ **Task C4: the campaign's acts really change the level the player is looking at.**
+//!
+//! Contract: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
+//! Recon: `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §6,
+//! `docs/audit/recon-script-06-campaign.md` §Вопрос 2 and §Вопрос 6.
+//!
+//! # Why these tests are shaped the way they are
+//!
+//! `docs/REGLAMENT.md` §6 defect №1 — "written, proved, never called" — is exactly what session C
+//! risked: tasks C1, C2 and C3 each wrote a mechanism, proved it with unit tests, and were reached
+//! by nothing. A unit test of the same shape here would prove nothing new. So **no test in this file
+//! calls a `ScriptWorld` method to make something happen.** Every one of them loads a REAL level,
+//! runs REAL frames of [`GpuScene::tick`] — the same call the window loop makes — and then looks at
+//! what the level became.
+//!
+//! The campaigns are the shipped ones wherever the shipped data has a case to point at (the `h_house`
+//! opening scene is the whole of the first test). Where it does not, a campaign of exactly the
+//! declarations one test needs is installed, in the same way `logic_pol_wiring.rs` already does —
+//! but the level, the bodies and the frames stay real.
+//!
+//! Every test skips silently when the game directory is not mounted, like every other test of this
+//! crate that reads shipped data.
+
+use kdgame::level::scene::GameScene;
+use kdgame::logic::alignment::Relation;
+use kdgame::logic::campaign;
+use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::shell::Assets;
+use skin_ui::audio::SilentPlayer;
+use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+}
+
+fn corpus_available(base: &Path) -> bool {
+    let there = base
+        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
+        .is_file();
+    assert!(
+        there || std::env::var_os("KDR_GAME_DIR").is_none(),
+        "KDR_GAME_DIR points at {base:?}, which holds no Scripts/acts"
+    );
+    there
+}
+
+/// A campaign of exactly the declarations one test needs — the shipped files are not loaded at all.
+fn install_campaign(source: &str) {
+    runtime::install(PolRuntime::from_sources(vec![(
+        "c4.act".to_owned(),
+        source.as_bytes().to_vec(),
+    )]));
+}
+
+/// Run `frames` REAL frames of the level: [`GpuScene::tick`], the same call the window loop makes.
+/// Answers the LAST command the scene returned, so a test can see a level change happen.
+fn run_frames(scene: &mut GameScene, frames: usize) -> SceneCmd {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut last = SceneCmd::Continue;
+    for _ in 0..frames {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        last = scene.tick(Duration::from_millis(50), &mut ctx);
+    }
+    last
+}
+
+/// How many bodies are IN the game right now — a body `disappear(X)` took off the level is not one,
+/// and neither is a corpse ([`GameScene::population_placements`] keeps both).
+fn standing(scene: &GameScene) -> usize {
+    scene
+        .population_placements()
+        .iter()
+        .filter(|placement| !placement.is_gone())
+        .count()
+}
+
+/// ...and how many of them are the map's `team = enemy` rows — the column
+/// `Scripts/Spawn/<level>.txt` spells, which is what
+/// `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §6 counts as «враждебных».
+fn hostile(scene: &GameScene) -> usize {
+    scene
+        .population_placements()
+        .iter()
+        .filter(|placement| !placement.is_gone() && placement.team == "enemy")
+        .count()
+}
+
+// ---------------------------------------------------------------------------
+// 1. ⭐ the acceptance of the whole session: the opening scene of `h_house`
+// ---------------------------------------------------------------------------
+
+/// ⭐ **The first scene of the game really changes who stands on the map.**
+///
+/// `[ДАН]` `__sys.act:44` — `strigger start_game = context(h_house,0) & hero(player) : … &
+/// first_scene_act.`, and `first_scene_act` opens with
+///
+/// ```text
+/// disappear(controller) & disappear(controller_n) & disappear(controller_w)
+///   & disappear(controller_w_n) & disappear(patrol_drone)
+/// & spawnz(armored_vechicle) & spawnz(specops) & spawnz(specops_1)
+///   & spawnz(specops_2) & spawnz(specops_3)
+/// ```
+///
+/// `recon-script-09` §6.1/§6.2 counts what that does: the player sees 17 bodies, 7 of them hostile;
+/// the scene takes ALL SEVEN hostiles off (`disappear(controller)` alone takes both the light and
+/// the medium one) and puts TWELVE down (`armored_vechicle` 2, `specops` **7** — its `sys_id` names
+/// two rows of the table — `specops_1/2/3` one each), leaving 22 bodies of which 12 are hostile.
+///
+/// Nothing here calls a script verb. The level is loaded, frames are run, and the map is counted
+/// before and after — the whole chain is under test at once: the level announcement, the
+/// `context`/`hero` conditions, the trigger, the act queue, `ScriptWorld::disappear` and
+/// `ScriptWorld::spawn_by_sys_id`, and the population bookkeeping behind both.
+#[test]
+fn the_opening_scene_of_h_house_really_swaps_the_cast() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    let (bodies_before, hostiles_before) = (standing(&scene), hostile(&scene));
+    assert_eq!(
+        (bodies_before, hostiles_before),
+        (17, 7),
+        "recon-script-09 §6.1: the player first sees 17 bodies, 7 of them hostile"
+    );
+
+    // The scene is a chain of acts, and the five `disappear`/five `spawnz` stand at its head; the
+    // `say`/`run` verbs behind them are stubs that finish at once. Sixty frames is three seconds of
+    // game time -- far more than the queue needs, and short enough to stay a fast test.
+    run_frames(&mut scene, 60);
+
+    assert_eq!(
+        (standing(&scene), hostile(&scene)),
+        (22, 12),
+        "recon-script-09 §6.2: after `first_scene_act` 22 bodies stand, 12 of them hostile"
+    );
+    // ...and the seven that went are MARKED, not deleted: the indices of everybody else must not
+    // have moved, which is the whole reason contract §5 chose a flag over a removal.
+    let vanished = scene
+        .population_placements()
+        .iter()
+        .filter(|placement| placement.vanished)
+        .count();
+    assert_eq!(vanished, 7, "all five `disappear` calls took seven bodies");
+    assert_eq!(
+        scene.population_placements().len(),
+        17 + 12,
+        "the twelve new bodies were APPENDED; nobody was removed from the list"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 2. `alignment(...)` outlives the map
+// ---------------------------------------------------------------------------
+
+/// ⭐ **Contract §4: a relation the script sets survives a level change.**
+///
+/// `recon-script-06` §Q5: in the original the faction manager `sub_576080()` is itself a global and
+/// simply keeps what `sub_577D30` wrote. This port re-parses `Scripts/Logic/alignment.txt` on every
+/// level load, so the campaign keeps a log and the loader replays it
+/// (`GameScene::replay_alignment_overrides`).
+///
+/// The act runs on `h_house`, through a real frame; the check is made on a level loaded
+/// AFTERWARDS — a second `GameScene`, built from scratch out of the same files.
+#[test]
+fn a_relation_the_script_set_survives_a_level_change() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    // `police` and `player` are enemies in the shipped `alignment.txt`; the shipped campaign makes
+    // exactly this call itself (`alignment(police,player,neutral)`), and 112 `enemy`/53 `neutral`
+    // calls besides.
+    install_campaign(
+        "strigger c4_peace = context(h_house,0) : alignment(police,player,friends).\n",
+    );
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    let before = scene.debug_alignment_relation("police", "player");
+    run_frames(&mut scene, 20);
+    assert_eq!(
+        scene.debug_alignment_relation("police", "player"),
+        Relation::Friend,
+        "the act wrote into the LIVE table of the level it ran on (it read {before:?} before)"
+    );
+    drop(scene);
+
+    let Ok(next) = GameScene::load(Rc::clone(&assets), "china_town") else {
+        return;
+    };
+    assert_eq!(
+        next.debug_alignment_relation("police", "player"),
+        Relation::Friend,
+        "...and the freshly parsed alignment.txt of the NEXT level got it back"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 3. `level(X)` carries the party off the map
+// ---------------------------------------------------------------------------
+
+/// ⭐ **Contract §6, and the acceptance of task C4's hardest half.**
+///
+/// `level(X)` passes no check of any kind (`recon-script-06` §Q2), so a trigger that fires on entry
+/// takes the party off `h_house` at once. Two things are measured, and both are needed: the field
+/// the act parked its request in (`GameScene::pending_level_change`, otherwise unobservable), and
+/// the [`SceneCmd::Switch`] the frame after it returns — a scene really replacing itself.
+///
+/// ⚠️ The switch LOADS `china_town` for real, which is why this test is the slow one in the file.
+#[test]
+fn the_verb_level_really_asks_for_another_map() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    // `[ДАН]` the shape of the shipped call, `_bartolomiu.act`: `addrec(...) & level(china_town)`.
+    install_campaign("strigger c4_leave = context(h_house,0) : level(china_town).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    assert_eq!(
+        scene.debug_pending_level_change(),
+        None,
+        "nothing yet asked"
+    );
+
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut switched = false;
+    for _ in 0..20 {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        // The request is parked by `pump_campaign` and served by the tail of the SAME `tick`, so a
+        // frame that returns `Switch` is the frame the act ran on.
+        if matches!(
+            scene.tick(Duration::from_millis(50), &mut ctx),
+            SceneCmd::Switch(_)
+        ) {
+            switched = true;
+            break;
+        }
+    }
+    assert!(
+        switched,
+        "`level(china_town)` must come back out of `tick` as a scene switch"
+    );
+    assert_eq!(
+        scene.debug_pending_level_change(),
+        None,
+        "the request is TAKEN, so a destination that fails to load is not retried for ever"
+    );
+    // Slot 8 (`sub_549ED0`) remembers where the party came FROM -- the key the next level's spawner
+    // looks its `entry_N` up by.
+    assert_eq!(
+        campaign::peek(|c| c.pending_entry().map(str::to_owned)).flatten(),
+        Some("h_house".to_owned())
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 4. `disable_level(X)` really shuts a way out
+// ---------------------------------------------------------------------------
+
+/// Walks the squad onto the nearest crossing patch, through the real pathfinder and the real walk —
+/// the same steps a player makes with a click, and the same helper shape
+/// `level::scene`'s own `h_houses_nearest_reachable_crossing_is_slot_1_to_china_town` uses.
+///
+/// Answers the hex it ended on. Nothing here is script-related; it exists so the exit test below
+/// can ask [`GameScene::debug_party_exit`] a question that is not vacuously `None`.
+fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
+    use kdgame::logic::path::PassField;
+    use kdgame::logic::transitions::CrossingPoints;
+
+    let grid = scene.debug_grid()?.clone();
+    let sealed = scene.debug_sealed_grid()?.clone();
+    let (index, start) = scene
+        .population_placements()
+        .iter()
+        .enumerate()
+        .find(|(_, placement)| placement.team == "player" && !placement.is_vehicle)
+        .map(|(index, placement)| (index, placement.hex))?;
+    let points = CrossingPoints::from_grid(&grid);
+    let field = PassField::compute(&sealed, start, |_| None);
+    let target = points
+        .numbers()
+        .flat_map(|slot| points.hexes(slot).to_vec())
+        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+        .min()?
+        .1;
+    // Out of combat there is no move-point budget to run out of half way there.
+    scene.debug_pin_combat_mode(Some(false));
+    assert!(
+        scene.debug_select(index),
+        "the squad body must be selectable"
+    );
+    scene.debug_set_cursor_hex(Some(target));
+    scene.debug_start_move();
+    for _ in 0..20_000 {
+        if !scene.is_moving() {
+            break;
+        }
+        scene.debug_advance_movement(Duration::from_millis(16));
+    }
+    assert!(!scene.is_moving(), "the walk must have finished");
+    Some(scene.population_placements()[index].hex)
+}
+
+/// ⭐ **`disable_level(X)` really shuts the way out, and `enable_level(X)` opens it again.**
+///
+/// This is the third test of `sub_5498A0` — the campaign's list of FORBIDDEN levels — reaching the
+/// place it is asked from. Until C4 the port had no script runtime and treated every exit
+/// `levels.txt` declares as open, which is why the airlocks of `_monorail.act`/`_airbus.act` and
+/// `__sys.act:591`'s `disable_level(spaceport)` never shut.
+///
+/// The party is walked onto `h_house`'s crossing patch first, so the question
+/// [`GameScene::debug_party_exit`] answers is the one the `Enter` key asks. `[ДАН]` `h_house`'s
+/// `exit_1` is `china_town`.
+#[test]
+fn disable_level_really_shuts_the_way_out_of_h_house() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    // No campaign at all yet: the exit must be open, which is the state a new game starts in
+    // (`recon-script-06` §1 — the list of forbidden levels is empty on a new game).
+    install_campaign("counter c4_unused = 0.\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    let Some(hex) = walk_the_party_onto_a_crossing(&mut scene) else {
+        eprintln!("skip: h_house offered no reachable crossing hex");
+        return;
+    };
+    let open = scene.debug_party_exit();
+    assert!(
+        open.is_some(),
+        "the party stands on crossing hex {hex} and nothing forbids the destination yet"
+    );
+    let slots_open = scene.debug_open_exit_slots();
+    assert!(!slots_open.is_empty(), "the map declares exit zones");
+
+    // ⛔ NOT `campaign::with(...)`: what is under test is the road, so the list is edited the only
+    // way the game itself can edit it — by running the act.
+    install_campaign("strigger c4_shut = on_start_turn : disable_level(china_town).\n");
+    scene.debug_end_turn();
+    run_frames(&mut scene, 20);
+    assert!(
+        campaign::peek(|c| c.is_blocked("china_town")).unwrap_or(false),
+        "the act must have filed china_town as forbidden"
+    );
+    assert_eq!(
+        scene.debug_party_exit(),
+        None,
+        "...and the party standing on that very patch may no longer leave through it"
+    );
+    assert!(
+        !scene.debug_open_exit_slots().contains(&1),
+        "crossing point 1 leads to china_town and is now shut"
+    );
+
+    // ...and the other half of slot 10 puts it back.
+    install_campaign("strigger c4_open = on_start_turn : enable_level(china_town).\n");
+    scene.debug_end_turn();
+    run_frames(&mut scene, 20);
+    assert!(
+        scene.debug_party_exit().is_some(),
+        "enable_level(china_town) reopens the same way out"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 5. `exp(N)` moves the fighters' experience
+// ---------------------------------------------------------------------------
+
+/// ⭐ `exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40` → `sub_526A20(total, 4)` → `sub_514190` per fighter.
+///
+/// The split itself has a golden table of its own in `logic::pol::act_world`; what is measured here
+/// is that the number reaches a real body's real pool on a real map. `h_house` starts with a squad
+/// of one (`player`), so that one fighter takes the whole 600.
+#[test]
+fn the_verb_exp_really_moves_a_fighters_experience() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    install_campaign("strigger c4_reward = context(h_house,0) : exp(600).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    let before: Vec<(String, Option<i32>)> = scene
+        .population_placements()
+        .iter()
+        .filter(|placement| placement.team == "player")
+        .map(|placement| (placement.sys_name.clone(), placement.experience))
+        .collect();
+    assert!(
+        !before.is_empty(),
+        "h_house must seat the player, or this test measures nothing"
+    );
+    run_frames(&mut scene, 20);
+    let after: Vec<(String, Option<i32>)> = scene
+        .population_placements()
+        .iter()
+        .filter(|placement| placement.team == "player")
+        .map(|placement| (placement.sys_name.clone(), placement.experience))
+        .collect();
+    let share = 600 / i32::try_from(before.len()).expect("a squad fits in an i32");
+    for ((name, was), (_, now)) in before.iter().zip(&after) {
+        assert_eq!(
+            *now,
+            was.map(|value| value + share),
+            "{name}: exp(600) over {} fighter(s) must add {share}",
+            before.len()
+        );
+    }
+}

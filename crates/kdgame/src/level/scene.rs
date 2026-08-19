@@ -3892,6 +3892,47 @@ impl GameScene {
         &self.population_placements
     }
 
+    /// ⭐ C4 test/capture seam: the level `level(X)` asked for and this frame has not yet acted on --
+    /// [`Self::pending_level_change`]. `None` on every ordinary frame.
+    ///
+    /// A seam rather than a private field alone because the alternative is unobservable: the switch
+    /// itself comes back as a [`SceneCmd::Switch`], which is opaque from outside, so without this a
+    /// test could not tell "the act asked and the scene obeyed" from "the scene switched for some
+    /// other reason". The same argument [`Self::arrive_through_exit`] is split out on.
+    #[must_use]
+    pub fn debug_pending_level_change(&self) -> Option<&str> {
+        self.pending_level_change.as_deref()
+    }
+
+    /// ⭐ C4 test/capture seam: what this level's faction table says right now — including whatever
+    /// `alignment(a,b,rel)` the campaign has written into it
+    /// ([`crate::logic::pol::world::ScriptWorld::set_alignment`]) and whatever
+    /// [`Self::replay_alignment_overrides`] put back on top of `alignment.txt` at load.
+    ///
+    /// The relation is symmetric, so the argument order does not matter — see
+    /// [`alignment::Alignment::set_relation`].
+    #[must_use]
+    pub fn debug_alignment_relation(&self, a: &str, b: &str) -> alignment::Relation {
+        self.alignment.relation(a, b)
+    }
+
+    /// ⭐ C4 test/capture seam: which crossing-point slots of this map currently lead anywhere —
+    /// [`Self::open_exit_slots`], i.e. the map's own zones crossed with the campaign's list of
+    /// forbidden levels. What `disable_level(X)` shuts, and what
+    /// [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`] announces in the terminal.
+    #[must_use]
+    pub fn debug_open_exit_slots(&self) -> Vec<u8> {
+        self.open_exit_slots()
+    }
+
+    /// ⭐ C4 test/capture seam: [`Self::party_exit`] — the slot the party could leave through right
+    /// now and the destination's display name, exactly as the `Enter` key's own handler
+    /// ([`Self::request_end_turn`]) asks it.
+    #[must_use]
+    pub fn debug_party_exit(&self) -> Option<(u8, String)> {
+        self.party_exit()
+    }
+
     /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
     ///
     /// `system_config` is carried on the resulting [`DiagnosticScene`] so its own "back to the main
