@@ -240,6 +240,47 @@ impl Grid {
         }
         regions
     }
+
+    /// ⭐ Task D1: the grid coordinates a SCRIPT means when it writes a name instead of a pair of
+    /// numbers — `runz(player,hacker_leave)`, `walkz(max,max_stepaside)`.
+    ///
+    /// `[ПСК]` `sub_633720`, `PoL::MovePersonAct`'s own zone resolver, walks the level's cell array
+    /// from `grid[20]` to `grid[24]` in steps of 56 bytes, takes each cell's name out of the
+    /// 48-byte property records (`*(grid+32) + 48 * cell[+16]`), compares it to the act's stored
+    /// string, and on the first match splits the cell's ordinal:
+    ///
+    /// ```text
+    /// v9 = (cell - begin);  a2[1] = v9 / 56 / width;  *a2 = v9 / 56 % width;
+    /// ```
+    ///
+    /// so `y = index / width`, `x = index % width` — the array the original scans is laid out
+    /// `x + y*width` (`[ПСК]` `sub_532750`'s reader loop stores each record at
+    /// `base + 56 * (v23 + v141 * width)` with `v23` the OUTER index over `width` and `v141` the
+    /// inner one over `height`). ⇒ **the first match is the one with the smallest `y`, and among
+    /// those the smallest `x`.**
+    ///
+    /// ⚠️ **That is NOT the order this file is written in.** The `.grid` FILE is x-major — record
+    /// `n` is `(x, y) = (n / height, n % height)` ([`Self::index`]) — so scanning
+    /// [`Self::hexes`] in its own order and taking the first hit would answer a different cell of
+    /// the same zone whenever the zone spans more than one column. `[ДАН]` measured on
+    /// `h_house.grid`: `hacker_leave` covers two cells and both orders agree, `cyberspider` covers
+    /// 22 and they do not. This walks the ORIGINAL's order, row by row.
+    ///
+    /// The comparison is exact and case-sensitive, as `char_traits<char>::compare` after an equal
+    /// `size()` is; `None` is the original's own "name not found" (`return 0`), on which the act
+    /// finishes without moving anybody and without a diagnostic.
+    #[must_use]
+    pub fn named_cell(&self, name: &str) -> Option<(usize, usize)> {
+        (0..self.height).find_map(|y| {
+            (0..self.width)
+                .find(|&x| {
+                    self.hex(x, y)
+                        .and_then(|hex| self.property_of(hex))
+                        .is_some_and(|property| property.region_name == name)
+                })
+                .map(|x| (x, y))
+        })
+    }
 }
 
 struct Parser<'a> {
@@ -693,6 +734,40 @@ SubjName:\r
         let regions = grid.regions();
         assert_eq!(regions.get("player"), Some(&vec![0, 1]));
         assert_eq!(regions.len(), 1, "unnamed blocks are not zones");
+    }
+
+    /// ⭐ D1: `sub_633720` takes the first cell in the ORIGINAL's storage order (`x + y*width`),
+    /// which on an x-major FILE is not the first record of the file.
+    ///
+    /// The grid below is 2 wide and 2 tall, and the zone covers `(1, 0)` and `(0, 1)`. In file
+    /// order (column by column) `(0, 1)` comes first — record 1 against record 2; in the original's
+    /// order `(1, 0)` does, because its `y` is smaller. The answer must be `(1, 0)`.
+    #[test]
+    fn a_named_cell_is_the_first_in_the_originals_row_major_order() {
+        let text = format!(
+            "Size:2 2\r\nHexSize:1.0\r\n\
+             {{(0 0 0) (1 1 1 1 1 1) -1}}\r\n\
+             {{(0 1 0) (1 1 1 1 1 1) 0}}\r\n\
+             {{(1 0 0) (1 1 1 1 1 1) 0}}\r\n\
+             {{(1 1 0) (1 1 1 1 1 1) -1}}\r\n\
+             PropsNum=1\r\n{BLOCK}"
+        );
+        let grid = grid(&text);
+        assert_eq!(
+            grid.regions().get("player"),
+            Some(&vec![1, 2]),
+            "the FILE order is x-major: record 1 is (0,1) and record 2 is (1,0)"
+        );
+        assert_eq!(
+            grid.named_cell("player"),
+            Some((1, 0)),
+            "sub_633720 scans `x + y*width`, so the smaller y wins over the smaller x"
+        );
+        assert_eq!(
+            grid.named_cell("nobody"),
+            None,
+            "an unknown name resolves to nothing"
+        );
     }
 
     #[test]
