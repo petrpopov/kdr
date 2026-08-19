@@ -9505,6 +9505,39 @@ impl GameScene {
         self.facing_pushes.insert(index);
     }
 
+    /// ⭐⭐ **Где КАЖДОЕ тело стоит ПРЯМО СЕЙЧАС** — те же тройки, что и у остальных пушей
+    /// ([`Self::take_facing_changes`]), но для всей расстановки сразу и без «изменилось ли».
+    ///
+    /// Нужно ровно в одном месте — сразу после ПЕРЕСБОРКИ уровня. Живой прогон 2026-08-19
+    /// (находка 3.3): порт хранит место тела дважды — логически в
+    /// [`PopulationPlacement::position`] и в рендере, в списке `prepared.characters`, откуда
+    /// строятся инстансы. Второй список слепок ЗАГРУЗКИ: скриптовый спавн и снятие тела роняют
+    /// `Self::gpu`, следующий кадр собирает уровень заново — и все фигуры возвращаются туда, где
+    /// стояли при загрузке. Игрок видел это так: «фигурка хакера пропала с места, где стоит кольцо,
+    /// и торчит из-под HUD в точке высадки; пошёл — вернулась на место». «Пошёл — вернулась» —
+    /// потому что ходьба пушит трансформ заново.
+    ///
+    /// ⛔ У оригинала такого расхождения нет по устройству: модель — часть сущности
+    /// (`GraphHuman`), у сущности одно место, и пересобирать нечего. Значит порт обязан заново
+    /// сообщить рендеру то, что и так знает.
+    fn all_body_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
+        let walker = self.active_movement_transform();
+        (0..self.population_placements.len())
+            .filter_map(|index| {
+                let drawn = self.drawn_body(index)?;
+                // Идущее тело живёт на своём ходоке, а не на размещении — то же правило, что у
+                // кольца выделения ([`Self::entity_world_position`]).
+                if let Some((walking, position, facing)) = walker {
+                    if walking == index {
+                        return Some((drawn, position, facing));
+                    }
+                }
+                let placement = self.population_placements.get(index)?;
+                Some((drawn, placement.position, placement.facing_degrees))
+            })
+            .collect()
+    }
+
     /// The bodies [`Self::set_body_facing`] turned since the last frame, as GPU transform pushes.
     ///
     /// Same "drain once per frame" contract as [`Self::take_held_kind_changes`]: a still level
@@ -13551,6 +13584,32 @@ impl GameScene {
     #[must_use]
     pub fn debug_speech_held(&self) -> Option<&str> {
         self.sound.speech_held()
+    }
+
+    /// ⭐ test/capture seam: заставить следующий кадр СОБРАТЬ УРОВЕНЬ ЗАНОВО — то же, что делают
+    /// два настоящих писателя `Self::gpu = None`: скриптовый спавн ([`Self::spawn_by_sys_id`]) и
+    /// снятие тела ([`Self::undraw_bodies`]).
+    ///
+    /// Существует потому, что пересборка — единственный момент, когда инстансы рендера строятся из
+    /// слепка загрузки, и именно там расходились фигура и кольцо (живой прогон 2026-08-19,
+    /// находка 3.3). Заводить в тесте целый скрипт со спавном ради одного присваивания было бы
+    /// дороже, а путь после этой строки полностью настоящий.
+    pub fn debug_rebuild_level_next_frame(&mut self) {
+        self.gpu = None;
+    }
+
+    /// ⭐ test/capture seam: где НАРИСОВАННОЕ тело `index` стоит прямо сейчас, против
+    /// [`Self::debug_body_world_position`] («где тело по логике»).
+    ///
+    /// Ровно эта пара и разъезжалась у владельца на `china_town`: кольцо рисуется по логическому
+    /// месту, фигура — по инстансу рендера, а пересборка уровня возвращала инстансы в места
+    /// загрузки ([`Self::all_body_transforms`]).
+    ///
+    /// `None`, если уровень ещё не собран (не было ни одного кадра) или тело не рисуется.
+    #[must_use]
+    pub fn debug_drawn_body_position(&self, index: usize) -> Option<[f32; 3]> {
+        let drawn = self.drawn_body(index)?;
+        Some(self.gpu.as_ref()?.character_position(drawn)?.to_array())
     }
 
     /// ⭐ **L1** test/capture seam: клик мышью по интерфейсу в точке устройства.
@@ -21948,6 +22007,15 @@ impl GpuScene for GameScene {
                     // compile-time default while the logic already walks bodies at the config one
                     // (`GameScene::anispeed`'s own doc: both halves or neither).
                     gpu.set_anispeed(self.anispeed);
+                    // ⭐⭐ **Живой прогон 2026-08-19, находка 3.3.** Свежесобранный уровень ставит
+                    // тела туда, где они стояли при ЗАГРУЗКЕ (`prepared.characters` — слепок), а
+                    // пересборка случается каждый раз, когда скрипт кого-то спавнит или снимает.
+                    // Игрок видел, как фигурка уходит в точку высадки, оставив кольцо на месте.
+                    // Здесь рендеру заново сообщается то, что сцена и так знает про КАЖДОЕ тело
+                    // ([`Self::all_body_transforms`]).
+                    for (drawn, position, facing) in self.all_body_transforms() {
+                        gpu.set_character_transform_override(drawn, position, facing);
+                    }
                     self.gpu = Some(gpu);
                 }
                 Err(error) => {

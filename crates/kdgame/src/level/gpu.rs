@@ -3310,6 +3310,16 @@ impl GpuLevel {
             .character_bone_world(index, bone)
     }
 
+    /// ⭐ Где НАРИСОВАННОЕ тело `index` стоит прямо сейчас — [`SkinPass::character_position`].
+    ///
+    /// Существует для проверки того, что расхождение «логическое место против нарисованного» не
+    /// вернётся: пересборка уровня строит инстансы из слепка загрузки, и сцена обязана заново
+    /// сообщить рендеру живые места (`crate::level::scene::GameScene::all_body_transforms`).
+    #[must_use]
+    pub fn character_position(&self, index: usize) -> Option<glam::Vec3> {
+        self.character_pass.as_ref()?.character_position(index)
+    }
+
     /// How many characters have a drawn shadow (always the whole population -- `ShadowPass` does
     /// not fade or cull any of them, unlike halos). `None` when the level has no shadow pass at
     /// all (no population, or the shadow material did not resolve).

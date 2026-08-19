@@ -661,6 +661,18 @@ impl SkinPass {
         self.instances.len()
     }
 
+    /// ⭐ Где тело `index` стоит ПРЯМО СЕЙЧАС — то, что последним положил
+    /// [`Self::set_transform`] (или конструктор, если тело ещё не двигалось).
+    ///
+    /// Существует ради `level/shadow_pass.rs`: тень проецируется на землю ПОД телом, и брать эту
+    /// землю надо здесь, а не из слепка расстановки. `[ДИЗ]` В оригинале `sub_43F230` (пересборка
+    /// тени) каждый раз спрашивает высоту у ландшафта под текущей точкой владельца
+    /// (`sub_40E580(ландшафт, точка)`), никакого слепка времени расстановки у тени нет вовсе.
+    #[must_use]
+    pub fn character_position(&self, index: usize) -> Option<Vec3> {
+        self.instances.get(index).map(|instance| instance.position)
+    }
+
     /// M5.5b: overrides body `index`'s rigid position/facing -- the same two inputs
     /// [`Instance::create`] takes from [`SkinInstanceSetup::position`]/`facing_degrees` once, at
     /// construction, now settable again afterward for a body a caller (`crate::level::scene`'s own

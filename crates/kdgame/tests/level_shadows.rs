@@ -605,3 +605,70 @@ fn light_basis_axes_are_not_degenerate() {
     assert!(v.length() > 0.99 && v.length() < 1.01);
     assert!(u.dot(v).abs() < 1e-4);
 }
+
+/// ⭐⭐ **Живой прогон 2026-08-19, находка 1: «у бегущих спецназовцев пропадают тени».**
+///
+/// Тень проецируется на землю под телом, и землю надо брать из ЖИВОГО положения тела, а не из
+/// слепка расстановки: `[ДИЗ]` `sub_43F230` каждую пересборку спрашивает высоту у ландшафта под
+/// текущей точкой владельца (`sub_40E580`), никакого слепка у тени нет.
+///
+/// Замер: подвинуть тело ВВЕРХ (как будто оно забежало по ступеням) и потребовать, чтобы плоскость
+/// его тени поднялась ровно на столько же. До правки квад оставался на высоте клетки, где тело
+/// заспавнилось, — при `LIGHT_DIR.z` это уводит тень из-под ног примерно на 1.4 единицы по
+/// горизонтали на каждую единицу подъёма, то есть визуально она исчезает.
+#[test]
+fn a_shadow_follows_the_body_that_climbed_to_another_height() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let bytes = fs::read(maps_dir().join("h_house.mllev")).expect("read map");
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+    let camera_layout = test_camera_layout(&device);
+    let texture = DecodedTexture::checkerboard();
+    let (mut skin, mut shadows) =
+        population_passes(&device, &queue, &camera_layout, prepared, &texture);
+    let body = prepared.characters.first().expect("h_house places bodies");
+    let start = body.position;
+
+    // Плоскость тени до подъёма.
+    skin.update(&queue, 0.0);
+    shadows.update(&queue, &skin, 0.0);
+    let ground_of = |shadows: &ShadowPass| -> f32 {
+        shadows
+            .vertices()
+            .iter()
+            .filter(|vertex| vertex.layer == 0)
+            .map(|vertex| vertex.position[2])
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let before = ground_of(&shadows);
+    assert!(
+        before.is_finite(),
+        "первое обновление обязано положить квад тела №0"
+    );
+
+    // Тело поднялось на пять единиц -- ровно то, что делает боец, забегающий по ступеням.
+    const CLIMB: f32 = 5.0;
+    skin.set_transform(
+        0,
+        glam::Vec3::new(start[0], start[1], start[2] + CLIMB),
+        body.facing_degrees,
+    );
+    skin.update(&queue, 1.0);
+    // Секунда -- заведомо больше периода пересборки теней (0.1 в этой обвязке).
+    shadows.update(&queue, &skin, 1.0);
+    let after = ground_of(&shadows);
+
+    assert!(
+        (after - before - CLIMB).abs() < 1e-3,
+        "плоскость тени обязана подняться вместе с телом: было {before}, стало {after}, \
+         подъём {CLIMB}"
+    );
+}

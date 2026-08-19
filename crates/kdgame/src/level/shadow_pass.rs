@@ -592,14 +592,14 @@ pub struct ShadowPass {
     /// never changes after placement (only its POSE does), so there is nothing to refresh here per
     /// frame the way [`SkinPass`] refreshes deformed vertices.
     ///
-    /// TODO(M5, movement): this snapshot is only harmless while bodies stand still. M4 never moves
-    /// a placed body -- only its POSE changes -- but as soon as movement lands, a walking body's
-    /// shadow will keep being projected onto the plane of the hex height it SPAWNED on
-    /// ([`quad_corners`]'s `ground_z`) while its silhouette bound, measured from the live deformed
-    /// vertices every rebuild, has already followed it: the shadow detaches from the feet, by the
-    /// height difference between the two hexes divided by `LIGHT_DIR.z` (i.e. ~1.4 world units of
-    /// horizontal slip per unit of height climbed). Refresh this from the mover's own per-frame
-    /// position -- the same source [`SkinPass`] will be reading -- rather than from placement time.
+    /// ⭐ **Слепок ЗАГРУЗКИ, и он больше не участвует в проекции** — только запасной вариант для
+    /// тела, которого в проходе анимации ещё нет ([`Self::rebuild`] спрашивает живое положение у
+    /// [`SkinPass::character_position`]).
+    ///
+    /// Прежний TODO этого поля предсказал дефект точно: пока тень проецировалась на высоту клетки,
+    /// где тело ЗАСПАВНИЛОСЬ, бегущий по ступеням терял тень из-под ног (~1.4 единицы горизонтали
+    /// на единицу подъёма, `LIGHT_DIR.z`). Владелец увидел это на спецназе, бегущем в дом
+    /// (живой прогон 2026-08-19, находка 1).
     ground_positions: Vec<Vec3>,
     states: Vec<ShadowState>,
     /// `system.video.shadowrate`'s base period (`crate::core::config::VideoConfig::shadow_rate`,
@@ -956,6 +956,20 @@ impl ShadowPass {
         // cannot also read `self.raster.edge` inside their own arguments.
         let (light_u, light_v, edge) = (self.light_u, self.light_v, self.raster.edge);
         self.states[index].last_update = Some(now);
+        // ⭐⭐ **Живой прогон 2026-08-19, находка 1: «у бегущих спецназовцев пропадают тени».**
+        // Земля под телом берётся из ЖИВОГО положения инстанса, а не из слепка расстановки
+        // ([`Self::ground_positions`] остаётся запасным вариантом для тела, которого в проходе
+        // ещё нет). До этой правки тень бегущего проецировалась на высоту той клетки, где тело
+        // ЗАСПАВНИЛОСЬ: пока карта плоская, это незаметно, а стоило спецназу побежать по ступеням в
+        // дом — тень уезжала из-под ног на ~1.4 единицы по горизонтали на каждую единицу подъёма
+        // (`LIGHT_DIR.z`), то есть визуально исчезала.
+        //
+        // `[ДИЗ]` Так и в оригинале: `sub_43F230` каждую пересборку спрашивает высоту у ландшафта
+        // под ТЕКУЩЕЙ точкой владельца (`sub_40E580`), а слепка времени расстановки у тени нет.
+        // Этот же дефект был предсказан TODO у [`Self::ground_positions`] ещё до вехи M5.
+        let ground_position = characters
+            .character_position(index)
+            .unwrap_or(self.ground_positions[index]);
         // `sub_43EA80` measures the bound and maps the mesh into texel space in the SAME pass; two
         // passes here only because the port reads its deformed vertices back out of the skin pass
         // instead of owning them.
@@ -967,7 +981,7 @@ impl ShadowPass {
             // than inventing a footprint.
             self.silhouette_layer.fill(0);
             self.upload_layer(queue, index);
-            self.states[index].corners = [self.ground_positions[index]; 4];
+            self.states[index].corners = [ground_position; 4];
             self.states[index].half_extents = (0.0, 0.0);
             return;
         };
@@ -978,7 +992,7 @@ impl ShadowPass {
         }
         self.raster.fill(&mut self.silhouette_layer);
         self.upload_layer(queue, index);
-        let ground = self.ground_positions[index].z + GROUND_LIFT;
+        let ground = ground_position.z + GROUND_LIFT;
         self.states[index].corners = quad_corners(bounds, light_u, light_v, ground);
         self.states[index].half_extents = bounds.half_extents();
     }
