@@ -24317,6 +24317,61 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ C2: a body `disappear(X)` took off the level really is out of the game — on a REAL map,
+    /// through the gates the game itself uses, not through the predicate alone.
+    ///
+    /// Four of them at once, because the defect this port keeps repeating is "the predicate is
+    /// right and one caller never asks it": the cell it stood on frees up, it stops being
+    /// selectable, it leaves its side's roster, and it stops holding the turn ring open.
+    ///
+    /// ⚠️ It is NOT dead — [`GameScene::is_dead`] must still answer `false`, or `disappear` would
+    /// credit the player with kills he never made and file the name in the "killed earlier" lists
+    /// (`docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §5).
+    #[test]
+    fn a_vanished_body_leaves_every_gate_without_ever_being_dead() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let victim = scene
+            .population_placements
+            .iter()
+            .position(|placement| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && placement.section == Section::People
+            })
+            .expect("h_house places enemies at phase 0");
+        let hex = scene.population_placements[victim].hex;
+        let side = turn::side_of_team(&scene.population_placements[victim].team)
+            .expect("the victim has a side");
+
+        assert!(!scene.is_gone(victim), "it is on the map to begin with");
+        assert_eq!(scene.occupancy_by_hex()[hex], Some(victim as u32));
+        assert!(scene.side_bodies(side.code() as i32).contains(&victim));
+
+        // ⭐ What `ScriptWorld::disappear` (task C4) will do, and the ONLY thing it will do.
+        scene.population_placements[victim].vanished = true;
+
+        assert!(scene.is_gone(victim), "it must be out of the game");
+        assert!(
+            !scene.is_dead(victim),
+            "`disappear` is not a death: no signal, no corpse, no killed-list entry"
+        );
+        assert!(
+            scene.population_placements[victim].corpse.is_none(),
+            "and no corpse state either"
+        );
+        assert_eq!(
+            scene.occupancy_by_hex()[hex],
+            None,
+            "its cell must free up -- a body nobody can see must not seal a doorway"
+        );
+        assert!(
+            !scene.side_bodies(side.code() as i32).contains(&victim),
+            "it must leave its side's roster, or the turn ring waits for a body that is gone"
+        );
+        assert!(!scene.try_select(victim), "and it must not be selectable");
+    }
+
     /// M5.4 review fix #4: [`GameScene::occupancy_by_hex`] must mark every non-trader placement's
     /// OWN hex with its OWN placement index -- the exact `occupant` data
     /// [`PassField::compute`]/[`PassField::border`] consume (task brief requirement 6).
