@@ -13394,6 +13394,15 @@ impl GameScene {
         self.open_screen(state);
     }
 
+    /// ⭐ **L2б** test/capture seam: какой образец озвучки реплики сейчас УДЕРЖИВАЕТСЯ окном —
+    /// поле `DialogScreen+0x64` оригинала ([`crate::logic::sound::SoundBridge::speech_held`]).
+    ///
+    /// `None` — дескриптора нет, то есть голос оборван и освобождён.
+    #[must_use]
+    pub fn debug_speech_held(&self) -> Option<&str> {
+        self.sound.speech_held()
+    }
+
     /// ⭐ **L1** test/capture seam: клик мышью по интерфейсу в точке устройства.
     ///
     /// Мимо проходит ровно одно звено настоящего пути — чтение [`Self::cursor_screen`] и
@@ -16183,8 +16192,11 @@ impl GameScene {
         if let Some(position) = self.entity_world_position(body) {
             self.center_camera_on_over(position, crate::logic::say::CAMERA_SECONDS);
         }
+        // ⭐ **L2б:** дескриптор голоса ХРАНИТСЯ — `sub_45EBF0` кладёт ответ `sub_48CAC0` в поле
+        // окна `+0x64`, чтобы хвост `sub_45D720` мог его оборвать. До L2б порт стрелял звуком
+        // «в никуда», и реплика Бартоломью доигрывала уже на следующей карте.
         if record.has_sound() {
-            self.sound.emit_2d(SPEECH_GROUP, &record.sound);
+            self.sound.speak(SPEECH_GROUP, &record.sound);
         }
         eprintln!(
             "kdr level {}: say({who},{phrase_key}) -- {}",
@@ -16308,6 +16320,12 @@ impl GameScene {
     /// ⭐ **E1** ≙ хвост `sub_45D720` + хвост `sub_550FB0`: вернуть громкость, вернуть экран,
     /// отметить «этот говорил» (`sub_5CECF0`).
     fn finish_say_window(&mut self) {
+        // ⭐ **L2/L2б** ≙ `0x45DB29..0x45DB42`: `Player::vt[2]` гасит голос и дескриптор
+        // освобождается — РОВНО при выходе из вложенного цикла, то есть при закрытии окна.
+        // Замер владельца по оригиналу 2026-08-19 («звук прекращается как будто с очень коротким
+        // фейдом») оказался прав против отчёта `recon-script-10` §2.2 R10; настоящего затухания в
+        // коде нет, короткий спад — снятие голоса микшером без щелчка.
+        self.sound.stop_speech();
         crate::logic::say::set_master_volume(1.0);
         // ⛔ Отметки «этот произнёс реплику» (`sub_5CECF0` → множество `QuestServer+152`) здесь
         // НЕТ, и это не пропуск. Множество гасит болтовню `random_phrases.txt` для того, кто уже

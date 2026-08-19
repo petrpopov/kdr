@@ -336,7 +336,27 @@ pub const EVENT_HURT: &str = "hurt";
 /// so a headless test or a machine with no output device plays no sound and reports no error.
 pub struct SoundBridge {
     active: Vec<muffle::Emitter>,
+    /// ⭐ **L2/L2б** ≙ `DialogScreen+0x64`: ОДИН голос, чей дескриптор хранят, чтобы потом его
+    /// оборвать. В оригинале такой ровно один — озвучка реплики, и держит её само окно.
+    ///
+    /// `[ДИЗ]` `sub_45EBF0` кладёт ответ `sub_48CAC0` в поле окна `+0x64`, а хвост `sub_45D720`
+    /// после выхода из вложенного цикла зовёт `WidgetSoundMgr::Player::vt[2]` (`sub_48D110`) —
+    /// прямой `Stop` — и освобождает дескриптор. Разбор:
+    /// `docs/audit/recon-l1-l2b-dialog-window-and-voice.md` §2.
+    speech: Option<Speech>,
     rng: crate::logic::rng::Lehmer,
+}
+
+/// ⭐ **L2б** ≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос
+/// в его поле `+8`, который заводит `Player::vt[1]` (`sub_48CE90`) и только если `ISound` поднят.
+///
+/// Разделение не косметическое: без звуковой системы у оригинала остаётся дескриптор без голоса,
+/// и хвост `sub_45D720` всё равно проходит по нему целиком.
+struct Speech {
+    /// Имя образца — то, что ушло в `sub_48CAC0`. Диагностика и тестовый шов.
+    variant: String,
+    /// `Reference+8`: живой голос, если его удалось завести.
+    voice: Option<muffle::Emitter>,
 }
 
 /// Seed of the bridge's OWN generator. It is deliberately separate from the scene's
@@ -351,6 +371,7 @@ impl Default for SoundBridge {
     fn default() -> Self {
         SoundBridge {
             active: Vec::new(),
+            speech: None,
             rng: crate::logic::rng::Lehmer::new(SOUND_SEED),
         }
     }
@@ -394,6 +415,68 @@ impl SoundBridge {
             return false;
         };
         self.emit_at(GROUP_CHARACTER, &variant, position)
+    }
+
+    /// ⭐ **L2б** ≙ `sub_45EBF0`'s last line plus `WidgetSoundMgr::Player::vt[1]`
+    /// (`sub_48CE90`): начать озвучку реплики и СОХРАНИТЬ дескриптор.
+    ///
+    /// Это `createEmitter`, а не `emitSound`, потому что в оригинале это `ISound` слот 2 —
+    /// `sub_48CE90` берёт постоянный источник и играет его, а не выстреливает разовый звук.
+    /// Позиция не задаётся: реплика звучит поверх сцены, а не из точки мира.
+    ///
+    /// Прежняя реплика при этом обрывается — `sub_45EBF0` гасит `this[25]` до того, как записать
+    /// новый дескриптор.
+    pub fn speak(&mut self, group: &str, variant: &str) -> bool {
+        self.stop_speech();
+        let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, variant))
+        {
+            Some(Some(mut emitter)) => {
+                emitter.play();
+                Some(emitter)
+            }
+            // Звуковой системы нет (тест, машина без вывода) или образец не нашёлся. Дескриптор
+            // всё равно заводится: `sub_48CAC0` строит `Reference` безусловно, а живой голос
+            // (`Reference+8`) появляется только внутри `sub_48CE90`, и то под проверкой
+            // `ISound::instance()`.
+            _ => None,
+        };
+        let playing = voice.is_some();
+        self.speech = Some(Speech {
+            variant: variant.to_owned(),
+            voice,
+        });
+        playing
+    }
+
+    /// ⭐ **L2/L2б** ≙ хвост `sub_45D720`: `Player::vt[2]` (`sub_48D110`, прямой `Stop` без
+    /// длительности), затем освобождение дескриптора.
+    ///
+    /// Затухания здесь нет и быть не должно: в оригинале его нет в коде. То, что владелец слышит
+    /// как «очень короткий фейд», — хвост буфера микшера ([`muffle::Emitter::stop`] снимает голос
+    /// за `DECLICK_SECONDS`, чтобы не щёлкнуло).
+    pub fn stop_speech(&mut self) {
+        if let Some(mut speech) = self.speech.take() {
+            if let Some(emitter) = speech.voice.as_mut() {
+                emitter.stop();
+            }
+        }
+    }
+
+    /// Звучит ли реплика прямо сейчас — опрос микшера (`Reference+8` жив и голос не кончился).
+    #[must_use]
+    pub fn speaking(&self) -> bool {
+        self.speech
+            .as_ref()
+            .and_then(|speech| speech.voice.as_ref())
+            .is_some_and(muffle::Emitter::is_playing)
+    }
+
+    /// Держится ли дескриптор реплики — то же поле `+0x64`, но БЕЗ опроса микшера: без звуковой
+    /// системы голос не играет, а дескриптор оригинал всё равно заводит и всё равно освобождает.
+    /// Это и есть наблюдаемая часть L2б в тесте.
+    #[must_use]
+    pub fn speech_held(&self) -> Option<&str> {
+        self.speech.as_ref().map(|speech| speech.variant.as_str())
     }
 
     /// Drops the emitters whose voices have finished. Called once a frame; without it a level's

@@ -262,6 +262,83 @@ fn a_click_where_the_window_used_to_sit_closes_nothing() {
 }
 
 // ---------------------------------------------------------------------------
+// 1в. ⭐ L2/L2б: голос обрывается ровно при закрытии окна
+// ---------------------------------------------------------------------------
+
+/// ⭐ **L2б** (замер владельца по оригиналу 2026-08-19: «звук после закрытия диалога прекращается
+/// как будто с очень коротким фейдом»).
+///
+/// `[ДИЗ]` `sub_45EBF0` кладёт дескриптор в поле окна `+0x64`, хвост `sub_45D720` после выхода из
+/// вложенного цикла зовёт `Player::vt[2]` (`sub_48D110` — прямой `Stop`) и освобождает дескриптор.
+/// Отчёт `recon-script-10` §2.2 R10 утверждал обратное и ошибся.
+///
+/// Меряется наблюдаемая часть: пока окно открыто — дескриптор держат, после закрытия его нет.
+/// Живого голоса в тесте нет (звуковой системы не поднято), и это ровно тот случай, для которого
+/// у оригинала `Reference` существует отдельно от `Reference+8`.
+#[test]
+fn the_voice_is_held_while_the_window_is_up_and_dropped_when_it_closes() {
+    let Some(mut scene) =
+        h_house("strigger e1 = context(h_house,0) : say(bartolomiu,bartolomiu_1_start).\n")
+    else {
+        return;
+    };
+    assert!(run_until_window(&mut scene, 20), "окно не открылось");
+    let held_sound = scene
+        .debug_speech_held()
+        .map(str::to_owned)
+        .expect("у `bartolomiu_1_start` в locale.txt есть колонка sound -- дескриптор заведён");
+    assert!(
+        held_sound.starts_with("sounds/"),
+        "дескриптор держит путь образца из locale.txt; получено {held_sound:?}"
+    );
+
+    // Окно висит -- голос продолжается: ни таймер, ни конец звука его не снимают.
+    run_frames(&mut scene, 20);
+    assert_eq!(
+        scene.debug_speech_held().map(str::to_owned),
+        Some(held_sound),
+        "пока окно открыто, оригинал ничего не глушит"
+    );
+
+    press(&mut scene, KeyCode::Escape);
+    run_frames(&mut scene, 5);
+    assert_eq!(
+        scene.debug_speech_held(),
+        None,
+        "закрытие окна обязано оборвать голос -- до L2б реплика доигрывала уже на другой карте"
+    );
+}
+
+/// Вторая реплика обрывает первую: `sub_45EBF0` гасит `this[25]` ДО того, как записать новый
+/// дескриптор. У порта это же делает первая строка `SoundBridge::speak`.
+#[test]
+fn a_second_line_replaces_the_voice_of_the_first() {
+    let Some(mut scene) = h_house(
+        "strigger e1 = context(h_house,0) : say(bartolomiu,bartolomiu_1_start).\n         strigger e2 = context(h_house,0) : say(bartolomiu,bartolomiu_1_success).\n",
+    ) else {
+        return;
+    };
+    assert!(run_until_window(&mut scene, 20), "первая реплика не пришла");
+    let first = scene
+        .debug_speech_held()
+        .map(str::to_owned)
+        .expect("первая реплика озвучена");
+    press(&mut scene, KeyCode::Escape);
+    assert!(
+        run_until_window(&mut scene, 20),
+        "вторая реплика не пришла -- сравнивать нечего"
+    );
+    let second = scene
+        .debug_speech_held()
+        .map(str::to_owned)
+        .expect("вторая реплика заводит СВОЙ дескриптор");
+    assert_ne!(
+        second, first,
+        "второй голос обязан заместить первый, а не доигрывать поверх него"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // 2. Четыре клавиши оригинала — и только они
 // ---------------------------------------------------------------------------
 
