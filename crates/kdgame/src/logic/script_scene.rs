@@ -99,19 +99,18 @@ pub const CURTAIN_SCREEN: &str = "HiddenMovementScreen";
 /// `[ДИЗ]` `off_6F27E0 -> 0x687384 -> "LoadingScreen"`: the gate `sub_6341B0` asks about.
 pub const GATE_SCREEN: &str = "LoadingScreen";
 
-/// `[ДИЗ]` `off_6F27EC -> 0x6873BC -> "ScriptSceneScreen"`: the name `sub_465E40` looks up before
-/// it builds one, and the name `sub_464790` removes on the way out.
-pub const SCENE_SCREEN: &str = "ScriptSceneScreen";
-
-/// `[ДИЗ]` `0x465E58`: `sub_465E40` adds the screen to `GameScreen` with `push 5`.
-pub const SCENE_SCREEN_LAYER: i32 = 5;
-
 // ---------------------------------------------------------------------------------------------
 // the screen
 // ---------------------------------------------------------------------------------------------
 
 /// ≙ `ScriptSceneScreen` (vtable `0x6875E4`) as `sub_4748A0` (`0x4748A0`) leaves it: a dialog the
 /// size of the device, with two `Curtain` children and nothing else.
+///
+/// `[ДИЗ]` The screen is known to the widget manager by the name `off_6F27EC -> 0x6873BC ->
+/// `"ScriptSceneScreen"`: `sub_465E40` looks that name up before it builds one and adds the result
+/// at **layer 5** (`push 5` at `0x465E58`), and `sub_464790` removes the same name on the way out.
+/// Neither is a constant here, because this port holds the screen in a field rather than in a
+/// child list — [`ScriptSceneMode::screen`].
 ///
 /// The constructor, disassembled at `0x4748A0..0x4749C2`:
 ///
@@ -380,8 +379,9 @@ impl ScriptSceneMode {
             // screen is up -- so both are recorded as `true`, which is what the game is in.
             game_screen_visible: true,
             game_screen_enabled: true,
-            // `*((_BYTE *)v1 + 9) = HiddenMovementScreen.isVisible()`.
-            curtain_screen_visible: screen_state == GameScreenState::HiddenMovement,
+            // `*((_BYTE *)v1 + 9) = HiddenMovementScreen.isVisible()`. Asked BY NAME, the way
+            // `sub_482490` asks it -- the original has no enum, it has a descriptor.
+            curtain_screen_visible: screen_state.screen_name() == Some(CURTAIN_SCREEN),
             screen_state,
             widgets: Vec::new(),
         };
@@ -405,7 +405,7 @@ impl ScriptSceneMode {
         // `sub_482490()->SetVisible(0)` -- the hidden-movement curtain goes away for the scene; in
         // this port that is the same act as putting the current child screen down. `DialogScreen`
         // is spared here for the same reason it is spared in the loop above.
-        if screen_state != GameScreenState::Dialog {
+        if screen_state.screen_name() != Some(KEPT_SCREEN) {
             screens.show(GameScreenState::None);
         }
         // `sub_465E40(GameScreen)`: build `ScriptSceneScreen` and add it at layer 5.

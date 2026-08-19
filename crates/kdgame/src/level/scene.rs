@@ -293,6 +293,11 @@ impl LiveSettings {
     }
 }
 
+/// One of the cutscene's two black bars as [`GameScene::debug_scene_curtains`] hands it out:
+/// `(left, top, right, bottom)` in device pixels, the same shape
+/// [`crate::logic::interface::Region::bounds`] answers in.
+pub type CurtainBox = (i32, i32, i32, i32);
+
 /// **[ДАН]** `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».
 ///
 /// **[ДИЗ]** the key is a string at `0x69425C` with exactly ONE xref in the image, `sub_569F30`
@@ -3941,6 +3946,8 @@ impl GameScene {
     }
 
     /// ⭐ D3 test/capture seam: `dword_711688`, how many `sscene` locks are alive right now.
+    ///
+    /// See also [`Self::debug_scene_curtains`], whose pair of boxes is [`CurtainBox`].
     /// `0` is «no cutscene», and anything above `1` is a nested one.
     #[must_use]
     pub fn debug_scene_depth(&self) -> u32 {
@@ -3951,7 +3958,7 @@ impl GameScene {
     /// when no cutscene is running. They are measured against the size
     /// [`Self::interface_overlay`] last drew at ([`Self::scene_mode_size`]).
     #[must_use]
-    pub fn debug_scene_curtains(&self) -> Option<((i32, i32, i32, i32), (i32, i32, i32, i32))> {
+    pub fn debug_scene_curtains(&self) -> Option<(CurtainBox, CurtainBox)> {
         let screen = self.scene_mode.screen()?;
         Some((
             screen.curtain(crate::logic::script_scene::CURTAIN_TOP)?,
@@ -3959,8 +3966,8 @@ impl GameScene {
         ))
     }
 
-    /// ⭐ D3 test/capture seam: the live `game.anispeed` — `2.0` for as long as a cutscene runs
-    /// (`0x634CFC`), the player's own value otherwise.
+    /// ⭐ D3 test/capture seam: the live `game.anispeed` — forced for as long as a cutscene runs
+    /// and the player's own value otherwise. [`Self::set_anispeed`] carries the addresses.
     #[must_use]
     pub fn debug_anispeed(&self) -> f32 {
         self.anispeed
