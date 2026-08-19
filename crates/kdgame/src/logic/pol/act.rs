@@ -54,7 +54,10 @@
 //! Since task C0 an act is also handed a [`world`](super::world::ScriptWorld) beside the log — the
 //! seam sessions C and D hang those effects on
 //! (`docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`). C0 wired it and nothing
-//! else: every verb above is still exactly the stub this table describes.
+//! else; task C1 hung the first four verbs on it — `exp`, `give`, `money` and `alignment` now do
+//! their real work in [`super::act_world::perform`], called from [`LeafAct::update`] in the same
+//! frame the act logs itself. Their TIMING is unchanged: all four are instant in the original too.
+//! Every other verb in the table above is still exactly the stub it describes.
 //!
 //! ⚠️ **One deliberate divergence in `camfocus`.** The original resolves its target three ways and,
 //! when all three miss, back-dates the start by 0.5 s so the act ends on its first `update`. With
@@ -351,6 +354,7 @@ impl Act for LeafAct {
         if !self.logged {
             self.logged = true;
             ctx.record_call(self.verb, self.text.clone(), self.args.clone());
+            super::act_world::perform(self.verb, &self.args, ctx);
         }
         match &mut self.timing {
             Timing::Instant => self.done = true,
