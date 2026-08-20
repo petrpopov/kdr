@@ -753,6 +753,38 @@ pub struct GameScene {
     /// M7.8: the shipped item tables, alive for the whole level. Every carried item names its
     /// record by `sys_name` (`crate::logic::carried`) and is resolved back through these.
     item_tables: ItemTables,
+    /// ⭐ 2026-08-20 ≙ the argument `sub_548020` hands to `Person::sub_449850`: the `hold_model`
+    /// NAME an item names, resolved to an index into
+    /// [`crate::level::gpu::PreparedLevel::character_kinds`]. Keyed by the lowercased logical
+    /// `.SKIN` path — the same key [`resolve_character_kind`]'s own dedup cache uses.
+    ///
+    /// ```text
+    /// 0x548098  push 0x305                    ; the ACTIVE item, whatever slot it sits in
+    /// 0x54809F  call 0x516a10
+    /// 0x548105  call 0x449850                 ; Person:: weapon class + MODEL NAME
+    /// ```
+    ///
+    /// [ДИЗ], `docs/audit/recon-fastaccess-hands.md` §4. The prop is a function of the ITEM and of
+    /// nothing else — the original never keys it by slot, because it never keeps a table at all: it
+    /// re-reads the item's own record every time it rebuilds the body's parts.
+    ///
+    /// ⛔ **This replaces `PopulationPlacement::prop_kinds`, which was keyed by SLOT** and was
+    /// therefore only correct until an item first moved. Owner's measurement 2026-08-20: Job's
+    /// shotgun, dragged into the hands, landed in a slot the load-time per-body map had no row for
+    /// and the hand drew nothing; the hacker's gun kept working only because it had lain in the
+    /// hands since the load.
+    ///
+    /// Still filled at LOAD and only at load, for the reason the per-body map was: the item tables,
+    /// the `units.shader` materials and the kind list do not outlive `load_population`, and a kind
+    /// cannot be added to [`crate::level::gpu::PreparedLevel`] after the GPU level is built. So the
+    /// map answers for every model SOME body on this level spawned carrying — which now covers an
+    /// item moved between bodies as well, and still cannot cover a model no body on the map brought
+    /// with it. [ВЫВОД ПОРТА]
+    ///
+    /// A model is absent when its item names no `hold_model` (armour, ammunition, keys, money) or
+    /// when the `.SKIN` failed to resolve — both are "the hand draws nothing", which is
+    /// `sub_548020`'s own empty arm.
+    prop_kinds: BTreeMap<String, usize>,
     /// The playable side of `Muffle::ISound` for this level: what `SndPlayerImp` is in the
     /// original ([`crate::logic::sound::SoundBridge`]). Plays nothing at all when the audio engine
     /// was never initialised, which is the state every headless test and capture runs in.
@@ -1757,27 +1789,6 @@ pub struct PopulationPlacement {
     /// reads as "no active item" -- see [`GameScene::active_item_slot`] for the two readings F5 had
     /// to make where the recon is silent.
     pub fast_access_slot: Option<usize>,
-    /// ⭐ 2026-08-14 (round 3) ≙ the `hold_model` half of `sub_548020`, resolved for EVERY slot this
-    /// body carries rather than for the `hands` cell alone: slot -> the index into
-    /// [`crate::level::gpu::PreparedLevel::character_kinds`] of the prop `.SKIN` that item is drawn
-    /// as when it is the ACTIVE one.
-    ///
-    /// `GraphHuman`'s slot 9 asks `sub_516A10(inv, 0x305)` for the active item and hands its model
-    /// name to `Person::sub_449850` [ДИЗ, `docs/audit/recon-fastaccess-hands.md` §4] — so the prop
-    /// on the body follows the quick-access cursor, and a port that resolved only the `hands` cell
-    /// (which is what this one did until now) leaves the gun drawn while a medikit is active.
-    ///
-    /// Resolved at LOAD, for the same reason every other snapshot on this struct is: the item
-    /// tables, the `units.shader` materials and the kind list do not outlive `load_population`, and
-    /// a kind cannot be added to [`crate::level::gpu::PreparedLevel`] after the GPU level is built.
-    /// ⚠️ Consequence, honestly: an item this body did NOT carry at spawn has no entry here and
-    /// draws no prop. Nothing in this port moves an item between bodies yet; the day one does, this
-    /// map is what has to grow with it.
-    ///
-    /// A slot is absent when its item names no `hold_model` (armour, ammunition, keys, money) or
-    /// when the `.SKIN` failed to resolve — both are "this body draws nothing in its hand", which
-    /// is `sub_548020`'s own empty arm.
-    pub prop_kinds: BTreeMap<usize, usize>,
     /// ⭐ 2026-08-14 (round 3): the prop kind the RENDERER was last told to draw for this body — the
     /// diff [`GameScene::render`] pushes [`crate::level::gpu::GpuLevel::set_character_held_kind_override`]
     /// off. Starts at the load-time `held_kind`, so a body whose active item is what it spawned
@@ -3143,6 +3154,8 @@ impl GameScene {
         let mut unit_inv = None;
         // M7.8: empty when no grid was loaded at all -- then no body exists to hold an item either.
         let mut item_tables = ItemTables::default();
+        // ⭐ 2026-08-20: likewise -- with no body placed, no `hold_model` was ever uploaded.
+        let mut prop_kinds: BTreeMap<String, usize> = BTreeMap::new();
         // M7.2/M7.3: likewise -- with no grid there is no body to have a faction or a morale.
         let mut alignment_graph = alignment::Alignment::default();
         let mut panic_table = panic::PanicTable::default();
@@ -3230,15 +3243,16 @@ impl GameScene {
             population_placements = population.placements;
             // ⭐ 2026-08-14 (round 3): `PreparedLevel::with_characters` appends the population's
             // kinds to whatever the level already had and offsets `kind`/`held_kind` by that count.
-            // `PopulationPlacement::prop_kinds` indexes the SAME list, so it needs the SAME offset —
+            // `GameScene::prop_kinds` indexes the SAME list, so it needs the SAME offset —
             // measured off the prepared level rather than assumed zero, exactly the way
             // `with_characters` measures its own.
             let kind_offset = assembly.prepared.character_kinds.len();
+            prop_kinds = population.prop_kinds;
             if kind_offset > 0 {
+                for kind in prop_kinds.values_mut() {
+                    *kind += kind_offset;
+                }
                 for placement in &mut population_placements {
-                    for kind in placement.prop_kinds.values_mut() {
-                        *kind += kind_offset;
-                    }
                     placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
                 }
             }
@@ -3472,6 +3486,7 @@ impl GameScene {
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
             item_tables,
+            prop_kinds,
             sound: sound::SoundBridge::default(),
             sound_schemes,
             // ⭐ Блок D: менеджер видит тот же глобальный множитель качества эффектов, что и
@@ -5881,12 +5896,17 @@ impl GameScene {
     /// ⛔ **The mask is `0x305`, not [`carried::class::ANY`], and this port does not pretend to know
     /// its bits.** `773 = 772 | 1` — the throwing mask plus the weapon bit — and the recon marks the
     /// per-bit meanings unresolved (`UNRESOLVED-3`). What this asks for instead is
-    /// [`Self::active_item_slot`] with `ANY` and then looks the slot up in
-    /// [`PopulationPlacement::prop_kinds`], which is only populated for the six hand-holdable
-    /// classes `sub_52D0E0` admits. On this port's item model the two answers coincide: every class
-    /// `773` could name is hand-holdable, and every class it could not is absent from the map. If a
-    /// bit of `773` is ever decoded to mean something narrower, this is the line that has to learn
-    /// it. [ВЫВОД ПОРТА]
+    /// [`Self::active_item_slot`] with `ANY` and then filters by
+    /// [`crate::logic::carried::fits_in_hands`] — the six hand-holdable classes `sub_52D0E0`
+    /// admits. On this port's item model the two answers coincide: every class `773` could name is
+    /// hand-holdable, and every class it could not is refused by that filter. If a bit of `773` is
+    /// ever decoded to mean something narrower, this is the line that has to learn it. [ВЫВОД ПОРТА]
+    ///
+    /// ⭐ 2026-08-20: the model name comes from the ITEM, resolved here and now
+    /// ([`crate::logic::hold::resolve_as`], the same call the load path makes), and only the
+    /// name→kind hop reads a table ([`Self::prop_kinds`]). That is the whole of the owner's defect
+    /// «оружие не рисуется в руке после перекладывания»: the previous shape looked the SLOT up in a
+    /// per-body map built at load, so an item that changed slots fell out of it.
     ///
     /// ⛔ **The holding CLASS (`0x40` vs `1`, `sub_548020`'s branch on `ThingInfo+0x14`) is NOT
     /// touched here** — the recon's `UNRESOLVED-4`. Only the SOURCE of the model changes; the body's
@@ -5895,7 +5915,27 @@ impl GameScene {
     fn active_prop_kind(&self, index: usize) -> Option<usize> {
         let placement = self.population_placements.get(index)?;
         let slot = Self::active_item_slot_of(placement, carried::class::ANY)?;
-        placement.prop_kinds.get(&slot).copied()
+        let item = placement.inventory.slot(slot)?;
+        self.prop_kind_of(item)
+    }
+
+    /// The [`Self::prop_kinds`] lookup for ONE carried item: `hold_model` → drawn kind.
+    ///
+    /// Split out of [`Self::active_prop_kind`] because the load path resolves the very same two
+    /// hops ([`crate::logic::hold::resolve_as`] then the `.SKIN`), and a reader comparing them
+    /// should be able to see one against the other.
+    ///
+    /// `resolve_as`, not `resolve`: the TABLE is already known from the [`carried::Carried`]
+    /// variant, so nothing is guessed (`hold::resolve`'s own doc: guessing gets `fiery_grenade`
+    /// wrong).
+    #[must_use]
+    fn prop_kind_of(&self, item: &carried::Carried) -> Option<usize> {
+        if !carried::fits_in_hands(item) {
+            return None;
+        }
+        let resolved = hold::resolve_as(&self.item_tables, item.sys_name()?, item.table()?)?;
+        let skin_logical = resolved.skin_logical?;
+        self.prop_kinds.get(&skin_logical.to_lowercase()).copied()
     }
 
     /// Every body whose hand-prop disagrees with what the renderer was last told, paired with the
@@ -17288,11 +17328,15 @@ impl GameScene {
         let mut placements = population.placements;
         if kind_offset > 0 {
             for placement in &mut placements {
-                for kind in placement.prop_kinds.values_mut() {
-                    *kind += kind_offset;
-                }
                 placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
             }
+        }
+        // ⭐ 2026-08-20: the scripted pass resolved its own kinds from an empty cache, so a model
+        // the level ALREADY knows comes back with a second, freshly appended index. `or_insert`
+        // keeps the one the scene already hands out: both draw the same `.SKIN`, and the older
+        // index is the one every `drawn_prop_kind` on the map was measured against.
+        for (model, kind) in population.prop_kinds {
+            self.prop_kinds.entry(model).or_insert(kind + kind_offset);
         }
         match self
             .prepared
@@ -19363,6 +19407,13 @@ struct PopulationAssembly {
     /// keeps a `sys_name` (`crate::logic::carried`), and resolving one back to a record needs the
     /// tables alive for the whole level -- they used to die with this function.
     item_tables: ItemTables,
+    /// ⭐ 2026-08-20: every `hold_model` this load resolved to a drawn kind, keyed by the lowercased
+    /// logical `.SKIN` path -- see [`GameScene::prop_kinds`], which owns it afterwards.
+    ///
+    /// Level-wide rather than per body because that is what it is: two bodies carrying the same gun
+    /// share ONE kind (`resolve_character_kind`'s dedup cache), so a per-body copy stored the same
+    /// pair seventy times over and still could not answer for an item that moved.
+    prop_kinds: BTreeMap<String, usize>,
     /// M7.2: `alignment.txt`, handed up for the same reason: the AI asks it every frame of every
     /// computer turn ([`GameScene::alignment`]).
     alignment: alignment::Alignment,
@@ -19605,6 +19656,7 @@ fn load_population(
         unit_inv: None,
         stance_pools: Vec::new(),
         item_tables: ItemTables::default(),
+        prop_kinds: BTreeMap::new(),
         alignment: alignment::Alignment::default(),
         panic_table: panic::PanicTable::default(),
         trader_stock: BTreeMap::new(),
@@ -20055,9 +20107,8 @@ fn load_population(
                 fast_access_slot: None,
                 // Round 3: filled in below, in the same people loop that resolves this body's own
                 // character kind -- the kind list does not exist yet at this point. A body that
-                // never reaches that write site (a vehicle, a trader, a failed skin) keeps an empty
-                // map and a `None` prop, which is what it draws anyway.
-                prop_kinds: BTreeMap::new(),
+                // never reaches that write site (a vehicle, a trader, a failed skin) keeps a `None`
+                // prop, which is what it draws anyway.
                 drawn_prop_kind: None,
                 // M7.2: `label` -> `ai.txt` -> `subteam`, with the player's own side filled in --
                 // `PopulationPlacement::subteam`'s own doc carries the evidence and the one reading
@@ -20253,6 +20304,10 @@ fn load_population(
 
     let mut kinds: Vec<CharacterKindInput> = Vec::new();
     let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
+    // ⭐ 2026-08-20: the PROP half of `kind_cache` -- only the models an item names, so that the
+    // scene's own lookup ([`GameScene::prop_kind_of`]) cannot accidentally answer with a BODY skin
+    // that happens to share a path. Filled in the people loop below.
+    let mut prop_kinds: BTreeMap<String, usize> = BTreeMap::new();
     let mut clip_caches = ClipCaches {
         pools: BTreeMap::new(),
         clips: BTreeMap::new(),
@@ -20410,12 +20465,16 @@ fn load_population(
                     diagnostics,
                 )
             });
-        // ⭐ 2026-08-14 (round 3): the SAME resolution, run over every slot this body carries, so
-        // the prop can follow the ACTIVE item at runtime (`GraphHuman` slot 9 reads
-        // `sub_516A10(inv, 0x305)`, never slot 3 — `PopulationPlacement::prop_kinds`' own doc).
+        // ⭐ 2026-08-14 (round 3), re-keyed 2026-08-20: the SAME resolution, run over every item
+        // this body carries, so the prop can follow the ACTIVE item at runtime (`GraphHuman` slot 9
+        // reads `sub_516A10(inv, 0x305)`, never slot 3 — [`GameScene::prop_kinds`]' own doc).
         // Only the hand-holdable classes are worth a `.SKIN`: `sub_52D0E0`'s group-3 whitelist is
         // exactly the set an item can be active-and-drawn from.
-        let carried_props: Vec<(usize, String, crate::logic::items::ItemKind)> = placements
+        //
+        // The map is keyed by MODEL and shared by the whole level: what a body carries only decides
+        // which models get uploaded, never who may draw them. Keying it by slot (which this port
+        // did until the owner's 2026-08-20 measurement) went stale the moment an item moved.
+        let carried_props: Vec<(String, crate::logic::items::ItemKind)> = placements
             .get(placement_index)
             .map(|entry| {
                 entry
@@ -20425,17 +20484,14 @@ fn load_population(
                     // falls back to).
                     .iter_group(crate::logic::death::Group::Everything)
                     .filter(|(_slot, item)| carried::fits_in_hands(item))
-                    .filter_map(|(slot, item)| {
-                        Some((slot, item.sys_name()?.to_owned(), item.table()?))
-                    })
+                    .filter_map(|(_slot, item)| Some((item.sys_name()?.to_owned(), item.table()?)))
                     .collect()
             })
             .unwrap_or_default();
-        let mut prop_kinds: BTreeMap<usize, usize> = BTreeMap::new();
-        for (slot, sys_name, kind) in carried_props {
+        for (sys_name, kind) in carried_props {
             // `resolve_as`, not `resolve`: the TABLE is already known from the `Carried` variant,
             // so nothing is guessed here (`hold::resolve`'s own doc: guessing gets `fiery_grenade`
-            // wrong).
+            // wrong). `GameScene::prop_kind_of` makes the same two hops at draw time.
             let Some(resolved) = hold::resolve_as(&item_tables, &sys_name, kind) else {
                 continue;
             };
@@ -20450,11 +20506,10 @@ fn load_population(
                 &mut kind_cache,
                 diagnostics,
             ) {
-                prop_kinds.insert(slot, prop_kind);
+                prop_kinds.insert(skin_logical.to_lowercase(), prop_kind);
             }
         }
         if let Some(entry) = placements.get_mut(placement_index) {
-            entry.prop_kinds = prop_kinds;
             // What the renderer is about to be built with -- the diff in `GameScene::render` is
             // measured against this, so a body whose active item IS what it spawned holding never
             // pushes an override at all.
@@ -20614,6 +20669,7 @@ fn load_population(
         unit_inv,
         stance_pools,
         item_tables,
+        prop_kinds,
         alignment: alignment_graph,
         panic_table,
         trader_stock,
@@ -26475,6 +26531,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// Каждый слот тела, чей предмет РИСУЕТСЯ в руке, с видом, которым он рисуется.
+    ///
+    /// Раньше это поле [`PopulationPlacement`] (`prop_kinds`, слот → вид), и оно же было дефектом:
+    /// ключом был слот, поэтому переложенный предмет из карты выпадал. Теперь карта уровня
+    /// ([`GameScene::prop_kinds`]) ключуется моделью, а «в каком слоте что» тесты считают здесь —
+    /// прямо из инвентаря, как это делает и сама игра.
+    fn prop_slots(scene: &GameScene, body: usize) -> Vec<(usize, usize)> {
+        scene.population_placements[body]
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .filter_map(|(slot, item)| Some((slot, scene.prop_kind_of(item)?)))
+            .collect()
+    }
+
     /// ⭐ **The owner's defect 2, half C — the half you SEE: «модель пистолета остаётся нарисованной
     /// на теле».**
     ///
@@ -26493,20 +26563,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         // Somebody carrying a prop-bearing item in the hands AND a different one elsewhere --
         // `prison`'s `police` rows hold a gun and pack a `shock_grenade`/`electric_grenade`.
-        let (body, other_slot, other_kind) = scene
-            .population_placements
-            .iter()
-            .enumerate()
-            .find_map(|(index, placement)| {
-                let hands = placement.prop_kinds.get(&3).copied()?;
-                let (slot, kind) = placement
-                    .prop_kinds
-                    .iter()
-                    .find(|(slot, kind)| **slot != 3 && **kind != hands)?;
-                Some((index, *slot, *kind))
+        let (body, hands_kind, other_slot, other_kind) = (0..scene.population_placements.len())
+            .find_map(|index| {
+                let slots = prop_slots(&scene, index);
+                let hands = slots.iter().find(|(slot, _)| *slot == 3).map(|(_, k)| *k)?;
+                let (slot, kind) = slots.iter().find(|(slot, k)| *slot != 3 && *k != hands)?;
+                Some((index, hands, *slot, *kind))
             })
             .expect("prison arms somebody with a gun in hand and another prop in the pack");
-        let hands_kind = scene.population_placements[body].prop_kinds[&3];
 
         // Nothing has moved yet, so the renderer must not be told anything at all -- the load-time
         // prop already IS what the active item resolves to, for every body on the map.
@@ -26551,20 +26615,88 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // An item with no `hold_model` at all (a medikit on the shipped rows) empties the hand,
         // which is `sub_548020`'s own no-active-item arm -- only asserted where such a slot exists.
+        let drawn_slots = prop_slots(&scene, body);
         let bare = scene.population_placements[body]
             .inventory
             .iter_group(crate::logic::death::Group::Everything)
             .map(|(slot, _item)| slot)
-            .find(|slot| {
-                !scene.population_placements[body]
-                    .prop_kinds
-                    .contains_key(slot)
-            });
+            .find(|slot| !drawn_slots.iter().any(|(drawn, _)| drawn == slot));
         if let Some(bare) = bare {
             scene.population_placements[body].fast_access = true;
             scene.population_placements[body].fast_access_slot = Some(bare);
             assert_eq!(scene.take_held_kind_changes(), vec![(body, None)]);
         }
+    }
+
+    /// ⭐ **Замер владельца 2026-08-20: «оружие не рисуется в руке после того, как предмет
+    /// переложили» (у Джоба дробовик; у хакера работает, потому что оружие лежало в руке с
+    /// загрузки).**
+    ///
+    /// Ведётся НАСТОЯЩИМ путём экрана — [`GameScene::click_inventory_slot`], «клик взял, клик
+    /// положил» (`sub_5B0FB0` / `sub_5B1530`), по настоящим координатам раскладки. Формула
+    /// [`GameScene::active_prop_kind`] проверялась и раньше, а вот путь до неё — нет: карта
+    /// «слот → вид» строилась один раз на загрузке, и переложенный предмет из неё выпадал.
+    #[test]
+    fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
+        let Some(mut scene) = real_level("prison") else {
+            return;
+        };
+        let (body, hands_kind, other_slot, other_kind) = (0..scene.population_placements.len())
+            .find_map(|index| {
+                let slots = prop_slots(&scene, index);
+                let hands = slots.iter().find(|(slot, _)| *slot == 3).map(|(_, k)| *k)?;
+                let (slot, kind) = slots.iter().find(|(slot, k)| *slot != 3 && *k != hands)?;
+                Some((index, hands, *slot, *kind))
+            })
+            .expect("prison arms somebody with a gun in hand and another prop in the pack");
+
+        scene.selected = Some(body);
+        scene.ensure_inventory_slot_table();
+        // Центр прямоугольника предмета — то же место, куда попал бы указатель владельца.
+        let centre = |scene: &GameScene, slot: usize| -> Option<(i32, i32)> {
+            let layout = scene.inventory_layout()?;
+            layout.groups.iter().find_map(|group| {
+                let item = group
+                    .items
+                    .iter()
+                    .find(|item| item.inventory_slot == slot)?;
+                let [left, top, right, bottom] = item.rect;
+                Some(((left + right) / 2, (top + bottom) / 2))
+            })
+        };
+        let (from_x, from_y) = centre(&scene, other_slot).expect("предмет виден на экране");
+        let (hands_x, hands_y) = centre(&scene, 3).expect("рука видна на экране");
+
+        scene.click_inventory_slot(from_x, from_y);
+        assert!(
+            scene.held_item.is_some(),
+            "первый клик обязан поднять предмет на курсор"
+        );
+        scene.click_inventory_slot(hands_x, hands_y);
+        assert_eq!(
+            scene.population_placements[body]
+                .inventory
+                .slot(3)
+                .and_then(|item| scene.prop_kind_of(item)),
+            Some(other_kind),
+            "предмет обязан лечь в руку -- иначе тест проверяет не то"
+        );
+
+        assert_eq!(
+            scene.active_prop_kind(body),
+            Some(other_kind),
+            "рука рисует то, что в неё положили"
+        );
+        assert_ne!(
+            scene.active_prop_kind(body),
+            Some(hands_kind),
+            "«оружие не рисуется в руке после перекладывания» -- сам дефект"
+        );
+        assert_eq!(
+            scene.take_held_kind_changes(),
+            vec![(body, Some(other_kind))],
+            "и рендеру об этом сказано ровно один раз"
+        );
     }
 
     /// ⭐ **Дефект L15, третья разовая вещь: предмет в руке.** Пуш предмета — ДИФФ против
@@ -26587,16 +26719,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // То же тело, что у `the_prop_in_the_hand_follows_the_active_item`: пистолет в руках и
         // другой предмет в рюкзаке.
-        let (body, other_slot, other_kind) = scene
-            .population_placements
-            .iter()
-            .enumerate()
-            .find_map(|(index, placement)| {
-                let hands = placement.prop_kinds.get(&3).copied()?;
-                let (slot, kind) = placement
-                    .prop_kinds
-                    .iter()
-                    .find(|(slot, kind)| **slot != 3 && **kind != hands)?;
+        let (body, other_slot, other_kind) = (0..scene.population_placements.len())
+            .find_map(|index| {
+                let slots = prop_slots(&scene, index);
+                let hands = slots.iter().find(|(slot, _)| *slot == 3).map(|(_, k)| *k)?;
+                let (slot, kind) = slots.iter().find(|(slot, k)| *slot != 3 && *k != hands)?;
                 Some((index, *slot, *kind))
             })
             .expect("prison arms somebody with a gun in hand and another prop in the pack");
@@ -26639,19 +26766,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(scene) = real_level("prison") else {
             return;
         };
-        let with_props = scene
-            .population_placements
-            .iter()
-            .filter(|placement| !placement.prop_kinds.is_empty())
+        let with_props = (0..scene.population_placements.len())
+            .filter(|&index| !prop_slots(&scene, index).is_empty())
             .count();
         assert!(
             with_props > 0,
             "prison places armed bodies; none resolved a prop skin"
         );
-        let multi = scene
-            .population_placements
-            .iter()
-            .filter(|placement| placement.prop_kinds.len() > 1)
+        let multi = (0..scene.population_placements.len())
+            .filter(|&index| prop_slots(&scene, index).len() > 1)
             .count();
         assert!(
             multi > 0,
