@@ -2554,16 +2554,35 @@ fn occupant_lookup(occupancy: &[Option<u32>]) -> impl Fn(usize) -> Option<u32> +
     move |hex: usize| occupancy.get(hex).copied().flatten()
 }
 
-/// A squad carried into a load from a previous level, instead of [`Squad::form`]ing a fresh one out
-/// of this level's own spawn table (see [`GameScene::squad`]'s own doc for how the two cases are
-/// told apart). `landing_point` is the destination's own crossing-point slot the squad should
+/// What a load inherits from the level the player just LEFT, instead of starting the destination
+/// from nothing.
+///
+/// `squad` is the party carried in, instead of [`Squad::form`]ing a fresh one out of this level's
+/// own spawn table (see [`GameScene::squad`]'s own doc for how the two cases are told apart).
+/// `landing_point` is the destination's own crossing-point slot the squad should
 /// appear on ([`crate::logic::transitions::Crossing::point`]); `None` when the crossing declares no
 /// arrival point at all (`transitions::arrival` returning `None` for the shipped one-way stubs) --
 /// [`squad::land`]'s own whole-grid-centroid fallback applies then, rather than losing the squad
 /// over an unresolvable landing spot.
-struct IncomingSquad {
+///
+/// ⭐ **L7-б (владелец, 2026-08-20: «камеру между картами держать общей, как в оригинале»).**
+/// `camera_pose` — поза, в которой камера осталась на ПРЕДЫДУЩЕЙ карте. У оригинала камеры «на
+/// карту» не существует вовсе: это объект `GraphPipe+60`, собираемый ОДИН раз за запуск игры в
+/// конструкторе `Shell` (`sub_4AE070` → `sub_4ADEF0` → `sub_495870` → `sub_493670`), и в стартовую
+/// позу (`sub_4B0FD0`: глаз `(0,0,0)`, взгляд `+X` и 45° вниз) он садится только там же, в
+/// конструкторе — у `sub_4B0FD0` ровно два вызывающих, и оба конструкторы, ни один не связан с
+/// загрузкой уровня (`docs/audit/recon-l7-scene-start-camera-side.md` §3).
+///
+/// Это НЕ косметика: сторону, с которой камера встанет на новой карте, выбирает поиск `sub_4939E0`,
+/// а он берёт азимут из `цель − ГЛАЗ`. Пока порт заводил каждой карте свою камеру, «глазом» на
+/// второй карте было начало координат — то есть сторона получалась порта, а не оригинала.
+///
+/// Орбитная дистанция сюда не входит намеренно: заход на уровень кончается наведением на бойца
+/// (`sub_494300` ставит глаз ровно в `11` от цели), и она всё равно переустанавливается.
+struct Incoming {
     squad: Squad,
     landing_point: Option<u8>,
+    camera_pose: Option<CameraPose>,
 }
 
 struct StaticAssembly {
@@ -2741,7 +2760,7 @@ impl GameScene {
     ///
     /// No squad is ever carried in through this entry point -- [`Self::squad`] always forms fresh
     /// from THIS level's own spawn table (see that field's own doc). Only
-    /// [`Self::go_through_exit`] ever constructs an [`IncomingSquad`], through the private
+    /// [`Self::go_through_exit`] ever constructs an [`Incoming`], through the private
     /// [`Self::load_from_bytes_with_trace_and_phase_and_incoming`] this delegates to with `None`.
     ///
     /// Carries no settings of its own to pass down -- unlike [`Self::load_debug`] (the real game's
@@ -2770,7 +2789,7 @@ impl GameScene {
 
     /// Reads `level_name`'s bytes off `assets` and loads it as the destination of a real level
     /// transition (`Self::go_through_exit`'s `ExitOutcome::Arrives` arm): the ONLY caller that ever
-    /// constructs an [`IncomingSquad`], and therefore the only path where [`Self::squad`] carries
+    /// constructs an [`Incoming`], and therefore the only path where [`Self::squad`] carries
     /// through unchanged instead of being formed fresh (see that field's own doc).
     ///
     /// `system_config` is always the OLD scene's own [`GameScene::system_config`] -- see
@@ -2785,7 +2804,7 @@ impl GameScene {
     fn load_arriving(
         assets: Rc<Assets>,
         level_name: &str,
-        incoming: IncomingSquad,
+        incoming: Incoming,
         system_config: &SystemConfig,
         progress: LoadProgressSink<'_>,
     ) -> Result<Self, GameLoadError> {
@@ -2845,7 +2864,7 @@ impl GameScene {
         level_bytes: &[u8],
         load_trace: &mut LevelTrace,
         phase: Option<u32>,
-        incoming: Option<IncomingSquad>,
+        incoming: Option<Incoming>,
         give: Option<&str>,
         system_config: &SystemConfig,
         progress: LoadProgressSink<'_>,
@@ -3280,7 +3299,15 @@ impl GameScene {
         // отвечает `from_bounds`, за текущую позу — `place_at` (сброс камеры на `F` остаётся
         // обзорной рамкой, это приём порта и его никто не отменял).
         let mut camera = Camera::from_bounds(&assembly.prepared.bounds);
-        camera.place_at(Camera::ENGINE_START_POSE);
+        // ⭐ L7-б: стартовая поза движка — только для ПЕРВОЙ карты за запуск. Дальше камера
+        // приезжает с предыдущей ([`Incoming::camera_pose`], там же разбор, почему у оригинала
+        // камеры «на карту» не бывает).
+        camera.place_at(
+            incoming
+                .as_ref()
+                .and_then(|incoming| incoming.camera_pose)
+                .unwrap_or(Camera::ENGINE_START_POSE),
+        );
         // ⭐ A3 ≙ `game.camera_speed` (`sub_402CF0` @ `0x402CF0`). `Camera::CAMERA_SPEED_DEFAULT`
         // (`1.0`) is the original's STATIC initializer at `0x6F1008` and stays right as such -- but
         // the original overwrites it with the config value on the first level tick, behind the
@@ -16332,18 +16359,20 @@ impl GameScene {
                 });
                 // M4 (party transfer): the squad this level ended up with -- carried in unchanged,
                 // or formed fresh from `from`'s own spawn table -- rides along into `destination`,
-                // landing on the SAME crossing point the camera aims at below (or, for a one-way
-                // stub declaring none, `squad::land`'s whole-grid-centroid fallback).
-                let incoming = IncomingSquad {
+                // landing on the destination's own crossing point (or, for a one-way stub declaring
+                // none, `squad::land`'s whole-grid-centroid fallback).
+                let incoming = Incoming {
                     // ⭐ Не `self.squad` как есть: в нём лежит СОСТАВ отряда, снятый на загрузке,
                     // а поза каждого бойца живёт на теле (`PopulationPlacement`) и с тех пор
                     // менялась кнопками бега/приседа. См. `Self::carried_squad`.
                     squad: self.carried_squad(),
                     landing_point: crossing.map(|point| point.point),
+                    // ⭐ L7-б: камера уезжает на новую карту вместе с отрядом.
+                    camera_pose: Some(self.camera.pose()),
                 };
                 let assets = self.assets.clone();
                 let system_config = self.system_config.clone();
-                let mut next = match crate::shell::loading_screen::with_loading_screen(
+                let next = match crate::shell::loading_screen::with_loading_screen(
                     &assets,
                     &destination,
                     present,
@@ -16365,18 +16394,18 @@ impl GameScene {
                         return None;
                     }
                 };
+                // ⛔ L7-б: рамки по точке входа здесь БОЛЬШЕ НЕТ. `aim_camera_at_entry` был приёмом
+                // порта, у оригинала такого шага не существует вовсе: заход на любую карту идёт
+                // через состояние `0` игровой формы — выделить бойца и навести на него
+                // (`sub_569F30`, отчёт §2), а камера при этом приезжает с предыдущей карты.
+                // Флаг `-entry N` этот приём сохраняет как отладочный, и только как отладочный.
                 match crossing {
-                    Some(point) => match next.aim_camera_at_entry(point.point) {
-                        Ok(()) => eprintln!(
-                            "kdr level {from}: exit {slot} -> {destination:?}, landing on crossing point {} (leads_back={})",
-                            point.point, point.leads_back
-                        ),
-                        Err(error) => eprintln!(
-                            "kdr level {from}: exit {slot} -> {destination:?}: {error}"
-                        ),
-                    },
+                    Some(point) => eprintln!(
+                        "kdr level {from}: exit {slot} -> {destination:?}, landing on crossing point {} (leads_back={})",
+                        point.point, point.leads_back
+                    ),
                     None => eprintln!(
-                        "kdr level {from}: exit {slot} -> {destination:?}, one-way (destination declares no entry back); camera stays at its default pose"
+                        "kdr level {from}: exit {slot} -> {destination:?}, one-way (destination declares no entry back)"
                     ),
                 }
                 Some(next)
@@ -16444,13 +16473,15 @@ impl GameScene {
         let crossing = LevelTable::load(&self.assets)
             .ok()
             .and_then(|table| transitions::arrival(&table, destination, &from));
-        let incoming = IncomingSquad {
+        let incoming = Incoming {
             squad: self.carried_squad(),
             landing_point: crossing.map(|point| point.point),
+            // ⭐ L7-б: та же камера, что и на переходе через выход.
+            camera_pose: Some(self.camera.pose()),
         };
         let assets = self.assets.clone();
         let system_config = self.system_config.clone();
-        let mut next = match crate::shell::loading_screen::with_loading_screen(
+        let next = match crate::shell::loading_screen::with_loading_screen(
             &assets,
             destination,
             present,
@@ -16470,19 +16501,15 @@ impl GameScene {
                 return None;
             }
         };
+        // ⛔ L7-б: рамки по точке входа тут больше нет -- см. `arrive_through_exit`.
         match crossing {
-            Some(point) => match next.aim_camera_at_entry(point.point) {
-                Ok(()) => eprintln!(
-                    "kdr level {from}: level({destination}), landing on crossing point {}",
-                    point.point
-                ),
-                Err(error) => {
-                    eprintln!("kdr level {from}: level({destination}): {error}");
-                }
-            },
-            None => eprintln!(
-                "kdr level {from}: level({destination}), no entry point back from {from}; camera stays at its default pose"
+            Some(point) => eprintln!(
+                "kdr level {from}: level({destination}), landing on crossing point {}",
+                point.point
             ),
+            None => {
+                eprintln!("kdr level {from}: level({destination}), no entry point back from {from}")
+            }
         }
         Some(next)
     }
@@ -19114,7 +19141,7 @@ fn load_population(
     level_name: &str,
     grid: &Grid,
     phase: i32,
-    incoming: Option<&IncomingSquad>,
+    incoming: Option<&Incoming>,
     give: Option<&str>,
     system_config: &SystemConfig,
     scripted: Option<ScriptedSpawn<'_>>,
@@ -23320,9 +23347,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let arrived = GameScene::load_arriving(
             assets,
             "prison",
-            IncomingSquad {
+            Incoming {
                 squad,
                 landing_point: None,
+                camera_pose: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
@@ -23704,9 +23732,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "h_house names exactly one player-team body"
         );
 
-        let incoming = IncomingSquad {
+        let incoming = Incoming {
             squad: from.squad().clone(),
             landing_point: Some(3),
+            camera_pose: None,
         };
         let next = GameScene::load_arriving(
             from.assets.clone(),
@@ -23784,9 +23813,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .find(|&point| !crossings.hexes(point).is_empty())
             .expect("h_house must declare at least one crossing point");
 
-        let incoming = IncomingSquad {
+        let incoming = Incoming {
             squad: from.squad().clone(),
             landing_point: Some(landing_point),
+            camera_pose: None,
         };
         let arrived = GameScene::load_arriving(
             assets,
@@ -23860,7 +23890,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             ],
         };
 
-        let incoming = IncomingSquad {
+        let incoming = Incoming {
             squad: Squad {
                 members: vec![crate::logic::squad::SquadMember {
                     person: "player".to_owned(),
@@ -23871,6 +23901,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 }],
             },
             landing_point: Some(1),
+            camera_pose: None,
         };
         let mut diagnostics = BTreeSet::new();
         let assembly = load_population(
@@ -24439,11 +24470,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             stance: movepoints::Stance::SimpleStand,
         };
         let arrive = |items: Vec<(&'static str, Vec<String>)>| {
-            let incoming = IncomingSquad {
+            let incoming = Incoming {
                 squad: Squad {
                     members: vec![member(items)],
                 },
                 landing_point: Some(1),
+                camera_pose: None,
             };
             let mut diagnostics = BTreeSet::new();
             let assembly = load_population(
@@ -27811,7 +27843,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// cell, so a level load seats none of them -- they are `spawnz(player)`/`spawnz(tony)` targets
     /// belonging to `cybr_tony_act`/`prison_*_act` (`load_population`'s own doc). A multi-member
     /// squad therefore reaches a map exactly the way the game delivers one: carried in through
-    /// [`IncomingSquad`], the same path [`GameScene::go_through_exit`] takes. The names are
+    /// [`Incoming`], the same path [`GameScene::go_through_exit`] takes. The names are
     /// `cybercenter`'s own three, so the bodies are the ones that map really holds.
     #[test]
     fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
@@ -27827,11 +27859,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             gait: movepoints::Gait::Walk,
             stance: movepoints::Stance::SimpleStand,
         };
-        let incoming = IncomingSquad {
+        let incoming = Incoming {
             squad: Squad {
                 members: vec![member("player"), member("tony"), member("job")],
             },
             landing_point: Some(1),
+            camera_pose: None,
         };
         let mut scene = GameScene::load_arriving(
             Rc::new(Assets::new(base)),
@@ -27988,6 +28021,71 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ **L7-б (владелец, 2026-08-20): камера ОДНА на весь запуск и переезжает вместе с отрядом.**
+    ///
+    /// У оригинала камеры «на карту» не бывает: объект `GraphPipe+60` собирается один раз в
+    /// конструкторе `Shell`, а стартовую позу (`sub_4B0FD0`) получает там же — у неё ровно два
+    /// вызывающих, и оба конструкторы (`docs/audit/recon-l7-scene-start-camera-side.md` §3).
+    /// Значит на второй карте «глазом», от которого поиск `sub_4939E0` отсчитывает сторону, служит
+    /// поза, оставшаяся от первой.
+    ///
+    /// Тест ведёт НАСТОЯЩИЙ переход (`arrive_through_exit`, то же, что делает «да» на вопросе о
+    /// выходе) и требует двух вещей сразу:
+    ///
+    /// * прибывшая камера стоит НЕ в стартовой позе движка — иначе карта завелась бы «с нуля»;
+    /// * сторона, с которой она встала, отсчитана целыми шагами по `22.5°` от азимута «из бойца на
+    ///   ту точку, где камера осталась на прошлой карте» — то есть поиск действительно взял
+    ///   приехавший глаз, а не что-нибудь своё.
+    ///
+    /// ⛔ Второе утверждение — не украшение. Без него тест был бы зелёным и от простого «камера
+    /// куда-то делась»: рамка по точке входа, которую L7-б убрал, тоже не совпадала со стартовой
+    /// позой.
+    #[test]
+    fn the_camera_rides_to_the_next_map_instead_of_starting_it_over() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Камеру уводим ЗАМЕТНО в сторону, чтобы приехавшую позу нельзя было спутать ни со
+        // стартовой позой движка, ни с позой захода на `h_house`.
+        scene.camera.place_at(CameraPose {
+            position: glam::Vec3::new(-40.0, 60.0, 25.0),
+            yaw_radians: 1.0,
+            pitch_radians: -0.5,
+        });
+        let left_at = scene.camera.pose();
+
+        let arrived = scene
+            .arrive_through_exit(1, None)
+            .expect("h_house's exit 1 leads to china_town, which ships a map");
+        assert_eq!(arrived.level_name, "china_town");
+
+        let eye = arrived.camera().position();
+        assert!(
+            eye.distance(Camera::ENGINE_START_POSE.position) > 1.0,
+            "прибывшая камера села в стартовую позу движка -- поза с прошлой карты не доехала"
+        );
+
+        let index = arrived
+            .selected()
+            .expect("china_town enters with a squad member selected");
+        let hero = glam::Vec3::from_array(
+            arrived
+                .debug_body_world_position(index)
+                .expect("у выделенного тела есть место"),
+        );
+        let to_camera = eye - hero;
+        let to_left_at = left_at.position - hero;
+        let step = camera_focus::AZIMUTH_STEP_RADIANS;
+        let delta = to_camera.y.atan2(to_camera.x) - to_left_at.y.atan2(to_left_at.x);
+        let steps = (delta / step).round();
+        let residue = (delta - steps * step).abs();
+        assert!(
+            residue < 1.0e-3,
+            "камера встала на азимуте, не отсчитанном от приехавшего глаза: остаток {residue} рад \
+             (шаг {step}, кандидат #{steps})"
+        );
+    }
+
     /// M7.2: the enemy side's turn is not a formality any more -- its bodies find the player
     /// through `alignment.txt` and shoot at him.
     ///
@@ -28017,9 +28115,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut scene = GameScene::load_arriving(
             Rc::new(Assets::new(base)),
             "police_dept",
-            IncomingSquad {
+            Incoming {
                 squad: from.squad().clone(),
                 landing_point: Some(1),
+                camera_pose: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,

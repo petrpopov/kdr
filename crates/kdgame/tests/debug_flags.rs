@@ -9,6 +9,7 @@ use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::camera::Camera;
 use kdgame::level::scene::{DebugOptions, GameScene};
+use kdgame::logic::camera_take::EntityTake;
 use kdgame::logic::carried;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::items::ItemTables;
@@ -236,11 +237,15 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     for (name, scene) in [("без фазы", &without_phase), ("фаза 5", &scene)] {
         match scene.selected() {
             Some(index) => {
-                let body = glam::Vec3::from_array(
+                // ⭐ L7-в (2026-08-20): камера стоит в `FOCUS_DISTANCE` от ТОЧКИ НАВЕДЕНИЯ, а она
+                // на метр выше места тела (`sub_530660`, `EntityTake::focus_point`). До этого тест
+                // мерил до ног и получал `11.73` -- `sqrt(11² + 1² + 2·11·sin45°)`, то есть падал
+                // на правильном порте.
+                let body = glam::Vec3::from_array(EntityTake::focus_point(
                     scene
                         .debug_body_world_position(index)
                         .expect("у выделенного тела есть место"),
-                );
+                ));
                 let distance = (scene.camera().position() - body).length();
                 assert!(
                     (distance - Camera::FOCUS_DISTANCE).abs() < 1.0e-3,

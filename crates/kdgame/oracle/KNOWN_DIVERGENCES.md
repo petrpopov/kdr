@@ -1649,7 +1649,7 @@ in `logic::squad`'s own module doc; the divergences worth recording here:
   carry a squad in -- they all resolve to the new private
   `load_from_bytes_with_trace_and_phase_and_incoming(.., incoming: None)`, preserving their exact
   pre-existing behavior byte for byte (this milestone changed no existing test). Only
-  `GameScene::go_through_exit`'s `ExitOutcome::Arrives` arm ever constructs an `IncomingSquad` and
+  `GameScene::go_through_exit`'s `ExitOutcome::Arrives` arm ever constructs an `Incoming` and
   calls the new private `GameScene::load_arriving`. This means the distinction is "was a squad
   carried in", not "is this level named in `startlevel.txt`" -- deliberate, since a debug `-level`
   jump onto any map behaves exactly like a fresh session start (forms its own squad from its own
@@ -1694,7 +1694,7 @@ in `logic::squad`'s own module doc; the divergences worth recording here:
     population_already_claimed`) -- both fail on the pre-fix code and pass on the fixed code.
 - **A one-way crossing (no declared `entry_N` back, 7 of the corpus's 87 shipped-to-shipped exits)
   still lands the squad SOMEWHERE**: `squad::land` receives an empty `landing_hexes` slice in this
-  case (`IncomingSquad::landing_point: None`) and falls back to the WHOLE destination grid's own
+  case (`Incoming::landing_point: None`) and falls back to the WHOLE destination grid's own
   centroid as the search anchor, rather than dropping the squad because the exact patch is unknown.
   Never measured against the original (no crossing exists there to compare against by construction).
 - **A level whose `.grid` fails to read or parse loses no squad member either** -- the squad that
@@ -6117,13 +6117,19 @@ alignment(samlee,player,enemy)` снимал бы у игрока 500 опыта
   ⚠️ Остаток расхождения: **второй мир у оригинала всё-таки есть** — список объектов уровня
   (`sub_433960`), и попадания берутся минимумом с попаданием в геометрию. Размещённые объекты порта
   уже лежат в тех же треугольниках, так что не хватает ровно одного — попадания в ПЕРСОНАЖА.
-* ⚠️ **Камера порта садится в стартовую позу движка на КАЖДОМ уровне, оригинал — только на первом
-  за запуск.** У оригинала камера — объект `GraphPipe+60`, собираемый один раз в конструкторе
-  `Shell`; её поза (`sub_4B0FD0`: глаз `(0,0,0)`, взгляд `+X` и 45° вниз) переживает смену карты,
-  и на второй карте сторону первого наведения решает поза, оставшаяся от первой. Порт создаёт на
-  каждую карту новую `GameScene` и переносить позу между ними пока не умеет — плюс
-  `GameScene::aim_camera_at_entry` при переходе ставит свою рамку по точкам входа, чего у оригинала
-  нет вовсе. Архитектурный вопрос владельцу, отчёт `docs/audit/recon-l7-scene-start-camera-side.md` §6.
+* ✅ **Камера переезжает между картами, как в оригинале** (2026-08-20, строка L7-б закрыта по
+  решению владельца: «камеру между картами держать общей»). У оригинала камера — объект
+  `GraphPipe+60`, собираемый один раз в конструкторе `Shell`; стартовую позу (`sub_4B0FD0`: глаз
+  `(0,0,0)`, взгляд `+X` и 45° вниз) она получает там же и переживает смену карты, а на второй
+  карте сторону первого наведения решает именно она. Порт по-прежнему создаёт на каждую карту свою
+  `GameScene`, но поза едет вместе с отрядом (`Incoming::camera_pose`), и стартовая поза движка
+  достаётся только ПЕРВОЙ карте за запуск.
+  Заодно убран `GameScene::aim_camera_at_entry` с пути перехода — рамка по точкам входа была
+  приёмом порта, у оригинала такого шага нет вовсе (заход всегда идёт через состояние `0` игровой
+  формы: выделить бойца и навести на него). Как отладочный флаг `-entry N` приём остался.
+  ⚠️ Остаток расхождения: у оригинала камера — ОДИН объект на процесс, у порта — поле сцены, чью
+  позу переносит переход. Наблюдаемо это одно и то же ровно до тех пор, пока переход остаётся
+  единственным способом сменить карту.
 * ✅ **ПОЗА (присед) и предмет в руке ПЕРЕЖИВАЮТ пересборку уровня** (2026-08-19, строка L15
   закрыта). Было: боец присел, сдал ход; после хода ИИ иконка HUD показывает «сидит» (логика цела),
   а фигура стоит и идёт стоячей анимацией. Причина — состояние тела живёт дважды: логически в
