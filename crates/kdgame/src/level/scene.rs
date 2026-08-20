@@ -1511,6 +1511,21 @@ pub struct PopulationPlacement {
     /// shows, so its own rank is what [`GameScene::click_trade_slot`]'s `buy` handler reads. `0`
     /// for a vehicle or a trader, matching every other `people.txt` snapshot on this struct.
     pub rank: i32,
+
+    /// ⭐ **V1c** `people.txt`, колонка `cannot_dismiss` — «этого бойца нельзя выгнать».
+    ///
+    /// Снимок нужен ради ОТРИЦАНИЯ этой колонки: `[ДИЗ]` `sub_5193A0` (`HumanInfoReader`) пишет
+    /// байт `+108` структуры персонажа как `не cannot_dismiss` —
+    /// `0x51A543..0x51A5AC` сравнивает ячейку с `yes`/`1`/`true` и кладёт `0` при совпадении,
+    /// `1` иначе (`0x51A5B2 mov byte [edi+0x6c], al`); умолчание до разбора строки —
+    /// `0x5195F1 mov word [ebx+0x6c], 0x101`, то есть `1`.
+    ///
+    /// Этот байт решает ДВА вопроса: предел отряда «5 на категорию» (`sub_5C64B0`) и «спрашивать
+    /// ли игрока при вступлении» (`sub_5C62E0`: `+108 == 0` — не спрашивать).
+    /// `[ДАН]` из 166 строк `people.txt` `cannot_dismiss = yes` стоит **ровно у одной, `player`**.
+    /// ⇒ предел отряда на шипнутых данных — **6 персонажей: игрок плюс пять героев**.
+    /// Разбор: `docs/audit/recon-hero-recruit-and-npc-talk.md` §7.
+    pub cannot_dismiss: bool,
     /// M8 block 8: `sub_517300` for this body -- its `tech.txt` `type` column reads `robot`, so it
     /// can be HACKED (gate 2 of [`crate::logic::hack::test`]). `false` for every person and for
     /// the 37 `type = tech` rows (cars, buses, gates), which the original refuses outright.
@@ -6883,6 +6898,31 @@ impl GameScene {
             // вовсе. Так делал этот порт до 2026-08-13, и владелец увидел пустую аватарку у
             // взломанного дрона. Разбор: `docs/audit/recon-vehicle-monitor.md`, раунд 3.
             .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM && !placement.is_vehicle)
+            .collect::<Vec<_>>()
+            .into_iter()
+            // ⭐ **V1c: хакер ВСЕГДА первой строкой.** Владелец 2026-08-20: «порядок стал джоб,
+            // потом хакер; в игре первым всегда хакер».
+            //
+            // Сортировки у оригинала нет вовсе — `sub_56C440` либо дописывает тело в КОНЕЦ, либо
+            // пересобирает панель целиком и кладёт это тело в ГОЛОВУ (`[ДИЗ]` `0x56C489`), не
+            // трогая порядок остальных. Развилку решает флаг из `sub_517290`, а тот сравнивает имя
+            // прототипа тела ровно с одной строкой: `[ДИЗ]` `0x517292 mov esi, [0x703014]` →
+            // `[ДАН]` `"player"`. То есть хакер первый не по ключу сортировки, а потому что он
+            // единственный, чьё добавление идёт через пересборку с подъёмом в голову.
+            //
+            // Порт воспроизводит НАБЛЮДАЕМЫЙ порядок, а не механизм пересборки: своей истории
+            // добавлений у него нет, строки берутся из расстановки. Остальные поэтому идут в
+            // порядке расстановки — он же и есть «порядок создания тел на карте», по которому
+            // оригинал собирает панель на загрузке. Разбор: `docs/audit/recon-squad-panel-order.md`.
+            .fold(Vec::new(), |mut rows, entry| {
+                if entry.1.sys_name == squad::PLAYER_TEAM {
+                    rows.insert(0, entry);
+                } else {
+                    rows.push(entry);
+                }
+                rows
+            })
+            .into_iter()
             .take(MONITORS)
             .map(|(index, placement)| MonitorRow {
                 body: index,
@@ -16756,23 +16796,28 @@ impl GameScene {
     /// Gates three and four of `sub_5C62E0`: is there room in the squad, and does the player outrank
     /// the candidate. Answers the `str_res` key of the refusal, or `None` when the join may proceed.
     ///
-    /// # Room — `sub_5C64B0(candidate, 4)` `[ПСК]`
+    /// # Room — `sub_5C64B0(candidate, 4)`, все константы `[ДИЗ]`
     ///
     /// ```text
-    /// кат = info(кандидат)[108];
-    /// всего = 0; такихже = 0;
-    /// для каждой сущности команды 4:  ++всего; если info(e)[108] == кат: ++такихже;
-    /// предел = 8; если кат != 0: предел = 5;
-    /// если (такихже >= предел || всего >= 8): str_res["gqs_can_not_add_hero"]; return 0;
+    /// 0x5C6517  push 0x100                ; маска 256 — обход сущностей команды игрока
+    /// 0x5C672D  inc  ebx                  ; «всего» растёт ДО любого фильтра ⇒ игрок в него входит
+    /// 0x5C656D  mov  ecx, 8               ; предел «всего»
+    /// 0x5C6572  mov  edx, 5               ; предел «таких же»
+    /// 0x5C6577  cmovne ecx, edx           ; +108 != 0 -> 5
+    /// 0x5C657A  cmp  esi, ecx ; jge       ; «таких же» >= предела  -> отказ
+    /// 0x5C657E  cmp  ebx, 8   ; jl        ; «всего»    >= 8        -> отказ
     /// ```
     ///
-    /// ⛔ **Only the absolute limit is reproduced.** The per-category one needs byte `+108` of
-    /// `sub_5B23E0(e)`, and **what that byte is has not been established** — the recon names three
-    /// plausible `people.txt` columns and says none was checked against a writer
-    /// (`docs/audit/recon-hero-recruit-and-npc-talk.md` §UNRESOLVED 1). Picking one by resemblance
-    /// is prohibition 1, so the second limit is a named gap rather than a guess. Its cost: a squad
-    /// that should have been capped at 5 of one kind can reach 8. `[ДАН]` the shipped campaign's
-    /// text of the refusal says "не более шести", which matches player + 5.
+    /// «Такие же» — это тела с ТЕМ ЖЕ значением байта `+108`, а `+108` есть отрицание колонки
+    /// `cannot_dismiss` ([`PopulationPlacement::cannot_dismiss`]).
+    /// `[ДАН]` `cannot_dismiss = yes` стоит ровно у одной строки из 166 — у `player`.
+    ///
+    /// ⇒ **на шипнутых данных предел равен 6: игрок плюс пять героев.** Игрок сидит в своей
+    /// категории один, поэтому «таких же» у кандидата-героя считает только героев, и шестой герой
+    /// получает отказ. Порог «всего >= 8» при этом не срабатывает никогда.
+    ///
+    /// Это ровно то, что владелец помнит по оригиналу («максимум хакер + 5 бойцов»), и то, что
+    /// говорит текст отказа `gqs_can_not_add_hero` — «не более шести».
     ///
     /// # Rank — `sub_5C6800(player, candidate)` `[ПСК]`
     ///
@@ -16782,26 +16827,36 @@ impl GameScene {
     /// … str_res["gqs_cannot_add_hero_no_rank"] … return 0;
     /// ```
     ///
-    /// `[ДАН]` `Logic/people.txt` gives `player`, `husky` and `job` rank `0`, and the player's rank
-    /// is raised by the act `add_rank` — which this port parses but does not perform, so the gate
-    /// stands at the campaign's starting value. That is faithful for the opening maps and will start
-    /// refusing later heroes once ranks matter; the missing verb is a line in `PLAN.md`.
+    /// `[ДАН]` в `people.txt` колонка `rank` равна `0` у всех 166 строк, так что на шипнутых данных
+    /// эти ворота не отказывают никому. Они здесь потому, что их считает оригинал, а поднимает
+    /// звание акт `add_rank`, которого у порта пока нет — строка в `PLAN.md`.
     ///
-    /// ⚠️ A run with no player body at all (a debug `-level` jump with no squad) has nobody to read a
-    /// rank from. The gate then passes rather than refusing: the original reads the entity named
-    /// `player` (`sub_5C6B40`) and returns `0` from `sub_5C62E0` outright when there is none, which
-    /// this port already reproduces one level up — `squad_add` is only ever reached from a script,
-    /// and a script without a player is not a state the shipped campaign produces.
-    fn join_refusal(&self, candidate_rank: i32) -> Option<&'static str> {
-        let in_squad = self
-            .population_placements
-            .iter()
-            .enumerate()
-            .filter(|&(index, placement)| {
-                placement.team == squad::PLAYER_TEAM && !self.is_gone(index)
-            })
-            .count();
-        if in_squad >= squad::SQUAD_LIMIT {
+    /// ⚠️ Прогон без тела игрока (отладочный `-level` без отряда) читать звание не у кого; ворота
+    /// тогда пропускают, а не отказывают — см. [`Self::player_body`].
+    fn join_refusal(
+        &self,
+        candidate_rank: i32,
+        candidate_cannot_dismiss: bool,
+    ) -> Option<&'static str> {
+        let mut total = 0usize;
+        let mut same_kind = 0usize;
+        for (index, placement) in self.population_placements.iter().enumerate() {
+            if placement.team != squad::PLAYER_TEAM || self.is_gone(index) {
+                continue;
+            }
+            total += 1;
+            if placement.cannot_dismiss == candidate_cannot_dismiss {
+                same_kind += 1;
+            }
+        }
+        // `cmovne ecx, edx`: категория НЕнулевая -> 5. Байт `+108` есть `!cannot_dismiss`, поэтому
+        // «ненулевая категория» читается как «этого бойца можно выгнать».
+        let kind_limit = if candidate_cannot_dismiss {
+            squad::SQUAD_LIMIT
+        } else {
+            squad::SQUAD_KIND_LIMIT
+        };
+        if same_kind >= kind_limit || total >= squad::SQUAD_LIMIT {
             return Some("gqs_can_not_add_hero");
         }
         let player_rank = self
@@ -17578,8 +17633,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // ⭐ Gates three and four of `sub_5C62E0`, in the original's own order. Both refuse SILENTLY
         // as far as the script is concerned -- the act just gets `false` back -- but both post a
         // `str_res` line, so the player is told why.
-        let candidate_rank = placement.rank;
-        if let Some(refusal) = self.join_refusal(candidate_rank) {
+        let (candidate_rank, candidate_cannot_dismiss) = (placement.rank, placement.cannot_dismiss);
+        if let Some(refusal) = self.join_refusal(candidate_rank, candidate_cannot_dismiss) {
             let line = str_res::format1(self.strings.get(refusal), sys_id);
             self.post_message(line);
             eprintln!(
@@ -19903,6 +19958,13 @@ fn load_population(
                     .people
                     .get(&body.person)
                     .map_or(0, |person| person.rank),
+                // ⭐ V1c: см. `PopulationPlacement::cannot_dismiss`. Тело не из `people.txt`
+                // (техника, торговец) остаётся `false`, то есть «выгнать можно» — и попадает в ту
+                // же категорию, что герои. В отряд оно всё равно не вступает.
+                cannot_dismiss: people
+                    .people
+                    .get(&body.person)
+                    .is_some_and(|person| person.cannot_dismiss),
                 // M8 block 8: the three `tech.txt` columns the hack reads. A person is not in
                 // `people.tech` at all and keeps `false`/`0`/`0`, which is what the original's own
                 // getters would find for one.

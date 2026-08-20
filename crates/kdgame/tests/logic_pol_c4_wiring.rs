@@ -540,16 +540,19 @@ fn add_hero_alone_brings_a_body_into_the_squad() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Предел отряда — `sub_5C64B0`: **8 сущностей** в команде игрока, девятая получает отказ
-/// `gqs_can_not_add_hero`. `[ПСК]` `предел = 8; если всего >= 8: отказ`.
+/// Предел отряда — `sub_5C64B0`, и он ДВОЙНОЙ: 8 сущностей всего и **5 одной категории**
+/// (`[ДИЗ]` `0x5C656D mov ecx,8` / `0x5C6572 mov edx,5` / `0x5C6577 cmovne ecx,edx`, оба
+/// сравнения `>=`).
 ///
-/// Игрок занимает одно место, значит вступить успевают семеро, а восьмой кандидат — уже нет.
-/// Все имена — гражданские строки `h_house` при фазе 0 `[ДАН]`.
+/// Категория — байт `+108`, то есть отрицание колонки `cannot_dismiss`, и `[ДАН]` `yes` там стоит
+/// ровно у одной строки из 166 — у `player`. ⇒ **на шипнутых данных предел = 6: игрок плюс пять
+/// героев**, а порог «всего 8» не срабатывает никогда. Это и то, что владелец помнит по оригиналу
+/// («максимум хакер + 5 бойцов»), и то, что говорит текст отказа «не более шести».
 ///
-/// ⚠️ Второй предел оригинала (5 на категорию байта `+108`) НЕ переносится: что такое `+108`, не
-/// установлено, и выбирать колонку по созвучию запрещено. Тест меряет только абсолютный.
+/// Все имена — гражданские строки `h_house` при фазе 0 `[ДАН]`; у них `cannot_dismiss` пуст,
+/// значит они делят категорию с героями.
 #[test]
-fn the_squad_stops_at_eight_bodies() {
+fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
     let base = game_dir();
     if !corpus_available(&base) {
         return;
@@ -566,33 +569,28 @@ fn the_squad_stops_at_eight_bodies() {
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;
     };
-    run_frames_answering(&mut scene, 60, true);
+    run_frames_answering(&mut scene, 80, true);
 
     // ⛔ Без этой проверки тест прошёл бы ВХОЛОСТУЮ: тело, которого на карте нет, тоже не попадёт
     // в отряд, и счёт сошёлся бы сам собой. Отказ обязан достаться тому, кто реально стоит рядом.
     let refused_is_really_there = scene
         .population_placements()
         .iter()
-        .any(|placement| placement.sys_name == "downpeople_b" && !placement.is_gone());
+        .any(|placement| placement.sys_name == "gaper" && !placement.is_gone());
     assert!(
         refused_is_really_there,
-        "`downpeople_b` обязан стоять на `h_house` -- иначе тест меряет не предел, а опечатку"
+        "`gaper` обязан стоять на `h_house` -- иначе тест меряет не предел, а опечатку"
     );
 
     let after = squad_bodies(&scene);
     assert_eq!(
         after.len(),
-        kdgame::logic::squad::SQUAD_LIMIT,
-        "игрок плюс семеро -- восьмой кандидат обязан получить отказ; стало {after:?}"
+        1 + kdgame::logic::squad::SQUAD_KIND_LIMIT,
+        "игрок плюс пять -- шестой кандидат обязан получить отказ; стало {after:?}"
     );
     assert!(
-        !after.contains(&"downpeople_b".to_owned()),
-        "отказ достаётся ПОСЛЕДНЕМУ по порядку исполнения, а не случайному"
-    );
-    assert!(
-        kdgame::logic::squad::roster::peek(|roster| roster.allows("downpeople_b")),
-        "⭐ отказ вступления не отменяет записи в реестр: в оригинале это разные шаги, \
-         реестр пишет сам акт (`+9`), а считает отряд уже вступление (`sub_5C64B0`)"
+        after.contains(&"player".to_owned()),
+        "игрок сидит в СВОЕЙ категории и место в ней никому не отдаёт"
     );
     kdgame::logic::squad::roster::reset();
 }

@@ -207,6 +207,16 @@ impl Squad {
 /// [`crate::level::scene::GameScene`]'s `join_refusal` for the full note.
 pub const SQUAD_LIMIT: usize = 8;
 
+/// ⭐ Второй, ТЕСНЫЙ предел того же `sub_5C64B0`: не больше стольких тел ОДНОЙ категории.
+/// `[ДИЗ]` `0x5C6572 mov edx, 5` / `0x5C6577 cmovne ecx, edx`.
+///
+/// Категория — байт `+108`, то есть отрицание колонки `cannot_dismiss`
+/// ([`crate::level::scene::PopulationPlacement::cannot_dismiss`]). `[ДАН]` `cannot_dismiss = yes`
+/// стоит ровно у `player`, поэтому игрок сидит в своей категории один, а все двенадцать вербуемых
+/// героев делят вторую. ⇒ **предел отряда на шипнутых данных = 6: игрок плюс пять героев**, и
+/// порог `SQUAD_LIMIT` при этом не срабатывает никогда.
+pub const SQUAD_KIND_LIMIT: usize = 5;
+
 // ---------------------------------------------------------------------------
 // C2: the roster of characters allowed to join
 // ---------------------------------------------------------------------------
