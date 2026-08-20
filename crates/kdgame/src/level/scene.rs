@@ -1815,6 +1815,23 @@ pub struct PopulationPlacement {
     pub strength: Option<i32>,
     /// See [`Self::strength`] -- read from the same row, `sub_581860`'s own bare column.
     pub dexterity: Option<i32>,
+    /// ⭐ 2026-08-20: `reaction` и `mechanics` того же ряда `people.txt`, снятые здесь по той же
+    /// причине, что и соседи: таблицы не переживают загрузку.
+    ///
+    /// Заведены под ЛЕВУЮ колонку листа персонажа: `sub_58AD60` берёт восемь чисел у слота 3
+    /// менеджера повышения и раскладывает их по виджетам `strength dexterity reaction accuracy
+    /// wisdom mechanics sight health` [ДИЗ `0x58AD60`, порядок индексов 0..7 — порядок присваиваний
+    /// в кадре, `sub_46D580` читает их полями `a2[6]`..`a2[12]` и `a2[18]`].
+    ///
+    /// ⚠️ **Это уточняет `docs/audit/recon-stats-experience-and-events.md` §1.4**, где индексы `2` и
+    /// `7` были помечены «реакция или зрение — не установлено», а `6` предположительно здоровьем
+    /// ([ВЫВ]). Экран расставляет их однозначно: `2` = реакция, `6` = зрение (единственный
+    /// float-геттер — и `sight_radius` в `people.txt` как раз дробный), `7` = здоровье.
+    ///
+    /// `None` для машины и торговца — та же населённость, что у всех соседних снимков.
+    pub reaction: Option<i32>,
+    /// См. [`Self::reaction`] — тот же ряд, колонка `mechanics` (индекс `5`, «вождение»).
+    pub mechanics: Option<i32>,
     /// M7.8: the three resistance columns of the same row. Zero for a body no row backs -- which
     /// is what an unresisted hit means, not a placeholder.
     pub resistances: crate::logic::damage::Resistances,
@@ -2086,6 +2103,69 @@ pub fn set_hero_move(
         "move",
         crate::level::hud::hero_move_text(current_mp, max_mp, in_combat),
     );
+}
+
+/// Имя виджета большого портрета листа персонажа — `InventoryScreen.txt`, тип `widget`, регион
+/// `166,62,350,234` (прямо над кнопкой `dismiss`). [ДАН]
+const HERO_PORTRAIT_WIDGET: &str = "hero_portrait";
+
+/// ⭐ Восемь виджетов ЛЕВОЙ колонки листа персонажа, в порядке индексов менеджера повышения.
+///
+/// [ДИЗ] `sub_58AD60` (`0x58AD60`) читает у слота 3 менеджера восемь чисел и кладёт их в поля
+/// `a2[6]`..`a2[12]` и `a2[18]`, а `sub_46D580` (`0x46D580`) раздаёт эти поля виджетам по именам —
+/// отсюда и порядок: индекс `0` → `strength`, …, `6` → `sight`, `7` → `health`.
+///
+/// ⚠️ **Уточняет разведку.** `docs/audit/recon-stats-experience-and-events.md` §1.4 оставила
+/// индексы `2` и `7` как «реакция или зрение — не установлено», а `6` назвала здоровьем с пометкой
+/// [ВЫВ]. Порядок присваиваний в `sub_58AD60` снимает вопрос: `2` = реакция, `6` = зрение, `7` =
+/// здоровье. Косвенное подтверждение: у индекса `6` единственный float-геттер (`sub_5164C0`), а
+/// дробная колонка в `people.txt` как раз `sight_radius`.
+const HERO_TRAIT_WIDGETS: [&str; 8] = [
+    "strength",
+    "dexterity",
+    "reaction",
+    "accuracy",
+    "wisdom",
+    "mechanics",
+    "sight",
+    "health",
+];
+
+/// Значения под [`HERO_TRAIT_WIDGETS`], в том же порядке; `None` там, где у порта числа нет вовсе
+/// (машина, торговец, нерасшифрованный ряд) — тогда виджет остаётся с авторским плейсхолдером, а
+/// не получает выдуманный ноль.
+///
+/// ⛔ **ПРАВАЯ колонка (`maxstrength`…`maxhealth`) здесь НЕ заполняется, и это не забывчивость.**
+/// `sub_58AD60` берёт её у слота 4 менеджера повышения — блок `B` данных персонажа
+/// (`sub_515D10`), — а `people.txt` колонок максимума не несёт вовсе (проверено по заголовку
+/// таблицы). Источника у порта нет; он появится вместе с задачей «экран характеристик с
+/// распределением очков» (`PLAN.md`), и подставлять сюда базу вместо максимума значило бы
+/// нарушить запрет 2 регламента.
+#[must_use]
+fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
+    [
+        placement.strength,
+        placement.dexterity,
+        placement.reaction,
+        // Колонка `accuracy` в `people.txt` целая; снимок хранится как `f32` ради формулы точности.
+        placement.accuracy.map(|value| value as i32),
+        // `sub_516C50` = `A[8] + A[18]`, база ПЛЮС модификатор снаряжения — ровно та пара, что порт
+        // уже держит двумя полями.
+        Some(placement.wisdom + placement.wisdom_bonus),
+        placement.mechanics,
+        // Индекс 6 — дробный геттер; на экран уходит целая часть, как её печатает `itoa`.
+        placement.sight.map(|(radius, _angle)| radius as i32),
+        placement.health.map(|health| health.current),
+    ]
+}
+
+/// `"%0.2d"` — два знакоместа с ведущим нулём, как их печатает `sub_46C4E0` в `sub_46D580`.
+/// Родственник [`crate::level::hud::hero_move_text`]'s `%0.3d`, и по той же причине повторяется
+/// именно printf, а не `{:02}`: чтобы правка формата не поехала молча.
+#[must_use]
+fn printf_0_2d(value: i32) -> String {
+    let sign = if value < 0 { "-" } else { "" };
+    format!("{sign}{:02}", value.unsigned_abs())
 }
 
 /// M8/B3-3: turn one [`crate::logic::trade::StockEntry`] into the [`carried::Carried`] the trade
@@ -6123,10 +6203,62 @@ impl GameScene {
             Some((placement.current_mp.unwrap_or(0), max_mp))
         });
         let in_combat = self.combat_mode;
+        // ⭐ 2026-08-20, замер владельца: «характеристики 0/0, подпись Hero Name». Лист персонажа
+        // не наполнялся ничем, кроме денег и очков хода — восемь чисел ЛЕВОЙ колонки, три
+        // сопротивления, вес и имя оставались авторскими плейсхолдерами таблицы.
+        let hero_sheet = self
+            .selected
+            .and_then(|index| self.population_placements.get(index));
+        let selected_display_name = hero_sheet.map(|placement| placement.display_name.clone());
+        let hero_name = selected_display_name.clone();
+        let hero_traits = hero_sheet.map(hero_trait_values);
+        let hero_resistances = hero_sheet.map(|placement| placement.resistances);
+        let hero_weight = hero_sheet
+            .and_then(|placement| placement.movement.as_ref())
+            .map(|movement| (movement.carried_weight, movement.max_weight));
         if let Some(screen) = self.in_game_screens.get_mut("InventoryScreen") {
             set_widget_text(screen, "money", money.to_string());
             if let Some((current_mp, max_mp)) = hero_move {
                 set_hero_move(screen, current_mp, max_mp, in_combat);
+            }
+            // ⭐ ≙ `sub_46E0B0` (`0x46E0B0`), первая половина: `findWidget("hero_name")->setText`
+            // получает `sub_52B5B0(данные персонажа)` — поле `+16`, то есть ОТОБРАЖАЕМОЕ имя, а не
+            // `sys_name` (`+4`, оно уходит в путь портрета второй половиной той же функции). [ДИЗ]
+            if let Some(name) = hero_name {
+                set_widget_text(screen, "hero_name", name);
+            }
+            // ⭐ ≙ `sub_46D580`, поля `a2[6]`..`a2[12]` и `a2[18]` — см. [`hero_trait_values`].
+            if let Some(traits) = hero_traits {
+                for (widget, value) in HERO_TRAIT_WIDGETS.iter().zip(traits) {
+                    if let Some(value) = value {
+                        set_widget_text(screen, widget, value.to_string());
+                    }
+                }
+            }
+            // ⭐ ≙ `sub_46D580`: три сопротивления печатаются форматом `"%0.2d%%"` (`0x46D9xx`,
+            // поля `a2[13]`/`a2[14]`/`a2[15]` — удар/огонь/электричество именно в этом порядке).
+            if let Some(resistances) = hero_resistances {
+                for (widget, value) in [
+                    ("shock_res", resistances.shock),
+                    ("fire_res", resistances.flame),
+                    ("electric_res", resistances.electric),
+                ] {
+                    set_widget_text(screen, widget, format!("{}%", printf_0_2d(value)));
+                }
+            }
+            // ⭐ ≙ `sub_46D580`: вес — формат `"%0.2d/%0.2d"` из полей `a2[22]`/`a2[23]`. Числа те
+            // же, что уже показывает экран торговли ([`Self::sync_in_game_screens`], блок
+            // `TradeScreen`), поэтому два экрана не могут разойтись.
+            if let Some((carried, max)) = hero_weight {
+                set_widget_text(
+                    screen,
+                    "weight",
+                    format!(
+                        "{}/{}",
+                        printf_0_2d(carried.round() as i32),
+                        printf_0_2d(max.round() as i32)
+                    ),
+                );
             }
         }
 
@@ -6193,14 +6325,14 @@ impl GameScene {
             // `hero_money` — the SQUAD's purse, same single counter `InventoryScreen`'s own
             // `money` widget already shows (this method's own comment on that field, just above).
             set_widget_text(screen, "hero_money", money.to_string());
-            // `hero_name` — this port has no localized display name surviving past
-            // `load_population` (only `sys_name`, `PopulationPlacement::sys_name`'s own doc); a
-            // fresh `Scripts/pol/locale2.txt` read every frame for one label was judged not worth
-            // it, so `sys_name` stands in, named here rather than left unexplained.
+            // `hero_name` ≙ `sub_48A330`, и это то же `sub_52B5B0` (поле `+16`), что и у листа
+            // персонажа: ОТОБРАЖАЕМОЕ имя. ⭐ 2026-08-20: раньше здесь стоял `sys_name` с оговоркой
+            // «локализованного имени порт не переживает загрузку» — с вехи E переживает,
+            // [`PopulationPlacement::display_name`].
             set_widget_text(
                 screen,
                 "hero_name",
-                selected_sys_name.clone().unwrap_or_default(),
+                selected_display_name.clone().unwrap_or_default(),
             );
             if let Some(text) = weight_text {
                 set_widget_text(screen, "weight", text);
@@ -6714,6 +6846,30 @@ impl GameScene {
                         let (left, top, right, bottom) = widget.region.bounds();
                         builder.picture_centered(
                             &window.record.portrait_path(),
+                            [
+                                left + origin_x,
+                                top + origin_y,
+                                right + origin_x,
+                                bottom + origin_y,
+                            ],
+                            clip,
+                        );
+                    }
+                }
+                // ⭐ 2026-08-20 ≙ `sub_46E0B0`, вторая половина: `hero_portrait` объявлен типом
+                // `widget` и картинки в таблице не несёт — ровно как `portrait` окна реплики выше,
+                // поэтому и рисуется тем же приёмом. Замер владельца: портрета не было ни у кого,
+                // потому что этот кусок отсутствовал целиком.
+                if name == "InventoryScreen" {
+                    if let (Some(sys_name), Some(widget)) = (
+                        self.selected
+                            .and_then(|index| self.population_placements.get(index))
+                            .map(|placement| placement.sys_name.clone()),
+                        screen.widget(HERO_PORTRAIT_WIDGET),
+                    ) {
+                        let (left, top, right, bottom) = widget.region.bounds();
+                        builder.picture_centered(
+                            &crate::level::hud::hero_portrait_path(&sys_name),
                             [
                                 left + origin_x,
                                 top + origin_y,
@@ -18616,6 +18772,13 @@ fn load_portraits(
                 paths.insert(logical);
             }
         }
+        // ⭐ 2026-08-20: и большой портрет листа персонажа (`hero_portrait`, `_big.tga`) — тем же
+        // предзагрузчиком и по тому же отбору, иначе экран инвентаря показывал бы пустое место,
+        // как он и показывал до сих пор.
+        let big = crate::level::hud::hero_portrait_path(&placement.sys_name);
+        if !big.is_empty() {
+            paths.insert(big);
+        }
     }
     let mut missing = 0usize;
     for logical in &paths {
@@ -20165,6 +20328,20 @@ fn load_population(
                         .people
                         .get(&body.person)
                         .map(|person| person.dexterity),
+                    Section::Vehicles | Section::Traders => None,
+                },
+                reaction: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| person.reaction),
+                    Section::Vehicles | Section::Traders => None,
+                },
+                mechanics: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map(|person| person.mechanics),
                     Section::Vehicles | Section::Traders => None,
                 },
                 // M11-fix: `people.txt` base PLUS the worn-equipment bonus, which is what all three
@@ -26064,6 +26241,96 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
         assert_eq!(scene.screens.current(), GameScreenState::Inventory);
+    }
+
+    /// ⭐ **Замер владельца 2026-08-20: «экран инвентаря пустой — нет портрета ни у кого, подпись
+    /// `Hero Name`, характеристики `0/0`».**
+    ///
+    /// Идёт настоящим путём: клавиша `I` открывает лист, [`GameScene::interface_overlay`] собирает
+    /// кадр (внутри него и `sync_in_game_screens`, и отрисовка портрета). Проверяются обе половины
+    /// `sub_46E0B0`: подпись `hero_name` = ОТОБРАЖАЕМОЕ имя (`sub_52B5B0`, поле `+16`) и картинка
+    /// `Pictures/Interface/Portraits/<sys_name>_big.tga` (`+4` плюс два указателя `0x6F25F8` /
+    /// `0x6F25FC`), — плюс левая колонка `sub_46D580`.
+    #[test]
+    fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
+        use crate::logic::screens::GameScreenState;
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let body = a_body_with_a_gappy_storage(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
+        assert_eq!(scene.screens.current(), GameScreenState::Inventory);
+
+        let expected_name = scene.population_placements[body].display_name.clone();
+        let expected_portrait =
+            crate::level::hud::hero_portrait_path(&scene.population_placements[body].sys_name);
+        let expected_traits = hero_trait_values(&scene.population_placements[body]);
+        assert!(
+            !expected_name.is_empty(),
+            "у выбранного тела должно быть отображаемое имя, иначе тест ничего не меряет"
+        );
+        assert!(
+            expected_traits.iter().any(Option::is_some),
+            "у выбранного тела должны быть характеристики, иначе тест ничего не меряет"
+        );
+
+        scene.frame_size = (800, 600);
+        let frame = scene.interface_overlay(800, 600);
+
+        // Картинка портрета ДЕЙСТВИТЕЛЬНО в кадре и действительно загрузилась: заглушка промаха
+        // была бы 1x1, и именно она стояла бы здесь, не догрузи `load_portraits` большой портрет.
+        let portrait = frame
+            .quads
+            .iter()
+            .find(|quad| frame.textures[quad.texture].key == expected_portrait)
+            .expect("большой портрет обязан попасть в кадр листа персонажа");
+        let image = &frame.textures[portrait.texture].image;
+        assert!(
+            image.width > 1 && image.height > 1,
+            "{expected_portrait} не загрузился: {}x{}",
+            image.width,
+            image.height
+        );
+
+        let screen = &scene.in_game_screens["InventoryScreen"];
+        let widget_text = |name: &str| -> String {
+            match &screen.widget(name).expect("виджет объявлен в таблице").body
+            {
+                crate::logic::interface::Body::Text(style) => style.text.clone(),
+                other => panic!("{name} ожидался текстом, а он {other:?}"),
+            }
+        };
+        assert_eq!(widget_text("hero_name"), expected_name);
+        assert_ne!(
+            widget_text("hero_name"),
+            "Hero Name",
+            "«подпись Hero Name» -- сам дефект: плейсхолдер таблицы так и остался на экране"
+        );
+        for (widget, expected) in HERO_TRAIT_WIDGETS.iter().zip(expected_traits) {
+            if let Some(expected) = expected {
+                assert_eq!(
+                    widget_text(widget),
+                    expected.to_string(),
+                    "виджет {widget} листа персонажа"
+                );
+            }
+        }
+        // Сопротивления идут форматом `%0.2d%%`, а вес -- `%0.2d/%0.2d`.
+        assert_eq!(
+            widget_text("shock_res"),
+            format!(
+                "{}%",
+                printf_0_2d(scene.population_placements[body].resistances.shock)
+            )
+        );
+        assert!(
+            widget_text("weight").contains('/') && widget_text("weight") != "00/00",
+            "вес обязан прийти из снаряжения, а не остаться плейсхолдером: {}",
+            widget_text("weight")
+        );
     }
 
     /// ⭐ F5, requirement 5 ≙ `sub_516A10`: the flag picks the SOURCE of the active item, and both

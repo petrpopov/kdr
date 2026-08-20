@@ -426,6 +426,24 @@ pub fn portrait_path(sys_name: &str, state: PortraitState) -> String {
     format!("pictures/interface/portraits/{sys_name}{suffix}.tga")
 }
 
+/// ⭐ 2026-08-20: портрет ЛИСТА ПЕРСОНАЖА — большой, не монитора.
+///
+/// [ДИЗ] `sub_46E0B0` (`0x46E0B0`) строит путь как `off_6F25F8 + sys_name + off_6F25FC` и отдаёт
+/// его виджету `hero_portrait` (`0x46E1C3 push dword ptr [0x6f25fc]`). Указатели в образе:
+/// `[0x6F25F8] -> 0x685060 "Pictures/Interface/Portraits/"`, `[0x6F25FC] -> 0x6864B4 "_big.tga"`.
+/// [ДАН] Подтверждено поставкой: 37 файлов `*_big.tga` по 64.9 КБ против 4.8 КБ у мониторных.
+///
+/// ⛔ Это НЕ [`portrait_path`] с четвёртым состоянием: у монитора три состояния одного размера, а
+/// `_big` — другой размер и другой потребитель (`InventoryScreen`), и смешивать их в одном
+/// перечислении значило бы предложить монитору состояние, которого у него нет.
+#[must_use]
+pub fn hero_portrait_path(sys_name: &str) -> String {
+    if sys_name.is_empty() {
+        return String::new();
+    }
+    format!("pictures/interface/portraits/{sys_name}_big.tga")
+}
+
 impl Hud {
     /// ≙ `GameScreen::GameScreen` (`sub_461C70`, `0x461C70`): take the parsed sheets and wire the
     /// panels the constructor news.
