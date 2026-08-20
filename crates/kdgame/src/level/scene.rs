@@ -20608,6 +20608,23 @@ fn load_population(
     let mut class_counts: BTreeMap<WeaponClass, usize> = BTreeMap::new();
 
     let mut tech_drawn = 0usize;
+    // ⭐ 2026-08-20: таблица торговцев нужна ЗДЕСЬ, потому что рисуется и торговец тоже.
+    // Читается только когда на карте есть хоть одна строка секции `traders` — на большинстве карт
+    // их нет, и лишнего файла никто не откроет.
+    let trader_table = if placed_bodies
+        .iter()
+        .any(|placed| placed.section == Section::Traders)
+    {
+        match crate::logic::trade::TraderTable::load(assets) {
+            Ok(table) => Some(table),
+            Err(error) => {
+                diagnostics.insert(format!("population: traders.txt: {error}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
     // `.enumerate()` over the SAME `placed_bodies` order `placements` above was built from
     // (`.iter()` there, `.into_iter()` here -- neither reorders) -- M5.5b's own way to write
     // `walk_speed` back onto `placements[placement_index]` once `class` is known, without needing
@@ -20651,33 +20668,67 @@ fn load_population(
                 }
                 continue;
             }
-            // No skin/species table backs a trader identity (`spawn_runtime`'s own module doc).
-            Section::Traders => {
-                trader_skipped += 1;
-                continue;
-            }
-            Section::People => {}
+            // ⭐ 2026-08-20: торговец рисуется тем же путём, что и человек.
+            //
+            // ⛔ Прежняя строка здесь гласила «никакая таблица скинов и видов не стоит за личностью
+            // торговца», и это было неверно: [ДАН] `Scripts/Logic/traders.txt` несёт строки
+            // `skin` и `animations` на каждую из пятнадцати колонок (`samlee` → скин `samlee`,
+            // виды `scripts/species/dwarf.txt`), и порт их уже разбирал — `TraderInfo::skin` и
+            // `TraderInfo::animations` лежали разобранными и не читались никем.
+            //
+            // Замер владельца 2026-08-20 («Сам-Ли не оказалось в доме» на `china_town`) — это и
+            // есть: тело размещалось, логика его знала, а фигуры на карте не было ни у одного из
+            // трёх торговцев.
+            Section::Traders | Section::People => {}
         }
-        let Some(person) = people.people.get(&placed.person) else {
-            // Defensive: `populate` already checked this name against `people.people` before
-            // placing the body, so this is unreachable on real data -- kept as a diagnosed skip
-            // rather than a panic/`.expect`, matching this crate's panic-free data paths.
-            people_skipped += 1;
-            diagnostics.insert(format!(
-                "population: record {}: {:?} vanished from people.txt after placement",
-                placed.record, placed.person
-            ));
-            continue;
+        // Откуда берутся модель и виды движений. Секция решает ТАБЛИЦУ, дальше путь один.
+        let (body_skin, body_animations) = match placed.section {
+            Section::People => {
+                let Some(person) = people.people.get(&placed.person) else {
+                    // Defensive: `populate` already checked this name against `people.people`
+                    // before placing the body, so this is unreachable on real data -- kept as a
+                    // diagnosed skip rather than a panic/`.expect`, matching this crate's
+                    // panic-free data paths.
+                    people_skipped += 1;
+                    diagnostics.insert(format!(
+                        "population: record {}: {:?} vanished from people.txt after placement",
+                        placed.record, placed.person
+                    ));
+                    continue;
+                };
+                (person.skin.clone(), person.animations.clone())
+            }
+            Section::Traders => {
+                let info = trader_table
+                    .as_ref()
+                    .and_then(|table| table.get(&placed.person))
+                    .filter(|info| !info.skin.is_empty() && !info.animations.is_empty());
+                let Some(info) = info else {
+                    trader_skipped += 1;
+                    diagnostics.insert(format!(
+                        "population: trader {:?}: traders.txt gives no skin/animations pair",
+                        placed.person
+                    ));
+                    continue;
+                };
+                (info.skin.clone(), info.animations.clone())
+            }
+            // Отсечено `match`'ем выше: машина уходит своим путём и до сюда не доходит.
+            Section::Vehicles => continue,
         };
         let Some(kind) = resolve_character_kind(
             assets,
             &units_shader,
-            &skin_logical_path(&person.skin),
+            &skin_logical_path(&body_skin),
             &mut kinds,
             &mut kind_cache,
             diagnostics,
         ) else {
-            people_skipped += 1;
+            if placed.section == Section::Traders {
+                trader_skipped += 1;
+            } else {
+                people_skipped += 1;
+            }
             continue;
         };
         // `sub_548020`: the item in this body's `hands` slot picks the species-matrix column AND
@@ -20797,12 +20848,16 @@ fn load_population(
         }
         let Some(idle_pools) = resolve_idle_pools(
             assets,
-            &person.animations,
+            &body_animations,
             class,
             &mut clip_caches,
             diagnostics,
         ) else {
-            people_skipped += 1;
+            if placed.section == Section::Traders {
+                trader_skipped += 1;
+            } else {
+                people_skipped += 1;
+            }
             continue;
         };
         // M5.5b: `logic::movement::walking_speed`'s own root-motion measurement, off the FIRST clip
@@ -20816,7 +20871,7 @@ fn load_population(
                 diagnostics.insert(format!(
                     "population: species {:?}: SimpleStand/{class:?}/Walk cell resolved no clip -- \
                      this body has no measurable walking speed and cannot be sent on a route",
-                    person.animations
+                    body_animations
                 ));
                 None
             }
@@ -24943,22 +24998,39 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             drawn < characters,
             "the drawn index {drawn} must address a body that exists ({characters} drawn)"
         );
-        assert_ne!(
-            drawn, player,
-            "china_town skips three traders, so the two numberings MUST differ -- a translation \
-             that hands the placement index straight back is the bug this test exists for"
-        );
+        // ⚠️ 2026-08-20: прежде здесь стояло `assert_ne!(drawn, player)` с обоснованием «china_town
+        // пропускает трёх торговцев, значит нумерации ОБЯЗАНЫ разойтись». Торговцы теперь
+        // рисуются, и на этой карте нумерации совпали — но перевод от этого не перестал быть
+        // обязательным: расходятся они на любом ПРОПУСКЕ (нерасшифрованный скин, `undraw_bodies`),
+        // и ловится это тем, что перевод идёт через `drawn_body`, а не тем, что числа не равны.
+        // Поэтому проверяется СВОЙСТВО: номер рисуемого тела указывает на модель именно этого
+        // бойца.
         assert_eq!(
             arrived.prepared().characters[drawn].position,
             arrived.population_placements()[player].position,
             "the drawn index must address the SQUAD MEMBER's own model, not a neighbour's"
         );
+        // ⭐ 2026-08-20: торговец рисуется — [ДАН] `traders.txt` несёт ему `skin` и `animations`.
+        // Замер владельца: «Сам-Ли не оказалось в доме» на этой самой карте.
+        let traders: Vec<&str> = arrived
+            .population_placements()
+            .iter()
+            .filter(|placement| placement.section == Section::Traders)
+            .map(|placement| placement.sys_name.as_str())
+            .collect();
+        assert!(
+            traders.contains(&"samlee"),
+            "china_town сажает Сам-Ли -- иначе тест меряет не то: {traders:?}"
+        );
         for (index, placement) in arrived.population_placements().iter().enumerate() {
             if placement.section == Section::Traders {
+                let trader_drawn = arrived.drawn_body(index).unwrap_or_else(|| {
+                    panic!("торговец {:?} обязан рисоваться", placement.sys_name)
+                });
                 assert_eq!(
-                    arrived.drawn_body(index),
-                    None,
-                    "trader {:?} is not drawn at all",
+                    arrived.prepared().characters[trader_drawn].position,
+                    placement.position,
+                    "и рисоваться там, где стоит: {:?}",
                     placement.sys_name
                 );
             }
