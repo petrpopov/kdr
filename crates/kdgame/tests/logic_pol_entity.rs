@@ -471,12 +471,15 @@ fn force_add_hero_writes_the_roster_before_it_joins() {
     roster::reset();
 }
 
-/// ⚠️ **Без `force_` персонаж, которого нет в ростере, молча не вступает.** Это оригинал
-/// (`sub_5C62E0` начинается с `sub_5CA0A0`), а не решение порта, и это же — причина, по которой
-/// все 34 живых `add_hero` сегодня ничего не делают: чем ростер наполнен на старте новой игры,
-/// разведкой НЕ УСТАНОВЛЕНО, и порт держит его пустым.
+/// ⭐⭐ **Главный тест раунда 2026-08-20.** `add_hero` БЕЗ `force_` тоже пишет в ростер — поле `+9`
+/// у `PoL::HeroAct` равно `1` в обеих фабриках класса (`[ДИЗ]` `0x62A2F5 push 1`,
+/// `0x5D1183 mov dword ptr [esi+8], 0x101`).
+///
+/// Пока порт считал иначе, ни один из двенадцати вербуемых героев кампании не мог вступить
+/// НИКОГДА: вступление (`sub_5C62E0`) открывается проверкой ростера и отказывало всегда.
+/// Ровно это владелец и увидел на Джобе (`china_town`, `quest job_join`).
 #[test]
-fn add_hero_without_force_does_nothing_for_a_name_the_roster_never_admitted() {
+fn add_hero_writes_the_roster_itself_and_then_joins() {
     roster::reset();
     const SOURCE: &str = "scene = add_hero(loris);";
     let mut queue = queue(SOURCE, "scene");
@@ -487,19 +490,20 @@ fn add_hero_without_force_does_nothing_for_a_name_the_roster_never_admitted() {
     run_to_empty(&mut queue, 0.25, &mut spy);
     assert_eq!(
         spy.calls(),
-        ["squad_add(loris,false)"],
-        "ростер не трогается вовсе, и вступление получает отказ"
+        ["roster_set(loris,true)", "squad_add(loris,true)"],
+        "порядок обязателен: сперва ростер, потом вступление -- иначе вступление откажет"
     );
     assert!(
-        roster::peek(HeroRoster::is_empty),
-        "`add_hero` не имеет права ничего вносить"
+        roster::peek(|roster| roster.allows("loris")),
+        "имя обязано остаться в ростере после акта"
     );
     roster::reset();
 }
 
-/// А после `force_add_hero` тот же `add_hero` уже проходит — ростер живёт дольше одного акта.
+/// Ростер живёт дольше одного акта и дольше одного уровня, а счётчик складывается: два
+/// вступления подряд оставляют `2`, и одного `remove_hero` не хватит, чтобы вычеркнуть имя.
 #[test]
-fn add_hero_works_once_the_name_has_been_forced_in_earlier() {
+fn the_roster_counts_rather_than_remembers_presence() {
     roster::reset();
     const SOURCE: &str = "
         admit = force_add_hero(loris);
@@ -518,17 +522,26 @@ fn add_hero_works_once_the_name_has_been_forced_in_earlier() {
         [
             "roster_set(loris,true)",
             "squad_add(loris,true)",
+            "roster_set(loris,true)",
             "squad_add(loris,true)",
         ],
-        "второй акт обязан застать имя в ростере"
+        "оба глагола пишут ростер"
+    );
+    assert_eq!(
+        roster::peek(|roster| roster.count("loris")),
+        2,
+        "`sub_5C9640` увеличивает счётчик узла, а не выставляет флаг"
     );
     roster::reset();
 }
 
-/// `remove_hero` выводит из отряда и ростера НЕ ТРОГАЕТ: `sub_5CA730` стоит под флагом `force`,
-/// а ключевого слова `force_remove_hero` в языке нет вовсе.
+/// `remove_hero` уменьшает тот же счётчик: ветка «убрать» несёт ТОТ ЖЕ гейт по полю `+9`
+/// (`[ДИЗ]` `0x5D1234 cmp byte ptr [esi + 9], al` → `0x5D1242 call 0x5CA730`).
+///
+/// Прежний тест утверждал обратное — «вычёркивать нечему, `force_remove_hero` не ключевое слово».
+/// Утверждение опиралось на то же неверное чтение, какое поле выбирает приставка `force_`.
 #[test]
-fn remove_hero_leaves_the_squad_and_leaves_the_roster_alone() {
+fn remove_hero_decrements_the_same_counter() {
     roster::reset();
     const SOURCE: &str = "
         admit = force_add_hero(loris);
@@ -547,12 +560,39 @@ fn remove_hero_leaves_the_squad_and_leaves_the_roster_alone() {
         [
             "roster_set(loris,true)",
             "squad_add(loris,true)",
+            "roster_set(loris,false)",
             "squad_remove(loris)",
         ]
     );
     assert!(
+        roster::peek(HeroRoster::is_empty),
+        "счётчик вернулся к нулю -- имя больше не допущено"
+    );
+    roster::reset();
+}
+
+/// Счётчик не уходит в минус: лишний `remove_hero` не обязан делать имя невербуемым навсегда.
+/// `sub_5CB3B0` создаёт узел по требованию, а читатель спрашивает только «> 0», поэтому разница
+/// между `0` и `-1` в оригинале не наблюдаема — а вот цена ошибки в порте была бы велика.
+#[test]
+fn an_extra_remove_hero_does_not_put_a_name_into_debt() {
+    roster::reset();
+    const SOURCE: &str = "
+        leave = remove_hero(loris);
+        admit = add_hero(loris);
+    ";
+    let mut spy = SpyWorld {
+        join_succeeds: true,
+        ..SpyWorld::default()
+    };
+    let mut first = queue(SOURCE, "leave");
+    run_to_empty(&mut first, 0.25, &mut spy);
+    assert_eq!(roster::peek(|roster| roster.count("loris")), 0);
+    let mut second = queue(SOURCE, "admit");
+    run_to_empty(&mut second, 0.25, &mut spy);
+    assert!(
         roster::peek(|roster| roster.allows("loris")),
-        "ростер после `remove_hero` не уменьшается -- вычёркивать его нечему"
+        "одного `add_hero` обязано хватить, чтобы имя снова стало допущенным"
     );
     roster::reset();
 }

@@ -37,7 +37,7 @@ use super::grid::Grid;
 use super::movepoints::{Gait, Stance};
 use super::spawn::Section;
 use super::spawn_runtime::{Occupancy, PlacedCharacter};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 /// `SpawnEntry::team` value marking a body as a squad member (`sub_549160`'s `player`/`p` → the
 /// faction constant `4`).
@@ -202,88 +202,122 @@ impl Squad {
 // C2: the roster of characters allowed to join
 // ---------------------------------------------------------------------------
 
-/// ≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the
-/// squad. It is not the squad: a name can sit here for a whole episode before its owner joins, and
-/// it stays here after he leaves.
+/// ≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that
+/// are ALLOWED into the squad. It is not the squad: a name can sit here for a whole episode before
+/// its owner joins.
 ///
-/// # Why it exists at all, and why nothing joins without it
+/// # ⭐ It is a COUNTER table, not a set
 ///
-/// `[ПСК]` `PoL::HeroAct` (`sub_5D11E0`, `docs/audit/recon-script-06-campaign.md` §Вопрос 6):
+/// `[ДИЗ]` the reader `sub_5CA0A0` looks the name up and compares the node's own counter, so
+/// "admitted" means **strictly positive**, not "present":
 ///
 /// ```text
-/// if (add) {
-///     if (force) sub_5C9640(sub_5CA090(), name);   // force_add_hero: write into the roster
-///     e = find(name); if (e) { sub_5C62E0(e, …); }
-/// } else {
-///     if (force) sub_5CA730(sub_5CA090(), name);   // erase from the roster
-///     e = find(name); if (e) sub_5C71A0(e);
-/// }
+/// 0x5CA0A6  add ecx, 0x8c          ; the table
+/// 0x5CA0AC  call 0x5CB3B0          ; find the node for this string
+/// 0x5CA0B5  cmp dword ptr [eax + 0x10], 0
+/// 0x5CA0B9  jle нет                ; counter <= 0 -> not admitted
 /// ```
 ///
-/// and `sub_5C62E0` — joining — opens with `sub_5CA0A0(name)`, "is this name in the roster". So
-/// **`add_hero(X)` for a name nobody ever wrote into the roster does nothing, silently**, and
-/// `force_add_hero` is exactly "write it in, then join".
+/// `sub_5C9640` (`0x5C966A lea esi, [ecx + 0x8c]`) increments that counter, `sub_5CA730`
+/// decrements it. Both have exactly one caller each: `PoL::HeroAct` `0x5D11E0`.
 ///
-/// # ⚠️ What is NOT established, and is therefore empty here
+/// # ⛔ Every hero verb writes here — the byte that gates it is `1` in BOTH constructors
 ///
-/// **What the roster holds when a new game starts.** The recon did not find the writer that seeds
-/// it, and inventing a seed is prohibited (`docs/REGLAMENT.md`, prohibition 2). It starts empty,
-/// which is honest and which has a stated price: `[ДАН]` the shipped campaign writes `add_hero` 34
-/// times and `force_add_hero` 12, so until the seed is found, those 34 do nothing unless the same
-/// name went through a `force_add_hero` earlier in the run. Recorded in
-/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+/// `[ДИЗ]` `PoL::HeroAct::update` `0x5D11E0` gates the write on field `+9`, and both factories set
+/// that field to `1`:
 ///
-/// ⚠️ `force_remove_hero` is not a keyword of the language, so the erase half (`sub_5CA730`) is
-/// unreachable from shipped data: this roster only ever grows.
+/// ```text
+/// 0x5D11F8  cmp byte ptr [esi + 9], 0     ; add branch: write into the roster?
+/// 0x5D11FD  call 0x5CA090 / 0x5C9640      ; counter += 1
+/// 0x5D1234  cmp byte ptr [esi + 9], 0     ; remove branch: same gate
+/// 0x5D123B  call 0x5CA090 / 0x5CA730      ; counter -= 1
+///
+/// 0x62A2F5  push 1                        ; factory sub_62A2B0: arg4 -> +9 = 1
+/// 0x5D1183  mov dword ptr [esi + 8], 0x101; factory sub_62A4F0 via ctor 0x5D1140: +8 = +9 = 1
+/// ```
+///
+/// ⇒ `add_hero`, `force_add_hero` and `remove_hero` all move this counter, whichever factory the
+/// parser picks for each. The two factories differ only in field `+8`, "ask the player", which is
+/// not this type's business.
+///
+/// **This corrects a belief the port held until 2026-08-20** — that only `force_add_hero` wrote
+/// here and that the roster's seed was an unfound writer. There is no seed: the roster starts empty
+/// and `add_hero` fills it itself. While the old reading stood, **none of the campaign's twelve
+/// recruitable heroes could ever join**. Разбор:
+/// `docs/history/2026-08-20-seven-priorities-recon.md`, отчёт
+/// `docs/audit/recon-hero-recruit-and-npc-talk.md` §1.3.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeroRoster {
-    allowed: BTreeSet<String>,
+    /// `sys_id` → the node counter of `QuestServer + 0x8C`. A name is admitted while its counter is
+    /// strictly positive; a name that never appeared and a name counted back down to zero are the
+    /// same answer, which is why zero entries are dropped rather than kept.
+    counts: BTreeMap<String, i32>,
 }
 
 impl HeroRoster {
-    /// An empty roster — see the type's own doc for why that is the honest starting state.
+    /// An empty roster — the state a new game starts in, and the state the original starts in too:
+    /// `sub_5CAC80` clears the table and nothing seeds it.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// ≙ `sub_5C9640` — write `sys_id` in. Answers whether it was not there before.
+    /// ≙ `sub_5C9640` — the counter for `sys_id` goes up by one. Answers whether that made the name
+    /// admitted (the `0 → 1` crossing), so a caller can tell "newly admitted" from "already was".
     pub fn allow(&mut self, sys_id: &str) -> bool {
-        self.allowed.insert(sys_id.to_owned())
+        let count = self.counts.entry(sys_id.to_owned()).or_insert(0);
+        let was_admitted = *count > 0;
+        *count += 1;
+        !was_admitted
     }
 
-    /// ≙ `sub_5CA730` — strike `sys_id` out. Answers whether it was there.
+    /// ≙ `sub_5CA730` — the counter goes down by one. Answers whether that took the name OUT of the
+    /// admitted set (the `1 → 0` crossing).
     ///
-    /// ⚠️ Unreachable from shipped data (no `force_remove_hero` keyword); here because the original
-    /// has it and a mod could reach it through the same act.
+    /// Reached from shipped data: `remove_hero` occurs 35 times and its factory carries the same
+    /// `+9 = 1`. The counter is allowed to sit at zero rather than going negative — `sub_5CB3B0`
+    /// creates the node on demand and the reader only ever asks `> 0`, so the distinction is not
+    /// observable, and clamping keeps a stray `remove_hero` from putting a name into debt that a
+    /// later single `add_hero` could not pay off.
     pub fn forbid(&mut self, sys_id: &str) -> bool {
-        self.allowed.remove(sys_id)
+        let Some(count) = self.counts.get_mut(sys_id) else {
+            return false;
+        };
+        let was_admitted = *count > 0;
+        *count = (*count - 1).max(0);
+        if *count == 0 {
+            self.counts.remove(sys_id);
+        }
+        was_admitted
     }
 
-    /// ≙ `sub_5CA0A0` — the check the squad-join path opens with before it lets a body in.
-    ///
-    /// ⛔ **Nothing in the port calls it yet**: the join itself is `ScriptWorld::squad_add`, and
-    /// `GameScene`'s implementation of that trait is task C4. Until then this predicate is written
-    /// and unreached — stated here rather than left for the reader to discover, because "written,
-    /// proved, never called" is this project's most repeated defect.
+    /// ≙ `sub_5CA0A0` — the check the join path opens with. Called from
+    /// [`crate::level::scene::GameScene`]'s `ScriptWorld::squad_add`.
     #[must_use]
     pub fn allows(&self, sys_id: &str) -> bool {
-        self.allowed.contains(sys_id)
+        self.count(sys_id) > 0
     }
 
-    /// Every allowed `sys_id`, in sorted order — for diagnostics and tests.
+    /// The raw counter behind [`Self::allows`] — `0` for a name that was never written or was
+    /// counted back down.
+    #[must_use]
+    pub fn count(&self, sys_id: &str) -> i32 {
+        self.counts.get(sys_id).copied().unwrap_or(0)
+    }
+
+    /// Every admitted `sys_id`, in sorted order — for diagnostics and tests.
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.allowed.iter().map(String::as_str)
+        self.counts.keys().map(String::as_str)
     }
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.allowed.len()
+        self.counts.len()
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.allowed.is_empty()
+        self.counts.is_empty()
     }
 }
 

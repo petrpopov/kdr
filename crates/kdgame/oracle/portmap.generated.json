@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 5882,
-  "distinct_addresses": 2712,
-  "distinct_symbols": 1923,
+  "entries": 5897,
+  "distinct_addresses": 2727,
+  "distinct_symbols": 1924,
   "wired_false": 102,
-  "verified_gold": 352,
-  "verified_test": 2906,
+  "verified_gold": 353,
+  "verified_test": 2920,
   "verified_none": 2624,
   "unwired_logic_modules": [
    "flags",
@@ -3067,7 +3067,7 @@
   {
    "rva_fn": "sub_4367F0",
    "ours": "logic::pol::act_entity::door_start",
-   "at": "crates/kdgame/src/logic/pol/act_entity.rs:141",
+   "at": "crates/kdgame/src/logic/pol/act_entity.rs:165",
    "role": "⭐ `PoL::DoorAct::start` `0x62FFA0` — ask the door to move and take its duration back, in",
    "verified": "none",
    "wired": true,
@@ -52980,17 +52980,6 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_5C62E0",
-   "ours": "logic::squad::HeroRoster",
-   "at": "crates/kdgame/src/logic/squad.rs:239",
-   "role": "≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "sub_5C62E0",
-   "kind": "struct",
-   "noisy_symbol": false
-  },
-  {
    "rva_fn": "sub_5C6800",
    "ours": "level::scene::GameScene::squad_add",
    "at": "crates/kdgame/src/level/scene.rs:17289",
@@ -53332,17 +53321,6 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_5C71A0",
-   "ours": "logic::squad::HeroRoster",
-   "at": "crates/kdgame/src/logic/squad.rs:239",
-   "role": "≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "sub_5C71A0",
-   "kind": "struct",
-   "noisy_symbol": false
-  },
-  {
    "rva_fn": "sub_5C7A40",
    "ours": "logic::pol::registry",
    "at": "crates/kdgame/src/logic/pol/registry.rs:1",
@@ -53466,8 +53444,8 @@
   {
    "rva_fn": "sub_5C9640",
    "ours": "logic::squad::HeroRoster",
-   "at": "crates/kdgame/src/logic/squad.rs:239",
-   "role": "≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C9640",
@@ -53477,12 +53455,23 @@
   {
    "rva_fn": "sub_5C9640",
    "ours": "logic::squad::HeroRoster::allow",
-   "at": "crates/kdgame/src/logic/squad.rs:251",
-   "role": "≙ `sub_5C9640` — write `sys_id` in. Answers whether it was not there before.",
+   "at": "crates/kdgame/src/logic/squad.rs:267",
+   "role": "≙ `sub_5C9640` — the counter for `sys_id` goes up by one. Answers whether that made the name",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C9640",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C966A",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5C966A",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -53609,8 +53598,8 @@
   {
    "rva_fn": "sub_5CA090",
    "ours": "logic::squad::HeroRoster",
-   "at": "crates/kdgame/src/logic/squad.rs:239",
-   "role": "≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CA090",
@@ -53620,7 +53609,7 @@
   {
    "rva_fn": "sub_5CA090",
    "ours": "logic::squad::ROSTER",
-   "at": "crates/kdgame/src/logic/squad.rs:309",
+   "at": "crates/kdgame/src/logic/squad.rs:343",
    "role": "≙ the object behind `sub_5CA090()`.",
    "verified": "none",
    "wired": true,
@@ -53642,8 +53631,8 @@
   {
    "rva_fn": "sub_5CA0A0",
    "ours": "logic::squad::HeroRoster",
-   "at": "crates/kdgame/src/logic/squad.rs:239",
-   "role": "≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CA0A0",
@@ -53653,12 +53642,56 @@
   {
    "rva_fn": "sub_5CA0A0",
    "ours": "logic::squad::HeroRoster::allows",
-   "at": "crates/kdgame/src/logic/squad.rs:270",
-   "role": "≙ `sub_5CA0A0` — the check the squad-join path opens with before it lets a body in.",
+   "at": "crates/kdgame/src/logic/squad.rs:297",
+   "role": "≙ `sub_5CA0A0` — the check the join path opens with. Called from",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CA0A0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA0A6",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CA0A6",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA0AC",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CA0AC",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA0B5",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CA0B5",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CA0B9",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CA0B9",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -53884,8 +53917,8 @@
   {
    "rva_fn": "sub_5CA730",
    "ours": "logic::squad::HeroRoster",
-   "at": "crates/kdgame/src/logic/squad.rs:239",
-   "role": "≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CA730",
@@ -53895,8 +53928,8 @@
   {
    "rva_fn": "sub_5CA730",
    "ours": "logic::squad::HeroRoster::forbid",
-   "at": "crates/kdgame/src/logic/squad.rs:259",
-   "role": "≙ `sub_5CA730` — strike `sys_id` out. Answers whether it was there.",
+   "at": "crates/kdgame/src/logic/squad.rs:282",
+   "role": "≙ `sub_5CA730` — the counter goes down by one. Answers whether that took the name OUT of the",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5CA730",
@@ -54102,6 +54135,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5CAC80",
+   "ours": "logic::squad::HeroRoster::new",
+   "at": "crates/kdgame/src/logic/squad.rs:261",
+   "role": "An empty roster — the state a new game starts in, and the state the original starts in too:",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5CAC80",
+   "kind": "fn",
+   "noisy_symbol": true
+  },
+  {
    "rva_fn": "sub_5CB3B0",
    "ours": "logic::locale2",
    "at": "crates/kdgame/src/logic/locale2.rs:1",
@@ -54196,6 +54240,28 @@
    "at": "crates/kdgame/src/logic/pol/registry.rs:473",
    "role": "The key a name is looked up by, lower-cased.",
    "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5CB3B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5CB3B0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CB3B0",
+   "ours": "logic::squad::HeroRoster::forbid",
+   "at": "crates/kdgame/src/logic/squad.rs:282",
+   "role": "≙ `sub_5CA730` — the counter goes down by one. Answers whether that took the name OUT of the",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5CB3B0",
    "kind": "fn",
@@ -55427,6 +55493,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5D1140",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5D1140",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D1183",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5D1183",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5D11E0",
    "ours": "logic::pol::act_entity",
    "at": "crates/kdgame/src/logic/pol/act_entity.rs:1",
@@ -55440,11 +55528,55 @@
   {
    "rva_fn": "sub_5D11E0",
    "ours": "logic::squad::HeroRoster",
-   "at": "crates/kdgame/src/logic/squad.rs:239",
-   "role": "≙ the roster object `sub_5CA090()` returns — the list of `sys_id`s that are ALLOWED into the",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
    "verified": "test",
    "wired": true,
-   "cited_as": "sub_5D11E0",
+   "cited_as": "0x5D11E0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D11F8",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5D11F8",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D11FD",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5D11FD",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D1234",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5D1234",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5D123B",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x5D123B",
    "kind": "struct",
    "noisy_symbol": false
   },
@@ -57101,6 +57233,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_62A2B0",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_62A2B0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_62A2F5",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x62A2F5",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_62A4F0",
+   "ours": "logic::squad::HeroRoster",
+   "at": "crates/kdgame/src/logic/squad.rs:250",
+   "role": "≙ the roster object `sub_5CA090()` returns — `QuestServer + 0x8C`, the table of `sys_id`s that",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_62A4F0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_62B2C0",
    "ours": "logic::pol::act::ParallelAct::is_terminating",
    "at": "crates/kdgame/src/logic/pol/act.rs:785",
@@ -57511,7 +57676,7 @@
   {
    "rva_fn": "sub_62FFA0",
    "ours": "logic::pol::act_entity::door_start",
-   "at": "crates/kdgame/src/logic/pol/act_entity.rs:141",
+   "at": "crates/kdgame/src/logic/pol/act_entity.rs:165",
    "role": "⭐ `PoL::DoorAct::start` `0x62FFA0` — ask the door to move and take its duration back, in",
    "verified": "none",
    "wired": true,

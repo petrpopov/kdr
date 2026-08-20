@@ -104,25 +104,49 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
                 DESTRUCT_DAMAGE
             );
         }
-        // `PoL::HeroAct` `0x5D11E0`. The `force_` prefix is the ROSTER half and only that half:
-        // write the name in first (`sub_5C9640(sub_5CA090(), name)`), because the join itself
-        // (`sub_5C62E0`) opens with `sub_5CA0A0(name)` and refuses a name that is not there.
+        // ⭐ `PoL::HeroAct` `0x5D11E0` — ONE class behind all three verbs, and the roster write is
+        // NOT what the `force_` prefix selects.
+        //
+        // `[ДИЗ]` the write is gated on field `+9`, and `+9` is `1` in both factories of the class:
+        //
+        // ```text
+        // 0x5D11F8  cmp byte ptr [esi + 9], 0      ; add branch
+        // 0x5D11FD  call 0x5CA090 / 0x5C9640       ; counter += 1
+        // 0x62A2F5  push 1                         ; factory sub_62A2B0: arg4 -> +9
+        // 0x5D1183  mov dword ptr [esi + 8], 0x101 ; factory sub_62A4F0: +8 = +9 = 1
+        // ```
+        //
+        // So the order below -- roster first, join second -- holds for `add_hero` exactly as it
+        // does for `force_add_hero`: the join (`sub_5C62E0`) opens with `sub_5CA0A0(name)` and
+        // refuses a name whose counter is not positive, so writing second would refuse every time.
+        //
+        // What `force_` really selects is field `+8`, "ask the player" -- the window
+        // `gqs_add_hero` ("Взять %s в команду?"). That half is not here yet; it is the next task in
+        // `PLAN.md`, and it is `[ВЫВ]` rather than `[ДИЗ]` (both factories have zero direct callers,
+        // their addresses sit in the parser's ANTLR pointer table). The roster write does not
+        // depend on that inference.
+        //
+        // ⛔ Until 2026-08-20 this port had `add_hero` NOT write the roster, which made every one of
+        // the campaign's twelve recruitable heroes unjoinable forever. See
+        // `docs/audit/recon-hero-recruit-and-npc-talk.md` §1.3 and `crate::logic::squad::HeroRoster`.
         ActVerbKind::ForceAddHero => {
             ctx.world().roster_set(name, true);
             let joined = ctx.world().squad_add(name);
             eprintln!("kdr pol: force_add_hero({name}) -> joined={joined}");
         }
-        // ⚠️ Without `force_` nothing is written to the roster, so this does nothing at all for a
-        // name that was never admitted -- silently, exactly as the original does. See
-        // `crate::logic::squad::HeroRoster` for what that costs while the roster's seed is unknown.
         ActVerbKind::AddHero => {
+            ctx.world().roster_set(name, true);
             let joined = ctx.world().squad_add(name);
             eprintln!("kdr pol: add_hero({name}) -> joined={joined}");
         }
-        // The remove branch. `force_remove_hero` is not a keyword of the language, so the roster
-        // erase (`sub_5CA730`) is unreachable from shipped data and is not called here: this is the
-        // non-force path, which only calls `sub_5C71A0(e)`.
+        // The remove branch is symmetric and carries the SAME `+9` gate, so it decrements the same
+        // counter -- `[ДИЗ]` `0x5D1234 cmp byte ptr [esi + 9], al` then `0x5D123B call 0x5CA090`,
+        // `0x5D1242 call 0x5CA730`. The old comment here said the erase was unreachable because
+        // `force_remove_hero` is not a keyword; that reasoning was built on the same mistaken
+        // reading of which field the prefix selects. `remove_hero` occurs 35 times in the shipped
+        // campaign, so this path is very much reachable.
         ActVerbKind::RemoveHero => {
+            ctx.world().roster_set(name, false);
             let left = ctx.world().squad_remove(name);
             eprintln!("kdr pol: remove_hero({name}) -> left={left}");
         }
