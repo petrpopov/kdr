@@ -13678,6 +13678,23 @@ impl GameScene {
         self.gpu = None;
     }
 
+    /// ⭐ test/capture seam: номер РИСУЕМОГО тела для размещения `index` — тот самый перевод
+    /// ([`Self::drawn_body`]), который забывали уже трижды. `None` — тело не рисуется.
+    #[must_use]
+    pub fn debug_drawn_body_index(&self, index: usize) -> Option<usize> {
+        self.drawn_body(index)
+    }
+
+    /// ⭐ test/capture seam: какое РИСУЕМОЕ тело рендер сейчас не рисует, потому что из его глаз
+    /// смотрят — то, что положил [`crate::level::gpu::GpuLevel::set_hidden_character`] (там же и
+    /// разбор оригинала).
+    ///
+    /// `None`, если уровень ещё не собран или режим выключен.
+    #[must_use]
+    pub fn debug_hidden_character(&self) -> Option<usize> {
+        self.gpu.as_ref()?.hidden_character()
+    }
+
     /// ⭐ test/capture seam: где НАРИСОВАННОЕ тело `index` стоит прямо сейчас, против
     /// [`Self::debug_body_world_position`] («где тело по логике»).
     ///
@@ -22178,6 +22195,14 @@ impl GpuScene for GameScene {
         // the NEXT one that reaches this point still finds it and pushes the one `Action::Stay`
         // request a body that arrived needs.
         let character_pushes = self.take_character_pushes();
+        // ⭐⭐ `sub_445B70`: тело, из глаз которого смотрят, не рисуется — и снимается оно ЗДЕСЬ,
+        // потому что перевод «размещение → рисуемое» знает только сцена. Раньше индекс уходил в
+        // рендер прямо из камеры, без перевода, и на карте с непропорциональными списками
+        // (`china_town`) прятался посторонний, а собственная голова оставалась перед глазами.
+        let hidden_character = self
+            .camera
+            .attached_body()
+            .and_then(|index| self.drawn_body(index));
         // M8.4: built here for the same borrow reason as everything above -- `&mut self.gpu`
         // below holds a mutable borrow of `self` for the rest of the block. `&mut self` because
         // `apply_anchors` is incremental and records the size it was last applied at.
@@ -22228,6 +22253,7 @@ impl GpuScene for GameScene {
             for (index, kind) in character_pushes.held_kinds {
                 gpu.set_character_held_kind_override(index, kind);
             }
+            gpu.set_hidden_character(hidden_character);
             // M8.4 ⭐ the HUD and the message pane, over the finished frame. The pictures and
             // glyph atlases are uploaded on first sight and cached by key; the quad list is
             // re-sent every frame, the same "caller sets, render uploads" contract every mutable

@@ -2668,6 +2668,16 @@ pub struct GpuLevel {
     /// and the same "one entry per actual change, not one per frame" shape (the scene diffs against
     /// what it last pushed; `SkinPass::set_held_kind` refuses a no-op on its own side too).
     pending_character_held_kinds: Vec<(usize, Option<usize>)>,
+    /// ⭐⭐ Тело, которое НЕ рисуется, потому что из его глаз сейчас смотрят — ≙ `sub_445B70`,
+    /// чьё тело целиком: «режим камеры `2` И модель равна `dword_70E844`». Проверка стоит в шаге
+    /// отрисовки модели `sub_443EA0` и снимает вместе с телом и предмет в его руке.
+    ///
+    /// ⛔ Индекс здесь — **РИСУЕМОГО** тела, как и у всех соседних пушей. До 2026-08-20 сюда шёл
+    /// `Camera::attached_body`, то есть индекс РАЗМЕЩЕНИЯ, и на карте, где рисуются не все тела
+    /// (`china_town`: `71` против `68`), пропадал кто-то посторонний, а тот, из чьих глаз смотрят,
+    /// оставался на экране — владелец видел изнутри собственную голову. Реестр `REGLAMENT` §6,
+    /// дефект того же класса, что и «пуш ушёл по индексу `70`, которого в списке рисуемых нет».
+    hidden_character: Option<usize>,
 }
 
 /// Whether two [`PreparedLevel::shadow_material`] snapshots are the SAME one, by identity
@@ -3201,6 +3211,7 @@ impl GpuLevel {
             pending_character_action_overrides: Vec::new(),
             pending_character_stance_pools: Vec::new(),
             pending_character_held_kinds: Vec::new(),
+            hidden_character: None,
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,
@@ -3619,7 +3630,7 @@ impl GpuLevel {
                             characters.draw(
                                 &mut pass,
                                 &self.camera_bind_group,
-                                camera.attached_body(),
+                                self.hidden_character,
                             );
                         }
                         // Shadows right after the bodies that cast them and before the transparent
@@ -3884,6 +3895,19 @@ impl GpuLevel {
     /// per-frame pin: the prop stays until something swaps it again.
     pub fn set_character_held_kind_override(&mut self, index: usize, kind: Option<usize>) {
         self.pending_character_held_kinds.push((index, kind));
+    }
+
+    /// ⭐ Тело, которое рендер не рисует, потому что из его глаз смотрят
+    /// ([`Self::hidden_character`], `sub_445B70`). Индекс — РИСУЕМОГО тела; переводит
+    /// `crate::level::scene::GameScene::drawn_body`, и делать это обязан вызывающий.
+    pub fn set_hidden_character(&mut self, drawn: Option<usize>) {
+        self.hidden_character = drawn;
+    }
+
+    /// Что сейчас скрыто ([`Self::set_hidden_character`]) — диагностический шов.
+    #[must_use]
+    pub fn hidden_character(&self) -> Option<usize> {
+        self.hidden_character
     }
 
     /// Which kind body `index` is holding as a prop right now — `None` for an empty hand, and for
