@@ -708,3 +708,66 @@ fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
     );
     kdgame::logic::squad::roster::reset();
 }
+
+/// ⭐ Панель и цифровой ряд обязаны идти ОДНИМ порядком.
+///
+/// Владелец 2026-08-20, после первой правки порядка: «в HUD да, а кнопки вызова поменялись
+/// местами: чтобы активировать хакера, пришлось нажать 2, а для Джоба 1, хотя должно быть
+/// наоборот».
+///
+/// У оригинала это буквально один список — `PersonIconMgr` (`GameScreen+0x9C`): панель рисует его
+/// строки, а `sub_569D80` индексирует их же. Двух порядков там нет.
+///
+/// Тест давит настоящую клавишу `1` и смотрит, КОГО выделило, а не спрашивает внутренний список.
+#[test]
+fn the_number_row_and_the_panel_agree_on_who_is_first() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger c4_job = context(china_town,0) : add_hero(job).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "china_town") else {
+        return;
+    };
+    run_frames_answering(&mut scene, 20, true);
+    let squad = squad_bodies(&scene);
+    assert!(
+        squad.contains(&"job".to_owned()),
+        "сперва Джоб обязан вступить -- иначе порядок мерить не на чем"
+    );
+
+    // ⚠️ На `china_town` тела игрока в расстановке нет (отряд туда ПРИХОДИТ), поэтому проверяется
+    // главное свойство порядка: первая цифра зовёт первую строку панели, какой бы она ни была.
+    let first_row = scene
+        .debug_hud_monitor_bodies()
+        .first()
+        .copied()
+        .expect("панель обязана иметь хотя бы одну строку");
+
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::Key {
+            code: KeyCode::Digit1,
+            state: UiElementState::Pressed,
+            repeat: false,
+        },
+        &mut ctx,
+    );
+
+    assert_eq!(
+        scene.selected(),
+        Some(first_row),
+        "клавиша `1` обязана выделить ПЕРВУЮ строку панели, а не первое тело расстановки"
+    );
+    kdgame::logic::squad::roster::reset();
+}

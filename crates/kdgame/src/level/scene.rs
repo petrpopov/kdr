@@ -4063,6 +4063,16 @@ impl GameScene {
     /// transparent stand-in for a path it could NOT load, so «есть запись» and «картинка
     /// действительно открылась» are different questions, and a test that asked the first would pass
     /// on a missing file.
+    /// ⭐ **V1c** test/capture seam: номера тел в том порядке, в каком панель рисует свои строки.
+    ///
+    /// Отдаёт тот же [`Self::squad_panel_order`], что индексирует цифровой ряд, — и в этом весь
+    /// смысл крючка: тест обязан уметь спросить «кто ПЕРВАЯ строка» и сравнить с тем, кого выделила
+    /// клавиша `1`.
+    #[must_use]
+    pub fn debug_hud_monitor_bodies(&self) -> Vec<usize> {
+        self.squad_panel_order()
+    }
+
     /// ⭐ **V1b** test/capture seam: кого сейчас спрашивают окном «Взять %s в команду?», если
     /// оно поднято. `None` — окна нет.
     #[must_use]
@@ -6877,9 +6887,13 @@ impl GameScene {
         use crate::level::hud::{HudState, MonitorRow, SelectedBody, MONITORS};
 
         let monitors: Vec<MonitorRow> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .squad_panel_order()
+            .into_iter()
+            .filter_map(|index| {
+                self.population_placements
+                    .get(index)
+                    .map(|row| (index, row))
+            })
             // ⭐ [ДИЗ] `HumanIcons::sub_570C70` — близнец `RobotIcons::sub_570D30`, и это
             // ЕДИНСТВЕННЫЙ обработчик, заводящий `PersonIconMgr::Icon`. Порядок его проверок:
             //
@@ -6897,32 +6911,9 @@ impl GameScene {
             // ⛔ Прятать портрет у техники, оставляя ей строку, — неверная имитация: строки нет
             // вовсе. Так делал этот порт до 2026-08-13, и владелец увидел пустую аватарку у
             // взломанного дрона. Разбор: `docs/audit/recon-vehicle-monitor.md`, раунд 3.
-            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM && !placement.is_vehicle)
-            .collect::<Vec<_>>()
-            .into_iter()
-            // ⭐ **V1c: хакер ВСЕГДА первой строкой.** Владелец 2026-08-20: «порядок стал джоб,
-            // потом хакер; в игре первым всегда хакер».
-            //
-            // Сортировки у оригинала нет вовсе — `sub_56C440` либо дописывает тело в КОНЕЦ, либо
-            // пересобирает панель целиком и кладёт это тело в ГОЛОВУ (`[ДИЗ]` `0x56C489`), не
-            // трогая порядок остальных. Развилку решает флаг из `sub_517290`, а тот сравнивает имя
-            // прототипа тела ровно с одной строкой: `[ДИЗ]` `0x517292 mov esi, [0x703014]` →
-            // `[ДАН]` `"player"`. То есть хакер первый не по ключу сортировки, а потому что он
-            // единственный, чьё добавление идёт через пересборку с подъёмом в голову.
-            //
-            // Порт воспроизводит НАБЛЮДАЕМЫЙ порядок, а не механизм пересборки: своей истории
-            // добавлений у него нет, строки берутся из расстановки. Остальные поэтому идут в
-            // порядке расстановки — он же и есть «порядок создания тел на карте», по которому
-            // оригинал собирает панель на загрузке. Разбор: `docs/audit/recon-squad-panel-order.md`.
-            .fold(Vec::new(), |mut rows, entry| {
-                if entry.1.sys_name == squad::PLAYER_TEAM {
-                    rows.insert(0, entry);
-                } else {
-                    rows.push(entry);
-                }
-                rows
-            })
-            .into_iter()
+            // ⭐ V1c: порядок берётся ЕДИНСТВЕННЫМ источником -- [`Self::squad_panel_order`], тем
+            // же, что индексирует цифровой ряд. Два порядка разошлись бы ровно так, как разошлись
+            // 2026-08-20: панель показывала хакера первым, а `1` звала Джоба.
             .take(MONITORS)
             .map(|(index, placement)| MonitorRow {
                 body: index,
@@ -15667,12 +15658,42 @@ impl GameScene {
         if slot == 0 {
             return None;
         }
+        self.squad_panel_order().into_iter().nth(slot - 1)
+    }
+
+    /// ⭐ **V1c: ОДИН порядок отряда на панель и на цифровые клавиши.**
+    ///
+    /// У оригинала это буквально один список — `PersonIconMgr` (`GameScreen+0x9C`): панель рисует
+    /// его строки, а цифровой ряд (`sub_569D80`) индексирует их же. Двух порядков там нет и быть
+    /// не может.
+    ///
+    /// Порт держал два: панель считалась в [`Self::hud_state`], а клавиши — здесь, по порядку
+    /// расстановки. Пока хакер стоял первым и там и там, разницы не было; как только Джоб вступил
+    /// и панель подняла хакера в голову, клавиши разошлись с картинкой — владелец 2026-08-20:
+    /// «в HUD да, а кнопки вызова поменялись местами: хакера пришлось звать двойкой, Джоба
+    /// единицей».
+    ///
+    /// Правило порядка — `docs/audit/recon-squad-panel-order.md`: сортировки нет, тело с именем
+    /// прототипа `player` поднимается в голову (`[ДИЗ]` `0x56C489` + `0x517292`), остальные идут
+    /// порядком расстановки. Техника сюда не попадает: `[ДИЗ]` `0x570C9E` спрашивает слот
+    /// `AsHuman()` ДО команды, и у машины он отдаёт `NULL`.
+    fn squad_panel_order(&self) -> Vec<usize> {
         self.population_placements
             .iter()
             .enumerate()
-            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
-            .nth(slot - 1)
-            .map(|(index, _)| index)
+            .filter(|&(index, placement)| {
+                placement.team == squad::PLAYER_TEAM
+                    && !placement.is_vehicle
+                    && !self.is_gone(index)
+            })
+            .fold(Vec::new(), |mut rows, (index, placement)| {
+                if placement.sys_name == squad::PLAYER_TEAM {
+                    rows.insert(0, index);
+                } else {
+                    rows.push(index);
+                }
+                rows
+            })
     }
 
     /// `Shift+1..8`: selects squad slot `slot` (1-based) -- [`Self::squad_member_index`]'s own
@@ -17697,10 +17718,21 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return true;
         }
         let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        // ⭐ `%s` — имя ОТОБРАЖАЕМОЕ, а не `sys_id`: `[ПСК]` `sub_5C62E0` берёт его через
+        // `sub_52B5B0(HumanInfo)`, то есть тем же путём, каким подписывается говорящий в окне
+        // реплики. У порта это уже снято на размещении ([`PopulationPlacement::display_name`],
+        // локализованное `people.<sys_id>.name` из `locale2.txt`). Пусто — откатываемся на
+        // `sys_id`, чтобы вопрос не остался без имени вовсе.
+        let shown = self
+            .body_by_sys_name(sys_id)
+            .and_then(|index| self.population_placements.get(index))
+            .map(|placement| placement.display_name.clone())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| sys_id.to_owned());
         let sentence = self
             .strings
             .get(RECRUIT_QUESTION_KEY)
-            .replacen("%s", sys_id, 1);
+            .replacen("%s", &shown, 1);
         let Some(question) = crate::shell::question_box::QuestionBox::ask(
             &self.assets,
             &self.strings,
