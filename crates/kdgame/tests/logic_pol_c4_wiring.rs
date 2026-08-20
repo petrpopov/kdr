@@ -446,3 +446,120 @@ fn the_verb_exp_really_moves_a_fighters_experience() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 7. ⭐ Вербовка: `add_hero` сам вносит имя в реестр и доводит бойца до отряда
+// ---------------------------------------------------------------------------
+
+/// Сколько тел стоит сейчас за игрока.
+fn squad_bodies(scene: &GameScene) -> Vec<String> {
+    scene
+        .population_placements()
+        .iter()
+        .filter(|placement| !placement.is_gone() && placement.team == "player")
+        .map(|placement| placement.sys_name.clone())
+        .collect()
+}
+
+/// ⭐⭐ **Приёмка правки 2026-08-20, по настоящему пути игры и без единого прямого вызова
+/// `ScriptWorld`.** Уровень загружается, скрипт исполняется кадрами, состав отряда считается до
+/// и после.
+///
+/// Пока порт держал, что реестр допущенных пишет только `force_add_hero`, этот тест был бы красным
+/// на любом из двенадцати вербуемых героев кампании: вступление (`sub_5C62E0`) открывается
+/// проверкой реестра и отказывало всегда. `[ДИЗ]` поле `+9` равно `1` в обеих фабриках
+/// `PoL::HeroAct` — `0x62A2F5 push 1` и `0x5D1183 mov dword ptr [esi+8], 0x101`.
+///
+/// `bartolomiu` взят потому, что он стоит на `h_house` при фазе 0 `[ДАН]` и не является игроком;
+/// шипнутая кампания вербует его не этим глаголом, но глагол от личности кандидата не зависит.
+#[test]
+fn add_hero_alone_brings_a_body_into_the_squad() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger c4_join = context(h_house,0) : add_hero(bartolomiu).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    let before = squad_bodies(&scene);
+    assert_eq!(
+        before,
+        ["player"],
+        "на `h_house` за игрока стоит ровно одно тело -- строка `team=player` таблицы расстановки"
+    );
+
+    run_frames(&mut scene, 20);
+
+    let after = squad_bodies(&scene);
+    assert!(
+        after.contains(&"bartolomiu".to_owned()),
+        "`add_hero(bartolomiu)` обязан довести тело до отряда; стало {after:?}"
+    );
+    assert!(
+        kdgame::logic::squad::roster::peek(|roster| roster.allows("bartolomiu")),
+        "и внести имя в реестр допущенных -- это и есть та самая правка"
+    );
+    kdgame::logic::squad::roster::reset();
+}
+
+/// Предел отряда — `sub_5C64B0`: **8 сущностей** в команде игрока, девятая получает отказ
+/// `gqs_can_not_add_hero`. `[ПСК]` `предел = 8; если всего >= 8: отказ`.
+///
+/// Игрок занимает одно место, значит вступить успевают семеро, а восьмой кандидат — уже нет.
+/// Все имена — гражданские строки `h_house` при фазе 0 `[ДАН]`.
+///
+/// ⚠️ Второй предел оригинала (5 на категорию байта `+108`) НЕ переносится: что такое `+108`, не
+/// установлено, и выбирать колонку по созвучию запрещено. Тест меряет только абсолютный.
+#[test]
+fn the_squad_stops_at_eight_bodies() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign(
+        "strigger c4_crowd = context(h_house,0) : add_hero(bartolomiu) & add_hero(housewife) \
+         & add_hero(housewife_a) & add_hero(housewife_b) & add_hero(teen) & add_hero(gaper) \
+         & add_hero(downpeople) & add_hero(downpeople_b).\n",
+    );
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    run_frames(&mut scene, 40);
+
+    // ⛔ Без этой проверки тест прошёл бы ВХОЛОСТУЮ: тело, которого на карте нет, тоже не попадёт
+    // в отряд, и счёт сошёлся бы сам собой. Отказ обязан достаться тому, кто реально стоит рядом.
+    let refused_is_really_there = scene
+        .population_placements()
+        .iter()
+        .any(|placement| placement.sys_name == "downpeople_b" && !placement.is_gone());
+    assert!(
+        refused_is_really_there,
+        "`downpeople_b` обязан стоять на `h_house` -- иначе тест меряет не предел, а опечатку"
+    );
+
+    let after = squad_bodies(&scene);
+    assert_eq!(
+        after.len(),
+        kdgame::logic::squad::SQUAD_LIMIT,
+        "игрок плюс семеро -- восьмой кандидат обязан получить отказ; стало {after:?}"
+    );
+    assert!(
+        !after.contains(&"downpeople_b".to_owned()),
+        "отказ достаётся ПОСЛЕДНЕМУ по порядку исполнения, а не случайному"
+    );
+    assert!(
+        kdgame::logic::squad::roster::peek(|roster| roster.allows("downpeople_b")),
+        "⭐ отказ вступления не отменяет записи в реестр: в оригинале это разные шаги, \
+         реестр пишет сам акт (`+9`), а считает отряд уже вступление (`sub_5C64B0`)"
+    );
+    kdgame::logic::squad::roster::reset();
+}

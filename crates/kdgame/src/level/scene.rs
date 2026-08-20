@@ -16546,6 +16546,67 @@ impl GameScene {
         self.experience_recipients().first().copied()
     }
 
+    /// Gates three and four of `sub_5C62E0`: is there room in the squad, and does the player outrank
+    /// the candidate. Answers the `str_res` key of the refusal, or `None` when the join may proceed.
+    ///
+    /// # Room — `sub_5C64B0(candidate, 4)` `[ПСК]`
+    ///
+    /// ```text
+    /// кат = info(кандидат)[108];
+    /// всего = 0; такихже = 0;
+    /// для каждой сущности команды 4:  ++всего; если info(e)[108] == кат: ++такихже;
+    /// предел = 8; если кат != 0: предел = 5;
+    /// если (такихже >= предел || всего >= 8): str_res["gqs_can_not_add_hero"]; return 0;
+    /// ```
+    ///
+    /// ⛔ **Only the absolute limit is reproduced.** The per-category one needs byte `+108` of
+    /// `sub_5B23E0(e)`, and **what that byte is has not been established** — the recon names three
+    /// plausible `people.txt` columns and says none was checked against a writer
+    /// (`docs/audit/recon-hero-recruit-and-npc-talk.md` §UNRESOLVED 1). Picking one by resemblance
+    /// is prohibition 1, so the second limit is a named gap rather than a guess. Its cost: a squad
+    /// that should have been capped at 5 of one kind can reach 8. `[ДАН]` the shipped campaign's
+    /// text of the refusal says "не более шести", which matches player + 5.
+    ///
+    /// # Rank — `sub_5C6800(player, candidate)` `[ПСК]`
+    ///
+    /// ```text
+    /// v3 = rank(кандидат);
+    /// if (rank(игрок) >= v3) return 1;
+    /// … str_res["gqs_cannot_add_hero_no_rank"] … return 0;
+    /// ```
+    ///
+    /// `[ДАН]` `Logic/people.txt` gives `player`, `husky` and `job` rank `0`, and the player's rank
+    /// is raised by the act `add_rank` — which this port parses but does not perform, so the gate
+    /// stands at the campaign's starting value. That is faithful for the opening maps and will start
+    /// refusing later heroes once ranks matter; the missing verb is a line in `PLAN.md`.
+    ///
+    /// ⚠️ A run with no player body at all (a debug `-level` jump with no squad) has nobody to read a
+    /// rank from. The gate then passes rather than refusing: the original reads the entity named
+    /// `player` (`sub_5C6B40`) and returns `0` from `sub_5C62E0` outright when there is none, which
+    /// this port already reproduces one level up — `squad_add` is only ever reached from a script,
+    /// and a script without a player is not a state the shipped campaign produces.
+    fn join_refusal(&self, candidate_rank: i32) -> Option<&'static str> {
+        let in_squad = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|&(index, placement)| {
+                placement.team == squad::PLAYER_TEAM && !self.is_gone(index)
+            })
+            .count();
+        if in_squad >= squad::SQUAD_LIMIT {
+            return Some("gqs_can_not_add_hero");
+        }
+        let player_rank = self
+            .player_body()
+            .and_then(|index| self.population_placements.get(index))
+            .map(|placement| placement.rank);
+        match player_rank {
+            Some(rank) if rank < candidate_rank => Some("gqs_cannot_add_hero_no_rank"),
+            _ => None,
+        }
+    }
+
     /// The body carrying this `sys_name`, or `None` — ≙ `sub_5C6A50(name)`, the registry lookup
     /// every entity verb of the script opens with. The first match in placement order; bodies
     /// already out of the game are skipped, because the original's registry does not hold them.
@@ -17307,6 +17368,22 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if placement.section != Section::People || placement.team == squad::PLAYER_TEAM {
             return false;
         }
+        // ⭐ Gates three and four of `sub_5C62E0`, in the original's own order. Both refuse SILENTLY
+        // as far as the script is concerned -- the act just gets `false` back -- but both post a
+        // `str_res` line, so the player is told why.
+        let candidate_rank = placement.rank;
+        if let Some(refusal) = self.join_refusal(candidate_rank) {
+            let line = str_res::format1(self.strings.get(refusal), sys_id);
+            self.post_message(line);
+            eprintln!(
+                "kdr level {}: add_hero({sys_id}) -- refused, {refusal}",
+                self.level_name
+            );
+            return false;
+        }
+        let Some(placement) = self.population_placements.get_mut(index) else {
+            return false;
+        };
         placement.team = squad::PLAYER_TEAM.to_owned();
         placement.subteam = PLAYER_SUBTEAM.to_owned();
         let member = crate::logic::squad::SquadMember {
@@ -17335,8 +17412,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// side the original leaves the body on is not established, and choosing one would be
     /// prohibition 2.
     ///
-    /// `force_remove_hero` is not a keyword of the language, so the roster erase is unreachable from
-    /// shipped data and is not performed here — this is the non-force path.
+    /// The roster half of `remove_hero` is NOT here: it lives in the act
+    /// ([`crate::logic::pol::act_entity`]), which decrements the same counter `add_hero` raised —
+    /// `[ДИЗ]` `0x5D1234 cmp byte ptr [esi + 9], al` → `0x5D1242 call 0x5CA730`. This method is the
+    /// entity half alone, `sub_5C71A0`.
     fn squad_remove(&mut self, sys_id: &str) -> bool {
         let Some(index) = self.body_by_sys_name(sys_id) else {
             return false;

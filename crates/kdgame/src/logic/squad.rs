@@ -198,6 +198,15 @@ impl Squad {
     }
 }
 
+/// ≙ the absolute limit of `sub_5C64B0(candidate, 4)`: the join is refused once the player's team
+/// already holds this many entities. `[ПСК]` `предел = 8; … если всего >= 8: отказ`, and the
+/// refusal posts `gqs_can_not_add_hero`.
+///
+/// ⚠️ The original has a SECOND, tighter limit — 5 per category of byte `+108` — which this port
+/// does not reproduce, because what `+108` is has not been established. See
+/// [`crate::level::scene::GameScene`]'s `join_refusal` for the full note.
+pub const SQUAD_LIMIT: usize = 8;
+
 // ---------------------------------------------------------------------------
 // C2: the roster of characters allowed to join
 // ---------------------------------------------------------------------------
