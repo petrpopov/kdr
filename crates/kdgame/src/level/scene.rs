@@ -4830,15 +4830,17 @@ impl GameScene {
     /// itself was never the expensive part; the wasted `PassField::compute` flood that consumed it
     /// was.
     ///
-    /// **Excludes [`Section::Traders`]**, matching [`Self::update_cursor_pick`]'s own body-candidate
-    /// filter -- see that method's doc for why a trader (nothing renders one at all,
-    /// `load_population`'s own doc) must not be pickable; the SAME reasoning applies here: an
-    /// earlier revision of this method included traders while picking excluded them, so a route
-    /// could detour around a hex the player can never see occupied, and hovering that same hex
-    /// gave `Pick::Hex` (since nothing pickable stood there) that then silently collapsed back to
-    /// the farthest-hex fallback once [`PassField::distance`] reported it unreachable -- two
-    /// bespoke answers to the same question, agreeing with neither the render nor each other. Both
-    /// now agree: an invisible body blocks nothing.
+    /// ⭐ **2026-08-20: [`Section::Traders`] больше НЕ исключается.**
+    ///
+    /// Исключение стояло здесь и ещё в двух местах ([`Self::update_cursor_pick`],
+    /// [`Self::use_approach_goal`]'s соседний гейт), и держалось на одном утверждении: «торговец не
+    /// рисуется вовсе». Утверждение перестало быть верным — торговец рисуется как всякое другое
+    /// тело (`load_population`'s own doc), — и замер владельца показал, чем это исключение было на
+    /// самом деле: Сам-Ли стоит на карте, но игрок проходит сквозь него и не может заговорить.
+    ///
+    /// Правило, ради которого исключение заводилось, при этом уцелело: маршрут, наведение и
+    /// отрисовка обязаны отвечать про одно и то же тело одинаково. Раньше их мирили тем, что
+    /// торговца нет нигде; теперь — тем, что он есть везде.
     #[must_use]
     fn occupancy_by_hex(&self) -> Vec<Option<u32>> {
         let Some(grid) = self.grid.as_ref() else {
@@ -4846,9 +4848,6 @@ impl GameScene {
         };
         let mut occupancy = vec![None; grid.hexes.len()];
         for (index, placement) in self.population_placements.iter().enumerate() {
-            if placement.section == Section::Traders {
-                continue;
-            }
             // M7.6: a corpse does not block a route. The original walks over its dead -- and this
             // port must not let a body killed in a doorway seal a level shut. ⚠️ It still stands
             // where it fell: nothing here removes the body or drops its loot
@@ -5361,22 +5360,23 @@ impl GameScene {
             .camera
             .cursor_ray(screen_x, screen_y, width as f32, height as f32);
         let max_distance = self.camera.far_plane();
-        // Traders are excluded: nothing renders one at all (`load_population`'s own doc, "no
-        // skin/species table backs a trader identity"), so a cursor ray finding an invisible pick
-        // cylinder there would be pure confusion -- clicking empty space would silently "select"
-        // something the player never saw. `Self::occupancy_by_hex` mirrors this SAME exclusion
-        // (that method's own doc), so a route and a hover agree on what an invisible body means.
+        // ⭐ 2026-08-20: торговец ЛОВИТСЯ лучом наравне со всеми. Прежде он отсюда исключался,
+        // потому что «не рисуется вовсе» — а раз фигуры нет, невидимый цилиндр наведения был бы
+        // чистой путаницей. Фигура есть, и замер владельца показал обратную сторону исключения:
+        // курсор над Сам-Ли не менялся, будто игра его не видит. Тот же разворот сделан у
+        // [`Self::occupancy_by_hex`], и по той же причине: маршрут и наведение обязаны отвечать
+        // про одно тело одинаково.
         self.pick_body_scratch.clear();
-        self.pick_body_scratch.extend(
-            self.population_placements
-                .iter()
-                .enumerate()
-                .filter(|(_, placement)| placement.section != Section::Traders)
-                .map(|(index, placement)| BodyCandidate {
-                    id: index as u32,
-                    base: placement.position,
-                }),
-        );
+        self.pick_body_scratch
+            .extend(
+                self.population_placements
+                    .iter()
+                    .enumerate()
+                    .map(|(index, placement)| BodyCandidate {
+                        id: index as u32,
+                        base: placement.position,
+                    }),
+            );
         self.cursor_pick = Some(pick::pick_ray_world(
             origin,
             direction,
@@ -9380,13 +9380,12 @@ impl GameScene {
         // работает -- собственная уже портированная проходимость: волна от клетки бойца и
         // существование спуска до цели.
         //
-        // ⭐ **Две цели, два ответа, и разница НЕ выдумана.** Клетка торговца свободна:
-        // [`Self::occupancy_by_hex`] пропускает [`Section::Traders`] целиком (её собственный
-        // комментарий), и маршрут ведёт буквально НА прилавок — без этого ни один торговец не был
-        // бы достижим вовсе. Клетка обычного NPC ЗАНЯТА им самим, волна её не размечает, и
-        // подходить надо к соседней: это `Blocker` из [`crate::logic::path::PassField`], та самая
-        // таблица «до кого волна дотянулась и с какой клетки», которую и читает
-        // `AccessibilityCalcer`.
+        // ⭐ **2026-08-20: у торговца и у обычного NPC теперь ОДИН ответ.** Прежде клетка торговца
+        // считалась свободной, и маршрут вёл буквально НА прилавок — приём порта, державшийся на
+        // том, что торговца не видно. Теперь его клетка занята им самим, волна её не размечает, и
+        // подходить надо к соседней — тем же `Blocker`'ом из [`crate::logic::path::PassField`],
+        // которым подходят ко всякому другому телу; [`Self::use_approach_goal`] эту развилку уже
+        // умел и раньше, менять её не пришлось.
         let goal = self.use_approach_goal(actor_hex, target, target_hex);
         let Some(goal_hex) = goal else {
             eprintln!(
@@ -25404,6 +25403,50 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             },
             repeat: false,
         }
+    }
+
+    /// ⭐ **Замер владельца 2026-08-20, второй заход: «Сам-Ли появился, но заговорить не
+    /// получается — курсор не меняется, и хакер проходит сквозь него».**
+    ///
+    /// Торговец был исключён из ТРЁХ мест сразу — занятости клеток, луча наведения и подхода, — и
+    /// все три исключения держались на одном утверждении: «торговец не рисуется вовсе». Утверждение
+    /// умерло вместе с прошлой правкой, и осталась фигура-призрак.
+    ///
+    /// Проверяются обе половины замера: клетка занята (сквозь него не пройти) и луч курсора его
+    /// находит (значит курсор сменится и разговор начнётся).
+    #[test]
+    fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        let trader = scene
+            .population_placements
+            .iter()
+            .position(|placement| placement.sys_name == "samlee")
+            .expect("china_town сажает Сам-Ли");
+        let hex = scene.population_placements[trader].hex;
+
+        assert_eq!(
+            scene.occupancy_by_hex().get(hex).copied().flatten(),
+            Some(u32::try_from(trader).expect("индекс тела влезает в u32")),
+            "клетка торговца обязана быть занята им самим -- «хакер проходит сквозь него»"
+        );
+
+        let position = scene.population_placements[trader].position;
+        scene.center_camera_on_body_over(position, 0.0);
+        scene.settle_camera();
+        scene.frame_size = (800, 600);
+        scene.cursor_screen = Some((400.0, 300.0));
+        scene.tactical_cursor = true;
+        scene.update_cursor_pick();
+        let pick = scene
+            .cursor_pick
+            .expect("наведение обязано что-то посчитать");
+        assert!(
+            matches!(pick, Pick::Body { id, .. } if id as usize == trader),
+            "луч курсора обязан найти торговца -- «курсор не меняется, игра его не видит»; \
+             получено {pick:?}"
+        );
     }
 
     /// CRITICAL FIX regression: picking must work at the scene's OWN starting camera pose
