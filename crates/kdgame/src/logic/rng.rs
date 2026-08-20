@@ -140,9 +140,71 @@ impl Lehmer {
     }
 }
 
+/// ⭐ **Кубик реплик отряда — НЕ [`Lehmer`], а `rand()` из библиотеки MSVC.**
+///
+/// [ДИЗ] `sub_445AD0` (`0x445AD0`), решение «звучать или молчать»:
+///
+/// ```text
+/// 0x445ADC  call 0x4FAB30                 ; r = случайное в [0,1]
+/// 0x445AE4  movss xmm0, [edi + 8]         ; шанс = процент * 0.01
+/// 0x445AE9  comiss xmm0, [ebp - 4]
+/// 0x445AED  jbe  0x445B38                 ; шанс <= r -> МОЛЧАТЬ (сравнение строгое)
+/// 0x445B06  call [0x681248]               ; rand()
+/// 0x445B0E  div  esi                      ; индекс = rand() % количество имён
+/// ```
+///
+/// `0x681248` — импорт `rand` из `msvcrt`, а `sub_4FAB30` — `rand() * (1/32767)`. Генератор
+/// MSVC — линейный конгруэнтный: `seed = seed*214013 + 2531011`, ответ — `(seed >> 16) & 0x7FFF`.
+/// Разбор — `docs/audit/recon-recruit-phrases.md` §3.2.
+///
+/// ⛔ Заведён отдельным типом, а не «ещё одним `Lehmer`», ровно потому, что это ДРУГОЙ генератор:
+/// подмена его на `Lehmer` дала бы правдоподобную, но чужую последовательность голосов, и ни один
+/// голден с оригиналом не сошёлся бы. Это же и причина держать его отдельным потоком от кубика
+/// сцены — см. `crate::logic::sound`'s `SOUND_SEED`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrtRand {
+    seed: u32,
+}
+
+/// `RAND_MAX` библиотеки MSVC.
+pub const CRT_RAND_MAX: u32 = 0x7FFF;
+
+impl CrtRand {
+    #[must_use]
+    pub fn new(seed: u32) -> Self {
+        CrtRand { seed }
+    }
+
+    /// `rand()` — `0..=32767`. ⚠️ Имя не `next`: у `clippy` оно зарезервировано за итератором.
+    pub fn next_rand(&mut self) -> u32 {
+        self.seed = self.seed.wrapping_mul(214_013).wrapping_add(2_531_011);
+        (self.seed >> 16) & CRT_RAND_MAX
+    }
+
+    /// `sub_4FAB30` — `rand() * (1/32767)`. ⚠️ Делитель `32767`, а не `32768`: край домена даёт
+    /// ровно `1.0`, и потому сравнение в `sub_445AD0` строгое.
+    pub fn next_unit(&mut self) -> f32 {
+        self.next_rand() as f32 * (1.0 / CRT_RAND_MAX as f32)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Три первых числа генератора MSVC от нулевого зерна — известная эталонная тройка
+    /// (`38 7719 21238`), она же получается из `seed*214013+2531011` вручную.
+    #[test]
+    fn the_crt_generator_matches_the_msvc_sequence() {
+        let mut rng = CrtRand::new(0);
+        assert_eq!(
+            (0..3).map(|_| rng.next_rand()).collect::<Vec<_>>(),
+            vec![38, 7719, 21238]
+        );
+        let mut unit = CrtRand::new(0);
+        // `38/32767` -- и это НЕ `38/32768`.
+        assert!((unit.next_unit() - 38.0 / 32767.0).abs() < f32::EPSILON);
+    }
 
     #[test]
     fn seed_zero_is_normalized_to_one() {

@@ -305,6 +305,14 @@ impl SoundSchemes {
         parse_cue(self.cell(scheme, event)?, "")
     }
 
+    /// [`Self::cue`] с ПОДКЛЮЧОМ — для строк, у которых в одной клетке лежит несколько реплик:
+    /// `random sound` (`2d:`/`3d:`), `treatment` (`low:`/`med:`/`high:`) и `teammate`
+    /// ([`TEAMMATE_COME`] и три соседа). Подключ — поле `+0x1E` записи таблицы `0x683E68`.
+    #[must_use]
+    pub fn cue_with_key(&self, scheme: &str, event: &str, key: &str) -> Option<SoundCue> {
+        parse_cue(self.cell(scheme, event)?, key)
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.schemes.len()
@@ -326,6 +334,24 @@ pub const EVENT_DEATH: &str = "death";
 /// 72-byte stride puts the two unnamed entries).
 pub const EVENT_HURT: &str = "hurt";
 
+/// ⭐ Строка `teammate` таблицы `Scripts/species/sounds.txt` — четыре реплики о составе отряда,
+/// все четыре в ОДНОЙ клетке, разделённые подключами.
+///
+/// [ДАН/ДИЗ] Статическая таблица описаний событий `0x683E68` (шаг `0x48`) несёт четыре записи с
+/// именем схемы `teammate` и подключами `come:` / `dismiss:` / `new:` / `leave:` (VA `0x684330`,
+/// `0x684378`, `0x6843C0`, `0x684408`; ключи банка `19`…`22`). Разбор —
+/// `docs/audit/recon-recruit-phrases.md` §2.4.
+pub const EVENT_TEAMMATE: &str = "teammate";
+
+/// Подключ реплики НОВИЧКА («я в деле»). Шлётся ему самому.
+pub const TEAMMATE_COME: &str = "come:";
+/// Подключ ОТВЕТА остальных на новичка. Шлётся каждому члену отряда, кроме него.
+pub const TEAMMATE_NEW: &str = "new:";
+/// Подключ реплики ВЫГНАННОГО. Шлётся ему самому.
+pub const TEAMMATE_DISMISS: &str = "dismiss:";
+/// Подключ ОТВЕТА остальных на уход. Шлётся каждому оставшемуся.
+pub const TEAMMATE_LEAVE: &str = "leave:";
+
 /// The playable side of `Muffle::ISound` for the game layer.
 ///
 /// The original throws the `IEmitter` away as soon as it has called `play()` (`sub_558870`
@@ -345,7 +371,33 @@ pub struct SoundBridge {
     /// `docs/audit/recon-l1-l2b-dialog-window-and-voice.md` §2.
     speech: Option<Speech>,
     rng: crate::logic::rng::Lehmer,
+    /// ⭐ **Единственная ПОСЛЕДОВАТЕЛЬНАЯ очередь звука в игре** — реплики о составе отряда.
+    ///
+    /// `sub_444510` кладёт их в `deque`, а насос `sub_44A6A0` запускает следующую только когда
+    /// предыдущая доиграла (`docs/audit/recon-recruit-phrases.md`). Всё остальное в игре звучит
+    /// поверх, не дожидаясь никого, — оттого очередь и живёт отдельным полем, а не общим
+    /// [`Self::active`].
+    ///
+    /// Хранятся уже РАЗЫГРАННЫЕ имена образцов: кубик бросается в момент события
+    /// (`sub_445AD0`, [`crate::logic::rng::CrtRand`]), а не в момент проигрывания.
+    queue: std::collections::VecDeque<String>,
+    /// Та реплика, что звучит сейчас, — и её голос, если звуковую систему удалось поднять.
+    /// `voice == None` (нет устройства, тест) означает «доиграла мгновенно»: ждать нечего.
+    current: Option<Speech>,
+    /// Кубик реплик отряда — `rand()` MSVC, а не [`crate::logic::rng::Lehmer`]; почему именно он,
+    /// написано у самого типа.
+    voice_rng: crate::logic::rng::CrtRand,
+    /// Последние [`VOICE_LOG_LIMIT`] реплик очереди, В ПОРЯДКЕ ЗАПУСКА — диагностический шов.
+    ///
+    /// Заведён потому, что проверить порядок иначе нечем: очередь опустошается за несколько кадров,
+    /// а слушать её обязан владелец, и просить его считать «сколько из пяти отозвалось» — не
+    /// проверка. Список ограничен по длине, поэтому в живой игре не растёт.
+    voice_log: Vec<String>,
 }
+
+/// Длина диагностического хвоста [`SoundBridge::voice_log`]. Шести хватает на полный отряд
+/// (игрок плюс пять героев — предел `sub_5CA700`), взято с запасом.
+const VOICE_LOG_LIMIT: usize = 16;
 
 /// ⭐ **L2б** ≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос
 /// в его поле `+8`, который заводит `Player::vt[1]` (`sub_48CE90`) и только если `ISound` поднят.
@@ -373,6 +425,12 @@ impl Default for SoundBridge {
             active: Vec::new(),
             speech: None,
             rng: crate::logic::rng::Lehmer::new(SOUND_SEED),
+            queue: std::collections::VecDeque::new(),
+            current: None,
+            // Оригинал `srand()` не зовёт вовсе (импорта нет), то есть стартует с зерна `1` —
+            // как и всякая программа MSVC, не засеявшая генератор.
+            voice_rng: crate::logic::rng::CrtRand::new(1),
+            voice_log: Vec::new(),
         }
     }
 }
@@ -409,6 +467,97 @@ impl SoundBridge {
             return false;
         };
         self.emit_at(GROUP_CHARACTER, &variant, position)
+    }
+
+    /// ⭐ Событие строки `teammate`: бросить кубик и, если он лёг, поставить реплику В ОЧЕРЕДЬ.
+    ///
+    /// [ДИЗ] `sub_445AD0` (`0x445AD0`) целиком:
+    ///
+    /// ```text
+    /// 0x445ADC  call 0x4FAB30      ; r = rand() * (1/32767)
+    /// 0x445AE4  movss xmm0, [edi+8]; шанс = процент * 0.01
+    /// 0x445AE9  comiss xmm0, r
+    /// 0x445AED  jbe  выход         ; шанс <= r -> МОЛЧАТЬ, сравнение СТРОГОЕ
+    /// 0x445B06  call [0x681248]    ; rand()
+    /// 0x445B0E  div  esi           ; индекс = rand() % количество имён
+    /// ```
+    ///
+    /// ⛔ Порядок бросков важен: сначала «звучать ли», потом «какой файл», и оба из ОДНОГО потока
+    /// `rand()`. Поменять их местами или взять индекс из другого генератора — и последовательность
+    /// голосов разойдётся с оригиналом, а слухом это уже не проверишь.
+    ///
+    /// Отвечает, поставлена ли реплика в очередь.
+    pub fn enqueue_teammate_cue(&mut self, cue: &SoundCue) -> bool {
+        if cue.names.is_empty() {
+            return false;
+        }
+        let chance = cue.percent as f32 * 0.01;
+        if chance <= self.voice_rng.next_unit() {
+            return false;
+        }
+        let index = self.voice_rng.next_rand() as usize % cue.names.len();
+        let Some(variant) = cue.path(index) else {
+            return false;
+        };
+        self.queue.push_back(variant);
+        true
+    }
+
+    /// ≙ насос `sub_44A6A0`: если очередь не пуста и предыдущая реплика доиграла — начать
+    /// следующую. Зовётся каждый кадр.
+    ///
+    /// «Доиграла» без звуковой системы — сразу: ждать нечего, и очередь не должна вставать колом
+    /// на безголовой машине.
+    ///
+    /// ⭐ **Группа — [`GROUP_CHARACTER_2D`], то есть реплики отряда ПЛОСКИЕ, а не позиционные.**
+    /// Развилку выбирает байт `+4` записи банка (см. [`Self::enqueue_teammate_cue`]: `!= 0` —
+    /// плоская ветка этой группы, `== 0` — позиционная [`GROUP_CHARACTER`]), а он копируется из
+    /// смещения `+0x45` статической записи таблицы событий, чей адрес назван у
+    /// [`EVENT_TEAMMATE`]. [ДАН] У всех четырёх записей `teammate` там `1`; для сравнения у
+    /// `death` — `0`, а у пары `random sound` — `1` у `2d:` и `0` у `3d:`, ровно как и написано
+    /// в их подключах.
+    pub fn pump_voice_queue(&mut self) {
+        if self
+            .current
+            .as_ref()
+            .and_then(|voice| voice.voice.as_ref())
+            .is_some_and(muffle::Emitter::is_playing)
+        {
+            return;
+        }
+        self.current = None;
+        let Some(variant) = self.queue.pop_front() else {
+            return;
+        };
+        let voice = match muffle::Sound::with(|sound| {
+            sound.create_emitter_variant(GROUP_CHARACTER_2D, &variant)
+        }) {
+            Some(Some(mut emitter)) => {
+                emitter.play();
+                Some(emitter)
+            }
+            _ => None,
+        };
+        if self.voice_log.len() == VOICE_LOG_LIMIT {
+            self.voice_log.remove(0);
+        }
+        self.voice_log.push(variant.clone());
+        self.current = Some(Speech { variant, voice });
+    }
+
+    /// Тестовый и диагностический шов: что звучит сейчас и сколько ещё ждёт очереди.
+    #[must_use]
+    pub fn voice_queue_state(&self) -> (Option<&str>, usize) {
+        (
+            self.current.as_ref().map(|voice| voice.variant.as_str()),
+            self.queue.len(),
+        )
+    }
+
+    /// Тестовый и диагностический шов: последние реплики очереди в порядке запуска.
+    #[must_use]
+    pub fn voice_log(&self) -> &[String] {
+        &self.voice_log
     }
 
     /// ⭐ **L2б** ≙ `sub_45EBF0`'s last line plus `WidgetSoundMgr::Player::vt[1]`

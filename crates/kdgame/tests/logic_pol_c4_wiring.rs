@@ -709,6 +709,117 @@ fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
     kdgame::logic::squad::roster::reset();
 }
 
+/// ⭐ **Замер владельца 2026-08-20: «когда персонаж вступает в отряд, он говорит своё, а
+/// остальные откликаются» — у порта не звучало ничего.**
+///
+/// Устройство снято с оригинала (`docs/audit/recon-recruit-phrases.md`): это не диалог и не
+/// скрипт, а ОЗВУЧКА строки `teammate` таблицы `Scripts/species/sounds.txt`. `sub_5287F0` шлёт
+/// новичку событие `46` (`come:`), затем обходит отряд и шлёт `47` (`new:`) каждому, кроме него;
+/// каждый сам бросает свой кубик на процент из данных, и прошедшие реплики выстраиваются в
+/// ЕДИНСТВЕННУЮ последовательную очередь звука (`sub_444510` / `sub_44A6A0`).
+///
+/// Идёт настоящим путём вербовки: акт `add_hero(job)`, окно, ответ «да».
+///
+/// ⛔ Проверяется ПОРЯДОК, а не факт: первой обязана прозвучать реплика самого новичка
+/// (`job/team_come`), остальные — только после неё. Ошибка «`46`/`47` перепутаны» (единственное
+/// место отчёта, снятое с псевдокода) даёт ровно обратный порядок и ловится этим тестом.
+#[test]
+fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger c4_job = context(china_town,0) : add_hero(job).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "china_town") else {
+        return;
+    };
+    assert!(
+        scene.debug_voice_log().is_empty(),
+        "до вербовки очередь реплик обязана быть пуста"
+    );
+
+    run_frames_answering(&mut scene, 30, true);
+    assert!(
+        squad_bodies(&scene).contains(&"job".to_owned()),
+        "сперва он обязан вступить -- иначе тест меряет не реплики"
+    );
+
+    let log = scene.debug_voice_log();
+    assert!(
+        !log.is_empty(),
+        "вербовка обязана поставить в очередь хотя бы реплику самого новичка: {log:?}"
+    );
+    // `come: job/team_come=100%` -- у Джоба сто процентов, значит эта реплика не может не выпасть.
+    // [ДАН] строка `job` таблицы `teammate`.
+    assert!(
+        log[0].contains("job/team_come"),
+        "первой обязана звучать реплика новичка «я в деле», а звучит {:?}",
+        log[0]
+    );
+    assert!(
+        log[1..].iter().all(|line| !line.contains("team_come")),
+        "«я в деле» говорит только новичок; отклики -- это team_new: {log:?}"
+    );
+    assert!(
+        log[1..].iter().all(|line| line.contains("team_new")),
+        "остальные обязаны отвечать именно откликом `new:`: {log:?}"
+    );
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ Вторая половина того же замера: **отвечают ОСТАЛЬНЫЕ**, и отвечают откликом `new:`.
+///
+/// `china_town` для этого не годится — отряд туда ПРИХОДИТ, и в расстановке карты своих тел нет,
+/// так что откликаться там некому. На `h_house` в команде игрока стоит `player` (Хакер), у него в
+/// строке `teammate` есть `new: hacker/team_new=70%`, а у вербуемого `bartolomiu` собственной
+/// колонки в `sounds.txt` нет вовсе — значит всё, что прозвучит, это и есть отклик.
+///
+/// ⭐ Кубик детерминирован: `rand()` MSVC без `srand()` стартует с зерна `1`
+/// ([`kdgame::logic::rng::CrtRand`]), поэтому «выпало или нет» здесь — воспроизводимый факт, а не
+/// случайность. Тест проверяет ПРИРОДУ прозвучавшего, а не само его наличие: при иной раскладке
+/// кубика список окажется пуст, и это тоже верное поведение.
+#[test]
+fn the_squad_answers_a_newcomer_with_its_own_line() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger c4_join = context(h_house,0) : add_hero(bartolomiu).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    run_frames_answering(&mut scene, 30, true);
+    assert!(
+        squad_bodies(&scene).contains(&"bartolomiu".to_owned()),
+        "сперва он обязан вступить -- иначе тест меряет не реплики"
+    );
+
+    let log = scene.debug_voice_log();
+    assert_eq!(
+        log,
+        ["sounds/units/hacker/team_new.wav"],
+        "Хакер обязан откликнуться -- при зерне `1` кубик `70 %` этой реплики выпадает"
+    );
+    assert!(
+        log.iter().all(|line| line.contains("team_new")),
+        "у `bartolomiu` своей колонки в `sounds.txt` нет: всё прозвучавшее обязано быть откликом \
+         отряда, а не его собственной репликой -- {log:?}"
+    );
+    assert!(
+        log.iter().all(|line| line.contains("hacker/")),
+        "отвечать может только тот, кто в отряде уже стоит, а на `h_house` это Хакер: {log:?}"
+    );
+    kdgame::logic::squad::roster::reset();
+}
+
 /// ⭐ Панель и цифровой ряд обязаны идти ОДНИМ порядком.
 ///
 /// Владелец 2026-08-20, после первой правки порядка: «в HUD да, а кнопки вызова поменялись

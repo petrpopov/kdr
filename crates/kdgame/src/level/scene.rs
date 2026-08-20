@@ -4184,6 +4184,14 @@ impl GameScene {
             .map(|image| (image.width, image.height))
     }
 
+    /// ⭐ Тестовый шов: реплики очереди отряда в порядке запуска
+    /// ([`crate::logic::sound::SoundBridge::voice_log`]). Проверять их иначе нечем — на безголовой
+    /// машине звука нет вовсе, а слухом порядок ловит только владелец.
+    #[must_use]
+    pub fn debug_voice_log(&self) -> &[String] {
+        self.sound.voice_log()
+    }
+
     #[must_use]
     pub fn load_trace(&self) -> &LevelTrace {
         &self.load_trace
@@ -14687,6 +14695,67 @@ impl GameScene {
         self.sound.play_cue(&cue, position);
     }
 
+    /// ⭐ Одна из четырёх реплик о составе отряда — событие строки `teammate`
+    /// ([`sound::EVENT_TEAMMATE`]), `key` — подключ (`come:`, `new:`, `leave:`, `dismiss:`).
+    ///
+    /// Кубик и выбор файла делает [`sound::SoundBridge::enqueue_teammate_cue`]; здесь только
+    /// «кому» и «какой подключ». Схема ищется по `sys_name` тела — тем же путём, что и у
+    /// [`Self::play_voice`], и по той же причине.
+    ///
+    /// ⛔ Реплика НЕ играется сразу: она встаёт в очередь, и насос
+    /// ([`sound::SoundBridge::pump_voice_queue`]) начинает следующую, только когда предыдущая
+    /// доиграла. Это единственная последовательная очередь звука в игре.
+    fn play_teammate_voice(&mut self, body: usize, key: &str) {
+        let Some(scheme) = self
+            .population_placements
+            .get(body)
+            .map(|placement| placement.sys_name.clone())
+        else {
+            return;
+        };
+        let Some(cue) = self
+            .sound_schemes
+            .cue_with_key(&scheme, sound::EVENT_TEAMMATE, key)
+        else {
+            return;
+        };
+        self.sound.enqueue_teammate_cue(&cue);
+    }
+
+    /// ⭐ ≙ `sub_5287F0` (`0x5287F0`), смена команды: сигнал `key_self` виновнику события и
+    /// `key_others` КАЖДОМУ остальному члену отряда игрока.
+    ///
+    /// ```text
+    /// 0x528BF0  push 0x2E        ; событие 46 -- новичку
+    /// 0x528C09..0x528C65         ; обход всей команды 4 маской 256
+    /// 0x528C45/0x528C4E          ; сравнение с самим собой -- его пропустить
+    /// 0x528C5E  push 0x2F        ; событие 47 -- каждому остальному
+    /// ```
+    ///
+    /// ⭐ **Отвечающих никто не выбирает.** Сигнал получают ВСЕ, и каждый сам бросает свой кубик
+    /// на вероятность из данных (`new: …=70%` у всех, кроме Ойрилла — у него `1%`). При отряде из
+    /// пяти это в среднем 3.5 отозвавшихся — ровно то, что слышал владелец.
+    /// Разбор — `docs/audit/recon-recruit-phrases.md` §3.1.
+    ///
+    /// ⚠️ Соответствие `46 → come` / `47 → new` снято разведкой с таблицы переходов Hex-Rays, а не
+    /// побайтово (`§UNRESOLVED-1` того же отчёта). Ошибка меняет реплики местами и слышна за одну
+    /// вербовку: новичок скажет приветствие вместо «я в деле».
+    fn broadcast_teammate_voices(&mut self, subject: usize, key_self: &str, key_others: &str) {
+        self.play_teammate_voice(subject, key_self);
+        let others: Vec<usize> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(index, placement)| {
+                *index != subject && placement.team == squad::PLAYER_TEAM && !placement.is_gone()
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for other in others {
+            self.play_teammate_voice(other, key_others);
+        }
+    }
+
     /// `killer` is the placement index of whoever landed the killing damage, and `None` for a
     /// death nobody owns (a scripted `die(X)`, and every path a later session adds where the
     /// damage has no shooter). It exists for exactly one reason: `on_kill` is not "somebody killed
@@ -17896,6 +17965,26 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             let logical = crate::level::hud::portrait_path(sys_id, state);
             self.ensure_picture(&logical);
         }
+        // ⭐ 2026-08-20: и большой портрет листа персонажа, по той же причине — иначе у позднего
+        // бойца экран инвентаря снова остался бы без картинки.
+        let big = crate::level::hud::hero_portrait_path(sys_id);
+        self.ensure_picture(&big);
+        // ⭐ Реплики о пополнении: «я в деле» новичку, отклик — каждому остальному
+        // ([`Self::broadcast_teammate_voices`]). ПОСЛЕ смены команды и после того, как новичок уже
+        // в отряде: обход у оригинала идёт по команде 4, и новичок в ней уже состоит (его
+        // пропускают сравнением с самим собой, а не отсутствием в списке).
+        self.broadcast_teammate_voices(index, sound::TEAMMATE_COME, sound::TEAMMATE_NEW);
+        // ⭐ [ДАН] Единственный ТЕКСТ у этого события — уведомление `aiu_join` «`%s` в команде.».
+        // Субтитров у самих реплик нет вовсе: в `sounds.txt` лежат только имена `.wav`, ни ключа
+        // локализации, ни строки. Имя — ОТОБРАЖАЕМОЕ, как и в вопросе о вербовке.
+        let shown = self
+            .population_placements
+            .get(index)
+            .map(|placement| placement.display_name.clone())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| sys_id.to_owned());
+        let line = str_res::format1(self.strings.get("aiu_join"), &shown);
+        self.post_message(line);
         eprintln!(
             "kdr level {}: add_hero({sys_id}) -- joined, squad is now {}",
             self.level_name,
@@ -17998,6 +18087,20 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if self.selected == Some(index) {
             self.selected = None;
         }
+        // ⭐ Реплики об уходе — зеркало пополнения, и так же ПОСЛЕ смены команды: уходящий из
+        // команды 4 уже вышел, поэтому обход `broadcast_teammate_voices` его и не найдёт, а
+        // `dismiss` он получает первым аргументом. Разбор — `recon-recruit-phrases.md` §4, пункт 3
+        // («уже после снятия его из отряда»).
+        self.broadcast_teammate_voices(index, sound::TEAMMATE_DISMISS, sound::TEAMMATE_LEAVE);
+        // Зеркало `aiu_join` — [ДАН] `aiu_leave` «`%s` покинул(а) команду».
+        let shown = self
+            .population_placements
+            .get(index)
+            .map(|placement| placement.display_name.clone())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| sys_id.to_owned());
+        let line = str_res::format1(self.strings.get("aiu_leave"), &shown);
+        self.post_message(line);
         eprintln!(
             "kdr level {}: remove_hero({sys_id}) -- left, squad is now {}",
             self.level_name,
@@ -22155,6 +22258,9 @@ impl GpuScene for GameScene {
         // by the one-shots this frame's events raised are released once their voices are done.
         self.update_listener();
         self.sound.reap();
+        // ⭐ ≙ насос `sub_44A6A0`: очередь реплик отряда — единственная, где следующая ждёт, пока
+        // доиграет предыдущая. Рядом с `reap`, потому что это тот же кадровый шаг звука.
+        self.sound.pump_voice_queue();
         // ⭐ C4 (contract §6): `level(X)` asked for a map change while the act queue was running on
         // THIS scene, so the request was parked (`Self::pending_level_change`) and is served here,
         // at the very end of the frame, where a scene is allowed to replace itself. `take()`, so a
