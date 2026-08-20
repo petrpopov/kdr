@@ -73,16 +73,47 @@ fn main() {
         // Printed BEFORE the focus, because the search scores candidates from where the camera is
         // when it is asked -- reading them afterwards would answer a different question.
         if let Some(index) = selected {
-            let position = scene.population_placements()[index].position;
+            // ⭐ L7-в: `KDR_HUD_FOCUS_ENTRY=1` asks the ENTRY question -- the camera is put back in
+            // the engine's own start pose first, because the sixteen candidates are laid out from
+            // `atan2(target - eye)` and the entry focus has already moved the eye by now.
+            if std::env::var("KDR_HUD_FOCUS_ENTRY").as_deref() == Ok("1") {
+                scene.debug_place_camera_at_engine_start();
+            }
+            // ⭐ L7-в: the metre the original's `EntityFocus` adds (`sub_530660`) -- the search
+            // fires its sixteen rays from THIS point, so a table printed from the body's feet
+            // would be a different measurement than the one the camera actually made.
+            let position = kdgame::logic::camera_take::EntityTake::focus_point(
+                scene.population_placements()[index].position,
+            );
             let measured = scene.debug_focus_clearances(position);
-            let line: Vec<String> = measured
-                .iter()
-                .map(|(azimuth, clearance)| match clearance {
-                    Some(distance) => format!("{azimuth:>7.1}:{distance:6.2}"),
-                    None => format!("{azimuth:>7.1}:  free"),
-                })
-                .collect();
-            println!("focus clearances: {}", line.join(" "));
+            // Scores and the winner, not just the raw distances: the previous round's report read a
+            // clearance table and guessed which candidate it implied, and the guess was wrong.
+            let eye = scene.camera().position();
+            let target = glam::Vec3::from_array(position);
+            let base = kdgame::logic::camera_focus::base_azimuth_radians(eye, target);
+            let away = (eye - target).normalize_or_zero();
+            let mut scores = [0.0_f32; kdgame::logic::camera_focus::CANDIDATE_COUNT];
+            for (k, slot) in scores.iter_mut().enumerate() {
+                let candidate = kdgame::logic::camera_focus::candidate_direction(base, k);
+                *slot = kdgame::logic::camera_focus::candidate_score(
+                    away.dot(candidate),
+                    measured[k].1,
+                );
+            }
+            let smoothed = kdgame::logic::camera_focus::smooth_scores(&scores);
+            let best = kdgame::logic::camera_focus::best_candidate(&smoothed);
+            for (k, (azimuth, clearance)) in measured.iter().enumerate() {
+                let distance = match clearance {
+                    Some(distance) => format!("{distance:8.2}"),
+                    None => "    free".to_owned(),
+                };
+                println!(
+                    "  k={k:<2} az={azimuth:>7.1} clearance={distance} score={:9.2} smoothed={:9.2}{}",
+                    scores[k],
+                    smoothed[k],
+                    if k == best { "  <== WINNER" } else { "" }
+                );
+            }
         }
         println!("focus: {}", scene.debug_focus_camera_on_selected());
     }

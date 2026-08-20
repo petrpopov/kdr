@@ -2127,7 +2127,7 @@ pub(crate) enum PipelineBlend {
 ///   `h_house`: without this, 18 of 24 halos read as occluded from the overview camera, every one
 ///   of them by a roof the frame does not even draw.
 fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
-    WorldTrace::build(opaque_triangles(prepared, true))
+    WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND))
 }
 
 /// The level's solid geometry for `logic::pick::pick_ray_world`/`logic::vision::body_visible`'s own
@@ -2164,22 +2164,88 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
 /// port applies the SAME rule it already uses for halos rather than inventing a second, unverified
 /// one.
 pub fn gameplay_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
-    WorldTrace::build(opaque_triangles(prepared, true))
+    WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND))
 }
 
-/// The shared triangle-collection walk both [`occlusion_geometry`] and [`gameplay_trace_geometry`]
-/// build their own [`WorldTrace`] from. `exclude_upper_floors` is the ONE difference between the
-/// two callers -- see [`gameplay_trace_geometry`]'s own doc for why it is not just always applied.
-fn opaque_triangles(prepared: &PreparedLevel, exclude_upper_floors: bool) -> Vec<[[f32; 3]; 3]> {
+/// The geometry the camera's own focus search measures clearance against
+/// ([`crate::logic::camera_focus::choose_focus_direction`]'s `clearance`, the original's
+/// `sub_4939E0`).
+///
+/// **Its own trace, and deliberately a WIDER one than [`gameplay_trace_geometry`]'s** -- this is
+/// the one tracer mask in this crate whose bits are recovered rather than guessed:
+///
+/// ```text
+/// [ДИЗ] 0x493CCC  push 4                  ; sub_4939E0 asks the level's tracer with mask = 4
+/// [ДИЗ] 0x493DF6..0x493E02 push 4 / call 0x433960 ; and the entity walk with the same 4
+/// ```
+///
+/// `sub_425B50` keeps a face when `flags == 0 || (flags & mask) == 0`, and `sub_41DB40` is what
+/// writes that per-face flag byte at level-load end -- one byte per `general/basis` face:
+///
+/// ```text
+/// [ДИЗ] sub_41DB40   material[+1841] != 0     -> |= 1
+///                    material[+1848] < 0      -> |= 2
+///                    face[+12] > 1            -> |= 4     ; the upper-floor / roof-cap tag
+///                    material[+1848] & 0x400  -> |= 8
+/// ```
+///
+/// So mask `4` skips the roof cap and **nothing else**: the camera's clearance ray is stopped by
+/// glass, by `surfaceparam nonsolid` decoration, by every material bit the cursor's own mask
+/// `103 = 0x67` and the halo's `23 = 0x17` filter out. That is the whole difference between this
+/// function and [`gameplay_trace_geometry`], and it is why the two cannot share one trace.
+///
+/// Measured consequence on `h_house` (`docs/audit/recon-l7-scene-start-camera-side.md` §5б): with
+/// the opaque-only trace, six of the search's sixteen candidates hit nothing at all within `150`
+/// and tie at the same score, so the side was decided by the smoothing kernel's tail rather than by
+/// the level.
+#[must_use]
+pub fn camera_clearance_geometry(prepared: &PreparedLevel) -> WorldTrace {
+    WorldTrace::build(opaque_triangles(prepared, TraceMask::CAMERA_CLEARANCE))
+}
+
+/// Which draws a [`opaque_triangles`] walk keeps -- this crate's stand-in for the original tracer's
+/// per-face flag byte (`sub_41DB40`) and caller-supplied mask (`sub_425B50`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TraceMask {
+    /// Skip `surfaceparam nonsolid` and transparent/additive draws. Set for the halo and gameplay
+    /// traces (this port's own reading of masks `23`/`103`, unchanged), CLEAR for the camera --
+    /// see [`camera_clearance_geometry`] for the disassembly that settles the camera's `4`.
+    opaque_only: bool,
+    /// Skip `general/basis` faces tagged floor index `> 1` -- the original's flag bit `4`, which
+    /// every one of the three masks in this crate contains.
+    exclude_upper_floors: bool,
+}
+
+impl TraceMask {
+    /// Halo occlusion and the gameplay cursor/vision trace.
+    const OPAQUE_GROUND: Self = Self {
+        opaque_only: true,
+        exclude_upper_floors: true,
+    };
+    /// `sub_4939E0`'s own mask `4`.
+    const CAMERA_CLEARANCE: Self = Self {
+        opaque_only: false,
+        exclude_upper_floors: true,
+    };
+}
+
+/// The shared triangle-collection walk [`occlusion_geometry`], [`gameplay_trace_geometry`] and
+/// [`camera_clearance_geometry`] build their own [`WorldTrace`] from; `mask` is the only difference
+/// between the three callers.
+fn opaque_triangles(prepared: &PreparedLevel, mask: TraceMask) -> Vec<[[f32; 3]; 3]> {
     let mut triangles = Vec::new();
     for draw in prepared.draws.iter() {
-        if draw.floor == Floor::Sky
-            || draw.state.nonsolid
-            || draw_is_transparent(&draw.state, &draw.stages)
+        // The skybox is this port's own construction, not level data (see `Floor::Sky`), so it is
+        // in no tracer's face list at all -- excluded for every mask, not by one.
+        if draw.floor == Floor::Sky {
+            continue;
+        }
+        if mask.opaque_only
+            && (draw.state.nonsolid || draw_is_transparent(&draw.state, &draw.stages))
         {
             continue;
         }
-        if exclude_upper_floors && matches!(draw.floor, Floor::Numbered(index) if index > 1) {
+        if mask.exclude_upper_floors && matches!(draw.floor, Floor::Numbered(index) if index > 1) {
             continue;
         }
         let model = Mat4::from_cols_array(&draw.model);

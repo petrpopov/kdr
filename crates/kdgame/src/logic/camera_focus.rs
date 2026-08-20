@@ -28,12 +28,24 @@
 //!
 //! # What is NOT reproduced
 //!
-//! The original measures clearance in TWO collision worlds: the level object's own trace (vtable
-//! slot 52, reached through `sub_403F60`) and a second walker, `sub_433960`, which steps along the
-//! ray advancing `0.01` at a time and stops once it has cleared a segment of `0.75`. This port
-//! measures it in the one world it has ([`crate::logic::world_trace::WorldTrace`]) and passes the
-//! result in through [`choose_focus_direction`]'s `clearance` callback, which also keeps this module
-//! free of the renderer. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+//! The original measures clearance in TWO collision worlds and keeps whichever hit is NEARER: the
+//! level's own faces (`PoLGameLevel` vtable slot 13 -> `sub_424530`, tracer mask `4`) and every
+//! entity in the level's object list (`sub_433960`, same mask). This port measures it in the one
+//! world it has ([`crate::logic::world_trace::WorldTrace`]) and passes the result in through
+//! [`choose_focus_direction`]'s `clearance` callback, which also keeps this module free of the
+//! renderer; its placed objects are ordinary draws and are already in those triangles, so what is
+//! genuinely missing is a hit on a CHARACTER. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+//!
+//! ⚠️ **An earlier revision of this doc said the second world is "a walker stepping `0.01` at a
+//! time until it has cleared a segment of `0.75`", and that this walker is what separates
+//! candidates the level trace scores identically. Both halves are wrong** (`docs/audit/
+//! recon-l7-scene-start-camera-side.md` §5в). `sub_433960` is a plain nearest-hit loop over the
+//! object vector; the `0.01` walk is a loop around it inside `sub_4939E0` itself
+//! (`0x493E0F`..`0x493F85`), and it CANNOT change the score: every pass measures its hit from the
+//! FIXED target (`0x493E30 subss xmm2, [esi]`, `esi = a2`) and folds it in with `cmovbe`, i.e. a
+//! MINIMUM, while each pass restarts the ray past the previous hit and so can only report GREATER
+//! distances. The first hit wins every time; the `0.75` test (`0x493EFB`) only decides when to stop
+//! looking.
 
 use glam::Vec3;
 
@@ -64,7 +76,15 @@ pub const ELEVATION_RADIANS: f32 = f32::from_bits(0x3F49_0FDA);
 
 /// The clearance a candidate is credited with when NOTHING blocks it (`v33 = 150.0` when the
 /// measured distance came back as the original's own `-1.0` sentinel).
+///
+/// ⚠️ **Not a cap on the ray.** A candidate that DOES hit something at `300` is credited with
+/// `300` and outscores an unobstructed one — see [`TRACE_LIMIT`].
 pub const UNOBSTRUCTED_DISTANCE: f32 = 150.0;
+
+/// How far the clearance ray actually reaches: the original's own `1.0e10`
+/// (`[ДИЗ] sub_424530`: `if (*a4 == -1.0) a4 = 0x501502F9`, and `sub_4939E0` hands it the `-1.0`
+/// sentinel at `0x493CB0`), i.e. no limit at all on any shipped map.
+pub const TRACE_LIMIT: f32 = f32::from_bits(0x5015_02F9);
 
 /// Floor under the alignment weight: `v31 = &v90 (0.5f); if (dot >= 0.5) v31 = &dot`, i.e.
 /// `max(dot, 0.5)`. A candidate pointing away from the current view still gets half credit, so

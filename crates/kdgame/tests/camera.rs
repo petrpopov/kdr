@@ -1234,6 +1234,75 @@ fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_imp
     );
 }
 
+/// ⭐ L7-в: камера, наведённая на ТЕЛО, целится не в ноги, а на метр выше — `sub_530660`.
+///
+/// Проверяется по-настоящему боевым путём: карта корпуса, камера возвращается в позу захода
+/// движка (`GameScene::debug_place_camera_at_engine_start`, `[ДИЗ] sub_4B0FD0`), затем нажимается
+/// та же кнопка, что и `Space` (`debug_focus_camera_on_selected`). Глаз обязан оказаться ровно в
+/// `цель − взгляд · 11`, где `цель` — место тела ПЛЮС метр:
+///
+/// ```text
+/// [ДИЗ] 0x53067F  call 0x546990                 ; точка тела в [ebp-0xC]
+/// [ДИЗ] 0x530684  movss xmm0, [ebp-4]           ; третья доля, z
+/// [ДИЗ] 0x530689  addss xmm0, [0x68210C]        ; + 1.0
+/// ```
+///
+/// ⛔ Метр стоит не ради высоты кадра: из этой же точки поиск `sub_4939E0` стреляет шестнадцатью
+/// лучами просвета, и на `h_house` от ПОЛА десять из них упирались в двухметровые стены, а от
+/// груди не упирается ни один. Сторону при заходе решает после этого вес совпадения, а не
+/// сглаживание на хвосте — разбор в `docs/audit/recon-l7-scene-start-camera-side.md` §5в.
+#[test]
+fn focusing_on_a_body_aims_a_metre_above_it_not_at_its_feet() {
+    let Some(maps) = corpus_maps() else {
+        eprintln!("skip: KDR level corpus unavailable");
+        return;
+    };
+    let assets = std::rc::Rc::new(kdgame::shell::Assets::new(corpus_game_dir()));
+    let mut checked = 0_usize;
+    for level in ["h_house", "china_town"] {
+        let Ok(bytes) = std::fs::read(maps.join(format!("{level}.mllev"))) else {
+            eprintln!("skip: {level} is not in the corpus");
+            continue;
+        };
+        let Ok(mut scene) =
+            kdgame::level::scene::GameScene::load_from_bytes(assets.clone(), level, &bytes)
+        else {
+            eprintln!("skip: {level} failed to load");
+            continue;
+        };
+        let Some(index) = scene.selected() else {
+            eprintln!("skip: {level} at phase 0 has nobody of the player's own to select");
+            continue;
+        };
+        let feet = Vec3::from_array(
+            scene
+                .debug_body_world_position(index)
+                .expect("у выделенного тела есть место"),
+        );
+        scene.debug_place_camera_at_engine_start();
+        assert!(scene.debug_focus_camera_on_selected());
+        let eye = scene.camera().position();
+        // Взгляд восстанавливается из позы глаза: он ровно `Camera::FOCUS_DISTANCE` от цели.
+        let aimed = eye + (scene.camera().forward().normalize() * Camera::FOCUS_DISTANCE);
+        assert!(
+            (aimed.z - (feet.z + 1.0)).abs() < 1.0e-3,
+            "{level}: камера целится в z={} — это ни ноги ({}), ни ноги плюс метр ({})",
+            aimed.z,
+            feet.z,
+            feet.z + 1.0
+        );
+        assert!(
+            (aimed.truncate() - feet.truncate()).length() < 1.0e-3,
+            "{level}: метр обязан прибавляться ТОЛЬКО к z, а цель уехала по горизонтали"
+        );
+        checked += 1;
+    }
+    assert!(
+        checked > 0,
+        "ни одна карта корпуса не дошла до проверки -- тест был бы зелёным впустую"
+    );
+}
+
 fn corpus_game_dir() -> std::path::PathBuf {
     std::env::var_os("KDR_GAME_DIR")
         .map(std::path::PathBuf::from)

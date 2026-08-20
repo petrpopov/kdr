@@ -7,10 +7,10 @@ use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
-    gameplay_trace_geometry, CharacterKindInput, CharacterKindMaterialInput, Floor,
-    FloorVisibility, GpuError, GpuLevel, GridLayerMaterial, GridMaterials, HaloMaterial,
-    ParticleMaterial, PlacedCharacterInstance, PlacedParticles, PreparedLevel, ShadowMaterial,
-    StageInput, StageTextureInput,
+    camera_clearance_geometry, gameplay_trace_geometry, CharacterKindInput,
+    CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel, GridLayerMaterial,
+    GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles,
+    PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
 };
 use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
@@ -340,6 +340,11 @@ pub struct GameScene {
     /// M5.6 entries). Deliberately its OWN [`WorldTrace`], not [`GpuLevel`]'s halo occlusion
     /// geometry -- see [`gameplay_trace_geometry`]'s own doc for why the two must not be shared.
     world_trace: WorldTrace,
+    /// ⭐ L7-в: the SEPARATE, wider trace the camera's focus search measures clearance against
+    /// ([`camera_clearance_geometry`], the original's tracer mask `4`). Not a share of
+    /// [`Self::world_trace`] because the two masks genuinely differ -- `4` skips only the roof cap,
+    /// the cursor's `103` and the halo's `23` skip four more flag bits each.
+    camera_trace: WorldTrace,
     camera: Camera,
     pressed: PressedKeys,
     captured: bool,
@@ -576,7 +581,7 @@ pub struct GameScene {
     /// M5.4: `true` whenever [`Self::cursor_pick`] no longer reflects the CURRENT camera pose /
     /// cursor position / frame size -- i.e. an input to [`Self::update_cursor_pick`] changed since
     /// the last time it ran. Set on every event that can move one of those inputs (a `WASDQE`/`R`
-    /// camera pose change in [`Self::tick`], [`Self::center_camera_on`], a `CursorPosition` event,
+    /// camera pose change in [`Self::tick`], [`Self::center_camera_on_over`], a `CursorPosition` event,
     /// `KeyT` turning tactical mode ON, a [`Self::frame_size`] change in [`Self::render`]);
     /// cleared, and [`Self::update_cursor_pick`] actually called, by
     /// [`Self::refresh_cursor_pick_if_dirty`] -- the ONE place that check-and-clear happens, called
@@ -3287,9 +3292,13 @@ impl GameScene {
         // borrowed here, before the move, purely CPU work (`gameplay_trace_geometry`'s own doc:
         // no GPU device involved).
         let world_trace = gameplay_trace_geometry(&assembly.prepared);
+        // ⭐ L7-в: built here for the same reason and at the same moment -- CPU-only, from the same
+        // `assembly.prepared`, before it moves into `Self::prepared`.
+        let camera_trace = camera_clearance_geometry(&assembly.prepared);
         eprintln!(
-            "kdr level {level_name}: gameplay_trace_triangles={}",
-            world_trace.triangle_count()
+            "kdr level {level_name}: gameplay_trace_triangles={} camera_trace_triangles={}",
+            world_trace.triangle_count(),
+            camera_trace.triangle_count()
         );
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
         // M8.3/M8.4: read before `assets` is moved into the scene below.
@@ -3312,6 +3321,7 @@ impl GameScene {
             level_name: level_name.to_owned(),
             prepared: assembly.prepared,
             world_trace,
+            camera_trace,
             camera,
             pressed: PressedKeys::default(),
             captured: false,
@@ -3553,7 +3563,7 @@ impl GameScene {
             // оригинале», это следствие того, что позу между картами порт не переносит
             // (`oracle/KNOWN_DIVERGENCES.md`). Заодно у кадра №1 сразу правильная камера — от неё
             // считается и попадание курсора.
-            self.center_camera_on_over(position, 0.0);
+            self.center_camera_on_body_over(position, 0.0);
         }
     }
 
@@ -3809,7 +3819,7 @@ impl GameScene {
     }
 
     /// ⭐ M8 (camera block) test/capture hook: the `Space` key's own camera focus
-    /// ([`Self::center_camera_on`] -> [`Camera::focus_on`], the original's `sub_494300`) on
+    /// ([`Self::center_camera_on_body`] -> [`Camera::focus_on`], the original's `sub_494300`) on
     /// whatever [`Self::selected`] currently is, without driving a key event through
     /// [`Self::on_event`]. `false` when nothing is selected, or the selection has no placement.
     pub fn debug_focus_camera_on_selected(&mut self) -> bool {
@@ -3822,7 +3832,7 @@ impl GameScene {
         };
         // 0 seconds: a capture renders the very next statement, so a 0.2 s flight would photograph
         // the camera where it STARTED. Named in any report that uses it, per this file's own lesson.
-        self.center_camera_on_over(position, 0.0);
+        self.center_camera_on_body_over(position, 0.0);
         self.settle_camera();
         true
     }
@@ -3842,17 +3852,22 @@ impl GameScene {
         (0..camera_focus::CANDIDATE_COUNT)
             .map(|k| {
                 let candidate = camera_focus::candidate_direction(base, k);
-                let clearance = self
-                    .world_trace
-                    .cast(
-                        target.to_array(),
-                        candidate.to_array(),
-                        camera_focus::UNOBSTRUCTED_DISTANCE,
-                    )
-                    .map(|hit| hit.distance);
+                let clearance = self.focus_clearance(target, candidate);
                 (candidate.y.atan2(candidate.x).to_degrees(), clearance)
             })
             .collect()
+    }
+
+    /// ⭐ L7-в test/capture hook: put the camera back in the pose a level ENTRY starts from
+    /// ([`Camera::ENGINE_START_POSE`], which carries the disassembly), so a measurement can ask
+    /// what the search decided AT ENTRY rather than from wherever the entry focus has since left
+    /// the camera.
+    ///
+    /// Without this every clearance table taken after `load` is a different question: the sixteen
+    /// candidates are laid out from `atan2(target − eye)`, and the eye has already moved.
+    pub fn debug_place_camera_at_engine_start(&mut self) {
+        self.camera.place_at(Camera::ENGINE_START_POSE);
+        self.cursor_pick_dirty = true;
     }
 
     /// Test/capture hook for the `Home` key's own roof cycle ([`Self::toggle_roofs`],
@@ -7004,7 +7019,7 @@ impl GameScene {
         if matches!(kind, IconKind::Vehicle) {
             self.try_select(body);
         }
-        self.center_camera_on_over(position, CAMERA_SECONDS);
+        self.center_camera_on_body_over(position, CAMERA_SECONDS);
     }
 
     /// Догрузить одну картинку в [`Self::ui_resources`], если её там ещё нет.
@@ -15458,7 +15473,7 @@ impl GameScene {
         };
         if self.selected == Some(index) {
             if let Some(placement) = self.population_placements.get(index) {
-                self.center_camera_on(placement.position);
+                self.center_camera_on_body(placement.position);
             }
         } else {
             self.select(index);
@@ -15488,6 +15503,37 @@ impl GameScene {
         self.select(next);
     }
 
+    /// ⭐ L7-в: наведение камеры **на ТЕЛО**, а не на точку — единственное место порта, знающее
+    /// про метр подъёма ([`EntityTake::focus_point`]).
+    ///
+    /// У оригинала это два РАЗНЫХ обращения, и они дают разную точку:
+    ///
+    /// * на СУЩНОСТЬ — `Cameraman` (`sub_52B850`), слот 2 → визитёр `AIUtilsDetail::EntityFocus`
+    ///   (`sub_530660`), и вот он поднимает точку на метр:
+    ///   `[ДИЗ] 0x530684 movss xmm0, [ebp-4]; 0x530689 addss xmm0, [0x68210C] (= 1.0)`, где
+    ///   `[ebp-4]` — ТРЕТЬЯ доля точки, то есть `z`;
+    ///   `[ДИЗ] 0x53067F call 0x546990` кладёт саму точку тела в `[ebp-0xC]`;
+    /// * на ТОЧКУ — устройство камеры (`sub_54F580`), слот 2, без всякой прибавки. Через него идёт
+    ///   скриптовый глагол `camfocus` (`PoL::CameraFocusAct`, `sub_633E20` зовёт `sub_546990` и
+    ///   НИЧЕГО не прибавляет), поэтому [`Self::camera_move_to`] остаётся на «сырой» точке.
+    ///
+    /// Метр меняет не только высоту кадра: поиск стороны (`sub_4939E0`) стреляет шестнадцатью
+    /// лучами ИЗ ЭТОЙ ЖЕ точки ([`Self::focus_clearance`]), и от пола луч упирается совсем не туда,
+    /// куда от груди.
+    ///
+    /// ⚠️ Прибавку порт знал с блока E и применял её ровно в двух местах из девяти — в самом
+    /// «прицепе» камеры. Заход на уровень, `Space`, слот отряда, портрет, реплика и первый кадр
+    /// наводились от ПОЛА. Это ровно тот дефект «написано, доказано, зовётся не отовсюду», ради
+    /// которого заведён `tools/check_wiring.py`.
+    fn center_camera_on_body(&mut self, position: [f32; 3]) {
+        self.center_camera_on_body_over(position, Camera::LOOK_AT_SECONDS);
+    }
+
+    /// [`Self::center_camera_on_body`] с явной длительностью перелёта.
+    fn center_camera_on_body_over(&mut self, position: [f32; 3], seconds: f32) {
+        self.center_camera_on_over(EntityTake::focus_point(position), seconds);
+    }
+
     /// Puts a single world point in the middle of the view -- `Space` and
     /// `Self::select_squad_slot`'s "press the same slot twice" behaviour, and the original's
     /// `Cameraman::MoveTo` (`sub_494300`) through [`Camera::focus_on`].
@@ -15499,12 +15545,10 @@ impl GameScene {
     /// `pitch` to -30°. That is the "не могу нормально приблизить камеру и сфокусироваться на
     /// хакере" of the 2026-08-11 live run. [`Camera::focus_on`] instead parks the eye
     /// [`Camera::FOCUS_DISTANCE`] (the original's own `11.0`) away along the CURRENT heading.
-    fn center_camera_on(&mut self, position: [f32; 3]) {
-        self.center_camera_on_over(position, Camera::LOOK_AT_SECONDS);
-    }
-
-    /// [`Self::center_camera_on`] with the flight duration spelled out — `seconds == 0.0` arriving
-    /// at once, for the capture hooks that have no frame loop to advance a flight with.
+    ///
+    /// `seconds == 0.0` arrives at once, for the capture hooks that have no frame loop to advance a
+    /// flight with. ⛔ Наведение на ТЕЛО идёт не сюда, а в [`Self::center_camera_on_body`] — точка
+    /// тела поднимается на метр, точка скрипта нет.
     fn center_camera_on_over(&mut self, position: [f32; 3], seconds: f32) {
         let target = glam::Vec3::from_array(position);
         let direction = self.focus_direction_for(target);
@@ -15518,11 +15562,7 @@ impl GameScene {
     /// of [`crate::logic::camera_focus::choose_focus_direction`], the original's `sub_4939E0`.
     ///
     /// The search itself is pure and lives in `logic/`; what this supplies is the one thing it
-    /// cannot know, the clearance measurement. The original casts from the target toward each
-    /// candidate camera position in two collision worlds; this port casts in the one it has
-    /// ([`Self::world_trace`], the same real-triangle trace the cursor picker uses), capping the cast
-    /// at [`crate::logic::camera_focus::UNOBSTRUCTED_DISTANCE`] because anything past it already
-    /// scores as unobstructed.
+    /// cannot know, the clearance measurement ([`Self::focus_clearance`]).
     ///
     /// With no world trace loaded there is nothing to be blocked BY, so every candidate ties and the
     /// search keeps the side the camera is already on — the same answer the old
@@ -15530,16 +15570,53 @@ impl GameScene {
     /// swing its camera.
     fn focus_direction_for(&self, target: glam::Vec3) -> glam::Vec3 {
         let eye = self.camera.position();
-        let trace = &self.world_trace;
         camera_focus::choose_focus_direction(eye, target, |candidate| {
-            trace
-                .cast(
-                    target.to_array(),
-                    candidate.to_array(),
-                    camera_focus::UNOBSTRUCTED_DISTANCE,
-                )
-                .map(|hit| hit.distance)
+            self.focus_clearance(target, candidate)
         })
+    }
+
+    /// ⭐ L7-в: "how far does a ray from `target` toward `candidate` travel before the level stops
+    /// it" — the clearance `sub_4939E0` scores each of its sixteen candidates by, and the single
+    /// place this scene measures it (the focus search itself and
+    /// [`Self::debug_focus_clearances`] must not answer the question two different ways).
+    ///
+    /// Traced against [`Self::camera_trace`], NOT [`Self::world_trace`]: the original runs this one
+    /// with tracer mask `4`, which skips the roof cap and nothing else, while the cursor's `103` and
+    /// the halo's `23` also drop transparent and `nonsolid` geometry
+    /// ([`camera_clearance_geometry`] carries the disassembly).
+    ///
+    /// The original measures in TWO worlds, not one: the level's own faces (`PoLGameLevel` vtable
+    /// slot 13 -> `sub_424530`) and, separately, every entity in the level's object list
+    /// (`sub_433960`), keeping whichever hit is NEARER. This port has no second world to trace --
+    /// its placed objects are ordinary [`Floor::Unassigned`] draws and are therefore already in
+    /// `camera_trace`'s own triangles — so the min is taken for it by the single cast. What is
+    /// genuinely absent is a hit on a CHARACTER, which the original's object list carries and this
+    /// trace does not; recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// ⚠️ The `0.01`-step walk wrapped around `sub_433960` (`0x493E0F`..`0x493F85`) is deliberately
+    /// NOT reproduced, and the reason is that it cannot change the answer: each pass measures its
+    /// hit from the FIXED target (`0x493E30 subss xmm2, [esi]`, `esi = a2`) and combines it with
+    /// `cmovbe`, i.e. a MINIMUM, while the walk restarts each pass past the previous hit and so can
+    /// only report GREATER distances. The first hit therefore wins every time, and the walk's `0.75`
+    /// exit (`0x493EFB comiss xmm0, [0x689A28]`) only decides when to stop looking. The earlier
+    /// reading of this function — that the walk is what separates candidates the level trace scores
+    /// identically — was wrong; `docs/audit/recon-l7-scene-start-camera-side.md` §5в has the whole
+    /// correction.
+    /// ⚠️ The ray is NOT capped at [`camera_focus::UNOBSTRUCTED_DISTANCE`], which an earlier
+    /// revision did on the theory that "anything past 150 already scores as unobstructed". It does
+    /// not: `150.0` is what the original substitutes when NOTHING was hit at all, while a hit at
+    /// `300` scores `300` and beats it. The original's own limit is `1.0e10` --
+    /// `[ДИЗ] sub_424530: if (*a4 == -1.0) a4 = 0x501502F9`, and `sub_4939E0` always passes the
+    /// `-1.0` sentinel (`0x493CB0 mov [ebp-0x38], 0xBF800000`). Capping at `150` collapsed every
+    /// far hit onto the same score and manufactured ties the level does not have.
+    fn focus_clearance(&self, target: glam::Vec3, candidate: glam::Vec3) -> Option<f32> {
+        self.camera_trace
+            .cast(
+                target.to_array(),
+                candidate.to_array(),
+                camera_focus::TRACE_LIMIT,
+            )
+            .map(|hit| hit.distance)
     }
 
     /// The level's horizontal extent for [`Camera::clamp_to_level`], computed from
@@ -15610,7 +15687,7 @@ impl GameScene {
         // `PLAN.md` A5 ≙ `CameraDeviceImp` slot 3 (`sub_54F3C0`) with a non-zero argument: drop the
         // hidden-movement curtain at once, so there is something to see the take ride.
         self.forms.set_camera_take(true);
-        self.center_camera_on(EntityTake::focus_point(position));
+        self.center_camera_on_body(position);
     }
 
     /// ⭐ Блок E: one frame of `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) — the camera
@@ -15653,7 +15730,7 @@ impl GameScene {
         if let Some(take) = self.camera_take.as_mut() {
             take.arm(now);
         }
-        self.center_camera_on_over(EntityTake::focus_point(position), Camera::LOOK_AT_SECONDS);
+        self.center_camera_on_body(position);
     }
 
     /// Where `body` is RIGHT NOW, if a watched activity of its own is still running — the position
@@ -16540,7 +16617,7 @@ impl GameScene {
         self.ensure_picture(&record.portrait_path());
         crate::logic::say::set_master_volume(VOLUME_SCALE);
         if let Some(position) = self.entity_world_position(body) {
-            self.center_camera_on_over(position, crate::logic::say::CAMERA_SECONDS);
+            self.center_camera_on_body_over(position, crate::logic::say::CAMERA_SECONDS);
         }
         // ⭐ **L2б:** дескриптор голоса ХРАНИТСЯ — `sub_45EBF0` кладёт ответ `sub_48CAC0` в поле
         // окна `+0x64`, чтобы хвост `sub_45D720` мог его оборвать. До L2б порт стрелял звуком
@@ -21286,7 +21363,7 @@ impl GpuScene for GameScene {
         // move to. See `Self::squad_introduced` for why this is a hypothesis and what it replaced.
         if !self.squad_introduced {
             if let Some(position) = self.focus_subject_position() {
-                self.center_camera_on(position);
+                self.center_camera_on_body(position);
                 self.squad_introduced = true;
             }
         }
@@ -21807,7 +21884,7 @@ impl GpuScene for GameScene {
                     // selected -- see `Self::focus_subject_position`, which is live-run defect A1.
                     KeyCode::Space if !repeat => {
                         if let Some(position) = self.focus_subject_position() {
-                            self.center_camera_on(position);
+                            self.center_camera_on_body(position);
                         }
                     }
 
@@ -27228,11 +27305,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// (`17/21/31/57` шагов) снималась с обзорной высоты, откуда видно полкарты; с игровой камеры
     /// дальше `8` шагов на экране просто нет. Это ровно тот случай, который сноска выше и
     /// предусматривает: тест обязан был упасть, и он упал.
+    ///
+    /// ⭐ И пересняты снова 2026-08-20 (L7-в): наведение идёт на точку тела ПЛЮС метр
+    /// ([`GameScene::center_camera_on_body`], `sub_530660`), поэтому камера захода стоит метром
+    /// выше и смотрит с другой стороны. Пять тестов упали — снова по существу, снова тем же свипом
+    /// (двигать курсор событиями, спрашивать [`GameScene::cursor_target_hex`] и требовать, чтобы
+    /// `-path-preview` довёл маршрут ровно до этого гекса).
     const H_HOUSE_HEX_POINTS: [((i32, i32), usize); 4] = [
-        ((400, 520), 1862),
-        ((380, 200), 1244),
-        ((380, 540), 1939),
-        ((280, 480), 1937),
+        ((440, 220), 1862),
+        ((460, 140), 2017),
+        ((340, 380), 1322),
+        ((100, 520), 1017),
     ];
 
     /// One physical mouse move, as the window really reports it.
@@ -29771,10 +29854,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // `(-100, 100)`, который курсор не двигал вовсе (позицию курсора в порту задаёт
         // `CursorPosition`), и тест на деле опирался на центр экрана. С камерой захода центр экрана
         // смотрит В САМОГО бойца, на которого камера и наведена, — гекса под ним нет, и тест падал
-        // не по существу. Точка снята тем же свипом, что и `H_HOUSE_HEX_POINTS`.
+        // не по существу. Точка снята тем же свипом, что и `H_HOUSE_HEX_POINTS`, и переснята
+        // 2026-08-20 (L7-в) вместе с ним: свип отбирал точки, которые дают ходибельный гекс И до
+        // орбиты, И после неё, и при этом гекс МЕНЯЕТСЯ — без последнего условия `assert_ne!` ниже
+        // сторожил бы пустоту.
         scene.on_event(
             UiEvent::CursorPosition {
-                physical: (500.0, 440.0),
+                physical: (400.0, 220.0),
             },
             &mut ctx,
         );
