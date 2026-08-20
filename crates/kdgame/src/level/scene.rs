@@ -3982,6 +3982,42 @@ impl GameScene {
         });
     }
 
+    /// ⭐ **V2** test/capture seam: run the frame's own cursor chain over the CURRENT pick and
+    /// answer which manager it settled on, and which picture that manager draws.
+    ///
+    /// The frame chain, not a second copy of it: this calls [`Self::refresh_cursor_manager`], which
+    /// carries the mapping to the original's own per-frame cursor loop, and a test that rebuilt the
+    /// decision itself would prove nothing about the game. Pair it with
+    /// [`Self::debug_set_cursor_hex`]: pin a hex, ask what the cursor becomes over it.
+    ///
+    /// ⚠️ Deliberately cites no `sub_` address of its own — the mapping belongs to
+    /// [`Self::refresh_cursor_manager`], and repeating it here would register a second port-map
+    /// entry for one function of the original, whose only caller is a test.
+    ///
+    /// `width`/`height` are the frame size the chain needs for its «is the pointer over the HUD»
+    /// gate; a test with no window passes the size it pretends to have.
+    pub fn debug_cursor_over_pick(
+        &mut self,
+        width: i32,
+        height: i32,
+    ) -> (CursorManager, Option<crate::logic::cursors::CursorKind>) {
+        let manager = self.refresh_cursor_manager(width, height);
+        (manager, manager.accepted_kind())
+    }
+
+    /// ⭐ **V2** test/capture seam: open a named object through the SAME path the script's
+    /// `open(X)` uses — `ScriptWorld::door`, which ends in [`crate::logic::doors::Doors::toggle`],
+    /// which is what the click ends in too. Answers whether the object is open afterwards.
+    ///
+    /// A seam rather than a test-local `Doors::toggle` on a cloned grid: a test that toggled its
+    /// own copy would prove nothing about the door the SCENE draws its cursor against.
+    pub fn debug_open_object(&mut self, name: &str) -> bool {
+        crate::logic::pol::world::ScriptWorld::door(self, name, true);
+        self.doors
+            .get(&name.to_ascii_lowercase())
+            .is_some_and(|door| door.open)
+    }
+
     #[must_use]
     pub fn load_trace(&self) -> &LevelTrace {
         &self.load_trace
@@ -5207,9 +5243,63 @@ impl GameScene {
                     carrier: None,
                 })
             }
-            Some(Pick::Hex { .. }) => CursorTarget::Hex,
+            // ⭐ V2: kind 2 (geometry) and kind 4 (NAMED OBJECT) are separate outcomes of the
+            // original's trace, and this port's ray only ever produces the first — `logic/pick.rs`
+            // says so itself: «Named objects (kind 4) … out of scope: this port has no named-object
+            // placement registry a ray could hit». While that stood, `CursorTarget::Named` had no
+            // producer at all, `choose_cursor_manager` never reached its `Use` arm from an object,
+            // and a door could only be opened with `Alt` held. That is the live symptom the owner
+            // reported on 2026-08-20: «двери не открыть, даже курсор не меняется».
+            //
+            // The port answers the same question from the other end, exactly as
+            // [`crate::logic::doors::Doors::object_on_cell`] already does for the CLICK: from the
+            // hex back to the object registered on it. Same registry (`dword_70FC4C+44`), opposite
+            // direction; the divergence is already recorded for the click and now covers the cursor.
+            //
+            // The two conjuncts of `sub_436BC0` are BOTH asked here, and this is the one place both
+            // belong: `(+32 & 4)` — the `.mllev` `use` string, i.e.
+            // [`crate::logic::doors::Doors::is_usable`] — and `IsClosed()`,
+            // [`crate::logic::doors::Doors::is_closed`]. `sub_436BC0`'s only reader is `sub_522080`,
+            // whose only reader is the cursor builder `sub_567540`, so an OPEN door stops being
+            // offered to the cursor and its hex reads as plain ground again — which is also what
+            // keeps a doorway walkable once it is open.
+            //
+            // ⚠️ `walkable` is reported `false` rather than answered: the original decides it with
+            // `sub_5239C0(name)`, which is UNRESOLVED (`recon-cursor-managers.md` §11.3). What the
+            // port answers is not that predicate but «this cell carries a closed object that
+            // answers to `use`», which is spec B2 of `recon-doors-open.md` — and that spec names
+            // «UI-подсветка/курсор» as its consumer. Recorded in `KNOWN_DIVERGENCES.md`.
+            Some(Pick::Hex { hex, .. }) => match self.usable_object_on_hex(hex) {
+                Some(_) => CursorTarget::Named { walkable: false },
+                None => CursorTarget::Hex,
+            },
             Some(Pick::Miss { .. }) | None => CursorTarget::Nothing,
         }
+    }
+
+    /// The name of the closed, `use`-carrying object whose cells contain `hex`, if any — the port's
+    /// stand-in for the original's kind-4 pick. See [`Self::cursor_target`] for the reasoning and
+    /// for the two conjuncts of `sub_436BC0` this crosses.
+    ///
+    /// Deliberately shares [`crate::logic::doors::Doors::object_on_cell`] with
+    /// [`Self::use_object_at_cursor`] rather than keeping a second copy of the lookup: the cursor
+    /// and the click must never disagree about what is under the pointer, which is the very defect
+    /// `recon-cursor-managers.md` §6 п.8 records for the manager chain itself.
+    fn usable_object_on_hex(&self, hex: usize) -> Option<String> {
+        let grid = self.sealed_grid.as_ref()?;
+        let (x, y) = grid.coords(hex)?;
+        let name = self.doors.object_on_cell(x, y)?.to_owned();
+        if !self.doors.is_closed(&name) {
+            return None;
+        }
+        let use_label = self
+            .level_objects
+            .by_name(&name)
+            .find_map(|object| object.use_label.as_deref())
+            .map(str::to_owned);
+        self.doors
+            .is_usable(&name, use_label.as_deref())
+            .then_some(name)
     }
 
     /// P1-17: **the original's one gate on player input** -- `GameFormImp::tick`, `sub_569F30`,

@@ -420,12 +420,33 @@ impl Doors {
     /// `sub_522080`, which copies the object's caption out for `sub_567540` (the cursor/menu
     /// builder), so the original stops OFFERING a caption once the door is open. The click itself
     /// runs the default branch of `sub_567E20` and is gated by neither conjunct — an open door can
-    /// be used again to shut it, which is [`Self::toggle`]'s whole point. This port draws no
-    /// caption, so the half that only draws one has nothing to do; adding it would forbid shutting.
+    /// be used again to shut it, which is [`Self::toggle`]'s whole point. Adding it here would
+    /// forbid shutting.
+    ///
+    /// ⭐ The other conjunct now has a consumer of its own: [`Self::is_closed`], asked by the
+    /// CURSOR. See that method.
     #[must_use]
     pub fn is_usable(&self, name: &str, use_label: Option<&str>) -> bool {
         !self.cells.cells(name).is_empty()
             && use_label.is_some_and(|label| !label.trim().is_empty())
+    }
+
+    /// ≙ the `&& property->IsClosed()` half of `sub_436BC0` — **the CURSOR's half**, and only the
+    /// cursor's.
+    ///
+    /// `sub_436BC0` has exactly one reader, `sub_522080`, and `sub_522080` has exactly one reader,
+    /// `sub_567540` — the builder of the cursor's caption and menu (`recon-doors-open.md` §4). So
+    /// the original stops OFFERING an object to the cursor the moment it is open, while the click
+    /// itself ([`Self::is_usable`] plus `use_permission`) keeps working so the door can be shut
+    /// again.
+    ///
+    /// A name this registry does not carry is not a door, and answering `false` for it keeps the
+    /// caller from offering the cursor an object that has no state to be in.
+    #[must_use]
+    pub fn is_closed(&self, name: &str) -> bool {
+        self.doors
+            .get(&name.to_ascii_lowercase())
+            .is_some_and(|door| !door.open)
     }
 
     /// B0.2 ≙ `sub_57A7F0(sub_57A760(), name)`: has this object already been opened once?
