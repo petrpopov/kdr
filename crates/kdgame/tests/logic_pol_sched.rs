@@ -805,7 +805,8 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
             "set_alignment",      // alignment(...)         C1
             "roster_set",         // force_add_hero(loris)  C2, ПЕРЕД вступлением
             "squad_add",          // force_add_hero(loris)  C2
-            "squad_remove",       // remove_hero(loris)     C2, ростер не трогает
+            "roster_set",         // remove_hero(loris)     V1: ветка «убрать» несёт ТОТ ЖЕ гейт +9
+            "squad_remove",       // remove_hero(loris)     C2
             "refresh_exit_mask",  // enable_level(plaza)    C3
             "refresh_exit_mask",  // disable_level(sewer)   C3
             "play_movie",         // movie(intro)           C3

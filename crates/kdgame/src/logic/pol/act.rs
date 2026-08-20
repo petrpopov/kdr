@@ -361,6 +361,14 @@ enum Timing {
     /// разворачивает один вызов в состояние [`super::act_say::SayState`] и на всё время показа
     /// ЗАМОРАЖИВАЕТ очередь ([`ActCtx::hold_queue`]) — см. [`super::act_say`].
     Say { state: super::act_say::SayState },
+    /// ⭐ **V1b: `add_hero` — второй акт, который ждёт ИГРОКА.** Вступление (`sub_5C62E0`) на пути
+    /// без `force_` показывает окно `gqs_add_hero` «Взять %s в команду?», и `sub_5C71E0` не
+    /// возвращается, пока игрок не ответил. Порт разворачивает этот один вызов в состояние
+    /// [`super::act_entity::RecruitState`] и на всё время показа замораживает очередь, ровно как
+    /// [`Timing::Say`] — см. [`super::act_entity`].
+    Recruit {
+        state: super::act_entity::RecruitState,
+    },
 }
 
 /// One verb of the language: a stub that logs its call, plus the real timing of the three verbs
@@ -407,6 +415,10 @@ impl LeafAct {
             // does not exist until `update` runs -- so does this.
             ActVerbKind::Say => Timing::Say {
                 state: super::act_say::SayState::NotShown,
+            },
+            // ⭐ V1b. ТОЛЬКО без `force_`: `force_add_hero` берёт молча, это и есть смысл приставки.
+            ActVerbKind::AddHero => Timing::Recruit {
+                state: super::act_entity::RecruitState::NotAsked,
             },
             _ => Timing::Instant,
         };
@@ -464,7 +476,8 @@ impl Act for LeafAct {
             }
             // E1: `PoL::SayAct` overrides no `start` at all -- slot 5 is the base's, and every
             // thing it does lives in slot 6. So does this.
-            Timing::Instant | Timing::Wait { .. } | Timing::Say { .. } => {}
+            Timing::Instant | Timing::Wait { .. } | Timing::Say { .. } | Timing::Recruit { .. } => {
+            }
         }
     }
 
@@ -524,6 +537,12 @@ impl Act for LeafAct {
                 let mut state_now = *state;
                 self.done = super::act_say::update(&self.args, &mut state_now, ctx);
                 self.timing = Timing::Say { state: state_now };
+            }
+            // ⭐ V1b: тот же приём, что у реплики — спросить, держать очередь, вступить по ответу.
+            Timing::Recruit { state } => {
+                let mut state_now = *state;
+                self.done = super::act_entity::recruit_update(&self.args, &mut state_now, ctx);
+                self.timing = Timing::Recruit { state: state_now };
             }
         }
     }

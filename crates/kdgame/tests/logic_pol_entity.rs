@@ -135,6 +135,16 @@ impl ScriptWorld for SpyWorld {
         self.calls.push(format!("set_alignment({a},{b})"));
     }
 
+    /// SpyWorld спрашивать не умеет: у него нет экрана. Это же оставляет поведение всех тестов
+    /// этого файла прежним -- `add_hero` вступает без вопроса, как `force_add_hero`.
+    fn recruit_ask(&mut self, _sys_id: &str) -> bool {
+        false
+    }
+
+    fn recruit_answer(&mut self) -> Option<bool> {
+        Some(true)
+    }
+
     fn roster_set(&mut self, sys_id: &str, allowed: bool) {
         self.calls.push(format!("roster_set({sys_id},{allowed})"));
         roster::with(|roster| {

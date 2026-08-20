@@ -134,11 +134,9 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
             let joined = ctx.world().squad_add(name);
             eprintln!("kdr pol: force_add_hero({name}) -> joined={joined}");
         }
-        ActVerbKind::AddHero => {
-            ctx.world().roster_set(name, true);
-            let joined = ctx.world().squad_add(name);
-            eprintln!("kdr pol: add_hero({name}) -> joined={joined}");
-        }
+        // ⭐ V1b: `add_hero` больше НЕ мгновенный — он спрашивает игрока и потому живёт в
+        // [`recruit_update`], под `Timing::Recruit`. Сюда он не доходит.
+        ActVerbKind::AddHero => {}
         // The remove branch is symmetric and carries the SAME `+9` gate, so it decrements the same
         // counter -- `[ДИЗ]` `0x5D1234 cmp byte ptr [esi + 9], al` then `0x5D123B call 0x5CA090`,
         // `0x5D1242 call 0x5CA730`. The old comment here said the erase was unreachable because
@@ -179,4 +177,64 @@ pub fn door_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> f32 
         if open { "open" } else { "close" }
     );
     seconds
+}
+
+/// ⭐ **V1b.** Состояние акта `add_hero`, пока он ждёт ответа игрока.
+///
+/// Ровно та же форма, что у [`super::act_say::SayState`], и по той же причине: у оригинала это
+/// ОДИН вызов (`sub_5C62E0`), который внутри себя показывает окно и не возвращается, пока игрок не
+/// ответил (`sub_5C71E0`). Порт разворачивает его в два кадровых шага.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RecruitState {
+    /// Окно ещё не показывали.
+    #[default]
+    NotAsked,
+    /// Окно открыто, игрок решает. Очередь актов стоит.
+    Waiting,
+}
+
+/// `add_hero(X)` целиком, включая вопрос игроку. `true` — акт готов.
+///
+/// Порядок шагов — оригинала, и переставлять их нельзя:
+///
+/// 1. **запись в реестр допущенных** (`[ДИЗ]` поле `+9`, см. модульный комментарий выше). Она идёт
+///    ДО вопроса и не отменяется отказом: у оригинала реестр пишет сам акт, а спрашивает уже
+///    вступление, и это разные шаги. Значит «Нет» оставляет героя вербуемым на будущее — что и
+///    нужно, потому что предложение повторяется на каждом следующем разговоре (`sub_5C6BF0`);
+/// 2. **вопрос**. Если спросить не на чем ([`super::world::NoWorld`], нет уровня, нет экрана) —
+///    вступаем сразу, как это делает `force_add_hero`;
+/// 3. **вступление** — только по «Да».
+pub fn recruit_update(args: &[Arg], state: &mut RecruitState, ctx: &mut ActCtx<'_>) -> bool {
+    let Some(name) = subject(args) else {
+        return true;
+    };
+    let name = name.to_owned();
+    match *state {
+        RecruitState::NotAsked => {
+            ctx.world().roster_set(&name, true);
+            if ctx.world().recruit_ask(&name) {
+                *state = RecruitState::Waiting;
+                ctx.hold_queue();
+                return false;
+            }
+            let joined = ctx.world().squad_add(&name);
+            eprintln!("kdr pol: add_hero({name}) -> joined={joined} (без вопроса)");
+            true
+        }
+        RecruitState::Waiting => match ctx.world().recruit_answer() {
+            None => {
+                ctx.hold_queue();
+                false
+            }
+            Some(true) => {
+                let joined = ctx.world().squad_add(&name);
+                eprintln!("kdr pol: add_hero({name}) -> игрок согласился, joined={joined}");
+                true
+            }
+            Some(false) => {
+                eprintln!("kdr pol: add_hero({name}) -> игрок отказался; вступления нет");
+                true
+            }
+        },
+    }
 }

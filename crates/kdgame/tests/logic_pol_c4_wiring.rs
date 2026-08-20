@@ -27,11 +27,12 @@ use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx};
+use skin_ui::scene::{GpuScene, SceneCmd, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
+use winit::keyboard::KeyCode;
 
 fn game_dir() -> PathBuf {
     std::env::var_os("KDR_GAME_DIR")
@@ -73,6 +74,38 @@ fn run_frames(scene: &mut GameScene, frames: usize) -> SceneCmd {
         last = scene.tick(Duration::from_millis(50), &mut ctx);
     }
     last
+}
+
+/// Ответить на модальное окно вербовки «Взять %s в команду?» — НАЖАТИЕМ КЛАВИШИ, а не вызовом
+/// внутреннего метода: `docs/REGLAMENT.md` §6 дефект №9 («тест покрыл формулу, а не путь до неё»).
+/// `Y` и `N` — те же скан-коды, что читает `QuestionBox::on_event` (слот 37, `sub_477370`).
+fn answer_recruit(scene: &mut GameScene, yes: bool) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::Key {
+            code: if yes { KeyCode::KeyY } else { KeyCode::KeyN },
+            state: UiElementState::Pressed,
+            repeat: false,
+        },
+        &mut ctx,
+    );
+}
+
+/// Крутить кадры, отвечая «да» каждому окну вербовки, которое успело подняться. Нужна потому, что
+/// `add_hero` теперь ЖДЁТ игрока и держит очередь актов: без ответа очередь стоит вечно.
+fn run_frames_answering(scene: &mut GameScene, frames: usize, yes: bool) {
+    for _ in 0..frames {
+        run_frames(scene, 1);
+        if scene.debug_recruit_question().is_some() {
+            answer_recruit(scene, yes);
+        }
+    }
 }
 
 /// How many bodies are IN the game right now — a body `disappear(X)` took off the level is not one,
@@ -493,7 +526,7 @@ fn add_hero_alone_brings_a_body_into_the_squad() {
         "на `h_house` за игрока стоит ровно одно тело -- строка `team=player` таблицы расстановки"
     );
 
-    run_frames(&mut scene, 20);
+    run_frames_answering(&mut scene, 20, true);
 
     let after = squad_bodies(&scene);
     assert!(
@@ -533,7 +566,7 @@ fn the_squad_stops_at_eight_bodies() {
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;
     };
-    run_frames(&mut scene, 40);
+    run_frames_answering(&mut scene, 60, true);
 
     // ⛔ Без этой проверки тест прошёл бы ВХОЛОСТУЮ: тело, которого на карте нет, тоже не попадёт
     // в отряд, и счёт сошёлся бы сам собой. Отказ обязан достаться тому, кто реально стоит рядом.
@@ -560,6 +593,120 @@ fn the_squad_stops_at_eight_bodies() {
         kdgame::logic::squad::roster::peek(|roster| roster.allows("downpeople_b")),
         "⭐ отказ вступления не отменяет записи в реестр: в оригинале это разные шаги, \
          реестр пишет сам акт (`+9`), а считает отряд уже вступление (`sub_5C64B0`)"
+    );
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ Аватарка бойца, вступившего ПОСЛЕ загрузки уровня.
+///
+/// `load_portraits` пробегает расстановку один раз, на загрузке, и берёт только тела, которые уже
+/// в команде игрока. Боец, вступивший позже скриптом, не попадал ни в один список ресурсов — и
+/// владелец 2026-08-20 увидел ровно это: «у Джоба в HUD нет аватарки, и в инвентаре тоже нет».
+///
+/// `job` берётся на `china_town`, потому что там он и стоит `[ДАН]`, и потому что его тройка
+/// портретов в поставке есть: `Job.tga` / `Job_gray.tga` / `Job_dead.tga`.
+///
+/// ⛔ Проверяется РАЗМЕР, а не наличие записи: `ensure_picture` кладёт прозрачную заглушку `1×1`
+/// на путь, который открыть не смог, поэтому тест на `is_some()` прошёл бы и с пропавшим файлом.
+#[test]
+fn a_hero_who_joins_later_gets_his_portrait_loaded() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger c4_job = context(china_town,0) : add_hero(job).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "china_town") else {
+        return;
+    };
+    let normal =
+        kdgame::level::hud::portrait_path("job", kdgame::level::hud::PortraitState::Normal);
+    assert_eq!(
+        scene.debug_picture_size(&normal),
+        None,
+        "до вступления портрет открывать незачем -- Джоб ещё не свой"
+    );
+
+    run_frames_answering(&mut scene, 20, true);
+
+    assert!(
+        squad_bodies(&scene).contains(&"job".to_owned()),
+        "сперва он обязан вступить -- иначе тест меряет не портрет"
+    );
+    for state in [
+        kdgame::level::hud::PortraitState::Normal,
+        kdgame::level::hud::PortraitState::Gray,
+        kdgame::level::hud::PortraitState::Dead,
+    ] {
+        let logical = kdgame::level::hud::portrait_path("job", state);
+        let size = scene.debug_picture_size(&logical);
+        assert!(
+            size.is_some_and(|(w, h)| w > 1 && h > 1),
+            "{logical}: портрет обязан открыться настоящей картинкой, а не заглушкой; стало {size:?}"
+        );
+    }
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ Окно «Взять %s в команду?» и оба его ответа.
+///
+/// Владелец 2026-08-20: «такое окно появляется у всех персонажей, которых можно взять в команду, и
+/// если нажмёшь Нет — персонаж не присоединяется».
+///
+/// `[ПСК]` `sub_5C62E0`: `if (info[108] == 0 || noAsk || sub_5C71E0(msg)) sub_5C6780(v2, 4);` —
+/// вступление стоит ПОД вопросом, поэтому «нет» его просто не выполняет.
+///
+/// Отдельно проверяется, что «нет» НЕ вычёркивает имя из реестра допущенных: у оригинала реестр
+/// пишет сам акт (поле `+9`), а спрашивает уже вступление — разные шаги. Без этого следующее
+/// предложение (оригинал повторяет его на каждом разговоре, `sub_5C6BF0`) было бы невозможно.
+#[test]
+fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger c4_job = context(china_town,0) : add_hero(job).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "china_town") else {
+        return;
+    };
+
+    // Окно обязано подняться САМО, из акта: ни один кадр здесь не зовёт вербовку руками.
+    let mut asked = None;
+    for _ in 0..20 {
+        run_frames(&mut scene, 1);
+        if let Some(who) = scene.debug_recruit_question() {
+            asked = Some(who.to_owned());
+            break;
+        }
+    }
+    assert_eq!(
+        asked.as_deref(),
+        Some("job"),
+        "`add_hero(job)` обязан СПРОСИТЬ игрока, а не взять молча"
+    );
+    assert!(
+        !squad_bodies(&scene).contains(&"job".to_owned()),
+        "пока игрок не ответил, вступления быть не может"
+    );
+
+    answer_recruit(&mut scene, false);
+    run_frames(&mut scene, 10);
+
+    assert_eq!(scene.debug_recruit_question(), None, "ответ убирает окно");
+    assert!(
+        !squad_bodies(&scene).contains(&"job".to_owned()),
+        "«нет» -- значит не вступает"
+    );
+    assert!(
+        kdgame::logic::squad::roster::peek(|roster| roster.allows("job")),
+        "но из реестра допущенных имя не вычёркивается: предложение обязано повториться позже"
     );
     kdgame::logic::squad::roster::reset();
 }

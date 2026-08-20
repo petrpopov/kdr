@@ -305,12 +305,26 @@ pub type CurtainBox = (i32, i32, i32, i32);
 /// this sentence to the end-of-turn state machine and to nothing else.
 pub const EXIT_LEVEL_QUESTION_KEY: &str = "gf_can_exit_level";
 
+/// ⭐ **V1b** ключ подписи окна вербовки — `[ПСК]` `sub_5C62E0`:
+/// `msg = format(str_res["gqs_add_hero"], имя)`, один `%s`.
+pub const RECRUIT_QUESTION_KEY: &str = "gqs_add_hero";
+
 /// The «выйти на уровень %s?» box, plus the answer's payload — see [`GameScene::exit_question`].
 ///
 /// The slot is carried ALONGSIDE the box rather than re-derived when the player answers: between
 /// asking and answering, the mouse is over a modal dialog and nothing on the map may move, so
 /// re-reading the party's hexes at `yes` time could only ever produce the same number — or, if
 /// anything ever did move, a DIFFERENT destination from the one the sentence on screen named.
+struct RecruitQuestion {
+    question: crate::shell::question_box::QuestionBox,
+    /// Кого спрашивают — только для журнала: вступление делает сам акт по ответу.
+    sys_id: String,
+    /// Ответ игрока, снятый в кадре нажатия и ждущий, пока акт его заберёт.
+    /// `None` — окно ещё висит.
+    answer: Option<bool>,
+}
+
+/// Окно «Взять %s в команду?» — см. [`GameScene::recruit_question`].
 struct ExitQuestion {
     question: crate::shell::question_box::QuestionBox,
     /// The `1..=8` crossing-point slot [`GameScene::go_through_exit`] is to be handed on `yes`.
@@ -945,6 +959,14 @@ pub struct GameScene {
     /// also keep the two `yes` branches (quit to the main menu / walk to the next map) from ever
     /// being confused for one another.
     exit_question: Option<ExitQuestion>,
+    /// ⭐ **V1b** окно `gqs_add_hero` «Взять %s в команду?».
+    ///
+    /// Третье модальное окно уровня и третье отдельное поле — по той же причине, что и второе:
+    /// у каждого свой «да». Здесь «да» не делает НИЧЕГО сам, он только кладёт ответ, а вступление
+    /// выполняет акт `add_hero`, который всё это время держит очередь
+    /// ([`crate::logic::pol::act_entity::recruit_update`]). Так и у оригинала: окно показывает
+    /// `sub_5C71E0` изнутри `sub_5C62E0`, и вступление идёт следующей строкой той же функции.
+    recruit_question: Option<RecruitQuestion>,
     /// M8/B3-1: `Scripts/interface/InventorySlots.txt`, read once and memoized -- the original
     /// keeps this table in a global (`dword_7111F0`) rather than re-parsing it every frame,
     /// [`InventoryFormImp3::ctor`]'s own choice ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]'s
@@ -3473,6 +3495,7 @@ impl GameScene {
             parked_options: None,
             question: None,
             exit_question: None,
+            recruit_question: None,
             in_game_screens,
             screen_page: 0,
             armed_screen_button: None,
@@ -4016,6 +4039,29 @@ impl GameScene {
         self.doors
             .get(&name.to_ascii_lowercase())
             .is_some_and(|door| door.open)
+    }
+
+    /// Test/capture seam: the pixel size of a loaded interface picture, or `None` if the resources
+    /// carry none under that logical name.
+    ///
+    /// Size rather than a bare `bool` on purpose: [`Self::ensure_picture`] inserts a `1×1`
+    /// transparent stand-in for a path it could NOT load, so «есть запись» and «картинка
+    /// действительно открылась» are different questions, and a test that asked the first would pass
+    /// on a missing file.
+    /// ⭐ **V1b** test/capture seam: кого сейчас спрашивают окном «Взять %s в команду?», если
+    /// оно поднято. `None` — окна нет.
+    #[must_use]
+    pub fn debug_recruit_question(&self) -> Option<&str> {
+        self.recruit_question
+            .as_ref()
+            .map(|pending| pending.sys_id.as_str())
+    }
+
+    #[must_use]
+    pub fn debug_picture_size(&self, logical: &str) -> Option<(u32, u32)> {
+        self.ui_resources
+            .picture(logical)
+            .map(|image| (image.width, image.height))
     }
 
     #[must_use]
@@ -6449,6 +6495,9 @@ impl GameScene {
         if let Some(pending) = self.exit_question.as_mut() {
             pending.question.layout(width_px, height_px);
         }
+        if let Some(pending) = self.recruit_question.as_mut() {
+            pending.question.layout(width_px, height_px);
+        }
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width_px, height_px);
             hud.sync(&state);
@@ -6707,6 +6756,11 @@ impl GameScene {
         // ⭐ «выйти на уровень?» — тот же слой, что и вопрос меню; одновременно они висеть не могут
         // (меню съедает конец хода целиком), так что порядок между ними ни на что не влияет.
         if let Some(pending) = self.exit_question.as_ref() {
+            pending.question.render_ui(&mut builder, clip);
+        }
+        // ⭐ V1b: «Взять %s в команду?» — тот же слой. Одновременно с «выйти на уровень?» висеть не
+        // может: вопрос вербовки задаётся из акта, а акт не крутится, пока идёт конец хода.
+        if let Some(pending) = self.recruit_question.as_ref() {
             pending.question.render_ui(&mut builder, clip);
         }
         // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
@@ -7480,6 +7534,9 @@ impl GameScene {
             question.layout(width, height);
         }
         if let Some(pending) = self.exit_question.as_mut() {
+            pending.question.layout(width, height);
+        }
+        if let Some(pending) = self.recruit_question.as_mut() {
             pending.question.layout(width, height);
         }
     }
@@ -16354,6 +16411,66 @@ impl GameScene {
         }
     }
 
+    /// ⭐ **V1b** — один ввод, пока висит «Взять %s в команду?».
+    ///
+    /// Форма — [`Self::pump_exit_question`] буквально, и по той же причине: у оригинала это
+    /// модальный вызов (`sub_5C71E0`), под которым мир не видит мыши. Отличие ровно одно и
+    /// намеренное: **ответ здесь ничего не выполняет, а только записывается**. Забирает его акт
+    /// `add_hero`, который всё это время держит очередь актов
+    /// ([`crate::logic::pol::act_entity::recruit_update`]) — так и у оригинала, где вступление
+    /// стоит следующей строкой после вопроса, внутри одной функции.
+    fn pump_recruit_question(&mut self, event: &UiEvent) -> Option<SceneCmd> {
+        use crate::shell::question_box::Answer;
+
+        self.layout_overlays();
+        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let answer = match event {
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                let (Some((x, y)), Some(pending)) = (point, self.recruit_question.as_mut()) else {
+                    return Some(SceneCmd::Continue);
+                };
+                if *state == UiElementState::Pressed {
+                    pending.question.on_mouse_down(x, y);
+                    return Some(SceneCmd::Redraw);
+                }
+                pending.question.on_mouse_up(x, y)
+            }
+            UiEvent::Key { .. } => {
+                let Some(pending) = self.recruit_question.as_mut() else {
+                    return Some(SceneCmd::Continue);
+                };
+                match pending.question.on_event(event) {
+                    Answer::Pending => return Some(SceneCmd::Continue),
+                    answered => answered,
+                }
+            }
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close
+            | UiEvent::CursorPosition { .. } => return None,
+            _ => return Some(SceneCmd::Continue),
+        };
+        let said = match answer {
+            Answer::Yes => true,
+            Answer::No => false,
+            Answer::Pending => return Some(SceneCmd::Redraw),
+        };
+        if let Some(pending) = self.recruit_question.as_mut() {
+            pending.answer = Some(said);
+            eprintln!(
+                "kdr level {}: «Взять {} в команду?» -- {}",
+                self.level_name,
+                pending.sys_id,
+                if said { "да" } else { "нет" }
+            );
+        }
+        Some(SceneCmd::Redraw)
+    }
+
     /// Leaves the current level through exit slot `slot`: the scene-command wrapper around
     /// [`Self::arrive_through_exit`], and nothing else.
     ///
@@ -17484,12 +17601,84 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             stance: placement.stance,
         };
         self.squad.members.push(member);
+        // ⛔ **Портреты грузятся ОДИН РАЗ, на загрузке уровня** (`load_portraits`), и только для тел,
+        // которые УЖЕ в команде игрока. Боец, вступивший позже скриптом, не попадал ни в один
+        // список ресурсов — и владелец 2026-08-20 увидел ровно это: «у Джоба в HUD нет аватарки, и
+        // в инвентаре тоже нет». `[ДАН]` тройка `Job.tga` / `Job_gray.tga` / `Job_dead.tga` в
+        // поставке есть, картинки просто некому было открыть.
+        //
+        // Это тот же класс дефекта, что и «разовые пуши теряются при пересборке уровня» из
+        // `HANDOFF.md`: состояние, сообщённое рендеру ОДНАЖДЫ, обязано переустанавливаться в каждой
+        // точке, где мир меняется. Здесь — три состояния портрета для нового бойца; тот же путь
+        // кормит и панель бойцов, и экран героя, и экран торговли (все три зовут
+        // `hud::portrait_path`).
+        for state in [
+            crate::level::hud::PortraitState::Normal,
+            crate::level::hud::PortraitState::Gray,
+            crate::level::hud::PortraitState::Dead,
+        ] {
+            let logical = crate::level::hud::portrait_path(sys_id, state);
+            self.ensure_picture(&logical);
+        }
         eprintln!(
             "kdr level {}: add_hero({sys_id}) -- joined, squad is now {}",
             self.level_name,
             self.squad.len()
         );
         true
+    }
+
+    /// ≙ `sub_5C71E0(msg)` внутри `sub_5C62E0`: показать «Взять %s в команду?» и не возвращаться,
+    /// пока игрок не ответил. Порт возвращается сразу, а ждёт вместо него акт.
+    ///
+    /// `[ДАН]` подпись берётся ключом `gqs_add_hero` из `Scripts/Logic/str_res.txt`, и `%s`
+    /// подставляется тем же приёмом, что у «выйти на уровень?» — `replacen`, потому что шаблон
+    /// живёт в данных, а `format!` шаблон из данных не принимает.
+    ///
+    /// `false` — спросить не на чем (нет файла экрана), и тогда акт вступает без вопроса. Это же
+    /// поведение у оригинала, когда `+108 == 0`: ветка `||` коротит до вступления.
+    fn recruit_ask(&mut self, sys_id: &str) -> bool {
+        if self.recruit_question.is_some() {
+            return true;
+        }
+        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        let sentence = self
+            .strings
+            .get(RECRUIT_QUESTION_KEY)
+            .replacen("%s", sys_id, 1);
+        let Some(question) = crate::shell::question_box::QuestionBox::ask(
+            &self.assets,
+            &self.strings,
+            sentence,
+            (width, height),
+        ) else {
+            eprintln!(
+                "kdr level {}: add_hero({sys_id}) -- нечем спросить, беру без вопроса",
+                self.level_name
+            );
+            return false;
+        };
+        let assets = question.assets();
+        let (pictures, fonts) = (assets.pictures, assets.fonts);
+        for picture in &pictures {
+            self.ensure_picture(picture);
+        }
+        for face in &fonts {
+            self.ensure_font(face);
+        }
+        self.recruit_question = Some(RecruitQuestion {
+            question,
+            sys_id: sys_id.to_owned(),
+            answer: None,
+        });
+        true
+    }
+
+    /// Ответ, если он уже дан. Забрав его, окно убирается: следующий `add_hero` спросит заново.
+    fn recruit_answer(&mut self) -> Option<bool> {
+        let answer = self.recruit_question.as_ref()?.answer?;
+        self.recruit_question = None;
+        Some(answer)
     }
 
     /// ≙ `sub_5C71A0` — leaving the squad, `sub_5287F0(player_of(e), 8)`.
@@ -21877,6 +22066,13 @@ impl GpuScene for GameScene {
                 return command;
             }
         }
+        // ⭐ V1b: «Взять %s в команду?». Тот же модальный слой; стоит рядом с вопросом выхода, а не
+        // внутри него, потому что «да» у них разные — см. [`Self::recruit_question`].
+        if self.recruit_question.is_some() {
+            if let Some(command) = self.pump_recruit_question(&event) {
+                return command;
+            }
+        }
         match event {
             UiEvent::Key {
                 code,
@@ -22357,6 +22553,9 @@ impl GpuScene for GameScene {
                     question.on_focus_lost();
                 }
                 if let Some(pending) = self.exit_question.as_mut() {
+                    pending.question.on_focus_lost();
+                }
+                if let Some(pending) = self.recruit_question.as_mut() {
                     pending.question.on_focus_lost();
                 }
                 SceneCmd::Redraw

@@ -306,6 +306,38 @@ pub trait ScriptWorld {
     /// back and restore whatever the show took away. Called exactly once per shown line, in the
     /// frame the window is first found closed.
     fn say_finish(&mut self);
+
+    /// ⭐ **V1b.** ≙ окно `gqs_add_hero` «Взять %s в команду?» внутри `sub_5C62E0`:
+    ///
+    /// ```text
+    /// msg = format(str_res["gqs_add_hero"], имя);
+    /// if ( v2->info[108] == 0 || noAsk || sub_5C71E0(msg) )   // <- вопрос
+    ///     sub_5C6780(v2, 4);                                  // <- вступление
+    /// ```
+    ///
+    /// `true` — окно действительно открылось, и акт обязан ЖДАТЬ, заморозив очередь: у оригинала
+    /// `sub_5C71E0` не возвращается, пока игрок не ответил, ровно как `sub_45D720` у реплики.
+    /// `false` — спрашивать нечем или незачем (нет уровня, нет экрана, кандидат не прошёл гейты),
+    /// и тогда вызывающий идёт прямо к вступлению, как идёт `force_add_hero`.
+    ///
+    /// ⚠️ Байт `+108` («спрашивать ли вообще») портом не воспроизводится — что это за поле, не
+    /// установлено. Порт спрашивает всегда, когда глагол без `force_`.
+    /// ⚠️ Умолчание — «спросить не на чем», и оно намеренно: мир без экрана (любой тест-двойник,
+    /// `NoWorld`, кампания вне уровня) обязан вести себя как `force_add_hero`, то есть вступать
+    /// молча. Единственный мир, который умеет спрашивать, — сам уровень.
+    fn recruit_ask(&mut self, sys_id: &str) -> bool {
+        let _ = sys_id;
+        false
+    }
+
+    /// ⭐ **V1b.** Ответ игрока на открытое окно вербовки: `None` — ещё думает, окно висит и очередь
+    /// стоит; `Some(true)` — «Да»; `Some(false)` — «Нет», и тогда вступления не происходит вовсе.
+    ///
+    /// Зовётся раз в кадр, пока акт ждёт. Кадр, в котором пришёл ответ, — это возврат из
+    /// `sub_5C71E0`, и окно к этому моменту уже убрано.
+    fn recruit_answer(&mut self) -> Option<bool> {
+        Some(true)
+    }
 }
 
 /// The world that is not there: the campaign ticks outside a level too, and in every unit test.
@@ -411,4 +443,14 @@ impl ScriptWorld for NoWorld {
     }
 
     fn say_finish(&mut self) {}
+
+    /// Экрана нет — спрашивать не на чем, поэтому вступление идёт без вопроса. Это же сохраняет
+    /// поведение всех тестов, писавших `add_hero` до появления окна.
+    fn recruit_ask(&mut self, _sys_id: &str) -> bool {
+        false
+    }
+
+    fn recruit_answer(&mut self) -> Option<bool> {
+        Some(true)
+    }
 }
