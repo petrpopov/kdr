@@ -1794,6 +1794,16 @@ pub struct PopulationPlacement {
     /// off. Starts at the load-time `held_kind`, so a body whose active item is what it spawned
     /// holding never pushes anything at all.
     pub drawn_prop_kind: Option<usize>,
+    /// ⭐ «Эту фразу про оружие тело уже говорило» — четыре бита `sub_5805B0`
+    /// ([`crate::logic::sound::weapon_voice`]), по одному на калибр.
+    ///
+    /// `[ДИЗ]` `sub_5805B0` взводит бит ПЕРЕД тем, как сказать (`this+4 |= маска`), и снимает его
+    /// только вместе с объектом — а `this` там `HumanSoundStrategy`, наблюдатель озвучки ТЕЛА.
+    /// Значит «один раз» — один раз на время жизни тела на карте. У порта это ровно жизнь
+    /// [`PopulationPlacement`]: расстановка пересобирается на каждой загрузке уровня.
+    /// ⚠️ `[ВЫВ]` Переживает ли бит переход между картами в оригинале — не установлено
+    /// (`docs/audit/recon-voice-on-weapon-and-highlight.md` §1.3).
+    pub said_weapon_voices: u8,
     /// M7.8: the `accuracy` column of this body's own `people.txt` row -- the shooter term of the
     /// accuracy formula. Cached for the same reason [`Self::sight`] is: the table does not outlive
     /// the load. `None` for a vehicle or a trader.
@@ -14721,6 +14731,80 @@ impl GameScene {
         self.sound.enqueue_teammate_cue(&cue);
     }
 
+    /// ⭐ **«Джоб один раз говорит фразу, когда даёшь ему дробовик»** ≙ `sub_583630` + `sub_5805B0`.
+    ///
+    /// `[ПСК]` `sub_583630` (`0x583630`), слот наблюдателя озвучки тела:
+    ///
+    /// ```c
+    /// if ( sub_516670(сущность) != 4 ) return;      // ТОЛЬКО сторона игрока
+    /// item = sub_516A10(инвентарь, 2047);           // АКТИВНЫЙ предмет
+    /// if ( item == 0 ) return;
+    /// if ( ThingInfo(item)+20 == 1 ) sub_5805B0(this, item);   // класс «оружие» -> калибр
+    /// ```
+    ///
+    /// ⇒ реплика привязана не к «дали предмет», а к тому, что ствол нужного калибра ОКАЗАЛСЯ
+    /// активным. Развилку по калибру и биты держит [`crate::logic::sound::weapon_voice`], там же
+    /// дизассемблер.
+    ///
+    /// **Откуда зовётся:** каждый кадр из [`Self::tick`], рядом с насосом очереди реплик. У
+    /// оригинала это слот наблюдателя, и в каком vtable он сидит — не установлено (прямых
+    /// вызывающих ноль, `recon-voice-on-weapon-and-highlight.md` §1.4); порту это и не нужно, у
+    /// него «активный предмет» считается тем же [`Self::active_item_slot_of`], которым живёт рука.
+    ///
+    /// Гейт «тело ещё в игре» — не выдумка порта: `sub_445B40` (`0x445B40`) пропускает событие
+    /// банка дальше только при `entity+585 != 0` (единственное исключение — событие `27`).
+    /// [`PopulationPlacement::is_gone`] — ближайшее, что у порта под это есть.
+    fn check_weapon_voices(&mut self) {
+        let mut events: Vec<(usize, u8, &'static str)> = Vec::new();
+        for (index, placement) in self.population_placements.iter().enumerate() {
+            if placement.is_gone() {
+                continue;
+            }
+            if turn::side_of_team(&placement.team) != Some(turn::Side::Player) {
+                continue;
+            }
+            let Some(slot) = Self::active_item_slot_of(placement, carried::class::ANY) else {
+                continue;
+            };
+            let Some(item) = placement.inventory.slot(slot) else {
+                continue;
+            };
+            // `ThingInfo+20 == 1`: ровно класс «оружие», а не «всё, что стреляет».
+            if !item.matches_class(carried::class::WEAPON) {
+                continue;
+            }
+            let Some(weapon) = item.weapon(&self.item_tables) else {
+                continue;
+            };
+            let Some(voice) = sound::weapon_voice(weapon.caliber) else {
+                continue;
+            };
+            let mask = 1u8 << voice.bit;
+            if placement.said_weapon_voices & mask != 0 {
+                continue;
+            }
+            events.push((index, mask, voice.event));
+        }
+        for (index, mask, event) in events {
+            // Бит взводится ПЕРЕД тем, как сказать (`0x5805DF` и три его близнеца), иначе молчащий
+            // кубик оставил бы фразу «ещё не сказанной» и она полезла бы каждый кадр.
+            if let Some(placement) = self.population_placements.get_mut(index) {
+                placement.said_weapon_voices |= mask;
+            }
+            let Some(scheme) = self
+                .population_placements
+                .get(index)
+                .map(|placement| placement.sys_name.clone())
+            else {
+                continue;
+            };
+            let Some(cue) = self.sound_schemes.cue(&scheme, event) else {
+                continue;
+            };
+            self.sound.play_flat_cue(&cue);
+        }
+    }
+
     /// ⭐ ≙ `sub_5287F0` (`0x5287F0`), смена команды: сигнал `key_self` виновнику события и
     /// `key_others` КАЖДОМУ остальному члену отряда игрока.
     ///
@@ -20375,6 +20459,7 @@ fn load_population(
                 // never reaches that write site (a vehicle, a trader, a failed skin) keeps a `None`
                 // prop, which is what it draws anyway.
                 drawn_prop_kind: None,
+                said_weapon_voices: 0,
                 // M7.2: `label` -> `ai.txt` -> `subteam`, with the player's own side filled in --
                 // `PopulationPlacement::subteam`'s own doc carries the evidence and the one reading
                 // that is not evidence.
@@ -22315,6 +22400,9 @@ impl GpuScene for GameScene {
         // ⭐ ≙ насос `sub_44A6A0`: очередь реплик отряда — единственная, где следующая ждёт, пока
         // доиграет предыдущая. Рядом с `reap`, потому что это тот же кадровый шаг звука.
         self.sound.pump_voice_queue();
+        // ⭐ ≙ `sub_583630`: ствол нужного калибра оказался в активной руке — тело говорит об этом
+        // один раз. Рядом с очередью по той же причине: это кадровый шаг звука.
+        self.check_weapon_voices();
         // ⭐ C4 (contract §6): `level(X)` asked for a map change while the act queue was running on
         // THIS scene, so the request was parked (`Self::pending_level_change`) and is served here,
         // at the very end of the frame, where a scene is allowed to replace itself. `take()`, so a
@@ -27184,6 +27272,108 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.take_held_kind_changes(),
             vec![(body, Some(other_kind))],
             "и рендеру об этом сказано ровно один раз"
+        );
+    }
+
+    /// ⭐ **Замер владельца: «Джоб один раз говорит фразу, когда даёшь ему дробовик».**
+    ///
+    /// Ведётся настоящим кадром игры ([`GpuScene::tick`]), а не вызовом
+    /// [`GameScene::check_weapon_voices`] напрямую: проверять надо в том числе то, что кадр её
+    /// вообще зовёт. Наблюдаемое без звукового устройства — [`sound::SoundBridge::voice_log`],
+    /// хвост запущенных реплик банка.
+    #[test]
+    fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut frame = |scene: &mut GameScene| {
+            let mut ctx = SceneCtx {
+                sound: &sound,
+                text: &text,
+                present: None,
+            };
+            scene.tick(Duration::from_millis(16), &mut ctx);
+        };
+
+        // Кадр до всякой выдачи: карта грузится с чьим-то оружием в руках, и если бы фраза шла от
+        // ЗАГРУЗКИ, а не от смены активного предмета, она бы уже прозвучала.
+        frame(&mut scene);
+        let before = scene.sound.voice_log().len();
+
+        // Тело стороны игрока, чья звуковая схема несёт строку `got shotgun`.
+        let body = (0..scene.population_placements.len())
+            .find(|index| {
+                let placement = &scene.population_placements[*index];
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && scene
+                        .sound_schemes
+                        .cue(&placement.sys_name, sound::EVENT_GOT_SHOTGUN)
+                        .is_some()
+            })
+            .expect("h_house ставит на карту бойца игрока с озвученной схемой");
+
+        // `briggit` — шипнутый ствол калибра `1.8`, то есть ровно первая ветка `sub_5805B0`.
+        assert_eq!(
+            scene
+                .item_tables
+                .weapons
+                .get("briggit")
+                .map(|weapon| weapon.caliber),
+            Some("1.8".parse().unwrap()),
+            "если калибр `briggit` изменился, тест проверяет не ту ветку"
+        );
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.population_placements[body].inventory.slot_count());
+        scene.population_placements[body].inventory.place(
+            hands.start,
+            carried::Carried::Weapon {
+                weapon: "briggit".to_owned(),
+                ammo: None,
+                rounds: None,
+            },
+        );
+        scene.population_placements[body].fast_access = false;
+
+        frame(&mut scene);
+        let said: Vec<String> = scene.sound.voice_log()[before..].to_vec();
+        assert_eq!(
+            said.len(),
+            1,
+            "ровно одна реплика за кадр, в котором ствол попал в руку: {said:?}"
+        );
+        assert!(
+            said[0].starts_with("sounds/units/"),
+            "реплика тела берётся из `Scripts/species/sounds.txt`: {said:?}"
+        );
+        let scheme_names = scene
+            .sound_schemes
+            .cue(
+                &scene.population_placements[body].sys_name,
+                sound::EVENT_GOT_SHOTGUN,
+            )
+            .expect("строка схемы")
+            .names;
+        assert!(
+            scheme_names
+                .iter()
+                .any(|name| said[0] == sound::unit_variant_path(name)),
+            "прозвучал файл строки `got shotgun` этой схемы: {said:?} из {scheme_names:?}"
+        );
+
+        // ⭐ «Один раз» — бит на теле. Следующие кадры молчат, хотя ствол в руке всё тот же.
+        for _ in 0..3 {
+            frame(&mut scene);
+        }
+        assert_eq!(
+            scene.sound.voice_log().len(),
+            before + 1,
+            "фраза про оружие говорится один раз за жизнь тела на карте"
+        );
+        assert_eq!(
+            scene.population_placements[body].said_weapon_voices, 1,
+            "взведён бит 0 -- ветка дробовика `test cl, 1`"
         );
     }
 

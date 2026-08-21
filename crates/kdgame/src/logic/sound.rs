@@ -352,6 +352,81 @@ pub const TEAMMATE_DISMISS: &str = "dismiss:";
 /// Подключ ОТВЕТА остальных на уход. Шлётся каждому оставшемуся.
 pub const TEAMMATE_LEAVE: &str = "leave:";
 
+/// ⭐ Четыре строки таблицы звуков, которые тело говорит, когда в РУКЕ оказывается ствол
+/// подходящего класса. Порядок — тот, в каком их проверяет `sub_5805B0`, он же порядок битов
+/// [`WeaponVoice::bit`].
+///
+/// `[ДАН]` Записи `29`…`32` статической таблицы описаний событий `0x683E68` (шаг `0x48`):
+/// имя строки лежит В САМОЙ записи (`+0`, ASCII), подключа нет (`+0x1E` пустой), ключ банка
+/// (`+0x40`) равен `29`…`32`, а байт `+0x45` у всех четырёх — `1`, то есть реплика ПЛОСКАЯ
+/// ([`GROUP_CHARACTER_2D`]). Байты прочитаны из образа, не с псевдокода.
+pub const EVENT_GOT_ROCKET_LAUNCHER: &str = "got rocket launcher";
+/// См. [`EVENT_GOT_ROCKET_LAUNCHER`]; запись `30`, ключ банка `30`.
+pub const EVENT_GOT_AUTOCANNON: &str = "got autocannon";
+/// См. [`EVENT_GOT_ROCKET_LAUNCHER`]; запись `31`, ключ банка `31`.
+pub const EVENT_GOT_SHOTGUN: &str = "got shotgun";
+/// См. [`EVENT_GOT_ROCKET_LAUNCHER`]; запись `32`, ключ банка `32`.
+pub const EVENT_GOT_ENERGY_GUN: &str = "got energy gun";
+
+/// Одна ветка `sub_5805B0`: «бит не взведён И калибр равен константе → взвести бит и сказать».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeaponVoice {
+    /// Номер бита в маске «эту фразу тело уже говорило» — `test cl, 1|2|4|8`.
+    pub bit: u8,
+    /// Строка таблицы `Scripts/species/sounds.txt`.
+    pub event: &'static str,
+}
+
+/// ⭐ **Развилку решает КАЛИБР**, а не класс из `hold_type`.
+///
+/// `[ДИЗ]` `sub_5805B0` (`0x5805B0`), четыре ветки подряд одной формы:
+///
+/// ```text
+/// 0x5805C0  call 0x537860            ; v = *(ThingInfo + 148) -- колонка `caliber`
+/// 0x5805D0  test cl, 1               ; бит 0 уже взведён?
+/// 0x5805D5  ucomiss xmm0, [0x694AF4] ; 1.7999999523
+/// 0x5805E5  push 0x18                ; -> ключ банка 31, `got shotgun`
+/// 0x5805E9  test cl, 2 / 0x68335C    ; 1.1000000238 -> ключ 30, `got autocannon`
+/// 0x580602  test cl, 4 / 0x682300    ; 2.0          -> ключ 32, `got energy gun`
+/// 0x58061B  test cl, 8 / 0x6924E4    ; 3.0999999046 -> ключ 29, `got rocket launcher`
+/// 0x58063F  call 0x547660            ; sub_547660(человек, индекс)
+/// ```
+///
+/// Константы прочитаны из образа побайтово. Сравнение — точное равенство (`ucomiss`), поэтому
+/// здесь тоже `==`: разбор колонки даёт ровно тот же `f32`, что и константа в образе.
+///
+/// `[ДАН]` Подтверждение по данным `weapons.txt`: `1.8` несут `briggit`, `brooklin`, `motty`,
+/// `rk12`; `1.1` — `lok`, `beyker`, `mark8`, `mark21`, `simoto_m`, `simoto_mu`; `2.0` —
+/// `white_wolf`, `wolf2`, `wolf2_upg`; `3.1` — `energic`, `mark4`. Ровно по одному классу
+/// оружия на константу.
+#[must_use]
+pub fn weapon_voice(caliber: f32) -> Option<WeaponVoice> {
+    let voice = if caliber == 1.8 {
+        WeaponVoice {
+            bit: 0,
+            event: EVENT_GOT_SHOTGUN,
+        }
+    } else if caliber == 1.1 {
+        WeaponVoice {
+            bit: 1,
+            event: EVENT_GOT_AUTOCANNON,
+        }
+    } else if caliber == 2.0 {
+        WeaponVoice {
+            bit: 2,
+            event: EVENT_GOT_ENERGY_GUN,
+        }
+    } else if caliber == 3.1 {
+        WeaponVoice {
+            bit: 3,
+            event: EVENT_GOT_ROCKET_LAUNCHER,
+        }
+    } else {
+        return None;
+    };
+    Some(voice)
+}
+
 /// The playable side of `Muffle::ISound` for the game layer.
 ///
 /// The original throws the `IEmitter` away as soon as it has called `play()` (`sub_558870`
@@ -387,7 +462,11 @@ pub struct SoundBridge {
     /// Кубик реплик отряда — `rand()` MSVC, а не [`crate::logic::rng::Lehmer`]; почему именно он,
     /// написано у самого типа.
     voice_rng: crate::logic::rng::CrtRand,
-    /// Последние [`VOICE_LOG_LIMIT`] реплик очереди, В ПОРЯДКЕ ЗАПУСКА — диагностический шов.
+    /// Последние [`VOICE_LOG_LIMIT`] реплик банка, В ПОРЯДКЕ ЗАПУСКА — диагностический шов.
+    ///
+    /// Сюда попадает и очередь отряда ([`SoundBridge::pump_voice_queue`]), и плоские реплики,
+    /// звучащие сразу ([`SoundBridge::play_flat_cue`]): у них общий кубик и общий банк, а на
+    /// машине без звука ни то, ни другое иначе не наблюдается.
     ///
     /// Заведён потому, что проверить порядок иначе нечем: очередь опустошается за несколько кадров,
     /// а слушать её обязан владелец, и просить его считать «сколько из пяти отозвалось» — не
@@ -488,19 +567,60 @@ impl SoundBridge {
     ///
     /// Отвечает, поставлена ли реплика в очередь.
     pub fn enqueue_teammate_cue(&mut self, cue: &SoundCue) -> bool {
-        if cue.names.is_empty() {
-            return false;
-        }
-        let chance = cue.percent as f32 * 0.01;
-        if chance <= self.voice_rng.next_unit() {
-            return false;
-        }
-        let index = self.voice_rng.next_rand() as usize % cue.names.len();
-        let Some(variant) = cue.path(index) else {
+        let Some(variant) = self.roll_cue(cue) else {
             return false;
         };
         self.queue.push_back(variant);
         true
+    }
+
+    /// Два броска `sub_445AD0` подряд — «звучать ли» и «какой файл», — отданные наружу одним
+    /// именем, потому что через них проходит КАЖДОЕ событие звукового банка, а не только реплики
+    /// отряда: `sub_444510` разводит события по трём веткам (`19`…`22` — очередь, `3`/`4`/`35`/`37`
+    /// — сразу, остальные — с проверкой приоритета), и `sub_445AD0` стоит в конце всех трёх.
+    fn roll_cue(&mut self, cue: &SoundCue) -> Option<String> {
+        if cue.names.is_empty() {
+            return None;
+        }
+        let chance = cue.percent as f32 * 0.01;
+        if chance <= self.voice_rng.next_unit() {
+            return None;
+        }
+        let index = self.voice_rng.next_rand() as usize % cue.names.len();
+        cue.path(index)
+    }
+
+    /// ⭐ Событие банка с ПЛОСКОЙ репликой (`+0x45 == 1` в записи таблицы `0x683E68`): бросить
+    /// кубик и сыграть сразу, без очереди и без позиции — [`GROUP_CHARACTER_2D`].
+    ///
+    /// Так звучат четыре фразы «взял оружие» ([`weapon_voice`]). Очередь им не положена: в
+    /// `sub_444510` ветка `deque` отведена ровно четырём событиям отряда (`19`…`22`), а эти
+    /// уходят в общую.
+    ///
+    /// ⚠️ Чего здесь НЕТ: проверки приоритета. Оригинал в общей ветке сравнивает `Priority`
+    /// новой реплики с той, что звучит у тела сейчас (`sub_444510`: `*(this+7)` против
+    /// `*(cue+64)`), и молчит, если текущая важнее. У порта «текущей реплики тела» не существует
+    /// вовсе — это касается и `death`, и `hurt`, то есть дыра не этой задачи. Записано в
+    /// `oracle/KNOWN_DIVERGENCES.md`.
+    pub fn play_flat_cue(&mut self, cue: &SoundCue) -> bool {
+        let Some(variant) = self.roll_cue(cue) else {
+            return false;
+        };
+        let started = match muffle::Sound::with(|sound| {
+            sound.create_emitter_variant(GROUP_CHARACTER_2D, &variant)
+        }) {
+            Some(Some(mut emitter)) => {
+                emitter.play();
+                self.active.push(emitter);
+                true
+            }
+            _ => false,
+        };
+        if self.voice_log.len() == VOICE_LOG_LIMIT {
+            self.voice_log.remove(0);
+        }
+        self.voice_log.push(variant);
+        started
     }
 
     /// ≙ насос `sub_44A6A0`: если очередь не пуста и предыдущая реплика доиграла — начать
@@ -769,6 +889,61 @@ mod tests {
         assert_eq!(parse_cue("a=40", "").unwrap().percent, 40);
         // No number at all reads as 0, not as "always".
         assert_eq!(parse_cue("a=%", "").unwrap().percent, 0);
+    }
+
+    /// Четыре ветки `sub_5805B0` и их биты. Значения калибров берутся ИЗ ШИПНУТОЙ ТАБЛИЦЫ той же
+    /// строкой, что и разбор колонки, — если бы `1.8` в файле и константа `0x694AF4` в образе
+    /// разошлись хоть на бит, `ucomiss` не совпал бы и оригинал молчал бы тоже.
+    #[test]
+    fn the_caliber_fork_of_sub_5805b0_names_four_rows_and_four_bits() {
+        let shotgun = weapon_voice("1.8".parse().unwrap()).expect("1.8");
+        assert_eq!(shotgun.event, EVENT_GOT_SHOTGUN);
+        assert_eq!(shotgun.bit, 0);
+        let autocannon = weapon_voice("1.1".parse().unwrap()).expect("1.1");
+        assert_eq!(autocannon.event, EVENT_GOT_AUTOCANNON);
+        assert_eq!(autocannon.bit, 1);
+        let energy = weapon_voice("2.0".parse().unwrap()).expect("2.0");
+        assert_eq!(energy.event, EVENT_GOT_ENERGY_GUN);
+        assert_eq!(energy.bit, 2);
+        let rocket = weapon_voice("3.1".parse().unwrap()).expect("3.1");
+        assert_eq!(rocket.event, EVENT_GOT_ROCKET_LAUNCHER);
+        assert_eq!(rocket.bit, 3);
+        // Все четыре бита разные — иначе «сказал один раз» гасило бы чужую фразу.
+        let bits: std::collections::BTreeSet<u8> =
+            [shotgun.bit, autocannon.bit, energy.bit, rocket.bit].into();
+        assert_eq!(bits.len(), 4);
+        // Любой другой калибр шипнутой таблицы фразы не рождает: `ucomiss` — точное равенство.
+        for other in ["0.4", "0.6", "1.2", "1.6", "2.1", "2.3", "2.4", "5.0"] {
+            assert_eq!(weapon_voice(other.parse().unwrap()), None, "{other}");
+        }
+    }
+
+    /// Строки существуют в шипнутой таблице, и у Джоба они не пустые — тот самый замер владельца
+    /// («Джоб один раз говорит фразу, когда даёшь ему дробовик»).
+    #[test]
+    fn the_shipped_table_has_the_four_got_weapon_rows() {
+        let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
+            return;
+        };
+        let path = std::path::Path::new(&root)
+            .join("Data_unpacked/kdr_scripts/Scripts/species/sounds.txt");
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
+        let text: String = bytes.iter().map(|&b| b as char).collect();
+        let schemes = SoundSchemes::parse(&text);
+        let job = schemes.cue("job", EVENT_GOT_SHOTGUN).expect("job/shotgun");
+        assert_eq!(job.names, ["job/shotgun_01", "job/shotgun_02"]);
+        assert_eq!(job.percent, 100);
+        for event in [
+            EVENT_GOT_ROCKET_LAUNCHER,
+            EVENT_GOT_AUTOCANNON,
+            EVENT_GOT_SHOTGUN,
+            EVENT_GOT_ENERGY_GUN,
+        ] {
+            assert!(schemes.cue("job", event).is_some(), "job/{event}");
+            assert!(schemes.cue("player", event).is_some(), "player/{event}");
+        }
     }
 
     #[test]
