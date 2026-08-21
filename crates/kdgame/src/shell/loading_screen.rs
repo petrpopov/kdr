@@ -45,7 +45,6 @@ use crate::level::load_progress::{
 };
 use crate::level::scene::{DebugOptions, GameScene, LoadProgressSink};
 use crate::logic::levels::LevelTable;
-use crate::logic::rng::Lehmer;
 use crate::logic::str_res::{format1, StringTable};
 use crate::model::font::Font;
 use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
@@ -127,20 +126,22 @@ pub fn shipped_pick(count: usize, draw: usize) -> usize {
 
 /// Тот же выбор, но с настоящим розыгрышем.
 ///
-/// ⚠️ **Розыгрыш — ПОРТА, а не оригинала.** `sub_473FE0` зовёт CRT'шный `rand()` через IAT, а у
-/// порта есть [`Lehmer`], чьё отношение к `sub_50B750` явно не разрешено (док-модуль
-/// `crate::logic::rng`). Значит расходится число, а не арифметика над ним; ровно та же оговорка
-/// стоит у `HiddenMovementScreen::pick_backdrop`.
+/// ⭐ **2026-08-21: жребий тот же, что у оригинала.** `sub_473FE0` зовёт CRT'шный `rand()` через
+/// IAT `0x681248`, и порт теперь зовёт ОБЩИЙ `rand()` ([`crate::logic::rng::crt_rand`]) вместо
+/// собственного потока с посевом по часам. Деление одно и делает его [`shipped_pick`].
 ///
 /// `None` только на пустом списке: рисовать нечего.
-pub fn pick_picture(files: &[String], rng: &mut Lehmer) -> Option<usize> {
+#[must_use]
+pub fn pick_picture(files: &[String]) -> Option<usize> {
     if files.is_empty() {
         return None;
     }
+    // Ветка «один файл» жребия не тратит: у оригинала на ней деления нет вовсе, а зовётся ли там
+    // `rand()`, дизассемблер не снимал (UNRESOLVED-4 отчёта `recon-loading-screen.md`).
     let draw = if files.len() <= 1 {
         0
     } else {
-        rng.next_below((files.len() - 1) as u32) as usize
+        crate::logic::rng::crt_rand() as usize
     };
     Some(shipped_pick(files.len(), draw))
 }
@@ -239,22 +240,18 @@ impl LoadingScreen {
     /// # Errors
     /// [`LoadProgressError`], если `Scripts/loadprogress.txt` не читается или в нём нет ключа:
     /// диапазоны — единственное, без чего полосе некуда ехать.
-    pub fn open(
-        assets: &Assets,
-        level: &str,
-        rng: &mut Lehmer,
-    ) -> Result<LoadingScreen, LoadProgressError> {
+    pub fn open(assets: &Assets, level: &str) -> Result<LoadingScreen, LoadProgressError> {
         let ranges = LoadProgressRanges::load(assets)?;
         let rect = ProgressRect::load(assets)?;
         let (backgrounds, fills) = loading_pictures(assets);
-        let choose = |files: Vec<String>, rng: &mut Lehmer| -> String {
-            match pick_picture(&files, rng) {
+        let choose = |files: Vec<String>| -> String {
+            match pick_picture(&files) {
                 Some(index) => files[index].clone(),
                 None => String::new(),
             }
         };
-        let background_logical = choose(backgrounds, rng);
-        let fill_logical = choose(fills, rng);
+        let background_logical = choose(backgrounds);
+        let fill_logical = choose(fills);
         let strings = std::fs::read(assets.asset("Scripts/Logic/str_res.txt"))
             .ok()
             .and_then(|bytes| StringTable::parse("str_res.txt", &bytes).ok())
@@ -461,17 +458,11 @@ impl LoadingScreen {
     }
 }
 
-/// Семя розыгрыша картинок — стенные часы.
-///
-/// ⚠️ **[ВЫВОД ПОРТА].** `sub_473FE0` зовёт CRT'шный `rand()`, а откуда и когда оригинал вызывает
-/// `srand`, разведкой не снято. Постоянное семя (как у [`crate::level::scene`]'s
-/// `level_population_seed`) здесь было бы прямой ошибкой поведения: игрок увидел бы на одной карте
-/// один и тот же фон всегда, а разбор говорит «случайный». Часы — минимальный честный источник.
-fn wall_clock_seed() -> u32 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |since| since.subsec_nanos() ^ (since.as_secs() as u32))
-}
+// ⛔ Собственного семени «по часам» у экрана больше НЕТ (2026-08-21). Оно стояло на записи
+// «откуда оригинал зовёт `srand`, не снято»; проверка образа показала, что `srand` в импортах
+// `kdgame.exe` отсутствует вовсе, то есть `rand()` стартует с единицы и его поток общий на всю
+// игру — [`crate::logic::rng::crt_rand`]. Картинка на экране загрузки поэтому зависит от того,
+// сколько бросков сделали до неё звук и болтовня, а не от часов.
 
 /// ⭐ **Шов, ради которого раунд и заводился: блокирующая загрузка с ЖИВЫМ экраном.**
 ///
@@ -509,8 +500,7 @@ pub fn with_loading_screen<T>(
     if let Some(presenter) = present.as_deref_mut() {
         presenter.present(&stand_by_frame(assets));
     }
-    let mut rng = Lehmer::new(wall_clock_seed());
-    let mut screen = match LoadingScreen::open(assets, level, &mut rng) {
+    let mut screen = match LoadingScreen::open(assets, level) {
         Ok(screen) => Some(screen),
         Err(error) => {
             // Диапазоны -- единственное, без чего полосе некуда ехать. Загрузку это не отменяет:
@@ -921,16 +911,16 @@ ld_levelstart\tСтарт уровня\t\r\n";
         let files: Vec<String> = (0..10)
             .map(|index| format!("loading_0{index}.tga"))
             .collect();
-        let mut rng = Lehmer::new(2026);
+        crate::logic::rng::crt_srand(2026);
         let mut seen = std::collections::BTreeSet::new();
         for _ in 0..500 {
-            let index = pick_picture(&files, &mut rng).expect("непустой список");
+            let index = pick_picture(&files).expect("непустой список");
             assert!(index < files.len() - 1);
             seen.insert(index);
         }
         assert_eq!(seen, (0..9).collect(), "все девять достижимых выпадают");
-        assert_eq!(pick_picture(&[], &mut rng), None);
-        assert_eq!(pick_picture(&["one.tga".to_owned()], &mut rng), Some(0));
+        assert_eq!(pick_picture(&[]), None);
+        assert_eq!(pick_picture(&["one.tga".to_owned()]), Some(0));
     }
 
     // -- полоса --------------------------------------------------------------------------------
@@ -1285,10 +1275,10 @@ ld_levelstart\tСтарт уровня\t\r\n";
         );
         assert!(fills[3].ends_with("progress_04.tga"), "{fills:?}");
         // ⛔ Ровно эти два файла оригинал не показывает никогда.
-        let mut rng = Lehmer::new(11);
+        crate::logic::rng::crt_srand(11);
         for _ in 0..200 {
-            assert_ne!(pick_picture(&backgrounds, &mut rng), Some(9));
-            assert_ne!(pick_picture(&fills, &mut rng), Some(3));
+            assert_ne!(pick_picture(&backgrounds), Some(9));
+            assert_ne!(pick_picture(&fills), Some(3));
         }
     }
 
@@ -1301,8 +1291,8 @@ ld_levelstart\tСтарт уровня\t\r\n";
             return;
         };
         let assets = Assets::new(base);
-        let mut rng = Lehmer::new(4);
-        let mut screen = LoadingScreen::open(&assets, "h_house", &mut rng).expect("экран");
+        crate::logic::rng::crt_srand(4);
+        let mut screen = LoadingScreen::open(&assets, "h_house").expect("экран");
         assert_eq!(screen.rect(), shipped_rect());
         assert_eq!(screen.level_name(), "Жилая зона");
         let (background, fill) = screen.pictures();

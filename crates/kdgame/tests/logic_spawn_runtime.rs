@@ -178,7 +178,23 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     // `jack_run` zone (`jack`/`young_people`, one hex). Each loser is a genuine, reproducible
     // `NoSpace { wanted: 1, placed: 0 }` -- a real shipped-data fact (more candidate occupants than
     // seats), not a port bug, and not silenced by `dont.spawn.if.no_space` (blank on all of them).
-    assert_eq!(total_placed, 113);
+    //
+    //
+    // ⭐ Пятая потеря — БЕЗ жалобы, и это правильно: на `h_house` из двух `armored_vechicle`
+    // (`dont.spawn.if.no_space = yes`) в этом проходе садится один. Проверка «клетка свободна» у
+    // техники смотрит ВЕСЬ след (`sub_54E3B0` передаёт слоту 8 код размера из `tech.txt`, см.
+    // `spawn_runtime::draw_free_hex`), а секция `people` идёт по таблице раньше и уже посадила три
+    // `specops` в ту же зону `cyberspider` — 19 свободных клеток второму автобусу не остаётся.
+    // Флаг `yes` на этой строке ровно для такого случая и стоит, поэтому жалоб по-прежнему 4.
+    //
+    // ⚠️ В ЖИВОЙ игре этого не происходит: строки с пустой фазой уровень не сажает вовсе, их
+    // ставит вступительная сцена, и там `spawnz(armored_vechicle)` идёт ДО `spawnz(specops)`
+    // (`Scripts/acts/__sys.act`). Этот проход — искусственный «посадить всё скриптовое разом».
+    //
+    // ⛔ И это НЕ повод «починить» порядок секций мимоходом: у оригинала он ТЕХНИКА → люди →
+    // торговцы (`sub_549BC0`), правка проверена и ОТКАЧЕНА 2026-08-21 — она останавливает всех
+    // ботов `china_town`, и почему, пока не разобрано. Отдельная строка в `PLAN.md`.
+    assert_eq!(total_placed, 112);
     assert_eq!(
         all_problems.len(),
         4,

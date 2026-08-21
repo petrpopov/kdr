@@ -63,7 +63,22 @@ fn load(level: &str) -> Option<GameScene> {
     let maps = maps_dir();
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).ok()?;
     let assets = Rc::new(Assets::new(base));
+    // ⭐ 2026-08-21: живая игра сеет генератор расстановки часами, как движок
+    // (`kdgame::logic::rng`), то есть каждый запуск ставит тела иначе. Проверке, которая ведёт
+    // бойца по КОНКРЕТНОЙ карте, нужна одна и та же раскладка — закрепляем её по имени уровня.
+    kdgame::logic::rng::pin_seed(Some(level_seed(level)));
     GameScene::load_from_bytes(assets, level, &bytes).ok()
+}
+
+/// Стабильное зерно на имя уровня — FNV-1a, как и прежний `level_population_seed` сцены. Число
+/// значения не имеет, важно только, что оно одно и то же от прогона к прогону.
+fn level_seed(level: &str) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in level.bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
 }
 
 /// Runs one map's own walk-to-completion: selects the first `team == player` `Section::People`
@@ -734,7 +749,12 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
     scene.debug_set_cursor_hex(Some(target_hex));
     let layers = scene.grid_overlay_layers();
     let front_after = layers.front.len();
-    let hops = u32::try_from(layers.path.len()).unwrap();
+    // ⚠️ Число шагов берётся у САМОЙ сцены, а не из длины слоя `path`. Слой 0 принадлежит идущему
+    // телу, и сразу после ходьбы там лежит ПРОЙДЕННЫЙ маршрут, а не маршрут от новой клетки до
+    // курсора — на этом проверка и краснела (`GameScene::debug_cursor_route_hexes`).
+    let hops = scene
+        .debug_cursor_route_hexes()
+        .expect("a route to the cursor");
     let cost = scene.cursor_route_cost().expect("a priced route");
     eprintln!(
         "{level}: after walking, {live_mp} of {fresh_turn_mp} MP left; move-range border \
@@ -1473,12 +1493,15 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
 /// moment it landed, this file's helpers started picking targets on the far side of shut doors and
 /// eleven tests failed on a bare `assert!(scene.is_moving())`.
 ///
-/// The measurement below is the whole story, and it is why the old target hex `2062` cannot come
-/// back: body #0 stands on hex `2567`, INSIDE a room whose only exit is the single hex `door05`
-/// occupies. `2062` is not itself sealed -- it is ordinary floor 69 hops away, on the far side of
-/// that one doorway. Nothing about it is reachable while the door is shut, and the port shutting it
+/// The measurement below is the whole story: body #0 stands on hex `1631`, and hex `2791` is
+/// ordinary floor 52 hops away, on the far side of the single hex `door05` occupies. It is not
+/// itself sealed -- nothing about it is reachable while that door is shut, and the port shutting it
 /// is correct (`0x43623B`-`0x43626F` calls `sub_437170` with flag `0`, and `0x437242`-`0x43724B`
 /// makes flag `0` mean cost `100`).
+///
+/// ⚠️ **Числа пересняты 2026-08-21.** Прежние (`START` `2567`, цель `2062`, 46 досягаемых клеток)
+/// снимались до того, как расстановку стал вести генератор движка: тело №0 садилось в другую
+/// клетку зоны `player`, и с неё карта выглядела иначе. Смысл проверки не менялся.
 ///
 /// This test fails if `seal_all` is ever dropped from the load path again, and it fails loudly
 /// rather than as a movement test that mysteriously stopped moving.
@@ -1498,8 +1521,8 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     // What a test would get by re-sealing the raw file itself: the level with every door open.
     let doors_open = SealedGrid::seal(raw.clone());
 
-    const START: usize = 2567;
-    const OLD_TARGET: usize = 2062;
+    const START: usize = 1631;
+    const OLD_TARGET: usize = 2791;
     assert_eq!(
         scene.population_placements()[0].hex,
         START,
@@ -1517,18 +1540,17 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     };
     assert_eq!(
         count(&doors_open),
-        (2168, Some(69)),
-        "with the doors open (the re-seal a test must NOT use) the old target is 69 hops away"
+        (2168, Some(52)),
+        "with the doors open (the re-seal a test must NOT use) the target is 52 hops away"
     );
     assert_eq!(
         count(scene_grid),
-        (46, None),
-        "the scene's own grid has the doors shut, and the old target is on the other side of one"
+        (1785, None),
+        "the scene's own grid has the doors shut, and the target is on the other side of one"
     );
 
     // The cut is ONE doorway, not the furniture and not a ring of overlapping footprints: sealing
-    // `door05` alone costs 2084 of the 2122 lost hexes, and the other 68 registered objects
-    // together cost the remaining 38.
+    // `door05` alone already takes the target away, and it is a single hex of doorway.
     let doors = Doors::from_grid(scene_grid);
     let mut only_door05 = SealedGrid::seal(raw.clone());
     write_edges(
@@ -1537,7 +1559,7 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
         false,
     );
     assert_eq!(doors.cells().cells("door05").len(), 1, "one hex of doorway");
-    assert_eq!(count(&only_door05), (84, None));
+    assert_eq!(count(&only_door05), (2083, None));
 
     // ...and the old target is not a sealed cell itself. It is plain floor behind a shut door, so
     // "unreachable" here is the engine's answer, not a footprint the port invented.
@@ -1946,30 +1968,46 @@ fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
     }
     // (map, sys_name, why) -- found by scanning the shipped spawn tables, see
     // `tests/logic_movepoints.rs`'s own corpus verdict test for the full per-species breakdown.
+    //
+    // ⚠️ Четвёртое поле — «строку надо ПОСТАВИТЬ скриптом». У `bik14` в `police_dept.txt` ячейка
+    // фазы ПУСТАЯ, а пустая фаза — селектор `spawnz` (`phase_matches` при `-1`), то есть загрузка
+    // уровня такое тело не сажает никогда и искать его в `load()` было ошибкой самой проверки.
+    // Ставим его тем же путём, каким его ставит игра, — слотом 12 `sub_54B490`.
     let cases = [
         (
             "crossroad",
             "spacemarine",
             "wears armor_5 = armor(mars_dril_m2), whose armors.txt `suit` cell reads `scuba`",
+            false,
         ),
         (
             "police_dept",
             "bik14",
             "carries an autocannon (white_wolf) -- and its species big_rat.txt DOES have an \
              Autocannon Run clip, so only the class term refuses it",
+            true,
         ),
         (
             "bar",
             "gaper_high_sit",
             "species bardrinker.txt has no Run clips at all",
+            false,
         ),
     ];
     let mut exercised = 0usize;
-    for (level, sys_name, why) in cases {
+    for (level, sys_name, why, scripted) in cases {
         let Some(mut scene) = load(level) else {
             eprintln!("{level}: failed to load, skipping");
             continue;
         };
+        if scripted {
+            use kdgame::logic::pol::world::ScriptWorld;
+            let seated = scene.spawn_by_sys_id(sys_name);
+            assert!(
+                seated > 0,
+                "{level}: spawnz({sys_name}) не посадил ни одного тела -- строка таблицы изменилась"
+            );
+        }
         let Some((index, hex)) = first_body(&scene, |placement| placement.sys_name == sys_name)
         else {
             panic!("{level}: no placed body called {sys_name:?} -- the spawn corpus changed shape");

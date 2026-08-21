@@ -445,7 +445,6 @@ pub struct SoundBridge {
     /// прямой `Stop` — и освобождает дескриптор. Разбор:
     /// `docs/audit/recon-l1-l2b-dialog-window-and-voice.md` §2.
     speech: Option<Speech>,
-    rng: crate::logic::rng::Lehmer,
     /// ⭐ **Единственная ПОСЛЕДОВАТЕЛЬНАЯ очередь звука в игре** — реплики о составе отряда.
     ///
     /// `sub_444510` кладёт их в `deque`, а насос `sub_44A6A0` запускает следующую только когда
@@ -459,9 +458,6 @@ pub struct SoundBridge {
     /// Та реплика, что звучит сейчас, — и её голос, если звуковую систему удалось поднять.
     /// `voice == None` (нет устройства, тест) означает «доиграла мгновенно»: ждать нечего.
     current: Option<Speech>,
-    /// Кубик реплик отряда — `rand()` MSVC, а не [`crate::logic::rng::Lehmer`]; почему именно он,
-    /// написано у самого типа.
-    voice_rng: crate::logic::rng::CrtRand,
     /// Последние [`VOICE_LOG_LIMIT`] реплик банка, В ПОРЯДКЕ ЗАПУСКА — диагностический шов.
     ///
     /// Сюда попадает и очередь отряда ([`SoundBridge::pump_voice_queue`]), и плоские реплики,
@@ -490,25 +486,18 @@ struct Speech {
     voice: Option<muffle::Emitter>,
 }
 
-/// Seed of the bridge's OWN generator. It is deliberately separate from the scene's
-/// [`crate::logic::rng::Lehmer`]: which clip of a cue plays, and whether its percentage lets it
-/// play at all, are rolled somewhere this port has not found (`sub_447440` stores the percentage
-/// next to the name list; the site that consumes it is not identified). Rolling those off the
-/// scene's generator would shift every subsequent shot, panic and scatter roll — an audible
-/// feature would silently change the game's arithmetic. This keeps the two streams apart.
-const SOUND_SEED: u32 = 0x5344_4E53; // "SDNS"
-
+/// ⛔ **У моста больше нет своего генератора.** Оба его броска — «звучать ли» и «какой файл» —
+/// идут из общего `rand()` библиотеки ([`crate::logic::rng::crt_rand`]), потому что именно оттуда
+/// их берёт `sub_445AD0`: `call 0x4FAB30` (это `rand() * 1/32767`) и `call [0x681248]` (`rand()`).
+/// Прежнее зерно `SOUND_SEED` было выдумкой порта и держалось на записи «место, читающее процент,
+/// не найдено»; место нашлось, и это `sub_445AD0`.
 impl Default for SoundBridge {
     fn default() -> Self {
         SoundBridge {
             active: Vec::new(),
             speech: None,
-            rng: crate::logic::rng::Lehmer::new(SOUND_SEED),
             queue: std::collections::VecDeque::new(),
             current: None,
-            // Оригинал `srand()` не зовёт вовсе (импорта нет), то есть стартует с зерна `1` —
-            // как и всякая программа MSVC, не засеявшая генератор.
-            voice_rng: crate::logic::rng::CrtRand::new(1),
             voice_log: Vec::new(),
         }
     }
@@ -534,15 +523,13 @@ impl SoundBridge {
     ///
     /// A cue with `percent == 0` never plays — the shipped file writes a number on every cell it
     /// means, and a missing one is not "always".
+    ///
+    /// ⭐ **2026-08-21: кубик тут ТОТ ЖЕ, что у реплик отряда** — [`Self::roll_cue`], то есть пара
+    /// бросков `sub_445AD0` из общего потока `rand()`. Раньше здесь стоял свой `Lehmer` с
+    /// собственным зерном `SOUND_SEED`; это была выдумка порта, записанная в `KNOWN_DIVERGENCES.md`
+    /// как долг, и оба места на самом деле — один и тот же конец `sub_444510`.
     pub fn play_cue(&mut self, cue: &SoundCue, position: [f32; 3]) -> bool {
-        if cue.names.is_empty() || cue.percent <= 0 {
-            return false;
-        }
-        if cue.percent < 100 && self.rng.next_below(100) >= cue.percent as u32 {
-            return false;
-        }
-        let index = self.rng.next_below(cue.names.len() as u32) as usize;
-        let Some(variant) = cue.path(index) else {
+        let Some(variant) = self.roll_cue(cue) else {
             return false;
         };
         self.emit_at(GROUP_CHARACTER, &variant, position)
@@ -583,10 +570,10 @@ impl SoundBridge {
             return None;
         }
         let chance = cue.percent as f32 * 0.01;
-        if chance <= self.voice_rng.next_unit() {
+        if chance <= crate::logic::rng::crt_rand_unit() {
             return None;
         }
-        let index = self.voice_rng.next_rand() as usize % cue.names.len();
+        let index = crate::logic::rng::crt_rand() as usize % cue.names.len();
         cue.path(index)
     }
 

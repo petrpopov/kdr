@@ -1085,17 +1085,18 @@ divergences worth recording separately here:
   it is the reasoning a future session should not redo — struck only where it claims the algorithm
   is unrecovered. Left as found by the 2026-08-08 audit (`docs/audit/m4-characters.md` F9); not
   touched by the 2026-08-08 M6 wave.
-- **The Lehmer/Park–Miller generator is a single stream, not the original's likely two independent
-  ones.** `sub_510C20`'s real-valued and integer-valued forms read two different globals
-  (`dword_702B50` / `dword_702B40`) in the decompile, suggesting two separately-seeded generator
-  instances rather than one shared stream feeding both. `logic::rng::Lehmer` is deliberately one
-  stream (`next_below` draws from the same state `next_f32` does, via honest rejection sampling
-  rather than a biased `% n` — see the module doc). This means a replay built on this module cannot
-  be expected to reproduce the original's exact random call sequence; every individual draw is
-  still properly uniform over its stated range, but not a byte-exact stand-in for the original's
-  two streams. The generator's exact seed source at level load (`sub_510BE0`'s caller chain) is
-  also unread — `Lehmer::new` takes an explicit seed for this reason, and nothing in this port
-  invents a "the game always starts from seed X" claim it cannot back up.
+- ~~**The Lehmer/Park–Miller generator is a single stream, not the original's likely two independent
+  ones.**~~ **ЗАКРЫТО 2026-08-21.** Разведка сняла оба потока и их посев целиком, и порт теперь
+  повторяет их: `logic::rng::Lehmer` держит ДВА состояния (`dword_702B44` целочисленное,
+  `dword_702B4C` вещественное), целочисленный жребий воспроизводит `sub_510C20` → `sub_50B750` →
+  `sub_50B8E0` шаг в шаг (включая «`n <= 1` не тратит жребий»), вещественный — `sub_510BE0`.
+  Посев: вещественный поток всегда стартует с `1`, целочисленный — `time64(NULL) % 0x7FFFFFFF`,
+  обе функции стоят в таблице статической инициализации C++ (`0x681D78`/`0x681D7C`, `_initterm`
+  из `MSVCR110.dll`). ⇒ расстановка у оригинала НЕ повторяется от запуска к запуску, и у порта
+  теперь тоже. Подробности и адреса — модульный док `crate::logic::rng`.
+  ⚠️ Осталось: у порта живут ОТДЕЛЬНЫЕ потоки под болтовню (`CHATTER_SEED`), звук
+  (`sound::SOUND_SEED`) и экран загрузки; у движка это один общий объект. Каждый из них помечен
+  на месте.
 - ~~**The 7-column equipment mapping is inferred by meaning, not measured.**~~ **SUPERSEDED, see
   `logic/death.rs`'s module doc (`§ Which group is which pocket`).** The original's 7
   equipment columns (`implants, grenades, weapons, knee_left, knee_right, armour, ammunition`) and
@@ -1204,14 +1205,11 @@ Turns M4.5's one hardcoded `player` body into the level's real population: every
 `crate::logic::spawn_runtime::populate` places, deduplicated by skin into `CharacterKind`s and
 drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate scope cuts:
 
-- **Two spawn passes, one RNG stream, a port-invented seed.** `load_population` runs `populate`
-  twice — `phase == -1` (the level-load sentinel: entries with an empty `phase` list) then the
-  caller's own campaign phase (`phase.unwrap_or(0)` when no `-phase` override was given) — against
-  the SAME `Lehmer` stream, seeded by `level_population_seed` (an FNV-1a hash of the level name).
-  **This seed is not a recovered fact**: the original's real seeding source at level load is
-  unresolved (`logic::rng::Lehmer::new`'s own doc); a level-name-derived seed only guarantees a
-  given map's population (and which clip each body starts on) is reproducible run to run, which is
-  what captures/tests need — it is not a claim about what the original's RNG state actually was.
+- ~~**Two spawn passes, one RNG stream, a port-invented seed.**~~ **ЗАКРЫТО.** Проход остался
+  один (2026-08-18), а зерно из имени уровня убрано 2026-08-21: генератор один на весь запуск,
+  приезжает на новую карту вместе с отрядом и камерой (`Incoming::rng`), а на первой карте
+  заводится от часов, как у движка. Повторяемость, которая нужна снимкам и проверкам, даёт
+  отладочный флаг ПОРТА `-rngseed N` (`logic::rng::pin_seed`).
 - **Measured population, phase 0:** `h_house` places **26** `Section::People` bodies (5
   `Section::Vehicles`/tech, 0 traders). Across all 31 shipped levels with a `Scripts/Spawn/` table:
   **735** people bodies, **194** tech bodies, **15** traders (`tests/logic_population.rs`, printed
@@ -3396,10 +3394,11 @@ Recon: `docs/audit/recon-sound-danger-respawn.md` §1 plus this task's own readi
    because 97 of the 112 column headers of `sounds.txt` are `sys_name` values verbatim. The call
    that hands `sub_447440` its scheme name was not read. A body whose name matches no column is
    simply mute.
-3. **The percentage roll.** `sub_447440` stores the `= NN%` next to the name list; the site that
-   consumes it was not found. The port rolls it — and picks which of the listed clips plays — from
-   a generator of its OWN (`sound::SOUND_SEED`), deliberately not the scene's `Lehmer`, so that
-   adding sound cannot shift a single shot, panic or scatter roll.
+3. ~~**The percentage roll.**~~ **Закрыто 2026-08-21.** Место, читающее процент, нашлось — это
+   `sub_445AD0`, конец всех трёх веток `sub_444510`: сперва `sub_4FAB30` (`rand() * 1/32767`)
+   против `процент * 0.01`, затем `rand() % количество имён`. Порт теперь идёт тем же путём
+   (`SoundBridge::roll_cue` на общем `logic::rng::crt_rand`), а собственного зерна `SOUND_SEED`
+   у моста больше нет.
 4. **The listener.** Nothing was read that moves it; the port pins it to the camera. Left at the
    origin every 3-D group's `distance 20.0 100.0` would silence the whole map, so this is stated
    rather than skipped.
@@ -5541,12 +5540,13 @@ cell_y)` рядом с предметом») была неверна в РЕЦЕ
 
 ### Прочее по этому экрану
 
-* ⚠️ **Розыгрыш картинки — генератор ПОРТА.** Арифметика выбора воспроизведена вместе с родным
-  багом `rand() % (n − 1)` (последний файл списка не выпадает никогда: `loading_09.tga` и
-  `progress_04.tga`), но само случайное число даёт `logic::rng::Lehmer`, чьё отношение к
-  `sub_50B750` не разрешено. Та же оговорка уже стоит у `HiddenMovementScreen::pick_backdrop`.
-  Сам `n − 1` снят с ПСЕВДОКОДА `sub_473FE0`; дизассемблер блока не снимался
-  (UNRESOLVED-4 отчёта `docs/audit/recon-loading-screen.md`).
+* ~~**Розыгрыш картинки — генератор ПОРТА.**~~ **Закрыто 2026-08-21.** Число даёт тот же
+  `rand()`, что и оригинал (`logic::rng::crt_rand`): импорта `srand` в образе нет, поток стартует
+  с единицы и общий на всю игру. Родной баг `rand() % (n − 1)` (последний файл списка не выпадает
+  никогда: `loading_09.tga` и `progress_04.tga`) воспроизведён по-прежнему. Сам `n − 1` снят с
+  ПСЕВДОКОДА `sub_473FE0`; дизассемблер блока не снимался — это и остаётся оговоркой
+  (UNRESOLVED-4 отчёта `docs/audit/recon-loading-screen.md`), как и то, зовётся ли `rand()` на
+  ветке с одним файлом.
 * ⚠️ **Порядок перечисления каталога — лексикографический, и это вывод порта.** Оригинал берёт
   порядок `FindFirstFile`; у порта каталог — оверлейный индекс, и `Assets::list_directory`
   сортирует. От порядка зависит, КАКОЙ файл станет последним и потому недостижимым.
@@ -5965,14 +5965,12 @@ alignment(samlee,player,enemy)` снимал бы у игрока 500 опыта
 игра продолжается. `[ДАН]` `wingame` срабатывает в кампании один раз (`__sys.act:792`),
 `loosegame` — ни разу.
 
-### ⚠️ Посев `spawnz` выведен, а не взят из генератора сцены
+### ~~⚠️ Посев `spawnz` выведен, а не взят из генератора сцены~~ — ЗАКРЫТО 2026-08-21
 
-Чем оригинал засевает свои генераторы, не установлено (заметка разведки `0x510BE0`) — у порта на
-загрузке уровня посев выводится из имени карты (`level_population_seed`). Для скриптового посева
-взять то же число нельзя (два `spawnz` подряд дали бы одинаковые розыгрыши), а брать номер из
-`GameScene::rng` **запрещено измерением**: это генератор всех боевых и ИИ-решений, и один снятый
-с него номер сдвигает весь дальнейший поток уровня (замер: тест гражданского хода на `china_town`).
-Посев скриптового прохода = посев уровня + число уже стоящих тел.
+Своего посева у скриптовой расстановки больше нет: `spawnz` тянет числа из `GameScene::rng`, то
+есть из ТОГО ЖЕ потока, что и всё остальное. Так устроен движок — генератор один на процесс, два
+слова в `.data` (`crate::logic::rng`). Прежняя запись («посев уровня + число уже стоящих тел»)
+была выдумкой порта, заведённой, пока считалось, что поток обязан быть воспроизводимым.
 
 ---
 
@@ -6117,9 +6115,9 @@ alignment(samlee,player,enemy)` снимал бы у игрока 500 опыта
 * ⚠️ **Очков хода подход не стоит.** В бою оригинал требует `movepoints_for_use = 3` плюс длину
   пути (`sub_561280`) и без них не показывает курсор; порт этой проверки ещё не ставит — долг
   строкой в `PLAN.md`.
-* ⚠️ **Свой генератор у болтовни.** Оригинал берёт её голым `rand()`, то есть из общего потока;
-  порт держит отдельный `chatter_rng`, чтобы фраза прохожего не сдвигала разброс выстрела и
-  паники. Та же причина, по которой свой генератор у `SoundBridge`.
+* ~~**Свой генератор у болтовни.**~~ **Закрыто 2026-08-21.** Болтовня тянет число из общего
+  `rand()` ([ДИЗ] `sub_5CF490`: `v9 = (конец − начало) / 12; v10 = rand() % v9`), и жребий
+  тратится даже при одном варианте — деление стоит ПОСЛЕ вызова.
 * ⚠️ **Раскладка `phases`/`phrases` в `random_phrases.txt` — `[ВЫВ]`.** Тело `sub_5CD4C0` не
   читалось; шипнутые данные (один ключ на строку, `phases` всегда `0.1.2.3.4.5`) двух возможных
   чтений не различают.
@@ -6218,10 +6216,9 @@ writes_target_name`, `level::banners`). Здесь только то, что о�
   `*(cue+64)`. Ниже приоритетом — молчит. У порта понятия «реплика, звучащая у ЭТОГО тела» нет
   вовсе, реплики накладываются. Дыра не новая и не только про оружие: `death` и `hurt` живут с ней
   с самого начала. Колонка `Priority` шипнутой таблицы разбирается и не читается.
-* ⚠️ **Кубик у `play_cue` и у `play_flat_cue` РАЗНЫЙ.** `sub_445AD0` — один на все события банка:
-  `rand()` MSVC, сперва «звучать ли», потом «какой файл». Новый путь (`play_flat_cue`) им и идёт;
-  старый (`play_cue`, то есть `death`) остался на `Lehmer` порта. Приводить старый к оригиналу —
-  отдельная правка: она сдвинет последовательность уже проверенных слухом реплик.
+* ~~**Кубик у `play_cue` и у `play_flat_cue` РАЗНЫЙ.**~~ **Закрыто 2026-08-21.** Оба пути идут
+  через `SoundBridge::roll_cue`, то есть через `sub_445AD0`: `rand()` MSVC, сперва «звучать ли»,
+  потом «какой файл».
 * ⚠️ **Строки 2–4 подсказки курсора пусты.** Оригинал кладёт в них числа: цену подхода, шанс
   попадания или взлома, стоимость действия (`sub_56F360`, `sub_562040` и соседи). Порт считает
   первую строку — имя цели — и только её; остальные три гасятся тем же правилом, каким оригинал

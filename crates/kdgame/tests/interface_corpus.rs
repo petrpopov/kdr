@@ -899,7 +899,6 @@ fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
 #[test]
 fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
     use kdgame::logic::hidden_movement_screen::{HiddenMovementScreen, BACKGROUND, PROGRESS};
-    use kdgame::logic::rng::Lehmer;
 
     let directory = game_dir().join("Data_unpacked/kdr_scripts/Scripts/interface");
     let Ok(bytes) = std::fs::read(directory.join("HiddenMovementScreen.txt")) else {
@@ -963,10 +962,10 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
     assert!(curtain.screen.widget(PROGRESS).is_none());
 
     // Both halves, over the real twelve.
-    let mut rng = Lehmer::new(3);
+    kdgame::logic::rng::crt_srand(3);
     for _ in 0..32 {
-        assert!(curtain.pick_backdrop(false, &mut rng).expect("a pick") < 6);
-        assert!((6..12).contains(&curtain.pick_backdrop(true, &mut rng).expect("a pick")));
+        assert!(curtain.pick_backdrop(false).expect("a pick") < 6);
+        assert!((6..12).contains(&curtain.pick_backdrop(true).expect("a pick")));
     }
 
     // Nine pictures on disk (eight backdrops + the bar), all loadable through the real index.

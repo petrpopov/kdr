@@ -156,7 +156,10 @@ fn the_real_rng_draw_matches_the_original_bit_for_bit() {
     for row in rows {
         let seed: u32 = row[0].parse().expect("сид");
         let expected = f32_from_hex(&row[2]);
-        let got = Lehmer::new(seed).next_f32();
+        // ⚠️ Именно `with_states`, а не `new`: с 2026-08-21 у генератора ДВА состояния, и `new`
+        // сеет ЦЕЛОЧИСЛЕННОЕ (`dword_702B44`), а вещественное всегда стартует с единицы. Голден
+        // снимался с `sub_510BE0`, то есть с `dword_702B4C`, — его и подставляем.
+        let got = Lehmer::with_states(1, seed).next_f32();
         assert_eq!(
             got.to_bits(),
             expected.to_bits(),

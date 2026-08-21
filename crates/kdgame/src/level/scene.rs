@@ -1033,12 +1033,6 @@ pub struct GameScene {
     /// ≙ ленивому синглтону `dword_71135C` (`sub_5CD4C0`). Пустая таблица = болтовня молчит, и это
     /// поведение оригинала без файла.
     random_phrases: crate::logic::random_phrases::RandomPhrases,
-    /// ⭐ **E4:** собственный генератор выбора болтовни — ≙ голому `rand()` оригинала.
-    ///
-    /// Отдельный от [`Self::rng`] по той же причине, по которой свой держит
-    /// [`crate::logic::sound::SoundBridge`]: реплика прохожего не имеет права сдвинуть поток
-    /// бросков, на котором стоят разброс выстрела, паника и попадания.
-    chatter_rng: Lehmer,
     /// ⭐ **E1: открытое окно реплики** — ≙ `DialogScreen` в состоянии «жетон `+92` ещё не взведён».
     ///
     /// `Some` ровно тогда, когда очередь скриптовых актов заморожена ожиданием игрока
@@ -2752,6 +2746,14 @@ struct Incoming {
     squad: Squad,
     landing_point: Option<u8>,
     camera_pose: Option<CameraPose>,
+    /// ⭐ 2026-08-21: генератор случайных чисел, в состоянии, в котором он остался на ПРЕДЫДУЩЕЙ
+    /// карте. У движка он такой же общий, как камера: два слова в `.data` (`0x702B44` и
+    /// `0x702B4C`), заведённые один раз при старте процесса таблицей статической инициализации и
+    /// не сбрасываемые ничем (`crate::logic::rng`'s module doc). Своего генератора у уровня нет.
+    ///
+    /// `None` — переход без предыдущей карты (первая загрузка запуска); тогда сцена заводит
+    /// генератор сама, [`Lehmer::at_process_start`].
+    rng: Option<Lehmer>,
 }
 
 struct StaticAssembly {
@@ -3345,6 +3347,19 @@ impl GameScene {
                 ""
             }
         );
+        // ⭐ 2026-08-21: ОДИН генератор на весь запуск игры, как два слова в `.data` оригинала.
+        // На первой карте запуска он заводится здесь — целочисленный поток от часов, вещественный
+        // от единицы (`Lehmer::at_process_start`, разбор в `crate::logic::rng`); на каждой
+        // следующей приезжает вместе с отрядом и камерой (`Incoming::rng`).
+        //
+        // ⛔ Прежде тут стояло `Lehmer::new(level_population_seed(level_name))` — зерно из хеша
+        // ИМЕНИ УРОВНЯ. Выдумка порта: она давала одну и ту же раскладку расстановки при каждом
+        // запуске, включая неудачную (оба бронеавтобуса вступительной сцены `h_house` в одном
+        // углу зоны). У движка клетку выбирает целочисленный поток, посеянный `time64(NULL)`.
+        let mut engine_rng = incoming
+            .as_ref()
+            .and_then(|value| value.rng)
+            .unwrap_or_else(Lehmer::at_wall_clock);
         if let Some(grid) = grid.as_ref() {
             let population = load_population(
                 &assets,
@@ -3357,6 +3372,7 @@ impl GameScene {
                 // Spawner slot 11: the level load. A scripted pass (slot 12) comes later, out of
                 // `GameScene::script_spawn`.
                 None,
+                &mut engine_rng,
                 &mut diagnostics,
             );
             character_summary = population.summary;
@@ -3673,10 +3689,11 @@ impl GameScene {
             // состояние «очередь актов идёт своим ходом».
             say_window: None,
             random_phrases,
-            chatter_rng: Lehmer::new(CHATTER_SEED),
             say_screen_before: crate::logic::screens::GameScreenState::None,
             messages: Vec::new(),
-            rng: Lehmer::new(level_population_seed(level_name)),
+            // ⭐ 2026-08-21: тот самый генератор, что уже отработал расстановку выше —
+            // один поток на весь запуск, а не второй объект со своим зерном.
+            rng: engine_rng,
             // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
             // can read it -- `sub_5C3240`'s own ctor likewise starts the singleton IN combat
             // (`+16 = 1`) and lets the first visibility recompute settle it.
@@ -5255,6 +5272,23 @@ impl GameScene {
             self.combat_mode,
             movement.overloaded,
         ))
+    }
+
+    /// Сколько ШАГОВ считает [`Self::cursor_route_cost`], то есть `distance` того же поля до той же
+    /// клетки под курсором.
+    ///
+    /// ⚠️ **Отладочный шов ПОРТА.** Заведён потому, что брать это число из длины слоя `path` —
+    /// ошибка: слой 0 принадлежит ИДУЩЕМУ телу, а не курсору
+    /// ([`Self::grid_overlay_layers`]'s own `path` section), и сразу после ходьбы там лежит
+    /// пройденный маршрут, а не маршрут до курсора. На этом ровно и стояла красная проверка
+    /// `the_move_range_and_the_cursor_price_both_read_the_live_balance`.
+    #[must_use]
+    pub fn debug_cursor_route_hexes(&self) -> Option<u32> {
+        let anchored = self.anchored_overlay.as_ref()?;
+        let target = self
+            .cursor_target_hex()
+            .filter(|&hex| anchored.field.distance(hex).is_some())?;
+        anchored.field.distance(target)
     }
 
     /// M5.4 CRITICAL FIX: refreshes [`Self::cursor_pick`] via [`Self::update_cursor_pick`], but
@@ -11936,7 +11970,7 @@ impl GameScene {
                         if started == turn::Side::Player {
                             self.forms.enter_game(&mut self.screens);
                         } else {
-                            self.forms.enter_hm(side, &mut self.screens, &mut self.rng);
+                            self.forms.enter_hm(side, &mut self.screens);
                         }
                         self.last_progress_logged = -1.0;
                         self.begin_side_turn(started);
@@ -14525,7 +14559,7 @@ impl GameScene {
     /// `FormMgr::enter_hm` (`sub_550550`), the same call [`Self::pump_turn_ring`] makes when a
     /// computer side's turn begins. `2` is the enemy, `8` the civilians.
     pub fn debug_enter_hidden_movement(&mut self, side: i32) {
-        self.forms.enter_hm(side, &mut self.screens, &mut self.rng);
+        self.forms.enter_hm(side, &mut self.screens);
     }
 
     /// M8 block 9 test/capture seam: `FormMgr::set_progress` (`sub_5511D0`) with a fraction of the
@@ -17206,6 +17240,8 @@ impl GameScene {
                     landing_point: crossing.map(|point| point.point),
                     // ⭐ L7-б: камера уезжает на новую карту вместе с отрядом.
                     camera_pose: Some(self.camera.pose()),
+                    // ⭐ 2026-08-21: и генератор тоже — он один на весь запуск, как у движка.
+                    rng: Some(self.rng),
                 };
                 let assets = self.assets.clone();
                 let system_config = self.system_config.clone();
@@ -17315,6 +17351,8 @@ impl GameScene {
             landing_point: crossing.map(|point| point.point),
             // ⭐ L7-б: та же камера, что и на переходе через выход.
             camera_pose: Some(self.camera.pose()),
+            // ⭐ 2026-08-21: и генератор тоже — он один на весь запуск, как у движка.
+            rng: Some(self.rng),
         };
         let assets = self.assets.clone();
         let system_config = self.system_config.clone();
@@ -17595,12 +17633,12 @@ impl GameScene {
             .unwrap_or(0)
             .max(0);
         let episode = usize::try_from(episode).unwrap_or(0);
-        // ⚠️ Генератор СВОЙ, а не сценовый `Self::rng`. Причина та же, по которой отдельный
-        // генератор держит `crate::logic::sound::SoundBridge`: реплика прохожего не должна сдвигать
-        // поток бросков, на котором стоят разброс выстрела, паника и попадания. У оригинала это и
-        // есть отдельный источник — голый `rand()`, а не генератор боя.
-        // Бросок делается ТОЛЬКО когда выбирать есть из чего: на шипнутых данных в корзине ровно
-        // один ключ, и холостой шаг генератора там был бы чистой потерей.
+        // ⭐ 2026-08-21: кубик ОБЩИЙ — `rand()` библиотеки, а не свой поток порта.
+        // [ДИЗ] `sub_5CF490` (`0x5CF490`), хвост выбора фразы: `v9 = (конец - начало) / 12;
+        // v10 = rand() % v9`. Никакого `Lehmer` тут нет, и это тот же `rand()`, из которого тянут
+        // числа звук и экран загрузки.
+        // ⛔ И жребий тратится ДАЖЕ при одном варианте: `rand()` зовётся ДО деления. Прежний порт
+        // на одном варианте бросок пропускал и тем сдвигал всё, что читало числа следом.
         let size = self.random_phrases.bucket(sys_name, episode).len();
         if size == 0 {
             eprintln!(
@@ -17610,12 +17648,7 @@ impl GameScene {
             );
             return;
         }
-        let roll = if size > 1 {
-            self.chatter_rng
-                .next_below(u32::try_from(size).unwrap_or(u32::MAX))
-        } else {
-            0
-        };
+        let roll = crate::logic::rng::crt_rand_below(u32::try_from(size).unwrap_or(u32::MAX));
         let Some(key) = self
             .random_phrases
             .pick(sys_name, episode, roll)
@@ -17807,20 +17840,15 @@ impl GameScene {
             return 0;
         };
         let occupied = self.live_occupancy(grid);
-        // ⛔ **Not drawn from [`Self::rng`]**, and that is a measured regression rather than taste:
-        // that generator is the SCENE's, the one every combat and AI decision of this port rolls
-        // against (its own field doc), so taking a single number out of it for a spawn seed shifts
-        // every later roll on the level. The lib test
-        // `a_real_civilian_turn_on_china_town_walks_the_bots_and_ends` caught it on the first run --
-        // `china_train_01_spawn` seats two buses on that map, and behind them the bots rolled
-        // different routes and stopped walking. So the seed is DERIVED instead: the level's own seed
-        // plus how many bodies already stand on it, which is distinct for every pass that seats
-        // anybody, reproducible, and perturbs nothing else.
-        let seed = level_population_seed(&self.level_name)
-            .wrapping_add(u32::try_from(self.population_placements.len()).unwrap_or(u32::MAX));
+        // ⭐ 2026-08-21: жребий берётся из ТОГО ЖЕ генератора, что и всё остальное — у движка он
+        // один на процесс (`dword_702B40`/`dword_702B44`, `crate::logic::rng`), и отдельного
+        // «зерна на проход» у скриптовой расстановки не существует. Прежняя запись выводила зерно
+        // из имени уровня и числа уже стоящих тел; это была выдумка порта, заведённая, пока
+        // считалось, что поток обязан быть воспроизводимым.
         let level_name = self.level_name.clone();
         let assets = Rc::clone(&self.assets);
         let system_config = self.system_config.clone();
+        let mut rng = self.rng;
         let mut diagnostics = BTreeSet::new();
         let population = load_population(
             &assets,
@@ -17832,13 +17860,11 @@ impl GameScene {
             None,
             None,
             &system_config,
-            Some(ScriptedSpawn {
-                sys_id,
-                occupied,
-                seed,
-            }),
+            Some(ScriptedSpawn { sys_id, occupied }),
+            &mut rng,
             &mut diagnostics,
         );
+        self.rng = rng;
         for diagnostic in diagnostics {
             eprintln!("kdr level {level_name}: spawnz({sys_id}): {diagnostic}");
         }
@@ -20061,18 +20087,14 @@ const PLAYER_SUBTEAM: &str = "player";
 /// makes `cone_radius` negative and silently disables the gate.
 const SHOT_CONE_ANGLE_DEGREES: f32 = 1.0;
 
-/// ⭐ **E4:** зерно генератора болтовни ([`GameScene::chatter_rng`]). Собственное число порта,
-/// как и [`crate::logic::sound::SOUND_SEED`] у звука: оригинал берёт болтовню голым `rand()`, то
-/// есть из общего потока, а порт держит её в стороне, чтобы одна фраза прохожего не сдвигала
-/// боевую арифметику. `"CHTR"`.
-const CHATTER_SEED: u32 = 0x4348_5452;
-
-/// A deterministic, level-name-derived seed for [`load_population`]'s shared spawn RNG
-/// (`crate::logic::rng::Lehmer`). **Not a recovered fact**: the original's actual seeding source
-/// at level load is unresolved (`Lehmer::new`'s own doc); this port picks a stable per-level seed
-/// purely so a given map's population -- including which clip each body starts on -- is
-/// reproducible run to run (needed for captures/tests), not a claim about the original's real
-/// seed. FNV-1a 32-bit over the level name's bytes; any stable hash would do equally well.
+/// ⛔ **Больше НЕ используется игрой** — оставлено только для проверок, которым нужен известный
+/// поток на конкретной карте (`Lehmer::new(level_population_seed("h_house"))`).
+///
+/// Это была выдумка порта: зерно из хеша имени уровня, чтобы раскладка повторялась от запуска к
+/// запуску. Разведка 2026-08-21 сняла посев движка целиком — целочисленный поток сеется
+/// `time64(NULL)` в таблице статической инициализации (`crate::logic::rng`'s module doc), — и
+/// живая игра теперь заводит генератор [`Lehmer::at_wall_clock`], один на весь запуск.
+#[cfg_attr(not(test), allow(dead_code))]
 fn level_population_seed(level_name: &str) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
     for byte in level_name.bytes() {
@@ -20192,15 +20214,11 @@ struct ScriptedSpawn<'a> {
     /// ⭐ The LIVE occupancy of the running map ([`GameScene::live_occupancy`]) — a body seated by a
     /// script may not sit down on a hex somebody is already standing on.
     occupied: Occupancy,
-    /// Where this pass's [`Lehmer`] starts. A level load seeds from the level's name
-    /// ([`level_population_seed`]) because it must be reproducible; a scripted pass cannot use that
-    /// same seed, or two `spawnz` on one map would draw the same directions. The scene therefore
-    /// draws this out of its OWN live generator, which is a port decision of the same kind and the
-    /// same standing as `level_population_seed` itself: what the original seeds its generators with
-    /// is unresolved (recon note `0x510BE0`).
-    seed: u32,
 }
 
+/// ⭐ 2026-08-21: генератор больше не заводится внутри загрузки. У движка он ОДИН на весь процесс
+/// (`crate::logic::rng`'s module doc), поэтому и здесь он приходит снаружи — от сцены, которая
+/// несёт его через все загрузки уровня.
 #[allow(clippy::too_many_arguments)]
 fn load_population(
     assets: &Assets,
@@ -20211,6 +20229,7 @@ fn load_population(
     give: Option<&str>,
     system_config: &SystemConfig,
     scripted: Option<ScriptedSpawn<'_>>,
+    rng: &mut Lehmer,
     diagnostics: &mut BTreeSet<String>,
 ) -> PopulationAssembly {
     let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
@@ -20379,14 +20398,13 @@ fn load_population(
         })
         .unwrap_or_default();
 
-    // ⭐ C4: a scripted pass brings its own generator seed and the LIVE occupancy of the running
-    // map; a level load seeds from the level's name and starts from an empty set. See
-    // [`ScriptedSpawn`] for both halves of why.
-    let (scripted_sys_id, scripted_seed, scripted_occupancy) = match scripted {
-        Some(pass) => (Some(pass.sys_id), Some(pass.seed), Some(pass.occupied)),
-        None => (None, None, None),
+    // ⭐ C4: a scripted pass brings the LIVE occupancy of the running map; a level load starts from
+    // an empty set. See [`ScriptedSpawn`] for why. Генератор в обоих случаях ОДИН — тот, что
+    // передал вызывающий, как у движка на весь процесс.
+    let (scripted_sys_id, scripted_occupancy) = match scripted {
+        Some(pass) => (Some(pass.sys_id), Some(pass.occupied)),
+        None => (None, None),
     };
-    let mut rng = Lehmer::new(scripted_seed.unwrap_or_else(|| level_population_seed(level_name)));
     // ONE `Occupancy` for the whole load: the single spawn pass below fills it, and
     // `crate::logic::squad::land` (a carried-in squad) then draws from the SAME set, so an arriving
     // squad member cannot sit down on a hex this level's own population already claimed. It used to
@@ -20421,13 +20439,13 @@ fn load_population(
     // "killed earlier" veto is installed on that path, and that is the original's own shape rather
     // than an omission here (`crate::logic::spawn_runtime::spawn_by_sys_id`'s own doc).
     let this_phase = match scripted_sys_id {
-        Some(sys_id) => spawn_by_sys_id(&table, grid, &people, sys_id, &mut rng, &mut occupied),
+        Some(sys_id) => spawn_by_sys_id(&table, grid, &people, sys_id, rng, &mut occupied),
         None => populate_into_with_difficulty(
             &table,
             grid,
             &people,
             phase,
-            &mut rng,
+            rng,
             &mut occupied,
             difficulty,
         ),
@@ -20955,7 +20973,7 @@ fn load_population(
                     &mut kinds,
                     &mut kind_cache,
                     &mut clip_caches,
-                    &mut rng,
+                    rng,
                     &mut characters,
                     &mut vehicle_walk_speed,
                     anispeed,
@@ -24392,12 +24410,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
     /// [`real_h_house`], generalized to any shipped level name -- M5.4's own tests use this for
     /// `prison` (multi-member squad) alongside the pre-existing `h_house` corpus gates.
+    /// ⭐ 2026-08-21: закрепляет зерно генератора на текущем потоке ДО загрузки.
+    ///
+    /// Живая игра сеет генератор часами, как движок (`crate::logic::rng`'s module doc), и потому
+    /// расставляет тела каждый запуск по-новому. Проверке, которая говорит «боец стоит в клетке
+    /// N», нужна ОДНА раскладка, и вот она. Число само по себе ничего не значит — важно лишь,
+    /// что оно не меняется; [`level_population_seed`] взят затем, чтобы раскладка совпала с той,
+    /// на которой эти проверки писались.
+    fn pin_level_rng(name: &str) {
+        crate::logic::rng::pin_seed(Some(level_population_seed(name)));
+    }
+
     fn real_level(name: &str) -> Option<GameScene> {
         let base = game_dir();
         if !base.is_dir() {
             eprintln!("skip: KDR game dir unavailable ({})", base.display());
             return None;
         }
+        pin_level_rng(name);
         let assets = Rc::new(Assets::new(base));
         Some(
             GameScene::load(assets, name)
@@ -24658,7 +24688,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.forms.enter_hm(
             crate::logic::hidden_movement_screen::SIDE_ENEMY,
             &mut scene.screens,
-            &mut scene.rng,
         );
         assert!(
             scene.forms.curtain_up(scene.screens),
@@ -24724,6 +24753,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 squad,
                 landing_point: None,
                 camera_pose: None,
+                rng: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
@@ -25109,6 +25139,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             squad: from.squad().clone(),
             landing_point: Some(3),
             camera_pose: None,
+            rng: None,
         };
         let next = GameScene::load_arriving(
             from.assets.clone(),
@@ -25190,6 +25221,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             squad: from.squad().clone(),
             landing_point: Some(landing_point),
             camera_pose: None,
+            rng: None,
         };
         let arrived = GameScene::load_arriving(
             assets,
@@ -25275,8 +25307,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             },
             landing_point: Some(1),
             camera_pose: None,
+            rng: None,
         };
         let mut diagnostics = BTreeSet::new();
+        let mut rng = Lehmer::new(level_population_seed("h_house"));
         let assembly = load_population(
             &assets,
             "h_house",
@@ -25286,6 +25320,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             None,
             &SystemConfig::default(),
             None,
+            &mut rng,
             &mut diagnostics,
         );
 
@@ -25866,8 +25901,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 },
                 landing_point: Some(1),
                 camera_pose: None,
+                rng: None,
             };
             let mut diagnostics = BTreeSet::new();
+            let mut rng = Lehmer::new(level_population_seed("h_house"));
             let assembly = load_population(
                 &assets,
                 "h_house",
@@ -25877,6 +25914,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 None,
                 &SystemConfig::default(),
                 None,
+                &mut rng,
                 &mut diagnostics,
             );
             let landed = assembly
@@ -28801,7 +28839,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             eprintln!("skip: KDR game dir unavailable ({})", base.display());
             return;
         }
+        // ⭐ 2026-08-21: обе загрузки должны получить ОДНУ раскладку. Живая игра сеет генератор
+        // часами (`crate::logic::rng`), значит без закрепления второй заход расставил бы тела
+        // иначе, и сравнение «до и после» сравнивало бы две разные карты.
         let held_kinds = |assets: Rc<Assets>, give: Option<&str>| -> Vec<Option<usize>> {
+            pin_level_rng("h_house");
             let scene = GameScene::load_debug(
                 assets,
                 "h_house",
@@ -29036,11 +29078,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// выше и смотрит с другой стороны. Пять тестов упали — снова по существу, снова тем же свипом
     /// (двигать курсор событиями, спрашивать [`GameScene::cursor_target_hex`] и требовать, чтобы
     /// `-path-preview` довёл маршрут ровно до этого гекса).
+    /// ⭐ Пересняты 2026-08-21, шестой раз по той же причине: сменился ГЕНЕРАТОР расстановки
+    /// (`crate::logic::rng` — два потока движка вместо одного выдуманного), боец `player` сел на
+    /// вторую клетку зоны `player`, и камера захода встала иначе. Старая четвёрка
+    /// `(440,220)/(460,140)/(340,380)/(100,520)` больше не попадает по сетке — первая точка ушла
+    /// мимо карты вовсе.
+    /// ⭐ Свип, которым это снимается, теперь лежит в дереве — [`sweep_h_house_hex_points`]:
+    /// прогнать `--ignored`, взять четыре точки с разными гексами и ненулевым маршрутом.
     const H_HOUSE_HEX_POINTS: [((i32, i32), usize); 4] = [
-        ((440, 220), 1862),
-        ((460, 140), 2017),
-        ((340, 380), 1322),
-        ((100, 520), 1017),
+        ((440, 260), 1862),
+        ((320, 320), 1477),
+        ((440, 380), 1552),
+        ((200, 440), 1325),
     ];
 
     /// One physical mouse move, as the window really reports it.
@@ -29066,6 +29115,45 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut scene = real_h_house()?;
         scene.frame_size = (800, 600);
         Some(scene)
+    }
+
+    /// Свип, которым пересняты [`H_HOUSE_HEX_POINTS`]. Не проверка — инструмент: гоняется руками
+    /// (`--ignored`), когда камера захода или расстановка сдвинулись и четвёрка перестала попадать.
+    #[test]
+    #[ignore]
+    fn sweep_h_house_hex_points() {
+        let Some(mut scene) = h_house_with_a_mouse() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.debug_pin_combat_mode(Some(false));
+        scene.set_path_preview(true);
+        let mut hits: Vec<((i32, i32), usize, usize)> = Vec::new();
+        for y in (60..=560).step_by(20) {
+            for x in (60..=740).step_by(20) {
+                move_mouse(&mut scene, &mut ctx, x, y);
+                let Some(hex) = scene.cursor_target_hex() else {
+                    continue;
+                };
+                let layers = scene.grid_overlay_layers();
+                // Годной точка считается ТОЛЬКО когда превью довело маршрут ровно до гекса под
+                // курсором: иначе слой показывает запасную «самую дальнюю клетку», а сам гекс
+                // недосягаем, и клик по нему никуда не отправит.
+                let reaches = layers.path.last().is_some_and(|tail| {
+                    *tail == scene.grid.as_ref().expect("grid").hexes[hex].center
+                });
+                if reaches && layers.path.len() >= 3 {
+                    hits.push(((x, y), hex, layers.path.len()));
+                }
+            }
+        }
+        hits.sort_by_key(|&(_, _, route)| std::cmp::Reverse(route));
+        for &(point, hex, route) in hits.iter().take(24) {
+            println!("{point:?} -> hex {hex}, маршрут {route}");
+        }
+        println!("всего годных точек: {}", hits.len());
     }
 
     /// ⛔ **The defect the 2026-08-15 recon closed: the port drew a route under the cursor and the
@@ -29558,6 +29646,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             },
             landing_point: Some(1),
             camera_pose: None,
+            rng: None,
         };
         let mut scene = GameScene::load_arriving(
             Rc::new(Assets::new(base)),
@@ -29812,6 +29901,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 squad: from.squad().clone(),
                 landing_point: Some(1),
                 camera_pose: None,
+                rng: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
@@ -31611,6 +31701,74 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
     }
 
+    /// Свип под соседний гейт орбиты: точки, которые дают ХОДИБЕЛЬНЫЙ гекс и до орбиты, и после
+    /// неё, и при этом гекс МЕНЯЕТСЯ. Инструмент, не проверка — гоняется руками (`--ignored`).
+    #[test]
+    #[ignore]
+    fn sweep_orbit_click_point() {
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        for y in (60..=560).step_by(40) {
+            for x in (60..=740).step_by(40) {
+                let Some(mut scene) = real_h_house() else {
+                    return;
+                };
+                let mut ctx = silent_ctx(&sound, &text);
+                scene.frame_size = (800, 600);
+                scene.mouse_sensitivity = 1.0;
+                let Some(anchor) = scene.squad_anchor_hex() else {
+                    return;
+                };
+                assert!(scene.debug_select_by_hex(anchor));
+                scene.on_event(
+                    UiEvent::CursorPosition {
+                        physical: (f64::from(x), f64::from(y)),
+                    },
+                    &mut ctx,
+                );
+                scene.refresh_cursor_manager(800, 600);
+                let before = scene.cursor_target_hex();
+                scene.on_event(
+                    UiEvent::MouseButton {
+                        button: UiMouseButton::Right,
+                        state: UiElementState::Pressed,
+                    },
+                    &mut ctx,
+                );
+                for _ in 0..4 {
+                    scene.on_event(
+                        UiEvent::RelativeMouseMotion { delta: (50.0, 0.0) },
+                        &mut ctx,
+                    );
+                    scene.tick(Duration::from_millis(16), &mut ctx);
+                }
+                scene.on_event(
+                    UiEvent::MouseButton {
+                        button: UiMouseButton::Right,
+                        state: UiElementState::Released,
+                    },
+                    &mut ctx,
+                );
+                scene.refresh_cursor_manager(800, 600);
+                let Some(now) = scene.cursor_target_hex() else {
+                    continue;
+                };
+                if Some(now) == before {
+                    continue;
+                }
+                scene.on_event(mouse_event(true), &mut ctx);
+                scene.on_event(UiEvent::RelativeMouseMotion { delta: (1.0, 0.0) }, &mut ctx);
+                scene.on_event(mouse_event(false), &mut ctx);
+                let Some(walk) = scene.active_movement.as_ref() else {
+                    continue;
+                };
+                if walk.body.path().last().copied() == Some(now) {
+                    println!("годная точка ({x},{y}): было {before:?}, стало {now}");
+                }
+            }
+        }
+    }
+
     /// ⛔⛔ **ГЕЙТ ХОДЬБЫ.** Ровно тот сценарий, на котором 2026-08-15 сломалась ходьба целиком
     /// (`c9f6571` -> откат `d739170`): игрок крутит камеру правой кнопкой, отпускает её и кликает
     /// по гексу, НЕ двинув мышь. Приказ обязан уйти в гекс, который под курсором ВИДЕН сейчас, а
@@ -31650,9 +31808,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // 2026-08-20 (L7-в) вместе с ним: свип отбирал точки, которые дают ходибельный гекс И до
         // орбиты, И после неё, и при этом гекс МЕНЯЕТСЯ — без последнего условия `assert_ne!` ниже
         // сторожил бы пустоту.
+        // ⭐ Переснята 2026-08-21 вместе с `H_HOUSE_HEX_POINTS`: сменился генератор расстановки,
+        // боец сел на другую клетку зоны `player`, и камера захода встала иначе. Свип, которым это
+        // снимается, лежит рядом — [`sweep_orbit_click_point`].
         scene.on_event(
             UiEvent::CursorPosition {
-                physical: (400.0, 220.0),
+                physical: (360.0, 280.0),
             },
             &mut ctx,
         );

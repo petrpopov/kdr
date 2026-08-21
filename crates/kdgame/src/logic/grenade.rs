@@ -498,7 +498,10 @@ mod tests {
         let aim = [10.0_f32, -4.0, 2.5];
         let radius = 3.0_f32;
 
-        let mut sampler = super::super::rng::Lehmer::new(1234);
+        // ⭐ 2026-08-21: `with_states`, а не `new` — вещественным потоком зерно не управляет,
+        // `new` всегда ставит его в 1 (`crate::logic::rng`'s module doc). Здесь нужен именно
+        // известный ВЕЩЕСТВЕННЫЙ поток: обе величины разброса тянутся из него.
+        let mut sampler = super::super::rng::Lehmer::with_states(1, 1234);
         let magnitude = sampler.next_f32();
         let angle = sampler.next_f32() * SCATTER_FULL_TURN;
         // sub_4B0950 is handed `angle` where a half-angle belongs, so the turn is twice that.
@@ -509,7 +512,7 @@ mod tests {
             aim[2],
         ];
 
-        let mut rng = super::super::rng::Lehmer::new(1234);
+        let mut rng = super::super::rng::Lehmer::with_states(1, 1234);
         let landing = scatter_landing(aim, radius, &mut rng);
         for axis in 0..3 {
             assert!(

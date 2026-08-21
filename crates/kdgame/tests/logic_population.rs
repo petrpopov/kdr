@@ -49,6 +49,10 @@ use std::rc::Rc;
 /// campaign phase can never reach a phase this test suite never checked.
 const MAX_SHIPPED_PHASE: i32 = 5;
 
+/// Известное зерно, которым этот файл сравнивает «что посадил `populate`» с «что нарисовала
+/// сцена». Число само по себе ничего не значит — важно, что обе половины берут ОДНО.
+const POPULATION_PROBE_SEED: u32 = 0xC0FF_EE42;
+
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
 
 fn game_dir() -> PathBuf {
@@ -114,7 +118,7 @@ fn population_for(assets: &Assets, level: &str, phase: i32) -> Option<LevelPopul
     let people = PeopleTables::load(assets).ok()?;
     let table = load_spawn_table(assets, level).ok()?;
 
-    let mut rng = Lehmer::new(0xC0FF_EE42);
+    let mut rng = Lehmer::new(POPULATION_PROBE_SEED);
     let mut occupied = Occupancy::new(grid.hexes.len());
     let this_phase = populate_into(&table, &grid, &people, phase, &mut rng, &mut occupied);
 
@@ -247,6 +251,11 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
         let Some(expected) = population_for(&Assets::new(base.clone()), level, 0) else {
             continue;
         };
+        // ⭐ 2026-08-21: обе половины сравнения должны тянуть числа из ОДНОГО потока. Живая
+        // загрузка сеет генератор часами, как движок (`kdgame::logic::rng`), а `population_for`
+        // выше берёт своё известное зерно — закрепляем его же, иначе тесные зоны раздают клетки
+        // по-разному и счётчики расходятся не по существу.
+        kdgame::logic::rng::pin_seed(Some(POPULATION_PROBE_SEED));
         let scene = match GameScene::load(Rc::clone(&assets), level) {
             Ok(scene) => scene,
             Err(error) => {

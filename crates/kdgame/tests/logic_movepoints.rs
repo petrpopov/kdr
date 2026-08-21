@@ -343,12 +343,18 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     // categories are ever left unweighed.
     // `ammo` moved again on 2026-08-08 (1389 -> 1321) for the same class of reason: 24 fewer bodies
     // are placed at all once the difficulty rule scales the columns, so 24 fewer loadouts are rolled.
+    // ⭐ 2026-08-21 — тот же класс причины в третий раз (`ammo` 1321 -> 1325, `money` 143 -> 133):
+    // проверка «клетка свободна» у ТЕХНИКИ стала смотреть весь её след (`sub_54E3B0` передаёт слоту
+    // 8 код размера, см. `spawn_runtime::draw_free_hex`), значит попыток посадки у крупных машин
+    // больше, значит каждая ячейка `(~ a b c)` после них читает другую точку того же потока.
+    // Не сдвинулось ровно то, ради чего проверка и написана: число тел, единственное перегруженное
+    // и сам список категорий.
     assert_eq!(
         unweighed_category_counts,
         BTreeMap::from([
-            ("ammo".to_owned(), 1321),
+            ("ammo".to_owned(), 1325),
             ("key".to_owned(), 12),
-            ("money".to_owned(), 143),
+            ("money".to_owned(), 133),
         ])
     );
     assert_eq!(turn_start_mp_min, 0);

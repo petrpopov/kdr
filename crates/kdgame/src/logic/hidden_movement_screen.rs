@@ -65,7 +65,6 @@
 //!   (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`).
 
 use super::interface::{Body, Region, Screen};
-use super::rng::Lehmer;
 use super::screens::{apply_anchors, set_static_state, GameScreenState, Screens};
 use crate::level::ui::{intersect, screen_assets, Rect, ScreenAssets, UiBuilder};
 
@@ -205,19 +204,17 @@ impl HiddenMovementScreen {
     /// `oracle/gold/hm_backdrop_index.tsv` diffs against the original's own bytes; here it is
     /// wrapped in the draw and the `Static::SetState` (`sub_4BC060`) the original hands it to.
     ///
-    /// ⚠️ **The DRAW is this port's, not the original's.** `sub_474D10` calls the CRT `rand()`
-    /// through the IAT at `0x681248`, and this port has [`Lehmer`] instead — whose relationship to
-    /// `sub_50B750`'s integer form is explicitly unresolved (`crate::logic::rng`'s module doc). So
-    /// the number differs and the arithmetic over it does not. [`Lehmer::next_below`] already
-    /// answers inside `0..half`, which makes the original's `%` a no-op rather than a second
-    /// reduction.
+    /// ⭐ **2026-08-21: жребий тот же, что у оригинала.** `sub_474D10` зовёт CRT'шный `rand()`
+    /// через IAT `0x681248`, и порт теперь зовёт ОБЩИЙ `rand()`
+    /// ([`crate::logic::rng::crt_rand_below`]) вместо собственного потока [`Lehmer`]. Число сходится
+    /// с оригиналом, а не только арифметика над ним.
     ///
     /// Returns the index it selected, for a caller (or a test) that wants to see the draw.
-    pub fn pick_backdrop(&mut self, upper_half: bool, rng: &mut Lehmer) -> Option<usize> {
+    pub fn pick_backdrop(&mut self, upper_half: bool) -> Option<usize> {
         if self.half == 0 {
             return None;
         }
-        let draw = rng.next_below(self.half as u32);
+        let draw = crate::logic::rng::crt_rand_below(self.half as u32);
         let index = backdrop_index(self.half, draw, upper_half)?;
         let widget = self.screen.widget_mut(BACKGROUND)?;
         set_static_state(widget, index);
@@ -432,11 +429,11 @@ impl FormMgr {
     /// `*mgr = mgr[2]`, a fresh `HMForm` (`operator new(0x10)`), then its `on_enter` and its
     /// `on_event(&side)` back to back. The original also broadcasts event `0xE` with payload `3`,
     /// which this port has no bus for.
-    pub fn enter_hm(&mut self, side: i32, screens: &mut Screens, rng: &mut Lehmer) {
+    pub fn enter_hm(&mut self, side: i32, screens: &mut Screens) {
         self.current = Form::HiddenMovement;
         self.hm = HmForm::default();
         self.hm_on_enter(screens);
-        self.hm_on_event(side, rng);
+        self.hm_on_event(side);
     }
 
     /// ≙ `HMForm::on_enter`, slot 1 (`sub_5502B0`, `0x5502B0`): sound down, curtain up, timer
@@ -454,14 +451,14 @@ impl FormMgr {
 
     /// ≙ `HMForm::on_event`, slot 4 (`sub_54FAE0`, `0x54FAE0`): the side code picks WHICH half of
     /// the backdrop set is drawn from. Any other code does nothing at all.
-    fn hm_on_event(&mut self, side: i32, rng: &mut Lehmer) {
+    fn hm_on_event(&mut self, side: i32) {
         let upper = match side {
             SIDE_ENEMY => true,
             SIDE_CIVILIAN => false,
             _ => return,
         };
         if let Some(screen) = self.screen.as_mut() {
-            screen.pick_backdrop(upper, rng);
+            screen.pick_backdrop(upper);
         }
     }
 
@@ -708,12 +705,12 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
     #[test]
     fn the_two_halves_of_the_backdrop_set_are_disjoint_and_the_upper_one_is_offset_by_half() {
         let mut screen = curtain();
-        let mut rng = Lehmer::new(1);
+        crate::logic::rng::crt_srand(1);
         let mut lower = Vec::new();
         let mut upper = Vec::new();
         for _ in 0..64 {
-            lower.push(screen.pick_backdrop(false, &mut rng).expect("a pick"));
-            upper.push(screen.pick_backdrop(true, &mut rng).expect("a pick"));
+            lower.push(screen.pick_backdrop(false).expect("a pick"));
+            upper.push(screen.pick_backdrop(true).expect("a pick"));
         }
         assert!(lower.iter().all(|index| *index < 3), "{lower:?}");
         assert!(
@@ -721,7 +718,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
             "{upper:?}"
         );
         // ...and the state really moved on the widget, not just in the return value.
-        let last = screen.pick_backdrop(true, &mut rng).expect("a pick");
+        let last = screen.pick_backdrop(true).expect("a pick");
         assert_eq!(screen.backdrop_state(), Some(last));
     }
 
@@ -731,7 +728,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         let mut screen =
             HiddenMovementScreen::new(Screen::parse("H.txt", sheet.as_bytes()).expect("parse"));
         assert_eq!(screen.half(), 0);
-        assert_eq!(screen.pick_backdrop(true, &mut Lehmer::new(1)), None);
+        assert_eq!(screen.pick_backdrop(true), None);
     }
 
     #[test]
@@ -820,12 +817,8 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
 
     // -- the form machine ------------------------------------------------------------------
 
-    fn manager() -> (FormMgr, Screens, Lehmer) {
-        (
-            FormMgr::new(Some(curtain())),
-            Screens::new(),
-            Lehmer::new(7),
-        )
+    fn manager() -> (FormMgr, Screens) {
+        (FormMgr::new(Some(curtain())), Screens::new())
     }
 
     /// `PLAN.md` A5: the whole point of the curtain machinery — a watched activity takes the world
@@ -836,8 +829,8 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
     /// the fixture for that: it fails the moment the writer is removed again.
     #[test]
     fn a_camera_take_drops_the_curtain_and_its_end_gives_the_curtain_back() {
-        let (mut forms, mut screens, mut rng) = manager();
-        forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
+        let (mut forms, mut screens) = manager();
+        forms.enter_hm(SIDE_ENEMY, &mut screens);
         assert!(
             forms.curtain_up(screens),
             "the turn opens behind the curtain"
@@ -875,11 +868,11 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
 
     #[test]
     fn entering_the_hidden_movement_form_raises_the_curtain_and_shows_state_eight() {
-        let (mut forms, mut screens, mut rng) = manager();
+        let (mut forms, mut screens) = manager();
         assert_eq!(forms.current(), Form::None);
         assert!(!forms.curtain_up(screens));
 
-        forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
+        forms.enter_hm(SIDE_ENEMY, &mut screens);
         assert_eq!(forms.current(), Form::HiddenMovement);
         assert_eq!(screens.current(), GameScreenState::HiddenMovement);
         assert_eq!(screens.current_name(), Some("HiddenMovementScreen"));
@@ -899,8 +892,8 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
 
     #[test]
     fn the_side_code_chooses_the_half_and_an_unknown_one_changes_nothing() {
-        let (mut forms, mut screens, mut rng) = manager();
-        forms.enter_hm(SIDE_CIVILIAN, &mut screens, &mut rng);
+        let (mut forms, mut screens) = manager();
+        forms.enter_hm(SIDE_CIVILIAN, &mut screens);
         let state = forms
             .screen()
             .and_then(HiddenMovementScreen::backdrop_state);
@@ -910,7 +903,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         let before = forms
             .screen()
             .and_then(HiddenMovementScreen::backdrop_state);
-        forms.enter_hm(4, &mut screens, &mut rng);
+        forms.enter_hm(4, &mut screens);
         assert_eq!(
             forms
                 .screen()
@@ -921,8 +914,8 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
 
     #[test]
     fn returning_the_turn_to_the_player_takes_the_curtain_down() {
-        let (mut forms, mut screens, mut rng) = manager();
-        forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
+        let (mut forms, mut screens) = manager();
+        forms.enter_hm(SIDE_ENEMY, &mut screens);
         forms.enter_game(&mut screens);
         assert_eq!(forms.current(), Form::Game);
         assert_eq!(screens.current(), GameScreenState::None);
@@ -933,12 +926,12 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
 
     #[test]
     fn the_bar_only_moves_while_the_hidden_movement_form_is_current() {
-        let (mut forms, mut screens, mut rng) = manager();
+        let (mut forms, mut screens) = manager();
         // `sub_5511D0`'s own guard: no form, no bar.
         forms.set_progress(1.0);
         assert_eq!(forms.screen().expect("screen").bar_clip().2, 625);
 
-        forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
+        forms.enter_hm(SIDE_ENEMY, &mut screens);
         forms.set_progress(0.25);
         assert_eq!(
             forms.screen().expect("screen").bar_clip().2 - 172,
@@ -956,8 +949,8 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
 
     #[test]
     fn the_form_re_asserts_the_curtain_every_three_seconds_and_not_oftener() {
-        let (mut forms, mut screens, mut rng) = manager();
-        forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
+        let (mut forms, mut screens) = manager();
+        forms.enter_hm(SIDE_ENEMY, &mut screens);
         // `next_time` was zeroed by `on_enter`, so the first pump fires.
         forms.pump(0.0, &mut screens);
         assert!(forms.curtain_up(screens));
@@ -978,8 +971,8 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
 
     #[test]
     fn bar_only_keeps_the_curtain_up_but_stops_the_frame_being_cleared() {
-        let (mut forms, mut screens, mut rng) = manager();
-        forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
+        let (mut forms, mut screens) = manager();
+        forms.enter_hm(SIDE_ENEMY, &mut screens);
         forms.set_bar_only(true);
         assert!(forms.curtain_up(screens));
         assert!(
@@ -992,8 +985,7 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
     fn a_manager_with_no_sheet_at_all_never_claims_a_curtain() {
         let mut forms = FormMgr::new(None);
         let mut screens = Screens::new();
-        let mut rng = Lehmer::new(1);
-        forms.enter_hm(SIDE_ENEMY, &mut screens, &mut rng);
+        forms.enter_hm(SIDE_ENEMY, &mut screens);
         assert_eq!(screens.current(), GameScreenState::HiddenMovement);
         assert!(
             !forms.curtain_up(screens),

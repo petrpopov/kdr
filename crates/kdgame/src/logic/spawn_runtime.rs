@@ -390,30 +390,64 @@ impl Occupancy {
 /// `r4` live run seated `h_house`'s two `armored_vechicle`s on hexes `1048` and `1049`, adjacent by
 /// construction rather than by chance. The engine scatters them.
 ///
-/// **The seat test is the body's own CENTRE cell only, never its footprint** — `sub_54C000` calls
-/// this with a literal `4`, the "size not stated" sentinel, and `sub_55CB70` skips its ring checks
-/// on exactly that value. It has to: the hex is chosen BEFORE the entity exists, so nothing can
-/// answer how big the body will be yet. Bodies still cannot overlap footprints, because the CLAIM
-/// side is the full footprint (`sub_55B580` stamps every cell at link time, and this port's caller
-/// mirrors that) — so a second vehicle's centre test lands on a cell the first one already took.
+/// ⭐ **Насколько широко смотрит проверка «клетка свободна» — решает СЕКЦИЯ таблицы, и это снято
+/// дизассемблером 2026-08-21** (прежняя запись «всегда только центр» была неполной и стоила
+/// проекту слипшихся автобусов вступительной сцены).
 ///
-/// Every attempt burns one [`Lehmer::next_below`] draw, so a level's spawn RNG stream now depends
-/// on how contested its zones are. That is the original's stream, not an added cost.
-fn draw_free_hex(zone_hexes: &[usize], occupied: &Occupancy, rng: &mut Lehmer) -> Option<usize> {
+/// Четвёртый аргумент слота 8 — код размера, и три загрузчика секций передают его по-разному:
+///
+/// | секция | загрузчик | что передаёт |
+/// |---|---|---|
+/// | `people` | `sub_54C000` | литерал `4` |
+/// | `traders` | `sub_54D270` | литерал `4` ([ДИЗ] `0x54D270`, строка вызова слота 8) |
+/// | `vehicles` | `sub_54E3B0` | **`[запись tech + 0x30]`** — код размера из `tech.txt` |
+///
+/// [ДИЗ] место вызова у техники, `0x54EA6E`–`0x54EAE1`:
+///
+/// ```asm
+/// 0x0054ea6e  mov  ecx, dword ptr [eax + 0x30]      ; размер из записи tech.txt
+/// 0x0054ea71  mov  dword ptr [ebp - 0x1dc], ecx
+/// 0x0054eabd  push dword ptr [ebp - 0x1dc]          ; 4-й аргумент = размер
+/// 0x0054eae1  call eax                              ; слот 8 = sub_515B80
+/// ```
+///
+/// Дальше `sub_55CB70(клетка, размер)`: при размере `4` он возвращает ответ по ОДНОЙ центральной
+/// клетке ([ДИЗ] `0x55CB70`, `cmp a2, 4; je`), при любом другом — зовёт `sub_55B250`, и тот
+/// требует пустоты у ВСЕГО следа: первое кольцо при `размер != 0`, второе ещё и при `размер != 2`.
+/// Коды те же, что у штампа `sub_55B580`, то есть те же, что уже знает
+/// [`crate::logic::people::TechSize::occupied_rings`]: `tiny` — центр, `small` — 7 клеток,
+/// `large`/`huge` — 19.
+///
+/// ⇒ **Два бронеавтобуса физически не могут встать рядом:** второму нужно 19 свободных клеток, а
+/// первый их уже занял. Раньше порт проверял центр у всех подряд, и на `h_house` в трети запусков
+/// оба автобуса садились в один куст зоны `cyberspider` в трёх клетках друг от друга — модели
+/// пересекались. Замер владельца по оригиналу: такого не бывает никогда.
+///
+/// Каждая попытка тратит один жребий [`Lehmer::next_below`] — это поток оригинала, не надбавка.
+fn draw_free_hex(
+    zone_hexes: &[usize],
+    occupied: &Occupancy,
+    rng: &mut Lehmer,
+    grid: &Grid,
+    test_rings: usize,
+) -> Option<usize> {
     let count = zone_hexes.len();
     // A zone with more hexes than `u32` cannot exist (the largest shipped grid is 8134 hexes) --
     // `saturating` rather than a cast so an impossible zone still draws inside its own bounds.
     let draws = u32::try_from(count).unwrap_or(u32::MAX);
+    let fits = |hex: usize| {
+        occupied.is_free(hex)
+            && footprint_hexes(grid, hex, test_rings)
+                .into_iter()
+                .all(|cell| occupied.is_free(cell))
+    };
     for _ in 0..count {
         let hex = zone_hexes[rng.next_below(draws) as usize];
-        if occupied.is_free(hex) {
+        if fits(hex) {
             return Some(hex);
         }
     }
-    zone_hexes
-        .iter()
-        .copied()
-        .find(|&hex| occupied.is_free(hex))
+    zone_hexes.iter().copied().find(|&hex| fits(hex))
 }
 
 fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
@@ -834,9 +868,16 @@ fn populate_with_rules(
             .get(&entry.people)
             .map_or(0, |tech| tech.size.occupied_rings());
 
+        // ⭐ Ширина проверки «клетка свободна» — по СЕКЦИИ: у людей и торговцев загрузчик передаёт
+        // сентинел `4` (центр), у техники — код размера из `tech.txt`. Разбор в `draw_free_hex`.
+        let test_rings = match entry.section {
+            Section::Vehicles => rings,
+            Section::People | Section::Traders => 0,
+        };
+
         let mut spawned = 0u32;
         while spawned < wanted {
-            let Some(hex) = draw_free_hex(zone_hexes, occupied, rng) else {
+            let Some(hex) = draw_free_hex(zone_hexes, occupied, rng, grid, test_rings) else {
                 break;
             };
             for cell in footprint_hexes(grid, hex, rings) {
@@ -1511,12 +1552,14 @@ mod tests {
     /// because the algorithm handed out adjacent indices, not because a draw happened to.
     #[test]
     fn a_body_is_seated_by_a_draw_and_not_by_grid_order() {
+        let grid = grid_of(16, 1);
         let zone: Vec<usize> = (0..16).collect();
         let occupied = Occupancy::new(16);
         let seats: std::collections::BTreeSet<usize> = (1u32..40)
             .map(|seed| {
                 let mut rng = Lehmer::new(seed);
-                draw_free_hex(&zone, &occupied, &mut rng).expect("an empty zone seats everybody")
+                draw_free_hex(&zone, &occupied, &mut rng, &grid, 0)
+                    .expect("an empty zone seats everybody")
             })
             .collect();
         assert!(
@@ -1532,10 +1575,11 @@ mod tests {
     /// this one.
     #[test]
     fn the_seat_draw_costs_exactly_one_draw_when_the_first_attempt_lands() {
+        let grid = grid_of(8, 1);
         let zone: Vec<usize> = (0..8).collect();
         let occupied = Occupancy::new(8);
         let mut drawn = Lehmer::new(7);
-        let seat = draw_free_hex(&zone, &occupied, &mut drawn).expect("free zone");
+        let seat = draw_free_hex(&zone, &occupied, &mut drawn, &grid, 0).expect("free zone");
         let mut expected = Lehmer::new(7);
         assert_eq!(seat, zone[expected.next_below(8) as usize]);
         assert_eq!(
@@ -1549,6 +1593,7 @@ mod tests {
     /// unlucky the draws were.
     #[test]
     fn an_exhausted_draw_falls_back_to_a_linear_scan() {
+        let grid = grid_of(4, 1);
         let zone: Vec<usize> = (0..4).collect();
         let mut occupied = Occupancy::new(4);
         for hex in 0..3 {
@@ -1557,7 +1602,7 @@ mod tests {
         for seed in 1u32..20 {
             let mut rng = Lehmer::new(seed);
             assert_eq!(
-                draw_free_hex(&zone, &occupied, &mut rng),
+                draw_free_hex(&zone, &occupied, &mut rng, &grid, 0),
                 Some(3),
                 "the one free hex must be found whatever the draws did (seed {seed})"
             );
@@ -1608,15 +1653,89 @@ mod tests {
         );
     }
 
+    /// ⭐ Проверка «клетка свободна» у ТЕХНИКИ смотрит весь след, а не центр: `sub_54E3B0` передаёт
+    /// слоту 8 код размера из `tech.txt`, и `sub_55CB70` при любом коде, кроме сентинела `4`, зовёт
+    /// `sub_55B250` по кольцам. Один и тот же центр с одной и той же занятостью: при `rings = 0`
+    /// он годится, при `rings = 2` — нет, потому что занята его СОСЕДКА.
+    #[test]
+    fn a_vehicle_seat_test_rejects_a_hex_whose_ring_is_taken() {
+        let grid = grid_of(9, 9);
+        let centre = grid.index(4, 4).expect("centre");
+        let neighbour = hex::footprint(4, 4, 1)
+            .into_iter()
+            .filter_map(|(x, y)| grid.index(x, y))
+            .find(|&hex| hex != centre)
+            .expect("a neighbour on the grid");
+        let zone = vec![centre];
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        occupied.claim(neighbour);
+        let mut rng = Lehmer::new(11);
+        assert_eq!(
+            draw_free_hex(&zone, &occupied, &mut rng, &grid, 0),
+            Some(centre),
+            "у человека (сентинел 4) проверяется только своя клетка"
+        );
+        let mut rng = Lehmer::new(11);
+        assert_eq!(
+            draw_free_hex(&zone, &occupied, &mut rng, &grid, 2),
+            None,
+            "у large-техники занятая соседка отменяет посадку"
+        );
+    }
+
+    /// ⭐ Дефект вступительной сцены `h_house`, замер владельца: два бронеавтобуса никогда не
+    /// стоят рядом. Со следом в проверке второй `large` либо садится так, что его 19 клеток не
+    /// пересекаются с чужими, либо не садится вовсе — «рядом» стать нечем.
+    #[test]
+    fn two_large_vehicles_never_share_a_footprint() {
+        let grid = grid_of(11, 11);
+        let mut people = people_tables();
+        people.tech.insert("bus".to_owned(), {
+            let mut tech = tech("bus");
+            tech.size = TechSize::Large;
+            tech
+        });
+        let table = table_of(vec![entry(|entry| {
+            entry.section = Section::Vehicles;
+            entry.people = "bus".to_owned();
+            entry.quantity = 2;
+        })]);
+        for seed in 1u32..60 {
+            let mut rng = Lehmer::new(seed);
+            let population = populate(&table, &grid, &people, -1, &mut rng);
+            if population.placed.len() < 2 {
+                continue;
+            }
+            let prints: Vec<Vec<usize>> = population
+                .placed
+                .iter()
+                .map(|body| {
+                    let (x, y) = grid.coords(body.hex).expect("coords");
+                    hex::footprint(x, y, 2)
+                        .into_iter()
+                        .filter_map(|(cx, cy)| grid.index(cx, cy))
+                        .collect()
+                })
+                .collect();
+            assert!(
+                prints[0].iter().all(|cell| !prints[1].contains(cell)),
+                "зерно {seed}: следы автобусов пересеклись, {:?} и {:?}",
+                population.placed[0].hex,
+                population.placed[1].hex
+            );
+        }
+    }
+
     #[test]
     fn a_fully_occupied_zone_seats_nobody() {
+        let grid = grid_of(3, 1);
         let zone: Vec<usize> = (0..3).collect();
         let mut occupied = Occupancy::new(3);
         for hex in 0..3 {
             occupied.claim(hex);
         }
         let mut rng = Lehmer::new(5);
-        assert_eq!(draw_free_hex(&zone, &occupied, &mut rng), None);
+        assert_eq!(draw_free_hex(&zone, &occupied, &mut rng, &grid, 0), None);
     }
 
     #[test]

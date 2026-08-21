@@ -315,9 +315,16 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     // carries exactly ONE such row (`beyker`, zone `beyker`, quantity 1 -- a `spawnz` target of
     // `club_out`'s own scene), which is why every phase lost exactly one body and the SHAPE of the
     // curve is untouched.
+    //
+    // Пересняты 2026-08-21 (`[48, 43, 28, 13, 26, 26]` -> `[50, 45, 30, 15, 28, 28]`): расстановку
+    // теперь ведёт генератор движка, посеянный не хешем имени уровня, а зерном потока
+    // (`logic::rng::DEFAULT_PINNED_SEED` в проверках, часы в игре). Поток чисел другой ⇒ другие
+    // клетки ⇒ на две строки больше влезает на каждой фазе. Форма кривой не изменилась, и это то,
+    // ради чего проверка написана: фаза РЕШАЕТ, кого ставить.
+    // ⚠️ Ровно две фазы разницы на всех шести — потому что зерно одно на все шесть загрузок.
     assert_eq!(
         counts,
-        vec![48, 43, 28, 13, 26, 26],
+        vec![50, 45, 30, 15, 28, 28],
         "club_out's rendered population per phase drifted from its measured value"
     );
     let distinct: std::collections::BTreeSet<_> = counts.iter().collect();

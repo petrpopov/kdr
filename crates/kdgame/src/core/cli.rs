@@ -84,6 +84,15 @@ pub struct LaunchOptions {
     /// Deliberately a PIN and not a toggle: an experiment that wants three hundred shots must not
     /// have the mode flip under it the moment an enemy walks into view.
     pub sandbox: bool,
+    /// `-rngseed N` — ⚠️ отладочный шов ПОРТА: подменить посев генератора часами известным
+    /// числом, чтобы запуск можно было ПОВТОРИТЬ.
+    ///
+    /// У движка такого флага нет и быть не может: целочисленный поток он сеет `time64(NULL)` в
+    /// таблице статической инициализации (`crate::logic::rng`'s module doc), то есть каждый
+    /// запуск игры даёт другую расстановку. Флаг нужен снимкам, проверкам и разбору жалоб —
+    /// всему, что должно повториться дважды подряд. Равен переменной окружения
+    /// [`crate::logic::rng::SEED_ENV`], и флаг выигрывает у неё.
+    pub rng_seed: Option<u32>,
     /// `-autoturn` -- M8.3: end the player's turn automatically the moment it begins, so a run
     /// with no keyboard shows the AI sides playing theirs.
     ///
@@ -153,6 +162,11 @@ impl LaunchOptions {
                 "-possess-any" => o.possess_any = true,
                 "-give" => o.give = take_value(&mut i),
                 "-sandbox" => o.sandbox = true,
+                "-rngseed" => {
+                    o.rng_seed = take_value(&mut i)
+                        .as_deref()
+                        .and_then(|v| v.trim().parse().ok());
+                }
                 "-autoturn" => o.autoturn = true,
                 "-freelook" => o.free_look = true,
                 "-path-preview" => o.path_preview = true,

@@ -2014,7 +2014,11 @@ mod tests {
             Arc::new(constant_position_clip(0.0)),
             Arc::new(constant_position_clip(100.0)),
         ];
-        let Some((_device, queue, mut pass)) = build_test_pass(clip_pool, [0.0, 0.0, 0.0], 0.0, 2)
+        // ⭐ 2026-08-21: зерно 22245, а не 2. Целочисленный жребий движка (`sub_50B8E0`) делит
+        // состояние на `0x7FFFFFFE / n` ДО остатка, поэтому при `n = 2` единицу даёт только
+        // состояние из верхней половины домена; 22245 — наименьшее зерно с таким первым шагом.
+        let Some((_device, queue, mut pass)) =
+            build_test_pass(clip_pool, [0.0, 0.0, 0.0], 0.0, 22245)
         else {
             eprintln!("skip: no wgpu adapter");
             return;
@@ -2028,8 +2032,8 @@ mod tests {
         // clip's bone position was picked.
         assert!(
             (vertex.x - 101.0).abs() < 1e-4,
-            "rng_seed 2's first `next_below(2)` draw is 1, so `clip_pool[1]` (bone at x=100) must \
-             have played, not `clip_pool[0]` (bone at x=0): got {vertex:?}"
+            "первый `next_below(2)` при зерне 22245 равен 1, значит играть должен `clip_pool[1]` \
+             (кость в x=100), а не `clip_pool[0]` (кость в x=0): получено {vertex:?}"
         );
     }
 

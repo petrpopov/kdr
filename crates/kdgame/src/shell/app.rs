@@ -172,6 +172,20 @@ fn boot_playlist(plan: &BootPlan) -> Vec<String> {
 
 pub fn run() -> i32 {
     let options = LaunchOptions::from_env();
+    // ⚠️ Отладочный шов ПОРТА (`-rngseed N`): выставляем переменную окружения, которую читает
+    // `Lehmer::at_wall_clock`, ДО первой загрузки уровня. Флаг выигрывает у уже выставленной
+    // переменной. У движка повторить запуск нечем — он сеет генератор часами.
+    // ⭐ И симметрично: без флага игра просит ЧАСЫ. Умолчание библиотеки — закреплённое зерно
+    // (`rng::DEFAULT_PINNED_SEED`), чтобы проверки и примеры не зависели от секунды запуска; часы
+    // читает только эта строка. Убрать её — и раскладка станет вечно одинаковой, как было до
+    // 2026-08-21.
+    match options.rng_seed {
+        Some(seed) => {
+            crate::logic::rng::pin_seed(Some(seed));
+            eprintln!("kdr: -rngseed {seed} -- расстановка повторится при следующем таком запуске");
+        }
+        None => crate::logic::rng::pin_seed(None),
+    }
     let _instance = match InstanceGuard::acquire() {
         Some(guard) => guard,
         None => {

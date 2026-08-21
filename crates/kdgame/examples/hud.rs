@@ -18,7 +18,7 @@ use std::rc::Rc;
 use kdgame::level::scene::GameScene;
 use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
-use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
+use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -62,6 +62,21 @@ fn main() {
     // M8 block 4: the HUD only has anything to SAY about a selected body -- `sub_56BEC0` is the
     // whole "nothing selected" path and it greys the panel out. Select the first body the ordinary
     // gate accepts, exactly as a click would (`GameScene::debug_select` is `try_select`).
+    // `KDR_HUD_TICKS=<n>` прокручивает n кадров логики ДО съёмки — так в кадр попадает то, что
+    // сделала вступительная сцена уровня.
+    if let Ok(ticks) = std::env::var("KDR_HUD_TICKS") {
+        let ticks: u32 = ticks.parse().unwrap_or(0);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        for _ in 0..ticks {
+            let mut ctx = SceneCtx {
+                sound: &sound,
+                text: &text,
+                present: None,
+            };
+            scene.tick(std::time::Duration::from_millis(16), &mut ctx);
+        }
+    }
     let bodies = scene.population_placements().len();
     let selected = (0..bodies).find(|index| scene.debug_select(*index));
     println!("selected body: {selected:?}");
@@ -239,6 +254,17 @@ fn main() {
             text: &text,
             present: None,
         };
+        // `KDR_HUD_TAB=1` держит `Tab`: над каждой нарисованной фигурой встаёт её имя.
+        if std::env::var("KDR_HUD_TAB").as_deref() == Ok("1") {
+            scene.on_event(
+                UiEvent::Key {
+                    code: winit::keyboard::KeyCode::Tab,
+                    state: UiElementState::Pressed,
+                    repeat: false,
+                },
+                &mut ctx,
+            );
+        }
         let mut frame = GpuFrame {
             device: &device,
             queue: &queue,
