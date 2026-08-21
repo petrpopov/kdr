@@ -8178,22 +8178,33 @@ impl GameScene {
     ///         очередь += ( позиция + (0,0,1), подпись(e) )
     /// ```
     ///
-    /// Как читаются гейты оригинала:
+    /// ⛔ **ЗРЕНИЯ В ЭТОМ ГЕЙТЕ НЕТ** — исправлено 2026-08-21 после замера владельца («в оригинале
+    /// за трамваем стоит Эмили, и она тоже подсвечена»). Первая редакция читала `e+585` как «тело
+    /// видимо игроку» и собирала объединение полей зрения отряда; это был домысел, и он
+    /// расходился с оригиналом.
     ///
-    /// * `e+585` — «тело видимо игроку». У порта готового поля нет, ближайшее — объединение
-    ///   [`Self::visible_bodies_matching`] по всем телам [`squad::PLAYER_TEAM`] плюс сам отряд
-    ///   (свои видны всегда). Тем же приёмом и по той же причине набирается список иконок врагов
-    ///   ([`Self::icon_frame`]), и то же расхождение «у порта нет событийной модели видимости»
-    ///   уже записано в `oracle/KNOWN_DIVERGENCES.md`.
+    /// Как гейты читаются НА САМОМ ДЕЛЕ (`recon-voice-on-weapon-and-highlight.md` §3.6):
+    ///
+    /// * `e+585` — «тело есть на карте и его надо рисовать», а не «его кто-то видит». Пишет его
+    ///   один-единственный сеттер `sub_548450` (`0x548450`), и все его одиннадцать вызывающих —
+    ///   появление и исчезновение, а не зрение: конструктор `GraphEntity` (`sub_545650`) ставит
+    ///   `1` КАЖДОЙ сущности, деспавн (`sub_597C10`/`sub_597C80`, «снять с сетки») ставит `0`,
+    ///   три стратегии смерти (`sub_582180` человек, `sub_5823E0` торговец, `sub_5824F0`
+    ///   техника) — снова `1` (труп продолжает рисоваться), маркеры отложенной расстановки —
+    ///   `0`. Ни одной записи из системы видимости во всём образе нет.
     /// * `e+584` — «попало в кадр» (`sub_4AF970(e+532) != 1`, отсечение по пирамиде видимости).
     ///   Отдельного шага не нужно: [`crate::level::banners::project`] отказывает ровно по тем же
     ///   границам кадра и глубины, что и `sub_4979C0`.
-    /// * `e+344 != 128` — состояние тела (битовая маска строки матрицы клипов) не равно `128`.
-    ///   ⚠️ Какой именно клип стоит за битом `7`, порт не установил; практический смысл ветки —
-    ///   «над трупом подписи нет», и это [`PopulationPlacement::is_gone`].
-    /// * `e+8` — `Banner` уже создан, то есть слот 20 (`sub_449570`) хоть раз вызвали. У
-    ///   оригинала это делает `sub_547EE0` при взведённом бите `8`; у порта подпись строится на
-    ///   месте, поэтому единственное, что от этого гейта осталось, — пустое имя не рисуется.
+    /// * `e+344 != 128` — маска строки матрицы клипов не равна ровно `128`. Бит `7` — это восьмая
+    ///   строка матрицы, [`crate::model::species::Action::Death`], то есть **над трупом подписи
+    ///   нет**, хотя `e+585` у него взведён.
+    /// * `e+8` — `Banner` уже создан. Конструктор `GraphEntity` взводит всю маску грязных полей
+    ///   (`*(this+7) = 127`, бит `8` в неё входит), так что подпись получают ВСЕ сущности на
+    ///   первой же синхронизации; у порта она строится на месте, и от гейта остаётся только
+    ///   «пустое имя не рисуется».
+    ///
+    /// ⇒ У порта оба первых гейта — это [`PopulationPlacement::is_gone`] (ушёл с карты ИЛИ мёртв),
+    /// а третий — сама проекция. Ничего больше: подписывается **всё, что нарисовано в кадре**.
     ///
     /// ⚠️ Предел очереди оригинала — [`crate::level::banners::QUEUE_LIMIT`] записей, и на 129-й
     /// он бросает исключение. Порт просто перестаёт добавлять.
@@ -8210,16 +8221,12 @@ impl GameScene {
         let view_projection = self
             .camera
             .view_projection_matrix(width as f32 / height as f32);
-        let seen = self.bodies_the_squad_can_see();
         let mut out = Vec::new();
         for (index, placement) in self.population_placements.iter().enumerate() {
             if out.len() == banners::QUEUE_LIMIT {
                 break;
             }
             if placement.is_gone() || placement.display_name.is_empty() {
-                continue;
-            }
-            if !seen.contains(&index) {
                 continue;
             }
             let point = Vec3::new(
@@ -8238,34 +8245,6 @@ impl GameScene {
             out.push((placement.display_name.clone(), colour, x, y));
         }
         out
-    }
-
-    /// Кого отряд игрока видит ПРЯМО СЕЙЧАС, плюс он сам — приближение поля `entity+585`
-    /// («тело видимо игроку»), которого у порта нет.
-    ///
-    /// Своих в список кладём безусловно: у оригинала `+585` бойца игрока взведён всегда (его
-    /// ставит `sub_547EE0` из `*(this+8) != 0`, то есть из «тело нарисовано», а не из чьего-то
-    /// поля зрения), и подпись над своим видна даже за стеной.
-    #[must_use]
-    fn bodies_the_squad_can_see(&self) -> HashSet<usize> {
-        let squad: Vec<usize> = self
-            .population_placements
-            .iter()
-            .enumerate()
-            .filter(|(index, placement)| {
-                placement.team == squad::PLAYER_TEAM && !self.is_gone(*index)
-            })
-            .map(|(index, _)| index)
-            .collect();
-        let mut seen: HashSet<usize> = squad.iter().copied().collect();
-        for member in squad {
-            if let Some(targets) =
-                self.visible_bodies_matching(member, |other| !seen.contains(&other))
-            {
-                seen.extend(targets);
-            }
-        }
-        seen
     }
 
     /// ⭐ M8 block 4: a left click that landed on the interface, dispatched the original's way —
@@ -24589,6 +24568,35 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             !banners.is_empty(),
             "на первом кадре h_house в кадре обязан быть хотя бы свой боец"
+        );
+
+        // ⛔ **Зрения в отборе НЕТ**, и это главное утверждение теста: подписывается всё, что
+        // нарисовано в кадре. Ожидаемый список считается здесь заново, независимо от отбора самого
+        // метода: «на карте, не мёртв, с именем, проецируется».
+        let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
+        let expected: Vec<String> = scene
+            .population_placements
+            .iter()
+            .filter(|placement| !placement.is_gone() && !placement.display_name.is_empty())
+            .filter(|placement| {
+                crate::level::banners::project(
+                    &view_projection,
+                    Vec3::new(
+                        placement.position[0],
+                        placement.position[1],
+                        placement.position[2] + crate::level::banners::HEIGHT_METRES,
+                    ),
+                    800,
+                    600,
+                )
+                .is_some()
+            })
+            .map(|placement| placement.display_name.clone())
+            .collect();
+        assert_eq!(
+            banners.iter().map(|b| b.0.clone()).collect::<Vec<_>>(),
+            expected,
+            "подписи обязаны совпасть с «всё, что в кадре», без единого условия про зрение"
         );
         for (name, colour, _, _) in &banners {
             assert!(!name.is_empty(), "пустое имя оригинал не рисует вовсе");
