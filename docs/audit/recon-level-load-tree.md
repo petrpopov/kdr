@@ -298,3 +298,29 @@ SpawnDetail::UsualSpawner `[ДАН vtables.tsv]` =
   `sub_420A50`, детали тела `sub_54DD60` сверх [ДИЗ]-заметок корпуса. При возвращении
   инструмента их стоит прогнать адресно.
 
+## Заметки для корпуса (не записаны — исполнение скриптов было недоступно всю сессию)
+
+Применить дословно при первой возможности:
+
+```bash
+python3 tools/recon_note.py add --target kdgame --ea 0x402990 \
+  --title "ТОЧКА ВХОДА загрузки уровня: 'Старт уровня' (+пара sub_402AB0 для сейва)" \
+  --body "Дерево T1: docs/audit/recon-level-load-tree.md. Родитель sub_47A520 (закрытие экрана загрузки, ветка a2+96==1); выше только машина меню sub_479FD0. Шаги: слот13 ParadiseWorld=sub_408A40 (вся первая половина полосы) -> sub_50D8E0 -> ld_levelstart текстом на 0.5 -> слот8 -> слот4 PoLGameLevel=sub_420A50. Путь сейва: sub_47A300/sub_47A520 -> sub_402AB0 -> fopen+sub_490EA0 -> слот14=sub_4098C0 (uc_leveldescs/uc_objectdescs; уровень из сейва строит sub_41BE60: чанки Lvdta/LVLSPOTS, байт крыш byte_70C048 при версии>=8) -> тот же финал sub_420A50." \
+  --tags levelload,entrypoint,t1 --status understood
+
+python3 tools/recon_note.py add --target kdgame --ea 0x54DD60 \
+  --title "Класс спавнера определён по vtables.tsv: SpawnDetail::UsualSpawner @0x692A8C" \
+  --body "Слот 11 = 0x54DD60 (загрузка уровня, единственный вызывающий слота sub_50C4C0:215); слот 12 = 0x54B490 (скриптовый spawnz(), единственный вызывающий PoL::SpawnAct::execute sub_630730). Подтверждает разбор 2026-08-18 адресами таблицы. Обработчики событий спавна: UsualLevelEnter слот1 = sub_5107C0, SpawnProgressBar слот1 = sub_510530." \
+  --tags spawn,vtable,t1 --status understood
+
+python3 tools/recon_note.py add --target kdgame --ea 0x5107C0 \
+  --title "UsualLevelEnter::vt[1] — обработчик события 1 спавна; поддерево НЕ прочитано" \
+  --body "Диспетчеризация подпиской через sub_50F660 (широковещание, вызов слота 1 подписчика). Payload события 1 = {episodeChanged, begin/end точек входа}. Корпус считает функцию главным кандидатом на создание отряда игрока при входе на уровень. Тело не вскрывалось в T1 — подсессия T1.x. Callees из паспорта: sub_515920, sub_515EE0, sub_5205F0, sub_5206F0, sub_52C870, sub_538050, геттеры бюро/уровней." \
+  --tags levelload,squad,t1,unresolved --status unresolved
+
+python3 tools/recon_note.py add --target kdgame --ea 0x41EF70 \
+  --title "T1: отложенные поддеревья фаз загрузки (перечень)" \
+  --body "Не раскрыты в дереве T1 и требуют собственных подсессий: sub_4108D0 (.mllev parse), sub_418890 (геометрия basis), sub_409090+sub_497750 (шейдеры), sub_40E520 (.grid), sub_537B60 (объекты .mllev), sub_41E040 (лайтмап), sub_41E660 (эффекты), sub_41FED0 (звуки). Плюс dword_70BE30->vt[1] x8 в фазе C — класс глобала не определён; фабрика спавна (слоты 1/5/6/7/8/11) — класса нет в RTTI-скане." \
+  --tags levelload,t1,backlog --status partial
+```
+
