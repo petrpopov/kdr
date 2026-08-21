@@ -59,6 +59,21 @@ pub const PICTURE_PREFIX: &str = "pictures/interface/Cursors/";
 /// exactly twelve 60-byte elements. The shipped file has exactly twelve data rows.
 pub const PICTURES: usize = 12;
 
+/// ⭐ Цвет обычной строки подсказки курсора — `0x00FF00`.
+///
+/// `[ДИЗ]` В `seg_00560000` (все тринадцать `test`) встречаются РОВНО два цвета: `65280` и
+/// [`HINT_REFUSAL`]. Отображаемое имя цели пишется этим, всегда и у всех семи менеджеров, которые
+/// его пишут (`docs/audit/recon-voice-on-weapon-and-highlight.md` §2.3–2.4).
+/// ⛔ Цвета «по фракции» тут НЕТ: он у подписи над головой, `crate::level::banners`.
+pub const HINT_TEXT: u32 = 0x0000_FF00;
+
+/// Цвет строки ПРИЧИНЫ ОТКАЗА — `0xFF0000`. Так пишутся локализованные `gf_no_ent`,
+/// `gf_out_of_rng`, `gf_no_wisdom_4_hack` и остальные.
+pub const HINT_REFUSAL: u32 = 0x00FF_0000;
+
+/// Сколько строк подсказки несёт снимок курсора — `slot6(kind, s1, s2, s3, s4)`.
+pub const HINT_LINES: usize = 4;
+
 /// The default text size `sub_478430` falls back to when `sscanf("%d,%d")` fails on the
 /// `text_size` column — `200,30`, as opposed to the `300,30` every shipped row actually carries.
 pub const DEFAULT_TEXT_SIZE: (i32, i32) = (200, 30);

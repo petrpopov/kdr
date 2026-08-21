@@ -27,15 +27,16 @@
 //! what the disassembly shows and what this module reproduces. Inventing a `- x` / `- y` here
 //! would be inventing the original. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
 //!
-//! # The four hint lines are not here either
+//! # Четыре строки подсказки — [`hint_line_positions`]
 //!
-//! `sub_47AB80` also places four text widgets at `(mouseX + dx_i, mouseY + dy_i)` from the row's
-//! `text_xy_1..4`. Their CONTENT comes from the manager's `Params`, and nothing in this port fills
-//! `Params` yet, so drawing empty boxes would be noise. [`CursorPicture::text_offsets`] is parsed
-//! and kept; the widgets wait for whoever ports `Params`.
+//! `sub_47AB80` ставит рядом с картинкой четыре текстовых виджета, каждый в
+//! `(mouseX + dx_i, mouseY + dy_i)` из колонок `text_xy_1..4` ТЕКУЩЕЙ строки `Cursors.txt`.
+//! Содержимое приходит из `Params` менеджера; кто его наполняет и чем — `crate::logic::
+//! cursor_manager::CursorManager::writes_target_name` и
+//! `docs/audit/recon-voice-on-weapon-and-highlight.md` §2.
 
 use crate::level::ui::Rect;
-use crate::logic::cursors::CursorPicture;
+use crate::logic::cursors::{CursorPicture, HINT_LINES};
 
 /// ⭐ `sub_47AB80`'s placement: which picture to blit and into which destination rectangle.
 ///
@@ -81,6 +82,39 @@ pub fn cursor_blit(
         picture.texture_path(),
         [dst_x, dst_y, dst_x + width, dst_y + height],
     ))
+}
+
+/// ⭐ Где стоят четыре строки подсказки — `sub_47AB80`, тот же цикл, что и картинка.
+///
+/// `[ДИЗ]` `0x47ACF0` / `0x47AD00`:
+///
+/// ```text
+/// mov eax, [eax + esi + 0x28]   ; dy_i -- элемент строки + 32 + 8i
+/// add eax, [esi + 0x2fc]        ; + mouseY
+/// mov eax, [eax + esi + 0x24]   ; dx_i -- элемент строки + 28 + 8i
+/// add eax, [esi + 0x2f8]        ; + mouseX
+/// call 0x47b340                 ; виджет->setPos(x, y)
+/// ```
+///
+/// ⛔ Смещения берутся из строки той КАРТИНКИ, что сейчас на курсоре (`[eax+4]` — индекс
+/// картинки, `*60`), а не из одной общей строки: у `CT_CANATTACK` подсказки идут столбиком
+/// (`34,29`/`34,42`/`34,54`/`34,66`), у `CT_NORMAL` — вразброс.
+///
+/// ⚠️ Позиция мыши здесь НЕ зажимается в `max(…, 0)`, в отличие от картинки: `0x47ACF4` и
+/// `0x47AD04` складывают с `[esi+0x2fc]`/`[esi+0x2f8]` — с несжатой позицией. Обрезка строки за
+/// краем кадра остаётся делу обрезающего прямоугольника.
+#[must_use]
+pub fn hint_line_positions(
+    picture: &CursorPicture,
+    cursor: (i32, i32),
+) -> [(i32, i32); HINT_LINES] {
+    let (mouse_x, mouse_y) = cursor;
+    let mut out = [(0, 0); HINT_LINES];
+    for (index, slot) in out.iter_mut().enumerate() {
+        let (dx, dy) = picture.text_offsets[index];
+        *slot = (mouse_x + dx, mouse_y + dy);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -155,6 +189,26 @@ mod tests {
         // ...а на ДАЛЬНЕЙ точке насыщения `w' = min(W - W, 32) = 0`, и оригинал не рисует ничего:
         // это его собственная арифметика, а не отказ порта.
         assert_eq!(cursor_blit(&picture(32, 32), (800, 300), (800, 600)), None);
+    }
+
+    /// ⭐ Строки подсказки едут за мышью на смещениях СВОЕЙ строки таблицы, и позиция мыши для них
+    /// не зажимается в ноль — в отличие от картинки.
+    #[test]
+    fn hint_lines_ride_the_mouse_on_their_own_rows_offsets() {
+        let picture = picture(32, 32); // text_xy = (0,-10) (32,16) (0,42) (32,42)
+        assert_eq!(
+            hint_line_positions(&picture, (100, 200)),
+            [(100, 190), (132, 216), (100, 242), (132, 242)]
+        );
+        // Отрицательная позиция проходит как есть: `0x47ACF4` складывает с НЕЗАЖАТОЙ мышью.
+        assert_eq!(hint_line_positions(&picture, (-1, -1))[0], (-1, -11));
+        // Другая картинка -- другие смещения: у `CT_CANATTACK` подсказки идут столбиком.
+        let mut attack = picture;
+        attack.text_offsets = [(34, 29), (34, 42), (34, 54), (34, 66)];
+        assert_eq!(
+            hint_line_positions(&attack, (10, 20)),
+            [(44, 49), (44, 62), (44, 74), (44, 86)]
+        );
     }
 
     /// The whole chain this block wired, end to end, over the shipped table's own text: kind →

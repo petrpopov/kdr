@@ -213,6 +213,38 @@ impl CursorManager {
         }
     }
 
+    /// ⭐ **Пишет ли `test` этого менеджера ПЕРВОЙ строкой подсказки имя цели.**
+    ///
+    /// Замер владельца 2026-08-20: «имя рисуется для любого персонажа, с которым можно хоть
+    /// как-то повзаимодействовать». Так и есть — перебор `sub_52B5B0` (отображаемое имя,
+    /// `entity+16`) по телам всех тринадцати `test` даёт ровно семь:
+    ///
+    /// | менеджер | `test`, пишущий имя |
+    /// |---|---|
+    /// | [`CursorManager::Select`] | `sub_5643A0` |
+    /// | [`CursorManager::Use`] | `sub_566C20` — ветка «под курсором сущность» из `sub_5663A0` |
+    /// | [`CursorManager::Attack`] | `sub_56F360` — принимающий хвост `sub_561730` |
+    /// | [`CursorManager::Hack`] | `sub_562040` |
+    /// | [`CursorManager::Treatment`] | `sub_5658F0` |
+    /// | [`CursorManager::Swap`] | `sub_564D90` |
+    /// | [`CursorManager::Shipment`] | `sub_564520` |
+    ///
+    /// Остальные шесть (`Null`, `Menu`, `Move`, `Rotate`, `Landing`, `Debug`) не зовут `sub_52B5B0`
+    /// вовсе. Разбор — `docs/audit/recon-voice-on-weapon-and-highlight.md` §2.3.
+    #[must_use]
+    pub fn writes_target_name(self) -> bool {
+        matches!(
+            self,
+            CursorManager::Select
+                | CursorManager::Use
+                | CursorManager::Attack
+                | CursorManager::Hack
+                | CursorManager::Treatment
+                | CursorManager::Swap
+                | CursorManager::Shipment
+        )
+    }
+
     /// The [`CursorKind`] this manager's `test` writes when it REFUSES.
     ///
     /// [`CursorKind::CannotMove`] is the engine's universal "no" — the recon counted **39** call

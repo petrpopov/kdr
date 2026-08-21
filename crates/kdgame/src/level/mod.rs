@@ -1,6 +1,7 @@
 //! Level-document loading for the exact recursive `.mllev` outer archive.
 
 pub mod assets;
+pub mod banners;
 pub mod basis;
 pub mod camera;
 pub mod cursor_draw;

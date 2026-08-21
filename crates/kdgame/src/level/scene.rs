@@ -176,6 +176,15 @@ struct PressedKeys {
     /// вращение камеры вместо панорамы ([`camera_input::CameraKeys`]), `Shift`+колесо — скорость
     /// вместо зума.
     shift: bool,
+    /// ⭐ `Tab` УДЕРЖИВАЕТСЯ — «показать подписи над головами».
+    ///
+    /// `[ДИЗ]` `recon-keyboard-bindings.md` §2.2: DIK `0x0F`, глобал `0x70DC97`, и это привязка
+    /// именно на удержание, а не на нажатие: `sub_547CC0(1, состояние)` пишет байт
+    /// `ParadiseWorld+616`, а `sub_401950` читает его КАЖДЫЙ кадр отрисовки. Живёт здесь, рядом с
+    /// `shift`, по той же причине, что и он: [`Self::clear`] — единственное место, которое обязано
+    /// помнить про сброс, и потерянное отпускание (`Cmd`+`Tab`, окно поверх) иначе оставило бы
+    /// подписи висеть навсегда.
+    tab: bool,
 }
 
 impl PressedKeys {
@@ -223,6 +232,7 @@ impl PressedKeys {
             KeyCode::PageUp => self.up = pressed,
             KeyCode::PageDown => self.down = pressed,
             KeyCode::ShiftLeft | KeyCode::ShiftRight => self.shift = pressed,
+            KeyCode::Tab => self.tab = pressed,
             _ => {}
         }
     }
@@ -2351,16 +2361,37 @@ pub fn item_card_columns(pairs: &[(String, String)]) -> (String, String) {
 /// (`min(screen - mouse, size)`), и он же подаётся как `clip` — [`crate::level::ui::UiBuilder::
 /// picture`] кладёт картинку НАТУРАЛЬНЫМ размером, так что обрезка возможна только через `clip`.
 ///
-/// ⛔ Четыре строки подсказок (`this+772..787`, `text_xy_1..4`) НЕ рисуются: их текст берётся из
-/// `Params` менеджера, а `Params` в порт не перенесены вовсе. Пустые рамки были бы шумом.
+/// ⭐ **И четыре строки подсказки ПОВЕРХ картинки** — тот же `sub_47AB80`: сперва блит
+/// (`0x47ADE4`), потом цикл по четырём текстовым виджетам (`0x47AE20`). Порядок его, не наш.
+///
+/// Каждая строка — своё место (`text_xy_i` текущей строки `Cursors.txt`) и свой цвет
+/// (`0x47AD1F push [ecx+eax+0x18]` → слот 160 вместе с именем шрифта). Шрифт один на все четыре
+/// и на все картинки: `MenuMgr+796`, колонка `font`.
+/// Что в строках лежит сегодня — [`GameScene::cursor_hint_lines`].
+///
+/// ⚠️ Обрезающий прямоугольник у строк — весь кадр, а не прямоугольник картинки: подсказка
+/// намеренно вылезает за 32×32 стрелки (у `CT_NORMAL` первая строка стоит на `0,-10`, то есть
+/// ВЫШЕ курсора).
 fn draw_cursor(
     builder: &mut crate::level::ui::UiBuilder<'_>,
     quad: Option<&(String, crate::level::ui::Rect)>,
+    hints: &[(String, u32, i32, i32)],
+    font: &str,
+    clip: crate::level::ui::Rect,
 ) {
-    let Some((logical, rect)) = quad else {
-        return;
-    };
-    builder.picture(logical, rect[0], rect[1], *rect);
+    if let Some((logical, rect)) = quad {
+        builder.picture(logical, rect[0], rect[1], *rect);
+    }
+    for (text, colour, x, y) in hints {
+        builder.line(
+            font,
+            text,
+            *x,
+            *y,
+            crate::level::ui::text_color(*colour),
+            clip,
+        );
+    }
 }
 
 /// ⭐ Блок G ≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер.
@@ -6686,6 +6717,16 @@ impl GameScene {
         // рисуют ниже, а клик -- потребитель уже посчитанного.
         self.refresh_cursor_manager(width_px, height_px);
         let cursor_quad = self.cursor_quad(width_px, height_px);
+        // ⭐ Строки подсказки того же кадра: имя цели под курсором и её цвет
+        // ([`Self::cursor_hint_lines`]). Шрифт — общий на весь `Cursors.txt` (`MenuMgr+796`), и
+        // догружается так же лениво, как сама картинка: перепись гарнитур на загрузке ходит по
+        // листам интерфейса, а `Cursors.txt` листом не является.
+        let cursor_font = self.cursor_table.font().to_owned();
+        self.ensure_font(&cursor_font);
+        let cursor_hints = self.cursor_hint_quads();
+        // ⭐ Подписи над головами (`Tab`): шрифт `tip` тоже не назван ни одним листом интерфейса.
+        self.ensure_font(crate::level::banners::FONT);
+        let banners = self.banner_overlays(width_px, height_px);
         // Курсорные картинки не названы ни одним виджетом `Scripts/interface/*.txt`, поэтому
         // предзагрузка по `ui::screen_assets` их не видит -- догружаем ровно так же лениво, как
         // иконку ствола в руке (`Self::load_hud_icons`).
@@ -6832,8 +6873,30 @@ impl GameScene {
             self.forms.draw(self.screens, &mut builder, clip);
             // Курсор рисуется ПОСЛЕДНИМ и здесь тоже: занавес скрытого движения забирает кадр у
             // мира и у HUD, но не у мыши -- `sub_47AB80` живёт в `MenuMgr`, а не в экране.
-            draw_cursor(&mut builder, cursor_quad.as_ref());
+            draw_cursor(
+                &mut builder,
+                cursor_quad.as_ref(),
+                &cursor_hints,
+                &cursor_font,
+                clip,
+            );
             return builder.finish();
+        }
+        // ⭐ **Подписи над головами** ≙ слот 21 из `sub_401950`, а тот крутится внутри
+        // `game.render` (`sub_4034F0`), то есть ДО интерфейса: HUD и любой открытый экран
+        // ложатся поверх. Здесь — первым делом после занавеса, по той же причине.
+        //
+        // Под занавесом скрытого движения их нет и у оригинала: занавес гасит `byte_70BC94`, а с
+        // ним весь мировой проход вместе с `IWorld::слот5`.
+        for (text, colour, x, y) in &banners {
+            builder.line(
+                crate::level::banners::FONT,
+                text,
+                *x,
+                *y,
+                ui::text_color(*colour),
+                clip,
+            );
         }
         // ≙ `sub_4816D0`: the HUD is what shows while no in-game screen is up, and an open screen
         // takes the frame over completely -- `sub_466FC0` clears the input byte of every sibling
@@ -7004,7 +7067,13 @@ impl GameScene {
         }
         // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
         // а `MenuMgr::ic_MouseCursor` поверх всего уже нарисованного (`sub_47AB80`).
-        draw_cursor(&mut builder, cursor_quad.as_ref());
+        draw_cursor(
+            &mut builder,
+            cursor_quad.as_ref(),
+            &cursor_hints,
+            &cursor_font,
+            clip,
+        );
         builder.finish()
     }
 
@@ -8024,6 +8093,179 @@ impl GameScene {
         let (x, y) = self.cursor_screen?;
         let picture = self.cursor_table.for_kind(self.cursor_kind())?;
         crate::level::cursor_draw::cursor_blit(picture, (x as i32, y as i32), (width, height))
+    }
+
+    /// ⭐ **Имя цели под курсором** — первая из четырёх строк подсказки снимка.
+    ///
+    /// `[ДИЗ]` Семь `test` из тринадцати кладут первой строкой `sub_52B5B0(sub_5B23E0(цель))` —
+    /// отображаемое имя, — и все семь красят её зелёным `0x00FF00`
+    /// ([`crate::logic::cursors::HINT_TEXT`]). Кто именно и где это прочитано —
+    /// [`CursorManager::writes_target_name`]. Это и есть замер владельца «имя рисуется для любого
+    /// персонажа, с которым можно хоть как-то повзаимодействовать».
+    ///
+    /// Пустое имя не рисуется вовсе: `sub_55F580` подменяет пустую строку на `nullptr`, и
+    /// `sub_47AF90` гасит виджет (`*(this+8) = a3 != nullptr`). В шипнутых данных пустых
+    /// отображаемых имён четыре ([`PopulationPlacement::display_name`]).
+    ///
+    /// ⚠️ Остальные три строки — числа: цена подхода, шанс, стоимость действия. Порт их не
+    /// считает, и пустая строка здесь — то же самое «виджет погашен», что и у оригинала, когда
+    /// менеджер не написал ничего.
+    ///
+    /// ⚠️ Гейт «менеджер ПРИНЯЛ» у порта смоделирован только для `Select`
+    /// ([`CursorManager::written_kind`]); у остальных шести имя покажется и там, где оригинал
+    /// отказал бы и написал красную причину. Это то же расхождение «отказ не смоделирован»,
+    /// которое уже записано в `oracle/KNOWN_DIVERGENCES.md`, а не новое.
+    #[must_use]
+    fn cursor_hint_lines(&self) -> [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] {
+        let mut lines: [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] =
+            Default::default();
+        if self.player_input_locked() || !self.cursor_manager.writes_target_name() {
+            return lines;
+        }
+        if self
+            .cursor_manager
+            .written_kind(self.cursor_target())
+            .is_none()
+        {
+            return lines;
+        }
+        let Some(Pick::Body { id, .. }) = self.cursor_pick else {
+            return lines;
+        };
+        let Some(placement) = self.population_placements.get(id as usize) else {
+            return lines;
+        };
+        if placement.display_name.is_empty() {
+            return lines;
+        }
+        lines[0] = Some((
+            placement.display_name.clone(),
+            crate::logic::cursors::HINT_TEXT,
+        ));
+        lines
+    }
+
+    /// ⭐ Те же строки, уже расставленные по кадру — `(текст, цвет, x, y)`.
+    ///
+    /// Смещения берутся из строки `Cursors.txt` ТОЙ картинки, что сейчас на курсоре
+    /// ([`crate::level::cursor_draw::hint_line_positions`]), шрифт — общий на весь файл
+    /// ([`crate::logic::cursors::CursorTable::font`], в поставке `mila_s`).
+    #[must_use]
+    fn cursor_hint_quads(&self) -> Vec<(String, u32, i32, i32)> {
+        let Some((x, y)) = self.cursor_screen else {
+            return Vec::new();
+        };
+        let Some(picture) = self.cursor_table.for_kind(self.cursor_kind()) else {
+            return Vec::new();
+        };
+        let positions =
+            crate::level::cursor_draw::hint_line_positions(picture, (x as i32, y as i32));
+        self.cursor_hint_lines()
+            .into_iter()
+            .zip(positions)
+            .filter_map(|(line, (x, y))| line.map(|(text, colour)| (text, colour, x, y)))
+            .collect()
+    }
+
+    /// ⭐ **Подписи над головами, пока держат `Tab`** ≙ `sub_401950` + слот 21 (`sub_443F20`).
+    ///
+    /// Разведка целиком — `docs/audit/recon-voice-on-weapon-and-highlight.md` §3, арифметика —
+    /// [`crate::level::banners`]. Здесь только отбор тел и порядок:
+    ///
+    /// ```text
+    /// for (e in векторе сущностей)                       // порядок расстановки, как у оригинала
+    ///     if ( флаг Tab && e+8 && e+585 && e+584 && e+344 != 128 )
+    ///         очередь += ( позиция + (0,0,1), подпись(e) )
+    /// ```
+    ///
+    /// Как читаются гейты оригинала:
+    ///
+    /// * `e+585` — «тело видимо игроку». У порта готового поля нет, ближайшее — объединение
+    ///   [`Self::visible_bodies_matching`] по всем телам [`squad::PLAYER_TEAM`] плюс сам отряд
+    ///   (свои видны всегда). Тем же приёмом и по той же причине набирается список иконок врагов
+    ///   ([`Self::icon_frame`]), и то же расхождение «у порта нет событийной модели видимости»
+    ///   уже записано в `oracle/KNOWN_DIVERGENCES.md`.
+    /// * `e+584` — «попало в кадр» (`sub_4AF970(e+532) != 1`, отсечение по пирамиде видимости).
+    ///   Отдельного шага не нужно: [`crate::level::banners::project`] отказывает ровно по тем же
+    ///   границам кадра и глубины, что и `sub_4979C0`.
+    /// * `e+344 != 128` — состояние тела (битовая маска строки матрицы клипов) не равно `128`.
+    ///   ⚠️ Какой именно клип стоит за битом `7`, порт не установил; практический смысл ветки —
+    ///   «над трупом подписи нет», и это [`PopulationPlacement::is_gone`].
+    /// * `e+8` — `Banner` уже создан, то есть слот 20 (`sub_449570`) хоть раз вызвали. У
+    ///   оригинала это делает `sub_547EE0` при взведённом бите `8`; у порта подпись строится на
+    ///   месте, поэтому единственное, что от этого гейта осталось, — пустое имя не рисуется.
+    ///
+    /// ⚠️ Предел очереди оригинала — [`crate::level::banners::QUEUE_LIMIT`] записей, и на 129-й
+    /// он бросает исключение. Порт просто перестаёт добавлять.
+    #[must_use]
+    fn banner_overlays(&self, width: i32, height: i32) -> Vec<(String, u32, i32, i32)> {
+        use crate::level::banners;
+
+        if !self.pressed.tab || width <= 0 || height <= 0 {
+            return Vec::new();
+        }
+        let Some(face) = self.ui_resources.font(banners::FONT) else {
+            return Vec::new();
+        };
+        let view_projection = self
+            .camera
+            .view_projection_matrix(width as f32 / height as f32);
+        let seen = self.bodies_the_squad_can_see();
+        let mut out = Vec::new();
+        for (index, placement) in self.population_placements.iter().enumerate() {
+            if out.len() == banners::QUEUE_LIMIT {
+                break;
+            }
+            if placement.is_gone() || placement.display_name.is_empty() {
+                continue;
+            }
+            if !seen.contains(&index) {
+                continue;
+            }
+            let point = Vec3::new(
+                placement.position[0],
+                placement.position[1],
+                placement.position[2] + banners::HEIGHT_METRES,
+            );
+            let Some((x, y)) = banners::project(&view_projection, point, width, height) else {
+                continue;
+            };
+            let colour = banners::colour(
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player),
+                self.is_hostile_to_player(index),
+            );
+            let (x, y) = banners::place(x, y, face.font.measure(&placement.display_name));
+            out.push((placement.display_name.clone(), colour, x, y));
+        }
+        out
+    }
+
+    /// Кого отряд игрока видит ПРЯМО СЕЙЧАС, плюс он сам — приближение поля `entity+585`
+    /// («тело видимо игроку»), которого у порта нет.
+    ///
+    /// Своих в список кладём безусловно: у оригинала `+585` бойца игрока взведён всегда (его
+    /// ставит `sub_547EE0` из `*(this+8) != 0`, то есть из «тело нарисовано», а не из чьего-то
+    /// поля зрения), и подпись над своим видна даже за стеной.
+    #[must_use]
+    fn bodies_the_squad_can_see(&self) -> HashSet<usize> {
+        let squad: Vec<usize> = self
+            .population_placements
+            .iter()
+            .enumerate()
+            .filter(|(index, placement)| {
+                placement.team == squad::PLAYER_TEAM && !self.is_gone(*index)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let mut seen: HashSet<usize> = squad.iter().copied().collect();
+        for member in squad {
+            if let Some(targets) =
+                self.visible_bodies_matching(member, |other| !seen.contains(&other))
+            {
+                seen.extend(targets);
+            }
+        }
+        seen
     }
 
     /// ⭐ M8 block 4: a left click that landed on the interface, dispatched the original's way —
@@ -22685,9 +22927,18 @@ impl GpuScene for GameScene {
                 // `/`↔`,`; the shipped data has no such file, so the default column is what runs
                 // and the flag is not modelled.
 
-                // `L` HELD is the visibility overlay -- `sub_547CC0(0, on)`, and the tip says
-                // «Заж. L» rather than a press. The port's own hex overlay is the nearest thing it
-                // has to the original's zones, so that is what it shows.
+                // `L` HELD is the second world overlay -- `sub_547CC0(0, on)` writes
+                // `ParadiseWorld+617`, and the tip says «Заж. L» rather than a press.
+                //
+                // ⛔ **Что оригинал под этой клавишей рисует, теперь известно, и это НЕ сетка**:
+                // `sub_401950` зовёт слот 22 каждой сущности, а слот 22 (`sub_443FA0`) строит
+                // КОНУС ОБЗОРА -- 36-вершинную дугу материалом `purewhite` на углы `entity+32`/
+                // `entity+36` и радиус `entity+40`
+                // (`docs/audit/recon-voice-on-weapon-and-highlight.md` §3.4). Шестигранная сетка
+                // порта -- приём порта, оставленный намеренно: конус требует своей геометрии, и
+                // это отдельная задача. Записано в `oracle/KNOWN_DIVERGENCES.md`.
+                // Парная клавиша `Tab` (`+616`, слот 21) уже перенесена буквально --
+                // [`GameScene::banner_overlays`].
                 if code == KeyCode::KeyL && !repeat {
                     self.grid_overlay_visible = pressed;
                     self.grid_overlay_dirty = true;
@@ -24216,6 +24467,177 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ **Замер владельца: имя под курсором.** «Рисуется для любого персонажа, с которым можно
+    /// хоть как-то повзаимодействовать» — и это семь менеджеров из тринадцати
+    /// ([`CursorManager::writes_target_name`]).
+    ///
+    /// Ведётся настоящим путём кадра: указатель ставится в спроецированную точку тела, кадр
+    /// собирается [`GameScene::interface_overlay`], а проверяется то, что в нём действительно
+    /// появились буквы ЗЕЛЁНОГО цвета рядом с курсором.
+    #[test]
+    fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.frame_size = (800, 600);
+        let selected = scene.selected.expect("вход на карту выделяет бойца");
+        // Не сам выделенный: наведение на СЕБЯ оригинал отдаёт `NullCursorMgr`
+        // (`0x5733AE`: одинаковые `sub_59C750` -> менеджер не меняется), и имени там нет.
+        let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
+        let target = (0..scene.population_placements.len())
+            .filter(|index| *index != selected)
+            .find_map(|index| {
+                let placement = &scene.population_placements[index];
+                if placement.display_name.is_empty() || placement.is_gone() {
+                    return None;
+                }
+                let point = Vec3::new(
+                    placement.position[0],
+                    placement.position[1],
+                    placement.position[2] + crate::level::banners::HEIGHT_METRES,
+                );
+                let (x, y) = crate::level::banners::project(&view_projection, point, 800, 600)?;
+                Some((index, x, y))
+            });
+        let Some((target, x, y)) = target else {
+            eprintln!("skip: на первом кадре h_house в кадре нет чужого тела");
+            return;
+        };
+
+        scene.cursor_screen = Some((x, y));
+        scene.cursor_pick_dirty = true;
+        let frame = scene.interface_overlay(800, 600);
+        let Some(Pick::Body { id, .. }) = scene.cursor_pick else {
+            eprintln!("skip: луч не попал в тело {target} на ({x}, {y})");
+            return;
+        };
+        let name = scene.population_placements[id as usize]
+            .display_name
+            .clone();
+        assert!(
+            scene.cursor_manager.writes_target_name(),
+            "менеджер {:?} над телом обязан писать имя",
+            scene.cursor_manager
+        );
+        assert_eq!(
+            scene.cursor_hint_lines()[0],
+            Some((name.clone(), crate::logic::cursors::HINT_TEXT)),
+            "первая строка подсказки -- отображаемое имя цели, зелёным"
+        );
+
+        // ...и она ДЕЙСТВИТЕЛЬНО в кадре: буквы того самого цвета, на смещении `text_xy_1` своей
+        // строки `Cursors.txt`, а не где придётся.
+        use crate::level::ui;
+        let green = ui::text_color(crate::logic::cursors::HINT_TEXT);
+        let (dx, dy) = scene
+            .cursor_table
+            .for_kind(scene.cursor_kind())
+            .expect("строка таблицы")
+            .text_offsets[0];
+        let (want_x, want_y) = (x as i32 + dx, y as i32 + dy);
+        let glyphs: Vec<&ui::UiQuad> = frame
+            .quads
+            .iter()
+            .filter(|quad| quad.blend == ui::UiBlend::Glyph && quad.color == green)
+            .collect();
+        assert!(
+            !glyphs.is_empty(),
+            "имени в кадре нет вовсе (менеджер {:?}, имя {name:?})",
+            scene.cursor_manager
+        );
+        assert!(
+            glyphs
+                .iter()
+                .any(|quad| (quad.dst[0] - want_x).abs() <= 4 && (quad.dst[1] - want_y).abs() <= 4),
+            "буквы стоят не на смещении text_xy_1 ({want_x}, {want_y}): {:?}",
+            glyphs
+                .iter()
+                .map(|q| (q.dst[0], q.dst[1]))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// ⭐ **Замер владельца: подсветка по `Tab` и цвет по фракции.**
+    ///
+    /// `Tab` УДЕРЖИВАЕТСЯ (`sub_547CC0(1, состояние)`), и пока он держится, `sub_401950` зовёт
+    /// слот 21 каждой сущности — подпись над головой цветом своей фракции. Тест ведёт клавишу
+    /// событием, как и положено вводу, и проверяет кадр целиком.
+    #[test]
+    fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        scene.frame_size = (800, 600);
+
+        let quiet = scene.interface_overlay(800, 600);
+        assert!(
+            scene.banner_overlays(800, 600).is_empty(),
+            "без `Tab` подписей нет вовсе"
+        );
+
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.on_event(key_event(KeyCode::Tab, true), &mut ctx);
+        assert!(scene.pressed.tab, "клавиша защёлкнута как УДЕРЖИВАЕМАЯ");
+
+        let banners = scene.banner_overlays(800, 600);
+        assert!(
+            !banners.is_empty(),
+            "на первом кадре h_house в кадре обязан быть хотя бы свой боец"
+        );
+        for (name, colour, _, _) in &banners {
+            assert!(!name.is_empty(), "пустое имя оригинал не рисует вовсе");
+            assert!(
+                [
+                    crate::level::banners::OWN,
+                    crate::level::banners::HOSTILE,
+                    crate::level::banners::OTHER,
+                ]
+                .contains(colour),
+                "цвет {colour:#08x} не из трёх веток `sub_547EE0`"
+            );
+        }
+        // Свои -- зелёные, и это ПЕРВАЯ ветка: она побеждает любую таблицу отношений.
+        let own_names: Vec<&str> = scene
+            .population_placements
+            .iter()
+            .filter(|placement| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && !placement.display_name.is_empty()
+            })
+            .map(|placement| placement.display_name.as_str())
+            .collect();
+        for (name, colour, _, _) in &banners {
+            if own_names.contains(&name.as_str()) {
+                assert_eq!(
+                    *colour,
+                    crate::level::banners::OWN,
+                    "свой {name} -- зелёный"
+                );
+            }
+        }
+
+        // И подписи ДЕЙСТВИТЕЛЬНО попадают в кадр -- букв стало больше, чем без `Tab`.
+        let lit = scene.interface_overlay(800, 600);
+        assert!(
+            lit.counts().1 > quiet.counts().1,
+            "в кадре с `Tab` глифов должно стать больше: {:?} против {:?}",
+            lit.counts(),
+            quiet.counts()
+        );
+
+        // Отпускание гасит всё -- флаг именно удерживаемый, а не переключатель.
+        scene.on_event(key_event(KeyCode::Tab, false), &mut ctx);
+        assert!(!scene.pressed.tab);
+        assert!(scene.banner_overlays(800, 600).is_empty());
+    }
+
+    /// Блок B: курсор рисуется и поверх занавеса скрытого движения — тот забирает кадр у мира и
     /// Блок B: курсор рисуется и поверх занавеса скрытого движения — тот забирает кадр у мира и
     /// у HUD, но не у мыши.
     #[test]
@@ -27288,7 +27710,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
-        let mut frame = |scene: &mut GameScene| {
+        let frame = |scene: &mut GameScene| {
             let mut ctx = SceneCtx {
                 sound: &sound,
                 text: &text,
