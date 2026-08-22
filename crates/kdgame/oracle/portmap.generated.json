@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 6140,
-  "distinct_addresses": 2864,
+  "entries": 6159,
+  "distinct_addresses": 2880,
   "distinct_symbols": 1980,
   "wired_false": 100,
   "verified_gold": 371,
   "verified_test": 3039,
-  "verified_none": 2730,
+  "verified_none": 2749,
   "unwired_logic_modules": [
    "flags",
    "hotline"
@@ -17738,6 +17738,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4B77C0",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B77C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4B7C10",
    "ours": "level::scene::GameScene::drive_person_camera",
    "at": "crates/kdgame/src/level/scene.rs:9326",
@@ -33216,7 +33227,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -33238,7 +33249,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33260,7 +33271,7 @@
   {
    "rva_fn": "sub_549C39",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33271,7 +33282,7 @@
   {
    "rva_fn": "sub_549C3C",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33282,7 +33293,7 @@
   {
    "rva_fn": "sub_549C4C",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33293,7 +33304,7 @@
   {
    "rva_fn": "sub_549C4F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33304,7 +33315,7 @@
   {
    "rva_fn": "sub_549C5F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33315,7 +33326,7 @@
   {
    "rva_fn": "sub_549C62",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33326,7 +33337,7 @@
   {
    "rva_fn": "sub_549C72",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33337,7 +33348,7 @@
   {
    "rva_fn": "sub_549C75",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33348,7 +33359,7 @@
   {
    "rva_fn": "sub_549C7A",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33359,7 +33370,7 @@
   {
    "rva_fn": "sub_549C7D",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33370,7 +33381,7 @@
   {
    "rva_fn": "sub_549C80",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33381,7 +33392,7 @@
   {
    "rva_fn": "sub_549C81",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33392,7 +33403,7 @@
   {
    "rva_fn": "sub_549C89",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -33403,7 +33414,7 @@
   {
    "rva_fn": "sub_549C8E",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33414,7 +33425,7 @@
   {
    "rva_fn": "sub_549C8F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33425,7 +33436,7 @@
   {
    "rva_fn": "sub_549C93",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -33436,7 +33447,7 @@
   {
    "rva_fn": "sub_549C98",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33447,7 +33458,7 @@
   {
    "rva_fn": "sub_549C99",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33458,7 +33469,7 @@
   {
    "rva_fn": "sub_549C9D",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34273,7 +34284,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34311,6 +34322,50 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54C000",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54C000",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_54C000",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54C394",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54C394",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54C39D",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54C39D",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54C3A4",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54C3A4",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -34359,9 +34414,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_54D023",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54D023",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54D02E",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54D02E",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_54D270",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34375,6 +34452,17 @@
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54D270",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54D270",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_54D270",
    "kind": "fn",
@@ -34402,6 +34490,61 @@
    "kind": "const",
    "noisy_symbol": false,
    "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_54D5C0",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54D5C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54D5C9",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54D5C9",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54D5D0",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54D5D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54DB8F",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54DB8F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54DB9A",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54DB9A",
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_54DD60",
@@ -34472,7 +34615,7 @@
   {
    "rva_fn": "sub_54E3B0",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34488,6 +34631,50 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54E3B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54E3B0",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_54E3B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54E6C0",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54E6C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54E6C9",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54E6C9",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54E6D0",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54E6D0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -34510,6 +34697,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x54EAE1",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54ED9B",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54ED9B",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54EDA6",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x54EDA6",
    "kind": "fn",
    "noisy_symbol": false
   },

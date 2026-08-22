@@ -345,6 +345,11 @@
   `NNN/NNN` в бою (`sub_46D580`, развилка по `sub_5C3800`), и порт это повторяет
   (`hud::hero_move_text`). Значит на `china_town` порт считал, что бой ИДЁТ. Нужен замер владельца:
   если врагов рядом не было, вопрос переходит к боевому режиму, а не к экрану.
+* у `Section` (`logic/spawn.rs`) **нет `impl` вовсе**, и отображение в строку продублировано
+  ПЯТИКРАТНО одним и тем же `match`: `examples/dump_spawn.rs`,
+  `tests/logic_population_snapshot.rs`, `tests/logic_spawn_runtime.rs`, `tests/logic_spawn.rs`,
+  `tests/oracle_spawn_sections.rs`. Место для `Section::as_str()` — рядом с самим перечислением в
+  `logic/spawn.rs`. Замечено задачей `U3`; уборка по всему пакету, в границы `U3` не входила.
 * `game_dir` / `corpus_available` / `shipped_levels` дословно продублированы в
   `tests/logic_population.rs` и `tests/logic_population_snapshot.rs` вместо общего
   `tests/shipped_corpus/mod.rs` (там уже лежит неиспользуемый `pub fn game_dir()`) — перенести туда;

@@ -29058,42 +29058,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     // IT was not.
     // -----------------------------------------------------------------------------------------
 
-    /// The 800×600 screen points of `h_house`'s default camera that really trace down onto a hex
-    /// the selected body can also REACH — measured by sweeping the frame with `CursorPosition`
-    /// events, asking [`GameScene::cursor_target_hex`] what the pick found and
-    /// [`crate::logic::path::PassField::distance`] whether the wave gets there (`(320,360)` is 17
-    /// hops out, `(280,360)` 21, `(360,320)` 31, `(440,280)` 57).
+    /// Экранные точки кадра 800×600 на `h_house`, которые трассируются в гекс, ДОСТИЖИМЫЙ для
+    /// выделенного бойца. Записаны, а не пересчитываются в каждой проверке нарочно: проверка,
+    /// переставшая что-либо накрывать, обязана УПАСТЬ, а не молча крутить пустой цикл.
     ///
-    /// Written down rather than re-swept per test so a test that stops picking anything FAILS
-    /// instead of silently exercising an empty loop.
+    /// **Чем снимается:** [`sweep_h_house_hex_points`] — `--ignored`, печатает готовые строки для
+    /// вставки сюда. Четвёрку он отбирает «самой дальней точкой», чтобы четыре проверки щупали
+    /// четыре разных места кадра; гексы у них обязаны быть разными.
     ///
-    /// ⭐ Пересняты 2026-08-19 (L7): камера при заходе больше не рамка по габаритам карты, а поза
-    /// оригинала плюс наведение на выделенного бойца, то есть вид с `11` единиц. Прежняя четвёрка
-    /// (`17/21/31/57` шагов) снималась с обзорной высоты, откуда видно полкарты; с игровой камеры
-    /// дальше `8` шагов на экране просто нет. Это ровно тот случай, который сноска выше и
-    /// предусматривает: тест обязан был упасть, и он упал.
-    ///
-    /// ⭐ И пересняты снова 2026-08-20 (L7-в): наведение идёт на точку тела ПЛЮС метр
-    /// ([`GameScene::center_camera_on_body`], `sub_530660`), поэтому камера захода стоит метром
-    /// выше и смотрит с другой стороны. Пять тестов упали — снова по существу, снова тем же свипом
-    /// (двигать курсор событиями, спрашивать [`GameScene::cursor_target_hex`] и требовать, чтобы
-    /// `-path-preview` довёл маршрут ровно до этого гекса).
-    /// ⭐ Пересняты 2026-08-21, шестой раз по той же причине: сменился ГЕНЕРАТОР расстановки
-    /// (`crate::logic::rng` — два потока движка вместо одного выдуманного), боец `player` сел на
-    /// вторую клетку зоны `player`, и камера захода встала иначе. Старая четвёрка
-    /// `(440,220)/(460,140)/(340,380)/(100,520)` больше не попадает по сетке — первая точка ушла
-    /// мимо карты вовсе.
-    /// ⭐ Свип, которым это снимается, теперь лежит в дереве — [`sweep_h_house_hex_points`]:
-    /// прогнать `--ignored`, взять четыре точки с разными гексами и ненулевым маршрутом.
-    /// ⭐ Пересняты 2026-08-22 (`U3`), седьмой раз и снова по существу: расстановка пошла тремя
-    /// проходами в порядке ОРИГИНАЛА (`spawn_runtime::SECTION_ORDER` — техника, люди, торговцы),
-    /// техника теперь тянет из общего потока ПЕРВОЙ, и боец `player` сел на `1476` вместо `1631`.
-    /// Камера захода наводится на выделенного бойца, поэтому вид сместился целиком.
+    /// **Когда переснимать:** всякий раз, когда сдвинулась камера захода или расстановка — она
+    /// наводится на выделенного бойца, а он садится в клетку зоны `player` по жребию. Это НЕ
+    /// поломка проверок: они и должны падать, когда вид уехал. С 2026-08-19 по 2026-08-22 так
+    /// вышло семь раз; летопись причин — `docs/history/` (последняя запись
+    /// `2026-08-22-section-order.md`, порядок секций расстановки).
     const H_HOUSE_HEX_POINTS: [((i32, i32), usize); 4] = [
-        ((580, 60), 2863),
-        ((560, 100), 2555),
-        ((520, 140), 2247),
-        ((60, 420), 1018),
+        ((380, 220), 1787),
+        ((80, 560), 939),
+        ((600, 60), 2862),
+        ((120, 240), 1248),
     ];
 
     /// One physical mouse move, as the window really reports it.
@@ -29123,6 +29105,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
     /// Свип, которым пересняты [`H_HOUSE_HEX_POINTS`]. Не проверка — инструмент: гоняется руками
     /// (`--ignored`), когда камера захода или расстановка сдвинулись и четвёрка перестала попадать.
+    ///
+    /// ⛔ **Отбор идёт по РАЗНООБРАЗИЮ, а не по длине маршрута** (задача `U3`, 2026-08-22).
+    /// Раньше свип сортировал годные точки по убыванию длины маршрута и печатал верхние два
+    /// десятка — а самые длинные маршруты кучкуются у дальнего края карты. Снятая так четвёрка
+    /// легла одним отрезком в правом верхнем углу, гексы `2863/2555/2247` оказались одним столбцом
+    /// сетки с шагом ровно `308`, и четыре проверки трассировки курсора щупали две области кадра
+    /// вместо четырёх. Теперь кадр делится на четверти и от каждой берётся своя точка — та, что
+    /// дальше всех от центра своей четверти занята, поэтому берётся ближайшая к её середине с
+    /// маршрутом подлиннее.
     #[test]
     #[ignore]
     fn sweep_h_house_hex_points() {
@@ -29153,9 +29144,51 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 }
             }
         }
-        hits.sort_by_key(|&(_, _, route)| std::cmp::Reverse(route));
-        for &(point, hex, route) in hits.iter().take(24) {
-            println!("{point:?} -> hex {hex}, маршрут {route}");
+        // Четвёрка отбирается «самой дальней точкой»: сперва берётся та, что ближе всех к центру
+        // кадра, затем трижды добавляется точка, наиболее удалённая от УЖЕ выбранных. Так четыре
+        // проверки трассировки щупают четыре разных места кадра, а не один отрезок.
+        //
+        // ⛔ Делить кадр на четверти и брать по одной из каждой НЕЛЬЗЯ: на `h_house` в правой
+        // нижней четверти ходибельных точек нет вовсе (0 из 121 при замере 2026-08-22), и такой
+        // отбор молча отдавал бы три точки вместо четырёх.
+        let mut pool: Vec<((i32, i32), usize, usize)> = Vec::new();
+        for &(point, hex, route) in &hits {
+            // Гексы у четвёрки обязаны быть РАЗНЫМИ, иначе две проверки щупают одно и то же.
+            if route >= 5 && !pool.iter().any(|&(_, seen, _)| seen == hex) {
+                pool.push((point, hex, route));
+            }
+        }
+        let dist2 =
+            |(ax, ay): (i32, i32), (bx, by): (i32, i32)| (ax - bx).pow(2) + (ay - by).pow(2);
+        let mut chosen: Vec<((i32, i32), usize, usize)> = Vec::new();
+        if let Some(&first) = pool.iter().min_by_key(|&&(p, _, _)| dist2(p, (400, 300))) {
+            chosen.push(first);
+        }
+        while chosen.len() < 4 {
+            let Some(&next) = pool
+                .iter()
+                .filter(|&&(_, hex, _)| chosen.iter().all(|&(_, seen, _)| seen != hex))
+                .max_by_key(|&&(p, _, _)| {
+                    chosen
+                        .iter()
+                        .map(|&(c, _, _)| dist2(p, c))
+                        .min()
+                        .unwrap_or(0)
+                })
+            else {
+                break;
+            };
+            chosen.push(next);
+        }
+        println!(
+            "четвёрка по разнообразию (годных точек с маршрутом >= 5: {}):",
+            pool.len()
+        );
+        for (point, hex, route) in &chosen {
+            println!(
+                "    ({}, {}), // hex {hex}, маршрут {route}",
+                point.0, point.1
+            );
         }
         println!("всего годных точек: {}", hits.len());
     }
@@ -33655,9 +33688,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// * **the five new machines do not hang the game.** Every failure mode this task could have
     ///   had (a bot that queues a walk every frame for ever, a bus that never ends its turn, an
     ///   alarmist that holds the side open) shows up here as a side that never plays out;
-    /// * **a bot actually moves.** Standing still is exactly what `CivilianBehaviour::Still`
-    ///   produced before this task, so a green "did not hang" on its own would not tell the old
-    ///   behaviour from the new one.
+    /// * **bots actually move — но это утверждение о СУММЕ по трём зёрнам, а не про один прогон.**
+    ///   Стоять на месте — ровно то, что давало `CivilianBehaviour::Still` до этой задачи, поэтому
+    ///   одного «не подвисло» мало. Но на ОДНОМ зерне счёт сдвинувшихся — жребий (замер `U3`
+    ///   ниже: `1, 0, 1, 1, 0, 0` по шести зёрнам ДО перестановки секций), поэтому проверка берёт
+    ///   три зерна и требует не меньше двух сдвигов на все три. Мерено `3`; см. `⛔` ниже.
     ///
     /// ⚠️ `combat_mode` is forced on EVERY iteration, and that is not a cheat: `china_town` ships
     /// no player squad at all, so [`Self::recompute_combat_mode`] -- which runs again after every
@@ -33697,6 +33732,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// `target` set. Closing it needs the cell the engine's `PassFieldCalcer` picks, which no recon
     /// pass has read — a task of its own. Until then the campaign is replaced by an empty one so
     /// that this test keeps measuring what it was written to measure.
+    ///
     /// ⛔ **Проверка идёт по ТРЁМ зёрнам, и это не перестраховка.** Счёт сдвинувшихся ботов на
     /// ОДНОМ зерне — жребий; замер задачи `U3` по шести зёрнам подряд (`sweep_china_town_bot_walks`)
     /// на дереве ДО перестановки секций дал `1, 0, 1, 1, 0, 0`, то есть ноль на половине зёрен.
@@ -33709,20 +33745,33 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// [`crate::logic::ai_turn::AiWorld::bot_approach_cell`], описанный ниже: бот, ушедший в
     /// `Attack`, идёт в клетку САМОЙ цели, маршрут туда невозможен, и ход тела пропадает.
     /// Пока он жив, сумма по семейству зёрен — самое сильное, что здесь можно утверждать честно.
+    ///
+    /// ⚠️ **Порог `>= 2` при измеренных `3`.** На трёх взятых зёрнах сумма равна `0 + 2 + 1 = 3`
+    /// (замер `U3`, 2026-08-22). Порог стоит ниже измеренного нарочно — жребий гуляет, — но не на
+    /// «хоть что-нибудь произошло»: `> 0` пережил бы падение до одного сдвига из пятнадцати ходов,
+    /// а это уже регрессия, которую видно глазами. Просело до `2` — считать, что жребий не при
+    /// чём, и идти в `sweep_china_town_bot_walks` за распределением.
     #[test]
     fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
+        /// Измерено 2026-08-22 задачей `U3` на этих же трёх зёрнах: `0 + 2 + 1`.
+        const MEASURED_TOTAL: usize = 3;
+        /// Ниже измеренного, но не «хоть что-нибудь» — см. доку проверки.
+        const FLOOR: usize = 2;
+
         let mut moved_total = 0;
-        let mut seen = Vec::new();
+        let mut seen: Vec<(u32, usize, usize)> = Vec::new();
         for seed in (0..3).map(|step| level_population_seed(CIVIL_LEVEL).wrapping_add(step)) {
             let Some((moved, bots)) = china_town_civilian_turn(seed) else {
                 return;
             };
             moved_total += moved;
-            seen.push((seed, moved, bots));
+            seen.push((seed, moved, bots.len()));
         }
         assert!(
-            moved_total > 0,
-            "ни один бот {CIVIL_LEVEL} не сдвинулся ни на одном из трёх зёрен: {seen:?}"
+            moved_total >= FLOOR,
+            "боты {CIVIL_LEVEL} сдвинулись {moved_total} раз(а) за три хода при пороге {FLOOR} \
+             (мерено {MEASURED_TOTAL} 2026-08-22). По зёрнам (зерно, сдвинулось, всего ботов): \
+             {seen:?}. Распределение — sweep_china_town_bot_walks --ignored"
         );
     }
 

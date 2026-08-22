@@ -854,9 +854,10 @@ pub fn populate_into_with_difficulty(
 /// ИСПОЛНЕНИЕМ, а не чтением: `crates/kdgame/oracle/gold/spawn_section_order.tsv` снята
 /// заглушками этих трёх адресов.
 ///
-/// `[ДАН]` в файлах игры секции лежат в ОБРАТНОМ порядке (люди, техника, торговцы), и до
-/// 2026-08-22 порт шёл по файлу. Разница видна там, где машина и человек делят зону: техника
-/// проверяет годность на весь свой след, поэтому севшая первой забирает другие клетки.
+/// `[ДАН]` в файлах игры секции лежат в порядке СТРОК ФАЙЛА — люди, техника, торговцы, то есть
+/// первые две переставлены относительно кода, — и до 2026-08-22 порт шёл по файлу. Разница видна
+/// там, где машина и человек делят зону: техника проверяет годность на весь свой след, поэтому
+/// севшая первой забирает другие клетки.
 pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Section::Traders];
 
 /// `sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE
@@ -865,19 +866,41 @@ pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Sec
 /// two arguments too — [`populate_into_with_difficulty`] (level load, slot 11) and
 /// [`spawn_by_sys_id`] (`spawnz`, slot 12).
 ///
-/// ⭐ **Проход один, но обходов таблицы три** — по одному на секцию, в порядке
-/// [`SECTION_ORDER`]. `sub_549BC0` строит три объекта-загрузчика и зовёт их подряд, каждый со
-/// СВОИМ обходом строк; общими у них остаются занятость клеток, поток жребия и накопитель товара.
+/// ⭐ **Проход один, но обходов таблицы три** — по одному на секцию, в порядке [`SECTION_ORDER`].
+/// `sub_549BC0` строит три объекта-загрузчика и зовёт их подряд, каждый со СВОИМ обходом строк.
 ///
-/// `[ДИЗ]` общих значений у трёх вызовов **четыре**, и все четыре одни и те же:
-/// * `[ebp+0x14]` → `ebx` (`0x549C39`) пишется в каждый из трёх объектов — `0x549C4C`, `0x549C5F`,
-///   `0x549C72`;
-/// * `[ebp+0x10]` → `edi` (`0x549C3C`) — туда же, `0x549C4F`, `0x549C62`, `0x549C75`;
+/// `[ДИЗ]` **что доказано байтами: во все три вызова уходят одни и те же ЧЕТЫРЕ значения** —
+/// не три, и что именно каждое из них означает, НЕ установлено:
+/// * `[ebp+0x14]` → `ebx` (`0x549C39`) пишется в каждый из трёх объектов — `0x549C4C`,
+///   `0x549C5F`, `0x549C72`;
+/// * `[ebp+0x10]` → `edi` (`0x549C3C`) — туда же: `0x549C4F`, `0x549C62`, `0x549C75`;
 /// * `[ebp+8]` → `esi` и `[ebp+0xC]` → `edi` (перезагружаются на `0x549C7D`/`0x549C7A`) идут
 ///   аргументами `push edi; push esi` перед КАЖДЫМ вызовом: `0x549C80`/`0x549C81`,
 ///   `0x549C8E`/`0x549C8F`, `0x549C98`/`0x549C99`.
 ///
-/// Порядок строк ВНУТРИ секции прямой (`[ДИЗ]` `v156 = ++v12` в теле каждого загрузчика).
+/// ⚠️ Отсюда следует ровно одно: у трёх обходов общее состояние есть. КАКОЕ именно — вопрос
+/// открытый, и ставить в соответствие этим четырём значениям занятость клеток, поток жребия и
+/// накопитель товара НЕЛЬЗЯ. Про поток жребия это к тому же почти наверняка неверно: генератор
+/// оригинала глобальный (`dword_702B44`, см. [`crate::logic::rng`]), и общий он не потому, что
+/// его передали аргументом.
+///
+/// ⭐ **А вот у ПОРТА** общими на все три обхода сделаны именно `occupied`, `rng` и
+/// `trader_stock` — это утверждение о нашем коде, оно верное и видно прямо ниже. С байтами оно
+/// совместимо, но ими не доказано.
+///
+/// `[ДИЗ]` **порядок строк ВНУТРИ секции — прямой, от нулевой строки вверх.** У всех трёх
+/// загрузчиков это один и тот же счётчик: он же индекс строки, уходящий в разборщик ячейки
+/// `sub_4B77C0`, и растёт он на единицу за оборот.
+///
+/// * `sub_54C000` (люди): счётчик `edi` в `[ebp-0x3BC]`, `0x54C39D push edi` →
+///   `0x54C3A4 call 0x4B77C0`, `0x54D023 inc edi`, обратная дуга `0x54D02E jl 0x54C394`;
+/// * `sub_54D270` (торговцы): `edi` в `[ebp-0x1EC]`, `0x54D5C9 push edi` →
+///   `0x54D5D0 call 0x4B77C0`, `0x54DB8F inc edi`, дуга `0x54DB9A jl 0x54D5C0`;
+/// * `sub_54E3B0` (техника): `ebx` в `[ebp-0x1F4]`, `0x54E6C9 push ebx` →
+///   `0x54E6D0 call 0x4B77C0`, `0x54ED9B inc ebx`, дуга `0x54EDA6 jl 0x54E6C0`.
+///
+/// Дуга во всех трёх случаях `jl`/вверх при `счётчик < число строк` — то есть индекс растёт
+/// монотонно от нуля, и никакого обратного или переставленного обхода нет.
 ///
 /// See [`populate_into`] for the zone/space bookkeeping and [`SpawnRules`] for the rule protocol.
 fn populate_with_rules(
@@ -912,8 +935,9 @@ fn populate_with_rules(
             if dead_traders.blocks(entry) {
                 continue;
             }
-            // The rule list speaks first, exactly as `0x54C4D4` runs it before anything is seated: a
-            // record a veto rule claims places nothing and never reaches the zone lookup below.
+            // The rule list speaks first, exactly as `0x54C4D4` runs it before anything is
+            // seated: a record a veto rule claims places nothing and never reaches the zone
+            // lookup below.
             let Some(wanted) = rules.quantity_for(entry) else {
                 continue;
             };
@@ -934,17 +958,22 @@ fn populate_with_rules(
                 continue;
             };
 
-            // M10: a `tech.txt` body stands on more than its own cell -- a `small` vehicle covers seven
-            // and a `huge`/`large` one nineteen (`TechSize::occupied_rings`). Only the CLAIM grows:
-            // the seat TEST stays centre-only, because that is what the original does (see
-            // `draw_free_hex`).
+            // M10: тело из `tech.txt` стоит не на одной своей клетке -- `small` накрывает семь,
+            // `huge`/`large` девятнадцать (`TechSize::occupied_rings`). Это ЗАНЯТИЕ клеток, оно
+            // растёт у любой техники.
             let rings = people
                 .tech
                 .get(&entry.people)
                 .map_or(0, |tech| tech.size.occupied_rings());
 
-            // ⭐ Ширина проверки «клетка свободна» — по СЕКЦИИ: у людей и торговцев загрузчик передаёт
-            // сентинел `4` (центр), у техники — код размера из `tech.txt`. Разбор в `draw_free_hex`.
+            // ⭐ А вот ширина ПРОВЕРКИ «клетка свободна» -- по СЕКЦИИ: у людей и торговцев
+            // загрузчик передаёт слоту 8 сентинел `4` (только центр), у техники -- код размера из
+            // `tech.txt`, и тогда проверяется весь след. Разбор в `draw_free_hex`.
+            //
+            // ⛔ Прежняя редакция этого комментария гласила «the seat TEST stays centre-only,
+            // because that is what the original does» -- это устарело 2026-08-21, когда
+            // `sub_54E3B0` разобрали и увидели, что размер он передаёт. Код под комментарием уже
+            // тогда делал правильно; текст правится задачей `U3`.
             let test_rings = match entry.section {
                 Section::Vehicles => rings,
                 Section::People | Section::Traders => 0,
@@ -961,10 +990,11 @@ fn populate_with_rules(
                 let facing_degrees = resolve_direction(&entry.direction, rng);
                 let items = resolve_items(entry, rng);
                 // `TraderThingFactory` (`sub_54A260`), called by the trader spawner as the body is
-                // seated: ten sections of the trader's own `traders.txt` column, each row rolled for
-                // presence and quantity off THIS stream. A `traders` row whose column the table does
-                // not carry throws `CasusImprovisus` in the original; this port records no stock and
-                // seats the body anyway, the same "keep going" discipline the rest of this loop uses.
+                // seated: ten sections of the trader's own `traders.txt` column, each row
+                // rolled for presence and quantity off THIS stream. A `traders` row whose column
+                // the table does not carry throws `CasusImprovisus` in the original; this port
+                // records no stock and seats the body anyway, the same "keep going" discipline
+                // the rest of this loop uses.
                 let stock = match entry.section {
                     Section::Traders => people
                         .traders
