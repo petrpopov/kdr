@@ -171,33 +171,45 @@ impl LevelSounds {
             let elapsed = now - self.sources[index].next_time;
             let frequency = self.sources[index].frequency;
             let roll = crt_rand_unit();
-            if elapsed <= roll.sqrt() * frequency {
-                continue;
+            // ⚠️ Проверка записана ПОЛОЖИТЕЛЬНО («играть, если больше»), а не отрицанием
+            // «пропустить, если не больше», и это не косметика: `comiss` при несравнимых
+            // операндах поднимает `CF` и `ZF`, а `jbe` их и проверяет — значит нечисло у
+            // оригинала означает МОЛЧАТЬ. В Rust ложны оба сравнения сразу (`elapsed > NaN` и
+            // `elapsed <= NaN`), поэтому пропуск через `if elapsed <= порог { continue }` дал бы
+            // ровно обратное — стрельбу каждый кадр. Отрицательный период при этом штатно
+            // стреляет каждый кадр у обоих, см. `document::parse_sound_placement`.
+            if elapsed > roll.sqrt() * frequency {
+                let group = if self.sources[index].kind & SoundPlacement::FLAG_FLAT == 0 {
+                    GROUP_LODINAMIC
+                } else {
+                    GROUP_LODINAMIC_2D
+                };
+                let variant = plain_variant_path(&self.pick_name(index));
+                self.sources[index].next_time += frequency;
+                let position = self.sources[index].position;
+                // `[ПСК 0x4210E0]`: положение задаётся ВСЕГДА, и плоскому источнику тоже — пресет
+                // `lodinamic2d` объявлен `no3D`, так что для него это ничего не меняет.
+                bridge.emit_at(group, &variant, position);
+                self.note(group, &variant);
             }
-            let group = if self.sources[index].kind & SoundPlacement::FLAG_FLAT == 0 {
-                GROUP_LODINAMIC
-            } else {
-                GROUP_LODINAMIC_2D
-            };
-            let variant = plain_variant_path(&self.pick_name(index));
-            self.sources[index].next_time += frequency;
-            let position = self.sources[index].position;
-            // `[ПСК 0x4210E0]`: положение задаётся ВСЕГДА, и плоскому источнику тоже — пресет
-            // `lodinamic2d` объявлен `no3D`, так что для него это ничего не меняет.
-            bridge.emit_at(group, &variant, position);
-            self.note(group, &variant);
         }
     }
 
     /// ≙ `sub_420D80` (`0x420D80`): у каждой зацикленной записи гасится голос и обнуляется
     /// держатель `+0x40`. Случайных это не касается — их выстрелы разовые и живут своей жизнью.
     ///
-    /// Кто это зовёт у оригинала — **деструктор уровня**, и цепочка прочитана целиком:
-    /// `[ДАН vtables.tsv:203]` `PoLGameLevel` слот **0** = `sub_41DA00`, тот зовёт `sub_41CD50`, а
-    /// у `sub_41CD50` строка 50 — `sub_420D80()`, и ниже, строкой 220, он же освобождает вектор
-    /// записей шагом `72` байта. То есть гашение зацикленных — часть разрушения уровня, а не
-    /// отдельная кнопка. Поэтому в порту его зовёт [`Drop`], см. соседнюю реализацию.
-    pub fn stop(&mut self) {
+    /// Кто это зовёт у оригинала — **деструктор уровня**. ⚠️ Цепочка прочитана по ПСЕВДОКОДУ,
+    /// не по инструкциям, и метка стоит честная: `[ДАН vtables.tsv:203]` `PoLGameLevel` слот
+    /// **0** = `sub_41DA00`; `[ПСК 0x41CD50]` строка 50 — `sub_420D80()`, а строкой 220 та же
+    /// функция освобождает вектор записей шагом `72` байта (то есть это точно НАШ вектор).
+    /// `[ВЫВ]` Гашение зацикленных — часть разрушения уровня, а не отдельная кнопка; поэтому в
+    /// порту его зовёт [`Drop`], см. соседнюю реализацию.
+    ///
+    /// ⚠️ Не `pub`: единственный вызывающий — [`Drop`], и звать это откуда-то ещё означало бы
+    /// заглушить карту, которую никто не разрушал. Явный `voice.stop()` внутри дублирует то, что
+    /// сделало бы и само уничтожение голоса (`muffle::Emitter` гасит свои голоса при сбросе), и
+    /// оставлен намеренно: у оригинала `Stop` вызывается ЯВНО, до освобождения держателя.
+    fn stop(&mut self) {
         for source in &mut self.sources {
             if let Some(mut voice) = source.voice.take() {
                 voice.stop();
@@ -299,11 +311,16 @@ impl LevelSounds {
     }
 }
 
-/// ⭐ **Проводка деактивации.** У порта нет отдельного шага «выключить уровень»: сцена уходит
-/// вместе с объектом, когда игра переходит на другую карту. У оригинала ровно так же —
-/// `sub_420D80` зовётся из `sub_41CD50`, а того зовёт деструктор уровня `sub_41DA00`
-/// (`PoLGameLevel` слот 0, `[ДАН vtables.tsv:203]`). Значит правильное место для гашения
-/// зацикленных голосов — [`Drop`], а не вызов из кода перехода.
+/// ⭐ **Проводка деактивации — решение порта, выведенное из цепочки вызовов.**
+///
+/// У порта нет отдельного шага «выключить уровень»: сцена уходит вместе с объектом, когда игра
+/// переходит на другую карту. У оригинала гашение висит на разрушении уровня:
+/// `[ДАН vtables.tsv:203]` `PoLGameLevel` слот 0 = `sub_41DA00`, `[ПСК 0x41DA00]` зовёт
+/// `sub_41CD50`, а `[ПСК 0x41CD50]` зовёт `sub_420D80` и там же освобождает вектор записей.
+///
+/// `[ВЫВ]` Значит правильное место для гашения зацикленных голосов — [`Drop`], а не вызов из кода
+/// перехода: так гашение не забудут добавить в новый путь выхода с карты. Вывод опирается на
+/// псевдокод двух функций, дизассемблером цепочка не переснята.
 impl Drop for LevelSounds {
     fn drop(&mut self) {
         self.stop();
@@ -349,4 +366,232 @@ fn pick_name(names: &[String], source: &str, last_index: &mut u32) -> String {
         .get(index as usize)
         .cloned()
         .unwrap_or_else(|| source.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::rng::{crt_rand, crt_srand};
+    use vis::algebra::Matrix3;
+
+    /// Единичная матрица со строкой переноса — та форма, в которой лежат все 233 записи поставки.
+    fn placement(kind: u32, frequency: f32, names: &str) -> SoundPlacement {
+        SoundPlacement {
+            path: "root/general/floors/floor1/sound/sound0".into(),
+            source: names.into(),
+            names: names
+                .split("##")
+                .filter(|piece| !piece.is_empty())
+                .map(std::borrow::ToOwned::to_owned)
+                .collect(),
+            kind,
+            frequency,
+            floor: Some(1),
+            world: Matrix3([
+                1.0, 0.0, 0.0, 0.0, //
+                0.0, 1.0, 0.0, 0.0, //
+                0.0, 0.0, 1.0, 0.0, //
+                0.0, 0.0, 0.0, 1.0,
+            ]),
+        }
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    /// ⛔ **Пустой список отдаёт СЫРУЮ строку записи, а не «ничего».**
+    ///
+    /// `[ПСК 0x438560]`: `if ((*(this+1) - *this) / 12 == 0) return this + 3;` — то есть при
+    /// пустом векторе возвращается поле `+0x0C`, сама строка свойства. «Упрощение» до
+    /// `Option<String>`/пропуска записи молча выключило бы источник, который у оригинала звучит.
+    ///
+    /// ⚠️ Жребий при этом НЕ тратится: выход стоит ДО `rand()`. Проверяется вторым блоком.
+    #[test]
+    fn an_empty_name_list_falls_back_to_the_records_raw_string() {
+        let mut last = 0;
+        assert_eq!(
+            pick_name(&[], "levels\\redhot\\car", &mut last),
+            "levels\\redhot\\car"
+        );
+        assert_eq!(last, 0, "прошлый индекс не трогается");
+
+        crt_srand(1);
+        let untouched = {
+            let mut last = 0;
+            let _ = pick_name(&[], "x", &mut last);
+            crt_rand()
+        };
+        crt_srand(1);
+        assert_eq!(
+            untouched,
+            crt_rand(),
+            "пустой список не должен тратить жребий: выход стоит выше вызова `rand()`"
+        );
+    }
+
+    /// ⛔ **На списке из ДВУХ имён первое имя никогда не может оказаться нулевым.**
+    ///
+    /// `[ПСК 0x438560]` перебрасывает жребий, пока выпавший индекс равен «прошлому», а «прошлый»
+    /// стартует нулём (`[ПСК 0x41FED0]` `v61 = 0`). На двух именах это значит, что первый же
+    /// выбор обязан дать индекс `1`.
+    ///
+    /// Проверяется по многим зёрнам, потому что на одном это совпадение, а не свойство.
+    #[test]
+    fn on_two_names_the_very_first_pick_can_never_be_the_zeroth() {
+        let pair = names(&["first", "second"]);
+        for seed in 0..64u32 {
+            crt_srand(seed);
+            let mut last = 0;
+            assert_eq!(
+                pick_name(&pair, "raw", &mut last),
+                "second",
+                "зерно {seed}: «прошлый» стартует нулём, значит нулевой индекс отвергается"
+            );
+            assert_eq!(last, 1);
+        }
+    }
+
+    /// ⛔ **Бросок повторяется, пока не выпадет НЕ-прошлый индекс**, и повторы тратят жребии.
+    ///
+    /// Проверка не «одно имя дважды подряд не звучит» (это следствие), а именно расход потока:
+    /// сколько бросков `rand()` съел выбор. Если кто-нибудь заменит цикл на «взять другой индекс
+    /// арифметически» (`(index + 1) % n`), поведение внешне сохранится, а поток разойдётся — и
+    /// вместе с ним всё, что тянет числа следом.
+    #[test]
+    fn the_repeat_roll_spends_a_draw_for_every_retry() {
+        let three = names(&["a", "b", "c"]);
+        const LAST: u32 = 1;
+        let mut seeds_with_a_retry = 0;
+
+        for seed in 1..256u32 {
+            // Сколько бросков должен съесть выбор — считаем вручную по правилу оригинала.
+            crt_srand(seed);
+            let mut expected = crt_rand() % 3;
+            let mut draws = 1u32;
+            while expected == LAST {
+                expected = crt_rand() % 3;
+                draws += 1;
+            }
+            let stream_after_expected = crt_rand();
+            if draws > 1 {
+                seeds_with_a_retry += 1;
+            }
+
+            crt_srand(seed);
+            let mut last = LAST;
+            let chosen = pick_name(&three, "raw", &mut last);
+            assert_eq!(chosen, three[expected as usize], "зерно {seed}");
+            assert_eq!(last, expected, "зерно {seed}");
+            assert_ne!(
+                expected, LAST,
+                "зерно {seed}: прошлый индекс не может выпасть снова"
+            );
+            // ⛔ Вот эта строка и ловит подмену: арифметический обход (`(index + 1) % n`) даёт
+            // тот же ВИДИМЫЙ результат, но не тратит второй жребий, и поток остаётся на кадр
+            // назад.
+            assert_eq!(
+                crt_rand(),
+                stream_after_expected,
+                "зерно {seed}: выбор обязан был съесть {draws} бросок(-ов), а не меньше"
+            );
+        }
+
+        assert!(
+            seeds_with_a_retry > 0,
+            "проверка пуста, если ни на одном зерне повторный бросок не сработал"
+        );
+    }
+
+    /// ⛔ **Разброс старта — `часы + r × 2.0 × период`, ТРЕМЯ раздельными операциями.**
+    ///
+    /// `[ДИЗ 0x420C97]` `mulss xmm0, [0x682300]` (= `2.0`), `[ДИЗ 0x420CA8]`
+    /// `mulss xmm0, [ebx-0x28]` (период), `[ДИЗ 0x420CAD]` `addss xmm0, часы` — три инструкции,
+    /// три округления. `mul_add` округляет один раз и даёт другое младшее число; проверка
+    /// сторожит именно это.
+    #[test]
+    fn the_start_scatter_is_three_separate_operations_not_a_fused_multiply_add() {
+        const NOW: f32 = 7.5;
+        let mut mismatches = 0;
+        for seed in 1..512u32 {
+            crt_srand(seed);
+            let roll = crt_rand_unit();
+
+            crt_srand(seed);
+            let level =
+                LevelSounds::activate(&[placement(SoundPlacement::RANDOM_3D, 42.0, "a")], NOW);
+
+            let literal = roll * 2.0 * 42.0 + NOW;
+            assert_eq!(
+                level.sources[0].next_time.to_bits(),
+                literal.to_bits(),
+                "зерно {seed}: разброс обязан считаться теми же тремя операциями"
+            );
+            if roll.mul_add(2.0 * 42.0, NOW).to_bits() != literal.to_bits() {
+                mismatches += 1;
+            }
+        }
+        assert!(
+            mismatches > 0,
+            "проверка пуста, если `mul_add` нигде не расходится с раздельной записью"
+        );
+    }
+
+    /// ⛔ **Активация тратит РОВНО один жребий на обычный источник — и два на зацикленный,
+    /// причём выбор имени идёт ПЕРВЫМ.**
+    ///
+    /// `[ДИЗ 0x420ADE]` `call 0x438560` стоит выше `[ДИЗ 0x420C84]` `call 0x4fab30`. Перестановка
+    /// внешне ничего не меняет — и сдвигает весь общий поток `rand()`.
+    #[test]
+    fn activation_spends_the_name_roll_before_the_scatter_roll() {
+        const SEED: u32 = 99;
+
+        // Случайный источник: только разброс.
+        crt_srand(SEED);
+        let _ = LevelSounds::activate(&[placement(SoundPlacement::RANDOM_2D, 3.0, "a")], 0.0);
+        let after_random = crt_rand();
+        crt_srand(SEED);
+        let _ = crt_rand_unit();
+        assert_eq!(
+            after_random,
+            crt_rand(),
+            "обычный источник тратит один жребий"
+        );
+
+        // Зацикленный с одним именем: сначала выбор имени, потом разброс.
+        crt_srand(SEED);
+        let _ = LevelSounds::activate(&[placement(SoundPlacement::CYCLED_2D, 3.0, "a")], 0.0);
+        let after_cycled = crt_rand();
+        crt_srand(SEED);
+        let _ = crt_rand(); // sub_438560: rand() % 1 -- жребий тратится и на одном имени
+        let _ = crt_rand_unit(); // sub_4FAB30: разброс
+        assert_eq!(
+            after_cycled,
+            crt_rand(),
+            "порядок обязан быть «имя, затем разброс», а не наоборот"
+        );
+    }
+
+    /// Зацикленный источник заводится на активации и попадает в журнал даже без звуковой
+    /// системы; случайный на активации молчит.
+    #[test]
+    fn activation_starts_the_looping_sources_and_only_them() {
+        crt_srand(1);
+        let level = LevelSounds::activate(
+            &[
+                placement(SoundPlacement::CYCLED_2D, 1.0, "ambient/sewers"),
+                placement(SoundPlacement::RANDOM_3D, 8.0, "liquid/drop_01"),
+            ],
+            0.0,
+        );
+        assert_eq!(level.len(), 2);
+        assert_eq!(level.started(), 1);
+        assert_eq!(
+            level.log(),
+            [(
+                GROUP_LODINAMIC_CYCLED_2D.to_owned(),
+                "sounds/ambient/sewers.wav".to_owned()
+            )]
+        );
+    }
 }

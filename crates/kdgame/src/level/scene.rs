@@ -3301,8 +3301,18 @@ impl GameScene {
         // CP1251 in the description cells never reaches a lookup key -- every scheme and event
         // name in the file is ASCII.
         //
-        // Шаг «звуки»: звуковые схемы уровня — единственное, что порт грузит на этой фазе.
+        // Шаг «звуки»: звуковые схемы уровня и источники звука самой карты (`U8`).
         enter_load_stage(load_trace, progress, LoadStage::Sounds)?;
+        // ⭐ U8, как у брата-эффекта выше (`load_effects`): запись узла `sound`, которую порт не
+        // смог прочитать, — это ТИШИНА там, где у оригинала звук. Считать её и не показывать
+        // означало бы завести поле ради тестов, поэтому счётчик едет в сводку загрузки.
+        // `[ДАН]` на всех 32 шипнутых картах здесь ноль.
+        if !document.deferred_sound_placements.is_empty() {
+            diagnostics.insert(format!(
+                "{} sound source(s) unreadable",
+                document.deferred_sound_placements.len()
+            ));
+        }
         let sound_schemes = match assets.asset_bytes("scripts/species/sounds.txt") {
             Ok(bytes) => sound::SoundSchemes::parse(&String::from_utf8_lossy(&bytes)),
             Err(error) => {
