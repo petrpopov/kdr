@@ -847,6 +847,18 @@ pub fn populate_into_with_difficulty(
     )
 }
 
+/// Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.
+///
+/// `[ДИЗ]` хвост `sub_549BC0`: три вызова подряд, `0x549C89 call 0x54E3B0` (техника),
+/// `0x549C93 call 0x54C000` (люди), `0x549C9D call 0x54D270` (торговцы). Порядок держится
+/// ИСПОЛНЕНИЕМ, а не чтением: `crates/kdgame/oracle/gold/spawn_section_order.tsv` снята
+/// заглушками этих трёх адресов.
+///
+/// `[ДАН]` в файлах игры секции лежат в ОБРАТНОМ порядке (люди, техника, торговцы), и до
+/// 2026-08-22 порт шёл по файлу. Разница видна там, где машина и человек делят зону: техника
+/// проверяет годность на весь свой след, поэтому севшая первой забирает другие клетки.
+pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Section::Traders];
+
 /// `sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE
 /// rule list, seating whatever survives both. The two public entries of the original's spawner
 /// differ in exactly those two arguments and in nothing else, so they differ here in exactly those
