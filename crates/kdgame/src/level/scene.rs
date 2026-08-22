@@ -25352,6 +25352,174 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ **U4: приехавший отряд садится ПЕРВЫМ, расстановка населения — вокруг него.**
+    ///
+    /// `[ДИЗ]` `sub_54DD60`, проход расстановки уровня:
+    ///
+    /// ```asm
+    /// 0x0054e267  push 1                       ; событие 1 — UsualLevelEnter, пересадка отряда
+    /// 0x0054e274  call 0x50f660                ; разослать по шине
+    /// 0x0054e294  call 0x549bc0                ; и ТОЛЬКО ТЕПЕРЬ расстановка населения
+    /// ```
+    ///
+    /// Событие 1 уходит на шину РАНЬШЕ, чем зовётся `sub_549BC0`; его обработчик `sub_5107C0`
+    /// (`UsualLevelEnter`, слот 1) новых сущностей не создаёт вовсе — он только РАЗМЕЩАЕТ уже
+    /// существующие тела приехавшего отряда. `[ВЫВ]` ⇒ клетки точки входа достаются отряду до того,
+    /// как население вообще начинает выбирать себе места.
+    ///
+    /// **Что здесь наблюдаемо.** Сетка собрана так, что зона расстановки и участок точки входа
+    /// ПЕРЕСЕКАЮТСЯ ровно в одной клетке, и у каждой стороны есть запасная:
+    ///
+    /// | клетка | зона `bartolomiu` | точка входа 1 |
+    /// |---|---|---|
+    /// | 0 | да | да (голова участка) |
+    /// | 1 | нет | да |
+    /// | 2 | да | нет |
+    ///
+    /// Отряд из одного бойца. При новом порядке он берёт клетку 0 (голову участка) ВСЕГДА, а
+    /// `bartolomiu` вытесняется на клетку 2. При старом порядке `bartolomiu` тянет жребий из
+    /// {0, 2} ([`crate::logic::spawn_runtime`]'s `draw_free_hex`) и на части зёрен занимает
+    /// клетку 0 первым, после чего бойца выдавливает на клетку 1. Поэтому проверка гоняет НЕСКОЛЬКО
+    /// зёрен: на одном зерне разница между порядками может не проявиться.
+    ///
+    /// Строка `bartolomiu` (фаза `0.1.2.3`, зона `bartolomiu`, количество 1) — настоящая, из
+    /// шипнутого `Scripts/Spawn/h_house.txt`; выдумана здесь только сетка, ровно как у соседа
+    /// [`an_arriving_squad_does_not_land_on_a_hex_the_destinations_own_population_already_claimed`],
+    /// потому что ни один шипнутый уровень не кладёт обычное тело на клетку точки входа.
+    #[test]
+    fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Assets::new(base);
+
+        let grid = Grid {
+            level: "h_house".to_owned(),
+            width: 3,
+            height: 1,
+            hex_size: 1.0,
+            hexes: vec![
+                Hex {
+                    center: [0.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(0),
+                },
+                Hex {
+                    center: [10.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(1),
+                },
+                Hex {
+                    center: [20.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(2),
+                },
+            ],
+            properties: vec![
+                // Клетка 0: и зона расстановки, и голова участка точки входа — единственная
+                // спорная клетка сетки.
+                HexProperty {
+                    region_name: "bartolomiu".to_owned(),
+                    joint: 0x1,
+                    ..HexProperty::default()
+                },
+                // Клетка 1: только участок точки входа — запасная для отряда.
+                HexProperty {
+                    joint: 0x1,
+                    ..HexProperty::default()
+                },
+                // Клетка 2: только зона — запасная для населения.
+                HexProperty {
+                    region_name: "bartolomiu".to_owned(),
+                    ..HexProperty::default()
+                },
+            ],
+        };
+
+        let incoming = Incoming {
+            squad: Squad {
+                members: vec![crate::logic::squad::SquadMember {
+                    person: "player".to_owned(),
+                    label: "lbl".to_owned(),
+                    items: Vec::new(),
+                    gait: movepoints::Gait::Walk,
+                    stance: movepoints::Stance::SimpleStand,
+                }],
+            },
+            landing_point: Some(1),
+            camera_pose: None,
+            rng: None,
+        };
+
+        // Восемь зёрен, а не одно: старый порядок расходится с новым только на тех, где жребий
+        // зоны выпадает на клетку 0 первым.
+        let seeds: [u32; 8] = [
+            level_population_seed("h_house"),
+            1,
+            2,
+            3,
+            0xC0FF_EE42,
+            0x1234_5678,
+            0xDEAD_BEEF,
+            0x5CAB_C100,
+        ];
+        for seed in seeds {
+            let mut diagnostics = BTreeSet::new();
+            let mut rng = Lehmer::new(seed);
+            let assembly = load_population(
+                &assets,
+                "h_house",
+                &grid,
+                0,
+                Some(&incoming),
+                None,
+                &SystemConfig::default(),
+                None,
+                &mut rng,
+                &mut diagnostics,
+            );
+
+            assert_eq!(
+                assembly.placements.len(),
+                2,
+                "seed {seed:#x}: боец отряда и `bartolomiu` обязаны встать оба: {diagnostics:?}"
+            );
+            let squad_hexes: BTreeSet<usize> = assembly
+                .placements
+                .iter()
+                .filter(|placement| placement.team == crate::logic::squad::PLAYER_TEAM)
+                .map(|placement| placement.hex)
+                .collect();
+            assert_eq!(
+                squad_hexes,
+                BTreeSet::from([0]),
+                "seed {seed:#x}: приехавший боец обязан взять голову участка точки входа (клетку \
+                 0) при ЛЮБОМ зерне -- если он оказался на клетке 1, значит расстановка населения \
+                 успела занять клетку 0 раньше него, то есть прошла первой"
+            );
+            for placement in &assembly.placements {
+                if placement.team == crate::logic::squad::PLAYER_TEAM {
+                    continue;
+                }
+                assert!(
+                    !squad_hexes.contains(&placement.hex),
+                    "seed {seed:#x}: тело из таблицы расстановки ({}) село на клетку отряда {}",
+                    placement.sys_name,
+                    placement.hex
+                );
+            }
+            // Порядок в итоговом списке: приехавшие тела существовали ДО прохода расстановки, и в
+            // списке идут первыми.
+            assert_eq!(
+                assembly.placements[0].team,
+                crate::logic::squad::PLAYER_TEAM,
+                "seed {seed:#x}: приехавшее тело обязано идти первым в списке"
+            );
+        }
+    }
+
     /// A `tech.txt` body never draws a prop -- but that is this port's decision, not something the
     /// data shape prevents: `PlacedCharacter` carries all seven equipment slots whatever section it
     /// came from. No shipped table arms a vehicle (measured: 0 of 194 tech bodies), so the only way
