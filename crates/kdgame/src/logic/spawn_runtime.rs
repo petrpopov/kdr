@@ -865,6 +865,12 @@ pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Sec
 /// two arguments too — [`populate_into_with_difficulty`] (level load, slot 11) and
 /// [`spawn_by_sys_id`] (`spawnz`, slot 12).
 ///
+/// ⭐ **Проход один, но обходов таблицы три** — по одному на секцию, в порядке
+/// [`SECTION_ORDER`]. `sub_549BC0` строит три объекта-загрузчика и зовёт их подряд, каждый со
+/// СВОИМ обходом строк; общими у них остаются занятость клеток, поток жребия и накопитель товара,
+/// потому что в оригинале это ровно те же три аргумента, переданные во все три вызова. Порядок
+/// строк ВНУТРИ секции прямой (`[ДИЗ]` `v156 = ++v12` в теле каждого загрузчика).
+///
 /// See [`populate_into`] for the zone/space bookkeeping and [`SpawnRules`] for the rule protocol.
 fn populate_with_rules(
     table: &SpawnTable,
@@ -886,96 +892,102 @@ fn populate_with_rules(
     // (`crate::logic::trade::DeadTraders`'s own doc). Wiring the source is a change of ARGUMENT.
     let dead_traders = DeadTraders::new();
 
-    for entry in &table.entries {
-        if !phase_matches(&entry.phase, phase) {
-            continue;
-        }
-        if dead_traders.blocks(entry) {
-            continue;
-        }
-        // The rule list speaks first, exactly as `0x54C4D4` runs it before anything is seated: a
-        // record a veto rule claims places nothing and never reaches the zone lookup below.
-        let Some(wanted) = rules.quantity_for(entry) else {
-            continue;
-        };
-        if !person_is_known(people, entry.section, &entry.people) {
-            problems.push(SpawnProblem::UnknownPerson {
-                record: entry.record,
-                person: entry.people.clone(),
-            });
-            continue;
-        }
-        let Some(zone_hexes) = regions.get(entry.zone.as_str()) else {
-            if !entry.dont_spawn_if_no_space {
-                problems.push(SpawnProblem::UnknownZone {
+    for section in SECTION_ORDER {
+        for entry in table
+            .entries
+            .iter()
+            .filter(|entry| entry.section == section)
+        {
+            if !phase_matches(&entry.phase, phase) {
+                continue;
+            }
+            if dead_traders.blocks(entry) {
+                continue;
+            }
+            // The rule list speaks first, exactly as `0x54C4D4` runs it before anything is seated: a
+            // record a veto rule claims places nothing and never reaches the zone lookup below.
+            let Some(wanted) = rules.quantity_for(entry) else {
+                continue;
+            };
+            if !person_is_known(people, entry.section, &entry.people) {
+                problems.push(SpawnProblem::UnknownPerson {
+                    record: entry.record,
+                    person: entry.people.clone(),
+                });
+                continue;
+            }
+            let Some(zone_hexes) = regions.get(entry.zone.as_str()) else {
+                if !entry.dont_spawn_if_no_space {
+                    problems.push(SpawnProblem::UnknownZone {
+                        record: entry.record,
+                        zone: entry.zone.clone(),
+                    });
+                }
+                continue;
+            };
+
+            // M10: a `tech.txt` body stands on more than its own cell -- a `small` vehicle covers seven
+            // and a `huge`/`large` one nineteen (`TechSize::occupied_rings`). Only the CLAIM grows:
+            // the seat TEST stays centre-only, because that is what the original does (see
+            // `draw_free_hex`).
+            let rings = people
+                .tech
+                .get(&entry.people)
+                .map_or(0, |tech| tech.size.occupied_rings());
+
+            // ⭐ Ширина проверки «клетка свободна» — по СЕКЦИИ: у людей и торговцев загрузчик передаёт
+            // сентинел `4` (центр), у техники — код размера из `tech.txt`. Разбор в `draw_free_hex`.
+            let test_rings = match entry.section {
+                Section::Vehicles => rings,
+                Section::People | Section::Traders => 0,
+            };
+
+            let mut spawned = 0u32;
+            while spawned < wanted {
+                let Some(hex) = draw_free_hex(zone_hexes, occupied, rng, grid, test_rings) else {
+                    break;
+                };
+                for cell in footprint_hexes(grid, hex, rings) {
+                    occupied.claim(cell);
+                }
+                let facing_degrees = resolve_direction(&entry.direction, rng);
+                let items = resolve_items(entry, rng);
+                // `TraderThingFactory` (`sub_54A260`), called by the trader spawner as the body is
+                // seated: ten sections of the trader's own `traders.txt` column, each row rolled for
+                // presence and quantity off THIS stream. A `traders` row whose column the table does
+                // not carry throws `CasusImprovisus` in the original; this port records no stock and
+                // seats the body anyway, the same "keep going" discipline the rest of this loop uses.
+                let stock = match entry.section {
+                    Section::Traders => people
+                        .traders
+                        .get(&entry.people)
+                        .map(|trader| trade::assortment(trader, rng)),
+                    Section::People | Section::Vehicles => None,
+                };
+                if let Some(stock) = stock {
+                    trader_stock.insert(placed.len(), stock);
+                }
+                placed.push(PlacedCharacter {
+                    person: entry.people.clone(),
+                    section: entry.section,
+                    hex,
+                    position: grid.hexes[hex].center,
+                    facing_degrees,
+                    team: entry.team.clone(),
+                    label: entry.label.clone(),
+                    record: entry.record,
+                    items,
+                });
+                spawned += 1;
+            }
+            if spawned < wanted && !entry.dont_spawn_if_no_space {
+                problems.push(SpawnProblem::NoSpace {
                     record: entry.record,
                     zone: entry.zone.clone(),
+                    wanted,
+                    placed: spawned,
                 });
             }
-            continue;
-        };
-
-        // M10: a `tech.txt` body stands on more than its own cell -- a `small` vehicle covers seven
-        // and a `huge`/`large` one nineteen (`TechSize::occupied_rings`). Only the CLAIM grows:
-        // the seat TEST stays centre-only, because that is what the original does (see
-        // `draw_free_hex`).
-        let rings = people
-            .tech
-            .get(&entry.people)
-            .map_or(0, |tech| tech.size.occupied_rings());
-
-        // ⭐ Ширина проверки «клетка свободна» — по СЕКЦИИ: у людей и торговцев загрузчик передаёт
-        // сентинел `4` (центр), у техники — код размера из `tech.txt`. Разбор в `draw_free_hex`.
-        let test_rings = match entry.section {
-            Section::Vehicles => rings,
-            Section::People | Section::Traders => 0,
-        };
-
-        let mut spawned = 0u32;
-        while spawned < wanted {
-            let Some(hex) = draw_free_hex(zone_hexes, occupied, rng, grid, test_rings) else {
-                break;
-            };
-            for cell in footprint_hexes(grid, hex, rings) {
-                occupied.claim(cell);
-            }
-            let facing_degrees = resolve_direction(&entry.direction, rng);
-            let items = resolve_items(entry, rng);
-            // `TraderThingFactory` (`sub_54A260`), called by the trader spawner as the body is
-            // seated: ten sections of the trader's own `traders.txt` column, each row rolled for
-            // presence and quantity off THIS stream. A `traders` row whose column the table does
-            // not carry throws `CasusImprovisus` in the original; this port records no stock and
-            // seats the body anyway, the same "keep going" discipline the rest of this loop uses.
-            let stock = match entry.section {
-                Section::Traders => people
-                    .traders
-                    .get(&entry.people)
-                    .map(|trader| trade::assortment(trader, rng)),
-                Section::People | Section::Vehicles => None,
-            };
-            if let Some(stock) = stock {
-                trader_stock.insert(placed.len(), stock);
-            }
-            placed.push(PlacedCharacter {
-                person: entry.people.clone(),
-                section: entry.section,
-                hex,
-                position: grid.hexes[hex].center,
-                facing_degrees,
-                team: entry.team.clone(),
-                label: entry.label.clone(),
-                record: entry.record,
-                items,
-            });
-            spawned += 1;
-        }
-        if spawned < wanted && !entry.dont_spawn_if_no_space {
-            problems.push(SpawnProblem::NoSpace {
-                record: entry.record,
-                zone: entry.zone.clone(),
-                wanted,
-                placed: spawned,
-            });
         }
     }
 

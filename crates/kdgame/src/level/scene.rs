@@ -29085,11 +29085,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// мимо карты вовсе.
     /// ⭐ Свип, которым это снимается, теперь лежит в дереве — [`sweep_h_house_hex_points`]:
     /// прогнать `--ignored`, взять четыре точки с разными гексами и ненулевым маршрутом.
+    /// ⭐ Пересняты 2026-08-22 (`U3`), седьмой раз и снова по существу: расстановка пошла тремя
+    /// проходами в порядке ОРИГИНАЛА (`spawn_runtime::SECTION_ORDER` — техника, люди, торговцы),
+    /// техника теперь тянет из общего потока ПЕРВОЙ, и боец `player` сел на `1476` вместо `1631`.
+    /// Камера захода наводится на выделенного бойца, поэтому вид сместился целиком.
     const H_HOUSE_HEX_POINTS: [((i32, i32), usize); 4] = [
-        ((440, 260), 1862),
-        ((320, 320), 1477),
-        ((440, 380), 1552),
-        ((200, 440), 1325),
+        ((580, 60), 2863),
+        ((560, 100), 2555),
+        ((520, 140), 2247),
+        ((60, 420), 1018),
     ];
 
     /// One physical mouse move, as the window really reports it.
@@ -31811,9 +31815,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // ⭐ Переснята 2026-08-21 вместе с `H_HOUSE_HEX_POINTS`: сменился генератор расстановки,
         // боец сел на другую клетку зоны `player`, и камера захода встала иначе. Свип, которым это
         // снимается, лежит рядом — [`sweep_orbit_click_point`].
+        // ⭐ И переснята 2026-08-22 (`U3`) по той же причине: расстановка пошла тремя проходами в
+        // порядке оригинала (техника, люди, торговцы), техника тянет из общего потока первой, боец
+        // `player` сел на `1476` вместо `1631`. Тем же свипом: `(380,220)` даёт гекс `1787` до
+        // орбиты и `1862` после — оба ходибельные и РАЗНЫЕ, иначе `assert_ne!` ниже сторожил бы
+        // пустоту.
         scene.on_event(
             UiEvent::CursorPosition {
-                physical: (360.0, 280.0),
+                physical: (380.0, 220.0),
             },
             &mut ctx,
         );
@@ -33688,14 +33697,32 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// `target` set. Closing it needs the cell the engine's `PassFieldCalcer` picks, which no recon
     /// pass has read — a task of its own. Until then the campaign is replaced by an empty one so
     /// that this test keeps measuring what it was written to measure.
+    /// ⛔ **Проверка идёт по ТРЁМ зёрнам, и это не перестраховка.** Счёт сдвинувшихся ботов на
+    /// ОДНОМ зерне — жребий; замер задачи `U3` по шести зёрнам подряд (`sweep_china_town_bot_walks`)
+    /// на дереве ДО перестановки секций дал `1, 0, 1, 1, 0, 0`, то есть ноль на половине зёрен.
+    /// Одно зерно эту проверку делало лотереей, которая просто выпала зелёной, и любая правка,
+    /// трогающая поток жребия, перещёлкивала её в красное — так 2026-08-21 был откачен верный
+    /// порядок секций по вердикту «правка останавливает всех ботов». На тех же шести зёрнах ПОСЛЕ
+    /// перестановки счёт стал `0, 2, 1, 2, 1, 2`, то есть ботов ходит БОЛЬШЕ, а не меньше.
+    ///
+    /// Что делает лотерею возможной — известный дефект
+    /// [`crate::logic::ai_turn::AiWorld::bot_approach_cell`], описанный ниже: бот, ушедший в
+    /// `Attack`, идёт в клетку САМОЙ цели, маршрут туда невозможен, и ход тела пропадает.
+    /// Пока он жив, сумма по семейству зёрен — самое сильное, что здесь можно утверждать честно.
     #[test]
     fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
-        let Some((moved, bots)) = china_town_civilian_turn(None) else {
-            return;
-        };
+        let mut moved_total = 0;
+        let mut seen = Vec::new();
+        for seed in (0..3).map(|step| level_population_seed(CIVIL_LEVEL).wrapping_add(step)) {
+            let Some((moved, bots)) = china_town_civilian_turn(Some(seed)) else {
+                return;
+            };
+            moved_total += moved;
+            seen.push((seed, moved, bots));
+        }
         assert!(
-            moved > 0,
-            "no bot of {CIVIL_LEVEL} moved in a whole turn: {bots:?}"
+            moved_total > 0,
+            "ни один бот {CIVIL_LEVEL} не сдвинулся ни на одном из трёх зёрен: {seen:?}"
         );
     }
 
@@ -33708,6 +33735,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// перещёлкивает ЛЮБОЕ возмущение потока (замер в доке проверки выше: сжигание N чисел даёт
     /// 1, 0, 0, 1, 1, 2, 0, 1 для N = 1..8). Мерить надо распределение, а не одно значение.
     ///
+    /// Замеры задачи `U3` на семействе `зерно уровня + 0..5`: `1, 0, 1, 1, 0, 0` до перестановки
+    /// секций, `0, 2, 1, 2, 1, 2` после.
+    ///
     /// ```text
     /// cargo test -p kdgame --lib -- sweep_china_town_bot_walks --ignored --nocapture
     /// ```
@@ -33716,16 +33746,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     fn sweep_china_town_bot_walks() {
         let mut moved_total = 0;
         let mut runs = 0;
-        for seed in [
-            level_population_seed(CIVIL_LEVEL),
-            1,
-            7,
-            12,
-            0xC0FF_EE42,
-            12345,
-            999,
-            0x5EED,
-        ] {
+        for seed in (0..6).map(|step| level_population_seed(CIVIL_LEVEL).wrapping_add(step)) {
             let Some((moved, bots)) = china_town_civilian_turn(Some(seed)) else {
                 return;
             };

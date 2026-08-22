@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 6117,
-  "distinct_addresses": 2845,
-  "distinct_symbols": 1979,
+  "entries": 6124,
+  "distinct_addresses": 2848,
+  "distinct_symbols": 1980,
   "wired_false": 100,
   "verified_gold": 371,
-  "verified_test": 3032,
+  "verified_test": 3039,
   "verified_none": 2714,
   "unwired_logic_modules": [
    "flags",
@@ -33215,6 +33215,17 @@
   },
   {
    "rva_fn": "sub_549BC0",
+   "ours": "logic::spawn_runtime::SECTION_ORDER",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_549BC0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::SpawnRules",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
@@ -33227,7 +33238,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:857",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:875",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33244,6 +33255,39 @@
    "wired": true,
    "cited_as": "sub_549BC0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C89",
+   "ours": "logic::spawn_runtime::SECTION_ORDER",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549C89",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C93",
+   "ours": "logic::spawn_runtime::SECTION_ORDER",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549C93",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C9D",
+   "ours": "logic::spawn_runtime::SECTION_ORDER",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549C9D",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -34052,6 +34096,17 @@
   },
   {
    "rva_fn": "sub_54C000",
+   "ours": "logic::spawn_runtime::SECTION_ORDER",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54C000",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::SpawnRules",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
@@ -34125,6 +34180,17 @@
    "wired": true,
    "cited_as": "0x54C978",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54D270",
+   "ours": "logic::spawn_runtime::SECTION_ORDER",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54D270",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
@@ -34225,6 +34291,17 @@
    "wired": true,
    "cited_as": "sub_54DD60",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54E3B0",
+   "ours": "logic::spawn_runtime::SECTION_ORDER",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
+   "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54E3B0",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
