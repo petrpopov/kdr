@@ -78,10 +78,7 @@ fn run_frames(scene: &mut GameScene, frames: usize) {
 fn contents(registry: &Registry<usize>) -> Vec<(usize, u32, usize)> {
     registry
         .walk(ANY_KIND, ANY_TEAM, ANY_PLACE)
-        .map(|slot| {
-            let entry = registry.entry(slot).expect("обход стоит на занятом слоте");
-            (slot, entry.word().raw(), *entry.payload())
-        })
+        .map(|(slot, entry)| (slot, entry.word().raw(), *entry.payload()))
         .collect()
 }
 

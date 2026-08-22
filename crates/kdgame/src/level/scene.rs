@@ -18013,15 +18013,11 @@ impl GameScene {
         // у оригинала обе идут через фабрики `EntityBuilder`, а те кончаются регистрацией
         // (`sub_516E90`). Реестр прохода приходит со своими номерами (нагрузка — индекс в списке
         // ЭТОГО прохода), поэтому смещается ровно так же, как ключи товара строкой выше.
-        for slot in
+        for (_, entry) in
             population
                 .entities
                 .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
         {
-            let entry = population
-                .entities
-                .entry(slot)
-                .expect("обход стоит на занятом слоте");
             self.entities
                 .add(entry.word(), *entry.payload() + placement_offset);
         }
@@ -18110,19 +18106,22 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Именно поэтому «пометить, а не выбросить» осталось у `population_placements` (её
         // адресуют индексом из десятка мест), а реестр ведёт себя как у движка.
         //
-        // Обход и удаление идут одним проходом: снимаются номера слотов, потом сносятся. Реестр
-        // между шагами свободен — это и есть то свойство, ради которого курсор сделан значением.
-        let doomed: Vec<usize> = self
-            .entities
-            .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
-            .filter(|&slot| {
-                self.entities
-                    .entry(slot)
-                    .is_some_and(|entry| bodies.contains(entry.payload()))
-            })
-            .collect();
-        for slot in doomed {
-            self.entities.erase(slot);
+        // Обход и удаление идут ОДНИМ проходом, тем же механизмом, что и групповой снос движка
+        // (`sub_50B960`): шаг делается ПОСЛЕ того, как текущий слот обнулён. Реестр между шагами
+        // никем не занят — это и есть то свойство, ради которого курсор сделан значением, и
+        // второго прохода со списком приговорённых оно не требует.
+        let mut cursor =
+            self.entities
+                .begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
+        while let Some(slot) = cursor.slot() {
+            let doomed = self
+                .entities
+                .entry(slot)
+                .is_some_and(|entry| bodies.contains(entry.payload()));
+            if doomed {
+                self.entities.erase(slot);
+            }
+            cursor.step(&self.entities);
         }
         if self.selected.is_some_and(|index| bodies.contains(&index)) {
             self.selected = None;
@@ -20827,10 +20826,9 @@ fn load_population(
     // ровно один источник, и расхождение «в проходе одно, в уровне другое» невозможно. Младший
     // байт — единственное, что здесь дописывается, и ровно тем телам, которые только что
     // вступили в отряд.
-    for slot in pass_entities.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE) {
-        let entry = pass_entities
-            .entry(slot)
-            .expect("обход стоит на занятом слоте");
+    for (_, entry) in
+        pass_entities.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+    {
         let Some(index) = renumbered
             .get(*entry.payload())
             .copied()
@@ -25628,13 +25626,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let entries: Vec<(usize, u32, usize)> = arrived
             .entities()
             .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
-            .map(|slot| {
-                let entry = arrived
-                    .entities()
-                    .entry(slot)
-                    .expect("обход стоит на занятом слоте");
-                (slot, entry.word().raw(), *entry.payload())
-            })
+            .map(|(slot, entry)| (slot, entry.word().raw(), *entry.payload()))
             .collect();
         assert_eq!(
             entries.len(),

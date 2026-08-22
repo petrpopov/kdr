@@ -160,6 +160,17 @@ fn the_port_walks_the_same_slots_in_the_same_order_as_the_original() {
         let registry = seeded(&layout(&row[1]));
         let yielded: Vec<usize> = registry
             .walk(number(&row[2]), number(&row[3]), number(&row[4]))
+            .map(|(slot, entry)| {
+                // Обход отдаёт номер вместе с ЗАПИСЬЮ, и она обязана быть той самой: нагрузка
+                // засеянной раскладки — сам номер слота.
+                assert_eq!(
+                    *entry.payload(),
+                    slot,
+                    "{}: обход выдал чужую запись",
+                    row[0]
+                );
+                slot
+            })
             .collect();
         let gold = slots(&row[5]);
         assert_eq!(
