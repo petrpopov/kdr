@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 6124,
-  "distinct_addresses": 2848,
+  "entries": 6140,
+  "distinct_addresses": 2864,
   "distinct_symbols": 1980,
   "wired_false": 100,
   "verified_gold": 371,
   "verified_test": 3039,
-  "verified_none": 2714,
+  "verified_none": 2730,
   "unwired_logic_modules": [
    "flags",
    "hotline"
@@ -33238,7 +33238,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:875",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33258,6 +33258,138 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_549C39",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C39",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C3C",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C3C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C4C",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C4C",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C4F",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C4F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C5F",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C5F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C62",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C62",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C72",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C72",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C75",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C75",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C7A",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C7A",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C7D",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C7D",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C80",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C81",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C81",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_549C89",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
@@ -33269,6 +33401,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_549C8E",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C8E",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C8F",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C8F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_549C93",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:860",
@@ -33277,6 +33431,28 @@
    "wired": true,
    "cited_as": "0x549C93",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C98",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C98",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549C99",
+   "ours": "logic::spawn_runtime::populate_with_rules",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:883",
+   "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x549C99",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {

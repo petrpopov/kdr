@@ -33714,7 +33714,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut moved_total = 0;
         let mut seen = Vec::new();
         for seed in (0..3).map(|step| level_population_seed(CIVIL_LEVEL).wrapping_add(step)) {
-            let Some((moved, bots)) = china_town_civilian_turn(Some(seed)) else {
+            let Some((moved, bots)) = china_town_civilian_turn(seed) else {
                 return;
             };
             moved_total += moved;
@@ -33732,11 +33732,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ⭐ Заведён задачей `U3`, когда порядок секций расстановки пришлось менять на порядок
     /// оригинала. Прошлая попытка той же правки (2026-08-21) была откачена по одному прогону
     /// «0 из 5», и разобрать это одним прогоном нельзя: счёт ходящих ботов — жребий, который
-    /// перещёлкивает ЛЮБОЕ возмущение потока (замер в доке проверки выше: сжигание N чисел даёт
-    /// 1, 0, 0, 1, 1, 2, 0, 1 для N = 1..8). Мерить надо распределение, а не одно значение.
+    /// перещёлкивает ЛЮБОЕ возмущение потока. Мерить надо распределение, а не одно значение.
     ///
-    /// Замеры задачи `U3` на семействе `зерно уровня + 0..5`: `1, 0, 1, 1, 0, 0` до перестановки
-    /// секций, `0, 2, 1, 2, 1, 2` после.
+    /// Замеры задачи `U3` на семействе `зерно уровня + 0..5`, снятые ЭТИМ свипом:
+    /// `1, 0, 1, 1, 0, 0` до перестановки секций, `0, 2, 1, 2, 1, 2` после.
+    ///
+    /// ⚠️ Есть и более ранний замер того же жребия — «сжечь N чисел вместо посадки тел» даёт
+    /// `1, 0, 0, 1, 1, 2, 0, 1` для N = 1..8, — но он ЧУЖОЙ (сессия 2026-08-19,
+    /// `docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md`, раздел «Почему это всплыло
+    /// только сейчас»), снят на другом дереве и задачей `U3` не переснимался. Опираться на него
+    /// нельзя — довод про лотерею держится на шести зёрнах выше, воспроизведённых в обе стороны.
     ///
     /// ```text
     /// cargo test -p kdgame --lib -- sweep_china_town_bot_walks --ignored --nocapture
@@ -33747,7 +33752,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut moved_total = 0;
         let mut runs = 0;
         for seed in (0..6).map(|step| level_population_seed(CIVIL_LEVEL).wrapping_add(step)) {
-            let Some((moved, bots)) = china_town_civilian_turn(Some(seed)) else {
+            let Some((moved, bots)) = china_town_civilian_turn(seed) else {
                 return;
             };
             eprintln!("seed {seed:#x}: {moved} из {} ботов сдвинулись", bots.len());
@@ -33758,28 +33763,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// Один целый ход мирной стороны на `china_town`, отыгранный по кадрам: сколько ботов
-    /// поменяло клетку и где они стояли. `None` — файлы игры не подключены.
+    /// поменяло клетку и где они стояли. `None` в ответе — файлы игры не подключены.
     ///
-    /// `seed` = `None` берёт то же зерно, что и любая другая проверка на этой карте
-    /// ([`real_level`]); `Some(n)` закрепляет своё, чтобы прогнать ту же сцену по другому потоку.
-    fn china_town_civilian_turn(seed: Option<u32>) -> Option<(usize, Vec<(usize, usize)>)> {
+    /// Зерно ОБЯЗАТЕЛЬНОЕ, и это не придирка: оба вызывающих гоняют карту по нескольким потокам,
+    /// потому что на одном счёт сдвинувшихся ботов — жребий (см. `sweep_china_town_bot_walks`).
+    /// Удобной ветки «возьми зерно по умолчанию» здесь нет, чтобы её нельзя было позвать случайно.
+    fn china_town_civilian_turn(seed: u32) -> Option<(usize, Vec<(usize, usize)>)> {
         crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
             Vec::new(),
         ));
-        let mut scene = match seed {
-            None => real_level(CIVIL_LEVEL)?,
-            Some(seed) => {
-                let base = game_dir();
-                if !base.is_dir() {
-                    eprintln!("skip: KDR game dir unavailable ({})", base.display());
-                    return None;
-                }
-                crate::logic::rng::pin_seed(Some(seed));
-                let assets = Rc::new(Assets::new(base));
-                GameScene::load(assets, CIVIL_LEVEL)
-                    .unwrap_or_else(|error| panic!("{CIVIL_LEVEL} must load: {error}"))
-            }
-        };
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return None;
+        }
+        crate::logic::rng::pin_seed(Some(seed));
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, CIVIL_LEVEL)
+            .unwrap_or_else(|error| panic!("{CIVIL_LEVEL} must load: {error}"));
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = SceneCtx {
