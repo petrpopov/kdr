@@ -778,13 +778,22 @@ pub fn populate(
 ///
 /// # Zone and space bookkeeping
 ///
-/// **Which hex a zone hands out is not recovered from the original** (the task brief's own
-/// UNRESOLVED note: the factory's zone-to-hex slot is a vtable call with no RTTI name). This port
-/// takes [`Grid::regions`]'s hex list for the entry's zone IN GRID ORDER and hands out the first
-/// hex not yet marked claimed in `occupied` — by ANY earlier body, from ANY earlier call sharing
-/// this same [`Occupancy`] — so two entries (or two calls) sharing a zone compete for the same
-/// hexes in table/call order, matching the original's "does this hex still have room" per-body
-/// check as closely as a port can without the real slot-choice algorithm.
+/// ⛔ **Прежняя редакция этого абзаца УСТАРЕЛА и вычеркнута 2026-08-22 (задача `U9`):**
+/// ~~«Which hex a zone hands out is not recovered from the original (the factory's zone-to-hex
+/// slot is a vtable call with no RTTI name). This port takes `Grid::regions`'s hex list IN GRID
+/// ORDER and hands out the first hex not yet claimed…»~~ — неверно и по знанию, и по коду.
+///
+/// **Жребий клетки восстановлен.** `sub_515B80` (слот 8 `EntityBuilder`) прочитан целиком, а
+/// задача `U2` сняла его поведение **исполнением байтов**: голдены
+/// `crates/kdgame/oracle/gold/spawn_cell_draw.tsv`, порт сошёлся на всех 39 строках
+/// (дифф — `crates/kdgame/tests/oracle_spawn_cell.rs`). Разбор алгоритма и адресов — в доке
+/// [`draw_free_hex`], которую этот цикл и зовёт: ровно `zone.len()` случайных попыток
+/// (`0x515BA1 call 0x510C20` на каждую), затем сплошной проход от нуля (`0x515BF0`).
+/// Грид-порядок остался только ВТОРЫМ проходом, как в оригинале, а не единственным правилом.
+///
+/// Общая [`Occupancy`] по-прежнему делится между вызовами ([`crate::logic::squad::land`], затем
+/// спавн-проход `level::scene::load_population`), поэтому две записи или два вызова на одной зоне
+/// соперничают за одни и те же клетки — это и есть проверка оригинала «есть ли на клетке место».
 ///
 /// For each entry that passes [`phase_matches`] and whose `people` name resolves
 /// ([`person_is_known`] — unresolved names push [`SpawnProblem::UnknownPerson`] and place nothing,
@@ -794,7 +803,8 @@ pub fn populate(
 ///   [`SpawnEntry::dont_spawn_if_no_space`] is set (the original gates BOTH its "zone not found"
 ///   and "no space" `spawnerr.log` branches on this same flag — see the task brief);
 /// * otherwise up to `quantity` bodies — **as adjusted for the difficulty**,
-///   [`difficulty_respawner_adjust`] — are placed, one per still-free hex, in grid order; if fewer
+///   [`difficulty_respawner_adjust`] — are placed, one per still-free hex, each hex drawn by
+///   [`draw_free_hex`] (`sub_515B80`), not taken in grid order; if fewer
 ///   than that many hexes were free, the shortfall pushes [`SpawnProblem::NoSpace`] unless
 ///   `dont_spawn_if_no_space` is set. The flag never changes how many bodies actually get a hex —
 ///   only whether the shortfall is reported — matching `sub_54C000`'s per-body "no free hex: this

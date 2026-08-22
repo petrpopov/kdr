@@ -12,7 +12,8 @@
 //! `name` from a global `std::vector<std::string>` (`dword_70FD80` begin / `dword_70FD84` end /
 //! `dword_70FD88` capacity) and, when `enabled == 0`, pushes it back on. So a level is forbidden by
 //! being PRESENT in the list. `sub_548F90` never touches that vector — it lives in BSS and
-//! constructs only the eight `exit[]` strings and `current_level` — ⇒ on a new game the list is
+//! constructs only the eight `exit[]` strings (`+4…+99`) and the "came from" string at `+100`
+//! (`[ДИЗ 0x548FED]`, see [`Campaign::current_level`]'s field doc) — ⇒ on a new game the list is
 //! EMPTY and every exit `levels.txt` names is open.
 //!
 //! `[ДАН]` The shipped campaign agrees: the only `disable_level` that fires early is
@@ -66,7 +67,19 @@ pub struct Campaign {
     /// `dword_70FD68`. Written by the act `phase(N)` (slot 3, `sub_54BFD0`) and reset to 0 by
     /// [`Campaign::enter_level`] when the episode changes.
     phase: i32,
-    /// `spawner+100` — the name of the level the campaign is on.
+    /// The name of the level the campaign is on.
+    ///
+    /// ⛔ **Подпись «`spawner+100`» ВЫЧЕРКНУТА 2026-08-22 (задача `U9`) — она была неверна.**
+    /// `[ДИЗ 0x548FE0…0x549009]` конструктор спавнера: `lea ecx,[ebx+0x64]` (= `this+100`),
+    /// `push 0x70FD8C`, `call [0x681778]` — поле `+100` **присваивается из `unk_70FD8C`**, и тут же
+    /// `mov ecx,0x70FD8C` / `call [0x681AD0]` его очищает. `unk_70FD8C` пишут слоты 7/8 при уходе
+    /// с карты. `[ДИЗ 0x54DF89 lea edi,[ebx+0x64]` → `0x54E106 push 0x692AF4` (`"> с уровня <"`)
+    /// → `0x54E113 push edi]` — `sub_54DD60` печатает именно это поле после слов «с уровня».
+    /// ⇒ **`spawner+100` — это уровень, С КОТОРОГО пришли.** У порта он лежит в
+    /// [`Campaign::pending_entry`] (`unk_70FD8C`), так что расходилась только ПОДПИСЬ,
+    /// поведение менять не пришлось. Отчёт — `docs/audit/2026-08-22-entry-branches.md`, §1.
+    ///
+    /// Это поле пишет только [`Campaign::enter_level`] — именем уровня, на который вошли.
     current_level: String,
     /// `spawner+4 … +99` — the eight `exit_N` cells of the current level's `levels.txt` row, read
     /// by `sub_54B930` into the spawner's own strings.
@@ -89,8 +102,9 @@ pub struct Campaign {
 impl Campaign {
     /// A campaign at the start of a new game: episode 0, phase 0, no level, no forbidden levels.
     ///
-    /// ≙ `sub_548F90`, which constructs the eight exit strings and `current_level` and leaves the
-    /// BSS vector of forbidden levels untouched — i.e. empty.
+    /// ≙ `sub_548F90`, which constructs the eight exit strings and the "came from" string at
+    /// `+100` (NOT `current_level` — `U9` 2026-08-22) and leaves the BSS vector of forbidden
+    /// levels untouched — i.e. empty.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -126,7 +140,12 @@ impl Campaign {
         self.episode
     }
 
-    /// The level the campaign is on — `spawner+100`, the string `sub_522AE0()` hands out.
+    /// The level the campaign is on — the string `sub_522AE0()` hands out.
+    ///
+    /// ⛔ **`spawner+100` здесь ВЫЧЕРКНУТО 2026-08-22 (`U9`): это другое поле** — уровень, с
+    /// которого пришли (разбор у поля [`Campaign::current_level`]). `[ДИЗ 0x522B02…0x522B2B]`
+    /// `sub_522AE0` спавнера вообще не касается: `call 0x403F60` (мир) → слот `+0x20` → слот
+    /// `+0x5C`, и строку отдаёт мир, а не спавнер.
     #[must_use]
     pub fn current_level(&self) -> &str {
         &self.current_level
