@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 6293,
-  "distinct_addresses": 2959,
+  "entries": 6314,
+  "distinct_addresses": 2970,
   "distinct_symbols": 2006,
   "wired_false": 100,
-  "verified_gold": 375,
-  "verified_test": 3110,
-  "verified_none": 2808,
+  "verified_gold": 381,
+  "verified_test": 3114,
+  "verified_none": 2819,
   "unwired_logic_modules": [
    "flags",
    "hotline"
@@ -752,6 +752,17 @@
    "wired": true,
    "cited_as": "sub_403F60",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_403F60",
+   "ours": "logic::campaign::Campaign::current_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:150",
+   "role": "The level the campaign is on — the string `sub_522AE0()` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x403F60",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -5712,7 +5723,7 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:739",
+   "at": "crates/kdgame/src/logic/movepoints.rs:753",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -6328,7 +6339,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -6372,7 +6383,7 @@
   {
    "rva_fn": "sub_449850",
    "ours": "logic::movepoints::can_run",
-   "at": "crates/kdgame/src/logic/movepoints.rs:338",
+   "at": "crates/kdgame/src/logic/movepoints.rs:352",
    "role": "`sub_514A70`: may this body run at all? `false` forces [`set_gait`] to [`Gait::Walk`] no matter",
    "verified": "test",
    "wired": true,
@@ -9513,7 +9524,7 @@
   {
    "rva_fn": "sub_46AD10",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "at": "crates/kdgame/src/logic/campaign.rs:262",
    "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
    "verified": "test",
    "wired": true,
@@ -10140,7 +10151,7 @@
   {
    "rva_fn": "sub_4714C0",
    "ours": "logic::movepoints::vehicle_mp_per_hex",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1081",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1095",
    "role": "M9: the hex price of a VEHICLE -- `StrategyDetail::VehicleMoveStrategy`'s constructor",
    "verified": "test",
    "wired": true,
@@ -12319,7 +12330,7 @@
   {
    "rva_fn": "sub_479C70",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "at": "crates/kdgame/src/logic/campaign.rs:262",
    "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
    "verified": "test",
    "wired": true,
@@ -16162,7 +16173,7 @@
   {
    "rva_fn": "sub_492000",
    "ours": "level::load_progress::LogicStage::str_res_key",
-   "at": "crates/kdgame/src/level/load_progress.rs:434",
+   "at": "crates/kdgame/src/level/load_progress.rs:454",
    "role": "Ключ `str_res`, если шаг вообще шлёт текст.",
    "verified": "gold",
    "wired": true,
@@ -18708,7 +18719,7 @@
   {
    "rva_fn": "sub_4B77C0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -22002,7 +22013,7 @@
   {
    "rva_fn": "sub_50C1D0",
    "ours": "level::load_progress::SpawnBar",
-   "at": "crates/kdgame/src/level/load_progress.rs:467",
+   "at": "crates/kdgame/src/level/load_progress.rs:487",
    "role": "≙ `GameLogicDetail::SpawnProgressBar` (ctor `sub_50C1D0`, обработчик `sub_510530`).",
    "verified": "gold",
    "wired": false,
@@ -22071,7 +22082,7 @@
   {
    "rva_fn": "sub_50C676",
    "ours": "level::load_progress::SpawnBar::RANGE",
-   "at": "crates/kdgame/src/level/load_progress.rs:476",
+   "at": "crates/kdgame/src/level/load_progress.rs:496",
    "role": "Локальный диапазон бара: `[0.1, 0.9]`, то есть `0.55 → 0.95` по всей полосе.",
    "verified": "gold",
    "wired": true,
@@ -22082,7 +22093,7 @@
   {
    "rva_fn": "sub_50C681",
    "ours": "level::load_progress::SpawnBar::RANGE",
-   "at": "crates/kdgame/src/level/load_progress.rs:476",
+   "at": "crates/kdgame/src/level/load_progress.rs:496",
    "role": "Локальный диапазон бара: `[0.1, 0.9]`, то есть `0.55 → 0.95` по всей полосе.",
    "verified": "gold",
    "wired": true,
@@ -22148,7 +22159,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::populate_into_with_difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:838",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:848",
    "role": "[`populate_into`] with the difficulty stated instead of defaulted: every record's `quantity` is",
    "verified": "test",
    "wired": true,
@@ -22220,6 +22231,28 @@
    "wired": true,
    "cited_as": "0x50DA6E",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50DBC0",
+   "ours": "logic::movepoints",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1",
+   "role": "Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x50DBC0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50DC17",
+   "ours": "logic::movepoints",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1",
+   "role": "Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x50DC17",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -22325,7 +22358,7 @@
   {
    "rva_fn": "sub_50F660",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "at": "crates/kdgame/src/logic/campaign.rs:262",
    "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
    "verified": "test",
    "wired": true,
@@ -22336,7 +22369,7 @@
   {
    "rva_fn": "sub_50F660",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/campaign.rs:118",
+   "at": "crates/kdgame/src/logic/campaign.rs:132",
    "role": "Slot 3, `SetPhase(n)` `0x54BFD0` — `dword_70FD68 = n`, then the spawner event #2.",
    "verified": "test",
    "wired": true,
@@ -22413,7 +22446,7 @@
   {
    "rva_fn": "sub_510530",
    "ours": "level::load_progress::SpawnBar",
-   "at": "crates/kdgame/src/level/load_progress.rs:467",
+   "at": "crates/kdgame/src/level/load_progress.rs:487",
    "role": "≙ `GameLogicDetail::SpawnProgressBar` (ctor `sub_50C1D0`, обработчик `sub_510530`).",
    "verified": "gold",
    "wired": false,
@@ -22425,7 +22458,7 @@
   {
    "rva_fn": "sub_510568",
    "ours": "level::load_progress::SpawnBar::set_total",
-   "at": "crates/kdgame/src/level/load_progress.rs:501",
+   "at": "crates/kdgame/src/level/load_progress.rs:521",
    "role": "≙ событие **4** «сколько всего» (`[ДИЗ 0x510568..0x51059C]`):",
    "verified": "gold",
    "wired": false,
@@ -22437,7 +22470,7 @@
   {
    "rva_fn": "sub_51059C",
    "ours": "level::load_progress::SpawnBar::set_total",
-   "at": "crates/kdgame/src/level/load_progress.rs:501",
+   "at": "crates/kdgame/src/level/load_progress.rs:521",
    "role": "≙ событие **4** «сколько всего» (`[ДИЗ 0x510568..0x51059C]`):",
    "verified": "gold",
    "wired": false,
@@ -22449,7 +22482,7 @@
   {
    "rva_fn": "sub_5105D3",
    "ours": "level::load_progress::SpawnBar::spawned",
-   "at": "crates/kdgame/src/level/load_progress.rs:513",
+   "at": "crates/kdgame/src/level/load_progress.rs:533",
    "role": "≙ событие **3** «одно существо расставлено» (`[ДИЗ 0x5105D3..0x5105E4]`):",
    "verified": "gold",
    "wired": true,
@@ -22460,11 +22493,33 @@
   {
    "rva_fn": "sub_5105E4",
    "ours": "level::load_progress::SpawnBar::spawned",
-   "at": "crates/kdgame/src/level/load_progress.rs:513",
+   "at": "crates/kdgame/src/level/load_progress.rs:533",
    "role": "≙ событие **3** «одно существо расставлено» (`[ДИЗ 0x5105D3..0x5105E4]`):",
    "verified": "gold",
    "wired": true,
    "cited_as": "0x5105E4",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_510619",
+   "ours": "level::load_progress::LogicStage::str_res_key",
+   "at": "crates/kdgame/src/level/load_progress.rs:454",
+   "role": "Ключ `str_res`, если шаг вообще шлёт текст.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x510619",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_51062D",
+   "ours": "level::load_progress::LogicStage::str_res_key",
+   "at": "crates/kdgame/src/level/load_progress.rs:454",
+   "role": "Ключ `str_res`, если шаг вообще шлёт текст.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x51062D",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -22965,6 +23020,17 @@
   },
   {
    "rva_fn": "sub_510C20",
+   "ours": "logic::spawn_runtime::populate_into",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:813",
+   "role": "Turns a level's spawn table into placed characters against its grid, drawing from (and adding",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x510C20",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_510C20",
    "ours": "logic::trade::stock_count",
    "at": "crates/kdgame/src/logic/trade.rs:511",
    "role": "How many of one item this trader has in stock — ≙ `sub_549F40` (`0x549F40`).",
@@ -23219,7 +23285,7 @@
   {
    "rva_fn": "sub_514A70",
    "ours": "logic::movepoints::BODY_SLOT",
-   "at": "crates/kdgame/src/logic/movepoints.rs:215",
+   "at": "crates/kdgame/src/logic/movepoints.rs:229",
    "role": "The [`PlacedCharacter::items`] slot worn armour comes from — the original's `slot[+8]` filtered by",
    "verified": "none",
    "wired": true,
@@ -23230,7 +23296,7 @@
   {
    "rva_fn": "sub_514A70",
    "ours": "logic::movepoints::SCUBA_SUIT",
-   "at": "crates/kdgame/src/logic/movepoints.rs:211",
+   "at": "crates/kdgame/src/logic/movepoints.rs:225",
    "role": "`armors.txt`'s `suit` cell for a scuba suit — the ONE value [`can_run`]'s armour half rejects.",
    "verified": "test",
    "wired": true,
@@ -23241,7 +23307,7 @@
   {
    "rva_fn": "sub_514A70",
    "ours": "logic::movepoints::can_crouch",
-   "at": "crates/kdgame/src/logic/movepoints.rs:763",
+   "at": "crates/kdgame/src/logic/movepoints.rs:777",
    "role": "`sub_514AF0` (`canCrouch`): may this body crouch at all? **The whole function is",
    "verified": "test",
    "wired": true,
@@ -23252,7 +23318,7 @@
   {
    "rva_fn": "sub_514A70",
    "ours": "logic::movepoints::can_run",
-   "at": "crates/kdgame/src/logic/movepoints.rs:338",
+   "at": "crates/kdgame/src/logic/movepoints.rs:352",
    "role": "`sub_514A70`: may this body run at all? `false` forces [`set_gait`] to [`Gait::Walk`] no matter",
    "verified": "test",
    "wired": true,
@@ -23263,7 +23329,7 @@
   {
    "rva_fn": "sub_514A70",
    "ours": "logic::movepoints::wears_scuba",
-   "at": "crates/kdgame/src/logic/movepoints.rs:227",
+   "at": "crates/kdgame/src/logic/movepoints.rs:241",
    "role": "`sub_514A70`'s armour half: does this body's [`BODY_SLOT`] cell resolve to an armour whose",
    "verified": "test",
    "wired": true,
@@ -23318,7 +23384,7 @@
   {
    "rva_fn": "sub_514AF0",
    "ours": "logic::movepoints::can_crouch",
-   "at": "crates/kdgame/src/logic/movepoints.rs:763",
+   "at": "crates/kdgame/src/logic/movepoints.rs:777",
    "role": "`sub_514AF0` (`canCrouch`): may this body crouch at all? **The whole function is",
    "verified": "test",
    "wired": true,
@@ -23329,7 +23395,7 @@
   {
    "rva_fn": "sub_514AF0",
    "ours": "logic::movepoints::can_run",
-   "at": "crates/kdgame/src/logic/movepoints.rs:338",
+   "at": "crates/kdgame/src/logic/movepoints.rs:352",
    "role": "`sub_514A70`: may this body run at all? `false` forces [`set_gait`] to [`Gait::Walk`] no matter",
    "verified": "test",
    "wired": true,
@@ -23340,7 +23406,7 @@
   {
    "rva_fn": "sub_514AF0",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -23438,6 +23504,17 @@
   },
   {
    "rva_fn": "sub_515B80",
+   "ours": "logic::spawn_runtime::populate_into",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:813",
+   "role": "Turns a level's spawn table into placed characters against its grid, drawing from (and adding",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_515B80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_515B80",
    "ours": "logic::squad::land",
    "at": "crates/kdgame/src/logic/squad.rs:544",
    "role": "Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes`",
@@ -23452,6 +23529,17 @@
    "ours": "logic::spawn_runtime::draw_free_hex",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:448",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x515BA1",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_515BA1",
+   "ours": "logic::spawn_runtime::populate_into",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:813",
+   "role": "Turns a level's spawn table into placed characters against its grid, drawing from (and adding",
    "verified": "test",
    "wired": true,
    "cited_as": "0x515BA1",
@@ -23474,6 +23562,17 @@
    "ours": "logic::spawn_runtime::draw_free_hex",
    "at": "crates/kdgame/src/logic/spawn_runtime.rs:448",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x515BF0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_515BF0",
+   "ours": "logic::spawn_runtime::populate_into",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:813",
+   "role": "Turns a level's spawn table into placed characters against its grid, drawing from (and adding",
    "verified": "test",
    "wired": true,
    "cited_as": "0x515BF0",
@@ -23878,6 +23977,17 @@
   },
   {
    "rva_fn": "sub_516550",
+   "ours": "logic::movepoints",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1",
+   "role": "Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516550",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516550",
    "ours": "logic::pol::runtime::PolRuntime::body_died",
    "at": "crates/kdgame/src/logic/pol/runtime.rs:452",
    "role": "A body died. ≙ `ONDEAD_SIGNAL` always, `ONKILL_SIGNAL` only when the player's side did it.",
@@ -23956,7 +24066,7 @@
   {
    "rva_fn": "sub_5165F0",
    "ours": "logic::movepoints::max_weight",
-   "at": "crates/kdgame/src/logic/movepoints.rs:493",
+   "at": "crates/kdgame/src/logic/movepoints.rs:507",
    "role": "`max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit",
    "verified": "gold",
    "wired": true,
@@ -23967,7 +24077,7 @@
   {
    "rva_fn": "sub_5165F0",
    "ours": "logic::movepoints::turn_start_mp",
-   "at": "crates/kdgame/src/logic/movepoints.rs:466",
+   "at": "crates/kdgame/src/logic/movepoints.rs:480",
    "role": "`sub_5165F0`'s raw formula, folded together with `sub_5C39D0`'s `max(0, value)` fill-pass clamp",
    "verified": "gold",
    "wired": true,
@@ -23989,7 +24099,7 @@
   {
    "rva_fn": "sub_5165FF",
    "ours": "logic::movepoints::max_weight",
-   "at": "crates/kdgame/src/logic/movepoints.rs:493",
+   "at": "crates/kdgame/src/logic/movepoints.rs:507",
    "role": "`max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit",
    "verified": "gold",
    "wired": true,
@@ -24000,7 +24110,7 @@
   {
    "rva_fn": "sub_516602",
    "ours": "logic::movepoints::max_weight",
-   "at": "crates/kdgame/src/logic/movepoints.rs:493",
+   "at": "crates/kdgame/src/logic/movepoints.rs:507",
    "role": "`max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit",
    "verified": "gold",
    "wired": true,
@@ -24903,7 +25013,7 @@
   {
    "rva_fn": "sub_516B20",
    "ours": "logic::movepoints::max_weight",
-   "at": "crates/kdgame/src/logic/movepoints.rs:493",
+   "at": "crates/kdgame/src/logic/movepoints.rs:507",
    "role": "`max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit",
    "verified": "gold",
    "wired": true,
@@ -24914,7 +25024,7 @@
   {
    "rva_fn": "sub_516B2D",
    "ours": "logic::movepoints::max_weight",
-   "at": "crates/kdgame/src/logic/movepoints.rs:493",
+   "at": "crates/kdgame/src/logic/movepoints.rs:507",
    "role": "`max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit",
    "verified": "gold",
    "wired": true,
@@ -24925,7 +25035,7 @@
   {
    "rva_fn": "sub_516B30",
    "ours": "logic::movepoints::max_weight",
-   "at": "crates/kdgame/src/logic/movepoints.rs:493",
+   "at": "crates/kdgame/src/logic/movepoints.rs:507",
    "role": "`max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit",
    "verified": "gold",
    "wired": true,
@@ -24936,7 +25046,7 @@
   {
    "rva_fn": "sub_516B3A",
    "ours": "logic::movepoints::max_weight",
-   "at": "crates/kdgame/src/logic/movepoints.rs:493",
+   "at": "crates/kdgame/src/logic/movepoints.rs:507",
    "role": "`max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit",
    "verified": "gold",
    "wired": true,
@@ -25277,7 +25387,7 @@
   {
    "rva_fn": "sub_518BA0",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -25420,7 +25530,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "logic::movepoints::hex_budget",
-   "at": "crates/kdgame/src/logic/movepoints.rs:533",
+   "at": "crates/kdgame/src/logic/movepoints.rs:547",
    "role": "`StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`",
    "verified": "gold",
    "wired": true,
@@ -25431,7 +25541,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -25442,7 +25552,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "logic::movepoints::spend_mp",
-   "at": "crates/kdgame/src/logic/movepoints.rs:570",
+   "at": "crates/kdgame/src/logic/movepoints.rs:584",
    "role": "`sub_518DF0`: take `cost` MP off a body's LIVE balance, clamped at zero — the ONE deduction seam",
    "verified": "gold",
    "wired": true,
@@ -25453,7 +25563,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:739",
+   "at": "crates/kdgame/src/logic/movepoints.rs:753",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -25881,6 +25991,17 @@
   },
   {
    "rva_fn": "sub_5205F0",
+   "ours": "logic::movepoints",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1",
+   "role": "Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5205F0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5205F0",
    "ours": "logic::turn::combat_flip_mp_restore",
    "at": "crates/kdgame/src/logic/turn.rs:348",
    "role": "`sub_5C39D0` — пополнение очков движения, которое оригинал делает на КАЖДОЙ смене боевого",
@@ -26053,6 +26174,17 @@
    "wired": true,
    "cited_as": "0x52063B",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5206F0",
+   "ours": "logic::movepoints",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1",
+   "role": "Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5206F0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -26411,7 +26543,7 @@
   {
    "rva_fn": "sub_522AE0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "at": "crates/kdgame/src/logic/campaign.rs:262",
    "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
    "verified": "test",
    "wired": true,
@@ -26422,8 +26554,8 @@
   {
    "rva_fn": "sub_522AE0",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:131",
-   "role": "The level the campaign is on — `spawner+100`, the string `sub_522AE0()` hands out.",
+   "at": "crates/kdgame/src/logic/campaign.rs:150",
+   "role": "The level the campaign is on — the string `sub_522AE0()` hands out.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_522AE0",
@@ -26438,6 +26570,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_522AE0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_522B02",
+   "ours": "logic::campaign::Campaign::current_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:150",
+   "role": "The level the campaign is on — the string `sub_522AE0()` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x522B02",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_522B2B",
+   "ours": "logic::campaign::Campaign::current_level",
+   "at": "crates/kdgame/src/logic/campaign.rs:150",
+   "role": "The level the campaign is on — the string `sub_522AE0()` hands out.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x522B2B",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -26490,6 +26644,17 @@
    "ours": "level::load_progress::LoadStage::str_res_key",
    "at": "crates/kdgame/src/level/load_progress.rs:95",
    "role": "Ключ `Scripts/Logic/str_res.txt`, который фаза резолвит через `sub_5230E0`.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5230E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5230E0",
+   "ours": "level::load_progress::LogicStage::str_res_key",
+   "at": "crates/kdgame/src/level/load_progress.rs:454",
+   "role": "Ключ `str_res`, если шаг вообще шлёт текст.",
    "verified": "gold",
    "wired": true,
    "cited_as": "sub_5230E0",
@@ -26653,7 +26818,7 @@
   {
    "rva_fn": "sub_523B10",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "at": "crates/kdgame/src/logic/campaign.rs:262",
    "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
    "verified": "test",
    "wired": true,
@@ -27193,7 +27358,7 @@
   {
    "rva_fn": "sub_526E50",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/campaign.rs:208",
+   "at": "crates/kdgame/src/logic/campaign.rs:227",
    "role": "Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — \"is this exit open, and where does it go?\"",
    "verified": "gold",
    "wired": true,
@@ -27543,6 +27708,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_527570",
+   "ours": "logic::movepoints",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1",
+   "role": "Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x527570",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5275C0",
    "ours": "level::scene::GameScene::pick_up_from_ground",
    "at": "crates/kdgame/src/level/scene.rs:11251",
@@ -27798,7 +27974,7 @@
   {
    "rva_fn": "sub_527830",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -27820,7 +27996,7 @@
   {
    "rva_fn": "sub_527848",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -27831,7 +28007,7 @@
   {
    "rva_fn": "sub_5278C0",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -27842,7 +28018,7 @@
   {
    "rva_fn": "sub_5278C4",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -27953,7 +28129,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "logic::movepoints::Stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:153",
+   "at": "crates/kdgame/src/logic/movepoints.rs:167",
    "role": "A body's movement posture — [`is_crouching`](Stance::is_crouching) is the only thing",
    "verified": "gold",
    "wired": true,
@@ -28185,7 +28361,7 @@
   {
    "rva_fn": "sub_527F40",
    "ours": "logic::movepoints::StanceRefusal::REASON_NOT_ENOUGH_MP",
-   "at": "crates/kdgame/src/logic/movepoints.rs:792",
+   "at": "crates/kdgame/src/logic/movepoints.rs:806",
    "role": "`sub_527F40`'s `*a2 = 3`.",
    "verified": "test",
    "wired": true,
@@ -28196,7 +28372,7 @@
   {
    "rva_fn": "sub_527F40",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -29180,6 +29356,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_52B5B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52B5B0",
+   "ours": "level::load_progress::LogicStage::str_res_key",
+   "at": "crates/kdgame/src/level/load_progress.rs:454",
+   "role": "Ключ `str_res`, если шаг вообще шлёт текст.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x52B5B0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -30440,7 +30627,7 @@
   {
    "rva_fn": "sub_530530",
    "ours": "logic::movepoints::hex_budget",
-   "at": "crates/kdgame/src/logic/movepoints.rs:533",
+   "at": "crates/kdgame/src/logic/movepoints.rs:547",
    "role": "`StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`",
    "verified": "gold",
    "wired": true,
@@ -30836,7 +31023,7 @@
   {
    "rva_fn": "sub_5313B8",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -31001,7 +31188,7 @@
   {
    "rva_fn": "sub_534040",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/campaign.rs:165",
+   "at": "crates/kdgame/src/logic/campaign.rs:184",
    "role": "Slot 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **first half only**.",
    "verified": "test",
    "wired": true,
@@ -31155,7 +31342,7 @@
   {
    "rva_fn": "sub_535B70",
    "ours": "logic::movepoints::can_run",
-   "at": "crates/kdgame/src/logic/movepoints.rs:338",
+   "at": "crates/kdgame/src/logic/movepoints.rs:352",
    "role": "`sub_514A70`: may this body run at all? `false` forces [`set_gait`] to [`Gait::Walk`] no matter",
    "verified": "test",
    "wired": true,
@@ -32146,7 +32333,7 @@
   {
    "rva_fn": "sub_53BC40",
    "ours": "logic::movepoints::SCUBA_SUIT",
-   "at": "crates/kdgame/src/logic/movepoints.rs:211",
+   "at": "crates/kdgame/src/logic/movepoints.rs:225",
    "role": "`armors.txt`'s `suit` cell for a scuba suit — the ONE value [`can_run`]'s armour half rejects.",
    "verified": "test",
    "wired": true,
@@ -32586,7 +32773,7 @@
   {
    "rva_fn": "sub_545720",
    "ours": "logic::movepoints::Gait",
-   "at": "crates/kdgame/src/logic/movepoints.rs:180",
+   "at": "crates/kdgame/src/logic/movepoints.rs:194",
    "role": "A body's movement speed — the original's `GraphHuman+44` (recon note `0x545F70`, decompiled),",
    "verified": "gold",
    "wired": true,
@@ -32597,7 +32784,7 @@
   {
    "rva_fn": "sub_545720",
    "ours": "logic::movepoints::Stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:153",
+   "at": "crates/kdgame/src/logic/movepoints.rs:167",
    "role": "A body's movement posture — [`is_crouching`](Stance::is_crouching) is the only thing",
    "verified": "gold",
    "wired": true,
@@ -32608,7 +32795,7 @@
   {
    "rva_fn": "sub_545720",
    "ours": "logic::movepoints::character_movement",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1027",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1041",
    "role": "Bridges [`PlacedCharacter`] (a placed body) to [`CharacterMovement`] (its movement facts),",
    "verified": "test",
    "wired": true,
@@ -32619,7 +32806,7 @@
   {
    "rva_fn": "sub_545720",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:739",
+   "at": "crates/kdgame/src/logic/movepoints.rs:753",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -32652,7 +32839,7 @@
   {
    "rva_fn": "sub_545763",
    "ours": "logic::movepoints::Stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:153",
+   "at": "crates/kdgame/src/logic/movepoints.rs:167",
    "role": "A body's movement posture — [`is_crouching`](Stance::is_crouching) is the only thing",
    "verified": "gold",
    "wired": true,
@@ -33015,7 +33202,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "logic::movepoints::Gait",
-   "at": "crates/kdgame/src/logic/movepoints.rs:180",
+   "at": "crates/kdgame/src/logic/movepoints.rs:194",
    "role": "A body's movement speed — the original's `GraphHuman+44` (recon note `0x545F70`, decompiled),",
    "verified": "gold",
    "wired": true,
@@ -33026,7 +33213,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "logic::movepoints::GaitChange",
-   "at": "crates/kdgame/src/logic/movepoints.rs:347",
+   "at": "crates/kdgame/src/logic/movepoints.rs:361",
    "role": "What one [`set_gait`] call did — the original's `sub_545F70` distinguishes exactly these cases,",
    "verified": "none",
    "wired": true,
@@ -33037,7 +33224,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "logic::movepoints::set_gait",
-   "at": "crates/kdgame/src/logic/movepoints.rs:386",
+   "at": "crates/kdgame/src/logic/movepoints.rs:400",
    "role": "`sub_545F70` (decompiled, recon note `0x545F70`): request a gait, get the gait the body actually",
    "verified": "test",
    "wired": true,
@@ -33048,7 +33235,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -33202,7 +33389,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "logic::movepoints::can_crouch",
-   "at": "crates/kdgame/src/logic/movepoints.rs:763",
+   "at": "crates/kdgame/src/logic/movepoints.rs:777",
    "role": "`sub_514AF0` (`canCrouch`): may this body crouch at all? **The whole function is",
    "verified": "test",
    "wired": true,
@@ -33213,7 +33400,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "logic::movepoints::set_gait",
-   "at": "crates/kdgame/src/logic/movepoints.rs:386",
+   "at": "crates/kdgame/src/logic/movepoints.rs:400",
    "role": "`sub_545F70` (decompiled, recon note `0x545F70`): request a gait, get the gait the body actually",
    "verified": "test",
    "wired": true,
@@ -33224,7 +33411,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -33235,7 +33422,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:739",
+   "at": "crates/kdgame/src/logic/movepoints.rs:753",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -33411,7 +33598,7 @@
   {
    "rva_fn": "sub_5466C0",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -33776,7 +33963,7 @@
   {
    "rva_fn": "sub_547770",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:739",
+   "at": "crates/kdgame/src/logic/movepoints.rs:753",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -33864,7 +34051,7 @@
   {
    "rva_fn": "sub_547A50",
    "ours": "logic::movepoints::can_run",
-   "at": "crates/kdgame/src/logic/movepoints.rs:338",
+   "at": "crates/kdgame/src/logic/movepoints.rs:352",
    "role": "`sub_514A70`: may this body run at all? `false` forces [`set_gait`] to [`Gait::Walk`] no matter",
    "verified": "test",
    "wired": true,
@@ -34228,7 +34415,7 @@
   {
    "rva_fn": "sub_548920",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/campaign.rs:165",
+   "at": "crates/kdgame/src/logic/campaign.rs:184",
    "role": "Slot 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **first half only**.",
    "verified": "test",
    "wired": true,
@@ -34250,7 +34437,7 @@
   {
    "rva_fn": "sub_548C40",
    "ours": "logic::campaign::Campaign::is_blocked",
-   "at": "crates/kdgame/src/logic/campaign.rs:175",
+   "at": "crates/kdgame/src/logic/campaign.rs:194",
    "role": "Is this level in the list of forbidden ones? ≙ `sub_548C40(begin, end, name) != 0`, which is",
    "verified": "test",
    "wired": true,
@@ -34261,7 +34448,7 @@
   {
    "rva_fn": "sub_548C40",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/campaign.rs:208",
+   "at": "crates/kdgame/src/logic/campaign.rs:227",
    "role": "Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — \"is this exit open, and where does it go?\"",
    "verified": "gold",
    "wired": true,
@@ -34283,13 +34470,24 @@
   {
    "rva_fn": "sub_548F90",
    "ours": "logic::campaign::Campaign::new",
-   "at": "crates/kdgame/src/logic/campaign.rs:95",
+   "at": "crates/kdgame/src/logic/campaign.rs:109",
    "role": "A campaign at the start of a new game: episode 0, phase 0, no level, no forbidden levels.",
    "verified": "gold",
    "wired": true,
    "cited_as": "sub_548F90",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_548FED",
+   "ours": "logic::campaign",
+   "at": "crates/kdgame/src/logic/campaign.rs:1",
+   "role": "The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x548FED",
+   "kind": "module",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_549160",
@@ -34382,7 +34580,7 @@
   {
    "rva_fn": "sub_5498A0",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/campaign.rs:208",
+   "at": "crates/kdgame/src/logic/campaign.rs:227",
    "role": "Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — \"is this exit open, and where does it go?\"",
    "verified": "gold",
    "wired": true,
@@ -34393,7 +34591,7 @@
   {
    "rva_fn": "sub_5498A0",
    "ours": "logic::campaign::NO_EXIT",
-   "at": "crates/kdgame/src/logic/campaign.rs:49",
+   "at": "crates/kdgame/src/logic/campaign.rs:50",
    "role": "The literal `levels.txt` writes in an empty slot. `[ПСК]` `sub_5498A0` compares against it",
    "verified": "none",
    "wired": true,
@@ -34437,7 +34635,7 @@
   {
    "rva_fn": "sub_549A90",
    "ours": "logic::campaign::init",
-   "at": "crates/kdgame/src/logic/campaign.rs:334",
+   "at": "crates/kdgame/src/logic/campaign.rs:353",
    "role": "Start a campaign if there is none. ≙ `sub_549A90`, which creates the spawner on first demand.",
    "verified": "test",
    "wired": true,
@@ -34459,7 +34657,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:869",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:879",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34481,7 +34679,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34503,7 +34701,7 @@
   {
    "rva_fn": "sub_549C39",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34514,7 +34712,7 @@
   {
    "rva_fn": "sub_549C3C",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34525,7 +34723,7 @@
   {
    "rva_fn": "sub_549C4C",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34536,7 +34734,7 @@
   {
    "rva_fn": "sub_549C4F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34547,7 +34745,7 @@
   {
    "rva_fn": "sub_549C5F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34558,7 +34756,7 @@
   {
    "rva_fn": "sub_549C62",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34569,7 +34767,7 @@
   {
    "rva_fn": "sub_549C72",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34580,7 +34778,7 @@
   {
    "rva_fn": "sub_549C75",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34591,7 +34789,7 @@
   {
    "rva_fn": "sub_549C7A",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34602,7 +34800,7 @@
   {
    "rva_fn": "sub_549C7D",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34613,7 +34811,7 @@
   {
    "rva_fn": "sub_549C80",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34624,7 +34822,7 @@
   {
    "rva_fn": "sub_549C81",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34635,7 +34833,7 @@
   {
    "rva_fn": "sub_549C89",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:869",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:879",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34646,7 +34844,7 @@
   {
    "rva_fn": "sub_549C8E",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34657,7 +34855,7 @@
   {
    "rva_fn": "sub_549C8F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34668,7 +34866,7 @@
   {
    "rva_fn": "sub_549C93",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:869",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:879",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34679,7 +34877,7 @@
   {
    "rva_fn": "sub_549C98",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34690,7 +34888,7 @@
   {
    "rva_fn": "sub_549C99",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34701,7 +34899,7 @@
   {
    "rva_fn": "sub_549C9D",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:869",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:879",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34745,7 +34943,7 @@
   {
    "rva_fn": "sub_549CF0",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/campaign.rs:165",
+   "at": "crates/kdgame/src/logic/campaign.rs:184",
    "role": "Slot 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **first half only**.",
    "verified": "test",
    "wired": true,
@@ -34778,7 +34976,7 @@
   {
    "rva_fn": "sub_549EB0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "at": "crates/kdgame/src/logic/campaign.rs:262",
    "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
    "verified": "test",
    "wired": true,
@@ -34800,7 +34998,7 @@
   {
    "rva_fn": "sub_549ED0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:243",
+   "at": "crates/kdgame/src/logic/campaign.rs:262",
    "role": "Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.",
    "verified": "test",
    "wired": true,
@@ -34844,7 +35042,7 @@
   {
    "rva_fn": "sub_549F20",
    "ours": "logic::campaign::Campaign::episode",
-   "at": "crates/kdgame/src/logic/campaign.rs:125",
+   "at": "crates/kdgame/src/logic/campaign.rs:139",
    "role": "Slot 4, `GetEpisode()` `0x549F20` — `return dword_70FD6C`. Read by `EpisodeCondition`",
    "verified": "gold",
    "wired": true,
@@ -34855,7 +35053,7 @@
   {
    "rva_fn": "sub_549F30",
    "ours": "logic::campaign::Campaign::phase",
-   "at": "crates/kdgame/src/logic/campaign.rs:104",
+   "at": "crates/kdgame/src/logic/campaign.rs:118",
    "role": "Slot 2, `GetPhase()` `0x549F30` — `return dword_70FD68`. Read by `ContextCondition`",
    "verified": "test",
    "wired": true,
@@ -35229,7 +35427,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::campaign::Campaign",
-   "at": "crates/kdgame/src/logic/campaign.rs:62",
+   "at": "crates/kdgame/src/logic/campaign.rs:63",
    "role": "The campaign's global state: what survives a level change and goes into the `logic_spawner`",
    "verified": "test",
    "wired": true,
@@ -35394,7 +35592,7 @@
   {
    "rva_fn": "sub_54B930",
    "ours": "logic::campaign::Campaign::enter_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:282",
+   "at": "crates/kdgame/src/logic/campaign.rs:301",
    "role": "Part of slot 11, `Spawn(...)` `0x54DD60`: read the level's `levels.txt` row, keep or reset",
    "verified": "gold",
    "wired": true,
@@ -35427,7 +35625,7 @@
   {
    "rva_fn": "sub_54BFD0",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/campaign.rs:118",
+   "at": "crates/kdgame/src/logic/campaign.rs:132",
    "role": "Slot 3, `SetPhase(n)` `0x54BFD0` — `dword_70FD68 = n`, then the spawner event #2.",
    "verified": "test",
    "wired": true,
@@ -35516,7 +35714,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:869",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:879",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -35549,7 +35747,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::populate_into",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:803",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:813",
    "role": "Turns a level's spawn table into placed characters against its grid, drawing from (and adding",
    "verified": "test",
    "wired": true,
@@ -35560,7 +35758,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35571,7 +35769,7 @@
   {
    "rva_fn": "sub_54C394",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35582,7 +35780,7 @@
   {
    "rva_fn": "sub_54C39D",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35593,7 +35791,7 @@
   {
    "rva_fn": "sub_54C3A4",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35648,7 +35846,7 @@
   {
    "rva_fn": "sub_54D023",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35659,7 +35857,7 @@
   {
    "rva_fn": "sub_54D02E",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35670,7 +35868,7 @@
   {
    "rva_fn": "sub_54D270",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:869",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:879",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -35692,7 +35890,7 @@
   {
    "rva_fn": "sub_54D270",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35726,7 +35924,7 @@
   {
    "rva_fn": "sub_54D5C0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35737,7 +35935,7 @@
   {
    "rva_fn": "sub_54D5C9",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35748,7 +35946,7 @@
   {
    "rva_fn": "sub_54D5D0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35759,7 +35957,7 @@
   {
    "rva_fn": "sub_54DB8F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35770,7 +35968,7 @@
   {
    "rva_fn": "sub_54DB9A",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35814,7 +36012,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "logic::campaign::Campaign::enter_level",
-   "at": "crates/kdgame/src/logic/campaign.rs:282",
+   "at": "crates/kdgame/src/logic/campaign.rs:301",
    "role": "Part of slot 11, `Spawn(...)` `0x54DD60`: read the level's `levels.txt` row, keep or reset",
    "verified": "gold",
    "wired": true,
@@ -35902,7 +36100,7 @@
   {
    "rva_fn": "sub_54E3B0",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:869",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:879",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -35924,7 +36122,7 @@
   {
    "rva_fn": "sub_54E3B0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35935,7 +36133,7 @@
   {
    "rva_fn": "sub_54E6C0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35946,7 +36144,7 @@
   {
    "rva_fn": "sub_54E6C9",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35957,7 +36155,7 @@
   {
    "rva_fn": "sub_54E6D0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35990,7 +36188,7 @@
   {
    "rva_fn": "sub_54ED9B",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -36001,7 +36199,7 @@
   {
    "rva_fn": "sub_54EDA6",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:914",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:924",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -38998,7 +39196,7 @@
   {
    "rva_fn": "sub_561630",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -39318,7 +39516,7 @@
   {
    "rva_fn": "sub_566740",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/campaign.rs:208",
+   "at": "crates/kdgame/src/logic/campaign.rs:227",
    "role": "Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — \"is this exit open, and where does it go?\"",
    "verified": "gold",
    "wired": true,
@@ -42413,7 +42611,7 @@
   {
    "rva_fn": "sub_572470",
    "ours": "logic::movepoints::route_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:601",
+   "at": "crates/kdgame/src/logic/movepoints.rs:615",
    "role": "`sub_572470`'s core (`0x572636`–`0x572690`): the movement-point PRICE of a route `hexes` hexes",
    "verified": "gold",
    "wired": true,
@@ -42435,7 +42633,7 @@
   {
    "rva_fn": "sub_572636",
    "ours": "logic::movepoints::route_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:601",
+   "at": "crates/kdgame/src/logic/movepoints.rs:615",
    "role": "`sub_572470`'s core (`0x572636`–`0x572690`): the movement-point PRICE of a route `hexes` hexes",
    "verified": "gold",
    "wired": true,
@@ -42457,7 +42655,7 @@
   {
    "rva_fn": "sub_572690",
    "ours": "logic::movepoints::route_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:601",
+   "at": "crates/kdgame/src/logic/movepoints.rs:615",
    "role": "`sub_572470`'s core (`0x572636`–`0x572690`): the movement-point PRICE of a route `hexes` hexes",
    "verified": "gold",
    "wired": true,
@@ -42600,7 +42798,7 @@
   {
    "rva_fn": "sub_5731D0",
    "ours": "logic::movepoints::set_gait",
-   "at": "crates/kdgame/src/logic/movepoints.rs:386",
+   "at": "crates/kdgame/src/logic/movepoints.rs:400",
    "role": "`sub_545F70` (decompiled, recon note `0x545F70`): request a gait, get the gait the body actually",
    "verified": "test",
    "wired": true,
@@ -42666,7 +42864,7 @@
   {
    "rva_fn": "sub_573240",
    "ours": "logic::movepoints::set_gait",
-   "at": "crates/kdgame/src/logic/movepoints.rs:386",
+   "at": "crates/kdgame/src/logic/movepoints.rs:400",
    "role": "`sub_545F70` (decompiled, recon note `0x545F70`): request a gait, get the gait the body actually",
    "verified": "test",
    "wired": true,
@@ -42721,7 +42919,7 @@
   {
    "rva_fn": "sub_5732F0",
    "ours": "logic::movepoints::set_gait",
-   "at": "crates/kdgame/src/logic/movepoints.rs:386",
+   "at": "crates/kdgame/src/logic/movepoints.rs:400",
    "role": "`sub_545F70` (decompiled, recon note `0x545F70`): request a gait, get the gait the body actually",
    "verified": "test",
    "wired": true,
@@ -44416,7 +44614,7 @@
   {
    "rva_fn": "sub_57EA80",
    "ours": "logic::movepoints::mp_per_hex",
-   "at": "crates/kdgame/src/logic/movepoints.rs:433",
+   "at": "crates/kdgame/src/logic/movepoints.rs:447",
    "role": "`sub_57EA80`: the movement-point cost of crossing ONE hex, disassembled instruction-by-",
    "verified": "gold",
    "wired": true,
@@ -44449,7 +44647,7 @@
   {
    "rva_fn": "sub_57F2C0",
    "ours": "logic::movepoints::vehicle_mp_per_hex",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1081",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1095",
    "role": "M9: the hex price of a VEHICLE -- `StrategyDetail::VehicleMoveStrategy`'s constructor",
    "verified": "test",
    "wired": true,
@@ -44845,7 +45043,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "logic::movepoints::hex_budget",
-   "at": "crates/kdgame/src/logic/movepoints.rs:533",
+   "at": "crates/kdgame/src/logic/movepoints.rs:547",
    "role": "`StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`",
    "verified": "gold",
    "wired": true,
@@ -44856,7 +45054,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "logic::movepoints::is_overloaded",
-   "at": "crates/kdgame/src/logic/movepoints.rs:502",
+   "at": "crates/kdgame/src/logic/movepoints.rs:516",
    "role": "Whether `carried_weight` exceeds [`max_weight`] — `sub_581A90`'s own first test, kept as its",
    "verified": "test",
    "wired": true,
@@ -44867,7 +45065,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "logic::movepoints::vehicle_movement",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1096",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1110",
    "role": "M9: a vehicle's movement facts -- the `tech.txt` counterpart of [`character_movement`].",
    "verified": "test",
    "wired": true,
@@ -44900,7 +45098,7 @@
   {
    "rva_fn": "sub_581B00",
    "ours": "logic::movepoints::vehicle_movement",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1096",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1110",
    "role": "M9: a vehicle's movement facts -- the `tech.txt` counterpart of [`character_movement`].",
    "verified": "test",
    "wired": true,
@@ -45362,7 +45560,7 @@
   {
    "rva_fn": "sub_583730",
    "ours": "logic::movepoints::character_movement",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1027",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1041",
    "role": "Bridges [`PlacedCharacter`] (a placed body) to [`CharacterMovement`] (its movement facts),",
    "verified": "test",
    "wired": true,
@@ -49961,7 +50159,7 @@
   {
    "rva_fn": "sub_5ADFC0",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -50027,7 +50225,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -50687,6 +50885,17 @@
   },
   {
    "rva_fn": "sub_5B23E0",
+   "ours": "level::load_progress::LogicStage::str_res_key",
+   "at": "crates/kdgame/src/level/load_progress.rs:454",
+   "role": "Ключ `str_res`, если шаг вообще шлёт текст.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x5B23E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B23E0",
    "ours": "level::scene::GameScene::ai_weapon_range",
    "at": "crates/kdgame/src/level/scene.rs:15719",
    "role": "M12: the `v4` every `*HexComparator` computes at the top of its `operator()`, before the",
@@ -50787,7 +50996,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "logic::movepoints::hex_budget",
-   "at": "crates/kdgame/src/logic/movepoints.rs:533",
+   "at": "crates/kdgame/src/logic/movepoints.rs:547",
    "role": "`StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`",
    "verified": "gold",
    "wired": true,
@@ -50798,7 +51007,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "logic::movepoints::vehicle_mp_per_hex",
-   "at": "crates/kdgame/src/logic/movepoints.rs:1081",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1095",
    "role": "M9: the hex price of a VEHICLE -- `StrategyDetail::VehicleMoveStrategy`'s constructor",
    "verified": "test",
    "wired": true,
@@ -55048,7 +55257,7 @@
   {
    "rva_fn": "sub_5C03E0",
    "ours": "logic::movepoints::hex_budget",
-   "at": "crates/kdgame/src/logic/movepoints.rs:533",
+   "at": "crates/kdgame/src/logic/movepoints.rs:547",
    "role": "`StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`",
    "verified": "gold",
    "wired": true,
@@ -55797,7 +56006,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::movepoints::hex_budget",
-   "at": "crates/kdgame/src/logic/movepoints.rs:533",
+   "at": "crates/kdgame/src/logic/movepoints.rs:547",
    "role": "`StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`",
    "verified": "gold",
    "wired": true,
@@ -55808,7 +56017,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::movepoints::set_stance",
-   "at": "crates/kdgame/src/logic/movepoints.rs:892",
+   "at": "crates/kdgame/src/logic/movepoints.rs:906",
    "role": "`sub_545FC0` (decompiled, recon note `0x545FC0`) with its `sub_527F40` pre-check in front:",
    "verified": "test",
    "wired": true,
@@ -55819,7 +56028,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::movepoints::spend_mp",
-   "at": "crates/kdgame/src/logic/movepoints.rs:570",
+   "at": "crates/kdgame/src/logic/movepoints.rs:584",
    "role": "`sub_518DF0`: take `cost` MP off a body's LIVE balance, clamped at zero — the ONE deduction seam",
    "verified": "gold",
    "wired": true,
@@ -56018,7 +56227,7 @@
   {
    "rva_fn": "sub_5C39D0",
    "ours": "logic::movepoints::turn_start_mp",
-   "at": "crates/kdgame/src/logic/movepoints.rs:466",
+   "at": "crates/kdgame/src/logic/movepoints.rs:480",
    "role": "`sub_5165F0`'s raw formula, folded together with `sub_5C39D0`'s `max(0, value)` fill-pass clamp",
    "verified": "gold",
    "wired": true,
@@ -61284,7 +61493,7 @@
   {
    "rva_fn": "sub_62EB50",
    "ours": "logic::campaign::Campaign::phase",
-   "at": "crates/kdgame/src/logic/campaign.rs:104",
+   "at": "crates/kdgame/src/logic/campaign.rs:118",
    "role": "Slot 2, `GetPhase()` `0x549F30` — `return dword_70FD68`. Read by `ContextCondition`",
    "verified": "test",
    "wired": true,
@@ -61306,7 +61515,7 @@
   {
    "rva_fn": "sub_62F0E0",
    "ours": "logic::campaign::Campaign::episode",
-   "at": "crates/kdgame/src/logic/campaign.rs:125",
+   "at": "crates/kdgame/src/logic/campaign.rs:139",
    "role": "Slot 4, `GetEpisode()` `0x549F20` — `return dword_70FD6C`. Read by `EpisodeCondition`",
    "verified": "gold",
    "wired": true,
@@ -61548,7 +61757,7 @@
   {
    "rva_fn": "sub_630210",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/campaign.rs:118",
+   "at": "crates/kdgame/src/logic/campaign.rs:132",
    "role": "Slot 3, `SetPhase(n)` `0x54BFD0` — `dword_70FD68 = n`, then the spawner event #2.",
    "verified": "test",
    "wired": true,
@@ -62615,7 +62824,7 @@
   {
    "rva_fn": "sub_633AB0",
    "ours": "logic::movepoints::stance_change_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:739",
+   "at": "crates/kdgame/src/logic/movepoints.rs:753",
    "role": "`sub_545FC0`'s `mps_for_pose_change` gate, decompiled: `Simple Stand <-> Guard Stand` costs",
    "verified": "test",
    "wired": true,
@@ -63650,7 +63859,7 @@
   {
    "rva_fn": "sub_63FD54",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -64124,7 +64333,7 @@
   {
    "rva_fn": "sub_6812B8",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -64894,7 +65103,7 @@
   {
    "rva_fn": "sub_682C10",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -65413,7 +65622,7 @@
   {
    "rva_fn": "sub_6849F8",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -65435,7 +65644,7 @@
   {
    "rva_fn": "sub_684A00",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -65468,7 +65677,7 @@
   {
    "rva_fn": "sub_684A04",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
@@ -66193,6 +66402,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_68FCC4",
+   "ours": "level::load_progress::LogicStage::str_res_key",
+   "at": "crates/kdgame/src/level/load_progress.rs:454",
+   "role": "Ключ `str_res`, если шаг вообще шлёт текст.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "0x68FCC4",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_690014",
    "ours": "logic::death",
    "at": "crates/kdgame/src/logic/death.rs:1",
@@ -66223,6 +66443,17 @@
    "wired": true,
    "cited_as": "0x690AFC",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_690D58",
+   "ours": "logic::movepoints",
+   "at": "crates/kdgame/src/logic/movepoints.rs:1",
+   "role": "Movement-point (MP) arithmetic: what one hex costs to cross, how many MP a body starts its turn",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x690D58",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -66558,7 +66789,7 @@
   {
    "rva_fn": "sub_694904",
    "ours": "logic::movepoints::hex_budget",
-   "at": "crates/kdgame/src/logic/movepoints.rs:533",
+   "at": "crates/kdgame/src/logic/movepoints.rs:547",
    "role": "`StepLimitDrv`'s own movement-stopping budget, IN HEXES — the whole of `sub_581A90`",
    "verified": "gold",
    "wired": true,
@@ -67946,7 +68177,7 @@
   {
    "rva_fn": "sub_703EBC",
    "ours": "logic::movepoints::max_weight",
-   "at": "crates/kdgame/src/logic/movepoints.rs:493",
+   "at": "crates/kdgame/src/logic/movepoints.rs:507",
    "role": "`max_weight = (strength + strength_bonus) / max_weight_factor` — the carry limit",
    "verified": "gold",
    "wired": true,
@@ -68166,7 +68397,7 @@
   {
    "rva_fn": "sub_703F64",
    "ours": "logic::movepoints::turn_cost",
-   "at": "crates/kdgame/src/logic/movepoints.rs:696",
+   "at": "crates/kdgame/src/logic/movepoints.rs:710",
    "role": "`sub_527830`: the movement-point PRICE of turning to face `to_angle` from `from_angle`",
    "verified": "gold",
    "wired": true,
