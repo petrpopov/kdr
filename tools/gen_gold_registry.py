@@ -490,6 +490,12 @@ def check_walk(answers: dict) -> None:
 
     # 1. Четыре различающие строки.
     for title, name, masks, slot, present, why in DISCRIMINATING:
+        if (name, *masks) not in answers:
+            problems.append(
+                f"различающая строка «{title}» ОТСУТСТВУЕТ в таблице: сетка не содержит "
+                f"раскладку {name} с масками {[hex(mask) for mask in masks]}"
+            )
+            continue
         yielded = answers[(name, *masks)]
         actual = slot in yielded
         mark = "ok  " if actual == present else "FAIL"
@@ -502,6 +508,9 @@ def check_walk(answers: dict) -> None:
             problems.append(f"различающая строка «{title}»: слот {slot} ждали {present}")
 
     for name, masks, slot, present in DISCRIMINATING_COMPANIONS:
+        if (name, *masks) not in answers:
+            problems.append(f"спутник {name} {[hex(mask) for mask in masks]} отсутствует в сетке")
+            continue
         yielded = answers[(name, *masks)]
         if (slot in yielded) != present:
             problems.append(
