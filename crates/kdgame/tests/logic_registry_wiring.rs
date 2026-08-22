@@ -19,8 +19,10 @@ use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime;
 use kdgame::logic::registry::{
     Registry, ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, KIND_TRADER, KIND_VEHICLE, TEAM_CREATED,
+    TEAM_PLAYER_SQUAD,
 };
 use kdgame::logic::spawn::Section;
+use kdgame::logic::squad::PLAYER_TEAM;
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
@@ -118,8 +120,16 @@ fn loading_a_level_registers_every_body_it_seated() {
     let payloads: Vec<usize> = entries.iter().map(|(_, _, payload)| *payload).collect();
     assert_eq!(payloads, (0..bodies).collect::<Vec<_>>());
 
-    // Слово вида: вид по секции тела, младший байт `0x01` (умолчание конструктора) у всего, что
-    // пришло из таблицы расстановки, «на карте» у всех.
+    // Слово вида: вид по секции тела, «на карте» у всех, а младший байт — по тому, вступило ли
+    // тело в отряд.
+    //
+    // ⭐ `0x04` получает СТАРТОВЫЙ отряд, а не только приехавший: у оригинала байт переписывает
+    // приём в отряд (`sub_5C6780` → `sub_5287F0`, разбор с адресами — у самой регистрации в
+    // `scene.rs`), а у порта момент приёма на своей карте — `Squad::form`. Умолчание `0x01`
+    // здесь было дефектом: снос на заходе `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` вынес бы
+    // стартовый отряд, и одно и то же тело несло бы разное слово в зависимости от того, как
+    // игрок попал на карту.
+    let mut squad_bodies = 0;
     for (slot, word, payload) in &entries {
         let placement = &scene.population_placements()[*payload];
         assert_eq!(
@@ -127,13 +137,33 @@ fn loading_a_level_registers_every_body_it_seated() {
             kind_of(placement.section),
             "слот {slot}: вид записи не отвечает секции тела {payload}"
         );
+        let joins_squad = placement.section == Section::People && placement.team == PLAYER_TEAM;
+        let expected = if joins_squad {
+            squad_bodies += 1;
+            TEAM_PLAYER_SQUAD
+        } else {
+            TEAM_CREATED
+        };
         assert_eq!(
             (*word & 0xFF) as u8,
-            TEAM_CREATED,
-            "слот {slot}: тело из таблицы расстановки обязано получить младший байт 0x01"
+            expected,
+            "слот {slot}: тело {payload} (секция {:?}, команда {:?}) получило не тот младший байт",
+            placement.section,
+            placement.team
         );
         assert_eq!(word & 0x3B_0000, 0x1_0000, "слот {slot}: «сама на карте»");
     }
+    // `logic_squad.rs` держит, что `h_house` формирует отряд ровно из одного бойца: без этой
+    // строки проверка выше прошла бы и на карте, где отрядных тел нет вовсе.
+    assert_eq!(
+        squad_bodies,
+        scene.squad().members.len(),
+        "записей с младшим байтом 0x04 не столько, сколько бойцов в отряде"
+    );
+    assert_eq!(
+        squad_bodies, 1,
+        "logic_squad: h_house формирует отряд из одного бойца"
+    );
     // На h_house есть тела всех видов, которые там вообще бывают: проверка выше была бы вакуумной,
     // если бы вид у всех совпадал.
     let kinds: std::collections::BTreeSet<u32> =
