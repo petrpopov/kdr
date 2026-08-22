@@ -32,27 +32,19 @@ fn the_original_seats_vehicles_then_people_then_traders() {
 }
 
 /// И тот же порядок в порту.
-///
-/// Тело закомментировано: константы `SECTION_ORDER` в порту ещё нет, её заводит задача `U3`.
-/// Когда она появится, здесь должно оказаться дословно следующее:
-///
-/// ```ignore
-/// use kdgame::logic::spawn::Section;
-/// use kdgame::logic::spawn_runtime::SECTION_ORDER;
-///
-/// let ours: Vec<String> = SECTION_ORDER
-///     .iter()
-///     .map(|section| match section {
-///         Section::People => "people",
-///         Section::Vehicles => "vehicles",
-///         Section::Traders => "traders",
-///     })
-///     .map(str::to_owned)
-///     .collect();
-/// assert_eq!(ours, recorded_order());
-/// ```
 #[test]
-#[ignore = "включается задачей U3, когда в порту появится SECTION_ORDER"]
 fn the_port_walks_the_sections_in_the_original_order() {
-    todo!("U3: константа SECTION_ORDER появится задачей U3")
+    use kdgame::logic::spawn::Section;
+    use kdgame::logic::spawn_runtime::SECTION_ORDER;
+
+    let ours: Vec<String> = SECTION_ORDER
+        .iter()
+        .map(|section| match section {
+            Section::People => "people",
+            Section::Vehicles => "vehicles",
+            Section::Traders => "traders",
+        })
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(ours, recorded_order());
 }
