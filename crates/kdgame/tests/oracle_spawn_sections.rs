@@ -14,10 +14,14 @@ fn gold(name: &str) -> String {
 fn recorded_order() -> Vec<String> {
     gold("spawn_section_order.tsv")
         .lines()
-        .filter(|line| !line.starts_with('#'))
-        .skip(1)
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| line.split('\t').nth(1).expect("колонка section").to_owned())
+        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+        .skip(1) // строка заголовка
+        .map(|line| {
+            line.split('\t')
+                .nth(1)
+                .unwrap_or_else(|| panic!("нет колонки section в строке {line:?}"))
+                .to_owned()
+        })
         .collect()
 }
 

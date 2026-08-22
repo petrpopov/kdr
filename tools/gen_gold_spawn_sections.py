@@ -145,17 +145,19 @@ def main() -> int:
     print(f"образ: {emu.path}")
     _self_check(emu)
     rows = section_rows(emu)
-    write("spawn_section_order.tsv", ("position", "section", "call_site"), rows)
     for row in rows:
         print("  " + "\t".join(row))
     if len(rows) != len(CALL_SITES):
+        # Проверка ДО записи: неполная таблица не должна остаться на диске. Иначе она выглядит
+        # доказательством, не будучи им, — ровно тот исход, ради которого генератор и писался.
         # Не подгонять диапазон под ожидание: сообщить, что участок отработал иначе.
         print(
             f"ВНИМАНИЕ: сработало {len(rows)} заглушек из {len(CALL_SITES)} — "
-            "участок исполнился не так, как ожидалось",
+            "участок исполнился не так, как ожидалось; таблица НЕ записана",
             file=sys.stderr,
         )
         return 1
+    write("spawn_section_order.tsv", ("position", "section", "call_site"), rows)
     return 0
 
 
