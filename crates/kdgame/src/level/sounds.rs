@@ -113,7 +113,11 @@ impl LevelSounds {
             }
             // `[ДИЗ 0x420CB5]`: часы + r × 2.0 × период. Безусловно, и для зацикленных тоже —
             // им это поле потом никто не читает, но жребий тратится.
-            source.next_time = crt_rand_unit().mul_add(2.0 * source.frequency, now);
+            //
+            // ⚠️ Умножения РАЗДЕЛЬНЫЕ, и `mul_add` тут не годится: у оригинала три отдельные
+            // инструкции `mulss`/`mulss`/`addss`, то есть три округления, а слитая операция
+            // округляет один раз и даёт другое младшее число.
+            source.next_time = crt_rand_unit() * 2.0 * source.frequency + now;
             level.sources.push(source);
         }
         level
