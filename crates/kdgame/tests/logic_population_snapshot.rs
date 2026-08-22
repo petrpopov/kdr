@@ -7,6 +7,9 @@
 //! байтов `kdgame.exe` (`crates/kdgame/oracle/EMULATOR-ORACLE.md`).
 //!
 //! Перезаписать слепок: `KDR_BLESS_SNAPSHOT=1 cargo test -p kdgame --test logic_population_snapshot`.
+//!
+//! Карта, у которой не прочитались данные, в слепок не попадает и говорит об этом в вывод
+//! (`stderr`) — то есть расхождение длины слепка всегда объясняется строкой выше.
 
 mod shipped_corpus;
 
@@ -75,15 +78,19 @@ fn snapshot_text(base: &Path) -> String {
     );
     for level in shipped_levels(base) {
         let Ok(grid_bytes) = assets.grid_bytes(&level) else {
+            eprintln!("{level}: пропущена — не прочитался файл сетки (.grid)");
             continue;
         };
         let Ok(grid) = Grid::parse(&level, &grid_bytes) else {
+            eprintln!("{level}: пропущена — сетка не разобралась (Grid::parse)");
             continue;
         };
         let Ok(people) = PeopleTables::load(&assets) else {
+            eprintln!("{level}: пропущена — не прочиталась таблица людей (PeopleTables)");
             continue;
         };
         let Ok(table) = load_spawn_table(&assets, &level) else {
+            eprintln!("{level}: пропущена — не прочиталась таблица расстановки (Scripts/Spawn)");
             continue;
         };
         let mut rng = Lehmer::new(SNAPSHOT_SEED);
