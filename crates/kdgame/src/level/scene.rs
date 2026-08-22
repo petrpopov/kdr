@@ -20154,10 +20154,14 @@ fn level_population_seed(level_name: &str) -> u32 {
 ///   ([`Squad::is_member`]) -- rendering them too would duplicate the carried squad on screen, the
 ///   task brief's own "no duplicates" requirement;
 /// * the carried squad is placed on the destination's crossing hexes instead
-///   ([`crate::logic::squad::land`], sharing the SAME [`Occupancy`] the ordinary spawn pass above
-///   just built, so a landing squad member cannot sit down on a hex an ordinary NPC already
-///   claimed), then folded into the SAME per-body kind/clip resolution loop below, rather than a
-///   second one;
+///   ([`crate::logic::squad::land`]) — **BEFORE** the ordinary spawn pass runs, out of the same
+///   [`Occupancy`] that pass then fills, so the arrivals take the crossing patch and the map's own
+///   population settles around them. `[ДИЗ]` `sub_54DD60`: `0x54E267` puts event 1
+///   (`UsualLevelEnter`, the handler `sub_5107C0` that only RE-SEATS existing squad bodies) on the
+///   bus, and only `0x54E294` calls the population pass `sub_549BC0`. The landed bodies are then
+///   folded into the SAME per-body kind/clip resolution loop below, rather than a second one, and
+///   they come FIRST in the resulting list because in the original they already existed when
+///   `0x54E294` ran;
 /// * [`PopulationAssembly::squad`] is the SAME [`Squad`] handed in, unchanged.
 ///
 /// When `incoming` is `None`, nothing about the ordinary population changes at all --
@@ -20405,11 +20409,10 @@ fn load_population(
         Some(pass) => (Some(pass.sys_id), Some(pass.occupied)),
         None => (None, None),
     };
-    // ONE `Occupancy` for the whole load: the single spawn pass below fills it, and
-    // `crate::logic::squad::land` (a carried-in squad) then draws from the SAME set, so an arriving
-    // squad member cannot sit down on a hex this level's own population already claimed. It used to
-    // be shared across TWO spawn passes as well; see this function's own doc for why the second
-    // pass is gone.
+    // ONE `Occupancy` for the whole load: the carried squad's landing below claims out of it
+    // first, the single spawn pass then fills what is left out of the SAME set, so neither side can
+    // sit down on a hex the other already took. It used to be shared across TWO spawn passes as
+    // well; see this function's own doc for why the second pass is gone.
     let mut occupied = scripted_occupancy.unwrap_or_else(|| Occupancy::new(grid.hexes.len()));
     // `sub_549F10` reads `game.type` and hands it to `sub_50D980`, which scales every spawn
     // record's `quantity` BEFORE anybody is placed. Read here rather than defaulted inside
@@ -20427,6 +20430,44 @@ fn load_population(
     // anispeed`, so it must be the SAME number `GameScene::anispeed` gives the renderer. Read here
     // rather than passed in because this function already owns the level's config read.
     let anispeed = system_config.float("game.anispeed");
+    // ⭐ **U4: приехавший отряд занимает свои клетки ДО прохода расстановки.**
+    //
+    // `[ДИЗ]` `sub_54DD60`, тот самый проход расстановки уровня (слот 11):
+    //
+    // ```asm
+    // 0x0054e242  push 4                       ; событие 4 — размеры полосы загрузки
+    // 0x0054e25b  call 0x50f660                ; разослать по шине
+    // 0x0054e267  push 1                       ; событие 1 — UsualLevelEnter, ПЕРЕСАДКА ОТРЯДА
+    // 0x0054e274  call 0x50f660                ; разослать по шине
+    // 0x0054e294  call 0x549bc0                ; и ТОЛЬКО ТЕПЕРЬ расстановка населения
+    // 0x0054e29b  push 5                       ; событие 5
+    // ```
+    //
+    // Обработчик события 1 — `sub_5107C0` (`UsualLevelEnter`, слот 1) — сущностей не создаёт
+    // вовсе: он РАЗМЕЩАЕТ уже существующие тела приехавшего отряда. И уходит на шину раньше, чем
+    // зовётся `sub_549BC0`.
+    //
+    // `[ВЫВ]` ⇒ у оригинала клетки точки входа достаются отряду первыми, а население карты
+    // садится вокруг него. До 2026-08-22 порт делал наоборот — расстановка, потом отряд в
+    // остатки, — и приехавшему бойцу доставалась клетка, которую обычное тело не захотело.
+    // Единственное, что здесь меняется, — ПОРЯДОК: набор занятых клеток тот же самый (`occupied`),
+    // генератор тот же самый, `squad::land` вызывается с теми же аргументами, что и раньше.
+    //
+    // `[ВЫВ]` **И порядок тел в итоговом списке — оттуда же.** У оригинала тела отряда СУЩЕСТВУЮТ
+    // к моменту `0x54E294` (их только размещают), а тела населения этот вызов ещё не создал, —
+    // значит в общем списке живых приехавшие идут раньше созданных расстановкой. Поэтому
+    // `placed_bodies` ниже начинается с `landed`, а не кончается им.
+    let landed: Vec<PlacedCharacter> = match incoming {
+        Some(value) => {
+            let landing_hexes = value
+                .landing_point
+                .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
+                .unwrap_or_default();
+            squad::land(&value.squad, grid, &landing_hexes, &mut occupied)
+        }
+        None => Vec::new(),
+    };
+    let squad_landed = landed.len();
     // ⭐ THE spawn pass of a level load -- one call, with the campaign phase, and nothing else.
     // `sub_54DD60` (vtable slot 11, the entry the level loader `sub_50C4C0:215` takes) reaches
     // `sub_549BC0(builder, rules, zoneMap, dword_70FD68)` exactly once, handing it the campaign
@@ -20464,20 +20505,30 @@ fn load_population(
         Some(value) => value.squad.clone(),
         None => Squad::form(&all_placed),
     };
-    let mut squad_landed = 0usize;
     // M8/B3-3: re-keyed alongside `placed_bodies` below -- see `PopulationAssembly::trader_stock`'s
     // own doc. Unchanged from `trader_stock_all` on the `None` arm, since `placed_bodies` there is
     // `all_placed` verbatim, indices and all.
     let mut trader_stock = trader_stock_all.clone();
     let placed_bodies: Vec<PlacedCharacter> = match incoming {
-        Some(value) => {
-            // A landing squad is never a trader, so only the FILTER below can move a trader's
-            // index -- built by hand (not `.filter().collect()`) so each kept body's NEW index is
-            // known at the moment it is known, which is the only way to re-key `trader_stock_all`
-            // without a second, brittle "guess which body this stock belonged to" pass.
-            let mut bodies: Vec<PlacedCharacter> = Vec::with_capacity(all_placed.len());
+        Some(_) => {
+            // ⭐ U4: приехавшие тела идут ПЕРВЫМИ -- обоснование в блоке `[ДИЗ]` выше, у самой
+            // посадки. Именно поэтому пересчёт ключей `trader_stock_all` обязателен: номера тел
+            // населения сдвигаются на длину отряда, и без пересчёта товар уехал бы не тому
+            // торговцу.
+            //
+            // A landing squad is never a trader, so only the squad prefix and the FILTER below can
+            // move a trader's index -- built by hand (not `.filter().collect()`) so each kept
+            // body's NEW index is known at the moment it is known, which is the only way to re-key
+            // `trader_stock_all` without a second, brittle "guess which body this stock belonged
+            // to" pass. `bodies.len()` already counts the squad prefix, so the shift comes out of
+            // the same expression rather than out of a separate offset.
+            let mut bodies: Vec<PlacedCharacter> =
+                Vec::with_capacity(landed.len() + all_placed.len());
+            bodies.extend(landed);
             trader_stock.clear();
             for (old_index, body) in all_placed.into_iter().enumerate() {
+                // Строки «своих» из таблицы уровня выбрасываются как и раньше: эти тела уже
+                // приехали, рисовать их вторым экземпляром нельзя.
                 if Squad::is_member(&body) {
                     continue;
                 }
@@ -20486,15 +20537,6 @@ fn load_population(
                 }
                 bodies.push(body);
             }
-            let landing_hexes = value
-                .landing_point
-                .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
-                .unwrap_or_default();
-            // SAME `occupied` set the ordinary spawn pass above just built -- a landing squad
-            // member must not sit down on a hex an ordinary NPC already claimed either.
-            let landed = squad::land(&value.squad, grid, &landing_hexes, &mut occupied);
-            squad_landed = landed.len();
-            bodies.extend(landed);
             bodies
         }
         None => all_placed,
@@ -25256,8 +25298,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// The zone used to be `loris1`, whose row has an EMPTY phase cell: that row is `spawnz`'s
     /// alone and a level load never places it (`load_population`'s own doc), so at phase 0 hex 0
     /// stayed free and there was nothing for the squad to collide with.
+    ///
+    /// ⭐ **U4 перевернул НАПРАВЛЕНИЕ вытеснения, не саму проверку.** Раньше здесь стояло
+    /// «`bartolomiu` берёт клетку 0, боец вытеснен на клетку 1». Оригинал делает наоборот
+    /// (`[ДИЗ]` `sub_54DD60`: событие пересадки отряда уходит на шину по `0x54E267`, расстановка
+    /// зовётся только по `0x54E294` — разбор в доке [`load_population`]), поэтому клетку 0 берёт
+    /// приехавший боец. У `bartolomiu` эта клетка — ЕДИНСТВЕННАЯ в его зоне на этой выдуманной
+    /// сетке, так что вытесняться ему некуда и он не встаёт вовсе: рисуется ровно одно тело, и это
+    /// приехавший боец на клетке 0. Общий набор занятых клеток — ровно то, что эта проверка и
+    /// сторожила; сторожит и дальше, просто с другой стороны.
     #[test]
-    fn an_arriving_squad_does_not_land_on_a_hex_the_destinations_own_population_already_claimed() {
+    fn the_destinations_own_population_does_not_take_a_hex_the_arriving_squad_already_claimed() {
         let base = game_dir();
         if !base.is_dir() {
             eprintln!("skip: KDR game dir unavailable ({})", base.display());
@@ -25331,24 +25382,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .collect();
         assert_eq!(
             positions.len(),
-            2,
-            "bartolomiu (ordinary, hex 0) and the arriving squad member (hex 1) must both render: \
-             {:?}",
-            diagnostics
-        );
-        let distinct: std::collections::BTreeSet<[u32; 3]> = positions
-            .iter()
-            .map(|position| position.map(f32::to_bits))
-            .collect();
-        assert_eq!(
-            distinct.len(),
-            2,
-            "the arriving squad member must NOT land on hex 0 (bartolomiu's own hex) just because \
-             it is the crossing patch's first hex -- it must be pushed onto hex 1 instead"
+            1,
+            "клетка 0 — единственная в зоне `bartolomiu` на этой сетке, и приехавший боец берёт её \
+             первым, поэтому `bartolomiu` не встаёт вовсе: {diagnostics:?}"
         );
         assert!(
-            positions.contains(&grid.hexes[1].center),
-            "the squad member must land on the crossing patch's remaining free hex (hex 1)"
+            positions.contains(&grid.hexes[0].center),
+            "приехавший боец обязан стоять на клетке 0 — голове участка точки входа, — а не быть \
+             вытесненным на клетку 1 расстановкой населения"
+        );
+        assert_eq!(
+            assembly.placements.len(),
+            1,
+            "и в списке размещений тоже ровно одно тело"
+        );
+        assert_eq!(
+            assembly.placements[0].team,
+            crate::logic::squad::PLAYER_TEAM,
+            "единственное вставшее тело — приехавший боец"
         );
     }
 
