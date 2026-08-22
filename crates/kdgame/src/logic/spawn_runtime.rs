@@ -109,6 +109,7 @@ use super::facing::facing_degrees_from_clock_hour;
 use super::grid::Grid;
 use super::hex;
 use super::people::PeopleTables;
+use super::registry::{self, EntityWord, Registry};
 use super::rng::Lehmer;
 use super::spawn::{ItemCell, Section, SpawnEntry, SpawnTable};
 use super::trade::{self, DeadTraders, StockEntry};
@@ -220,6 +221,36 @@ pub struct Population {
     /// A trader whose column `traders.txt` does not carry gets no entry at all — see
     /// [`populate_into_with_difficulty`].
     pub trader_stock: BTreeMap<usize, Vec<StockEntry>>,
+    /// ⭐ `R3`: общий список сущностей этого прохода — каждое посаженное тело записью реестра.
+    ///
+    /// `[ДАН, граф вызовов]` у оригинала `sub_516E90` (регистрация) зовут ровно три функции, и
+    /// это последний вызов в каждой: `sub_514E90` (человек), `sub_5156A0` (торговец),
+    /// `sub_5157D0` (техника) — слоты 1..3 таблицы `EntityBuilder`, то есть тело попадает в
+    /// реестр в тот же момент, когда создаётся. Здесь тот же момент — [`populate_with_rules`]'
+    /// цикл посадки.
+    ///
+    /// Номер слота выдаёт сам реестр; нагрузка записи — индекс тела в [`Self::placed`]. Он не
+    /// обязан совпасть с номером тела у ВЫЗЫВАЮЩЕГО: `level::scene::load_population`
+    /// приставляет приехавший отряд в голову списка и выбрасывает «своих» из таблицы карты,
+    /// поэтому там реестр собирается заново, в порядке итогового списка — ровно так же, как
+    /// там же перекладывается `trader_stock`.
+    pub registry: Registry<usize>,
+}
+
+/// Слово вида, с которым тело секции `section` попадает в реестр.
+///
+/// `[ДИЗ 0x51173C: or eax, 0x10001; 0x51174E: mov [esi+8], eax]` — базовый конструктор
+/// `sub_511710(this, вид, имя)` пишет `слово = вид | 0x10001`, а вид приходит от той фабрики,
+/// которая его позвала: `sub_511990` → `0x100` (человек), `sub_512290` → `0x200` (техника),
+/// `sub_511D30` → `0x400` (торговец). Секции таблицы расстановки отвечают этим трём фабрикам
+/// один в один.
+#[must_use]
+pub fn entity_word_for(section: Section) -> EntityWord {
+    EntityWord::created(match section {
+        Section::People => registry::KIND_PEOPLE,
+        Section::Vehicles => registry::KIND_VEHICLE,
+        Section::Traders => registry::KIND_TRADER,
+    })
 }
 
 /// Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).
@@ -934,6 +965,10 @@ fn populate_with_rules(
     let mut placed = Vec::new();
     let mut problems = Vec::new();
     let mut trader_stock = BTreeMap::new();
+    // ⭐ `R3`: реестр этого прохода. Пустой, а не «продолженный»: у оригинала массив один на весь
+    // запуск, но проход расстановки в него только ДОБАВЛЯЕТ, а хозяин массива — уровень
+    // (`level::scene::load_population`), и он собирает свой из этого — см. `Population::registry`.
+    let mut registry = Registry::new();
     // `GameLogicDetail::DoNotSpawnKilledEntityRule` (`sub_50E6C0`) with the trader mask 1024: a
     // trader killed earlier in this GAME does not come back when the map is re-entered. The set is
     // EMPTY here for exactly the reason `killed` is 0 below -- the port has no level-state
@@ -1023,6 +1058,11 @@ fn populate_with_rules(
                 if let Some(stock) = stock {
                     trader_stock.insert(placed.len(), stock);
                 }
+                // ⭐ `R3`: тело попадает в общий список СРАЗУ, как у оригинала — регистрация там
+                // последний вызов фабрики (`sub_514E90`/`sub_5156A0`/`sub_5157D0` →
+                // `sub_516E90`), а не отдельный поздний проход. Номер выдаёт реестр,
+                // нагрузка — индекс тела в `placed`.
+                registry.add(entity_word_for(entry.section), placed.len());
                 placed.push(PlacedCharacter {
                     person: entry.people.clone(),
                     section: entry.section,
@@ -1051,6 +1091,7 @@ fn populate_with_rules(
         placed,
         problems,
         trader_stock,
+        registry,
     }
 }
 
