@@ -1680,16 +1680,20 @@ in `logic::squad`'s own module doc; the divergences worth recording here:
     real-corpus collisions between a landing squad and a destination's own population, at every
     squad size this corpus ever forms or forces into overflow -- `tests/logic_squad.rs::a_landing_
     squad_never_shares_a_hex_with_the_destinations_own_ordinary_population`). `land` now takes the
-    SAME `&mut Occupancy` `level::scene::load_population`'s two ordinary spawn passes just built,
-    skips any landing hex it already marks claimed, and reuses the EXISTING
+    SAME `&mut Occupancy` as `level::scene::load_population`'s ordinary spawn pass -- and since U4
+    (2026-08-22) it draws from it FIRST, the spawn pass settling the map's own population around
+    the arrivals (`[ДИЗ]` `sub_54DD60`: `0x54E267` puts the squad-reseat event on the bus,
+    `0x54E294` only then calls the population pass). It
+    skips any landing hex the set already marks claimed, and reuses the EXISTING
     `nearest_unclaimed_hexes` overflow fallback for the shortfall -- one mechanism now covers both
     "squad bigger than the patch" and "patch partly occupied already", not two. Proven with
     real shipped grid data by deliberately pre-claiming a real crossing hex
     (`tests/logic_squad.rs::a_squad_skips_a_real_landing_hex_already_claimed_by_an_ordinary_body`)
     and, at the `level::scene::load_population` integration boundary the organic corpus cannot
     reach, by a hand-built two-hex grid combined with `h_house`'s REAL spawn table
-    (`level/scene.rs::tests::an_arriving_squad_does_not_land_on_a_hex_the_destinations_own_
-    population_already_claimed`) -- both fail on the pre-fix code and pass on the fixed code.
+    (`level/scene.rs::tests::an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_
+    only_hex`, renamed from `an_arriving_squad_does_not_land_on_a_hex_...` when U4 flipped which
+    side gets displaced) -- both fail on the pre-fix code and pass on the fixed code.
 - **A one-way crossing (no declared `entry_N` back, 7 of the corpus's 87 shipped-to-shipped exits)
   still lands the squad SOMEWHERE**: `squad::land` receives an empty `landing_hexes` slice in this
   case (`Incoming::landing_point: None`) and falls back to the WHOLE destination grid's own

@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 6162,
+  "entries": 6165,
   "distinct_addresses": 2882,
-  "distinct_symbols": 1980,
+  "distinct_symbols": 1981,
   "wired_false": 100,
   "verified_gold": 371,
-  "verified_test": 3039,
+  "verified_test": 3042,
   "verified_none": 2752,
   "unwired_logic_modules": [
    "flags",
@@ -4291,7 +4291,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene.rs:21408",
+   "at": "crates/kdgame/src/level/scene.rs:21431",
    "role": "Turns one placed [`Section::Vehicles`] body into a drawable [`PlacedCharacterInstance`],",
    "verified": "test",
    "wired": true,
@@ -4832,7 +4832,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:21938",
+   "at": "crates/kdgame/src/level/scene.rs:21961",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -4865,7 +4865,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:21938",
+   "at": "crates/kdgame/src/level/scene.rs:21961",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -4876,7 +4876,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene.rs:21947",
+   "at": "crates/kdgame/src/level/scene.rs:21970",
    "role": "The shared body of [`resolve_action_pool`] and [`resolve_vehicle_idle_pools`]: load every clip",
    "verified": "test",
    "wired": true,
@@ -4887,7 +4887,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene.rs:21855",
+   "at": "crates/kdgame/src/level/scene.rs:21878",
    "role": "Both idle pools one placed VEHICLE needs, from its `species/vehicle.txt` row: `Stay`, with the",
    "verified": "none",
    "wired": true,
@@ -5283,7 +5283,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::BodyPools",
-   "at": "crates/kdgame/src/level/scene.rs:21635",
+   "at": "crates/kdgame/src/level/scene.rs:21658",
    "role": "M5.9: both stance blocks' resolved pools for ONE placed body -- what",
    "verified": "none",
    "wired": true,
@@ -7400,7 +7400,7 @@
   {
    "rva_fn": "sub_4647A0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -7510,7 +7510,7 @@
   {
    "rva_fn": "sub_464BA0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -14157,7 +14157,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:23681",
+   "at": "crates/kdgame/src/level/scene.rs:23704",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -14180,7 +14180,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:23681",
+   "at": "crates/kdgame/src/level/scene.rs:23704",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -14191,7 +14191,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:23681",
+   "at": "crates/kdgame/src/level/scene.rs:23704",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -14214,7 +14214,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:23681",
+   "at": "crates/kdgame/src/level/scene.rs:23704",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -14237,7 +14237,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:23681",
+   "at": "crates/kdgame/src/level/scene.rs:23704",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -14578,7 +14578,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:529",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -14776,7 +14776,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::spawn_runtime::DEFAULT_GAME_TYPE",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:551",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:553",
    "role": "The `game.type` value an install that has never touched the options screen plays at:",
    "verified": "test",
    "wired": true,
@@ -14787,7 +14787,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:529",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -15073,7 +15073,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "logic::spawn_runtime::DEFAULT_GAME_TYPE",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:551",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:553",
    "role": "The `game.type` value an install that has never touched the options screen plays at:",
    "verified": "test",
    "wired": true,
@@ -15084,7 +15084,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:529",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -17740,7 +17740,7 @@
   {
    "rva_fn": "sub_4B77C0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -21014,7 +21014,7 @@
   {
    "rva_fn": "sub_50C4C0",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -21092,7 +21092,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:529",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -21103,7 +21103,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:558",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:560",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -21114,7 +21114,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -21125,7 +21125,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:619",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21136,7 +21136,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::populate_into_with_difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:830",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:832",
    "role": "[`populate_into`] with the difficulty stated instead of defaulted: every record's `quantity` is",
    "verified": "test",
    "wired": true,
@@ -21147,7 +21147,7 @@
   {
    "rva_fn": "sub_50D9A0",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -21158,7 +21158,7 @@
   {
    "rva_fn": "sub_50D9DC",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -21169,7 +21169,7 @@
   {
    "rva_fn": "sub_50D9EC",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:619",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21180,7 +21180,7 @@
   {
    "rva_fn": "sub_50D9F0",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:619",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21191,7 +21191,7 @@
   {
    "rva_fn": "sub_50D9F8",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:619",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21202,7 +21202,7 @@
   {
    "rva_fn": "sub_50DA6E",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:619",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21246,7 +21246,7 @@
   {
    "rva_fn": "sub_50E530",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:529",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -21368,7 +21368,7 @@
   {
    "rva_fn": "sub_50FD80",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:619",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21459,7 +21459,7 @@
   {
    "rva_fn": "sub_5107C0",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -21745,7 +21745,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -22218,7 +22218,7 @@
   {
    "rva_fn": "sub_515B80",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -22229,7 +22229,7 @@
   {
    "rva_fn": "sub_515BA1",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -22240,7 +22240,7 @@
   {
    "rva_fn": "sub_515BB0",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -22251,7 +22251,7 @@
   {
    "rva_fn": "sub_515BF0",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -23011,7 +23011,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:22208",
+   "at": "crates/kdgame/src/level/scene.rs:22231",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -23253,7 +23253,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_has_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:22240",
+   "at": "crates/kdgame/src/level/scene.rs:22263",
    "role": "`sub_516A10(character, 1)` alone -- a weapon in the hands, loaded or not.",
    "verified": "test",
    "wired": true,
@@ -23264,7 +23264,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_loaded_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:22232",
+   "at": "crates/kdgame/src/level/scene.rs:22255",
    "role": "`sub_516A10(character, 1)` **with a non-empty stack** -- a weapon that can actually fire.",
    "verified": "test",
    "wired": true,
@@ -23671,7 +23671,7 @@
   {
    "rva_fn": "sub_516AC0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:22317",
+   "at": "crates/kdgame/src/level/scene.rs:22340",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -31684,7 +31684,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "level::scene::GameScene::civilian_set_gait",
-   "at": "crates/kdgame/src/level/scene.rs:22258",
+   "at": "crates/kdgame/src/level/scene.rs:22281",
    "role": "`sub_545F70(entity->graphHuman(), 1 | 2)` -- a frightened civilian runs, and stops running",
    "verified": "test",
    "wired": true,
@@ -32698,7 +32698,7 @@
   {
    "rva_fn": "sub_547CC0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -32764,7 +32764,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -33227,7 +33227,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -33238,7 +33238,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:863",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -33249,7 +33249,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::SpawnRules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:649",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
    "verified": "none",
    "wired": true,
@@ -33260,7 +33260,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33271,7 +33271,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::spawn_by_sys_id",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:728",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:730",
    "role": "⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of",
    "verified": "test",
    "wired": true,
@@ -33282,7 +33282,7 @@
   {
    "rva_fn": "sub_549C39",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33293,7 +33293,7 @@
   {
    "rva_fn": "sub_549C3C",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33304,7 +33304,7 @@
   {
    "rva_fn": "sub_549C4C",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33315,7 +33315,7 @@
   {
    "rva_fn": "sub_549C4F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33326,7 +33326,7 @@
   {
    "rva_fn": "sub_549C5F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33337,7 +33337,7 @@
   {
    "rva_fn": "sub_549C62",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33348,7 +33348,7 @@
   {
    "rva_fn": "sub_549C72",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33359,7 +33359,7 @@
   {
    "rva_fn": "sub_549C75",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33370,7 +33370,7 @@
   {
    "rva_fn": "sub_549C7A",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33381,7 +33381,7 @@
   {
    "rva_fn": "sub_549C7D",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33392,7 +33392,7 @@
   {
    "rva_fn": "sub_549C80",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33403,7 +33403,7 @@
   {
    "rva_fn": "sub_549C81",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33414,7 +33414,7 @@
   {
    "rva_fn": "sub_549C89",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:863",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -33425,7 +33425,7 @@
   {
    "rva_fn": "sub_549C8E",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33436,7 +33436,7 @@
   {
    "rva_fn": "sub_549C8F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33447,7 +33447,7 @@
   {
    "rva_fn": "sub_549C93",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:863",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -33458,7 +33458,7 @@
   {
    "rva_fn": "sub_549C98",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33469,7 +33469,7 @@
   {
    "rva_fn": "sub_549C99",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33480,7 +33480,7 @@
   {
    "rva_fn": "sub_549C9D",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:863",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -33601,7 +33601,7 @@
   {
    "rva_fn": "sub_549F10",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:529",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -33612,7 +33612,7 @@
   {
    "rva_fn": "sub_549F10",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:558",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:560",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -33667,7 +33667,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -33876,7 +33876,7 @@
   {
    "rva_fn": "sub_54AA10",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -34019,7 +34019,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:529",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -34118,7 +34118,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -34162,7 +34162,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "logic::spawn_runtime::spawn_by_sys_id",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:728",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:730",
    "role": "⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of",
    "verified": "test",
    "wired": true,
@@ -34184,7 +34184,7 @@
   {
    "rva_fn": "sub_54BF90",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:529",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -34195,7 +34195,7 @@
   {
    "rva_fn": "sub_54BF90",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:558",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:560",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -34273,7 +34273,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::Occupancy",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:346",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:348",
    "role": "Which of a [`Grid`]'s hexes already carry a placed body — shared, by construction, across",
    "verified": "test",
    "wired": true,
@@ -34295,7 +34295,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:863",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34306,7 +34306,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::SpawnRules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:649",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
    "verified": "none",
    "wired": true,
@@ -34317,7 +34317,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34328,7 +34328,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::populate_into",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:795",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:797",
    "role": "Turns a level's spawn table into placed characters against its grid, drawing from (and adding",
    "verified": "test",
    "wired": true,
@@ -34339,7 +34339,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34350,7 +34350,7 @@
   {
    "rva_fn": "sub_54C394",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34361,7 +34361,7 @@
   {
    "rva_fn": "sub_54C39D",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34372,7 +34372,7 @@
   {
    "rva_fn": "sub_54C3A4",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34383,7 +34383,7 @@
   {
    "rva_fn": "sub_54C4D4",
    "ours": "logic::spawn_runtime::SpawnRules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:649",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
    "verified": "none",
    "wired": true,
@@ -34394,7 +34394,7 @@
   {
    "rva_fn": "sub_54C600",
    "ours": "logic::spawn_runtime::SpawnRules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:649",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
    "verified": "none",
    "wired": true,
@@ -34427,7 +34427,7 @@
   {
    "rva_fn": "sub_54D023",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34438,7 +34438,7 @@
   {
    "rva_fn": "sub_54D02E",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34449,7 +34449,7 @@
   {
    "rva_fn": "sub_54D270",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:863",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34460,7 +34460,7 @@
   {
    "rva_fn": "sub_54D270",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34471,7 +34471,7 @@
   {
    "rva_fn": "sub_54D270",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34505,7 +34505,7 @@
   {
    "rva_fn": "sub_54D5C0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34516,7 +34516,7 @@
   {
    "rva_fn": "sub_54D5C9",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34527,7 +34527,7 @@
   {
    "rva_fn": "sub_54D5D0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34538,7 +34538,7 @@
   {
    "rva_fn": "sub_54DB8F",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34549,7 +34549,7 @@
   {
    "rva_fn": "sub_54DB9A",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34582,7 +34582,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -34615,8 +34615,19 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "logic::spawn_runtime::spawn_by_sys_id",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:728",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:730",
    "role": "⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_54DD60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54DD60",
+   "ours": "logic::squad::land",
+   "at": "crates/kdgame/src/logic/squad.rs:422",
+   "role": "Places the squad on `grid`, preferring `landing_hexes` (the destination's crossing-point hexes,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54DD60",
@@ -34626,7 +34637,7 @@
   {
    "rva_fn": "sub_54E267",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -34635,9 +34646,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_54E267",
+   "ours": "logic::squad::land",
+   "at": "crates/kdgame/src/logic/squad.rs:422",
+   "role": "Places the squad on `grid`, preferring `landing_hexes` (the destination's crossing-point hexes,",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54E267",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_54E294",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:20214",
+   "at": "crates/kdgame/src/level/scene.rs:20216",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -34646,9 +34668,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_54E294",
+   "ours": "logic::squad::land",
+   "at": "crates/kdgame/src/logic/squad.rs:422",
+   "role": "Places the squad on `grid`, preferring `landing_hexes` (the destination's crossing-point hexes,",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54E294",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_54E3B0",
    "ours": "logic::spawn_runtime::SECTION_ORDER",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:861",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:863",
    "role": "Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.",
    "verified": "test",
    "wired": true,
@@ -34659,7 +34692,7 @@
   {
    "rva_fn": "sub_54E3B0",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34670,7 +34703,7 @@
   {
    "rva_fn": "sub_54E3B0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34681,7 +34714,7 @@
   {
    "rva_fn": "sub_54E6C0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34692,7 +34725,7 @@
   {
    "rva_fn": "sub_54E6C9",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34703,7 +34736,7 @@
   {
    "rva_fn": "sub_54E6D0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34714,7 +34747,7 @@
   {
    "rva_fn": "sub_54EA6E",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34725,7 +34758,7 @@
   {
    "rva_fn": "sub_54EAE1",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34736,7 +34769,7 @@
   {
    "rva_fn": "sub_54ED9B",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -34747,7 +34780,7 @@
   {
    "rva_fn": "sub_54EDA6",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:906",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:908",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -35298,7 +35331,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -36731,7 +36764,7 @@
   {
    "rva_fn": "sub_55B250",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -36819,7 +36852,7 @@
   {
    "rva_fn": "sub_55B580",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -36874,7 +36907,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:22339",
+   "at": "crates/kdgame/src/level/scene.rs:22362",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -37127,7 +37160,7 @@
   {
    "rva_fn": "sub_55CAA0",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:22380",
+   "at": "crates/kdgame/src/level/scene.rs:22403",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -37171,7 +37204,7 @@
   {
    "rva_fn": "sub_55CB70",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:442",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -37182,7 +37215,7 @@
   {
    "rva_fn": "sub_55CC20",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:22380",
+   "at": "crates/kdgame/src/level/scene.rs:22403",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -37402,7 +37435,7 @@
   {
    "rva_fn": "sub_55D7B0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -38152,7 +38185,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:22249",
+   "at": "crates/kdgame/src/level/scene.rs:22272",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -39067,7 +39100,7 @@
   {
    "rva_fn": "sub_56A420",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -39199,7 +39232,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -39287,7 +39320,7 @@
   {
    "rva_fn": "sub_56B270",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -39408,7 +39441,7 @@
   {
    "rva_fn": "sub_56B780",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -39430,7 +39463,7 @@
   {
    "rva_fn": "sub_56B830",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -39452,7 +39485,7 @@
   {
    "rva_fn": "sub_56B990",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -40266,7 +40299,7 @@
   {
    "rva_fn": "sub_56EFF0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:22773",
+   "at": "crates/kdgame/src/level/scene.rs:22796",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -42435,7 +42468,7 @@
   {
    "rva_fn": "sub_578FA0",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:619",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -43976,7 +44009,7 @@
   {
    "rva_fn": "sub_5834E0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:22438",
+   "at": "crates/kdgame/src/level/scene.rs:22461",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -44935,7 +44968,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22560",
+   "at": "crates/kdgame/src/level/scene.rs:22583",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -44957,7 +44990,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:22473",
+   "at": "crates/kdgame/src/level/scene.rs:22496",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -44968,7 +45001,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:22572",
+   "at": "crates/kdgame/src/level/scene.rs:22595",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -45046,7 +45079,7 @@
   {
    "rva_fn": "sub_597BA0",
    "ours": "level::scene::GameScene::civilian_weapon_nearby",
-   "at": "crates/kdgame/src/level/scene.rs:22220",
+   "at": "crates/kdgame/src/level/scene.rs:22243",
    "role": "`sub_597BA0` -- \"is there a type-8 (mode 1) item to be had\".",
    "verified": "test",
    "wired": true,
@@ -45167,7 +45200,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "level::scene::GameScene::bot_home_cell",
-   "at": "crates/kdgame/src/level/scene.rs:22419",
+   "at": "crates/kdgame/src/level/scene.rs:22442",
    "role": "`sub_598390`'s home cell: where the trading bot was placed.",
    "verified": "test",
    "wired": true,
@@ -45708,7 +45741,7 @@
   {
    "rva_fn": "sub_599EA0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:22249",
+   "at": "crates/kdgame/src/level/scene.rs:22272",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -46269,7 +46302,7 @@
   {
    "rva_fn": "sub_59B200",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:22400",
+   "at": "crates/kdgame/src/level/scene.rs:22423",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -46302,7 +46335,7 @@
   {
    "rva_fn": "sub_59B328",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:22400",
+   "at": "crates/kdgame/src/level/scene.rs:22423",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -46426,7 +46459,7 @@
   {
    "rva_fn": "sub_59C6C0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:22438",
+   "at": "crates/kdgame/src/level/scene.rs:22461",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -46965,7 +46998,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22560",
+   "at": "crates/kdgame/src/level/scene.rs:22583",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -47042,7 +47075,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::GameScene::forget_being_shot_at",
-   "at": "crates/kdgame/src/level/scene.rs:22547",
+   "at": "crates/kdgame/src/level/scene.rs:22570",
    "role": "M11: `sub_5A44A0`'s state gate. The engine never RAISES the shot-at flag while the node sits",
    "verified": "test",
    "wired": true,
@@ -47064,7 +47097,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22568",
+   "at": "crates/kdgame/src/level/scene.rs:22591",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -47075,7 +47108,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:22572",
+   "at": "crates/kdgame/src/level/scene.rs:22595",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -47119,7 +47152,7 @@
   {
    "rva_fn": "sub_5A4511",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22568",
+   "at": "crates/kdgame/src/level/scene.rs:22591",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -47130,7 +47163,7 @@
   {
    "rva_fn": "sub_5A451C",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22568",
+   "at": "crates/kdgame/src/level/scene.rs:22591",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -47141,7 +47174,7 @@
   {
    "rva_fn": "sub_5A451F",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22568",
+   "at": "crates/kdgame/src/level/scene.rs:22591",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -47240,7 +47273,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:22532",
+   "at": "crates/kdgame/src/level/scene.rs:22555",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -47328,7 +47361,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:22532",
+   "at": "crates/kdgame/src/level/scene.rs:22555",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -47416,7 +47449,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:22473",
+   "at": "crates/kdgame/src/level/scene.rs:22496",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -47581,7 +47614,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22560",
+   "at": "crates/kdgame/src/level/scene.rs:22583",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -47592,7 +47625,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:22473",
+   "at": "crates/kdgame/src/level/scene.rs:22496",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -48707,7 +48740,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::GameScene::civilian_turn",
-   "at": "crates/kdgame/src/level/scene.rs:22194",
+   "at": "crates/kdgame/src/level/scene.rs:22217",
    "role": "`sub_5AE170(body, facing, 3)` -- mask `3`, so bit `0` is set and the turn IS billed, unlike",
    "verified": "test",
    "wired": true,
@@ -49434,7 +49467,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:22208",
+   "at": "crates/kdgame/src/level/scene.rs:22231",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -50457,7 +50490,7 @@
   {
    "rva_fn": "sub_5B4CB0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:22317",
+   "at": "crates/kdgame/src/level/scene.rs:22340",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -50501,7 +50534,7 @@
   {
    "rva_fn": "sub_5B4E00",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:22317",
+   "at": "crates/kdgame/src/level/scene.rs:22340",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -50688,7 +50721,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:22339",
+   "at": "crates/kdgame/src/level/scene.rs:22362",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -50809,7 +50842,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "level::scene::GameScene::civilian_interest_cell",
-   "at": "crates/kdgame/src/level/scene.rs:22286",
+   "at": "crates/kdgame/src/level/scene.rs:22309",
    "role": "`sub_5B59A0` -- the nearest object of type `7`.",
    "verified": "test",
    "wired": true,
@@ -50864,7 +50897,7 @@
   {
    "rva_fn": "sub_5B5C70",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:22317",
+   "at": "crates/kdgame/src/level/scene.rs:22340",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -51062,7 +51095,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:22400",
+   "at": "crates/kdgame/src/level/scene.rs:22423",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -51184,7 +51217,7 @@
   {
    "rva_fn": "sub_5B72F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:22400",
+   "at": "crates/kdgame/src/level/scene.rs:22423",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -60382,7 +60415,7 @@
   {
    "rva_fn": "sub_630730",
    "ours": "logic::spawn_runtime::spawn_by_sys_id",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:728",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:730",
    "role": "⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of",
    "verified": "test",
    "wired": true,
@@ -63024,7 +63057,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:22400",
+   "at": "crates/kdgame/src/level/scene.rs:22423",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -63145,7 +63178,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -63464,7 +63497,7 @@
   {
    "rva_fn": "sub_682AB4",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -63839,7 +63872,7 @@
   {
    "rva_fn": "sub_683710",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -63994,7 +64027,7 @@
   {
    "rva_fn": "sub_6849D8",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -64236,7 +64269,7 @@
   {
    "rva_fn": "sub_685650",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -64677,7 +64710,7 @@
   {
    "rva_fn": "sub_689F04",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:582",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -65535,7 +65568,7 @@
   {
    "rva_fn": "sub_697C18",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22568",
+   "at": "crates/kdgame/src/level/scene.rs:22591",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -65614,7 +65647,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:22560",
+   "at": "crates/kdgame/src/level/scene.rs:22583",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -65625,7 +65658,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:22473",
+   "at": "crates/kdgame/src/level/scene.rs:22496",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,

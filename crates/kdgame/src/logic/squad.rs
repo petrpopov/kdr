@@ -386,12 +386,19 @@ pub mod roster {
 
 /// Places the squad on `grid`, preferring `landing_hexes` (the destination's crossing-point hexes,
 /// in grid order — `transitions::CrossingPoints::hexes`) in ORDER, but skipping any hex `occupied`
-/// already marks claimed -- by an earlier [`crate::logic::spawn_runtime::populate_into`] pass
-/// against the SAME [`Occupancy`], or by an earlier member of this very call. Every hex this
-/// function hands out is marked claimed in `occupied` before returning, so a caller sharing one
-/// [`Occupancy`] across [`populate_into`](crate::logic::spawn_runtime::populate_into) and `land`
-/// never sees a landing squad member sit down on a hex an ordinary spawned body already occupies
-/// (see [`Occupancy`]'s own doc for why this is a reconstruction, not a recovered fact).
+/// already marks claimed -- by an earlier member of this very call, or by anybody else that shares
+/// the same [`Occupancy`]. Every hex this function hands out is marked claimed in `occupied`
+/// before returning, so a caller sharing one [`Occupancy`] between `land` and
+/// [`populate_into`](crate::logic::spawn_runtime::populate_into) never sees an ordinary spawned
+/// body and a landing squad member on one hex (see [`Occupancy`]'s own doc for why this is a
+/// reconstruction, not a recovered fact).
+///
+/// ⭐ **У ЕДИНСТВЕННОГО настоящего вызывающего — `level::scene::load_population` — `land` идёт
+/// ПЕРВЫМ, до прохода расстановки** (`[ДИЗ]` `sub_54DD60`: событие пересадки отряда уходит на шину
+/// по `0x54E267`, расстановка зовётся только по `0x54E294`; разбор — в доке `load_population`).
+/// То есть в жизни это `land` занимает клетки, а население садится вокруг, а не наоборот. Сама
+/// функция порядка не знает и знать не должна: она умеет ровно «не садиться на занятое», в какую
+/// бы сторону ни шло вытеснение.
 ///
 /// `landing_hexes` is empty when the crossing has no known arrival point at all
 /// (`transitions::arrival` returning `None` for a one-way stub, or the grid simply not carrying the

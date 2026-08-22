@@ -20114,7 +20114,9 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// ([ПСК] `sub_54DD60`; [ДАН] the spawner singleton `dword_70FD74` is called on slot 11 from
 /// `sub_50C4C0:215` and from nowhere else in the corpus). The pass draws from a per-level
 /// [`Lehmer`] stream ([`level_population_seed`]) and fills the [`Occupancy`]
-/// `crate::logic::squad::land` later draws from, so the result is deterministic per level+phase.
+/// `crate::logic::squad::land` has ALREADY drawn from — the carried squad lands BEFORE this pass
+/// runs (see the `[ДИЗ]` block at the landing itself: `0x54E267` against `0x54E294`) — so the
+/// result is deterministic per level+phase.
 ///
 /// **A second pass with `phase == -1` used to run in front of it, and that was the bug** behind the
 /// owner's `h_house` showing 21 enemies instead of 7. `-1` is not a level-load sentinel: it is the
@@ -20443,15 +20445,21 @@ fn load_population(
     // 0x0054e29b  push 5                       ; событие 5
     // ```
     //
-    // Обработчик события 1 — `sub_5107C0` (`UsualLevelEnter`, слот 1) — сущностей не создаёт
-    // вовсе: он РАЗМЕЩАЕТ уже существующие тела приехавшего отряда. И уходит на шину раньше, чем
-    // зовётся `sub_549BC0`.
+    // Адреса выше — от `sub_54DD60` и говорят только про ПОРЯДОК двух рассылок. Утверждение о том,
+    // что делает обработчик события 1, — про другую функцию, и у него свой адрес:
+    //
+    // `[ДИЗ 0x5107C0…0x510A1E]` обработчик события 1 (`UsualLevelEnter`, слот 1): ни одного
+    // создания сущности — бойцов высаживают из техники, удаляют роботов и чужих, каждому
+    // оставшемуся выбирают клетку и угол и ставят на сетку. Разбор —
+    // `docs/audit/recon-level-load-tree.md`, строка `0x5107C0`.
     //
     // `[ВЫВ]` ⇒ у оригинала клетки точки входа достаются отряду первыми, а население карты
     // садится вокруг него. До 2026-08-22 порт делал наоборот — расстановка, потом отряд в
     // остатки, — и приехавшему бойцу доставалась клетка, которую обычное тело не захотело.
     // Единственное, что здесь меняется, — ПОРЯДОК: набор занятых клеток тот же самый (`occupied`),
-    // генератор тот же самый, `squad::land` вызывается с теми же аргументами, что и раньше.
+    // генератор тот же самый (на момент `U4`: задача `U5` заведёт генератор внутрь `squad::land`,
+    // и тогда посадка, идущая первой, начнёт сдвигать поток жребиев расстановки),
+    // `squad::land` вызывается с теми же аргументами, что и раньше.
     //
     // `[ВЫВ]` **И порядок тел в итоговом списке — оттуда же.** У оригинала тела отряда СУЩЕСТВУЮТ
     // к моменту `0x54E294` (их только размещают), а тела населения этот вызов ещё не создал, —
@@ -20512,41 +20520,56 @@ fn load_population(
         Some(value) => value.squad.clone(),
         None => Squad::form(&all_placed),
     };
-    // M8/B3-3: re-keyed alongside `placed_bodies` below -- see `PopulationAssembly::trader_stock`'s
-    // own doc. Unchanged from `trader_stock_all` on the `None` arm, since `placed_bodies` there is
-    // `all_placed` verbatim, indices and all.
-    let mut trader_stock = trader_stock_all.clone();
-    let placed_bodies: Vec<PlacedCharacter> = match incoming {
-        Some(_) => {
-            // ⭐ U4: приехавшие тела идут ПЕРВЫМИ -- обоснование в блоке `[ДИЗ]` выше, у самой
-            // посадки. Именно поэтому пересчёт ключей `trader_stock_all` обязателен: номера тел
-            // населения сдвигаются на длину отряда, и без пересчёта товар уехал бы не тому
-            // торговцу.
-            //
-            // A landing squad is never a trader, so only the squad prefix and the FILTER below can
-            // move a trader's index -- built by hand (not `.filter().collect()`) so each kept
-            // body's NEW index is known at the moment it is known, which is the only way to re-key
-            // `trader_stock_all` without a second, brittle "guess which body this stock belonged
-            // to" pass. `bodies.len()` already counts the squad prefix, so the shift comes out of
-            // the same expression rather than out of a separate offset.
-            let mut bodies: Vec<PlacedCharacter> =
-                Vec::with_capacity(landed.len() + all_placed.len());
-            bodies.extend(landed);
-            trader_stock.clear();
-            for (old_index, body) in all_placed.into_iter().enumerate() {
-                // Строки «своих» из таблицы уровня выбрасываются как и раньше: эти тела уже
-                // приехали, рисовать их вторым экземпляром нельзя.
-                if Squad::is_member(&body) {
-                    continue;
-                }
-                if let Some(stock) = trader_stock_all.remove(&old_index) {
-                    trader_stock.insert(bodies.len(), stock);
-                }
-                bodies.push(body);
+    // ⭐ Список тел и ключи товара возвращаются ОДНИМ выражением, вместе. Инвариант накопителя —
+    // «ключ есть номер тела в ЭТОМ списке» (`PopulationAssembly::trader_stock`'s own doc), и пока
+    // список и ключи собирались двумя отдельными шагами, держался он только тем, что `insert` шёл
+    // ровно перед `push`. Так его видно типом.
+    let (placed_bodies, trader_stock): (
+        Vec<PlacedCharacter>,
+        BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+    ) = if incoming.is_some() {
+        // ⚠️ Условие — `incoming.is_some()`, а НЕ `landed.is_empty()`. Приехать может и пустой
+        // отряд (переезд с карты, где он не сформировался), а фильтр строк «свой» ниже обязан
+        // отработать всё равно: без него тела команды игрока из таблицы этой карты нарисуются
+        // вторыми экземплярами.
+        //
+        // ⭐ U4: приехавшие тела идут ПЕРВЫМИ -- обоснование в блоке `[ДИЗ]` выше, у самой
+        // посадки. Именно поэтому пересчёт ключей `trader_stock_all` обязателен: номера тел
+        // населения сдвигаются на длину отряда, и без пересчёта товар уехал бы не тому торговцу.
+        //
+        // A landing squad is never a trader, so only the squad prefix and the FILTER below can
+        // move a trader's index -- built by hand (not `.filter().collect()`) so each kept body's
+        // NEW index is known at the moment it is known, which is the only way to re-key
+        // `trader_stock_all` without a second, brittle "guess which body this stock belonged to"
+        // pass. `bodies.len()` already counts the squad prefix, so the shift comes out of the same
+        // expression rather than out of a separate offset.
+        let mut bodies: Vec<PlacedCharacter> = landed;
+        bodies.reserve(all_placed.len());
+        let mut stock_by_body: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>> =
+            BTreeMap::new();
+        for (old_index, body) in all_placed.into_iter().enumerate() {
+            // Строки «своих» из таблицы уровня выбрасываются как и раньше: эти тела уже
+            // приехали, рисовать их вторым экземпляром нельзя.
+            if Squad::is_member(&body) {
+                continue;
             }
-            bodies
+            if let Some(stock) = trader_stock_all.remove(&old_index) {
+                stock_by_body.insert(bodies.len(), stock);
+            }
+            bodies.push(body);
         }
-        None => all_placed,
+        // Фраза «приехавший боец никогда не торговец» до этой строки ничем не подпиралась: у тела,
+        // выброшенного фильтром выше, товар исчезал бы молча.
+        debug_assert!(
+            trader_stock_all.is_empty(),
+            "товар остался у тела, выброшенного фильтром: {:?}",
+            trader_stock_all.keys().collect::<Vec<_>>()
+        );
+        (bodies, stock_by_body)
+    } else {
+        // Ни одного тела не выброшено и ни одного не добавлено в голову списка, значит номера
+        // прохода расстановки и есть номера итогового списка.
+        (all_placed, trader_stock_all)
     };
     // M5.3: every body's `hex`/`team`/`section`, taken here -- before the loop below consumes
     // `placed_bodies` -- rather than tracked from `characters` as it fills: a body whose
@@ -25289,6 +25312,57 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// Сетка из клеток, выложенных в один ряд с шагом 10 по `X`, по одному свойству на клетку:
+    /// `cells[i]` — пара «имя зоны расстановки, маска меток точки входа». Пустое имя — клетка вне
+    /// всяких зон, `0` — клетка вне всяких точек входа.
+    ///
+    /// Существует ради трёх проверок приезда ниже: у всех трёх сетка отличалась только этой парой
+    /// на клетку, а выложены они были тремя копиями одного кода на ~130 строк. Никаких флагов у
+    /// помощника нет намеренно — как только понадобится четвёртый режим, честнее написать сетку
+    /// руками, чем наращивать здесь ветки.
+    fn straight_grid_of(level: &str, cells: &[(&str, u32)]) -> Grid {
+        Grid {
+            level: level.to_owned(),
+            width: cells.len(),
+            height: 1,
+            hex_size: 1.0,
+            hexes: (0..cells.len())
+                .map(|index| Hex {
+                    center: [index as f32 * 10.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(index),
+                })
+                .collect(),
+            properties: cells
+                .iter()
+                .map(|&(region_name, joint)| HexProperty {
+                    region_name: region_name.to_owned(),
+                    joint,
+                    ..HexProperty::default()
+                })
+                .collect(),
+        }
+    }
+
+    /// Приезд отряда из ОДНОГО бойца на точку входа `point` — без камеры и без генератора прежней
+    /// карты, то есть ровно то, что нужно проверке, а не полноценный переход.
+    fn arriving_single_member(point: u8) -> Incoming {
+        Incoming {
+            squad: Squad {
+                members: vec![crate::logic::squad::SquadMember {
+                    person: "player".to_owned(),
+                    label: "lbl".to_owned(),
+                    items: Vec::new(),
+                    gait: movepoints::Gait::Walk,
+                    stance: movepoints::Stance::SimpleStand,
+                }],
+            },
+            landing_point: Some(point),
+            camera_pose: None,
+            rng: None,
+        }
+    }
+
     /// Forces the exact scenario the shipped corpus never happens to exercise (measured directly,
     /// `tests/logic_squad.rs`'s `a_landing_squad_never_shares_a_hex_with_the_destinations_own_...`
     /// doc comment: zero organic collisions across all 87 real transitions): an arriving squad's
@@ -25298,9 +25372,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// as shipped) against a HAND-BUILT two-hex [`Grid`] whose hex 0 carries
     /// `region_name = "bartolomiu"` (so the spawn pass claims it) AND `joint = 0x1` (so it is ALSO
     /// crossing point 1's first hex), with hex 1 as the crossing patch's only other member. This
-    /// directly tests `load_population`'s own private wiring -- squad landing sharing the SAME
-    /// `Occupancy` the spawn pass just built -- which no end-to-end test using only real shipped
-    /// grids can reach, since none of them happen to put an ordinary body on a real crossing hex.
+    /// directly tests `load_population`'s own private wiring -- the squad landing and the spawn
+    /// pass sharing ONE `Occupancy`, the squad drawing from it first -- which no end-to-end test
+    /// using only real shipped grids can reach, since none of them happen to put an ordinary body
+    /// on a real crossing hex.
     ///
     /// The zone used to be `loris1`, whose row has an EMPTY phase cell: that row is `spawnz`'s
     /// alone and a level load never places it (`load_population`'s own doc), so at phase 0 hex 0
@@ -25311,11 +25386,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// (`[ДИЗ]` `sub_54DD60`: событие пересадки отряда уходит на шину по `0x54E267`, расстановка
     /// зовётся только по `0x54E294` — разбор в доке [`load_population`]), поэтому клетку 0 берёт
     /// приехавший боец. У `bartolomiu` эта клетка — ЕДИНСТВЕННАЯ в его зоне на этой выдуманной
-    /// сетке, так что вытесняться ему некуда и он не встаёт вовсе: рисуется ровно одно тело, и это
-    /// приехавший боец на клетке 0. Общий набор занятых клеток — ровно то, что эта проверка и
-    /// сторожила; сторожит и дальше, просто с другой стороны.
+    /// сетке, так что вытесняться ему некуда и он не встаёт вовсе.
+    ///
+    /// **Что эта проверка сторожит ЕДИНОЛИЧНО** — именно это: обычное тело, чья зона целиком
+    /// занята отрядом, не садится ВООБЩЕ, а не садится куда-нибудь ещё. Общий запрет «два тела не
+    /// на одной клетке» с 2026-08-22 сильнее сторожит соседка
+    /// [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`]: у неё восемь
+    /// зёрен и явный перебор всех тел, а здесь тело всего одно и перебирать нечего.
     #[test]
-    fn the_destinations_own_population_does_not_take_a_hex_the_arriving_squad_already_claimed() {
+    fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex() {
         let base = game_dir();
         if !base.is_dir() {
             eprintln!("skip: KDR game dir unavailable ({})", base.display());
@@ -25323,50 +25402,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         let assets = Assets::new(base);
 
-        let grid = Grid {
-            level: "h_house".to_owned(),
-            width: 2,
-            height: 1,
-            hex_size: 1.0,
-            hexes: vec![
-                Hex {
-                    center: [0.0, 0.0, 0.0],
-                    costs: [100; 6],
-                    property: Some(0),
-                },
-                Hex {
-                    center: [10.0, 0.0, 0.0],
-                    costs: [100; 6],
-                    property: Some(1),
-                },
-            ],
-            properties: vec![
-                HexProperty {
-                    region_name: "bartolomiu".to_owned(),
-                    joint: 0x1,
-                    ..HexProperty::default()
-                },
-                HexProperty {
-                    joint: 0x1,
-                    ..HexProperty::default()
-                },
-            ],
-        };
-
-        let incoming = Incoming {
-            squad: Squad {
-                members: vec![crate::logic::squad::SquadMember {
-                    person: "player".to_owned(),
-                    label: "lbl".to_owned(),
-                    items: Vec::new(),
-                    gait: movepoints::Gait::Walk,
-                    stance: movepoints::Stance::SimpleStand,
-                }],
-            },
-            landing_point: Some(1),
-            camera_pose: None,
-            rng: None,
-        };
+        // Клетка 0: и зона `bartolomiu`, и голова участка точки входа 1. Клетка 1: только участок.
+        let grid = straight_grid_of("h_house", &[("bartolomiu", 0x1), ("", 0x1)]);
+        let incoming = arriving_single_member(1);
         let mut diagnostics = BTreeSet::new();
         let mut rng = Lehmer::new(level_population_seed("h_house"));
         let assembly = load_population(
@@ -25420,10 +25458,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// 0x0054e294  call 0x549bc0                ; и ТОЛЬКО ТЕПЕРЬ расстановка населения
     /// ```
     ///
-    /// Событие 1 уходит на шину РАНЬШЕ, чем зовётся `sub_549BC0`; его обработчик `sub_5107C0`
-    /// (`UsualLevelEnter`, слот 1) новых сущностей не создаёт вовсе — он только РАЗМЕЩАЕТ уже
-    /// существующие тела приехавшего отряда. `[ВЫВ]` ⇒ клетки точки входа достаются отряду до того,
-    /// как население вообще начинает выбирать себе места.
+    /// Событие 1 уходит на шину РАНЬШЕ, чем зовётся `sub_549BC0`. Адреса выше — от `sub_54DD60`;
+    /// про сам обработчик события 1 говорит его собственный адрес:
+    ///
+    /// `[ДИЗ 0x5107C0…0x510A1E]` обработчик события 1 (`UsualLevelEnter`, слот 1): ни одного
+    /// создания сущности — бойцов высаживают из техники, удаляют роботов и чужих, каждому
+    /// оставшемуся выбирают клетку и угол и ставят на сетку. Разбор —
+    /// `docs/audit/recon-level-load-tree.md`, строка `0x5107C0`.
+    ///
+    /// `[ВЫВ]` ⇒ клетки точки входа достаются отряду до того, как население вообще начинает
+    /// выбирать себе места.
     ///
     /// **Что здесь наблюдаемо.** Сетка собрана так, что зона расстановки и участок точки входа
     /// ПЕРЕСЕКАЮТСЯ ровно в одной клетке, и у каждой стороны есть запасная:
@@ -25442,8 +25486,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///
     /// Строка `bartolomiu` (фаза `0.1.2.3`, зона `bartolomiu`, количество 1) — настоящая, из
     /// шипнутого `Scripts/Spawn/h_house.txt`; выдумана здесь только сетка, ровно как у соседа
-    /// [`an_arriving_squad_does_not_land_on_a_hex_the_destinations_own_population_already_claimed`],
+    /// [`an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex`],
     /// потому что ни один шипнутый уровень не кладёт обычное тело на клетку точки входа.
+    ///
+    /// **Почему проверка лежит здесь, а не в `crates/kdgame/tests/`.** Приезд собирается только
+    /// через [`Incoming`] и [`GameScene::load_arriving`], а обе вещи закрыты внутри модуля.
+    /// Открывать их наружу ради теста — правка чужой границы, поэтому все проверки приезда живут в
+    /// этом тестовом модуле; следующая, `a_traders_stock_still_belongs_to_the_trader_when_a_squad_
+    /// arrives`, здесь по той же причине.
     #[test]
     fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
         let base = game_dir();
@@ -25453,63 +25503,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         let assets = Assets::new(base);
 
-        let grid = Grid {
-            level: "h_house".to_owned(),
-            width: 3,
-            height: 1,
-            hex_size: 1.0,
-            hexes: vec![
-                Hex {
-                    center: [0.0, 0.0, 0.0],
-                    costs: [100; 6],
-                    property: Some(0),
-                },
-                Hex {
-                    center: [10.0, 0.0, 0.0],
-                    costs: [100; 6],
-                    property: Some(1),
-                },
-                Hex {
-                    center: [20.0, 0.0, 0.0],
-                    costs: [100; 6],
-                    property: Some(2),
-                },
-            ],
-            properties: vec![
+        let grid = straight_grid_of(
+            "h_house",
+            &[
                 // Клетка 0: и зона расстановки, и голова участка точки входа — единственная
                 // спорная клетка сетки.
-                HexProperty {
-                    region_name: "bartolomiu".to_owned(),
-                    joint: 0x1,
-                    ..HexProperty::default()
-                },
+                ("bartolomiu", 0x1),
                 // Клетка 1: только участок точки входа — запасная для отряда.
-                HexProperty {
-                    joint: 0x1,
-                    ..HexProperty::default()
-                },
+                ("", 0x1),
                 // Клетка 2: только зона — запасная для населения.
-                HexProperty {
-                    region_name: "bartolomiu".to_owned(),
-                    ..HexProperty::default()
-                },
+                ("bartolomiu", 0),
             ],
-        };
-
-        let incoming = Incoming {
-            squad: Squad {
-                members: vec![crate::logic::squad::SquadMember {
-                    person: "player".to_owned(),
-                    label: "lbl".to_owned(),
-                    items: Vec::new(),
-                    gait: movepoints::Gait::Walk,
-                    stance: movepoints::Stance::SimpleStand,
-                }],
-            },
-            landing_point: Some(1),
-            camera_pose: None,
-            rng: None,
-        };
+        );
+        let incoming = arriving_single_member(1);
 
         // Восемь зёрен, а не одно: старый порядок расходится с новым только на тех, где жребий
         // зоны выпадает на клетку 0 первым.
@@ -25595,6 +25601,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// двух соседних проверок приезда, потому что на настоящей `china_town.grid` клетки зон и
     /// клетки точки входа не пересекаются и список тел не сжать до трёх.
     ///
+    /// **Почему проверка лежит здесь, а не в `crates/kdgame/tests/`** — по той же причине, что и
+    /// обе соседние: приезд собирается через закрытые внутри модуля [`Incoming`] и
+    /// [`GameScene::load_arriving`], а открывать их наружу ради теста — правка чужой границы.
+    ///
     /// Ожидаемый список: `[боец отряда, homeless, doshi]`. Порядок населения — тот, что дал `U3`
     /// (техника → люди → торговцы), так что торговец в списке ПОСЛЕДНИЙ, и его номер сдвигается
     /// приездом ровно на длину отряда. Мутация, которую проверка ловит: снять пересчёт ключей и
@@ -25608,61 +25618,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         let assets = Assets::new(base);
 
-        let grid = Grid {
-            level: "china_town".to_owned(),
-            width: 3,
-            height: 1,
-            hex_size: 1.0,
-            hexes: vec![
-                Hex {
-                    center: [0.0, 0.0, 0.0],
-                    costs: [100; 6],
-                    property: Some(0),
-                },
-                Hex {
-                    center: [10.0, 0.0, 0.0],
-                    costs: [100; 6],
-                    property: Some(1),
-                },
-                Hex {
-                    center: [20.0, 0.0, 0.0],
-                    costs: [100; 6],
-                    property: Some(2),
-                },
-            ],
-            properties: vec![
+        let grid = straight_grid_of(
+            "china_town",
+            &[
                 // Клетка 0: только участок точки входа 1 — сюда садится приехавший боец.
-                HexProperty {
-                    joint: 0x1,
-                    ..HexProperty::default()
-                },
+                ("", 0x1),
                 // Клетка 1: зона обычного человека.
-                HexProperty {
-                    region_name: "homeless".to_owned(),
-                    ..HexProperty::default()
-                },
+                ("homeless", 0),
                 // Клетка 2: зона торговца.
-                HexProperty {
-                    region_name: "doshi".to_owned(),
-                    ..HexProperty::default()
-                },
+                ("doshi", 0),
             ],
-        };
-
-        let incoming = Incoming {
-            squad: Squad {
-                members: vec![crate::logic::squad::SquadMember {
-                    person: "player".to_owned(),
-                    label: "lbl".to_owned(),
-                    items: Vec::new(),
-                    gait: movepoints::Gait::Walk,
-                    stance: movepoints::Stance::SimpleStand,
-                }],
-            },
-            landing_point: Some(1),
-            camera_pose: None,
-            rng: None,
-        };
+        );
+        let incoming = arriving_single_member(1);
         let mut diagnostics = BTreeSet::new();
         let mut rng = Lehmer::new(level_population_seed("china_town"));
         let assembly = load_population(
@@ -25711,7 +25678,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "у `doshi` в `traders.txt` есть колонка с товаром — пустой товар сделал бы проверку \
              пустой"
         );
-        let owner = &assembly.placements[index];
+        // `.get`, а не индексация: при плохом номере индексация упала бы по выходу за границу и
+        // съела подробное сообщение ниже.
+        let owner = assembly.placements.get(index).unwrap_or_else(|| {
+            panic!(
+                "ключ товара {index} вообще вне списка из {} тел -- приезд отряда сдвинул номера, \
+                 а ключи накопителя остались от прохода расстановки",
+                assembly.placements.len()
+            )
+        });
         assert_eq!(
             (owner.sys_name.as_str(), owner.section),
             ("doshi", Section::Traders),

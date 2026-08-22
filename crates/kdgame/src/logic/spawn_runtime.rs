@@ -329,15 +329,17 @@ fn resolve_items(entry: &SpawnEntry, rng: &mut Lehmer) -> Vec<(&'static str, Vec
 }
 
 /// Which of a [`Grid`]'s hexes already carry a placed body — shared, by construction, across
-/// EVERY caller that can put a body on a hex: `level::scene::load_population`'s own spawn pass
-/// ([`populate_into`]), [`crate::logic::squad::land`] (a carried-in squad must not sit down on a
-/// hex the level's own ordinary population already claimed), and any later scripted spawn
-/// (`PoL::SpawnAct`, once it exists — the original runs it against the LIVE map, not a fresh set).
+/// EVERY caller that can put a body on a hex: [`crate::logic::squad::land`] (a carried-in squad,
+/// which on a level load claims its crossing hexes FIRST), `level::scene::load_population`'s own
+/// spawn pass ([`populate_into`], which then has to settle the map's own population around them),
+/// and any later scripted spawn (`PoL::SpawnAct` — the original runs it against the LIVE map, not
+/// a fresh set).
 ///
 /// **Why a shared set, when the original's real per-body "is this hex free" check
 /// (`sub_54C000`'s vtable slot 8) has no recovered body:** the original never visibly seats two
-/// bodies on one hex, across either of these two axes (a later spawn, or a squad arriving on
-/// top of a level's own population) — so SOME state must survive across whatever separate calls
+/// bodies on one hex, across either of these two axes (a later spawn, or a level's own population
+/// settling around an already-seated arriving squad) — so SOME state must survive across whatever
+/// separate calls
 /// the original's own factory makes for them, even though which state and how it is threaded
 /// through is not recon-recovered. This is this port's own engineering reconstruction of that
 /// implied shared state, not a measured fact: a single [`Occupancy`] set, threaded explicitly by
@@ -763,9 +765,9 @@ pub fn populate(
 
 /// Turns a level's spawn table into placed characters against its grid, drawing from (and adding
 /// to) a caller-supplied [`Occupancy`] rather than starting fresh — this is what lets separate
-/// seatings of the same map (`level::scene::load_population`'s spawn pass and then
-/// [`crate::logic::squad::land`]) agree on which hexes are already taken, instead of each
-/// independently claiming the same hex for two different bodies. [`populate`] is the same
+/// seatings of the same map ([`crate::logic::squad::land`] first, then
+/// `level::scene::load_population`'s spawn pass) agree on which hexes are already taken, instead of
+/// each independently claiming the same hex for two different bodies. [`populate`] is the same
 /// function starting from an empty [`Occupancy`] of its own.
 ///
 /// # Zone and space bookkeeping
