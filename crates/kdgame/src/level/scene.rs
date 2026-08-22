@@ -20457,6 +20457,13 @@ fn load_population(
     // к моменту `0x54E294` (их только размещают), а тела населения этот вызов ещё не создал, —
     // значит в общем списке живых приехавшие идут раньше созданных расстановкой. Поэтому
     // `placed_bodies` ниже начинается с `landed`, а не кончается им.
+    //
+    // ⚠️ Это именно `[ВЫВ]`, а не `[ДИЗ]`: **порядок обхода живых тел у движка не замерян.** Из
+    // дизассемблера снят только порядок ДВУХ вызовов (`0x54E267` раньше `0x54E294`); что список
+    // живых тел устроен как «кто раньше создан, тот раньше в списке» — рассуждение порта, прямого
+    // замера под него нет. Расходиться это может ровно там, где порядок номеров тел на что-то
+    // влияет; сегодня такое место одно — ключи `trader_stock` ниже, и они пересчитываются
+    // (`a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives`).
     let landed: Vec<PlacedCharacter> = match incoming {
         Some(value) => {
             let landing_hexes = value
@@ -25569,6 +25576,150 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "seed {seed:#x}: приехавшее тело обязано идти первым в списке"
             );
         }
+    }
+
+    /// ⭐ **U4: товар торговца остаётся у ТОГО ЖЕ торговца, когда карту грузят с приездом отряда.**
+    ///
+    /// Самое хрупкое место правки порядка. Накопитель [`PopulationAssembly::trader_stock`] — это
+    /// отображение «НОМЕР тела в итоговом списке → товар», а приехавший отряд встаёт в начало
+    /// списка (`[ДИЗ]` `sub_54DD60`: `0x54E267` против `0x54E294`, разбор в доке
+    /// [`load_population`]) и сдвигает номера всего населения. Без пересчёта ключей товар уехал бы
+    /// соседу по номеру — и ни одна существующая проверка этого бы не увидела: `logic_trade_screen`
+    /// грузит карту БЕЗ приезда, а
+    /// [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`] собирает приезд,
+    /// но торговцев на его сетке нет вовсе.
+    ///
+    /// `[ДАН]` строки настоящие, из шипнутого `Scripts/Spawn/china_town.txt`: `homeless`
+    /// (секция `people`, фаза `0.1.2.3`, зона `homeless`, количество 1) и `doshi` (секция
+    /// `traders`, фаза `0.1.2.3`, зона `doshi`, количество 1). Выдумана только сетка — ровно как у
+    /// двух соседних проверок приезда, потому что на настоящей `china_town.grid` клетки зон и
+    /// клетки точки входа не пересекаются и список тел не сжать до трёх.
+    ///
+    /// Ожидаемый список: `[боец отряда, homeless, doshi]`. Порядок населения — тот, что дал `U3`
+    /// (техника → люди → торговцы), так что торговец в списке ПОСЛЕДНИЙ, и его номер сдвигается
+    /// приездом ровно на длину отряда. Мутация, которую проверка ловит: снять пересчёт ключей и
+    /// оставить номера прохода расстановки — тогда ключ укажет на `homeless`.
+    #[test]
+    fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Assets::new(base);
+
+        let grid = Grid {
+            level: "china_town".to_owned(),
+            width: 3,
+            height: 1,
+            hex_size: 1.0,
+            hexes: vec![
+                Hex {
+                    center: [0.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(0),
+                },
+                Hex {
+                    center: [10.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(1),
+                },
+                Hex {
+                    center: [20.0, 0.0, 0.0],
+                    costs: [100; 6],
+                    property: Some(2),
+                },
+            ],
+            properties: vec![
+                // Клетка 0: только участок точки входа 1 — сюда садится приехавший боец.
+                HexProperty {
+                    joint: 0x1,
+                    ..HexProperty::default()
+                },
+                // Клетка 1: зона обычного человека.
+                HexProperty {
+                    region_name: "homeless".to_owned(),
+                    ..HexProperty::default()
+                },
+                // Клетка 2: зона торговца.
+                HexProperty {
+                    region_name: "doshi".to_owned(),
+                    ..HexProperty::default()
+                },
+            ],
+        };
+
+        let incoming = Incoming {
+            squad: Squad {
+                members: vec![crate::logic::squad::SquadMember {
+                    person: "player".to_owned(),
+                    label: "lbl".to_owned(),
+                    items: Vec::new(),
+                    gait: movepoints::Gait::Walk,
+                    stance: movepoints::Stance::SimpleStand,
+                }],
+            },
+            landing_point: Some(1),
+            camera_pose: None,
+            rng: None,
+        };
+        let mut diagnostics = BTreeSet::new();
+        let mut rng = Lehmer::new(level_population_seed("china_town"));
+        let assembly = load_population(
+            &assets,
+            "china_town",
+            &grid,
+            0,
+            Some(&incoming),
+            None,
+            &SystemConfig::default(),
+            None,
+            &mut rng,
+            &mut diagnostics,
+        );
+
+        let roster: Vec<(&str, Section)> = assembly
+            .placements
+            .iter()
+            .map(|placement| (placement.sys_name.as_str(), placement.section))
+            .collect();
+        assert_eq!(
+            roster,
+            vec![
+                ("player", Section::People),
+                ("homeless", Section::People),
+                ("doshi", Section::Traders),
+            ],
+            "приехавший боец первым, за ним население в порядке `U3`: {diagnostics:?}"
+        );
+
+        // Проверка не должна быть пустой: у `doshi` обязан быть настоящий товар из `traders.txt`,
+        // иначе утверждение ниже прошло бы на пустом накопителе.
+        assert_eq!(
+            assembly.trader_stock.len(),
+            1,
+            "на сетке ровно один торговец, значит и запись о товаре ровно одна: {:?}",
+            assembly.trader_stock.keys().collect::<Vec<_>>()
+        );
+        let (&index, stock) = assembly
+            .trader_stock
+            .iter()
+            .next()
+            .expect("запись о товаре только что посчитана");
+        assert!(
+            !stock.is_empty(),
+            "у `doshi` в `traders.txt` есть колонка с товаром — пустой товар сделал бы проверку \
+             пустой"
+        );
+        let owner = &assembly.placements[index];
+        assert_eq!(
+            (owner.sys_name.as_str(), owner.section),
+            ("doshi", Section::Traders),
+            "товар обязан принадлежать самому торговцу, а не соседу по номеру: ключ {index} \
+             указывает на {:?}. Такое расхождение значит, что приезд отряда сдвинул номера тел, а \
+             ключи накопителя остались от прохода расстановки",
+            owner.sys_name
+        );
     }
 
     /// A `tech.txt` body never draws a prop -- but that is this port's decision, not something the
