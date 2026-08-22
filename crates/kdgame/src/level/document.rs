@@ -203,13 +203,15 @@ pub struct SoundPlacement {
 }
 
 impl SoundPlacement {
-    /// Бит 1 — «плоский» (без положения в мире). `[ПСК 0x420A50]` `*(BYTE*)(v1+28) & 1`
-    /// выбирает между пресетами `lodinamiccycled2d` и `lodinamiccycled`.
+    /// Бит 1 — «плоский» (без положения в мире). `[ДИЗ 0x420AAD]` `mov al, [ebx+0x1c]` +
+    /// `[ДИЗ 0x420AB2]` `and al, 1`; сохранённый байт потом выбирает пресет
+    /// (`[ДИЗ 0x420B0E]` `cmove esi, edi`) и в тике — тоже (`[ДИЗ 0x42118F]`
+    /// `test byte [edi+0x1c], 1`).
     pub const FLAG_FLAT: u32 = 1;
     /// Бит 2 — «случайный»: играет покадровый тик. `[ДИЗ 0x421140]` `test byte [edi+0x1c], 2`.
     pub const FLAG_RANDOM: u32 = 2;
     /// Бит 4 — «зацикленный»: заводится один раз при активации уровня.
-    /// `[ПСК 0x420A50]` `(*(BYTE*)(v1+28) & 4) != 0`.
+    /// `[ДИЗ 0x420AA3]` `test byte [ebx+0x1c], 4` / `je 0x420c74`.
     pub const FLAG_CYCLED: u32 = 4;
 
     /// `Type = random` — `[ДИЗ 0x438B73]` `mov dword [edi+0x1c], 2`.
