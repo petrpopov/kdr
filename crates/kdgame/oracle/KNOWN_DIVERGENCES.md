@@ -1368,9 +1368,13 @@ drawn by a rewritten multi-instance `SkinPass`. Measured numbers and deliberate 
   convert after the roll (affine, so the angles agreed on every shipped endpoint — all 1377 are
   inside `1..=12`), but that put the `>12`/`==0` guard downstream of the empty-cell sentinel, which
   is itself a `0`, and turned "no direction data" into twelve o'clock: 180 degrees wrong on every
-  carried squad member (`logic::squad::land`, which is the only shipped caller that reaches the
+  carried squad member (`logic::squad::land` was then the only shipped caller that reached the
   sentinel — 0 of the 725 shipped spawn rows leave `direction` empty, measured in
-  `tests/logic_spawn.rs`). See `docs/bugs/2026-08-04-walking-sideways.md`'s own follow-up section.
+  `tests/logic_spawn.rs`). **Since `U5` (2026-08-22) NOTHING reaches the sentinel at all:** `land`
+  no longer takes the "no direction data" branch, it draws the arriving body's angle out of the
+  engine's own real stream (`[ДИЗ 0x51098A…0x5109F6]`, see the M4 party-transfer section below), and
+  no shipped spawn row leaves `direction` empty. The sentinel is now dead code kept for the shape of
+  the branch. See `docs/bugs/2026-08-04-walking-sideways.md`'s own follow-up section.
   The rest of this entry is kept as the record of what the port believed before the tokenizer was
   disassembled:
 - **`PlacedCharacterInstance::facing_degrees` is `PlacedCharacter::facing` (a clock-face reading)
@@ -1620,15 +1624,19 @@ in `logic::squad`'s own module doc; the divergences worth recording here:
   `0x62xxxx`) before it could say which fields of a body outlive a level switch. Every shape
   decision below is this port's own engineering call, not a measured fact: what a squad member
   carries (`sys_name`, `label`, item lists -- no stats/HP yet, a placeholder for a future
-  milestone), how many bodies form the squad, how arrival hex assignment works, and what happens on
-  overflow.
+  milestone), how many bodies form the squad, and what happens on overflow. **Arrival hex assignment
+  and arrival facing came OFF that list on 2026-08-22** -- `U5` read them out of `sub_5107C0`; see
+  the "CLOSED by `U5`" bullet further down.
 - **The landing high-level "interactive, not automatic" recon finding (`HumanLandingManager`/
   `LandingCursorMgr` etc., already in this file's Milestone-boundary section from before M4 started)
   still applies, unchanged**: the original almost certainly lets the PLAYER place arriving bodies by
-  mouse. This port places them deterministically instead, one squad member per crossing hex in grid
-  order (`logic::squad::land`) -- the same "no UI yet, so deterministic placement" scope cut the
-  ordinary spawn-table population (`spawn_runtime::populate`) already made for its own zones, now
-  applied to the squad too, for the same reason (M8's UI does not exist yet).
+  mouse. This port seats them without asking, and since `U5` (2026-08-22) it does so **the way the
+  engine's own automatic path does it** -- `logic::squad::land` DRAWS each arriving body's hex out of
+  the crossing patch and its facing out of the real stream, calling the very slot the ordinary spawn
+  pass calls (`[ДИЗ 0x5107C0]`'s loop, detailed further down this section). The scope cut that
+  remains is the absent UI, not the placement rule: no mouse, so nobody is asked where to stand.
+  ⛔ The old wording here -- "places them deterministically, one squad member per crossing hex in
+  grid order" -- was true until `U5` and is false now.
 - **`team == "player"` marks more than the one obvious protagonist.** Measured directly over the
   shipped `Scripts/Spawn/*.txt` corpus: only 3 of 31 tables carry ANY `team == "player"` row at all
   -- `h_house` (1: `player`), `cybercenter` (3: `player`/`job`/`tony`), `prison` (3:
@@ -1659,12 +1667,29 @@ in `logic::squad`'s own module doc; the divergences worth recording here:
   squad was carried in, nothing changes: `team == "player"` rows render exactly as any other
   spawn-table row always has, and `Squad::form` reads the squad back out of that same result
   afterward.
-- **Arrival hex assignment is first-squad-member-to-first-patch-hex, in grid order** -- `.grid`'s
-  `Joint` bitmask carries no per-slot "who goes where" information, so there is no data-driven
-  alternative. **Facing is always a fixed `0.0`** (world `+Z`) for the same reason: unlike an
-  ordinary `SpawnEntry::direction` cell, nothing about a crossing point carries a heading at all.
-  Neither is verified against a live original capture -- recon budget for `HumanLandingManager`'s
-  actual placement algorithm was not spent (see the "interactive, not automatic" note above).
+- **CLOSED by `U5` (2026-08-22): arrival hex and arrival facing are DRAWN, the way the original
+  draws them.** Both used to be this port's own inventions and are no longer:
+  - **Hex** -- `logic::squad::land` calls the same seat-picker the ordinary spawn pass calls
+    (`spawn_runtime::draw_free_hex` ≙ slot 8, `sub_515B80`), over the crossing patch itself:
+    `[ДИЗ 0x51097C…0x510980]`, and `[ДИЗ 0x5107E8…0x5107F1 + 0x51097F]` shows the candidate list is
+    the crossing-point vector out of the event payload -- i.e. exactly what the port passes as
+    `landing_hexes`. The picker's own behaviour is proven by execution: `oracle/gold/
+    spawn_cell_draw.tsv` (task `U2`), 39 of 39 rows.
+  - **Facing** -- one draw of the engine's REAL stream times 2π, i.e. a full turn in radians:
+    `[ДИЗ 0x51098A…0x5109F6]`, with `[0x702B50]` = `0x30000000` = 2⁻³¹ and `[0x684A04]` =
+    `0x40C90FDB` = `6.2831855` read straight out of the image.
+  - **Order per body: hex first (integer stream), then facing (one real draw)** -- the same order
+    the ordinary spawn pass uses.
+  ⛔ The old wording -- "first-squad-member-to-first-patch-hex, in grid order" and "facing is always
+  a fixed `0.0`" -- was true until `U5` and is false now. What REMAINS unproven here is narrower and
+  worth keeping in mind: there is no diff-oracle on `sub_5107C0` itself, so "exactly two draws, in
+  that order" is disassembler-read, not execution-proven, and `HumanLandingManager`'s interactive
+  path (see the note above) is still unexplored.
+  - **Still this port's own call, inside that:** the radians→degrees conversion (the port stores
+    `facing_degrees`; the original hands slot 11 radians), and the width of the "is this hex free"
+    test. On the last one the original does NOT use a constant -- it asks the body itself
+    (`[ДИЗ 0x510971]` slot 3 of the body object, pushed at `0x510977`), and what that slot yields
+    for a human was not read. The port passes "centre only", which for a human is the same answer.
 - **Overflow (squad larger than the landing patch) is never exercised by the shipped corpus** -- the
   smallest measured patch is 6 hexes (`transitions.rs`'s own module doc), the largest squad this
   port ever forms is 3 -- but the task brief requires it not lose anybody regardless, so
@@ -1680,16 +1705,38 @@ in `logic::squad`'s own module doc; the divergences worth recording here:
     real-corpus collisions between a landing squad and a destination's own population, at every
     squad size this corpus ever forms or forces into overflow -- `tests/logic_squad.rs::a_landing_
     squad_never_shares_a_hex_with_the_destinations_own_ordinary_population`). `land` now takes the
-    SAME `&mut Occupancy` `level::scene::load_population`'s two ordinary spawn passes just built,
-    skips any landing hex it already marks claimed, and reuses the EXISTING
+    SAME `&mut Occupancy` as `level::scene::load_population`'s ordinary spawn pass -- and since U4
+    (2026-08-22) it draws from it FIRST, the spawn pass settling the map's own population around
+    the arrivals (`[ДИЗ]` `sub_54DD60`: `0x54E267` puts the squad-reseat event on the bus,
+    `0x54E294` only then calls the population pass). It
+    skips any landing hex the set already marks claimed, and reuses the EXISTING
     `nearest_unclaimed_hexes` overflow fallback for the shortfall -- one mechanism now covers both
     "squad bigger than the patch" and "patch partly occupied already", not two. Proven with
     real shipped grid data by deliberately pre-claiming a real crossing hex
     (`tests/logic_squad.rs::a_squad_skips_a_real_landing_hex_already_claimed_by_an_ordinary_body`)
     and, at the `level::scene::load_population` integration boundary the organic corpus cannot
     reach, by a hand-built two-hex grid combined with `h_house`'s REAL spawn table
-    (`level/scene.rs::tests::an_arriving_squad_does_not_land_on_a_hex_the_destinations_own_
-    population_already_claimed`) -- both fail on the pre-fix code and pass on the fixed code.
+    (`level/scene.rs::tests::an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_
+    only_hex`, renamed from `an_arriving_squad_does_not_land_on_a_hex_...` when U4 flipped which
+    side gets displaced) -- both fail on the pre-fix code and pass on the fixed code.
+- **⭐ NEW, `U5` (2026-08-22): where the original THROWS, this port seats the body anyway.** When
+  slot 8 finds no free hex for an arriving body, the original does not skip that body and does not
+  carry on down the squad -- it **crashes the handler**: `[ДИЗ 0x510984 je 0x510a81]` lands on
+  `0x510AC4 call 0x403B20` (build an `mll::debug` exception), `0x510AE0 call 0x63FB92`
+  (`_CxxThrowException`), `0x510AE5 cc` (`int3`, no return); the message string is `0x68FC3C`
+  `'UsualLevelEnter: '` and it points at `sub_5107C0`. The engine treats "no hex for an arriving
+  body" as an impossible data state, not as a working branch.
+  **This port does a third thing**: it seats the body on the nearest still-unclaimed hex to the
+  patch's centroid (`nearest_unclaimed_hexes`) and draws its facing from the same stream. Copying
+  the original literally would mean either losing a squad member across a level transition or
+  bringing the game down, and neither is acceptable in a port whose squad IS the save game. **Never
+  observed on shipped data:** every crossing patch is wider than any squad this package forms.
+  - **Consequence that IS a real loss, and it is this port's own too:** if the WHOLE destination
+    grid has no free hex left, `land` stops and **the rest of the squad does not arrive**. The
+    original cannot reach this state (it has already thrown by then). Not reachable on shipped data
+    either -- every shipped grid is orders of magnitude larger than any squad -- but if it ever
+    happens the missing bodies are NAMED in `load_population`'s diagnostics rather than vanishing
+    quietly (`level::scene::load_population`, `squad: ...`).
 - **A one-way crossing (no declared `entry_N` back, 7 of the corpus's 87 shipped-to-shipped exits)
   still lands the squad SOMEWHERE**: `squad::land` receives an empty `landing_hexes` slice in this
   case (`Incoming::landing_point: None`) and falls back to the WHOLE destination grid's own
@@ -6241,3 +6288,47 @@ writes_target_name`, `level::banners`). Здесь только то, что о�
   геометрия. Парная клавиша `Tab` (слот 21) перенесена буквально.
 * ⚠️ **Очередь подписей у порта не падает.** `sub_45B010` на 129-й записи бросает
   `CasusImprovisus`; порт просто перестаёт добавлять (`level::banners::QUEUE_LIMIT`).
+
+## U8 (2026-08-22) — источники звука карты: формула перенесена буквально, но она зависит от частоты кадров
+
+Порт впервые читает узлы `general/floors/*/sound/*` (`sub_41FED0`) и играет их: зацикленные
+заводит активация уровня (`sub_420A50`), случайные — покадровый тик (`sub_4210E0`).
+Разбор — `docs/audit/2026-08-22-level-sounds.md`.
+
+* ⛔ **Срабатывание случайных источников привязано к КАДРУ, а не к времени, и это расхождение
+  порта, хотя формула перенесена буква в букву.** `[ДИЗ 0x421163…0x421180]`: каждый кадр на
+  каждый случайный источник берётся `r = rand()/32767`, и звук идёт, если
+  `(часы − срок) > sqrt(r) × период`. То есть это не «раз в период», а «первый кадр, на котором
+  выпало достаточно малое `r`». **Число попыток в секунду равно частоте кадров**, а она у порта
+  своя — оригинал под `wine` и порт на wgpu не совпадают ни на одной машине.
+  Отсюда два следствия, и второе тяжелее первого:
+  1. **Карта шумит чаще или реже, чем у оригинала.** Чем выше частота кадров, тем больше попыток
+     на ту же секунду и тем раньше в среднем срабатывает источник.
+  2. **⚠️ Общий поток `rand()` крутится с другой скоростью.** У игры он ОДИН на всё
+     (`crate::logic::rng`'s `CRT_STATE`), и звук карты тратит его каждый кадр:
+     `[ДАН]` на `sewer` это 20 лишних бросков на кадр, на `redhot` — 25 (больше всех
+     в поставке), на `factory` — 19.
+     Всё, что тянет числа следом — реплики отряда, выбор образцов, картинка экрана загрузки, —
+     пойдёт другой последовательностью, чем у оригинала на той же карте.
+* **Почему не «починено».** Любая подгонка формулы (бросок раз в N секунд, накопитель времени,
+  один бросок на период) была бы выдумкой: в оригинале жребий стоит внутри кадрового обхода без
+  всякого шага логики. Честное исправление — фиксированный шаг логики для всего уровня, которого
+  у порта нет. Так что формула оставлена буквальной, а расхождение названо здесь и в
+  `level::sounds::LevelSounds::tick`.
+* **Что расхождением НЕ является.** Разброс стартов при активации от частоты кадров не зависит
+  (один бросок на источник, `[ДИЗ 0x420C84]`) и стоит в конце загрузки, ровно как шаг 4
+  `sub_402990` — поэтому слепок расстановки он не двигает.
+* ⚠️ **Запись без свойства `Type`** у оригинала роняет загрузку исключением `var_not_found`
+  (`sub_429D60`); порт считает её непрочитанной и грузит карту дальше. `[ДАН]` на поставке `Type`
+  есть у всех 233 записей, так что развилка живая только для модификаций.
+* ⚠️ **Неразборчивое значение `Frequency`**: `sub_422090` оставляет в поле мусор со стека, порт
+  берёт умолчание `1.0`. Тоже решение порта. `[ДАН]` в поставке все 200 значений разбираются.
+* **Мёртвый код оригинала перенесён как мёртвый, а не выброшен.** Третья проверка типа сравнивает
+  `random2d` повторно (`[ДИЗ 0x438B7C]` и `0x438BA1` толкают один литерал `0x683744`), поэтому
+  код `4` — «зацикленный 3D» — не производится никогда, и вместе с ним мертвы пресет
+  `lodinamiccycled` (3D) и ветка задания положения зацикленному голосу. Обе ветки написаны в
+  `level::sounds` буквально; проверка `the_type_string_maps_to_two_three_and_five_and_never_to_four`
+  стережёт, чтобы порт не начал выдавать `4` сам.
+* **Ошибка резки имён по `##` перенесена вместе с ошибкой.** `sub_438CF0` вычитает позицию дважды
+  и на последнем куске может обрезать имя. `[ДАН]` на девяти записях поставки с `##` (до 25 имён)
+  это не срабатывает ни разу, но у модификации может.

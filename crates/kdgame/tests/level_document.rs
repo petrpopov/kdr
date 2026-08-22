@@ -1,4 +1,4 @@
-use kdgame::level::document::{EffectPlacement, LevelDocument, LevelErrorKind};
+use kdgame::level::document::{EffectPlacement, LevelDocument, LevelErrorKind, SoundPlacement};
 use mll_core::io::ObinStream;
 use storage::Repository;
 use vis::algebra::Matrix3;
@@ -1432,4 +1432,260 @@ fn the_projective_column_of_a_record_divides_the_effect_position() {
     assert!((p[0] - 0.5).abs() < 1e-6, "{p:?}");
     assert!((p[1] - 0.5).abs() < 1e-6, "{p:?}");
     assert!((p[2] - 0.5).abs() < 1e-6, "{p:?}");
+}
+
+// ---------------------------------------------------------------------------
+// U8: источники звука уровня, `general/floors/*/sound/*` (`sub_41FED0`).
+// Разбор снят дизассемблером в `docs/audit/2026-08-22-level-sounds.md`.
+// ---------------------------------------------------------------------------
+
+/// Тело записи источника звука: свойства, затем ровно 64 байта матрицы.
+/// `[ДИЗ 0x41FED0]` — `operator>>` вынимает свойства, потом `read(поток, буфер, 64)`.
+fn sound_payload(properties: &[(&str, &str)], world: [f32; 16]) -> Vec<u8> {
+    let mut writer = ObinStream::new();
+    writer.write_u32(properties.len() as u32);
+    for (key, value) in properties {
+        writer.write_cstr(key);
+        writer.write_cstr(value);
+    }
+    for value in world {
+        writer.write_bytes(&value.to_le_bytes());
+    }
+    writer.into_bytes()
+}
+
+/// Тот же каркас карты, что у `fixture_with_object`, но с узлом `sound` вместо `object`.
+fn fixture_with_sound(payload: Vec<u8>) -> Vec<u8> {
+    let shared = entry(
+        "shared",
+        1,
+        vec![],
+        vec![entry(
+            "mesh",
+            1,
+            vec![],
+            vec![entry("0", 0, repository(), vec![])],
+        )],
+    );
+    let general = entry(
+        "general",
+        1,
+        vec![],
+        vec![
+            shared,
+            entry("conditions", 0, vec![], vec![]),
+            entry("basis", 0, vec![], vec![]),
+            entry(
+                "floors",
+                1,
+                vec![],
+                vec![entry(
+                    "floor1",
+                    1,
+                    vec![],
+                    vec![entry(
+                        "sound",
+                        1,
+                        vec![],
+                        vec![entry("sound0", 0, payload, vec![])],
+                    )],
+                )],
+            ),
+            entry("grass", 0, vec![], vec![]),
+            entry("objects", 0, vec![], vec![]),
+        ],
+    );
+    let transient = entry(
+        "transient",
+        1,
+        vec![],
+        vec![entry(
+            "floors",
+            1,
+            vec![],
+            vec![entry(
+                "floor1",
+                1,
+                vec![],
+                vec![entry(
+                    "basis",
+                    1,
+                    vec![],
+                    vec![entry("mesh", 0, repository(), vec![])],
+                )],
+            )],
+        )],
+    );
+    let root = entry("root", 1, vec![], vec![general, transient]);
+    let mut writer = ObinStream::new();
+    writer.write_u32(1);
+    writer.write_u32(0);
+    writer.write_u32(1);
+    write_entry(&mut writer, &root);
+    writer.into_bytes()
+}
+
+fn only_sound(properties: &[(&str, &str)], world: [f32; 16]) -> SoundPlacement {
+    let bytes = fixture_with_sound(sound_payload(properties, world));
+    let doc = LevelDocument::parse("sound", &bytes).expect("источник звука разбирается");
+    assert_eq!(doc.sound_placements.len(), 1, "ровно один источник");
+    assert!(doc.deferred_sound_placements.is_empty());
+    doc.sound_placements.into_iter().next().unwrap()
+}
+
+/// Обычная запись поставки: одно имя, тип и период.
+#[test]
+fn a_level_sound_source_carries_its_name_type_and_period() {
+    let mut world = identity();
+    world[12..15].copy_from_slice(&[10.0, 20.0, 3.0]);
+    let placement = only_sound(
+        &[
+            ("Frequency", "42"),
+            ("Sound", "levels\\redhot\\car"),
+            ("Type", "random2d"),
+            ("floor", "1"),
+            ("name", "sound0"),
+            ("object", "sound"),
+        ],
+        world,
+    );
+    assert_eq!(placement.path, "root/general/floors/floor1/sound/sound0");
+    assert_eq!(placement.names, vec!["levels\\redhot\\car".to_string()]);
+    assert_eq!(placement.kind, SoundPlacement::RANDOM_2D);
+    assert!((placement.frequency - 42.0).abs() < 1e-6);
+    assert_eq!(placement.floor, Some(1));
+    assert!(placement.is_random() && placement.is_flat() && !placement.is_cycled());
+}
+
+/// `[ДИЗ 0x438C3F]` `movss xmm0, [0x68210c]` — байты `00 00 80 3F`, то есть `1.0`.
+/// `[ДАН]` без `Frequency` в поставке идут 33 записи из 233.
+#[test]
+fn a_sound_source_without_a_frequency_falls_back_to_one_second() {
+    let placement = only_sound(
+        &[("Sound", "ambient/downtown"), ("Type", "cycled2d")],
+        identity(),
+    );
+    assert!((placement.frequency - 1.0).abs() < 1e-6);
+    assert_eq!(placement.kind, SoundPlacement::CYCLED_2D);
+    assert!(placement.is_cycled() && placement.is_flat() && !placement.is_random());
+}
+
+/// Три кода типа — и то, что «зацикленный 3D» (`4`) получить нечем: третья проверка
+/// оригинала сравнивает `random2d` ПОВТОРНО (`[ДИЗ 0x438B7C]` и `0x438BA1` толкают один
+/// литерал `0x683744`).
+#[test]
+fn the_type_string_maps_to_two_three_and_five_and_never_to_four() {
+    let code = |value: &str| only_sound(&[("Sound", "a"), ("Type", value)], identity()).kind;
+    assert_eq!(code("random"), 2);
+    assert_eq!(code("random2d"), 3);
+    assert_eq!(code("cycled2d"), 5);
+    // `stricmp`, а не сравнение байтов.
+    assert_eq!(code("RaNdOm2D"), 3);
+    // Незнакомая строка -> `1`: запись читается, но не звучит никогда.
+    assert_eq!(code("cycled"), 1);
+    assert_eq!(code(""), 1);
+    for value in ["random", "random2d", "cycled2d", "cycled", "loop3d", ""] {
+        assert_ne!(
+            code(value),
+            SoundPlacement::CYCLED_3D,
+            "код 4 недостижим: {value}"
+        );
+    }
+}
+
+/// `[ДИЗ 0x438CF0]` режет имя по `##`. `[ДАН]` в поставке таких записей девять, до 25 имён.
+#[test]
+fn a_sound_name_is_cut_by_the_double_hash_and_empty_pieces_are_dropped() {
+    let placement = only_sound(
+        &[("Sound", "one##two####three"), ("Type", "random")],
+        identity(),
+    );
+    assert_eq!(
+        placement.names,
+        vec!["one".to_string(), "two".into(), "three".into()]
+    );
+    assert_eq!(placement.source, "one##two####three");
+}
+
+/// ⛔ **Обрезающий случай резки по `##` — тот самый, ради которого перенос сделан буквально.**
+///
+/// `sub_438CF0` (`0x438CF0`) вычитает позицию ДВАЖДЫ: `[ДИЗ 0x438D9E]` `mov ebx, eax` +
+/// `[ДИЗ 0x438DA0]` `sub ebx, esi` кладут в `ebx` ДЛИНУ остатка, а следующая пара
+/// `[ДИЗ 0x438DA6]` `mov eax, ebx` / `[ДИЗ 0x438DA8]` `sub eax, esi` вычитает позицию ещё раз.
+/// Длина последнего куска выходит `размер - 2 × позиция`.
+///
+/// На `"a##bcdefghij"` (12 байт): разделитель на 1, первый кусок `"a"`, позиция становится `3`.
+/// Дальше `##` не находится, `ebx = 12 - 3 = 9`, длина куска `9 - 3 = 6` — и последнее имя
+/// обрезается до `"bcdefg"`, шесть байт из девяти.
+///
+/// ⛔ **Эта строка — единственное, что отличает перенос от наивной резки.** Подстановка
+/// `raw.split("##").filter(|piece| !piece.is_empty())` проходит ВСЕ остальные проверки, включая
+/// корпусную (`[ДАН]` на девяти записях поставки с `##` обе резки совпадают), и краснеет только
+/// здесь. Разбор — `docs/audit/2026-08-22-level-sounds.md` §7.
+#[test]
+fn the_double_hash_cut_truncates_the_last_name_exactly_as_the_original_does() {
+    let placement = only_sound(&[("Sound", "a##bcdefghij"), ("Type", "random")], identity());
+    assert_eq!(
+        placement.names,
+        vec!["a".to_string(), "bcdefg".into()],
+        "последнее имя обязано быть ОБРЕЗАННЫМ: наивная резка дала бы `bcdefghij`"
+    );
+
+    // Тот же случай на границе, где второе вычитание уходит в минус и `substr` зажимает длину
+    // по остатку: имя выходит ЦЕЛЫМ. Обе половины ошибки, а не одна.
+    let placement = only_sound(
+        &[("Sound", "abcdefghij##k"), ("Type", "random")],
+        identity(),
+    );
+    assert_eq!(
+        placement.names,
+        vec!["abcdefghij".to_string(), "k".into()],
+        "позиция 12 > размера 13 пополам -> длина отрицательна -> кусок целиком"
+    );
+}
+
+/// Источник сидит в ЦЕНТРЕ ящика редактора, как и эффект: `[ДИЗ 0x438C71]` толкает
+/// `(0.5, 0.5, 0.5)` через матрицу записи (`sub_41A4B0`).
+#[test]
+fn a_level_sound_source_sits_at_the_centre_of_its_box() {
+    let placement = only_sound(
+        &[("Sound", "a"), ("Type", "random")],
+        [
+            0.0, 4.0, 0.0, 0.0, //
+            -2.0, 0.0, 0.0, 0.0, //
+            0.0, 0.0, 6.0, 0.0, //
+            10.0, 20.0, 30.0, 1.0,
+        ],
+    );
+    let p = placement.position();
+    assert!((p[0] - 9.0).abs() < 1e-5, "{p:?}");
+    assert!((p[1] - 22.0).abs() < 1e-5, "{p:?}");
+    assert!((p[2] - 33.0).abs() < 1e-5, "{p:?}");
+}
+
+/// `Sounds` -> `Sound` -> `sounds` -> `sound`: порядок проверок оригинала.
+/// `[ДАН]` поставка пишет только `Sound` (217) и `sound` (16).
+#[test]
+fn the_sound_name_key_is_looked_up_in_the_originals_four_spellings() {
+    for key in ["Sounds", "Sound", "sounds", "sound"] {
+        let placement = only_sound(&[(key, "x/y"), ("Type", "random")], identity());
+        assert_eq!(placement.names, vec!["x/y".to_string()], "ключ {key}");
+    }
+    // Порядок: `Sounds` бьёт `sound`.
+    let placement = only_sound(
+        &[("sound", "late"), ("Sounds", "first"), ("Type", "random")],
+        identity(),
+    );
+    assert_eq!(placement.names, vec!["first".to_string()]);
+}
+
+/// Запись без `Type` в оригинале роняет загрузку исключением `var_not_found`
+/// (`[ПСК 0x429D60]`). Порт вместо этого считает её непрочитанной — как и эффект без
+/// свойства `Effect`.
+#[test]
+fn a_sound_record_without_a_type_is_counted_as_deferred_instead_of_failing_the_load() {
+    let bytes = fixture_with_sound(sound_payload(&[("Sound", "a")], identity()));
+    let doc = LevelDocument::parse("no-type", &bytes).expect("уровень всё равно грузится");
+    assert!(doc.sound_placements.is_empty());
+    assert_eq!(doc.deferred_sound_placements.len(), 1);
 }

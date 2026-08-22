@@ -329,15 +329,17 @@ fn resolve_items(entry: &SpawnEntry, rng: &mut Lehmer) -> Vec<(&'static str, Vec
 }
 
 /// Which of a [`Grid`]'s hexes already carry a placed body — shared, by construction, across
-/// EVERY caller that can put a body on a hex: `level::scene::load_population`'s own spawn pass
-/// ([`populate_into`]), [`crate::logic::squad::land`] (a carried-in squad must not sit down on a
-/// hex the level's own ordinary population already claimed), and any later scripted spawn
-/// (`PoL::SpawnAct`, once it exists — the original runs it against the LIVE map, not a fresh set).
+/// EVERY caller that can put a body on a hex: [`crate::logic::squad::land`] (a carried-in squad,
+/// which on a level load claims its crossing hexes FIRST), `level::scene::load_population`'s own
+/// spawn pass ([`populate_into`], which then has to settle the map's own population around them),
+/// and any later scripted spawn (`PoL::SpawnAct` — the original runs it against the LIVE map, not
+/// a fresh set).
 ///
 /// **Why a shared set, when the original's real per-body "is this hex free" check
 /// (`sub_54C000`'s vtable slot 8) has no recovered body:** the original never visibly seats two
-/// bodies on one hex, across either of these two axes (a later spawn, or a squad arriving on
-/// top of a level's own population) — so SOME state must survive across whatever separate calls
+/// bodies on one hex, across either of these two axes (a later spawn, or a level's own population
+/// settling around an already-seated arriving squad) — so SOME state must survive across whatever
+/// separate calls
 /// the original's own factory makes for them, even though which state and how it is threaded
 /// through is not recon-recovered. This is this port's own engineering reconstruction of that
 /// implied shared state, not a measured fact: a single [`Occupancy`] set, threaded explicitly by
@@ -384,6 +386,19 @@ impl Occupancy {
 /// return "nobody sits down"
 /// ```
 ///
+/// ⭐ **Оба цикла и расход жребия сняты ИСПОЛНЕНИЕМ байтов** (2026-08-22, задача U2): золотая
+/// таблица `crates/kdgame/oracle/gold/spawn_cell_draw.tsv` гоняет `0x515B80` целиком — от пролога
+/// до `ret 0xc`, вместе с настоящим `0x515BA1 call 0x510C20`, — подменяя только проверку «клетка
+/// годится» (слот 9). Ею доказано, что первый цикл делает РОВНО `count` случайных попыток, что
+/// второй цикл (`0x515BF0`) идёт сплошняком от нуля, и что зона из ОДНОЙ клетки не тратит жребия
+/// вовсе. Дифф с портом — `crates/kdgame/tests/oracle_spawn_cell.rs` через
+/// [`probe_order_for_tests`]; генератор — `tools/gen_gold_spawn_cell.py`.
+///
+/// Оттуда же ещё одно поведение, которое здесь не воспроизводится, потому что у порта нет
+/// приёмника-аргумента: в первом цикле оригинал кладёт кандидата в приёмник ДО проверки
+/// (`0x515BB0`), поэтому в ветке «ничего не нашлось» там остаётся последняя случайная клетка.
+/// Читателем результата это не используется — итог различают по возвращаемому флагу.
+///
 /// **This replaces a documented guess with the recovered algorithm.** Until M10 this port took the
 /// zone's hexes in grid order and handed out the first free one, which [`Occupancy`]'s own doc
 /// still calls "this port's own engineering reconstruction" — and grid order is precisely why the
@@ -394,7 +409,11 @@ impl Occupancy {
 /// дизассемблером 2026-08-21** (прежняя запись «всегда только центр» была неполной и стоила
 /// проекту слипшихся автобусов вступительной сцены).
 ///
-/// Четвёртый аргумент слота 8 — код размера, и три загрузчика секций передают его по-разному:
+/// **Третий** аргумент слота 8 — код размера, и три загрузчика секций передают его по-разному.
+/// (Аргументов на стеке три — `{вектор клеток зоны, приёмник клетки, код размера}`, — а сам объект
+/// приходит четвёртым, в `ecx`; разбор порядка и байты — в доке
+/// [`crate::logic::squad::land`], `[ДИЗ 0x510977…0x51097F]`. До 2026-08-22 здесь стояло
+/// «четвёртый»: `ecx` считали позицией стека.)
 ///
 /// | секция | загрузчик | что передаёт |
 /// |---|---|---|
@@ -407,7 +426,7 @@ impl Occupancy {
 /// ```asm
 /// 0x0054ea6e  mov  ecx, dword ptr [eax + 0x30]      ; размер из записи tech.txt
 /// 0x0054ea71  mov  dword ptr [ebp - 0x1dc], ecx
-/// 0x0054eabd  push dword ptr [ebp - 0x1dc]          ; 4-й аргумент = размер
+/// 0x0054eabd  push dword ptr [ebp - 0x1dc]          ; 3-й аргумент = размер
 /// 0x0054eae1  call eax                              ; слот 8 = sub_515B80
 /// ```
 ///
@@ -424,7 +443,9 @@ impl Occupancy {
 /// пересекались. Замер владельца по оригиналу: такого не бывает никогда.
 ///
 /// Каждая попытка тратит один жребий [`Lehmer::next_below`] — это поток оригинала, не надбавка.
-fn draw_free_hex(
+/// ⚠️ `pub(crate)`, а не приватна, ровно ради одного второго вызывающего: [`crate::logic::squad::land`]
+/// (`U5`, `[ДИЗ 0x51096F]` — обработчик пересадки зовёт ТОТ ЖЕ слот 8). Наружу пакета не выходит.
+pub(crate) fn draw_free_hex(
     zone_hexes: &[usize],
     occupied: &Occupancy,
     rng: &mut Lehmer,
@@ -448,6 +469,37 @@ fn draw_free_hex(
         }
     }
     zone_hexes.iter().copied().find(|&hex| fits(hex))
+}
+
+/// Последовательность клеток, которую [`draw_free_hex`] опрашивает на зоне из `count` клеток,
+/// где годной считается только `free` (или ни одна, если `free` вне диапазона), — ровно то,
+/// что снимает золотая таблица `spawn_cell_draw.tsv` заглушкой предиката оригинала.
+///
+/// Повторяет структуру [`draw_free_hex`] шаг в шаг; адреса оригинала и их разбор — в её доке.
+/// Существует ради дифф-теста: сама [`draw_free_hex`] отдаёт только ИТОГ, а расходится с
+/// оригиналом в первую очередь ПОРЯДОК опроса и число потраченных жребиев.
+#[must_use]
+pub fn probe_order_for_tests(count: usize, free: usize, rng: &mut Lehmer) -> Vec<usize> {
+    // Структура повторяет `draw_free_hex` один в один: тот же `saturating` перевод размера
+    // зоны в число вариантов жребия, те же два цикла, тот же ранний выход. Отличается ровно
+    // предикатом — вместо `Occupancy` и следа габарита здесь «годна только `free`», потому что
+    // в таблице предикат оригинала тоже подменён.
+    let draws = u32::try_from(count).unwrap_or(u32::MAX);
+    let mut probed = Vec::new();
+    for _ in 0..count {
+        let hex = rng.next_below(draws) as usize;
+        probed.push(hex);
+        if hex == free {
+            return probed;
+        }
+    }
+    for hex in 0..count {
+        probed.push(hex);
+        if hex == free {
+            return probed;
+        }
+    }
+    probed
 }
 
 fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
@@ -719,20 +771,29 @@ pub fn populate(
 
 /// Turns a level's spawn table into placed characters against its grid, drawing from (and adding
 /// to) a caller-supplied [`Occupancy`] rather than starting fresh — this is what lets separate
-/// seatings of the same map (`level::scene::load_population`'s spawn pass and then
-/// [`crate::logic::squad::land`]) agree on which hexes are already taken, instead of each
-/// independently claiming the same hex for two different bodies. [`populate`] is the same
+/// seatings of the same map ([`crate::logic::squad::land`] first, then
+/// `level::scene::load_population`'s spawn pass) agree on which hexes are already taken, instead of
+/// each independently claiming the same hex for two different bodies. [`populate`] is the same
 /// function starting from an empty [`Occupancy`] of its own.
 ///
 /// # Zone and space bookkeeping
 ///
-/// **Which hex a zone hands out is not recovered from the original** (the task brief's own
-/// UNRESOLVED note: the factory's zone-to-hex slot is a vtable call with no RTTI name). This port
-/// takes [`Grid::regions`]'s hex list for the entry's zone IN GRID ORDER and hands out the first
-/// hex not yet marked claimed in `occupied` — by ANY earlier body, from ANY earlier call sharing
-/// this same [`Occupancy`] — so two entries (or two calls) sharing a zone compete for the same
-/// hexes in table/call order, matching the original's "does this hex still have room" per-body
-/// check as closely as a port can without the real slot-choice algorithm.
+/// ⛔ **Прежняя редакция этого абзаца УСТАРЕЛА и вычеркнута 2026-08-22 (задача `U9`):**
+/// ~~«Which hex a zone hands out is not recovered from the original (the factory's zone-to-hex
+/// slot is a vtable call with no RTTI name). This port takes `Grid::regions`'s hex list IN GRID
+/// ORDER and hands out the first hex not yet claimed…»~~ — неверно и по знанию, и по коду.
+///
+/// **Жребий клетки восстановлен.** `sub_515B80` (слот 8 `EntityBuilder`) прочитан целиком, а
+/// задача `U2` сняла его поведение **исполнением байтов**: голдены
+/// `crates/kdgame/oracle/gold/spawn_cell_draw.tsv`, порт сошёлся на всех 39 строках
+/// (дифф — `crates/kdgame/tests/oracle_spawn_cell.rs`). Разбор алгоритма и адресов — в доке
+/// [`draw_free_hex`], которую этот цикл и зовёт: ровно `zone.len()` случайных попыток
+/// (`0x515BA1 call 0x510C20` на каждую), затем сплошной проход от нуля (`0x515BF0`).
+/// Грид-порядок остался только ВТОРЫМ проходом, как в оригинале, а не единственным правилом.
+///
+/// Общая [`Occupancy`] по-прежнему делится между вызовами ([`crate::logic::squad::land`], затем
+/// спавн-проход `level::scene::load_population`), поэтому две записи или два вызова на одной зоне
+/// соперничают за одни и те же клетки — это и есть проверка оригинала «есть ли на клетке место».
 ///
 /// For each entry that passes [`phase_matches`] and whose `people` name resolves
 /// ([`person_is_known`] — unresolved names push [`SpawnProblem::UnknownPerson`] and place nothing,
@@ -742,7 +803,8 @@ pub fn populate(
 ///   [`SpawnEntry::dont_spawn_if_no_space`] is set (the original gates BOTH its "zone not found"
 ///   and "no space" `spawnerr.log` branches on this same flag — see the task brief);
 /// * otherwise up to `quantity` bodies — **as adjusted for the difficulty**,
-///   [`difficulty_respawner_adjust`] — are placed, one per still-free hex, in grid order; if fewer
+///   [`difficulty_respawner_adjust`] — are placed, one per still-free hex, each hex drawn by
+///   [`draw_free_hex`] (`sub_515B80`), not taken in grid order; if fewer
 ///   than that many hexes were free, the shortfall pushes [`SpawnProblem::NoSpace`] unless
 ///   `dont_spawn_if_no_space` is set. The flag never changes how many bodies actually get a hex —
 ///   only whether the shortfall is reported — matching `sub_54C000`'s per-body "no free hex: this
@@ -803,11 +865,60 @@ pub fn populate_into_with_difficulty(
     )
 }
 
+/// Порядок, в котором расстановка обходит секции таблицы — **техника, люди, торговцы**.
+///
+/// `[ДИЗ]` хвост `sub_549BC0`: три вызова подряд, `0x549C89 call 0x54E3B0` (техника),
+/// `0x549C93 call 0x54C000` (люди), `0x549C9D call 0x54D270` (торговцы). Порядок держится
+/// ИСПОЛНЕНИЕМ, а не чтением: `crates/kdgame/oracle/gold/spawn_section_order.tsv` снята
+/// заглушками этих трёх адресов.
+///
+/// `[ДАН]` в файлах игры секции лежат в порядке СТРОК ФАЙЛА — люди, техника, торговцы, то есть
+/// первые две переставлены относительно кода, — и до 2026-08-22 порт шёл по файлу. Разница видна
+/// там, где машина и человек делят зону: техника проверяет годность на весь свой след, поэтому
+/// севшая первой забирает другие клетки.
+pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Section::Traders];
+
 /// `sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE
 /// rule list, seating whatever survives both. The two public entries of the original's spawner
 /// differ in exactly those two arguments and in nothing else, so they differ here in exactly those
 /// two arguments too — [`populate_into_with_difficulty`] (level load, slot 11) and
 /// [`spawn_by_sys_id`] (`spawnz`, slot 12).
+///
+/// ⭐ **Проход один, но обходов таблицы три** — по одному на секцию, в порядке [`SECTION_ORDER`].
+/// `sub_549BC0` строит три объекта-загрузчика и зовёт их подряд, каждый со СВОИМ обходом строк.
+///
+/// `[ДИЗ]` **что доказано байтами: во все три вызова уходят одни и те же ЧЕТЫРЕ значения** —
+/// не три, и что именно каждое из них означает, НЕ установлено:
+/// * `[ebp+0x14]` → `ebx` (`0x549C39`) пишется в каждый из трёх объектов — `0x549C4C`,
+///   `0x549C5F`, `0x549C72`;
+/// * `[ebp+0x10]` → `edi` (`0x549C3C`) — туда же: `0x549C4F`, `0x549C62`, `0x549C75`;
+/// * `[ebp+8]` → `esi` и `[ebp+0xC]` → `edi` (перезагружаются на `0x549C7D`/`0x549C7A`) идут
+///   аргументами `push edi; push esi` перед КАЖДЫМ вызовом: `0x549C80`/`0x549C81`,
+///   `0x549C8E`/`0x549C8F`, `0x549C98`/`0x549C99`.
+///
+/// ⚠️ Отсюда следует ровно одно: у трёх обходов общее состояние есть. КАКОЕ именно — вопрос
+/// открытый, и ставить в соответствие этим четырём значениям занятость клеток, поток жребия и
+/// накопитель товара НЕЛЬЗЯ. Про поток жребия это к тому же почти наверняка неверно: генератор
+/// оригинала глобальный (`dword_702B44`, см. [`crate::logic::rng`]), и общий он не потому, что
+/// его передали аргументом.
+///
+/// ⭐ **А вот у ПОРТА** общими на все три обхода сделаны именно `occupied`, `rng` и
+/// `trader_stock` — это утверждение о нашем коде, оно верное и видно прямо ниже. С байтами оно
+/// совместимо, но ими не доказано.
+///
+/// `[ДИЗ]` **порядок строк ВНУТРИ секции — прямой, от нулевой строки вверх.** У всех трёх
+/// загрузчиков это один и тот же счётчик: он же индекс строки, уходящий в разборщик ячейки
+/// `sub_4B77C0`, и растёт он на единицу за оборот.
+///
+/// * `sub_54C000` (люди): счётчик `edi` в `[ebp-0x3BC]`, `0x54C39D push edi` →
+///   `0x54C3A4 call 0x4B77C0`, `0x54D023 inc edi`, обратная дуга `0x54D02E jl 0x54C394`;
+/// * `sub_54D270` (торговцы): `edi` в `[ebp-0x1EC]`, `0x54D5C9 push edi` →
+///   `0x54D5D0 call 0x4B77C0`, `0x54DB8F inc edi`, дуга `0x54DB9A jl 0x54D5C0`;
+/// * `sub_54E3B0` (техника): `ebx` в `[ebp-0x1F4]`, `0x54E6C9 push ebx` →
+///   `0x54E6D0 call 0x4B77C0`, `0x54ED9B inc ebx`, дуга `0x54EDA6 jl 0x54E6C0`.
+///
+/// Дуга во всех трёх случаях `jl`/вверх при `счётчик < число строк` — то есть индекс растёт
+/// монотонно от нуля, и никакого обратного или переставленного обхода нет.
 ///
 /// See [`populate_into`] for the zone/space bookkeeping and [`SpawnRules`] for the rule protocol.
 fn populate_with_rules(
@@ -830,96 +941,109 @@ fn populate_with_rules(
     // (`crate::logic::trade::DeadTraders`'s own doc). Wiring the source is a change of ARGUMENT.
     let dead_traders = DeadTraders::new();
 
-    for entry in &table.entries {
-        if !phase_matches(&entry.phase, phase) {
-            continue;
-        }
-        if dead_traders.blocks(entry) {
-            continue;
-        }
-        // The rule list speaks first, exactly as `0x54C4D4` runs it before anything is seated: a
-        // record a veto rule claims places nothing and never reaches the zone lookup below.
-        let Some(wanted) = rules.quantity_for(entry) else {
-            continue;
-        };
-        if !person_is_known(people, entry.section, &entry.people) {
-            problems.push(SpawnProblem::UnknownPerson {
-                record: entry.record,
-                person: entry.people.clone(),
-            });
-            continue;
-        }
-        let Some(zone_hexes) = regions.get(entry.zone.as_str()) else {
-            if !entry.dont_spawn_if_no_space {
-                problems.push(SpawnProblem::UnknownZone {
+    for section in SECTION_ORDER {
+        for entry in table
+            .entries
+            .iter()
+            .filter(|entry| entry.section == section)
+        {
+            if !phase_matches(&entry.phase, phase) {
+                continue;
+            }
+            if dead_traders.blocks(entry) {
+                continue;
+            }
+            // The rule list speaks first, exactly as `0x54C4D4` runs it before anything is
+            // seated: a record a veto rule claims places nothing and never reaches the zone
+            // lookup below.
+            let Some(wanted) = rules.quantity_for(entry) else {
+                continue;
+            };
+            if !person_is_known(people, entry.section, &entry.people) {
+                problems.push(SpawnProblem::UnknownPerson {
+                    record: entry.record,
+                    person: entry.people.clone(),
+                });
+                continue;
+            }
+            let Some(zone_hexes) = regions.get(entry.zone.as_str()) else {
+                if !entry.dont_spawn_if_no_space {
+                    problems.push(SpawnProblem::UnknownZone {
+                        record: entry.record,
+                        zone: entry.zone.clone(),
+                    });
+                }
+                continue;
+            };
+
+            // M10: тело из `tech.txt` стоит не на одной своей клетке -- `small` накрывает семь,
+            // `huge`/`large` девятнадцать (`TechSize::occupied_rings`). Это ЗАНЯТИЕ клеток, оно
+            // растёт у любой техники.
+            let rings = people
+                .tech
+                .get(&entry.people)
+                .map_or(0, |tech| tech.size.occupied_rings());
+
+            // ⭐ А вот ширина ПРОВЕРКИ «клетка свободна» -- по СЕКЦИИ: у людей и торговцев
+            // загрузчик передаёт слоту 8 сентинел `4` (только центр), у техники -- код размера из
+            // `tech.txt`, и тогда проверяется весь след. Разбор в `draw_free_hex`.
+            //
+            // ⛔ Прежняя редакция этого комментария гласила «the seat TEST stays centre-only,
+            // because that is what the original does» -- это устарело 2026-08-21, когда
+            // `sub_54E3B0` разобрали и увидели, что размер он передаёт. Код под комментарием уже
+            // тогда делал правильно; текст правится задачей `U3`.
+            let test_rings = match entry.section {
+                Section::Vehicles => rings,
+                Section::People | Section::Traders => 0,
+            };
+
+            let mut spawned = 0u32;
+            while spawned < wanted {
+                let Some(hex) = draw_free_hex(zone_hexes, occupied, rng, grid, test_rings) else {
+                    break;
+                };
+                for cell in footprint_hexes(grid, hex, rings) {
+                    occupied.claim(cell);
+                }
+                let facing_degrees = resolve_direction(&entry.direction, rng);
+                let items = resolve_items(entry, rng);
+                // `TraderThingFactory` (`sub_54A260`), called by the trader spawner as the body is
+                // seated: ten sections of the trader's own `traders.txt` column, each row
+                // rolled for presence and quantity off THIS stream. A `traders` row whose column
+                // the table does not carry throws `CasusImprovisus` in the original; this port
+                // records no stock and seats the body anyway, the same "keep going" discipline
+                // the rest of this loop uses.
+                let stock = match entry.section {
+                    Section::Traders => people
+                        .traders
+                        .get(&entry.people)
+                        .map(|trader| trade::assortment(trader, rng)),
+                    Section::People | Section::Vehicles => None,
+                };
+                if let Some(stock) = stock {
+                    trader_stock.insert(placed.len(), stock);
+                }
+                placed.push(PlacedCharacter {
+                    person: entry.people.clone(),
+                    section: entry.section,
+                    hex,
+                    position: grid.hexes[hex].center,
+                    facing_degrees,
+                    team: entry.team.clone(),
+                    label: entry.label.clone(),
+                    record: entry.record,
+                    items,
+                });
+                spawned += 1;
+            }
+            if spawned < wanted && !entry.dont_spawn_if_no_space {
+                problems.push(SpawnProblem::NoSpace {
                     record: entry.record,
                     zone: entry.zone.clone(),
+                    wanted,
+                    placed: spawned,
                 });
             }
-            continue;
-        };
-
-        // M10: a `tech.txt` body stands on more than its own cell -- a `small` vehicle covers seven
-        // and a `huge`/`large` one nineteen (`TechSize::occupied_rings`). Only the CLAIM grows:
-        // the seat TEST stays centre-only, because that is what the original does (see
-        // `draw_free_hex`).
-        let rings = people
-            .tech
-            .get(&entry.people)
-            .map_or(0, |tech| tech.size.occupied_rings());
-
-        // ⭐ Ширина проверки «клетка свободна» — по СЕКЦИИ: у людей и торговцев загрузчик передаёт
-        // сентинел `4` (центр), у техники — код размера из `tech.txt`. Разбор в `draw_free_hex`.
-        let test_rings = match entry.section {
-            Section::Vehicles => rings,
-            Section::People | Section::Traders => 0,
-        };
-
-        let mut spawned = 0u32;
-        while spawned < wanted {
-            let Some(hex) = draw_free_hex(zone_hexes, occupied, rng, grid, test_rings) else {
-                break;
-            };
-            for cell in footprint_hexes(grid, hex, rings) {
-                occupied.claim(cell);
-            }
-            let facing_degrees = resolve_direction(&entry.direction, rng);
-            let items = resolve_items(entry, rng);
-            // `TraderThingFactory` (`sub_54A260`), called by the trader spawner as the body is
-            // seated: ten sections of the trader's own `traders.txt` column, each row rolled for
-            // presence and quantity off THIS stream. A `traders` row whose column the table does
-            // not carry throws `CasusImprovisus` in the original; this port records no stock and
-            // seats the body anyway, the same "keep going" discipline the rest of this loop uses.
-            let stock = match entry.section {
-                Section::Traders => people
-                    .traders
-                    .get(&entry.people)
-                    .map(|trader| trade::assortment(trader, rng)),
-                Section::People | Section::Vehicles => None,
-            };
-            if let Some(stock) = stock {
-                trader_stock.insert(placed.len(), stock);
-            }
-            placed.push(PlacedCharacter {
-                person: entry.people.clone(),
-                section: entry.section,
-                hex,
-                position: grid.hexes[hex].center,
-                facing_degrees,
-                team: entry.team.clone(),
-                label: entry.label.clone(),
-                record: entry.record,
-                items,
-            });
-            spawned += 1;
-        }
-        if spawned < wanted && !entry.dont_spawn_if_no_space {
-            problems.push(SpawnProblem::NoSpace {
-                record: entry.record,
-                zone: entry.zone.clone(),
-                wanted,
-                placed: spawned,
-            });
         }
     }
 
@@ -1605,6 +1729,62 @@ mod tests {
                 draw_free_hex(&zone, &occupied, &mut rng, &grid, 0),
                 Some(3),
                 "the one free hex must be found whatever the draws did (seed {seed})"
+            );
+        }
+    }
+
+    /// ⭐ **Связывает золотую таблицу с РАБОЧЕЙ функцией.** Дифф-оракл
+    /// (`crates/kdgame/tests/oracle_spawn_cell.rs`) сверяет с таблицей шов
+    /// [`probe_order_for_tests`], а не [`draw_free_hex`]: шов лежит в этом же файле, но это
+    /// ВТОРАЯ реализация того же алгоритма. Без этого теста порча самой [`draw_free_hex`]
+    /// (скажем, `0..count` на `0..count - 1`) прошла бы молча — соседние проверки пиннят либо
+    /// итоговую клетку, либо попадание с первой попытки, а точных клеток по фиксированному зерну
+    /// не сверяет ни одна. Здесь обе реализации сводятся к одной строке таблицы: зона `0..count`,
+    /// занято всё, кроме годной клетки, и сверяются И итог, И конечное состояние генератора.
+    ///
+    /// Живёт в модуле, а не рядом с диффом, потому что [`draw_free_hex`] не выходит за пакет
+    /// (`pub(crate)`, и второй её вызывающий — [`crate::logic::squad::land`]): делать её публичной
+    /// ради проверки — расширять поверхность пакета без нужды.
+    #[test]
+    fn the_gold_table_binds_draw_free_hex_itself_and_not_only_the_probe() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("oracle/gold/spawn_cell_draw.tsv");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let rows: Vec<Vec<String>> = text
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .skip(1) // шапку сверяет разборщик дифф-теста
+            .map(|line| line.split('\t').map(str::to_owned).collect())
+            .collect();
+        assert!(rows.len() >= 39, "таблица усохла: {} строк", rows.len());
+        for row in rows {
+            let seed: u32 = row[1].parse().expect("зерно");
+            let count: usize = row[2].parse().expect("размер зоны");
+            let free: Option<usize> = (row[3] != "none").then(|| row[3].parse().expect("клетка"));
+            let last_probe: usize = row[5].rsplit(',').next().expect("опросы").parse().unwrap();
+            let rng_after: u32 = row[8].parse().expect("состояние потока");
+            let label = format!("{} seed={seed} count={count} free={:?}", row[0], free);
+
+            let grid = grid_of(count, 1);
+            let zone: Vec<usize> = (0..count).collect();
+            let mut occupied = Occupancy::new(count);
+            for hex in zone.iter().copied().filter(|hex| Some(*hex) != free) {
+                occupied.claim(hex);
+            }
+            let mut rng = Lehmer::with_states(seed, seed);
+            let seat = draw_free_hex(&zone, &occupied, &mut rng, &grid, 0);
+
+            assert_eq!(seat, free, "{label}: итог рабочей функции");
+            assert_eq!(
+                seat,
+                seat.map(|_| last_probe),
+                "{label}: итог обязан быть ПОСЛЕДНЕЙ опрошенной клеткой"
+            );
+            assert_eq!(
+                rng,
+                Lehmer::with_states(rng_after, seed),
+                "{label}: состояние генератора после рабочей функции"
             );
         }
     }

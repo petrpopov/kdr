@@ -35,6 +35,20 @@
 //!    balance, then [`hex_budget`] decides whether another hex is affordable — in that order
 //!    (`sub_5BBA40`), so the walk stops holding `MP mod price`, which is NOT burned: it stays
 //!    available for a turn or a `use`.
+//! 0. **Сразу после расстановки уровня** оригинал одним махом пересчитывает ход ВСЕМ существам:
+//!    `[ДИЗ 0x50DBC0…0x50DC17]` обход реестра по маске `0x700` (итератор `sub_516550` +
+//!    `sub_5205F0`/`sub_5206F0`, аргументы `0xFF`, `0x3B0000`), и каждому найденному —
+//!    `push [edx]` / `call 0x527570`, то есть рассылка сообщения-объекта `0x690D58` через слот
+//!    `+0x10` таблицы методов существа.
+//!
+//!    **У порта отдельного такого шага НЕТ, и он не нужен** — сверено чтением кода 2026-08-22
+//!    (задача `U9`). `[ВЫВ]` свежезагруженная карта несёт полные очки хода САМА ПО СЕБЕ: поле
+//!    `current_mp` каждого тела инициализируется прямо при постройке населения —
+//!    `crates/kdgame/src/level/scene.rs`, `load_population`:
+//!    `current_mp: movement.as_ref().map(|movement| movement.turn_start_mp)`. То есть тело
+//!    рождается ровно с тем числом, которое ему выдал бы шаг 1. `None` стоит только там, где
+//!    порт очков хода не ведёт вовсе (техника `tech.txt`, торговцы, отсутствующий
+//!    `unit_inv.txt`) — и там пересчитывать нечего. Задача по этому расхождению НЕ заводится.
 //! 4. **There is no maximum stored anywhere.** The original's own HUD (`sub_56C440`) calls
 //!    `sub_5165F0` afresh every frame as the denominator of the MP bar, so the bar's SCALE drifts
 //!    with the backpack's weight mid-turn. Anything in this port that wants a "of how much" number

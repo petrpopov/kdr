@@ -164,6 +164,239 @@ impl EffectPlacement {
     }
 }
 
+/// Источник звука `general/floors/*/sound/*` — то, чем карта шумит сама по себе: гул улицы,
+/// капли, сирена вдалеке.
+///
+/// `[ДИЗ 0x420CA5]` `add ebx, 0x48` — запись занимает **72 байта**, и обход вектора уровня идёт
+/// именно этим шагом. `[ДИЗ 0x421123]` `mov edi, [ebx+0x8e0]` / `[ДИЗ 0x421129]`
+/// `cmp edi, [ebx+0x8e4]` — вектор лежит в поле уровня `+0x8E0`.
+///
+/// Форма записи в архиве — брат [`EffectPlacement`]: свойства строками, затем ровно 64 байта
+/// матрицы. `[ПСК 0x41FED0]`: `mll::utils::operator>>` вынимает свойства узла, следом
+/// `basic_istream::read(поток, буфер, 64)`. `[ДАН]` у всех 233 записей поставки хвост после
+/// свойств равен ровно 64 байтам.
+///
+/// Разбор одной записи — `sub_4387F0` (`0x4387F0`), полный разбор в
+/// `docs/audit/2026-08-22-level-sounds.md`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundPlacement {
+    /// Полный путь записи в архиве, включая имя узла.
+    pub path: String,
+    /// Сырое значение свойства имени, до резки по `##` — поле записи `+0x0C`.
+    pub source: String,
+    /// Имена файлов после резки `sub_438CF0` (`0x438CF0`) — поле записи `+0x00`.
+    ///
+    /// Пусто, когда запись не несёт ни одного из четырёх написаний ключа: у оригинала строка
+    /// `+0x0C` остаётся пустой, вектор — тоже, и `sub_438560` возвращает саму пустую строку.
+    pub names: Vec<String>,
+    /// Код типа — поле записи `+0x1C`. Это БИТОВАЯ МАСКА, см. [`Self::FLAG_FLAT`].
+    pub kind: u32,
+    /// Период `Frequency` — поле записи `+0x20`. `[ДИЗ 0x438C3F]` `movss xmm0, [0x68210c]`,
+    /// байты `00 00 80 3F`: умолчание ровно `1.0`.
+    pub frequency: f32,
+    /// Свойство `floor`, когда оно есть и число. Оригинал источники звука по этажам не режет;
+    /// метка хранится ради диагностики, как и у [`EffectPlacement::floor`].
+    pub floor: Option<u32>,
+    /// Матрица записи. Положение источника — НЕ строка переноса, а центр ящика:
+    /// [`SoundPlacement::position`].
+    pub world: Matrix3,
+}
+
+impl SoundPlacement {
+    /// Бит 1 — «плоский» (без положения в мире). `[ДИЗ 0x420AAD]` `mov al, [ebx+0x1c]` +
+    /// `[ДИЗ 0x420AB2]` `and al, 1`; сохранённый байт потом выбирает пресет
+    /// (`[ДИЗ 0x420B0E]` `cmove esi, edi`) и в тике — тоже (`[ДИЗ 0x42118F]`
+    /// `test byte [edi+0x1c], 1`).
+    pub const FLAG_FLAT: u32 = 1;
+    /// Бит 2 — «случайный»: играет покадровый тик. `[ДИЗ 0x421140]` `test byte [edi+0x1c], 2`.
+    pub const FLAG_RANDOM: u32 = 2;
+    /// Бит 4 — «зацикленный»: заводится один раз при активации уровня.
+    /// `[ДИЗ 0x420AA3]` `test byte [ebx+0x1c], 4` / `je 0x420c74`.
+    pub const FLAG_CYCLED: u32 = 4;
+
+    /// `Type = random` — `[ДИЗ 0x438B73]` `mov dword [edi+0x1c], 2`.
+    pub const RANDOM_3D: u32 = Self::FLAG_RANDOM;
+    /// `Type = random2d` — `[ДИЗ 0x438B98]` `mov dword [edi+0x1c], 3`.
+    pub const RANDOM_2D: u32 = Self::FLAG_RANDOM | Self::FLAG_FLAT;
+    /// `Type = cycled2d` — `[ДИЗ 0x438BE8]`, где ветка «равно» даёт `5`.
+    pub const CYCLED_2D: u32 = Self::FLAG_CYCLED | Self::FLAG_FLAT;
+    /// ⛔ **Зацикленный 3D — код, которого разбор не выдаёт НИКОГДА.**
+    ///
+    /// Третья проверка типа сравнивает `random2d` повторно, тем же литералом, что и вторая, —
+    /// адреса и инструкции у [`sound_type_code`]. Из-за этого мертвы две вещи оригинала: плоский
+    /// пресет выбирается зацикленному всегда, а ветка, задающая зацикленному голосу положение в
+    /// мире, не выполняется ни разу (`crate::level::sounds`'s `start_cycled`).
+    ///
+    /// Константа заведена не «на будущее», а чтобы проверке было на что сослаться: если
+    /// когда-нибудь порт начнёт выдавать `4`, он разойдётся с оригиналом.
+    pub const CYCLED_3D: u32 = Self::FLAG_CYCLED;
+    /// Незнакомая строка типа. `[ДИЗ 0x438BDE]` `neg/sbb/and 0xfffffffc/add 5` — при несовпадении
+    /// `cycled2d` получается ровно `1`. Ни бита «случайный», ни бита «зацикленный»: такая запись
+    /// читается, но не звучит никогда.
+    pub const SILENT: u32 = Self::FLAG_FLAT;
+
+    /// Положение источника: ЦЕНТР ящика записи, а не строка переноса матрицы.
+    ///
+    /// `[ДИЗ 0x438C71]` кладёт три раза `0x3f000000` (= `0.5`) и зовёт `0x41A4B0` с матрицей
+    /// записи; результат уходит в `+0x28…+0x30` (`[ДИЗ 0x438C99]`). То же самое, что делает
+    /// `sub_4385F0` для эффекта, — и та же причина считать преобразование целиком, а не
+    /// прибавлять `0.5`: наклонённый или растянутый ящик модификации оригинал озвучит из своего
+    /// настоящего центра.
+    #[must_use]
+    pub fn position(&self) -> [f32; 3] {
+        transform_point(&self.world, [0.5, 0.5, 0.5])
+    }
+
+    /// Плоский ли источник — бит 1 кода типа.
+    #[must_use]
+    pub fn is_flat(&self) -> bool {
+        self.kind & Self::FLAG_FLAT != 0
+    }
+
+    /// Случайный ли — бит 2 ([`Self::FLAG_RANDOM`]). Такие играет покадровый тик уровня.
+    #[must_use]
+    pub fn is_random(&self) -> bool {
+        self.kind & Self::FLAG_RANDOM != 0
+    }
+
+    /// Зацикленный ли — бит 4. Такие заводит активация уровня `sub_420A50`.
+    #[must_use]
+    pub fn is_cycled(&self) -> bool {
+        self.kind & Self::FLAG_CYCLED != 0
+    }
+}
+
+/// Код типа по строке свойства `Type`, `[ДИЗ 0x438B57 … 0x438BE8]` дословно:
+///
+/// ```text
+/// 0x438b57  push 0x68373c   ; "random"      -> 0x438b73  mov [edi+0x1c], 2
+/// 0x438b7c  push 0x683744   ; "random2d"    -> 0x438b98  mov [edi+0x1c], 3
+/// 0x438ba1  push 0x683744   ; "random2d" ЕЩЁ РАЗ -> 0x438bbd  mov [edi+0x1c], 5   (недостижимо)
+/// 0x438bc6  push 0x683750   ; "cycled2d"    -> равно 5, иначе 1
+/// ```
+///
+/// Третьей проверки здесь нет как ветки кода: она не может сработать (тот же литерал, что и во
+/// второй), и живая ветка `else if` с недостижимым телом была бы ложью о порядке.
+/// Её след — [`SoundPlacement::CYCLED_3D`] и проверка, что этот код не выдаётся.
+///
+/// Сравнение — `stricmp`; для ASCII (а все значения поставки ASCII) это
+/// [`str::eq_ignore_ascii_case`].
+fn sound_type_code(value: &str) -> u32 {
+    if value.eq_ignore_ascii_case("random") {
+        SoundPlacement::RANDOM_3D
+    } else if value.eq_ignore_ascii_case("random2d") {
+        SoundPlacement::RANDOM_2D
+    } else if value.eq_ignore_ascii_case("cycled2d") {
+        SoundPlacement::CYCLED_2D
+    } else {
+        SoundPlacement::SILENT
+    }
+}
+
+/// Резка имени по `##` — `sub_438CF0` (`0x438CF0`), снятая дизассемблером, а не псевдокодом.
+///
+/// ```text
+/// 0x438d88  call find(строка, "##", esi)   ; esi = позиция
+/// 0x438d8e  mov  ebx, eax                  ;   ebx = ИНДЕКС разделителя
+/// 0x438d90  cmp  ebx, -1
+/// 0x438d98  call size(строка)              ; не нашлось ->
+/// 0x438d9e  mov  ebx, eax
+/// 0x438da0  sub  ebx, esi                  ;   ebx = ДЛИНА остатка (размер - позиция)
+/// 0x438da6  mov  eax, ebx
+/// 0x438da8  sub  eax, esi                  ; ДЛИНА КУСКА = ebx - позиция
+/// 0x438db3  call substr(строка, вывод, позиция, длина)
+/// 0x438dc9  test eax, eax / je             ; пустой кусок пропускается
+/// 0x438e1b  lea  esi, [ebx + eax]          ; позиция = ebx + размер("##") = ebx + 2
+/// ```
+///
+/// ⚠️ **У последнего куска длина считается неверно, и это поведение оригинала, а не описка
+/// порта.** Когда `##` больше не находится, `ebx` становится ДЛИНОЙ остатка, а вычитание
+/// `eax = ebx - позиция` вычитает позицию второй раз: длина выходит `размер - 2 × позиция`.
+/// При `2 × позиция > размер` она отрицательна, беззнаковый `substr` зажимает её по остатку
+/// строки, и кусок получается целым; иначе последнее имя ОБРЕЗАЕТСЯ.
+///
+/// `[ДАН]` на поставке это ни разу не проявляется: все девять записей с `##` (`dock`, `final`,
+/// `gigamarket`, `police_dept`, `reactor`, `service`, `spaceport`, `spaceport_temp`,
+/// `spacetrade`) дают ровно тот же список, что и обычная резка. Формула перенесена буквально,
+/// потому что модификация может попасть в обрезающий случай, а совпавшее поведение при
+/// выдуманном обосновании — дефект.
+///
+/// ⛔ Обрезающий случай СТЕРЕЖЁТ проверка
+/// `the_double_hash_cut_truncates_the_last_name_exactly_as_the_original_does`
+/// (`tests/level_document.rs`): `"a##bcdefghij"` -> `["a", "bcdefg"]`. Наивная резка
+/// (`raw.split("##").filter(непусто)`) даёт там `["a", "bcdefghij"]` и краснеет. Без этой строки
+/// «упрощение» проходило зелёным. Тот же разбор — `docs/audit/2026-08-22-level-sounds.md` §7.
+fn split_sound_names(raw: &str) -> Vec<String> {
+    /// Что оригинал держит в `ebx` между `0x438D8E` и `0x438DA8`.
+    ///
+    /// ⛔ **Тип заведён ровно ради того, чтобы разные величины назывались по-разному.** Ошибка
+    /// оригинала в том и состоит, что одно машинное слово хранит то ИНДЕКС разделителя, то ДЛИНУ
+    /// остатка, а следующая инструкция вычитает из него позицию, не разбирая, что там лежит.
+    /// Пока обе величины назывались одним именем, «упрощение» выражения выглядело безобидным.
+    enum InEbx {
+        /// `0x438D8E` `mov ebx, eax` после `find` — АБСОЛЮТНЫЙ индекс разделителя.
+        SeparatorAt(usize),
+        /// `0x438D9E`/`0x438DA0` `mov ebx, eax` + `sub ebx, esi` — ДЛИНА остатка, `размер - позиция`.
+        TailLength(usize),
+    }
+
+    const SEPARATOR: &[u8] = b"##";
+    // По байтам, а не по символам: у оригинала это `std::string`, и `find`/`substr` там считают
+    // байты. Значение приходит из архива через `from_utf8_lossy`, так что резать `&str` по
+    // произвольному смещению нельзя — граница символа не гарантирована.
+    let bytes = raw.as_bytes();
+    let size = bytes.len();
+    let mut out: Vec<String> = Vec::new();
+    let mut pos = 0usize;
+    loop {
+        let found = bytes[pos..]
+            .windows(SEPARATOR.len())
+            .position(|window| window == SEPARATOR);
+        let (in_ebx, last) = match found {
+            Some(offset) => (InEbx::SeparatorAt(pos + offset), false),
+            None => (InEbx::TailLength(size - pos), true),
+        };
+        // `0x438DA6`/`0x438DA8`: `mov eax, ebx` / `sub eax, esi` — позиция вычитается ВСЕГДА,
+        // независимо от того, что именно лежит в `ebx`. В хвостовой ветке там уже длина, и
+        // позиция вычитается второй раз: длина куска выходит `размер - 2 × позиция`.
+        let piece_length = match in_ebx {
+            InEbx::SeparatorAt(index) => index.checked_sub(pos),
+            InEbx::TailLength(length) => length.checked_sub(pos),
+        };
+        let end = match piece_length {
+            // `substr(позиция, длина)` берёт `min(длина, размер - позиция)`.
+            Some(length) => pos.saturating_add(length).min(size),
+            // Отрицательная длина у оригинала — беззнаковое огромное число, и `substr` зажимает
+            // его по остатку строки: кусок выходит целым.
+            //
+            // ⚠️ Эта же ветка — единственное, что закрывает панику среза `bytes[pos..end]`.
+            // «Очевидное» упрощение всей развилки до `in_ebx.min(size)` алгебраически верно
+            // ТОЛЬКО пока `in_ebx >= pos`; при `in_ebx < pos` оно даёт `end < pos`, и срез
+            // падает. Здесь этого не происходит потому, что `checked_sub` в таком случае
+            // возвращает `None`.
+            None => size,
+        };
+        let piece = &bytes[pos..end];
+        // `0x438DC9` `test eax, eax` / `je` — пустой кусок пропускается.
+        if !piece.is_empty() {
+            out.push(String::from_utf8_lossy(piece).into_owned());
+        }
+        if last {
+            break;
+        }
+        // `0x438E1B` `lea esi, [ebx + eax]`: позиция = `ebx` + размер(`"##"`), и снова
+        // независимо от того, что в `ebx` лежит.
+        pos = match in_ebx {
+            InEbx::SeparatorAt(index) => index,
+            InEbx::TailLength(length) => length,
+        } + SEPARATOR.len();
+        if pos >= size {
+            break;
+        }
+    }
+    out
+}
+
 /// A fully framed `.mllev` document.
 #[derive(Debug)]
 pub struct LevelDocument {
@@ -181,6 +414,13 @@ pub struct LevelDocument {
     /// [`Self::deferred_object_placements`] is: an effect that silently vanishes is light the
     /// original draws and this port does not.
     pub deferred_effect_placements: Vec<usize>,
+    /// Источники звука `root/general/floors/*/sound/*`, в порядке архива — вектор уровня `+0x8E0`.
+    pub sound_placements: Vec<SoundPlacement>,
+    /// По записи на каждый узел `sound`, который порт прочитать не смог, с числом хвостовых байт.
+    /// Считаются, а не выбрасываются молча, по той же причине, что и
+    /// [`Self::deferred_effect_placements`]: пропавший источник — это тишина там, где у оригинала
+    /// звук.
+    pub deferred_sound_placements: Vec<usize>,
     /// The trailing-record size of every `general/floors/*/object/*` entry too short to hold the
     /// static prefix, one entry per skipped placement. Empty on all 32 shipped maps.
     ///
@@ -481,6 +721,19 @@ fn is_static_object_path(path: &str) -> bool {
     )
 }
 
+/// Узел источника звука: `root/general/floors/<этаж>/sound/<имя>`. Брат [`is_effect_path`] —
+/// `[ПСК 0x41FED0]` ищет в дереве узел `general` -> `floors`, затем у каждого этажа `sound`.
+fn is_sound_path(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("root/general/floors/") else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(floor), Some("sound"), Some(name), None) if !floor.is_empty() && !name.is_empty()
+    )
+}
+
 fn is_effect_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("root/general/floors/") else {
         return false;
@@ -748,6 +1001,8 @@ struct Parser<'a> {
     deferred_object_placements: Vec<usize>,
     effect_placements: Vec<EffectPlacement>,
     deferred_effect_placements: Vec<usize>,
+    sound_placements: Vec<SoundPlacement>,
+    deferred_sound_placements: Vec<usize>,
     basis: Option<BasisGeometry>,
     lightmap: Option<LightmapAtlas>,
     sections: Vec<SectionRecord>,
@@ -773,6 +1028,8 @@ impl<'a> Parser<'a> {
             deferred_object_placements: Vec::new(),
             effect_placements: Vec::new(),
             deferred_effect_placements: Vec::new(),
+            sound_placements: Vec::new(),
+            deferred_sound_placements: Vec::new(),
             basis: None,
             lightmap: None,
             sections: Vec::new(),
@@ -872,6 +1129,8 @@ impl<'a> Parser<'a> {
             deferred_object_placements: self.deferred_object_placements,
             effect_placements: self.effect_placements,
             deferred_effect_placements: self.deferred_effect_placements,
+            sound_placements: self.sound_placements,
+            deferred_sound_placements: self.deferred_sound_placements,
             basis: self.basis,
             lightmap: self.lightmap,
             sections: self.sections,
@@ -993,6 +1252,31 @@ impl<'a> Parser<'a> {
                         .try_reserve(1)
                         .map_err(|_| allocation_error(&self.cursor))?;
                     self.deferred_object_placements.push(remainder);
+                }
+            }
+        }
+        if is_sound_path(&path) && kind == 0 && child_count == 0 {
+            let allocation_error = |cursor: &Cursor| {
+                cursor.error(
+                    &path,
+                    payload_start,
+                    LevelErrorKind::Allocation {
+                        resource: "sound placements",
+                    },
+                )
+            };
+            match self.parse_sound_placement(&path, payload_start, payload)? {
+                Ok(placement) => {
+                    self.sound_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.sound_placements.push(placement);
+                }
+                Err(remainder) => {
+                    self.deferred_sound_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.deferred_sound_placements.push(remainder);
                 }
             }
         }
@@ -1292,6 +1576,140 @@ impl<'a> Parser<'a> {
             system,
             floor,
             color,
+            world,
+        }))
+    }
+
+    /// Читает лист `general/floors/*/sound/*` — источник звука уровня.
+    ///
+    /// `Ok(Err(остаток))` означает «запись целая, но непригодная»: у неё нет свойства `Type` или
+    /// не хватает хвоста на матрицу. Такая запись СЧИТАЕТСЯ, а не выбрасывается молча.
+    ///
+    /// ⚠️ **Отличие от оригинала, названное вслух.** `[ПСК 0x429D60]` при отсутствии ключа
+    /// бросает исключение `var_not_found`, то есть у оригинала карта без `Type` вовсе не
+    /// грузится. `[ВЫВ]` Порт вместо падения считает запись непрочитанной — так же, как он
+    /// поступает с эффектом без свойства `Effect`: ронять загрузку карты из-за одного
+    /// неозвученного ящика — цена, которой оригинал не платит только потому, что его данные
+    /// делались вместе с ним. Это решение ПОРТА. `[ДАН]` на поставке ключ `Type` есть у всех 233
+    /// записей, так что развилка живая только для модификаций, и её счётчик виден в диагностике
+    /// загрузки уровня (`level::scene`, строка `sound source(s) unreadable`).
+    fn parse_sound_placement(
+        &self,
+        path: &str,
+        payload_start: usize,
+        payload: &[u8],
+    ) -> Result<Result<SoundPlacement, usize>, LevelError> {
+        let mut pos = 0usize;
+        let property_count =
+            read_object_u32(payload, &mut pos, self.cursor.level, path, payload_start)? as usize;
+        if property_count > MAX_OBJECT_PROPERTIES {
+            return Err(LevelError {
+                level: self.cursor.level.into(),
+                section: path.into(),
+                offset: payload_start,
+                kind: LevelErrorKind::ResourceLimit {
+                    resource: "sound placement properties",
+                    limit: MAX_OBJECT_PROPERTIES,
+                },
+            });
+        }
+        // `[ПСК 0x4387F0]` спрашивает имя ЧЕТЫРЬМЯ написаниями подряд и берёт первое найденное:
+        // `Sounds`, `Sound`, `sounds`, `sound`. Порядок держится этим массивом, а не порядком
+        // свойств в записи. `[ДАН]` поставка пишет только `Sound` (217 записей) и `sound` (16).
+        //
+        // `[ВЫВ]` **Что делает оригинал с ПОВТОРОМ одного ключа — не установлено, и адреса под
+        // это у меня нет.** Известно только, что обе его формы поиска идут через один помощник
+        // вида `lower_bound` (`[ПСК 0x429D60]` -> `sub_41AB70`, `[ПСК 0x421E30]` -> `sub_41B020`,
+        // дальше `_M_compare`), то есть до второго вхождения поиск не доходит по устройству
+        // поиска. Отсюда вывод — «побеждает первое», — но он вывод, а не чтение.
+        // `[ДАН]` в поставке ни одна из 233 записей не повторяет ключ, так что развилка
+        // недостижима на шипнутых картах и сверить её не с чем.
+        let mut spellings: [Option<String>; 4] = [None, None, None, None];
+        let mut type_value = None;
+        let mut frequency = None;
+        let mut floor = None;
+        for _ in 0..property_count {
+            let key = read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+            let value =
+                read_object_cstr(payload, &mut pos, self.cursor.level, path, payload_start)?;
+            // Ключи и значения у всех записей поставки ASCII; на модификации с CP1251 щадящий
+            // разбор оставляет значение читаемым вместо падения загрузки — как у эффекта.
+            let value = String::from_utf8_lossy(value);
+            let slot = match key {
+                b"Sounds" => Some(0),
+                b"Sound" => Some(1),
+                b"sounds" => Some(2),
+                b"sound" => Some(3),
+                _ => None,
+            };
+            if let Some(slot) = slot {
+                // ⚠️ Точная формулировка: побеждает первое вхождение ЭТОГО написания, а между
+                // написаниями порядок задаёт массив ниже, а не порядок свойств в записи.
+                if spellings[slot].is_none() {
+                    spellings[slot] = Some(value.into_owned());
+                }
+                continue;
+            }
+            match key {
+                b"Type" if type_value.is_none() => type_value = Some(value.into_owned()),
+                // `[ПСК 0x422090]` — `istringstream(значение) >> float`. При неразборчивой строке
+                // оригинал оставляет в поле мусор со стека; порт берёт умолчание `1.0`, как при
+                // отсутствующем ключе. `[ВЫВ]` Это решение ПОРТА, а не чтение оригинала:
+                // воспроизводить мусор со стека нечем и незачем.
+                b"Frequency" if frequency.is_none() => frequency = value.trim().parse::<f32>().ok(),
+                b"floor" if floor.is_none() => floor = value.parse::<u32>().ok(),
+                _ => {}
+            }
+        }
+        let remainder = payload.len().saturating_sub(pos);
+        let Some(type_value) = type_value else {
+            return Ok(Err(remainder));
+        };
+        if remainder < Matrix3::BYTES {
+            return Ok(Err(remainder));
+        }
+        let matrix_bytes = read_object_bytes(
+            payload,
+            &mut pos,
+            Matrix3::BYTES,
+            self.cursor.level,
+            path,
+            payload_start,
+        )?;
+        let world = Matrix3::from_le_bytes(matrix_bytes);
+        if !world.0.iter().all(|value| value.is_finite()) {
+            return Err(LevelError {
+                level: self.cursor.level.into(),
+                section: path.into(),
+                offset: payload_start + pos - Matrix3::BYTES,
+                kind: LevelErrorKind::NonFiniteObjectTransform,
+            });
+        }
+        let source = spellings.into_iter().flatten().next().unwrap_or_default();
+        // ⛔ **ОТРИЦАТЕЛЬНЫЙ период пропускается наверх намеренно — у оригинала его никто не
+        // проверяет.** Снято дизассемблером по всем трём местам, где период живёт:
+        // запись `[ДИЗ 0x438C4A]` `movss [edi+0x20], xmm0` — сразу после разбора, без `maxss`,
+        // `andps` и `comiss`; разброс старта `[ДИЗ 0x420C97 … 0x420CB5]` — `mulss`/`mulss`/`addss`,
+        // тоже без проверок; порог тика `[ДИЗ 0x421170 … 0x421180]` — `sqrtps`/`mulss`/`comiss`.
+        // Ни одной проверки знака во всей цепочке нет.
+        // `[ВЫВ]` Значит у оригинала запись с `Frequency -5` стреляет КАЖДЫЙ кадр: срок падает в
+        // прошлое, порог получается неположительным, а `+= период` уводит срок ещё дальше назад.
+        // Порт это повторяет. `[ДАН]` в поставке все 200 значений целые и положительные (от `1`
+        // до `166`), так что случай достижим только на модификации.
+        //
+        // Отсекается ТОЛЬКО нечисло. Это решение порта, и вот его граница: `parse::<f32>()`
+        // принимает написания `nan`/`inf`, которых поток `sub_422090` разобрать не может вовсе,
+        // — то есть такое значение у оригинала недостижимо, и «повторить» тут нечего.
+        // `[ВЫВ]` Оставлять `NaN` в поле опаснее, чем взять умолчание: он проходил бы сравнение
+        // тика иначе, чем `comiss` у оригинала.
+        let frequency = frequency.filter(|value| value.is_finite()).unwrap_or(1.0);
+        Ok(Ok(SoundPlacement {
+            path: path.into(),
+            names: split_sound_names(&source),
+            source,
+            kind: sound_type_code(&type_value),
+            frequency,
+            floor,
             world,
         }))
     }

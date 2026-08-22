@@ -3,7 +3,7 @@
 
 mod shipped_corpus;
 
-use kdgame::level::document::LevelDocument;
+use kdgame::level::document::{LevelDocument, SoundPlacement};
 use kdgame::level::effect_table::EffectTable;
 use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
 use kdgame::level::scene::GameScene;
@@ -1211,4 +1211,94 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
              instead of the box centre puts the swarm half a metre off the post"
         );
     }
+}
+
+/// ⭐ **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
+///
+/// Числа сняты своим разбором 32 карт и записаны в `docs/audit/2026-08-22-level-sounds.md` §8.
+/// Проверка нужна не ради самих чисел, а ради трёх утверждений, на которых стоит разбор:
+/// у каждой записи хвост ровно на матрицу, `Type` встречается только в трёх написаниях, а
+/// разделитель `##` в поставке ЕСТЬ (задание и отчёт разведки утверждали обратное).
+#[test]
+fn every_shipped_map_carries_its_own_sound_sources() {
+    let maps = maps_dir();
+    if !maps.is_dir() {
+        eprintln!("skip: canonical KDR level corpus unavailable");
+        return;
+    }
+
+    let mut total = 0usize;
+    let mut deferred = 0usize;
+    let mut maps_with_sound = 0usize;
+    let mut random_3d = 0usize;
+    let mut random_2d = 0usize;
+    let mut cycled_2d = 0usize;
+    let mut silent = 0usize;
+    let mut default_period = 0usize;
+    let mut multi_name = 0usize;
+    let mut longest_list = 0usize;
+
+    for path in map_files(&maps) {
+        let level = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .expect("UTF-8 map filename");
+        let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let document = LevelDocument::parse(level, &bytes)
+            .unwrap_or_else(|error| panic!("{level}: structural parse failed: {error}"));
+        if !document.sound_placements.is_empty() {
+            maps_with_sound += 1;
+        }
+        deferred += document.deferred_sound_placements.len();
+        for placement in &document.sound_placements {
+            total += 1;
+            match placement.kind {
+                SoundPlacement::RANDOM_3D => random_3d += 1,
+                SoundPlacement::RANDOM_2D => random_2d += 1,
+                SoundPlacement::CYCLED_2D => cycled_2d += 1,
+                SoundPlacement::SILENT => silent += 1,
+                other => panic!("{level}: неизвестный код типа {other}"),
+            }
+            assert_ne!(
+                placement.kind,
+                SoundPlacement::CYCLED_3D,
+                "{level}: «зацикленный 3D» получить нечем"
+            );
+            assert!(
+                placement.frequency.is_finite() && placement.frequency > 0.0,
+                "{level}: период {} у {}",
+                placement.frequency,
+                placement.path
+            );
+            if (placement.frequency - 1.0).abs() < f32::EPSILON {
+                default_period += 1;
+            }
+            assert!(
+                !placement.names.is_empty(),
+                "{level}: {} без имени файла",
+                placement.path
+            );
+            if placement.names.len() > 1 {
+                multi_name += 1;
+                longest_list = longest_list.max(placement.names.len());
+            }
+            assert!(
+                finite(&placement.position()),
+                "{level}: {} встал в нечисло",
+                placement.path
+            );
+        }
+    }
+
+    assert_eq!(total, 233, "источников звука на всю поставку");
+    assert_eq!(deferred, 0, "непрочитанных записей быть не должно");
+    assert_eq!(maps_with_sound, 32, "источники есть у КАЖДОЙ карты");
+    assert_eq!((random_3d, random_2d, cycled_2d), (104, 98, 31));
+    assert_eq!(silent, 0, "незнакомых значений `Type` в поставке нет");
+    // `[ДАН]` `Frequency` нет у 33 записей — они и уходят на умолчание `1.0`. Ещё одна запись
+    // пишет `Frequency 1` явно, поэтому счётчик умолчаний на единицу больше.
+    assert_eq!(default_period, 34);
+    // ⚠️ Ровно та находка, из-за которой резка по `##` перенесена буквально.
+    assert_eq!(multi_name, 9, "записей со списком имён");
+    assert_eq!(longest_list, 25, "самый длинный список — `police_dept`");
 }

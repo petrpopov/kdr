@@ -2,10 +2,10 @@
 //! and UNDUPLICATED on a destination's crossing patch, across every shipped transition
 //! (`tests/logic_transitions.rs`'s own 87-transition corpus, reused here by the same technique).
 //!
-//! `squad::land` takes no RNG at all (its own module doc: there is no shipped heading data to roll
-//! against, so every arriving member gets a fixed facing) -- so "deterministic at one seed" holds
-//! trivially, by construction, rather than needing a seed to hold it steady; this gate still checks
-//! it directly (`land` called twice, same input, same output) rather than just asserting it away.
+//! ⭐ **С `U5` `squad::land` берёт генератор** и разыгрывает им клетку и угол каждому приехавшему
+//! бойцу (`[ДИЗ 0x51096F…0x5109F6]`, разбор — в её собственном доке). Поэтому «повторяемо» здесь
+//! значит «при том же входе И той же позе генератора», и гейт проверяет это прямо: два вызова с
+//! одинаково заведённым [`Lehmer`] обязаны дать одинаковый ответ.
 
 use kdgame::logic::grid::Grid;
 use kdgame::logic::levels::LevelTable;
@@ -80,6 +80,12 @@ fn assets_and_table() -> Option<(Assets, LevelTable, Vec<String>)> {
     Some((assets, table, shipped))
 }
 
+/// Генератор с известными состояниями обоих потоков: `squad::land` с `U5` разыгрывает клетку и
+/// угол, и повторяемость держится ровно на том, что его заводят в одну и ту же позу.
+fn stream() -> Lehmer {
+    Lehmer::with_states(20_140, 9_001)
+}
+
 fn synthetic_squad(size: usize) -> Squad {
     Squad {
         members: (0..size)
@@ -131,9 +137,9 @@ fn h_house_forms_a_one_member_squad_from_its_own_spawn_table() {
 }
 
 /// End to end on real data: the one-member h_house squad lands on exactly the hex `arrival` +
-/// `CrossingPoints` independently say china_town's crossing point 3 is made of (a subset check --
-/// `land` picks the FIRST hex of the patch in grid order, which is a specific one of possibly
-/// several, so this only asserts membership, not which one).
+/// `CrossingPoints` independently say china_town's crossing point 3 is made of. Проверяется
+/// ПРИНАДЛЕЖНОСТЬ участку, а не конкретная клетка: клетку внутри участка выбирает жребий
+/// (`U5`, `[ДИЗ 0x51096F]`).
 #[test]
 fn the_h_house_squad_lands_on_china_towns_own_crossing_point_3() {
     let Some((assets, table, _shipped)) = assets_and_table() else {
@@ -153,7 +159,7 @@ fn the_h_house_squad_lands_on_china_towns_own_crossing_point_3() {
 
     let squad = synthetic_squad(1);
     let mut occupied = Occupancy::new(grid.hexes.len());
-    let placed = squad::land(&squad, &grid, &landing_hexes, &mut occupied);
+    let placed = squad::land(&squad, &grid, &landing_hexes, &mut occupied, &mut stream());
     assert_eq!(placed.len(), 1, "the squad must not be lost");
     assert!(
         landing_hexes.contains(&placed[0].hex),
@@ -188,7 +194,7 @@ fn a_squad_skips_a_real_landing_hex_already_claimed_by_an_ordinary_body() {
     occupied.claim(landing_hexes[0]);
 
     let squad = synthetic_squad(1);
-    let landed = squad::land(&squad, &grid, &landing_hexes, &mut occupied);
+    let landed = squad::land(&squad, &grid, &landing_hexes, &mut occupied, &mut stream());
     assert_eq!(landed.len(), 1, "the squad must not be lost");
     assert_ne!(
         landed[0].hex, landing_hexes[0],
@@ -263,6 +269,7 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
                     grid,
                     &landing_hexes,
                     &mut Occupancy::new(grid.hexes.len()),
+                    &mut stream(),
                 );
                 assert_eq!(
                     first.len(),
@@ -280,14 +287,16 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
                     destination_name,
                     source.name
                 );
-                // A fresh `Occupancy` each call, matching the first: this checks `land` itself is
-                // deterministic for the SAME inputs, not that two calls sharing one `Occupancy`
-                // agree (they would not -- the second would see the first's hexes as claimed).
+                // A fresh `Occupancy` each call, matching the first, И такой же свежий генератор:
+                // this checks `land` itself is deterministic for the SAME inputs, not that two
+                // calls sharing one `Occupancy` agree (they would not -- the second would see the
+                // first's hexes as claimed), и не что жребий повторяется сам по себе.
                 let second = squad::land(
                     &squad,
                     grid,
                     &landing_hexes,
                     &mut Occupancy::new(grid.hexes.len()),
+                    &mut stream(),
                 );
                 assert_eq!(
                     first, second,
@@ -316,6 +325,12 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
 /// corpus never happens to manufacture this exact collision (measured: always zero here), so this
 /// is a real-data regression net rather than proof the avoidance logic itself works -- that half is
 /// `a_squad_skips_a_real_landing_hex_already_claimed_by_an_ordinary_body`'s job, which forces one.
+///
+/// ⚠️ **Порядок здесь — НЕ порядок загрузки уровня.** С 2026-08-22 (`U4`) загрузка сажает
+/// приехавший отряд ПЕРВЫМ, а население — вокруг него (`[ДИЗ]` `sub_54DD60`: событие пересадки
+/// отряда уходит на шину по `0x54E267`, расстановка зовётся только по `0x54E294`; разбор — в доке
+/// `level::scene::load_population`). Эта проверка сознательно строит обратный порядок вручную:
+/// она сторожит свойство самой [`squad::land`] — «не садиться на занятое», — а не путь загрузки.
 #[test]
 fn a_landing_squad_never_shares_a_hex_with_the_destinations_own_ordinary_population() {
     let Some((assets, table, shipped)) = assets_and_table() else {
@@ -376,7 +391,7 @@ fn a_landing_squad_never_shares_a_hex_with_the_destinations_own_ordinary_populat
                     .collect();
 
                 let squad = synthetic_squad(size);
-                let landed = squad::land(&squad, grid, &landing_hexes, &mut occupied);
+                let landed = squad::land(&squad, grid, &landing_hexes, &mut occupied, &mut rng);
                 for body in &landed {
                     if ordinary_hexes.contains(&body.hex) {
                         collisions.push(format!(
