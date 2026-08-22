@@ -20478,11 +20478,50 @@ fn load_population(
                 .landing_point
                 .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
                 .unwrap_or_default();
+            // ⛔ `land` умеет сесть и без участка входа, но три причины пустого участка у неё
+            // неразличимы, а одна из трёх — ПОЛОМКА. Разделить их может только вызывающий: у него
+            // на руках и `landing_point`, и `diagnostics`.
+            //
+            // | `landing_point` | участок | что это |
+            // |---|---|---|
+            // | `None` | пуст | односторонний переход, 7 из 87 — известное свойство данных |
+            // | `Some(N)` | пуст | **точка входа объявлена, а сетка её клеток не несёт — битые данные** |
+            // | `Some(N)` | непуст | норма |
+            if let Some(point) = value.landing_point {
+                if landing_hexes.is_empty() {
+                    diagnostics.insert(format!(
+                        "squad: точка входа {point} объявлена переходом, но `{}`.grid не несёт ни \
+                         одной её клетки — отряд ({} чел.) сядет по запасному пути, у середины \
+                         сетки",
+                        grid.level,
+                        value.squad.len()
+                    ));
+                }
+            }
             // ⭐ U5: генератор ТОТ ЖЕ, что уйдёт в расстановку ниже. С 2026-08-22 `land` берёт из
             // него клетку и угол каждому приехавшему бойцу (`[ДИЗ 0x51096F…0x5109F6]`, разбор — в
             // доке `squad::land`), поэтому посадка, идущая первой, сдвигает поток жребиев
             // расстановки — как у оригинала, где оба обработчика тянут из одной пары `.data`.
-            squad::land(&value.squad, grid, &landing_hexes, &mut occupied, rng)
+            let landed = squad::land(&value.squad, grid, &landing_hexes, &mut occupied, rng);
+            // ⛔ `land` обрывается, когда свободных клеток не осталось на ВСЕЙ сетке, и остаток
+            // отряда не приезжает (её собственный док, раздел «Что здесь — решение ПОРТА»). На
+            // шипнутых данных недостижимо, но если случится — потерянные обязаны быть НАЗВАНЫ, а
+            // не раствориться в сводке.
+            if landed.len() < value.squad.len() {
+                let lost: Vec<&str> = value
+                    .squad
+                    .members
+                    .iter()
+                    .skip(landed.len())
+                    .map(|member| member.person.as_str())
+                    .collect();
+                diagnostics.insert(format!(
+                    "squad: на `{}` не осталось свободных клеток — не приехали: {}",
+                    grid.level,
+                    lost.join(", ")
+                ));
+            }
+            landed
         }
         None => Vec::new(),
     };
@@ -24856,17 +24895,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
              `squad::land`'s own marker)"
         );
         for placement in landed {
-            assert!(
-                (0.0..=360.0).contains(&placement.facing_degrees),
-                "приехавшее тело {:?} пришло с углом {} — жребий на полный оборот даёт только \
-                 `[0, 360]` (верх закрыт: `Lehmer::next_f32` замкнут на `1.0`)",
-                placement.sys_name,
-                placement.facing_degrees
-            );
+            // Сначала УЗКАЯ проверка: она называет конкретную поломку. Широкая идёт следом —
+            // иначе диапазоны не пересекаются, широкая срабатывает первой, и точного сообщения
+            // читатель не увидит никогда.
             assert!(
                 !(-540.0..=-210.0).contains(&placement.facing_degrees),
                 "приехавшее тело {:?} пришло с углом {} — это диапазон `facing_degrees_from_clock\
                  _hour`, то есть этот файл перевёл уже готовый угол ещё раз",
+                placement.sys_name,
+                placement.facing_degrees
+            );
+            assert!(
+                (0.0..=360.0).contains(&placement.facing_degrees),
+                "приехавшее тело {:?} пришло с углом {} — жребий на полный оборот даёт только \
+                 `[0, 360]` (верх закрыт: `Lehmer::next_f32` замкнут на `1.0`)",
                 placement.sys_name,
                 placement.facing_degrees
             );
