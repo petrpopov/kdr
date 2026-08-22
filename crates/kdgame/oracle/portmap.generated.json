@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 6118,
-  "distinct_addresses": 2844,
-  "distinct_symbols": 1980,
-  "wired_false": 104,
-  "verified_gold": 375,
-  "verified_test": 3029,
+  "entries": 6117,
+  "distinct_addresses": 2845,
+  "distinct_symbols": 1979,
+  "wired_false": 100,
+  "verified_gold": 371,
+  "verified_test": 3032,
   "verified_none": 2714,
   "unwired_logic_modules": [
    "flags",
@@ -14578,7 +14578,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:515",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -14776,7 +14776,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::spawn_runtime::DEFAULT_GAME_TYPE",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:551",
    "role": "The `game.type` value an install that has never touched the options screen plays at:",
    "verified": "test",
    "wired": true,
@@ -14787,7 +14787,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:515",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -15073,7 +15073,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "logic::spawn_runtime::DEFAULT_GAME_TYPE",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:539",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:551",
    "role": "The `game.type` value an install that has never touched the options screen plays at:",
    "verified": "test",
    "wired": true,
@@ -15084,7 +15084,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:515",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -21081,7 +21081,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:515",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -21092,7 +21092,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:546",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:558",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -21103,7 +21103,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -21114,7 +21114,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:605",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21125,7 +21125,7 @@
   {
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::populate_into_with_difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:818",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:830",
    "role": "[`populate_into`] with the difficulty stated instead of defaulted: every record's `quantity` is",
    "verified": "test",
    "wired": true,
@@ -21136,7 +21136,7 @@
   {
    "rva_fn": "sub_50D9A0",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -21147,7 +21147,7 @@
   {
    "rva_fn": "sub_50D9DC",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -21158,7 +21158,7 @@
   {
    "rva_fn": "sub_50D9EC",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:605",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21169,7 +21169,7 @@
   {
    "rva_fn": "sub_50D9F0",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:605",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21180,7 +21180,7 @@
   {
    "rva_fn": "sub_50D9F8",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:605",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21191,7 +21191,7 @@
   {
    "rva_fn": "sub_50DA6E",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:605",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21235,7 +21235,7 @@
   {
    "rva_fn": "sub_50E530",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:515",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -21357,7 +21357,7 @@
   {
    "rva_fn": "sub_50FD80",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:605",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -21723,25 +21723,13 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_510C20",
    "kind": "fn",
    "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_510C20",
-   "ours": "logic::spawn_runtime::probe_order_for_tests",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:462",
-   "role": "Последовательность клеток, которую [`draw_free_hex`] опрашивает на зоне из `count` клеток,",
-   "verified": "gold",
-   "wired": false,
-   "cited_as": "0x510C20",
-   "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_510C20",
@@ -22208,7 +22196,7 @@
   {
    "rva_fn": "sub_515B80",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -22217,40 +22205,37 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_515B80",
-   "ours": "logic::spawn_runtime::probe_order_for_tests",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:462",
-   "role": "Последовательность клеток, которую [`draw_free_hex`] опрашивает на зоне из `count` клеток,",
-   "verified": "gold",
-   "wired": false,
-   "cited_as": "0x515B80",
-   "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
-  },
-  {
    "rva_fn": "sub_515BA1",
-   "ours": "logic::spawn_runtime::probe_order_for_tests",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:462",
-   "role": "Последовательность клеток, которую [`draw_free_hex`] опрашивает на зоне из `count` клеток,",
-   "verified": "gold",
-   "wired": false,
+   "ours": "logic::spawn_runtime::draw_free_hex",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
+   "verified": "test",
+   "wired": true,
    "cited_as": "0x515BA1",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_515BB0",
+   "ours": "logic::spawn_runtime::draw_free_hex",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x515BB0",
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_515BF0",
-   "ours": "logic::spawn_runtime::probe_order_for_tests",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:462",
-   "role": "Последовательность клеток, которую [`draw_free_hex`] опрашивает на зоне из `count` клеток,",
-   "verified": "gold",
-   "wired": false,
+   "ours": "logic::spawn_runtime::draw_free_hex",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
+   "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
+   "verified": "test",
+   "wired": true,
    "cited_as": "0x515BF0",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_515C40",
@@ -33231,7 +33216,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::SpawnRules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:635",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
    "verified": "none",
    "wired": true,
@@ -33242,7 +33227,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::populate_with_rules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:845",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:857",
    "role": "`sub_549BC0` plus its three section loaders: one pass over the table with ONE phase and ONE",
    "verified": "none",
    "wired": true,
@@ -33253,7 +33238,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "logic::spawn_runtime::spawn_by_sys_id",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:716",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:728",
    "role": "⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of",
    "verified": "test",
    "wired": true,
@@ -33374,7 +33359,7 @@
   {
    "rva_fn": "sub_549F10",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:515",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -33385,7 +33370,7 @@
   {
    "rva_fn": "sub_549F10",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:546",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:558",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -33792,7 +33777,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:515",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -33935,7 +33920,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "logic::spawn_runtime::spawn_by_sys_id",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:716",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:728",
    "role": "⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of",
    "verified": "test",
    "wired": true,
@@ -33957,7 +33942,7 @@
   {
    "rva_fn": "sub_54BF90",
    "ours": "logic::spawn_runtime::Difficulty",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:515",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:527",
    "role": "The difficulty level `sub_50D980` scales a spawn record's `quantity` by — the config variable",
    "verified": "test",
    "wired": true,
@@ -33968,7 +33953,7 @@
   {
    "rva_fn": "sub_54BF90",
    "ours": "logic::spawn_runtime::Difficulty::from_config_int",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:546",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:558",
    "role": "Which [`Difficulty`] a raw `game.type` integer means (`sub_54BF90` stores it,",
    "verified": "test",
    "wired": true,
@@ -34068,7 +34053,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::SpawnRules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:635",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
    "verified": "none",
    "wired": true,
@@ -34079,7 +34064,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34090,7 +34075,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "logic::spawn_runtime::populate_into",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:783",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:795",
    "role": "Turns a level's spawn table into placed characters against its grid, drawing from (and adding",
    "verified": "test",
    "wired": true,
@@ -34101,7 +34086,7 @@
   {
    "rva_fn": "sub_54C4D4",
    "ours": "logic::spawn_runtime::SpawnRules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:635",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
    "verified": "none",
    "wired": true,
@@ -34112,7 +34097,7 @@
   {
    "rva_fn": "sub_54C600",
    "ours": "logic::spawn_runtime::SpawnRules",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:635",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:647",
    "role": "The rule list one spawn pass runs every table record through — ≙ the",
    "verified": "none",
    "wired": true,
@@ -34145,7 +34130,7 @@
   {
    "rva_fn": "sub_54D270",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34234,7 +34219,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "logic::spawn_runtime::spawn_by_sys_id",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:716",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:728",
    "role": "⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of",
    "verified": "test",
    "wired": true,
@@ -34245,7 +34230,7 @@
   {
    "rva_fn": "sub_54E3B0",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34256,7 +34241,7 @@
   {
    "rva_fn": "sub_54EA6E",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -34267,7 +34252,7 @@
   {
    "rva_fn": "sub_54EAE1",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -36251,7 +36236,7 @@
   {
    "rva_fn": "sub_55B250",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -36339,7 +36324,7 @@
   {
    "rva_fn": "sub_55B580",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -36691,7 +36676,7 @@
   {
    "rva_fn": "sub_55CB70",
    "ours": "logic::spawn_runtime::draw_free_hex",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:427",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:440",
    "role": "M10: every grid cell a body of `rings` footprint rings centred on `hex` would take —",
    "verified": "test",
    "wired": true,
@@ -41955,7 +41940,7 @@
   {
    "rva_fn": "sub_578FA0",
    "ours": "logic::spawn_runtime::difficulty_respawner_adjust",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:605",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:617",
    "role": "`GameLogicDetail::DifficultyRespawnerRule::Adjust` (`sub_50D980`): how many bodies a spawn",
    "verified": "test",
    "wired": true,
@@ -59902,7 +59887,7 @@
   {
    "rva_fn": "sub_630730",
    "ours": "logic::spawn_runtime::spawn_by_sys_id",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:716",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:728",
    "role": "⭐ The script's own way onto the map: `spawnz(X)` — ≙ vtable slot 12 `sub_54B490` of",
    "verified": "test",
    "wired": true,
@@ -62665,7 +62650,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -62984,7 +62969,7 @@
   {
    "rva_fn": "sub_682AB4",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -63359,7 +63344,7 @@
   {
    "rva_fn": "sub_683710",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -63514,7 +63499,7 @@
   {
    "rva_fn": "sub_6849D8",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -63756,7 +63741,7 @@
   {
    "rva_fn": "sub_685650",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
@@ -64197,7 +64182,7 @@
   {
    "rva_fn": "sub_689F04",
    "ours": "logic::spawn_runtime::Difficulty::spawn_scale_and_floor",
-   "at": "crates/kdgame/src/logic/spawn_runtime.rs:568",
+   "at": "crates/kdgame/src/logic/spawn_runtime.rs:580",
    "role": "This level's `(scale, frac)` pair, exactly as `sub_50D980` loads it: `scale` multiplies",
    "verified": "test",
    "wired": true,
