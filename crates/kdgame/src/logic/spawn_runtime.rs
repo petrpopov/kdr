@@ -1653,6 +1653,61 @@ mod tests {
         }
     }
 
+    /// ⭐ **Связывает золотую таблицу с РАБОЧЕЙ функцией.** Дифф-оракл
+    /// (`crates/kdgame/tests/oracle_spawn_cell.rs`) сверяет с таблицей шов
+    /// [`probe_order_for_tests`], а не [`draw_free_hex`]: шов лежит в этом же файле, но это
+    /// ВТОРАЯ реализация того же алгоритма. Без этого теста порча самой [`draw_free_hex`]
+    /// (скажем, `0..count` на `0..count - 1`) прошла бы молча — соседние проверки пиннят либо
+    /// итоговую клетку, либо попадание с первой попытки, а точных клеток по фиксированному зерну
+    /// не сверяет ни одна. Здесь обе реализации сводятся к одной строке таблицы: зона `0..count`,
+    /// занято всё, кроме годной клетки, и сверяются И итог, И конечное состояние генератора.
+    ///
+    /// Живёт в модуле, а не рядом с диффом, потому что [`draw_free_hex`] приватна: делать её
+    /// публичной ради проверки — расширять поверхность пакета без нужды.
+    #[test]
+    fn the_gold_table_binds_draw_free_hex_itself_and_not_only_the_probe() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("oracle/gold/spawn_cell_draw.tsv");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let rows: Vec<Vec<String>> = text
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .skip(1) // шапку сверяет разборщик дифф-теста
+            .map(|line| line.split('\t').map(str::to_owned).collect())
+            .collect();
+        assert!(rows.len() >= 39, "таблица усохла: {} строк", rows.len());
+        for row in rows {
+            let seed: u32 = row[1].parse().expect("зерно");
+            let count: usize = row[2].parse().expect("размер зоны");
+            let free: Option<usize> = (row[3] != "none").then(|| row[3].parse().expect("клетка"));
+            let last_probe: usize = row[5].rsplit(',').next().expect("опросы").parse().unwrap();
+            let rng_after: u32 = row[8].parse().expect("состояние потока");
+            let label = format!("{} seed={seed} count={count} free={:?}", row[0], free);
+
+            let grid = grid_of(count, 1);
+            let zone: Vec<usize> = (0..count).collect();
+            let mut occupied = Occupancy::new(count);
+            for hex in zone.iter().copied().filter(|hex| Some(*hex) != free) {
+                occupied.claim(hex);
+            }
+            let mut rng = Lehmer::with_states(seed, seed);
+            let seat = draw_free_hex(&zone, &occupied, &mut rng, &grid, 0);
+
+            assert_eq!(seat, free, "{label}: итог рабочей функции");
+            assert_eq!(
+                seat,
+                seat.map(|_| last_probe),
+                "{label}: итог обязан быть ПОСЛЕДНЕЙ опрошенной клеткой"
+            );
+            assert_eq!(
+                rng,
+                Lehmer::with_states(rng_after, seed),
+                "{label}: состояние генератора после рабочей функции"
+            );
+        }
+    }
+
     /// M10: a `large` vehicle takes nineteen cells, not one (`TechSize::occupied_rings`), so
     /// nothing else can be seated anywhere inside its two rings -- the shape `sub_55B580` stamps
     /// into the cell table at link time, mirrored here at seat time.
