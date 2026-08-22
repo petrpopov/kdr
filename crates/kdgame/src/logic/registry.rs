@@ -316,6 +316,24 @@ impl<T> Registry<T> {
         self.slots.iter().filter(|slot| slot.is_some()).count()
     }
 
+    /// Положить запись в ЗАДАННЫЙ слот — шов для голденов, не игровой путь.
+    ///
+    /// Рабочий путь один — [`Registry::add`], и номер он выдаёт сам. Здесь номер задаётся,
+    /// потому что голдены задают раскладку занятости: генератор `tools/gen_gold_registry.py`
+    /// сеет массив в памяти образа напрямую (`harness.seed`), и дифф обязан повторить ровно ту
+    /// же раскладку, включая занятый слот `0`, которого добавление не выдаёт никогда.
+    ///
+    /// # Паника
+    ///
+    /// Номер вне массива.
+    pub fn seed_for_tests(&mut self, slot: usize, word: EntityWord, payload: T) {
+        let cell = self
+            .slots
+            .get_mut(slot)
+            .unwrap_or_else(|| panic!("номер сущности {slot} вне реестра (0..{SLOTS})"));
+        *cell = Some(Entry { word, payload });
+    }
+
     /// Добавить сущность и вернуть её номер — `[ДИЗ 0x516E90..0x516F49]`:
     ///
     /// ```text
@@ -556,17 +574,9 @@ mod tests {
             (13, 0x1_0404),
             (255, 0x2_0208),
         ] {
-            registry.seed(slot, EntityWord::from_raw(word), slot);
+            registry.seed_for_tests(slot, EntityWord::from_raw(word), slot);
         }
         registry
-    }
-
-    impl<T> Registry<T> {
-        /// Положить запись в ЗАДАННЫЙ слот — только для тестов и голденов, где раскладка
-        /// задаётся, а не выдаётся. Рабочий путь — [`Registry::add`].
-        fn seed(&mut self, slot: usize, word: EntityWord, payload: T) {
-            self.slots[slot] = Some(Entry { word, payload });
-        }
     }
 
     fn walk(registry: &Registry<usize>, masks: (u32, u32, u32)) -> Vec<usize> {
@@ -668,7 +678,7 @@ mod tests {
     fn slot_zero_is_never_assigned_but_is_still_walked() {
         let mut registry = Registry::new();
         assert_eq!(registry.add(EntityWord::created(KIND_PEOPLE), 0usize), 1);
-        registry.seed(0, EntityWord::created(KIND_PEOPLE), 99usize);
+        registry.seed_for_tests(0, EntityWord::created(KIND_PEOPLE), 99usize);
         assert_eq!(walk(&registry, (ANY_KIND, ANY_TEAM, ANY_PLACE)), vec![0, 1]);
     }
 
@@ -733,7 +743,7 @@ mod tests {
     fn counting_is_a_walk_and_0x700_is_not_the_sum_of_three_kinds() {
         let mut registry = Registry::new();
         for (slot, word) in [(1usize, 0x1_0301u32), (2, 0x1_0001), (3, 0x1_0701)] {
-            registry.seed(slot, EntityWord::from_raw(word), slot);
+            registry.seed_for_tests(slot, EntityWord::from_raw(word), slot);
         }
         let count = |kind| registry.walk(kind, ANY_TEAM, ANY_PLACE).count();
         assert_eq!(
