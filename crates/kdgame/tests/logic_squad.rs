@@ -316,6 +316,12 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
 /// corpus never happens to manufacture this exact collision (measured: always zero here), so this
 /// is a real-data regression net rather than proof the avoidance logic itself works -- that half is
 /// `a_squad_skips_a_real_landing_hex_already_claimed_by_an_ordinary_body`'s job, which forces one.
+///
+/// ⚠️ **Порядок здесь — НЕ порядок загрузки уровня.** С 2026-08-22 (`U4`) загрузка сажает
+/// приехавший отряд ПЕРВЫМ, а население — вокруг него (`[ДИЗ]` `sub_54DD60`: событие пересадки
+/// отряда уходит на шину по `0x54E267`, расстановка зовётся только по `0x54E294`; разбор — в доке
+/// `level::scene::load_population`). Эта проверка сознательно строит обратный порядок вручную:
+/// она сторожит свойство самой [`squad::land`] — «не садиться на занятое», — а не путь загрузки.
 #[test]
 fn a_landing_squad_never_shares_a_hex_with_the_destinations_own_ordinary_population() {
     let Some((assets, table, shipped)) = assets_and_table() else {
