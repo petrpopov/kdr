@@ -82,6 +82,7 @@
    "slots_pickup_mp",
    "slots_requirements",
    "spawn_bar_step",
+   "spawn_section_order",
    "spend_mp",
    "text_paragraph",
    "text_wrap_line",
