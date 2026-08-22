@@ -25,6 +25,7 @@ pub mod shader;
 pub mod shadow_pass;
 pub mod skin_pass;
 pub mod skybox;
+pub mod sounds;
 pub mod trace;
 pub mod ui;
 pub mod ui_pass;

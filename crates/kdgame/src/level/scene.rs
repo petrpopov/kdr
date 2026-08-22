@@ -21,6 +21,7 @@ use super::shader::{
 };
 use super::skin_pass::StancePools;
 use super::skybox;
+use super::sounds::LevelSounds;
 use super::trace::{LevelTrace, LevelTraceError};
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
@@ -811,6 +812,17 @@ pub struct GameScene {
     /// всё. Кадровый тик — в [`GpuScene::tick`], рядом с часами уровня; походовый — на смене хода
     /// в [`Self::pump_turn_ring`]; спрайты уходят в рендер в [`GpuScene::render`].
     effects: effects::EffectManager,
+    /// ⭐ **U8: источники звука самой карты** — узлы `general/floors/*/sound/*`, фаза `G`
+    /// загрузки (`sub_41FED0`, `0x41FED0`). Вектор поля уровня `+0x8E0`.
+    ///
+    /// Хранятся отдельно от [`Self::sounds`] потому, что активация уровня (`sub_420A50`) читает
+    /// их уже ПОСЛЕ полной загрузки, а до неё они просто лежат разобранными.
+    sound_placements: Vec<super::document::SoundPlacement>,
+    /// ⭐ **U8: те же источники в работе** — заведённые зацикленные голоса и сроки случайных.
+    ///
+    /// Заводится в конце загрузки ([`Self::activate_level_sounds`] ≙ `sub_420A50`), тикает
+    /// каждый кадр в [`GpuScene::tick`] ≙ `sub_4210E0`, `PoLGameLevel` слот 3.
+    sounds: LevelSounds,
     /// The level's doors and the hexes each of them governs ([`crate::logic::doors`]). Every one
     /// starts shut, as `sub_436100` starts them.
     doors: doors::Doors,
@@ -3630,6 +3642,10 @@ impl GameScene {
             // статические партикли уровня (`sub_49B820`, поле `+24`) -- взрыв на «низком качестве»
             // должен редеть ровно так же, как костёр на карте.
             effects: effects::EffectManager::new(video_config.effects_quality),
+            // ⭐ U8: разобранные источники звука карты. Пустой рантайм рядом с ними -- активация
+            // уровня стоит НИЖЕ, в самом конце загрузки, ровно как шаг 4 `sub_402990`.
+            sound_placements: document.sound_placements.clone(),
+            sounds: LevelSounds::default(),
             effect_table,
             doors: level_doors,
             level_objects: objects::LevelObjects::from_document(&document),
@@ -3744,6 +3760,11 @@ impl GameScene {
         scene.resync_combat_mode_silently();
         scene.pump_turn_ring();
         scene.select_on_level_entry();
+        // ⭐ **U8** ≙ шаг 4 «Старта уровня» `sub_402990`: слот 8 мира -> `PoLGameLevel` слот 4 =
+        // `sub_420A50`. Он стоит ПОСЛЕ всей загрузки, и здесь тоже: активация тратит жребии
+        // общего `rand()` (выбор имени зацикленному, разброс старта каждому), а до неё их тратит
+        // расстановка. Поменять порядок -- сдвинуть расстановку.
+        scene.activate_level_sounds();
         Ok(scene)
     }
 
@@ -3783,6 +3804,35 @@ impl GameScene {
             // считается и попадание курсора.
             self.center_camera_on_body_over(position, 0.0);
         }
+    }
+
+    /// ⭐ **U8** ≙ `sub_420A50` (`0x420A50`), `PoLGameLevel` слот 4 — активация уровня в той
+    /// части, что касается звука: зацикленные источники карты заводятся и начинают звучать,
+    /// случайным разбрасываются сроки первого проигрывания.
+    ///
+    /// Часы берутся те же, что у оригинала: `[ДИЗ 0x420C74]` `movss xmm0, [0x70d960]` — это
+    /// [`Self::clock_seconds`], на входе в уровень ещё нулевые.
+    ///
+    /// ⛔ Стоит в самом конце загрузки не для красоты: и выбор имени зацикленному
+    /// (`sub_438560`), и разброс старта (`sub_4FAB30`) тратят общий `rand()`
+    /// ([`crate::logic::rng`]), из которого до этого черпала расстановка. У оригинала порядок
+    /// такой же — активация это шаг 4 `sub_402990`, а загрузка целиком шаг 1.
+    fn activate_level_sounds(&mut self) {
+        let placements = std::mem::take(&mut self.sound_placements);
+        self.sounds = LevelSounds::activate(&placements, self.clock_seconds);
+        self.sound_placements = placements;
+    }
+
+    /// Источники звука карты в работе — диагностический и тестовый шов.
+    #[must_use]
+    pub fn level_sounds(&self) -> &LevelSounds {
+        &self.sounds
+    }
+
+    /// Разобранные записи источников звука карты, в порядке архива.
+    #[must_use]
+    pub fn sound_placements(&self) -> &[super::document::SoundPlacement] {
+        &self.sound_placements
     }
 
     /// M8.6: one line per placed body -- index, name, side, hex, world position, weapon, MP.
@@ -22713,6 +22763,12 @@ impl GpuScene for GameScene {
         // каждому живому эффекту, затем удаление тех, чей слот 4 сказал «закончил».
         // Ровно здесь, на тех же часах, на которых уже живут анимация, halo и статические
         // партикли: капчур, пиннящий часы, получает те же эффекты.
+        // ⭐ **U8** ≙ `sub_4210E0` (`0x4210E0`), `PoLGameLevel` слот 3: случайные источники звука
+        // карты. Место снято с кадрового обновления `[ПСК 0x403810]`: там `sub_403F60()` даёт
+        // мир, слот 32 мира — текущий уровень, `уровень->vt[12]` (слот 3) зовётся с
+        // `dword_70D960`, и ЛИШЬ НИЖЕ в том же блоке идёт `sub_4A2490` — тик менеджера эффектов,
+        // то есть строка под этой. Порядок сохранён.
+        self.sounds.tick(self.clock_seconds, &mut self.sound);
         self.effects.tick(self.clock_seconds);
         // M5.5b: the one active walker, if any, advances on the same real-time `dt` the camera
         // just did.
@@ -23903,6 +23959,8 @@ mod tests {
             deferred_object_placements: vec![],
             effect_placements: vec![],
             deferred_effect_placements: vec![],
+            sound_placements: vec![],
+            deferred_sound_placements: vec![],
             object_placements: vec![ObjectPlacement {
                 path: "root/general/floors/floor1/object/StaticObj".into(),
                 shared_mesh_index: 0,
@@ -24231,6 +24289,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             deferred_object_placements: vec![],
             effect_placements: placements,
             deferred_effect_placements: vec![],
+            sound_placements: vec![],
+            deferred_sound_placements: vec![],
             object_placements: vec![],
             basis: None,
             lightmap: None,
