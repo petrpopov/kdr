@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 6277,
-  "distinct_addresses": 2948,
+  "entries": 6279,
+  "distinct_addresses": 2950,
   "distinct_symbols": 2005,
   "wired_false": 100,
   "verified_gold": 375,
-  "verified_test": 3088,
+  "verified_test": 3090,
   "verified_none": 2814,
   "unwired_logic_modules": [
    "flags",
@@ -2179,6 +2179,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_41CD50",
+   "ours": "level::sounds::LevelSounds::stop",
+   "at": "crates/kdgame/src/level/sounds.rs:182",
+   "role": "≙ `sub_420D80` (`0x420D80`): у каждой зацикленной записи гасится голос и обнуляется",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_41CD50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_41DA00",
+   "ours": "level::sounds::LevelSounds::stop",
+   "at": "crates/kdgame/src/level/sounds.rs:182",
+   "role": "≙ `sub_420D80` (`0x420D80`): у каждой зацикленной записи гасится голос и обнуляется",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_41DA00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_41DB40",
    "ours": "level::gpu::TraceMask",
    "at": "crates/kdgame/src/level/gpu.rs:2209",
@@ -2414,7 +2436,7 @@
   {
    "rva_fn": "sub_41FED0",
    "ours": "level::sounds::pick_name",
-   "at": "crates/kdgame/src/level/sounds.rs:294",
+   "at": "crates/kdgame/src/level/sounds.rs:315",
    "role": "≙ `sub_438560` (`0x438560`): какое из имён источника играть сейчас.",
    "verified": "none",
    "wired": true,
@@ -2502,7 +2524,7 @@
   {
    "rva_fn": "sub_420A50",
    "ours": "level::sounds::LevelSounds::start_cycled",
-   "at": "crates/kdgame/src/level/sounds.rs:224",
+   "at": "crates/kdgame/src/level/sounds.rs:234",
    "role": "≙ ветка `(*(BYTE*)(v1+28) & 4) != 0` в `sub_420A50`: постоянный голос по пресету.",
    "verified": "none",
    "wired": true,
@@ -2612,7 +2634,7 @@
   {
    "rva_fn": "sub_420D80",
    "ours": "level::sounds::LevelSounds::stop",
-   "at": "crates/kdgame/src/level/sounds.rs:172",
+   "at": "crates/kdgame/src/level/sounds.rs:182",
    "role": "≙ `sub_420D80` (`0x420D80`): у каждой зацикленной записи гасится голос и обнуляется",
    "verified": "test",
    "wired": true,
@@ -2645,7 +2667,7 @@
   {
    "rva_fn": "sub_4210E0",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -2700,7 +2722,7 @@
   {
    "rva_fn": "sub_421140",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -2711,7 +2733,7 @@
   {
    "rva_fn": "sub_42114A",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -2722,7 +2744,7 @@
   {
    "rva_fn": "sub_42114F",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -2733,7 +2755,7 @@
   {
    "rva_fn": "sub_421163",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -2744,7 +2766,7 @@
   {
    "rva_fn": "sub_421170",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -2755,7 +2777,7 @@
   {
    "rva_fn": "sub_421178",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -2766,7 +2788,7 @@
   {
    "rva_fn": "sub_42117D",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -2777,7 +2799,7 @@
   {
    "rva_fn": "sub_421180",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -3927,7 +3949,7 @@
   {
    "rva_fn": "sub_438560",
    "ours": "level::sounds::pick_name",
-   "at": "crates/kdgame/src/level/sounds.rs:294",
+   "at": "crates/kdgame/src/level/sounds.rs:315",
    "role": "≙ `sub_438560` (`0x438560`): какое из имён источника играть сейчас.",
    "verified": "none",
    "wired": true,
@@ -4037,7 +4059,7 @@
   {
    "rva_fn": "sub_438B7C",
    "ours": "level::sounds::LevelSounds::start_cycled",
-   "at": "crates/kdgame/src/level/sounds.rs:224",
+   "at": "crates/kdgame/src/level/sounds.rs:234",
    "role": "≙ ветка `(*(BYTE*)(v1+28) & 4) != 0` в `sub_420A50`: постоянный голос по пресету.",
    "verified": "none",
    "wired": true,
@@ -4081,7 +4103,7 @@
   {
    "rva_fn": "sub_438BA1",
    "ours": "level::sounds::LevelSounds::start_cycled",
-   "at": "crates/kdgame/src/level/sounds.rs:224",
+   "at": "crates/kdgame/src/level/sounds.rs:234",
    "role": "≙ ветка `(*(BYTE*)(v1+28) & 4) != 0` в `sub_420A50`: постоянный голос по пресету.",
    "verified": "none",
    "wired": true,
@@ -21429,7 +21451,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "level::sounds::LevelSounds::tick",
-   "at": "crates/kdgame/src/level/sounds.rs:144",
+   "at": "crates/kdgame/src/level/sounds.rs:148",
    "role": "≙ `sub_4210E0` (`0x4210E0`), покадровый шаг.",
    "verified": "test",
    "wired": true,
@@ -21440,7 +21462,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "level::sounds::pick_name",
-   "at": "crates/kdgame/src/level/sounds.rs:294",
+   "at": "crates/kdgame/src/level/sounds.rs:315",
    "role": "≙ `sub_438560` (`0x438560`): какое из имён источника играть сейчас.",
    "verified": "none",
    "wired": true,
@@ -65027,7 +65049,7 @@
   {
    "rva_fn": "sub_683744",
    "ours": "level::sounds::LevelSounds::start_cycled",
-   "at": "crates/kdgame/src/level/sounds.rs:224",
+   "at": "crates/kdgame/src/level/sounds.rs:234",
    "role": "≙ ветка `(*(BYTE*)(v1+28) & 4) != 0` в `sub_420A50`: постоянный голос по пресету.",
    "verified": "none",
    "wired": true,
