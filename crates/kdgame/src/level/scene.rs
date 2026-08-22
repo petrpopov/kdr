@@ -33690,11 +33690,74 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// that this test keeps measuring what it was written to measure.
     #[test]
     fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
+        let Some((moved, bots)) = china_town_civilian_turn(None) else {
+            return;
+        };
+        assert!(
+            moved > 0,
+            "no bot of {CIVIL_LEVEL} moved in a whole turn: {bots:?}"
+        );
+    }
+
+    /// Свип к предыдущей проверке: сколько ботов `china_town` трогается с места на КАЖДОМ из
+    /// нескольких зёрен.
+    ///
+    /// ⭐ Заведён задачей `U3`, когда порядок секций расстановки пришлось менять на порядок
+    /// оригинала. Прошлая попытка той же правки (2026-08-21) была откачена по одному прогону
+    /// «0 из 5», и разобрать это одним прогоном нельзя: счёт ходящих ботов — жребий, который
+    /// перещёлкивает ЛЮБОЕ возмущение потока (замер в доке проверки выше: сжигание N чисел даёт
+    /// 1, 0, 0, 1, 1, 2, 0, 1 для N = 1..8). Мерить надо распределение, а не одно значение.
+    ///
+    /// ```text
+    /// cargo test -p kdgame --lib -- sweep_china_town_bot_walks --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "прибор: печатает распределение, ничего не утверждает"]
+    fn sweep_china_town_bot_walks() {
+        let mut moved_total = 0;
+        let mut runs = 0;
+        for seed in [
+            level_population_seed(CIVIL_LEVEL),
+            1,
+            7,
+            12,
+            0xC0FF_EE42,
+            12345,
+            999,
+            0x5EED,
+        ] {
+            let Some((moved, bots)) = china_town_civilian_turn(Some(seed)) else {
+                return;
+            };
+            eprintln!("seed {seed:#x}: {moved} из {} ботов сдвинулись", bots.len());
+            moved_total += moved;
+            runs += 1;
+        }
+        eprintln!("итого {moved_total} сдвигов за {runs} прогонов");
+    }
+
+    /// Один целый ход мирной стороны на `china_town`, отыгранный по кадрам: сколько ботов
+    /// поменяло клетку и где они стояли. `None` — файлы игры не подключены.
+    ///
+    /// `seed` = `None` берёт то же зерно, что и любая другая проверка на этой карте
+    /// ([`real_level`]); `Some(n)` закрепляет своё, чтобы прогнать ту же сцену по другому потоку.
+    fn china_town_civilian_turn(seed: Option<u32>) -> Option<(usize, Vec<(usize, usize)>)> {
         crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
             Vec::new(),
         ));
-        let Some(mut scene) = real_level(CIVIL_LEVEL) else {
-            return;
+        let mut scene = match seed {
+            None => real_level(CIVIL_LEVEL)?,
+            Some(seed) => {
+                let base = game_dir();
+                if !base.is_dir() {
+                    eprintln!("skip: KDR game dir unavailable ({})", base.display());
+                    return None;
+                }
+                crate::logic::rng::pin_seed(Some(seed));
+                let assets = Rc::new(Assets::new(base));
+                GameScene::load(assets, CIVIL_LEVEL)
+                    .unwrap_or_else(|error| panic!("{CIVIL_LEVEL} must load: {error}"))
+            }
         };
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -33752,10 +33815,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .filter(|(body, hex)| scene.population_placements[*body].hex != *hex)
             .count();
-        assert!(
-            moved > 0,
-            "no bot of {CIVIL_LEVEL} moved in a whole turn: {bots:?}"
-        );
+        Some((moved, bots))
     }
 
     /// `sub_5A44A0` against a real level: a landing shot raises "в меня стреляли" on its target and
