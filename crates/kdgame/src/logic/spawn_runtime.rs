@@ -450,6 +450,38 @@ fn draw_free_hex(
     zone_hexes.iter().copied().find(|&hex| fits(hex))
 }
 
+/// Последовательность клеток, которую [`draw_free_hex`] опрашивает на зоне из `count` клеток,
+/// где годной считается только `free` (или ни одна, если `free` вне диапазона), — ровно то,
+/// что снимает золотая таблица `spawn_cell_draw.tsv` заглушкой предиката оригинала.
+///
+/// `[ДИЗ]` `0x515B80`: первый цикл делает РОВНО `count` случайных попыток (жребий
+/// `0x515BA1 call 0x510C20`), второй — сплошной перебор от начала (`0x515BF0`). Существует
+/// ради дифф-теста: сам [`draw_free_hex`] отдаёт только ИТОГ, а расходится с оригиналом в
+/// первую очередь ПОРЯДОК опроса и число потраченных жребиев.
+#[must_use]
+pub fn probe_order_for_tests(count: usize, free: usize, rng: &mut Lehmer) -> Vec<usize> {
+    // Структура повторяет `draw_free_hex` один в один: тот же `saturating` перевод размера
+    // зоны в число вариантов жребия, те же два цикла, тот же ранний выход. Отличается ровно
+    // предикатом — вместо `Occupancy` и следа габарита здесь «годна только `free`», потому что
+    // в таблице предикат оригинала тоже подменён.
+    let draws = u32::try_from(count).unwrap_or(u32::MAX);
+    let mut probed = Vec::new();
+    for _ in 0..count {
+        let hex = rng.next_below(draws) as usize;
+        probed.push(hex);
+        if hex == free {
+            return probed;
+        }
+    }
+    for hex in 0..count {
+        probed.push(hex);
+        if hex == free {
+            return probed;
+        }
+    }
+    probed
+}
+
 fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
     if rings == 0 {
         return vec![hex];
