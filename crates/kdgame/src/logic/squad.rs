@@ -35,8 +35,9 @@
 use super::cursor_manager::TargetSide;
 use super::grid::Grid;
 use super::movepoints::{Gait, Stance};
+use super::rng::Lehmer;
 use super::spawn::Section;
-use super::spawn_runtime::{Occupancy, PlacedCharacter};
+use super::spawn_runtime::{draw_free_hex, Occupancy, PlacedCharacter};
 use std::collections::BTreeMap;
 
 /// `SpawnEntry::team` value marking a body as a squad member (`sub_549160`'s `player`/`p` → the
@@ -384,14 +385,83 @@ pub mod roster {
     }
 }
 
-/// Places the squad on `grid`, preferring `landing_hexes` (the destination's crossing-point hexes,
-/// in grid order — `transitions::CrossingPoints::hexes`) in ORDER, but skipping any hex `occupied`
-/// already marks claimed -- by an earlier member of this very call, or by anybody else that shares
-/// the same [`Occupancy`]. Every hex this function hands out is marked claimed in `occupied`
-/// before returning, so a caller sharing one [`Occupancy`] between `land` and
-/// [`populate_into`](crate::logic::spawn_runtime::populate_into) never sees an ordinary spawned
-/// body and a landing squad member on one hex (see [`Occupancy`]'s own doc for why this is a
-/// reconstruction, not a recovered fact).
+/// Сажает отряд на `grid`, разыгрывая каждому бойцу клетку по участку входа `landing_hexes`
+/// (клетки точки перехода назначения — `transitions::CrossingPoints::hexes`) и угол.
+///
+/// # Как это устроено у оригинала
+///
+/// `[ДИЗ 0x5107C0…0x510A1E]` — обработчик события 1 (`UsualLevelEnter`, слот 1), тот самый, что
+/// уровень рассылает по шине из `sub_54DD60:0x54E267`. Его цикл по бойцам — `0x510944…0x510A19`
+/// (в конце `jmp 0x510944`), и на одно тело он делает ровно два обращения к генератору.
+///
+/// **Клетка — слот 8, `sub_515B80`, тот же самый выбор, что и у обычной расстановки:**
+///
+/// ```asm
+/// 0x0051096f  mov  eax, [ecx]
+/// 0x00510971  call dword ptr [eax + 0xc]   ; слот 3 — взять зону (список клеток)
+/// 0x00510977  push eax                     ; зона
+/// 0x00510978  lea  eax, [ebp - 0x14]
+/// 0x0051097b  push eax                     ; приёмник клетки
+/// 0x0051097c  mov  eax, [esi + 0x20]       ; слот 8 = sub_515B80, «выбрать клетку зоны»
+/// 0x0051097f  push ebx                     ; код габарита
+/// 0x00510980  call eax
+/// 0x00510982  test al, al
+/// 0x00510984  je   0x510a81                ; не нашлось — тело пропускается
+/// ```
+///
+/// **Угол — один бросок ВЕЩЕСТВЕННОГО потока, шаг генератора вписан прямо в тело:**
+///
+/// ```asm
+/// 0x0051098a  mov   eax, [0x702b4c]        ; состояние ВЕЩЕСТВЕННОГО потока
+/// 0x00510990  mov   ecx, 0xadc8            ; q = 44488
+/// 0x00510999  imul  eax, eax, 0xd47        ; r = 3399
+/// 0x0051099f  imul  esi, esi, 0xbc8f       ; a = 48271   — разложение Шрейга
+/// 0x005109d7  mov   [0x702b4c], esi        ; новое состояние
+/// 0x005109cd  lea   eax, [esi - 1]
+/// 0x005109d4  cvtdq2ps xmm0, xmm0          ; (состояние − 1) как float
+/// 0x005109dd  mulss xmm0, [0x702b50]       ; × 2^-31
+/// 0x005109e9  mulss xmm0, [0x684a04]       ; × константа
+/// 0x005109f6  movss [esp], xmm0            ; ← это и есть УГОЛ
+/// 0x00510a01  call  dword ptr [edx + 0x2c] ; слот 11 — поставить на клетку с углом
+/// ```
+///
+/// `[ДАН]` обе константы прочитаны из образа, а не из псевдокода: `0x702B50` = `0x30000000` =
+/// 2⁻³¹ (множитель вещественного жребия, он же [`crate::logic::rng::Lehmer::next_f32`]),
+/// `0x684A04` = `0x40C90FDB` = `6.2831855` — **2π в одинарной точности**.
+///
+/// `[ВЫВ]` ⇒ **угол = один вещественный жребий × 2π, то есть полный оборот в радианах.** Шаги
+/// `0x5109B8…0x5109D7` — это ровно то, что уже делает `Lehmer::next_f32` (шаг вещественного потока
+/// и `(состояние − 1) × 2⁻³¹`), поэтому арифметика здесь не переписана, а вызвана.
+///
+/// **Порядок жребиев на одно тело: сначала клетка** (целочисленный поток, внутри
+/// [`draw_free_hex`]), **потом угол** (один вещественный). Тот же порядок, что у обычной
+/// расстановки (`spawn_runtime::populate_into`: клетка, затем `resolve_direction`).
+///
+/// # Что здесь — решение ПОРТА, а не оригинала
+///
+/// * `[ВЫВ]` **Перевод в градусы.** Оригинал кладёт в слот 11 радианы; порт хранит угол тела в
+///   ГРАДУСАХ (`PlacedCharacter::facing_degrees`), поэтому после умножения на 2π стоит
+///   `to_degrees()`. Этого шага у оригинала нет — он целиком про представление угла в порте.
+///   Величина `next_f32()` замкнута сверху на `1.0` (это свойство самого оригинала, разобрано в
+///   доке `next_f32`), так что угол лежит в `[0°, 360°]` с ЗАКРЫТЫМ верхом; 360° и 0° — один и
+///   тот же поворот, ничего здесь не заворачивается.
+/// * `[ВЫВ]` **Код габарита `0` (проверяется только центральная клетка).** В листинге выше в слот 8
+///   уходит `push ebx`, и чем `ebx` заряжен, из снятого куска не видно. Взято `0`, потому что боец
+///   отряда — тело секции `people`, а все загрузчики людей передают слоту 8 сентинел «только
+///   центр» (`sub_54C000`, `sub_54D270` — литерал `4`; разбор в доке [`draw_free_hex`]).
+/// * `[ВЫВ]` **Запасной путь, когда клетки не нашлось.** Оригинал по `je 0x510a81` тело
+///   ПРОПУСКАЕТ. Порт вместо этого сажает бойца на ближайшую незанятую клетку от середины участка
+///   ([`nearest_unclaimed_hexes`]) — терять бойца отряда при переходе между картами нельзя. Угол
+///   ему берётся тем же жребием. У оригинала этот случай не встречается: участок входа шире
+///   любого отряда, который этот пакет когда-либо собирает.
+///
+/// # Занятость
+///
+/// Каждая выданная клетка помечается занятой в `occupied` до возврата, так что вызывающий, который
+/// делит одну [`Occupancy`] между `land` и
+/// [`populate_into`](crate::logic::spawn_runtime::populate_into), никогда не увидит обычное
+/// расставленное тело и бойца отряда на одной клетке (почему сама [`Occupancy`] — реконструкция,
+/// а не снятый факт, написано в её доке).
 ///
 /// ⭐ **У ЕДИНСТВЕННОГО настоящего вызывающего — `level::scene::load_population` — `land` идёт
 /// ПЕРВЫМ, до прохода расстановки** (`[ДИЗ]` `sub_54DD60`: событие пересадки отряда уходит на шину
@@ -400,76 +470,71 @@ pub mod roster {
 /// функция порядка не знает и знать не должна: она умеет ровно «не садиться на занятое», в какую
 /// бы сторону ни шло вытеснение.
 ///
-/// `landing_hexes` is empty when the crossing has no known arrival point at all
-/// (`transitions::arrival` returning `None` for a one-way stub, or the grid simply not carrying the
-/// requested point number) — the squad still has to land SOMEWHERE, so every member falls back to
-/// [`nearest_unclaimed_hexes`] anchored on the whole grid's own centroid.
+/// `landing_hexes` пуст, когда у перехода вообще нет известной точки прибытия
+/// (`transitions::arrival` вернул `None` на односторонней заглушке, или сетка не несёт запрошенного
+/// номера точки) — отряду всё равно надо куда-то сесть, поэтому каждый боец уходит на запасной путь
+/// [`nearest_unclaimed_hexes`], привязанный к середине всей сетки. Жребий на пустом участке не
+/// тратится вовсе ([`draw_free_hex`] на зоне из нуля клеток не делает ни одного обращения к
+/// генератору).
 ///
-/// # Overflow (and now, occupied landing hexes too)
+/// # Переполнение (и занятые клетки участка)
 ///
-/// When the squad is LARGER than `landing_hexes`, or when `landing_hexes` itself does not have
-/// enough FREE hexes (some already claimed) — the shortfall is filled by the grid's own nearest
-/// still-unclaimed hexes to the landing patch's centroid ([`nearest_unclaimed_hexes`]), so nobody
-/// is silently dropped, and nobody is silently seated on top of somebody else, just because the
-/// patch ran out or was partly occupied already.
-///
-/// # Facing
-///
-/// Every arriving member faces `0.0` (world `+Z`) — a fixed, explicit default, not a measured fact.
-/// Unlike an ordinary `SpawnEntry::direction` cell, `.grid`'s `Joint` bitmask carries no heading
-/// information whatsoever, so there is nothing data-driven to read here at all.
+/// Когда отряд БОЛЬШЕ участка входа, или в участке не хватает СВОБОДНЫХ клеток (часть уже занята),
+/// недостачу закрывают ближайшие ещё не занятые клетки сетки к середине участка
+/// ([`nearest_unclaimed_hexes`]) — никого не теряют молча и никого не сажают поверх соседа только
+/// потому, что участок кончился или был занят заранее.
 #[must_use]
 pub fn land(
     squad: &Squad,
     grid: &Grid,
     landing_hexes: &[usize],
     occupied: &mut Occupancy,
+    rng: &mut Lehmer,
 ) -> Vec<PlacedCharacter> {
     if squad.is_empty() {
         return Vec::new();
     }
-    let mut hexes: Vec<usize> = Vec::with_capacity(squad.len());
-    for &hex in landing_hexes {
-        if hexes.len() >= squad.len() {
-            break;
-        }
-        if occupied.is_free(hex) {
-            occupied.claim(hex);
-            hexes.push(hex);
-        }
-    }
-    if hexes.len() < squad.len() {
-        let anchor = centroid(grid, landing_hexes);
-        let borrowed = nearest_unclaimed_hexes(grid, anchor, occupied, squad.len() - hexes.len());
-        for &hex in &borrowed {
-            occupied.claim(hex);
-        }
-        hexes.extend(borrowed);
-    }
-    squad
-        .members
-        .iter()
-        .zip(hexes)
-        .map(|(member, hex)| PlacedCharacter {
+    let anchor = centroid(grid, landing_hexes);
+    let mut placed: Vec<PlacedCharacter> = Vec::with_capacity(squad.len());
+    for member in &squad.members {
+        // Слот 8 оригинала (`sub_515B80`) — ровно та же функция, что выбирает клетку обычному
+        // расставляемому телу; `0` — код габарита «только центр» (см. док выше, почему `0`).
+        let hex = match draw_free_hex(landing_hexes, occupied, rng, grid, LANDING_TEST_RINGS) {
+            Some(hex) => hex,
+            // `[ВЫВ]` запасной путь порта: оригинал по `je 0x510a81` тело пропустил бы.
+            None => match nearest_unclaimed_hexes(grid, anchor, occupied, 1).first() {
+                Some(&borrowed) => borrowed,
+                // Свободных клеток не осталось на ВСЕЙ сетке — в этом пакете не встречается
+                // (любая сетка кратно больше любого отряда). Сажать некуда, дальше по отряду
+                // будет то же самое, поэтому выходим, а не выдумываем клетку.
+                None => break,
+            },
+        };
+        occupied.claim(hex);
+        // `0x51098A…0x5109F6`: один бросок ВЕЩЕСТВЕННОГО потока × 2π (`0x684A04` = `0x40C90FDB`).
+        // `to_degrees` — шаг ПОРТА: оригинал отдаёт слоту 11 радианы, `PlacedCharacter` хранит
+        // градусы. Это готовый угол, а НЕ час циферблата: пропустить его через
+        // `facing::facing_degrees_from_clock_hour` значило бы прочитать его как деления часов.
+        let facing_degrees = (rng.next_f32() * std::f32::consts::TAU).to_degrees();
+        placed.push(PlacedCharacter {
             person: member.person.clone(),
             section: Section::People,
             hex,
             position: grid.hexes[hex].center,
-            // A carried squad has no spawn row, so it takes exactly the branch a body with no
-            // `direction` data takes in the original: the STORED facing `0.0`
-            // (`crate::logic::spawn_runtime::resolve_direction`'s own sentinel, `sub_54B1D0`'s
-            // `return 0.0`, and the `0` a body reset writes into `Person+0x170` in `sub_436830`),
-            // i.e. looking along `-Y`. This is a finished angle in degrees, NOT a clock hour --
-            // running it through `facing::facing_degrees_from_clock_hour` would read it as twelve
-            // o'clock and turn every squad member 180 degrees around.
-            facing_degrees: 0.0,
+            facing_degrees,
             team: PLAYER_TEAM.to_owned(),
             label: member.label.clone(),
             record: 0,
             items: member.items.clone(),
-        })
-        .collect()
+        });
+    }
+    placed
 }
+
+/// Код габарита, с которым [`land`] зовёт [`draw_free_hex`]: `0` — «свободна ли ОДНА центральная
+/// клетка». `[ВЫВ]`: боец отряда — тело секции `people`, а загрузчики людей передают слоту 8
+/// сентинел «только центр»; разбор в доке [`land`], раздел «Что здесь — решение порта».
+const LANDING_TEST_RINGS: usize = 0;
 
 /// The centre of `hexes`' world-space positions, or the WHOLE grid's centre when `hexes` is empty
 /// (see [`land`]'s own doc for when that happens). `[0.0; 3]` only for a grid with no hexes at all —
@@ -768,21 +833,30 @@ mod tests {
         Occupancy::new(grid.hexes.len())
     }
 
+    /// Генератор с известными состояниями обоих потоков — те же числа во всех проверках ниже, у
+    /// которых сам жребий не в предмете, но `land` его теперь требует (`U5`).
+    fn stream() -> crate::logic::rng::Lehmer {
+        crate::logic::rng::Lehmer::with_states(20_140, 9_001)
+    }
+
     #[test]
-    fn each_member_lands_on_its_own_hex_in_order() {
+    fn each_member_gets_its_own_hex_of_the_patch_and_the_squads_own_order() {
         let grid = line_grid(6);
         let squad = squad_of(&["a", "b", "c"]);
-        let placed = land(&squad, &grid, &[3, 4, 5], &mut fresh(&grid));
+        let placed = land(&squad, &grid, &[3, 4, 5], &mut fresh(&grid), &mut stream());
+        let hexes: BTreeSet<usize> = placed.iter().map(|body| body.hex).collect();
         assert_eq!(
-            placed.iter().map(|body| body.hex).collect::<Vec<_>>(),
-            [3, 4, 5]
+            hexes,
+            BTreeSet::from([3, 4, 5]),
+            "три бойца обязаны разобрать три клетки участка — какие кому, решает жребий"
         );
         assert_eq!(
             placed
                 .iter()
                 .map(|body| body.person.as_str())
                 .collect::<Vec<_>>(),
-            ["a", "b", "c"]
+            ["a", "b", "c"],
+            "порядок ТЕЛ в списке — порядок отряда, жребий его не трогает"
         );
     }
 
@@ -790,59 +864,77 @@ mod tests {
     fn landing_a_body_sets_team_and_the_hexs_own_position() {
         let grid = line_grid(2);
         let squad = squad_of(&["a"]);
-        let placed = land(&squad, &grid, &[1], &mut fresh(&grid));
+        // Участок из одной клетки: `Lehmer::next_below(1)` жребия не тратит, так что клетка здесь
+        // известна заранее и проверка про место, а не про жребий.
+        let placed = land(&squad, &grid, &[1], &mut fresh(&grid), &mut stream());
         assert_eq!(placed[0].team, PLAYER_TEAM);
+        assert_eq!(placed[0].hex, 1);
         assert_eq!(placed[0].position, grid.hexes[1].center);
         assert_eq!(placed[0].section, Section::People);
-        assert_eq!(
-            placed[0].facing_degrees, 0.0,
-            "no data-driven heading exists, so a landed body takes the SAME `no direction` \
-             branch a spawn row with an empty `direction` cell takes -- the stored facing 0.0"
-        );
     }
 
-    /// A landed squad member and an empty-`direction` spawn body are one branch, not two: both
-    /// must end up looking the same way (`-Y`). Pinned across the module boundary because the two
-    /// values are produced in different files and drifted apart once already -- `land` wrote a
-    /// literal `0.0` meaning "stored zero" while `resolve_direction`'s `0.0` was still a raw clock
-    /// hour that a downstream conversion turned into twelve o'clock, 180 degrees away.
+    /// `U5`: приехавший боец **больше не** берёт угол «нет данных о направлении» — у оригинала
+    /// обработчик пересадки бросает вещественный жребий и умножает его на 2π
+    /// (`[ДИЗ 0x51098A…0x5109F6]`). Проверка стоит здесь, потому что до 2026-08-22 этот же тест
+    /// утверждал ОБРАТНОЕ (угол равен сентинелу `resolve_direction("")`), и пусть в истории файла
+    /// будет видно, что смена — намеренная, а не соскок.
     #[test]
-    fn a_landed_body_looks_the_same_way_as_a_body_with_no_direction_data() {
-        use crate::logic::facing;
+    fn a_landed_bodys_facing_is_a_full_turn_draw_and_not_the_no_direction_default() {
         use crate::logic::rng::Lehmer;
         use crate::logic::spawn_runtime::resolve_direction;
 
         let grid = line_grid(2);
         let squad = squad_of(&["a"]);
-        let landed = land(&squad, &grid, &[1], &mut fresh(&grid));
 
-        let mut rng = Lehmer::new(7);
-        let no_data = resolve_direction("", &mut rng);
+        let mut rng = Lehmer::with_states(1, 777);
+        let landed = land(&squad, &grid, &[1], &mut fresh(&grid), &mut rng);
 
+        let mut reference = Lehmer::with_states(1, 777);
         assert_eq!(
-            landed[0].facing_degrees, no_data,
-            "the two `no direction` sources must agree exactly"
+            landed[0].facing_degrees,
+            (reference.next_f32() * std::f32::consts::TAU).to_degrees(),
+            "угол обязан быть ровно броском вещественного потока на полный оборот"
         );
-        let looking = facing::forward(landed[0].facing_degrees.to_radians());
-        assert!(
-            (looking - glam::Vec2::new(0.0, -1.0)).length() < 1.0e-5,
-            "a landed body must look along -Y, got {looking:?}"
+
+        let no_data = resolve_direction("", &mut Lehmer::new(7));
+        assert_ne!(
+            landed[0].facing_degrees, no_data,
+            "выбранный поток даёт не сентинел «нет направления» — иначе проверка ничего не ловит"
         );
     }
 
     #[test]
     fn an_empty_squad_lands_nobody() {
         let grid = line_grid(3);
-        assert!(land(&Squad::default(), &grid, &[0, 1], &mut fresh(&grid)).is_empty());
+        assert!(land(
+            &Squad::default(),
+            &grid,
+            &[0, 1],
+            &mut fresh(&grid),
+            &mut stream()
+        )
+        .is_empty());
     }
 
     #[test]
     fn more_hexes_than_the_squad_leaves_the_extra_hexes_unused() {
         let grid = line_grid(6);
         let squad = squad_of(&["a"]);
-        let placed = land(&squad, &grid, &[2, 3, 4, 5], &mut fresh(&grid));
+        let mut occupied = fresh(&grid);
+        let placed = land(&squad, &grid, &[2, 3, 4, 5], &mut occupied, &mut stream());
         assert_eq!(placed.len(), 1);
-        assert_eq!(placed[0].hex, 2, "only the first landing hex is taken");
+        assert!(
+            [2, 3, 4, 5].contains(&placed[0].hex),
+            "одинокий боец берёт ОДНУ клетку участка — какую, решает жребий"
+        );
+        let still_free = [2, 3, 4, 5]
+            .into_iter()
+            .filter(|&hex| occupied.is_free(hex))
+            .count();
+        assert_eq!(
+            still_free, 3,
+            "остальные три клетки участка обязаны остаться свободными"
+        );
     }
 
     #[test]
@@ -852,7 +944,7 @@ mod tests {
         // 2 and then 3 or 4 -- whichever, they must be DISTINCT from each other and from [0, 1].
         let grid = line_grid(5);
         let squad = squad_of(&["a", "b", "c", "d"]);
-        let placed = land(&squad, &grid, &[0, 1], &mut fresh(&grid));
+        let placed = land(&squad, &grid, &[0, 1], &mut fresh(&grid), &mut stream());
         let hexes: BTreeSet<usize> = placed.iter().map(|body| body.hex).collect();
         assert_eq!(hexes.len(), 4, "no member may share a hex with another");
         assert!(hexes.contains(&0) && hexes.contains(&1));
@@ -860,11 +952,13 @@ mod tests {
 
     #[test]
     fn overflow_prefers_the_hex_nearest_the_landing_patchs_centroid() {
-        // Patch centroid is at x=5.0 (hex 0 at x=0 alone). The nearest UNCLAIMED hex is index 1
-        // (x=10), not index 4 (x=40).
+        // Участок — одна клетка 0 (x=0), её берёт первый боец (жребий на участке из одной клетки
+        // не бросается вовсе). Второму клетки в участке уже нет, и запасной путь обязан выдать
+        // БЛИЖАЙШУЮ к середине участка — индекс 1 (x=10), а не индекс 4 (x=40).
         let grid = line_grid(5);
         let squad = squad_of(&["a", "b"]);
-        let placed = land(&squad, &grid, &[0], &mut fresh(&grid));
+        let placed = land(&squad, &grid, &[0], &mut fresh(&grid), &mut stream());
+        assert_eq!(placed[0].hex, 0);
         assert_eq!(placed[1].hex, 1);
     }
 
@@ -874,7 +968,7 @@ mod tests {
         // from it. The lower index must win, deterministically.
         let grid = line_grid(3);
         let squad = squad_of(&["a", "b"]);
-        let placed = land(&squad, &grid, &[1], &mut fresh(&grid));
+        let placed = land(&squad, &grid, &[1], &mut fresh(&grid), &mut stream());
         assert_eq!(placed[1].hex, 0, "hex 0 must win the tie over hex 2");
     }
 
@@ -882,16 +976,19 @@ mod tests {
     fn no_landing_hexes_at_all_falls_back_to_the_whole_grids_centroid() {
         let grid = line_grid(5); // centroid x = 20.0 -> nearest hex is index 2 (x=20)
         let squad = squad_of(&["a"]);
-        let placed = land(&squad, &grid, &[], &mut fresh(&grid));
+        let placed = land(&squad, &grid, &[], &mut fresh(&grid), &mut stream());
         assert_eq!(placed[0].hex, 2);
     }
 
+    /// Тот же вход И ТО ЖЕ состояние генератора — тот же ответ. С `U5` вторая половина условия
+    /// перестала быть тавтологией: `land` тянет жребии, и повторяемость держится ровно на том,
+    /// что генератор заводят в одну и ту же позу.
     #[test]
-    fn landing_is_deterministic_across_repeated_calls() {
+    fn landing_is_deterministic_for_the_same_inputs_and_the_same_generator_pose() {
         let grid = line_grid(9);
         let squad = squad_of(&["a", "b", "c", "d", "e"]);
-        let first = land(&squad, &grid, &[0, 1], &mut fresh(&grid));
-        let second = land(&squad, &grid, &[0, 1], &mut fresh(&grid));
+        let first = land(&squad, &grid, &[0, 1], &mut fresh(&grid), &mut stream());
+        let second = land(&squad, &grid, &[0, 1], &mut fresh(&grid), &mut stream());
         assert_eq!(first, second);
     }
 
@@ -910,7 +1007,7 @@ mod tests {
         let mut occupied = fresh(&grid);
         occupied.claim(1);
         let squad = squad_of(&["a", "b"]);
-        let placed = land(&squad, &grid, &[1, 2], &mut occupied);
+        let placed = land(&squad, &grid, &[1, 2], &mut occupied, &mut stream());
         let hexes: BTreeSet<usize> = placed.iter().map(|body| body.hex).collect();
         assert_eq!(placed.len(), 2, "the squad must not be lost");
         assert!(
@@ -928,7 +1025,7 @@ mod tests {
         let grid = line_grid(4);
         let mut occupied = fresh(&grid);
         let squad = squad_of(&["a", "b"]);
-        let placed = land(&squad, &grid, &[0, 1], &mut occupied);
+        let placed = land(&squad, &grid, &[0, 1], &mut occupied, &mut stream());
         for body in &placed {
             assert!(
                 !occupied.is_free(body.hex),
@@ -997,6 +1094,95 @@ mod tests {
         assert!(!roster::peek(|roster| roster.allows("loris")));
     }
 
+    // -----------------------------------------------------------------------------------------
+    // U5: клетка и угол приехавшего тела — ЖРЕБИЙ (`[ДИЗ 0x51096F…0x5109F6]`, разбор в доке
+    // [`land`]). Три проверки: клетка зависит от генератора, угол зависит от генератора и лежит
+    // в круге, и порядок жребиев на одно тело — сначала клетка, потом угол.
+    // -----------------------------------------------------------------------------------------
+
+    /// Порядковая выдача («голова списка свободных») дала бы на всех состояниях генератора ОДНУ
+    /// и ту же клетку. Жребий обязан давать разные.
+    #[test]
+    fn the_landing_hex_is_drawn_rather_than_taken_off_the_head_of_the_patch() {
+        use crate::logic::rng::Lehmer;
+
+        let grid = line_grid(40);
+        let patch: Vec<usize> = (0..30).collect();
+        let squad = squad_of(&["a"]);
+
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
+        for state in 1..40u32 {
+            let mut rng = Lehmer::with_states(state.wrapping_mul(7919), 1);
+            let placed = land(&squad, &grid, &patch, &mut fresh(&grid), &mut rng);
+            assert_eq!(placed.len(), 1);
+            assert!(
+                patch.contains(&placed[0].hex),
+                "клетка обязана быть из участка входа"
+            );
+            seen.insert(placed[0].hex);
+        }
+        assert!(
+            seen.len() > 1,
+            "клетка не зависит от генератора — это порядковая выдача, а не жребий: {seen:?}"
+        );
+    }
+
+    /// Угол берётся из ВЕЩЕСТВЕННОГО потока, значит зависит только от него: участок здесь из одной
+    /// клетки, и целочисленный жребий на нём не тратится вовсе (`Lehmer::next_below(1)`).
+    #[test]
+    fn the_landing_facing_is_drawn_from_the_real_stream_and_stays_inside_the_circle() {
+        use crate::logic::rng::Lehmer;
+
+        let grid = line_grid(4);
+        let squad = squad_of(&["a"]);
+
+        let mut seen: BTreeSet<u32> = BTreeSet::new();
+        for state in 1..40u32 {
+            let mut rng = Lehmer::with_states(1, state.wrapping_mul(104_729));
+            let placed = land(&squad, &grid, &[1], &mut fresh(&grid), &mut rng);
+            let angle = placed[0].facing_degrees;
+            assert!((0.0..=360.0).contains(&angle), "угол вне круга: {angle}");
+            seen.insert(angle.to_bits());
+        }
+        assert!(
+            seen.len() > 1,
+            "угол не зависит от генератора — это по-прежнему постоянная: {seen:?}"
+        );
+    }
+
+    /// Порядок жребиев на ОДНО тело: сначала целочисленные (клетка, внутри `draw_free_hex`), потом
+    /// ровно один вещественный (угол). Сверяется генератор ЦЕЛИКОМ — оба потока, — так что лишний
+    /// или пропущенный жребий любого из двух видов эту проверку роняет.
+    #[test]
+    fn a_body_spends_the_hex_draw_first_and_then_exactly_one_angle_draw() {
+        use crate::logic::rng::Lehmer;
+        use crate::logic::spawn_runtime::draw_free_hex;
+
+        let grid = line_grid(16);
+        let patch: Vec<usize> = (0..8).collect();
+        let squad = squad_of(&["a", "b", "c"]);
+
+        let mut rng = Lehmer::with_states(12_345, 6_789);
+        let placed = land(&squad, &grid, &patch, &mut fresh(&grid), &mut rng);
+        assert_eq!(placed.len(), 3);
+
+        let mut reference = Lehmer::with_states(12_345, 6_789);
+        let mut occupied = fresh(&grid);
+        for body in &placed {
+            let hex = draw_free_hex(&patch, &occupied, &mut reference, &grid, 0)
+                .expect("участок входа не исчерпан");
+            occupied.claim(hex);
+            let angle = (reference.next_f32() * std::f32::consts::TAU).to_degrees();
+            assert_eq!(body.hex, hex, "клетка тела {}", body.person);
+            assert_eq!(body.facing_degrees, angle, "угол тела {}", body.person);
+        }
+        assert_eq!(
+            rng, reference,
+            "оба потока обязаны стоять там же, где у образца: жребиев ровно столько и в том же \
+             порядке"
+        );
+    }
+
     #[test]
     fn a_fully_occupied_landing_patch_falls_back_to_the_nearest_free_hex() {
         // All of the landing patch [0, 1] is already claimed; the squad must still land, on the
@@ -1006,7 +1192,7 @@ mod tests {
         occupied.claim(0);
         occupied.claim(1);
         let squad = squad_of(&["a"]);
-        let placed = land(&squad, &grid, &[0, 1], &mut occupied);
+        let placed = land(&squad, &grid, &[0, 1], &mut occupied, &mut stream());
         assert_eq!(placed.len(), 1, "the squad must not be lost");
         assert_eq!(
             placed[0].hex, 2,

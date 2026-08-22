@@ -20478,7 +20478,11 @@ fn load_population(
                 .landing_point
                 .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
                 .unwrap_or_default();
-            squad::land(&value.squad, grid, &landing_hexes, &mut occupied)
+            // ⭐ U5: генератор ТОТ ЖЕ, что уйдёт в расстановку ниже. С 2026-08-22 `land` берёт из
+            // него клетку и угол каждому приехавшему бойцу (`[ДИЗ 0x51096F…0x5109F6]`, разбор — в
+            // доке `squad::land`), поэтому посадка, идущая первой, сдвигает поток жребиев
+            // расстановки — как у оригинала, где оба обработчика тянут из одной пары `.data`.
+            squad::land(&value.squad, grid, &landing_hexes, &mut occupied, rng)
         }
         None => Vec::new(),
     };
@@ -24790,12 +24794,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         wisdom
     }
 
-    /// **This file must apply NO facing conversion of its own.** A carried squad member has no
-    /// spawn row, so `logic::squad::land` gives it the "no direction in the data" sentinel --
-    /// `logic::facing`'s stored `0.0`, a body looking along `-Y`. If this file ever converts a
-    /// facing again (the shape it had until `docs/bugs/2026-08-04-walking-sideways.md`), that
-    /// `0.0` meets `facing_degrees_from_clock_hour`'s `hour == 0 -> 12` guard and arrives as
-    /// `-540` -- looking along `+Y`, 180 degrees wrong, on every level transition.
+    /// **Этот файл не имеет права переводить угол сам.** У приехавшего бойца нет строки
+    /// расстановки: с `U5` угол ему даёт жребий внутри `logic::squad::land`
+    /// (`[ДИЗ 0x51098A…0x5109F6]`: один бросок вещественного потока × 2π), и в
+    /// `PlacedCharacter::facing_degrees` он приходит уже ГОТОВЫМ, в градусах, в пределах круга
+    /// `[0°, 360°]`. Если этот файл когда-нибудь снова переведёт угол (форма, жившая тут до
+    /// `docs/bugs/2026-08-04-walking-sideways.md`), готовое число попадёт в
+    /// `facing_degrees_from_clock_hour` и превратится в час циферблата — диапазон `[-540, -210]`.
+    /// Два диапазона не пересекаются, поэтому проверка ловит подмену независимо от того, что
+    /// именно выпало жребию.
+    ///
+    /// ⚠️ Само выпавшее число здесь непредсказуемо и проверять его нечем: `Incoming::rng` тут
+    /// `None`, значит генератор заводится от часов (`Lehmer::at_wall_clock`). Точное равенство
+    /// «угол = бросок × 2π» сторожит `logic::squad`'s собственная
+    /// `a_landed_bodys_facing_is_a_full_turn_draw_and_not_the_no_direction_default`, где поток
+    /// известен.
     ///
     /// `tests/logic_population.rs`'s corpus gate cannot see this: it only loads levels WITHOUT an
     /// incoming squad, so every body it checks came from a real `direction` cell and a
@@ -24803,7 +24816,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// The squad path is the one that tells the two designs apart, which is why the check lives
     /// here, on a real shipped level, going through the private arrival loader.
     #[test]
-    fn a_carried_squad_member_arrives_on_the_stored_zero_facing_unconverted() {
+    fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert() {
         let base = game_dir();
         if !base.is_dir() {
             eprintln!("skip: KDR game dir unavailable ({})", base.display());
@@ -24843,17 +24856,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
              `squad::land`'s own marker)"
         );
         for placement in landed {
-            assert_eq!(
-                placement.facing_degrees, 0.0,
-                "carried body {:?} arrived on facing_degrees {} -- this file converted a facing \
-                 that was already converted",
-                placement.sys_name, placement.facing_degrees
-            );
-            let looking = crate::logic::facing::forward(placement.facing_degrees.to_radians());
             assert!(
-                (looking - glam::Vec2::new(0.0, -1.0)).length() < 1.0e-5,
-                "carried body {:?} must look along -Y, got {looking:?}",
-                placement.sys_name
+                (0.0..=360.0).contains(&placement.facing_degrees),
+                "приехавшее тело {:?} пришло с углом {} — жребий на полный оборот даёт только \
+                 `[0, 360]` (верх закрыт: `Lehmer::next_f32` замкнут на `1.0`)",
+                placement.sys_name,
+                placement.facing_degrees
+            );
+            assert!(
+                !(-540.0..=-210.0).contains(&placement.facing_degrees),
+                "приехавшее тело {:?} пришло с углом {} — это диапазон `facing_degrees_from_clock\
+                 _hour`, то есть этот файл перевёл уже готовый угол ещё раз",
+                placement.sys_name,
+                placement.facing_degrees
             );
         }
     }
@@ -25384,15 +25399,26 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ⭐ **U4 перевернул НАПРАВЛЕНИЕ вытеснения, не саму проверку.** Раньше здесь стояло
     /// «`bartolomiu` берёт клетку 0, боец вытеснен на клетку 1». Оригинал делает наоборот
     /// (`[ДИЗ]` `sub_54DD60`: событие пересадки отряда уходит на шину по `0x54E267`, расстановка
-    /// зовётся только по `0x54E294` — разбор в доке [`load_population`]), поэтому клетку 0 берёт
-    /// приехавший боец. У `bartolomiu` эта клетка — ЕДИНСТВЕННАЯ в его зоне на этой выдуманной
-    /// сетке, так что вытесняться ему некуда и он не встаёт вовсе.
+    /// зовётся только по `0x54E294` — разбор в доке [`load_population`]), поэтому клетку 0 может
+    /// взять приехавший боец. У `bartolomiu` эта клетка — ЕДИНСТВЕННАЯ в его зоне на этой
+    /// выдуманной сетке, так что вытесняться ему некуда и он не встаёт вовсе.
     ///
-    /// **Что эта проверка сторожит ЕДИНОЛИЧНО** — именно это: обычное тело, чья зона целиком
-    /// занята отрядом, не садится ВООБЩЕ, а не садится куда-нибудь ещё. Общий запрет «два тела не
-    /// на одной клетке» с 2026-08-22 сильнее сторожит соседка
-    /// [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`]: у неё восемь
-    /// зёрен и явный перебор всех тел, а здесь тело всего одно и перебирать нечего.
+    /// ⭐ **U5 сделал клетку бойца ЖРЕБИЕМ** (`[ДИЗ 0x51096F]`: обработчик пересадки зовёт тот же
+    /// слот 8, что и обычная расстановка), поэтому «боец всегда на клетке 0» больше не верно:
+    /// участок точки входа тут из двух клеток, и жребий даёт то одну, то другую. Проверка гоняет
+    /// набор зёрен и разбирает ОБА исхода:
+    ///
+    /// | клетка бойца | что обязано быть с `bartolomiu` |
+    /// |---|---|
+    /// | 0 | зона занята целиком — тело не встаёт ВООБЩЕ, в списке ровно один боец |
+    /// | 1 | клетка 0 свободна — тело встаёт на неё, в списке двое |
+    ///
+    /// И оба исхода обязаны РЕАЛЬНО встретиться: иначе проверка молча выродилась бы в одну ветку.
+    ///
+    /// **Что эта проверка сторожит ЕДИНОЛИЧНО** — верхнюю строку таблицы: обычное тело, чья зона
+    /// целиком занята отрядом, не садится ВООБЩЕ, а не садится куда-нибудь ещё. Общий запрет «два
+    /// тела не на одной клетке» с 2026-08-22 сильнее сторожит соседка
+    /// [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`].
     #[test]
     fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex() {
         let base = game_dir();
@@ -25402,49 +25428,90 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         let assets = Assets::new(base);
 
-        // Клетка 0: и зона `bartolomiu`, и голова участка точки входа 1. Клетка 1: только участок.
+        // Клетка 0: и зона `bartolomiu`, и клетка участка точки входа 1. Клетка 1: только участок.
         let grid = straight_grid_of("h_house", &[("bartolomiu", 0x1), ("", 0x1)]);
         let incoming = arriving_single_member(1);
-        let mut diagnostics = BTreeSet::new();
-        let mut rng = Lehmer::new(level_population_seed("h_house"));
-        let assembly = load_population(
-            &assets,
-            "h_house",
-            &grid,
-            0,
-            Some(&incoming),
-            None,
-            &SystemConfig::default(),
-            None,
-            &mut rng,
-            &mut diagnostics,
-        );
 
-        let positions: Vec<[f32; 3]> = assembly
-            .characters
-            .iter()
-            .map(|character| character.position)
-            .collect();
-        assert_eq!(
-            positions.len(),
+        let seeds: [u32; 8] = [
+            level_population_seed("h_house"),
             1,
-            "клетка 0 — единственная в зоне `bartolomiu` на этой сетке, и приехавший боец берёт её \
-             первым, поэтому `bartolomiu` не встаёт вовсе: {diagnostics:?}"
+            2,
+            3,
+            0xC0FF_EE42,
+            0x1234_5678,
+            0xDEAD_BEEF,
+            0x5CAB_C100,
+        ];
+        let mut squad_took_the_contested_hex = 0usize;
+        let mut squad_took_the_spare_hex = 0usize;
+        for seed in seeds {
+            let mut diagnostics = BTreeSet::new();
+            let mut rng = Lehmer::new(seed);
+            let assembly = load_population(
+                &assets,
+                "h_house",
+                &grid,
+                0,
+                Some(&incoming),
+                None,
+                &SystemConfig::default(),
+                None,
+                &mut rng,
+                &mut diagnostics,
+            );
+
+            assert_eq!(
+                assembly.placements[0].team,
+                crate::logic::squad::PLAYER_TEAM,
+                "seed {seed:#x}: приехавшее тело обязано идти первым в списке"
+            );
+            let squad_hex = assembly.placements[0].hex;
+            assert!(
+                squad_hex == 0 || squad_hex == 1,
+                "seed {seed:#x}: боец обязан сесть на клетку участка точки входа, а он на \
+                 {squad_hex}"
+            );
+            let others: Vec<&PopulationPlacement> = assembly
+                .placements
+                .iter()
+                .filter(|placement| placement.team != crate::logic::squad::PLAYER_TEAM)
+                .collect();
+            if squad_hex == 0 {
+                squad_took_the_contested_hex += 1;
+                assert!(
+                    others.is_empty(),
+                    "seed {seed:#x}: клетка 0 — единственная в зоне `bartolomiu` на этой сетке, и \
+                     её взял приехавший боец, значит тело не встаёт вовсе; встало: {:?} \
+                     ({diagnostics:?})",
+                    others.iter().map(|body| &body.sys_name).collect::<Vec<_>>()
+                );
+            } else {
+                squad_took_the_spare_hex += 1;
+                assert_eq!(
+                    others.len(),
+                    1,
+                    "seed {seed:#x}: боец сел на запасную клетку 1, клетка 0 свободна — \
+                     `bartolomiu` обязан встать: {diagnostics:?}"
+                );
+                assert_eq!(
+                    others[0].hex, 0,
+                    "seed {seed:#x}: `bartolomiu` обязан встать на единственную клетку своей зоны"
+                );
+            }
+            assert_eq!(
+                assembly.characters.len(),
+                assembly.placements.len(),
+                "seed {seed:#x}: список тел и список размещений обязаны совпадать по длине"
+            );
+        }
+        assert!(
+            squad_took_the_contested_hex > 0,
+            "ни на одном зерне боец не взял спорную клетку — ветка «тело не встаёт вовсе», ради \
+             которой проверка и существует, ни разу не исполнилась"
         );
         assert!(
-            positions.contains(&grid.hexes[0].center),
-            "приехавший боец обязан стоять на клетке 0 — голове участка точки входа, — а не быть \
-             вытесненным на клетку 1 расстановкой населения"
-        );
-        assert_eq!(
-            assembly.placements.len(),
-            1,
-            "и в списке размещений тоже ровно одно тело"
-        );
-        assert_eq!(
-            assembly.placements[0].team,
-            crate::logic::squad::PLAYER_TEAM,
-            "единственное вставшее тело — приехавший боец"
+            squad_took_the_spare_hex > 0,
+            "боец на всех зёрнах взял одну и ту же клетку — это не жребий"
         );
     }
 
@@ -25470,19 +25537,27 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// выбирать себе места.
     ///
     /// **Что здесь наблюдаемо.** Сетка собрана так, что зона расстановки и участок точки входа
-    /// ПЕРЕСЕКАЮТСЯ ровно в одной клетке, и у каждой стороны есть запасная:
+    /// ПЕРЕСЕКАЮТСЯ ровно в одной клетке:
     ///
     /// | клетка | зона `bartolomiu` | точка входа 1 |
     /// |---|---|---|
-    /// | 0 | да | да (голова участка) |
-    /// | 1 | нет | да |
-    /// | 2 | да | нет |
+    /// | 0 | да | **да — и это ВСЯ точка входа** |
+    /// | 1 | нет | нет (запасная сетки) |
+    /// | 2 | да | нет (запасная зоны) |
     ///
-    /// Отряд из одного бойца. При новом порядке он берёт клетку 0 (голову участка) ВСЕГДА, а
-    /// `bartolomiu` вытесняется на клетку 2. При старом порядке `bartolomiu` тянет жребий из
-    /// {0, 2} ([`crate::logic::spawn_runtime`]'s `draw_free_hex`) и на части зёрен занимает
-    /// клетку 0 первым, после чего бойца выдавливает на клетку 1. Поэтому проверка гоняет НЕСКОЛЬКО
-    /// зёрен: на одном зерне разница между порядками может не проявиться.
+    /// Отряд из одного бойца. При новом порядке он берёт клетку 0 ВСЕГДА, а `bartolomiu`
+    /// вытесняется на клетку 2. При старом порядке `bartolomiu` тянет жребий из {0, 2}
+    /// ([`crate::logic::spawn_runtime`]'s `draw_free_hex`) и на части зёрен занимает клетку 0
+    /// первым, после чего боец уходит на запасной путь [`crate::logic::squad::land`] и садится на
+    /// клетку 1. Поэтому проверка гоняет НЕСКОЛЬКО зёрен: на одном зерне разница между порядками
+    /// может не проявиться.
+    ///
+    /// ⭐ **Почему участок точки входа тут ровно из ОДНОЙ клетки.** С `U5` клетку бойцу выбирает
+    /// жребий (`[ДИЗ 0x51096F]`), и на участке из двух клеток «боец на клетке 0» перестало быть
+    /// наблюдаемым — он мог бы уйти на вторую клетку сам, без всякого вытеснения. На участке из
+    /// одной клетки жребий не бросается вовсе (`Lehmer::next_below(1)` возвращает `0`, не трогая
+    /// поток), и утверждение снова однозначно: **боец не на клетке 0 ⇒ её кто-то занял раньше
+    /// него**.
     ///
     /// Строка `bartolomiu` (фаза `0.1.2.3`, зона `bartolomiu`, количество 1) — настоящая, из
     /// шипнутого `Scripts/Spawn/h_house.txt`; выдумана здесь только сетка, ровно как у соседа
@@ -25506,11 +25581,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let grid = straight_grid_of(
             "h_house",
             &[
-                // Клетка 0: и зона расстановки, и голова участка точки входа — единственная
-                // спорная клетка сетки.
+                // Клетка 0: и зона расстановки, и ВЕСЬ участок точки входа — единственная спорная
+                // клетка сетки.
                 ("bartolomiu", 0x1),
-                // Клетка 1: только участок точки входа — запасная для отряда.
-                ("", 0x1),
+                // Клетка 1: ни зона, ни участок. Запасной путь `squad::land` привёл бы бойца
+                // именно сюда, если бы клетку 0 у него отобрали (см. док).
+                ("", 0),
                 // Клетка 2: только зона — запасная для населения.
                 ("bartolomiu", 0),
             ],
@@ -25559,9 +25635,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             assert_eq!(
                 squad_hexes,
                 BTreeSet::from([0]),
-                "seed {seed:#x}: приехавший боец обязан взять голову участка точки входа (клетку \
-                 0) при ЛЮБОМ зерне -- если он оказался на клетке 1, значит расстановка населения \
-                 успела занять клетку 0 раньше него, то есть прошла первой"
+                "seed {seed:#x}: участок точки входа тут из ОДНОЙ клетки, жребий на нём не \
+                 бросается, поэтому боец обязан взять клетку 0 при ЛЮБОМ зерне -- если он \
+                 оказался на клетке 1, значит расстановка населения успела занять клетку 0 раньше \
+                 него, то есть прошла первой"
             );
             for placement in &assembly.placements {
                 if placement.team == crate::logic::squad::PLAYER_TEAM {
