@@ -27,7 +27,7 @@
 //! `0x700` сразу, ни одного бита вида, занятый слот `0`). Это нарочно: без них вопрос
 //! «пересечение или равенство» неразрешим. В порт как данные они не переносятся — только сюда.
 
-use kdgame::logic::registry::{EntityWord, Registry, ANY_PLACE, ANY_TEAM, SLOTS};
+use kdgame::logic::registry::{selects, EntityWord, Registry, ANY_PLACE, ANY_TEAM, SLOTS};
 use std::path::Path;
 
 /// Раскладка занятости: `слот -> слово вида`, в порядке возрастания слота.
@@ -38,7 +38,13 @@ type Layout = Vec<(usize, u32)>;
 ///
 /// ⚠️ Шапка сверяется, а не пропускается вслепую: переставленные колонки выглядели бы как
 /// расхождение ПОРТА с оригиналом, и следующая сессия ушла бы искать несуществующий дефект.
-fn table(name: &str, columns: &[&str], minimum_rows: usize) -> Vec<Vec<String>> {
+///
+/// ⛔ **Имя `gold` — не вкус, а договорённость всего пакета** (так же названы читалки в
+/// `oracle_m6_math.rs`, `oracle_cursor.rs` и ещё пятнадцати файлах). По нему `tools/portmap_gen.py`
+/// отличает «доказано ИСПОЛНЕНИЕМ байтов оригинала» от «доказано нашим чтением»: всё, что
+/// названо внутри проверки, зовущей `gold(...)`, попадает в класс `verified: gold`. Переименуешь
+/// — реестр соответствий молча занизит класс доказательства четырёх функций реестра.
+fn gold(name: &str, columns: &[&str], minimum_rows: usize) -> Vec<Vec<String>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("oracle/gold")
         .join(name);
@@ -156,7 +162,7 @@ const WALK_COLUMNS: [&str; 7] = [
 /// ⭐ Главный дифф: при каждой тройке масок порт выдаёт ТЕ ЖЕ слоты в том же порядке.
 #[test]
 fn the_port_walks_the_same_slots_in_the_same_order_as_the_original() {
-    for row in table("registry_iter_walk.tsv", &WALK_COLUMNS, 256) {
+    for row in gold("registry_iter_walk.tsv", &WALK_COLUMNS, 256) {
         let registry = seeded(&layout(&row[1]));
         let yielded: Vec<usize> = registry
             .walk(number(&row[2]), number(&row[3]), number(&row[4]))
@@ -172,16 +178,16 @@ fn the_port_walks_the_same_slots_in_the_same_order_as_the_original() {
                 slot
             })
             .collect();
-        let gold = slots(&row[5]);
+        let expected = slots(&row[5]);
         assert_eq!(
             yielded,
-            gold,
+            expected,
             "{} kind={} team={} state={} -- {}",
             row[0],
             row[2],
             row[3],
             row[4],
-            first_difference(&yielded, &gold)
+            first_difference(&yielded, &expected)
         );
         assert_eq!(
             yielded.len(),
@@ -199,7 +205,7 @@ fn the_port_walks_the_same_slots_in_the_same_order_as_the_original() {
 /// объяснялось бы тем, что обход не выдаёт вообще ничего.
 #[test]
 fn the_four_discriminating_rows_are_present_and_still_discriminate() {
-    let rows = table("registry_iter_walk.tsv", &WALK_COLUMNS, 256);
+    let rows = gold("registry_iter_walk.tsv", &WALK_COLUMNS, 256);
     let find = |kind: &str, team: &str, state: &str| -> Vec<usize> {
         let row = rows
             .iter()
@@ -237,11 +243,48 @@ fn the_four_discriminating_rows_are_present_and_still_discriminate() {
     assert!(squad_only.contains(&4), "спутник: отряд обязан быть выдан");
 }
 
+/// ⭐ Сам ОТБОР одной записи, а не только порядок обхода: `selects` сверяется с исполненной
+/// таблицей поштучно.
+///
+/// Обход выше проверяет `selects` только косвенно — «выдал те же слоты» верно и у реализации,
+/// которая ошибается сразу на двух записях подряд и тем себя маскирует. Здесь для КАЖДОЙ записи
+/// каждой раскладки решение порта сверяется с тем, попала ли эта запись в выдачу оригинала.
+#[test]
+fn the_selection_of_a_single_entry_matches_the_original_entry_by_entry() {
+    let mut decisions = 0;
+    for row in gold("registry_iter_walk.tsv", &WALK_COLUMNS, 256) {
+        let yielded = slots(&row[5]);
+        let (kind_mask, team_mask, place_mask) =
+            (number(&row[2]), number(&row[3]), number(&row[4]));
+        for (slot, word) in layout(&row[1]) {
+            let ours = selects(EntityWord::from_raw(word), kind_mask, team_mask, place_mask);
+            assert_eq!(
+                ours,
+                yielded.contains(&slot),
+                "{} kind={} team={} state={}: слот {slot} (слово {word:#x}) -- порт говорит \
+                 {ours}, оригинал {}",
+                row[0],
+                row[2],
+                row[3],
+                row[4],
+                yielded.contains(&slot)
+            );
+            decisions += 1;
+        }
+    }
+    // Обе стороны решения встречаются: иначе «сошлось» объяснялось бы тем, что отбор всегда
+    // отвечает одинаково.
+    assert!(
+        decisions > 1000,
+        "решений отбора всего {decisions} -- таблица усохла"
+    );
+}
+
 /// Занятый слот `0` ВЫДАЁТСЯ, хотя добавление его никогда не занимает: два края одного массива
 /// расходятся, и обе половины сняты одним прогоном.
 #[test]
 fn the_walk_starts_at_slot_zero_while_the_numbering_starts_at_one() {
-    let rows = table("registry_iter_walk.tsv", &WALK_COLUMNS, 256);
+    let rows = gold("registry_iter_walk.tsv", &WALK_COLUMNS, 256);
     let edges: Vec<&Vec<String>> = rows.iter().filter(|row| row[0] == "edges").collect();
     assert!(
         edges.len() >= 16,
@@ -277,7 +320,7 @@ const ADD_COLUMNS: [&str; 6] = [
 /// поиск с нуля упал бы на `zero_taken`.
 #[test]
 fn the_number_handed_out_is_the_first_hole_from_one() {
-    for row in table("registry_add_slot.tsv", &ADD_COLUMNS, 9) {
+    for row in gold("registry_add_slot.tsv", &ADD_COLUMNS, 9) {
         let mut registry = Registry::new();
         for slot in ranges(&row[1]) {
             registry.seed_for_tests(slot, EntityWord::from_raw(0x1_0101), slot);
@@ -309,7 +352,7 @@ fn the_number_handed_out_is_the_first_hole_from_one() {
 /// Раскладка `zero_taken` есть в таблице и говорит `1`: занятый слот 0 на выдачу не влияет.
 #[test]
 fn an_occupied_slot_zero_does_not_change_the_number_handed_out() {
-    let rows = table("registry_add_slot.tsv", &ADD_COLUMNS, 9);
+    let rows = gold("registry_add_slot.tsv", &ADD_COLUMNS, 9);
     let row = rows
         .iter()
         .find(|row| row[0] == "zero_taken")
@@ -327,7 +370,7 @@ const COUNT_COLUMNS: [&str; 4] = ["layout", "slots", "kind_mask", "n"];
 /// ⭐ `sub_50DD10` — проход с двумя зашитыми «не сужать»; порт считает тем же обходом.
 #[test]
 fn counting_is_the_same_walk_with_both_other_masks_wide_open() {
-    for row in table("registry_count.tsv", &COUNT_COLUMNS, 20) {
+    for row in gold("registry_count.tsv", &COUNT_COLUMNS, 20) {
         let registry = seeded(&layout(&row[1]));
         let counted = registry.walk(number(&row[2]), ANY_TEAM, ANY_PLACE).count();
         assert_eq!(
@@ -345,7 +388,7 @@ fn counting_is_the_same_walk_with_both_other_masks_wide_open() {
 /// перечислением, а не набором битов.
 #[test]
 fn the_kind_group_is_a_bit_set_and_not_an_enumeration() {
-    let rows = table("registry_count.tsv", &COUNT_COLUMNS, 20);
+    let rows = gold("registry_count.tsv", &COUNT_COLUMNS, 20);
     let of = |layout_name: &str, mask: &str| -> usize {
         rows.iter()
             .find(|row| row[0] == layout_name && row[2] == mask)
@@ -392,7 +435,7 @@ const ERASE_COLUMNS: [&str; 12] = [
 /// бы ещё не выданные записи, и следующая выпала бы из выдачи.
 #[test]
 fn erasing_mid_walk_matches_the_original_slot_for_slot() {
-    for row in table("registry_erase_during_walk.tsv", &ERASE_COLUMNS, 32) {
+    for row in gold("registry_erase_during_walk.tsv", &ERASE_COLUMNS, 32) {
         let victim: usize = row[7].parse().expect("удаляемый слот");
         let baseline = slots(&row[9]);
         let step_at: usize = row[5].parse().expect("номер шага");
@@ -425,14 +468,14 @@ fn erasing_mid_walk_matches_the_original_slot_for_slot() {
             cursor.step(&registry);
             index += 1;
         }
-        let gold = slots(&row[8]);
+        let expected = slots(&row[8]);
         assert_eq!(
             yielded,
-            gold,
+            expected,
             "{} шаг {step_at} {} слот {victim} -- {}",
             row[0],
             row[6],
-            first_difference(&yielded, &gold)
+            first_difference(&yielded, &expected)
         );
         assert_eq!(
             erased_payload,
@@ -464,7 +507,7 @@ fn erasing_mid_walk_matches_the_original_slot_for_slot() {
 /// доказывает: без них «удаление ничего не меняет» объяснялось бы тем, что удаления не было.
 #[test]
 fn the_table_itself_shows_the_erased_slot_ahead_dropping_out() {
-    let rows = table("registry_erase_during_walk.tsv", &ERASE_COLUMNS, 32);
+    let rows = gold("registry_erase_during_walk.tsv", &ERASE_COLUMNS, 32);
     let mut ahead = 0;
     for row in &rows {
         if !row[6].starts_with("ahead") {
@@ -494,13 +537,13 @@ fn the_table_itself_shows_the_erased_slot_ahead_dropping_out() {
 #[test]
 fn every_table_stays_inside_one_array_of_256_slots() {
     let mut saw_last = false;
-    for row in table("registry_iter_walk.tsv", &WALK_COLUMNS, 256) {
+    for row in gold("registry_iter_walk.tsv", &WALK_COLUMNS, 256) {
         for (slot, _) in layout(&row[1]) {
             assert!(slot < SLOTS, "слот {slot} вне массива");
             saw_last |= slot == SLOTS - 1;
         }
     }
-    for row in table("registry_add_slot.tsv", &ADD_COLUMNS, 9) {
+    for row in gold("registry_add_slot.tsv", &ADD_COLUMNS, 9) {
         for slot in ranges(&row[1]) {
             assert!(slot < SLOTS, "слот {slot} вне массива");
             saw_last |= slot == SLOTS - 1;
