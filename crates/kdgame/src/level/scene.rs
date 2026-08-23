@@ -10629,9 +10629,10 @@ impl GameScene {
             // сохраняется СЕГОДНЯШНЕЕ поведение порта — его меняет `R4d`, не эта задача.
             .chain(self.orphaned_corpses().filter_map(|display| {
                 let drawn = display.drawn?;
-                if self.prepared.characters.get(drawn)?.held_kind.is_none() {
-                    return None;
-                }
+                // Слепок загрузки несёт предмет — значит его надо погасить; не несёт — гасить
+                // нечего, и разницы нет (тот же «выпадает, у кого слепок и так держит нужный
+                // вид», что и у живых тел выше).
+                self.prepared.characters.get(drawn)?.held_kind?;
                 Some((drawn, None))
             }))
             .collect()
