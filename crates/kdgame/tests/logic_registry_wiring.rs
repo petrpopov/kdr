@@ -14,7 +14,7 @@
 //! Каждый тест молча пропускается, когда файлы игры не подключены, — как и всякий тест этого
 //! пакета, читающий поставку.
 
-use kdgame::level::scene::GameScene;
+use kdgame::level::scene::{Body, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::registry::{
@@ -110,31 +110,38 @@ fn run_frames_answering(scene: &mut GameScene, frames: usize) {
 }
 
 /// Слоты, которые выдаёт УЗКАЯ маска стороны `0x04` — та самая, которую вносят `R5`–`R9`.
-fn player_squad_slots(registry: &Registry<()>) -> Vec<usize> {
+fn player_squad_slots(registry: &Registry<Body>) -> Vec<usize> {
     registry
         .walk(ANY_KIND, u32::from(TEAM_PLAYER_SQUAD), ANY_PLACE)
         .map(|(slot, _)| slot)
         .collect()
 }
 
-/// ⛔ **ВТОРОЙ источник: тела, как их видит ХРАНИЛИЩЕ сцены, а не реестр.**
+/// ⭐ **`R4a2`: сверять два хранилища больше нечего — за каждым занятым слотом СТОИТ тело.**
 ///
-/// Перебор всех номеров массива через [`GameScene::try_body`] — единственный способ спросить
-/// хранилище, минуя реестр. Сверять с реестром `scene.bodies()` бессмысленно: это ТОТ ЖЕ обход
-/// с теми же тремя масками, и равенство выходит тавтологией. Ровно этой подменой `R4a1` снял
-/// проверку «множество записей реестра равно множеству непомеченных тел», ничего не оставив
-/// взамен.
+/// До этой задачи здесь стоял перебор всех номеров через [`GameScene::try_body`] — единственный
+/// способ спросить второе хранилище, минуя реестр. Второго хранилища не осталось: тело ЕСТЬ
+/// нагрузка записи, и «тело вне реестра» перестало быть выразимым по типу. Что ещё имеет смысл
+/// проверять — это обратную половину: занятый слот обязан отдавать тело, и пустой обязан не
+/// отдавать ничего. Держит она то, что дверь к телу и обход реестра — одна и та же дырчатая
+/// раскладка, а не две.
 ///
-/// Помеченное `disappear` тело сюда не попадает нарочно: из реестра оно уже ушло, а из хранилища
-/// уйдёт задачей `R4c` (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`).
-fn stored_live_bodies(scene: &GameScene) -> Vec<usize> {
-    (0..SLOTS)
-        .filter(|&number| {
-            scene
-                .try_body(number)
-                .is_some_and(|placement| !placement.vanished)
-        })
-        .collect()
+/// Проверяются ВСЕ [`SLOTS`] номеров, включая слот `0`, которого добавление не занимает никогда,
+/// и хвост за последним телом.
+fn every_occupied_slot_has_a_body(scene: &GameScene) -> Vec<usize> {
+    let mut occupied = Vec::new();
+    for number in 0..SLOTS {
+        let slot_taken = scene.entities().is_occupied(number);
+        assert_eq!(
+            slot_taken,
+            scene.try_body(number).is_some(),
+            "слот {number}: реестр говорит «занят = {slot_taken}», а дверь к телу отвечает иначе"
+        );
+        if slot_taken {
+            occupied.push(number);
+        }
+    }
+    occupied
 }
 
 /// Всё, что лежит в реестре, обходом по всем живым: `(номер слота, слово)`.
@@ -142,7 +149,7 @@ fn stored_live_bodies(scene: &GameScene) -> Vec<usize> {
 /// ⭐ `R4a1`: нагрузки у записи больше нет. До этой задачи она несла индекс тела в списке
 /// расстановки — второе имя того же тела; теперь номер слота И ЕСТЬ номер тела
 /// (`GameScene::body`), и дублировать его было бы вторым источником правды.
-fn contents(registry: &Registry<()>) -> Vec<(usize, u32)> {
+fn contents(registry: &Registry<Body>) -> Vec<(usize, u32)> {
     registry
         .walk(ANY_KIND, ANY_TEAM, ANY_PLACE)
         .map(|(slot, entry)| (slot, entry.word().raw()))
@@ -175,13 +182,11 @@ fn loading_a_level_registers_every_body_it_seated() {
     let slots: Vec<usize> = entries.iter().map(|(slot, _)| *slot).collect();
     assert_eq!(slots, (1..=bodies).collect::<Vec<_>>());
 
-    // ⭐ `R4a1`: сверка ДВУХ ХРАНИЛИЩ, а не обхода с самим собой. Равенство читается в обе
-    // стороны сразу: за каждым занятым слотом реестра стоит тело, и каждое живое тело лежит в
-    // реестре. Это и есть «номер тела = номер слота».
+    // ⭐ `R4a2`: за каждым занятым слотом стоит тело, а тела вне реестра не бывает по типу.
     assert_eq!(
         slots,
-        stored_live_bodies(&scene),
-        "реестр и хранилище тел разошлись"
+        every_occupied_slot_has_a_body(&scene),
+        "обход выдал не те слоты, что заняты в массиве"
     );
 
     // Слово вида: вид по секции тела, «на карте» у всех, а младший байт — по тому, вступило ли
@@ -260,21 +265,15 @@ fn the_opening_scene_erases_and_adds_registry_entries_through_real_frames() {
         22,
         "recon-script-09 §6.2: после сцены на карте 22 тела -- 17 - 7 + 12"
     );
-    // ⭐ `R4a1`: ХРАНИЛИЩЕ тел и реестр держат одно и то же множество номеров и ПОСЛЕ того, как
-    // сцена унесла семерых и поставила двенадцать. До этой задачи здесь стояло
-    // `population_placements().len() == 29`: список тел рос на каждый `spawnz` и никогда не
-    // сжимался, потому что `disappear` в нём только помечал. Считать «сколько тел на карте» его
-    // длиной больше нельзя.
+    // ⭐ `R4a2`: занятость слотов и наличие тел сходятся и ПОСЛЕ того, как сцена унесла семерых и
+    // поставила двенадцать. До `R4a1` здесь стояло `population_placements().len() == 29`: список
+    // тел рос на каждый `spawnz` и никогда не сжимался, потому что `disappear` в нём только
+    // помечал. Считать «сколько тел на карте» его длиной больше нельзя.
     let slots: Vec<usize> = after.iter().map(|(slot, _)| *slot).collect();
     assert_eq!(
         slots,
-        stored_live_bodies(&scene),
-        "реестр и хранилище тел разошлись после вступительной сцены"
-    );
-    // Ни одно из выданных тел не помечено `disappear`: снятая запись обхода не переживает.
-    assert!(
-        scene.bodies().all(|(_, placement)| !placement.vanished),
-        "обход выдал тело, которое сцена унесла"
+        every_occupied_slot_has_a_body(&scene),
+        "обход выдал не те слоты, что заняты в массиве, после вступительной сцены"
     );
 
     // ⭐ Номера ПЕРЕИСПОЛЬЗОВАНЫ: двенадцать новых тел не могли бы уместиться в номера 1..=22,
