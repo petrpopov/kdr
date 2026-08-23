@@ -19,7 +19,7 @@ use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::registry::{
     Registry, ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, KIND_TRADER, KIND_VEHICLE, PLACE_ON_MAP,
-    SLOTS, TEAM_CREATED, TEAM_PLAYER_SQUAD,
+    SLOTS, TEAM_CREATED, TEAM_DISMISSED, TEAM_PLAYER_SQUAD,
 };
 use kdgame::logic::spawn::Section;
 use kdgame::logic::squad::PLAYER_TEAM;
@@ -665,4 +665,84 @@ fn an_open_trade_screen_lets_go_of_a_trader_the_script_took_off_the_map() {
          прилавок нового жильца слота",
         scene.body(partner).sys_name
     );
+}
+
+/// ⭐ **`R4a2b`: увольнение из отряда переписывает слово ЖИВОЙ записи `4 → 8`.**
+///
+/// `[ДИЗ 0x5C71A0..0x5C71CA]` `sub_5C71A0` целиком: `call 0x516670` (младший байт), `cmp eax, 4`
+/// (иначе выйти), `call [eax+0x14]` (слот 5), `mov [ebp+0xc], 8`, `jmp 0x5287F0`. Второй писатель
+/// того же перехода — `sub_589E10` («уволить героя»): `[ДИЗ 0x589F93: push 8; 0x589F96: call
+/// 0x5287F0]`, и там же обход `(0x100, 4, 0x3B0000)` с оповещением `0x2D` оставшимся
+/// (`docs/audit/2026-08-22-registry-03-callers-b.md`).
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: до `R4a2b` порт правил только строку команды тела, а
+/// младший байт слова оставлял `0x04`. Узкая маска `0x04` продолжала бы выдавать уволенного как
+/// бойца отряда, а снос на заходе `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` возил бы его за
+/// игроком с карты на карту. Поэтому проверка стоит на МАСКАХ, а не на составе отряда: состав был
+/// бы зелёным и до правки.
+///
+/// Глагол настоящий — `remove_hero` из очереди актов, дорога до сущности та же
+/// (`PoL::HeroAct` → `ScriptWorld::squad_remove` → `sub_5C71A0`).
+#[test]
+fn dismissing_a_hero_through_real_frames_rewrites_the_entrys_own_word() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4a2b_dismiss = context(h_house,0) : remove_hero(player).\n",
+    ) else {
+        return;
+    };
+    let number = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "player")
+        .map(|(number, _)| number)
+        .expect("`player` стоит на h_house при фазе 0");
+    assert_eq!(
+        scene
+            .entities()
+            .entry(number)
+            .expect("тело игрока лежит в реестре")
+            .word()
+            .team(),
+        TEAM_PLAYER_SQUAD,
+        "до увольнения тело обязано нести младший байт отряда"
+    );
+    assert!(
+        player_squad_slots(scene.entities()).contains(&number),
+        "узкая маска 0x04 не выдала тело отряда -- тест мерил бы пустоту"
+    );
+
+    run_frames(&mut scene, 20);
+
+    assert!(
+        !scene.squad().members.iter().any(|m| m.person == "player"),
+        "глагол не довёл увольнение до отряда -- дальше мерили бы не то"
+    );
+    let word = scene
+        .entities()
+        .entry(number)
+        .expect("уволенное тело остаётся в реестре: увольнение -- не уничтожение")
+        .word();
+    assert_eq!(
+        word.team(),
+        TEAM_DISMISSED,
+        "младший байт после увольнения остался {:#04x}: слово живой записи не переписано",
+        word.team()
+    );
+    assert!(
+        !player_squad_slots(scene.entities()).contains(&number),
+        "узкая маска 0x04 всё ещё выдаёт уволенного #{number}"
+    );
+    let dismissed: Vec<usize> = scene
+        .entities()
+        .walk(ANY_KIND, u32::from(TEAM_DISMISSED), ANY_PLACE)
+        .map(|(slot, _)| slot)
+        .collect();
+    assert_eq!(
+        dismissed,
+        vec![number],
+        "узкая маска 0x08 обязана выдать ровно уволенного"
+    );
+    // Переписан РОВНО младший байт: вид и место у записи прежние.
+    assert_eq!(word.kind(), KIND_PEOPLE, "вид записи не трогается");
+    assert_eq!(word.place(), PLACE_ON_MAP, "место записи не трогается");
 }

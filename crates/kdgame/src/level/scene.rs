@@ -18698,7 +18698,31 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         Some(answer)
     }
 
-    /// ≙ `sub_5C71A0` — leaving the squad, `sub_5287F0(player_of(e), 8)`.
+    /// ⭐ ≙ `sub_5C71A0` — увольнение из отряда, и оно правит СЛОВО ЖИВОЙ ЗАПИСИ.
+    ///
+    /// `[ДИЗ 0x5C71A0..0x5C71CA]` вся функция — двадцать с небольшим байт, и обе её половины
+    /// перенесены буквально:
+    ///
+    /// ```text
+    /// 0x5c71ad  call 0x516670          ; младший байт слова записи
+    /// 0x5c71b2  cmp  eax, 4            ; ...ровно 4 -- иначе выйти, ничего не делая
+    /// 0x5c71b5  jne  0x5c71cf
+    /// 0x5c71bb  call [eax + 0x14]      ; слот 5 сущности
+    /// 0x5c71bf  mov  [ebp + 0xc], 8    ; ВТОРОЙ АРГУМЕНТ = 8
+    /// 0x5c71ca  jmp  0x5287f0          ; хвостовой переход в смену стороны
+    /// ```
+    ///
+    /// `sub_5287F0` кончается перезаписью младшего байта живой записи — `[ДИЗ 0x528A3E call
+    /// 0x516670]` (старый байт), `[ДИЗ 0x528A46 call 0x515A30]` (`and [ecx+8], ~байт`),
+    /// `[ДИЗ 0x528A50 call 0x518F80]` (`or [ecx+8], байт`). Второй писатель того же перехода —
+    /// `sub_589E10` («уволить героя»): `[ДИЗ 0x589F93: push 8; 0x589F96: call 0x5287F0]`.
+    ///
+    /// ⇒ увольнение — это `4 → 8` ([`registry::TEAM_DISMISSED`]), и раздаёт его та же дверь, что и
+    /// приём ([`Self::recruit_into_player_squad`]). До `R4a2b` порт правил только строку команды, а
+    /// младший байт оставлял `0x04`: обход `walk(вид, 0x04, где)` продолжал бы выдавать уволенного
+    /// как бойца отряда, а снос на заходе `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` возил бы его за
+    /// игроком с карты на карту. Пока все обходы порта идут широкой маской `0xFF`, узкие вносят
+    /// `R5`–`R9`.
     ///
     /// ⚠️ The original detaches an entity from a player OBJECT; this port has no owner pointer, it
     /// has a team string, so leaving is the inverse of [`Self::squad_add`]'s own translation: the
@@ -18706,7 +18730,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// [`turn::side_of_team`] answers `None` for an empty team, so the body simply takes no turn,
     /// and an empty `subteam` is nobody's enemy ([`PopulationPlacement::subteam`]'s own doc). Which
     /// side the original leaves the body on is not established, and choosing one would be
-    /// prohibition 2.
+    /// prohibition 2. ⚠️ Соответствие бита `0x08` СТРОКЕ `alignment.txt` разведкой тоже не закрыто
+    /// — но сам бит увольнения ею доказан, и это разные вопросы.
     ///
     /// The roster half of `remove_hero` is NOT here: it lives in the act
     /// ([`crate::logic::pol::act_entity`]), which decrements the same counter `add_hero` raised —
@@ -18724,6 +18749,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         placement.team = String::new();
         placement.subteam = String::new();
+        // ⭐ `R4a2b`: и слово записи, `[ДИЗ 0x5C71BF: mov [ebp+0xc], 8]` → `sub_5287F0(тело, 8)`.
+        self.entities.set_team(index, registry::TEAM_DISMISSED);
         self.squad.members.retain(|member| member.person != sys_id);
         if self.selected == Some(index) {
             self.selected = None;
