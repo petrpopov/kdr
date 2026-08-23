@@ -105,6 +105,7 @@
 //! ([`Lehmer::next_below`]); this port's own choice of per-body ordering (direction first, then the
 //! 7 item slots in the table's column order) is not recovered from the original and is called out
 //! here rather than presented as fact.
+use super::death;
 use super::facing::facing_degrees_from_clock_hour;
 use super::grid::Grid;
 use super::hex;
@@ -251,6 +252,25 @@ pub fn entity_word_for(section: Section) -> EntityWord {
         Section::Vehicles => registry::KIND_VEHICLE,
         Section::Traders => registry::KIND_TRADER,
     })
+}
+
+/// ⭐ `R4c`: стратегия гибели, с которой тело секции `section` создаётся.
+///
+/// Та же развилка и то же обоснование, что у [`entity_word_for`]: `[ДИЗ 0x514F03: push 0;
+/// 0x514F08: call 0x5806C0; 0x514F22: mov [esi+0x2c], ebx]` — фабрика человека `sub_514E90`
+/// кладёт стратегию в поле сущности последним действием создания, ровно там же, где ставит вид.
+/// Фабрику стратегий `sub_5806C0` зовут ровно четверо `[ДАН, граф вызовов]`, и три из них — те же
+/// три фабрики `EntityBuilder`, которым секции таблицы расстановки отвечают один в один.
+///
+/// Разбор четырёх стратегий, их ответов и того, почему четвёртую ([`death::DeathStrategy::FeralCar`])
+/// порт не раздаёт, — в доке [`death::DeathStrategy`].
+#[must_use]
+pub fn death_strategy_for(section: Section) -> death::DeathStrategy {
+    match section {
+        Section::People => death::DeathStrategy::Human,
+        Section::Vehicles => death::DeathStrategy::Vehicle,
+        Section::Traders => death::DeathStrategy::Trader,
+    }
 }
 
 /// Whether an entry's [`SpawnEntry::phase`] list accepts the requested `phase` (`sub_54AA10`).
