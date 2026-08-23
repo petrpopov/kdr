@@ -482,6 +482,147 @@ pub const fn corpse_fate(entity_flags: u32) -> CorpseFate {
     }
 }
 
+/// ⭐ **`R4b`: у трупа появляется свой дом, потому что запись сущности его не переживёт.**
+///
+/// `[ДИЗ 0x518C5B..0x518C63]` на пути смерти между `push dword [esi+0x1c]` и `call 0x51f590` нет
+/// НИ ОДНОЙ инструкции: узел показа со сцены не снимается. У двух других путей удаления
+/// (`sub_50B960`, `sub_5C6960`) на этом самом месте стоит `sub_546430`, то есть «освободить место
+/// в складе сцены», — а у смерти его нет.
+/// `[ДИЗ 0x545AD0..0x545B5D]` разрушитель `GraphHuman` это место тоже не освобождает: во всех его
+/// 141 байте обращения к `[esi+4]` (номер места в складе) нет ни одного.
+/// `[ДИЗ 0x5823B0..0x5823B9]` вместо этого наглядной части велят играть движение №3
+/// (`mov eax,[ebx]; push 3; mov eax,[eax+0x18]; call eax`).
+///
+/// ⇒ **труп у оригинала — не сущность, а осиротевший узел показа**: сама сущность уничтожена
+/// (`sub_51F590` обнуляет слот и зовёт удаляющий деструктор), а объект показа остаётся жить в
+/// складе сцены сам по себе, застыв на движении смерти. Разбор целиком —
+/// `docs/audit/2026-08-23-registry-04-death.md` §3.2.
+///
+/// # Что дом несёт, и почему ровно это
+///
+/// Дом несёт ТОЛЬКО показ, потому что у оригинала после смерти больше ничего и не остаётся.
+/// Перепись читателей мёртвого тела (шаг 1 задания) дала два вида мест:
+///
+/// * **логические** — сторона, имя, гекс, здоровье, очки хода, склад, занятость клетки. Все они
+///   у порта читаются обходом общего списка, а у оригинала такого чтения нет вовсе: его список
+///   трупа не содержит. Эти читатели перестанут видеть труп вместе со снятием записи (`R4c`), и
+///   класть их поля сюда значило бы сохранить порту то, чего у движка нет;
+/// * **показ** — ровно три разовых пуша, которые порт обязан переустанавливать после КАЖДОЙ
+///   пересборки уровня (`GameScene::all_body_transforms`, `..._stance_pools`, `..._held_kinds`;
+///   пересборку гоняет `Scripts/acts/_bus_turn.act` каждый ход на `china_town`). Они ходят
+///   обходом общего списка и потому исчезнут вместе с записью — а фигура трупа при этом уедет
+///   туда, где тело стояло при ЗАГРУЗКЕ. Вот их дом и несёт.
+///
+/// Полезная нагрузка оставлена параметром `D` по той же причине, что и у [`WorldDrops`]: сама
+/// логика про отрисовку ничего не знает, состав показа вселяет сюда `crate::level::scene`.
+///
+/// # ⚠️ Номер ПЕРЕИСПОЛЬЗУЕТСЯ, поэтому дом — СПИСОК, а не таблица по номеру
+///
+/// `[ДИЗ 0x516EB7..0x516ECC]` добавление отдаёт первый свободный слот начиная с единицы, метки
+/// поколения нет ни одного бита ⇒ освободившийся номер достаётся следующему созданному телу.
+///
+/// У оригинала спутать труп с новым жильцом нельзя ПО УСТРОЙСТВУ: труп лежит не в реестре
+/// сущностей, а в складе сцены, и у того своя независимая нумерация — `sub_401460` кладёт объект
+/// показа в первую дырку СВОЕГО массива и возвращает её номер `[ПСК 0x401460]`. Отчёт разведки
+/// §3.3 называет это прямо: «три независимых списка, три независимых нумерации».
+///
+/// ⇒ здесь то же самое выражено списком: [`Corpse::was_number`] — это ПАМЯТЬ о прежнем номере
+/// тела, а не ключ. Положить по нему нечего, перезаписать им нечего, и новое тело, получившее тот
+/// же номер, лежащий труп не трогает и не заслоняет.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Corpse<D> {
+    was_number: usize,
+    display: D,
+}
+
+impl<D> Corpse<D> {
+    /// Номер сущности, который это тело носило ПРИ ЖИЗНИ. Память, не ключ — см. доку [`Corpses`].
+    #[must_use]
+    pub const fn was_number(&self) -> usize {
+        self.was_number
+    }
+
+    /// Показ трупа — то единственное, что от него осталось.
+    #[must_use]
+    pub const fn display(&self) -> &D {
+        &self.display
+    }
+
+    /// [`Corpse::display`] на запись: список рисуемых тел плотный, и его сдвиг обязан доходить и
+    /// до трупа (`GameScene::undraw_bodies`).
+    pub fn display_mut(&mut self) -> &mut D {
+        &mut self.display
+    }
+}
+
+/// Все трупы карты — склад сцены оригинала с той стороны, с которой он виден порту.
+///
+/// Устройство, доказательства и разбор «почему список, а не таблица по номеру» — в доке
+/// [`Corpse`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Corpses<D> {
+    entries: Vec<Corpse<D>>,
+}
+
+impl<D> Default for Corpses<D> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<D> Corpses<D> {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+
+    /// Положить труп, вернув его место в этом списке.
+    ///
+    /// ⛔ Дырок здесь нет и переиспользования места нет: у оригинала место в складе сцены после
+    /// смерти НЕ освобождается вовсе (`[ДИЗ 0x545AD0..0x545B5D]`), поэтому и заново оно никому не
+    /// достаётся. Отчёт §«что осталось не прочитано»: либо склад пересоздаётся на уровень, либо
+    /// места копятся до конца запуска; у порта дом живёт ровно одну карту.
+    pub fn lay(&mut self, was_number: usize, display: D) -> usize {
+        self.entries.push(Corpse {
+            was_number,
+            display,
+        });
+        self.entries.len() - 1
+    }
+
+    /// Сколько трупов лежит на карте.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Все трупы в порядке гибели.
+    pub fn iter(&self) -> impl Iterator<Item = &Corpse<D>> {
+        self.entries.iter()
+    }
+
+    /// [`Corpses::iter`] на запись.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Corpse<D>> {
+        self.entries.iter_mut()
+    }
+
+    /// Трупы, лежащие под прежним номером `number` — их может быть НЕСКОЛЬКО, и это не сбой:
+    /// освободившийся номер выдаётся заново, так что за одну карту под ним может погибнуть не
+    /// одно тело.
+    pub fn of_number(&self, number: usize) -> impl Iterator<Item = &Corpse<D>> {
+        self.entries
+            .iter()
+            .filter(move |corpse| corpse.was_number == number)
+    }
+}
+
 /// Whether a sign draw pushes its offset to the negative side.
 ///
 /// `sub_546160` compares with `comiss` against [`DROP_SIGN_THRESHOLD`] and skips the negation on
@@ -1066,6 +1207,61 @@ mod tests {
             let _ = mirror.next_f32();
         }
         assert_eq!(rng.next_f32(), mirror.next_f32());
+    }
+
+    /// ⭐ `R4b`: труп ложится в дом со своим прежним номером, и номер этот — память, а не ключ.
+    #[test]
+    fn a_corpse_remembers_the_number_it_had_while_alive() {
+        let mut corpses: Corpses<&str> = Corpses::new();
+        assert!(corpses.is_empty());
+        assert_eq!(corpses.lay(7, "hacker"), 0);
+        assert_eq!(corpses.lay(3, "gaper"), 1);
+        assert_eq!(corpses.len(), 2);
+        assert!(!corpses.is_empty());
+        let laid: Vec<(usize, &str)> = corpses
+            .iter()
+            .map(|corpse| (corpse.was_number(), *corpse.display()))
+            .collect();
+        assert_eq!(laid, vec![(7, "hacker"), (3, "gaper")]);
+    }
+
+    /// ⭐ `R4b`, тест 4: труп ПЕРЕЖИВАЕТ выдачу его прежнего номера новому телу.
+    ///
+    /// Реализация, которая держала бы дом отображением «номер → труп», здесь красная двумя
+    /// способами: второй труп под номером `7` затёр бы первого, а живое тело, получившее `7`,
+    /// спуталось бы с обоими.
+    #[test]
+    fn a_reused_number_neither_displaces_a_corpse_nor_merges_with_it() {
+        let mut corpses: Corpses<&str> = Corpses::new();
+        corpses.lay(7, "hacker");
+        // Слот 7 освободился и достался новому телу; оно погибло следующим — тот же номер.
+        corpses.lay(7, "new_tenant");
+        corpses.lay(9, "gaper");
+        assert_eq!(corpses.len(), 3, "ни один труп не затёрт");
+        let under_seven: Vec<&str> = corpses
+            .of_number(7)
+            .map(|corpse| *corpse.display())
+            .collect();
+        assert_eq!(under_seven, vec!["hacker", "new_tenant"]);
+        assert_eq!(corpses.of_number(9).count(), 1);
+        assert_eq!(corpses.of_number(8).count(), 0, "под 8 никто не гиб");
+    }
+
+    /// Показ трупа правится НА МЕСТЕ: список рисуемых тел плотный, и его сдвиг обязан доходить
+    /// до трупа тоже.
+    #[test]
+    fn a_corpses_display_can_be_edited_in_place() {
+        let mut corpses: Corpses<usize> = Corpses::new();
+        corpses.lay(7, 4);
+        corpses.lay(3, 9);
+        for corpse in corpses.iter_mut() {
+            *corpse.display_mut() -= 1;
+        }
+        let shifted: Vec<usize> = corpses.iter().map(|corpse| *corpse.display()).collect();
+        assert_eq!(shifted, vec![3, 8]);
+        // Номера при этом не тронуты: сдвигается показ, а не память о номере.
+        let numbers: Vec<usize> = corpses.iter().map(Corpse::was_number).collect();
+        assert_eq!(numbers, vec![7, 3]);
     }
 
     /// A full group reports itself in words a log can carry.

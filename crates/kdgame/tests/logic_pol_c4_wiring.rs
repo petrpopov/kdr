@@ -221,6 +221,91 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
     );
 }
 
+/// ⭐ **`R4b`, тест 4: труп переживает выдачу его прежнего номера новому телу и не путается с ним.**
+///
+/// Живёт тут, а не в своём файле, потому что нужна ровно эта сцена: `first_scene_act` делает пять
+/// `disappear` и пять `spawnz`, то есть освобождает семь номеров и тут же раздаёт их двенадцати
+/// новым телам. Другого места, где номер переиспользуется САМ, у порта нет.
+///
+/// Дом трупа — СПИСОК, а не таблица по номеру, ровно поэтому. `[ДИЗ 0x516EB7..0x516ECC]`
+/// добавление отдаёт первый свободный слот начиная с единицы, метки поколения нет ни одного бита;
+/// у оригинала спутать труп с новым жильцом нельзя по устройству — труп лежит не в реестре
+/// сущностей, а в СКЛАДЕ СЦЕНЫ, у которого своя независимая нумерация (`sub_401460`,
+/// `docs/audit/2026-08-23-registry-04-death.md` §3.3: «три независимых списка, три независимых
+/// нумерации»). Реализация, которая держала бы дом отображением «номер → труп», здесь красная:
+/// новый жилец номера либо затёр бы труп, либо ответил бы вместо него.
+#[test]
+fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+
+    // Тело, которое вступительная сцена снимет с карты, — значит его номер освободится и достанется
+    // одному из двенадцати новых.
+    let Some((number, sys_name)) = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "controller")
+        .map(|(number, placement)| (number, placement.sys_name.clone()))
+    else {
+        panic!("на h_house нет тела controller — таблица расстановки изменилась");
+    };
+    let position_before = scene.body(number).position;
+
+    // Настоящая смерть: тот же `retire_dead_body`, которым кончают выстрел и взрыв.
+    scene.debug_kill_body(number, None);
+    assert_eq!(
+        scene.debug_corpse_numbers(),
+        vec![number],
+        "смерть положила труп в дом под номером {number}"
+    );
+
+    run_frames(&mut scene, 60);
+
+    assert!(
+        !scene
+            .bodies()
+            .any(|(_, placement)| placement.sys_name == sys_name),
+        "исчезновение унесло всех {sys_name}: их записей в общем списке быть не должно"
+    );
+    let new_tenant = scene
+        .try_body(number)
+        .map(|placement| placement.sys_name.clone());
+    assert!(
+        new_tenant.is_some(),
+        "освободившийся номер {number} обязан достаться кому-то новому — иначе тест ничего не \
+         проверяет"
+    );
+    assert_ne!(
+        new_tenant.as_deref(),
+        Some(sys_name.as_str()),
+        "по номеру {number} теперь стоит ДРУГОЕ тело"
+    );
+
+    // ...и труп при этом на месте, со своими собственными данными.
+    let laid = scene.debug_corpse_display(number);
+    assert_eq!(
+        laid.len(),
+        1,
+        "труп под номером {number} никем не затёрт и не удвоен"
+    );
+    assert_eq!(
+        laid[0].1, position_before,
+        "в доме лежит место ТРУПА, а не нового жильца номера"
+    );
+    assert_eq!(
+        scene.debug_corpse_numbers(),
+        vec![number],
+        "новый жилец номера трупом не становится"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 2. `alignment(...)` outlives the map
 // ---------------------------------------------------------------------------
