@@ -77,8 +77,13 @@ fn main() {
             scene.tick(std::time::Duration::from_millis(16), &mut ctx);
         }
     }
-    let bodies = scene.bodies().count();
-    let selected = (0..bodies).find(|index| scene.debug_select(*index));
+    // ⛔ **`R4a1b`: перебирается ОБХОД РЕЕСТРА, а не диапазон по счёту.** Номера сущностей идут
+    // с единицы и в них бывают дыры, так что `0..count` и ноль пробовал впустую, и старший номер
+    // не пробовал вовсе.
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let selected = numbers
+        .into_iter()
+        .find(|&number| scene.debug_select(number));
     println!("selected body: {selected:?}");
     // ⭐ M8 (camera block): `KDR_HUD_FOCUS=1` runs the `Space` key's own camera focus
     // (`GameScene::center_camera_on` -> `Camera::focus_on`, the original's `sub_494300`) and
