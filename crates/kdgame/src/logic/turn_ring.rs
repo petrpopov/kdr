@@ -96,6 +96,22 @@ pub trait SidePlayer: std::fmt::Debug {
     /// wired to the bottom panel's end-turn button, and nothing in the recon corpus says through
     /// which call. The default is to ignore the command -- only a human-driven side has a button.
     fn end_turn(&mut self) {}
+
+    /// ⭐ **`R4a2b`: тело с этим номером уничтожено — забыть о нём всё.**
+    ///
+    /// `[ДИЗ 0x51F5C2..0x51F5CD]` удаление из реестра обнуляет слот и зовёт удаляющий деструктор,
+    /// а `[ДИЗ 0x516EB7..0x516ECC]` отдаёт освободившийся номер следующему созданному телу. У
+    /// движка забывать нечего — там лист дерева держит саму сущность; у порта место в дереве
+    /// адресуется НОМЕРОМ, и без этой двери новый жилец слота получал бы чужой лист.
+    ///
+    /// Умолчание — ничего не делать: человеческая сторона состояния по телам не держит вовсе.
+    fn forget_body(&mut self, _body: usize) {}
+
+    /// ⭐ `R4a2b` test seam: номера тел, за которыми эта сторона ещё держит лист дерева. Пусто у
+    /// человеческой стороны — ей помнить нечего.
+    fn bodies_with_nodes(&self) -> Vec<usize> {
+        Vec::new()
+    }
 }
 
 /// The side a person plays: it finishes its turn only when the interface asks it to.
@@ -228,6 +244,14 @@ impl SidePlayer for ComputerPlayer {
     fn progress(&self) -> f32 {
         self.progress.max(0.0)
     }
+
+    fn forget_body(&mut self, body: usize) {
+        self.ai.forget_body(body);
+    }
+
+    fn bodies_with_nodes(&self) -> Vec<usize> {
+        self.ai.bodies_with_nodes()
+    }
 }
 
 /// What one frame of the driver produced, in the order the original fires it.
@@ -294,6 +318,36 @@ impl TurnRing {
         if let Some(player) = self.slots[self.current].as_mut() {
             player.end_turn();
         }
+    }
+
+    /// ⭐ **`R4a2b`: номер слота реестра освободился — сказать об этом КАЖДОЙ стороне.**
+    ///
+    /// Всем семи, а не той, чьё тело ушло: [`SidePlayer::side_code`] у порта отвечает за сторону,
+    /// а к какой стороне тело было приписано, здесь уже не спросить — тела нет. Зато дверь
+    /// [`SidePlayer::forget_body`] у стороны, которая про этот номер ничего не знает, ничего и не
+    /// делает, так что широкий обход дешевле и не может промахнуться. Единственный вызывающий —
+    /// `GameScene::forget_body_number`.
+    pub fn forget_body(&mut self, body: usize) {
+        for player in self.slots.iter_mut().flatten() {
+            player.forget_body(body);
+        }
+    }
+
+    /// ⭐ `R4a2b`: за какие номера тел стороны ещё держат листья дерева — шов для проверки.
+    ///
+    /// Наружу иначе не видно ничего: [`ComputerPlayer::ai`] отдаёт дерево, но добраться до него
+    /// через `dyn SidePlayer` нельзя, а именно унаследованный лист и есть то, что чинит `R4a2b`.
+    #[must_use]
+    pub fn bodies_with_ai_nodes(&self) -> Vec<usize> {
+        let mut bodies: Vec<usize> = self
+            .slots
+            .iter()
+            .flatten()
+            .flat_map(|player| player.bodies_with_nodes())
+            .collect();
+        bodies.sort_unstable();
+        bodies.dedup();
+        bodies
     }
 
     /// The side code seated in `slot`, or `None` for an empty one. Every use below sits on the

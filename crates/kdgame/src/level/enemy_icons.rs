@@ -299,7 +299,7 @@ impl HackGrid {
 /// Кандидат в список врагов: тело, которое ХОТЬ КТО-ТО из отряда видит.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnemyEntry {
-    /// Индекс в `GameScene::population_placements`.
+    /// ⭐ `R4a1`: НОМЕР СУЩНОСТИ — слот `GameScene::entities`, он же ключ `GameScene::body`.
     pub body: usize,
     /// Видит ли это тело ИМЕННО выбранный боец — только это зажигает жёлтую рамку.
     pub seen_by_selected: bool,
@@ -338,7 +338,7 @@ pub const CAMERA_SECONDS: f32 = 0.2;
 /// Одна поставленная иконка — всё, что нужно и для отрисовки, и для клика.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Icon {
-    /// Индекс в `GameScene::population_placements`.
+    /// ⭐ `R4a1`: НОМЕР СУЩНОСТИ — слот `GameScene::entities`, он же ключ `GameScene::body`.
     pub body: usize,
     pub kind: IconKind,
     /// [ДИЗ] `sprintf("%d", n + 1)` — порядковый номер В СПИСКЕ, с единицы, а не индекс тела.
