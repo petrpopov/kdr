@@ -216,7 +216,10 @@ fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
 
     // Тело, у которого номер размещения и номер рисуемого РАЗОШЛИСЬ, — иначе перевод нечем
     // отличить от его отсутствия.
-    let Some((index, drawn)) = (0..scene.bodies().count())
+    let Some((index, drawn)) = scene
+        .body_numbers()
+        .collect::<Vec<_>>()
+        .into_iter()
         .filter(|&index| !scene.body(index).view_bone.is_empty())
         .find_map(|index| {
             let drawn = scene.debug_drawn_body_index(index)?;

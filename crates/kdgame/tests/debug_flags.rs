@@ -404,11 +404,14 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
         grenades_after, armed_before,
         "-give must reach exactly the bodies whose own hands resolved, no more and no fewer"
     );
-    // Тело #0 -- это то самое, чей отказ печатал живой прогон (`body 0 holds no grenade`), и оно
+    // Тело #1 -- это то самое, чей отказ печатал живой прогон (`body 0 holds no grenade`), и оно
     // же то, которым игрок ходит. Гейт, который его не называет, дефекта бы не поймал.
+    //
+    // ⭐ `R4a1`: номер сдвинулся с `0` на `1` — тело адресуется номером слота реестра, а первый
+    // выдаваемый слот `1` (`[ДИЗ 0x516EB7: mov eax, 1]`). Живой прогон печатал ещё старый номер.
     assert!(
-        grenades_after.contains(&0),
-        "body #0 (the one the player drives, and the one the live log named) must be holding the \
+        grenades_after.contains(&1),
+        "body #1 (the one the player drives, and the one the live log named) must be holding the \
          given grenade"
     );
 }
