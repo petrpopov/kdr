@@ -441,7 +441,17 @@ pub struct GameScene {
     /// later. [`Self::squad_anchor_hex`] is the M5.3 debug overlay's own narrow read of this list;
     /// a future selection feature reads the same list by a different rule instead of `load_population`
     /// growing a second bespoke return field for it.
-    population_placements: Vec<PopulationPlacement>,
+    ///
+    /// ⭐ **`R4a1`: адресуется НОМЕРОМ СУЩНОСТИ, а не позицией в списке.** `[ДИЗ 0x516E90..0x516F38]`
+    /// у оригинала тело живёт в слоте реестра, и `mov [ecx+4], eax` кладёт номер слота внутрь самой
+    /// сущности: второго адреса у тела нет вовсе. Здесь поэтому длина ровно [`registry::SLOTS`],
+    /// индекс есть номер сущности, слот `0` не занимается никогда
+    /// (`[ДИЗ 0x516EB7: mov eax, 1]`), а дырки — это освободившиеся номера.
+    ///
+    /// ⛔ **Напрямую не индексировать**: дверь — [`Self::body`], [`Self::body_mut`],
+    /// [`Self::try_body`], [`Self::try_body_mut`] и [`Self::bodies`]. `len()` у массива с дырами
+    /// не значит ничего: «сколько тел» — это счёт обхода реестра, а не длина.
+    population_placements: Vec<Option<PopulationPlacement>>,
     /// ⭐ `R3`: **общий список сущностей** — то, чем у движка адресуется всё живое на карте.
     ///
     /// `[ДИЗ 0x516550]` у оригинала это один статический массив на 256 слотов (`0x70F648`), где
@@ -449,17 +459,22 @@ pub struct GameScene {
     /// пересобирается на каждой карте, поэтому здесь он живёт вместе со сценой. Это записанное
     /// расхождение (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`), и веха `R` его не закрывает.
     ///
-    /// Нагрузка записи — индекс тела в [`Self::population_placements`]. То есть реестр пока не
-    /// хозяин состояния, а второй адрес того же тела: переселение тел ВНУТРЬ реестра — задача
-    /// `R4`. Пишут его три места, и все три отвечают местам оригинала:
-    /// [`load_population`] (проход расстановки, `sub_549BC0`), [`Self::script_spawn`]
-    /// (`spawnz`, слот 12 `sub_54B490`) и `ScriptWorld::disappear` (`PoL::DisappearAct`, чей
-    /// `sub_5C6960` и зовёт удаление из реестра).
-    entities: registry::Registry<usize>,
-    /// ⛔ **Перевод «индекс тела» → «индекс РИСУЕМОГО тела»** ([`PopulationAssembly::drawn`]).
+    /// ⭐ **`R4a1`: нагрузки у записи больше нет.** До этой задачи она несла индекс тела в
+    /// [`Self::population_placements`] — то есть второе имя того же тела. Теперь номер слота И
+    /// ЕСТЬ номер тела ([`Self::body`]), и нагрузка была бы вторым источником правды о том же
+    /// самом. У оригинала в слоте лежит сама сущность (`[ДИЗ 0x516F38: mov [edx+eax*4], ecx]`), и
+    /// переезд состояния тела ВНУТРЬ записи — задача `R4a2`; до неё нагрузка пуста.
     ///
-    /// Параллелен [`Self::population_placements`]. `None` — тело, которого в кадре нет вовсе
-    /// (торговец, несобравшийся скин): ему нечего толкать в рендер.
+    /// Пишут реестр три места, и все три отвечают местам оригинала: [`load_population`] (проход
+    /// расстановки, `sub_549BC0`), [`Self::script_spawn`] (`spawnz`, слот 12 `sub_54B490`) и
+    /// `ScriptWorld::disappear` (`PoL::DisappearAct`, чей `sub_5C6960` и зовёт удаление из
+    /// реестра).
+    entities: registry::Registry<()>,
+    /// ⛔ **Перевод «НОМЕР тела» → «индекс РИСУЕМОГО тела»** ([`PopulationAssembly::drawn`]).
+    ///
+    /// Параллелен [`Self::population_placements`] и, как он, адресуется номером сущности (`R4a1`).
+    /// `None` — тело, которого в кадре нет вовсе (торговец, несобравшийся скин): ему нечего
+    /// толкать в рендер.
     ///
     /// Всё, что уходит в `GpuLevel::set_character_*_override` и в
     /// `GpuLevel::character_bone_world`, обязано пройти через [`Self::drawn_body`] — индексы
@@ -3296,9 +3311,9 @@ impl GameScene {
         // land anybody against (a level whose grid fails to parse loses no squad member that was
         // never rendered here in the first place; it simply carries nothing forward either).
         let mut squad = Squad::default();
-        let mut population_placements = Vec::new();
-        let mut drawn_body: Vec<Option<usize>> = Vec::new();
-        let mut stance_pools = Vec::new();
+        // ⭐ `R4a1`: тело, его рисуемый двойник, его наборы клипов и его товар — все четыре
+        // адресуются НОМЕРОМ СУЩНОСТИ, поэтому и держатся одним хозяином.
+        let mut bodies = BodiesByNumber::empty();
         // M5.8: `None` when there is no grid at all (nothing was placed, so nothing can be
         // repriced), and when `unit_inv.txt` itself failed to load -- see `GameScene::unit_inv`.
         let mut unit_inv = None;
@@ -3309,11 +3324,9 @@ impl GameScene {
         // M7.2/M7.3: likewise -- with no grid there is no body to have a faction or a morale.
         let mut alignment_graph = alignment::Alignment::default();
         let mut panic_table = panic::PanicTable::default();
-        // M8/B3-3: empty when no grid was loaded at all -- same reason `item_tables` above is.
-        let mut trader_stock = BTreeMap::new();
         // ⭐ R3: общий список сущностей уровня. Пуст, когда сетки нет вовсе: тогда и тела ни
         // одного, а регистрировать в реестре кроме тел трёх видов нечего.
-        let mut entities: registry::Registry<usize> = registry::Registry::new();
+        let mut entities: registry::Registry<()> = registry::Registry::new();
         // Unlike the tables above this one has nothing to do with the grid: `sub_448F40` reads it
         // on first use, not per level, and a level with no bodies still has an audible world.
         // CP1251 in the description cells never reaches a lookup key -- every scheme and event
@@ -3417,7 +3430,8 @@ impl GameScene {
             );
             character_summary = population.summary;
             squad = population.squad;
-            population_placements = population.placements;
+            let mut pass_placements: Vec<Option<PopulationPlacement>> =
+                population.placements.into_iter().map(Some).collect();
             // ⭐ 2026-08-14 (round 3): `PreparedLevel::with_characters` appends the population's
             // kinds to whatever the level already had and offsets `kind`/`held_kind` by that count.
             // `GameScene::prop_kinds` indexes the SAME list, so it needs the SAME offset —
@@ -3429,7 +3443,7 @@ impl GameScene {
                 for kind in prop_kinds.values_mut() {
                     *kind += kind_offset;
                 }
-                for placement in &mut population_placements {
+                for placement in pass_placements.iter_mut().flatten() {
                     placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
                 }
             }
@@ -3439,18 +3453,32 @@ impl GameScene {
             // тела смещается ровно на длину уже лежащего списка. Ноль на всех шипнутых картах —
             // измерено, но выведено, а не предположено.
             let character_offset = assembly.prepared.characters.len();
-            drawn_body = population
+            let pass_drawn: Vec<Option<usize>> = population
                 .drawn
                 .into_iter()
                 .map(|slot| slot.map(|index| index + character_offset))
                 .collect();
-            stance_pools = population.stance_pools;
             unit_inv = population.unit_inv;
             item_tables = population.item_tables;
             alignment_graph = population.alignment;
             panic_table = population.panic_table;
-            trader_stock = population.trader_stock;
-            entities = population.entities;
+            // ⭐ `R4a1`: тела садятся по НОМЕРАМ СУЩНОСТЕЙ, и номер выдаёт реестр. Сцена только что
+            // родилась, реестр пуст, поэтому номера идут подряд с единицы — то есть в том же
+            // порядке, в каком проход расстановки сложил свой список.
+            let mut pass_stock = population.trader_stock;
+            bodies.seat(
+                &mut entities,
+                &population.entities,
+                pass_placements,
+                population.stance_pools,
+                &pass_drawn,
+                &mut pass_stock,
+            );
+            debug_assert!(
+                pass_stock.is_empty(),
+                "товар остался у тела, которого нет в реестре прохода: {:?}",
+                pass_stock.keys().collect::<Vec<_>>()
+            );
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -3570,7 +3598,17 @@ impl GameScene {
         let random_phrases = crate::logic::random_phrases::RandomPhrases::load_or_empty(&assets);
         let (hud, in_game_screens, mut ui_resources, fonts, forms, cursor_table) =
             load_interface(&assets, &strings);
-        load_portraits(&assets, &population_placements, &mut ui_resources);
+        load_portraits(
+            &assets,
+            bodies.placements.iter().flatten(),
+            &mut ui_resources,
+        );
+        let BodiesByNumber {
+            placements: population_placements,
+            drawn: drawn_body,
+            stance_pools,
+            trader_stock,
+        } = bodies;
         let mut scene = Self {
             assets,
             system_config: system_config.clone(),
@@ -3818,11 +3856,7 @@ impl GameScene {
             return;
         };
         self.select(index);
-        if let Some(position) = self
-            .population_placements
-            .get(index)
-            .map(|placement| placement.position)
-        {
+        if let Some(position) = self.try_body(index).map(|placement| placement.position) {
             // ⭐ L7: наведение СРАЗУ, а не перелётом за `0.2 с`. Сторона и точка от этого не
             // зависят — их выбирает поиск `sub_4939E0` один раз, в этой же строке; отличается
             // только первая пятая секунды уровня. У оригинала камера в этот момент стоит там, где
@@ -3872,10 +3906,10 @@ impl GameScene {
     fn log_population_roster(&self) {
         eprintln!(
             "\n================ ROSTER: {} bodies on {} ================",
-            self.population_placements.len(),
+            self.bodies().count(),
             self.level_name,
         );
-        for (index, placement) in self.population_placements.iter().enumerate() {
+        for (index, placement) in self.bodies() {
             let armed = if Self::body_weapon(placement, &self.item_tables).is_some() {
                 "armed"
             } else {
@@ -4030,7 +4064,7 @@ impl GameScene {
             return;
         }
         let ratio = new / old;
-        for placement in &mut self.population_placements {
+        for placement in self.population_placements.iter_mut().flatten() {
             for speed in [
                 &mut placement.walk_speed,
                 &mut placement.run_speed,
@@ -4106,14 +4140,14 @@ impl GameScene {
     /// module's own "which body owns a hex" convention ([`Self::squad_anchor_hex`]'s doc). `false`
     /// when nothing stands on `hex`, or the gate refuses the body that does.
     pub fn debug_select_by_hex(&mut self, hex: usize) -> bool {
-        let Some(index) = self
-            .population_placements
-            .iter()
-            .position(|placement| placement.hex == hex)
+        let Some(number) = self
+            .bodies()
+            .find(|(_, placement)| placement.hex == hex)
+            .map(|(number, _)| number)
         else {
             return false;
         };
-        self.debug_select(index)
+        self.debug_select(number)
     }
 
     /// ⭐ M8 (camera block) test/capture hook: the `Space` key's own camera focus
@@ -4123,7 +4157,7 @@ impl GameScene {
     pub fn debug_focus_camera_on_selected(&mut self) -> bool {
         let Some(position) = self
             .selected
-            .and_then(|index| self.population_placements.get(index))
+            .and_then(|index| self.try_body(index))
             .map(|placement| placement.position)
         else {
             return false;
@@ -4387,7 +4421,7 @@ impl GameScene {
         squad.adopt_poses(
             self.squad_body_indices()
                 .map(|index| {
-                    let placement = &self.population_placements[index];
+                    let placement = self.body(index);
                     (placement.gait, placement.stance)
                 })
                 .collect::<Vec<_>>(),
@@ -4401,9 +4435,7 @@ impl GameScene {
     /// [`crate::logic::squad::land`] раздаёт гексы. Один фильтр на оба конца переезда, чтобы
     /// «сдвинуть позу на соседа» было негде.
     fn squad_body_indices(&self) -> impl Iterator<Item = usize> + '_ {
-        self.population_placements
-            .iter()
-            .enumerate()
+        self.bodies()
             .filter(|(_, placement)| {
                 placement.section == Section::People && placement.team == squad::PLAYER_TEAM
             })
@@ -4425,22 +4457,109 @@ impl GameScene {
         self.drawn_body.get(placement).copied().flatten()
     }
 
-    /// Every body this load placed, reduced to what [`PopulationPlacement`] carries -- a
-    /// read-only window onto [`Self::population_placements`] for a caller (in practice,
-    /// `examples/shoot.rs`'s M5.4 `select=HEX` capture hook) that needs to find a hex to select
-    /// without duplicating this scene's own placement bookkeeping.
+    /// ⭐ **`R4a1`: ЕДИНСТВЕННАЯ дверь к телу — по номеру сущности.**
+    ///
+    /// `[ДИЗ 0x515C40]` у оригинала «взять сущность по номеру» — это одно чтение слота
+    /// (`mov eax,[edx+ecx*4]`), обрамлённое проверкой `id == 0 || id >= 0x100`, которая бросает
+    /// исключение. Здесь ровно то же: номер вне массива или пустой слот — паника, а не тихий
+    /// возврат чужого тела.
+    ///
+    /// # Паника
+    ///
+    /// Номера `number` на этой карте нет.
     #[must_use]
-    pub fn population_placements(&self) -> &[PopulationPlacement] {
-        &self.population_placements
+    pub fn body(&self, number: usize) -> &PopulationPlacement {
+        self.try_body(number)
+            .unwrap_or_else(|| panic!("{}", Self::no_such_body(number)))
+    }
+
+    /// [`Self::body`] на запись.
+    ///
+    /// # Паника
+    ///
+    /// Номера `number` на этой карте нет.
+    pub fn body_mut(&mut self, number: usize) -> &mut PopulationPlacement {
+        let complaint = Self::no_such_body(number);
+        self.try_body_mut(number)
+            .unwrap_or_else(|| panic!("{complaint}"))
+    }
+
+    /// Тело по номеру, либо `None` — для номера вне массива и для освободившегося слота.
+    #[must_use]
+    pub fn try_body(&self, number: usize) -> Option<&PopulationPlacement> {
+        self.population_placements.get(number)?.as_ref()
+    }
+
+    /// [`Self::try_body`] на запись.
+    pub fn try_body_mut(&mut self, number: usize) -> Option<&mut PopulationPlacement> {
+        self.population_placements.get_mut(number)?.as_mut()
+    }
+
+    /// ⛔ **`R4a1`: та же дверь для места, которое заимствует сцену ПО ЧАСТЯМ.**
+    ///
+    /// [`Self::body_mut`] держит всю сцену, а половине правок тела нужен рядом ещё и другой её
+    /// кусок — таблицы предметов, генератор, склад выпавшего. Такое место разбирает `self` на
+    /// поля (`let Self { .. } = self`) и приходит сюда со списком: перевод «номер → тело» и здесь
+    /// остаётся ОДНИМ выражением, а не расходится по десятку `get_mut(n)?.as_mut()`.
+    fn body_of_mut(
+        placements: &mut [Option<PopulationPlacement>],
+        number: usize,
+    ) -> Option<&mut PopulationPlacement> {
+        placements.get_mut(number)?.as_mut()
+    }
+
+    /// [`Self::body_of_mut`] на чтение.
+    fn body_of(
+        placements: &[Option<PopulationPlacement>],
+        number: usize,
+    ) -> Option<&PopulationPlacement> {
+        placements.get(number)?.as_ref()
+    }
+
+    /// Текст отказа — один на обе двери, чтобы номер и границы назывались одинаково.
+    fn no_such_body(number: usize) -> String {
+        format!(
+            "тела с номером {number} на карте нет (номера сущностей 1..{})",
+            registry::SLOTS
+        )
+    }
+
+    /// ⭐ **«Пройти всех» — это ОБХОД РЕЕСТРА**, `walk(0x700, 0xFF, 0x3B0000)`.
+    ///
+    /// `[ДИЗ 0x50DD1A push 0x3b0000; 0x50DD1F push 0xff]` — три самые широкие маски, то есть «не
+    /// сужать»; пределы `0x700`/`0x3B0000` всё равно зашиты в шаг итератора
+    /// ([`crate::logic::registry::selects`]). Выдаёт `(номер сущности, тело)` по возрастанию
+    /// номера.
+    ///
+    /// ⛔ Это НЕ перебор списка: у списка есть дырки от освободившихся номеров, и длина у него
+    /// поэтому ничего не значит. Место, где раньше стояло `population_placements.len()` как
+    /// «сколько тел», считает теперь этот обход.
+    pub fn bodies(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {
+        self.entities
+            .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+            .map(move |(number, _)| {
+                let body = self
+                    .try_body(number)
+                    .expect("реестр выдал номер, за которым нет тела");
+                (number, body)
+            })
+    }
+
+    /// Номера всех тел карты, тем же обходом, что и [`Self::bodies`] — для места, которому нужен
+    /// один номер, а тело оно возьмёт потом (в том числе через `&mut self`).
+    pub fn body_numbers(&self) -> impl Iterator<Item = usize> + '_ {
+        self.entities
+            .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+            .map(|(number, _)| number)
     }
 
     /// ⭐ `R3`: общий список сущностей этой карты — [`Self::entities`], только на чтение.
     ///
-    /// Номер слота есть номер сущности, нагрузка записи есть индекс тела в
-    /// [`Self::population_placements`]. Отдаётся наружу затем, что иначе проводку реестра
-    /// нечем проверить: у него пока нет ни одного видимого на экране следствия.
+    /// Номер слота есть номер сущности и он же номер тела ([`Self::body`]). Отдаётся наружу
+    /// затем, что иначе проводку реестра нечем проверить: у него пока нет ни одного видимого на
+    /// экране следствия.
     #[must_use]
-    pub fn entities(&self) -> &registry::Registry<usize> {
+    pub fn entities(&self) -> &registry::Registry<()> {
         &self.entities
     }
 
@@ -4815,12 +4934,11 @@ impl GameScene {
     /// placed as a body at all.
     #[must_use]
     fn squad_anchor_hex(&self) -> Option<usize> {
-        self.population_placements
-            .iter()
-            .find(|placement| {
+        self.bodies()
+            .find(|(_, placement)| {
                 placement.team == squad::PLAYER_TEAM && placement.section == Section::People
             })
-            .map(|placement| placement.hex)
+            .map(|(_, placement)| placement.hex)
     }
 
     /// ⭐ M8 (camera block, A1): what the camera focuses on when the player asks it to — the
@@ -4839,9 +4957,11 @@ impl GameScene {
         // ⭐ **L4:** через [`Self::entity_world_position`], а не через размещение — иначе `Пробел`,
         // нажатый во время ходьбы, наводит камеру на клетку, с которой боец УЖЕ ушёл.
         let index = self.selected.or_else(|| {
-            self.population_placements.iter().position(|placement| {
-                placement.team == squad::PLAYER_TEAM && placement.section == Section::People
-            })
+            self.bodies()
+                .find(|(_, placement)| {
+                    placement.team == squad::PLAYER_TEAM && placement.section == Section::People
+                })
+                .map(|(number, _)| number)
         })?;
         self.entity_world_position(index)
     }
@@ -4873,8 +4993,7 @@ impl GameScene {
     #[must_use]
     fn overlay_anchor_movement(&self) -> Option<&crate::logic::movepoints::CharacterMovement> {
         let index = self.overlay_anchor_index()?;
-        self.population_placements
-            .get(index)
+        self.try_body(index)
             .and_then(|placement| placement.movement.as_ref())
     }
 
@@ -4899,8 +5018,7 @@ impl GameScene {
     /// against, instead of the body's turn-start snapshot.
     #[must_use]
     fn overlay_anchor_current_mp(&self) -> Option<i32> {
-        self.population_placements
-            .get(self.overlay_anchor_index()?)
+        self.try_body(self.overlay_anchor_index()?)
             .and_then(|placement| placement.current_mp)
     }
 
@@ -4937,7 +5055,7 @@ impl GameScene {
     #[must_use]
     fn selected_hex(&self) -> Option<usize> {
         self.selected
-            .and_then(|index| self.population_placements.get(index))
+            .and_then(|index| self.try_body(index))
             .map(|placement| placement.hex)
     }
 
@@ -4995,7 +5113,7 @@ impl GameScene {
             return Vec::new();
         };
         let mut occupancy = vec![None; grid.hexes.len()];
-        for (index, placement) in self.population_placements.iter().enumerate() {
+        for (index, placement) in self.bodies() {
             // M7.6: a corpse does not block a route. The original walks over its dead -- and this
             // port must not let a body killed in a doorway seal a level shut. ⚠️ It still stands
             // where it fell: nothing here removes the body or drops its loot
@@ -5250,7 +5368,9 @@ impl GameScene {
                 .copied()
                 .flatten()
                 .and_then(|index| usize::try_from(index).ok())
-                .filter(|&index| index < self.population_placements.len());
+                // `R4a1`: границей номера была длина списка, а у списка с дырами её нет —
+                // спрашивается наличие записи.
+                .filter(|&number| self.try_body(number).is_some());
             self.anchored_overlay = Some(AnchoredOverlay {
                 anchor: anchor_hex,
                 field,
@@ -5531,17 +5651,16 @@ impl GameScene {
         // курсор над Сам-Ли не менялся, будто игра его не видит. Тот же разворот сделан у
         // [`Self::occupancy_by_hex`], и по той же причине: маршрут и наведение обязаны отвечать
         // про одно тело одинаково.
-        self.pick_body_scratch.clear();
-        self.pick_body_scratch
-            .extend(
-                self.population_placements
-                    .iter()
-                    .enumerate()
-                    .map(|(index, placement)| BodyCandidate {
-                        id: index as u32,
-                        base: placement.position,
-                    }),
-            );
+        // ⭐ `R4a1`: буфер вынимается из сцены на время заполнения — обход тел держит `&self`, а
+        // писать в поле сцены при этом нельзя. `mem::take` оставляет буфер тем же самым, то есть
+        // и выделения памяти на кадр по-прежнему нет (ради чего поле и заведено).
+        let mut scratch = std::mem::take(&mut self.pick_body_scratch);
+        scratch.clear();
+        scratch.extend(self.bodies().map(|(number, placement)| BodyCandidate {
+            id: number as u32,
+            base: placement.position,
+        }));
+        self.pick_body_scratch = scratch;
         self.cursor_pick = Some(pick::pick_ray_world(
             origin,
             direction,
@@ -5566,8 +5685,7 @@ impl GameScene {
                 let index = id as usize;
                 let is_selected = self.selected == Some(index);
                 let side = self
-                    .population_placements
-                    .get(index)
+                    .try_body(index)
                     .map(|placement| squad::side_of(&placement.team))
                     .unwrap_or(TargetSide::Other);
                 CursorTarget::Entity(EntityTarget {
@@ -5792,7 +5910,7 @@ impl GameScene {
         let Some(index) = self.selected else {
             return;
         };
-        let Some(placement) = self.population_placements.get_mut(index) else {
+        let Some(placement) = self.try_body_mut(index) else {
             return;
         };
         placement.fast_access = !placement.fast_access;
@@ -5844,7 +5962,7 @@ impl GameScene {
     /// exactly as before — "the backpack is empty, what is in the hands stays active". That branch
     /// is disassembled and stays.
     fn seat_fast_access_cursor(&mut self, index: usize) {
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             return;
         };
         let ring = Self::fast_access_ring(placement);
@@ -5859,7 +5977,7 @@ impl GameScene {
         let Some(first) = ring.first().copied() else {
             return;
         };
-        self.population_placements[index].fast_access_slot = Some(first);
+        self.body_mut(index).fast_access_slot = Some(first);
     }
 
     /// ⭐ F5 ≙ `sub_516A10` (`0x516A10`), "give me this body's ACTIVE item **if its class passes
@@ -5894,7 +6012,7 @@ impl GameScene {
     ///   nothing traced says what it does when the slot under it is emptied. [ВЫВОД ПОРТА]
     #[must_use]
     pub fn active_item_slot(&self, body: usize, mask: i32) -> Option<usize> {
-        Self::active_item_slot_of(self.population_placements.get(body)?, mask)
+        Self::active_item_slot_of(self.try_body(body)?, mask)
     }
 
     /// [`Self::active_item_slot`] against a body that is already borrowed.
@@ -6084,7 +6202,7 @@ impl GameScene {
         let Some(index) = self.selected else {
             return false;
         };
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             return false;
         };
         if !placement.fast_access {
@@ -6111,7 +6229,7 @@ impl GameScene {
             Some(at) if next => occupied[(at + 1) % occupied.len()],
             Some(at) => occupied[(at + last) % occupied.len()],
         };
-        self.population_placements[index].fast_access_slot = Some(target);
+        self.body_mut(index).fast_access_slot = Some(target);
         // ⚠️ [ВЫВОД ПОРТА] **The message is an addition of this port.** `sub_56EFF0` posts nothing;
         // the original shows the new active item by REDRAWING `weapon_icon`/`ammo_desc`
         // (`sub_466B30` out of `WeaponSelector::visit`), which this port's panel now does too
@@ -6125,7 +6243,7 @@ impl GameScene {
         // re-reading `target`, so it is the same answer every consumer gets.
         let name = self
             .active_item_slot(index, carried::class::ANY)
-            .and_then(|slot| self.population_placements[index].inventory.slot(slot))
+            .and_then(|slot| self.body(index).inventory.slot(slot))
             .map_or_else(|| "—".to_owned(), |item| self.item_label(item));
         self.post_message(format!("активный предмет: {name}"));
         true
@@ -6166,7 +6284,7 @@ impl GameScene {
     /// animation column stays [`PopulationPlacement::weapon_class`], resolved at load.
     #[must_use]
     fn active_prop_kind(&self, index: usize) -> Option<usize> {
-        let placement = self.population_placements.get(index)?;
+        let placement = self.try_body(index)?;
         let slot = Self::active_item_slot_of(placement, carried::class::ANY)?;
         let item = placement.inventory.slot(slot)?;
         self.prop_kind_of(item)
@@ -6203,9 +6321,12 @@ impl GameScene {
     /// (`GpuLevel::set_character_transform_override`'s own doc says the two share an index).
     fn take_held_kind_changes(&mut self) -> Vec<(usize, Option<usize>)> {
         let mut changes = Vec::new();
-        for index in 0..self.population_placements.len() {
+        // `R4a1`: обход идёт по РЕЕСТРУ, а номера снимаются заранее — тело ниже правится, и
+        // держать обход открытым нельзя.
+        let numbers: Vec<usize> = self.body_numbers().collect();
+        for index in numbers {
             let wanted = self.active_prop_kind(index);
-            let Some(placement) = self.population_placements.get_mut(index) else {
+            let Some(placement) = self.try_body_mut(index) else {
                 continue;
             };
             if placement.drawn_prop_kind == wanted {
@@ -6237,17 +6358,17 @@ impl GameScene {
 
         // Snapshot data that borrows `&self` so we can later take `&mut self.in_game_screens`.
         let selected_description = self.selected.and_then(|index| {
-            let placement = self.population_placements.get(index)?;
+            let placement = self.try_body(index)?;
             Some(placement.description.clone())
         });
         let selected_sys_name = self.selected.and_then(|index| {
-            let placement = self.population_placements.get(index)?;
+            let placement = self.try_body(index)?;
             Some(placement.sys_name.clone())
         });
 
         // Weapon card data.
         let weapon_card = self.selected.and_then(|index| {
-            let placement = self.population_placements.get(index)?;
+            let placement = self.try_body(index)?;
             let (weapon, ammo) =
                 carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables)?;
             let name = weapon.common.name.clone();
@@ -6368,7 +6489,7 @@ impl GameScene {
         // Оба числа берутся ровно оттуда же, откуда их берёт строка монитора
         // ([`Self::hud_state`]): живой баланс `current_mp` и `turn_start_mp` снаряжения.
         let hero_move = self.selected.and_then(|index| {
-            let placement = self.population_placements.get(index)?;
+            let placement = self.try_body(index)?;
             let max_mp = placement
                 .movement
                 .as_ref()
@@ -6379,9 +6500,7 @@ impl GameScene {
         // ⭐ 2026-08-20, замер владельца: «характеристики 0/0, подпись Hero Name». Лист персонажа
         // не наполнялся ничем, кроме денег и очков хода — восемь чисел ЛЕВОЙ колонки, три
         // сопротивления, вес и имя оставались авторскими плейсхолдерами таблицы.
-        let hero_sheet = self
-            .selected
-            .and_then(|index| self.population_placements.get(index));
+        let hero_sheet = self.selected.and_then(|index| self.try_body(index));
         let selected_display_name = hero_sheet.map(|placement| placement.display_name.clone());
         let hero_name = selected_display_name.clone();
         let hero_traits = hero_sheet.map(hero_trait_values);
@@ -6446,7 +6565,7 @@ impl GameScene {
         let trader_info = self.trade_partner_info().cloned();
         let trade_partner_sys_name = self
             .trade_partner()
-            .and_then(|index| self.population_placements.get(index))
+            .and_then(|index| self.try_body(index))
             .map(|placement| placement.sys_name.clone());
         // `cost` — the PURCHASE price ([`crate::logic::trade::buy_price`]), per the task brief:
         // "цена ПОКУПКИ выделенного товара", not what the counter would fetch for it.
@@ -6482,7 +6601,7 @@ impl GameScene {
         // the port DOES carry this number — so it is wired rather than skipped, with the
         // staleness named here instead of hidden.
         let weight_text = self.selected.and_then(|index| {
-            let placement = self.population_placements.get(index)?;
+            let placement = self.try_body(index)?;
             let movement = placement.movement.as_ref()?;
             Some(format!(
                 "{:.0}/{:.0}",
@@ -6553,7 +6672,7 @@ impl GameScene {
     #[must_use]
     fn inventory_layout(&self) -> Option<crate::logic::slot_view::SlotLayout> {
         let table = self.inventory_slot_table.as_ref()?;
-        let placement = self.population_placements.get(self.selected?)?;
+        let placement = self.try_body(self.selected?)?;
         let ground = self.ground_under(placement);
         // ⭐ Блок A: с памятью ячеек -- иначе каждый кадр раскладывал бы заново first-fit'ом.
         Some(crate::logic::slot_view::SlotLayout::build_with_memory(
@@ -6662,7 +6781,7 @@ impl GameScene {
     #[must_use]
     fn trade_partner_info(&self) -> Option<&crate::logic::trade::TraderInfo> {
         let index = self.trade_partner()?;
-        let sys_name = &self.population_placements.get(index)?.sys_name;
+        let sys_name = &self.try_body(index)?.sys_name;
         self.trader_table.as_ref()?.get(sys_name)
     }
 
@@ -6721,7 +6840,7 @@ impl GameScene {
     fn trade_layout(&self) -> Option<crate::logic::slot_view::SlotLayout> {
         let table = self.trade_slot_table.as_ref()?;
         self.trade_partner()?;
-        let placement = self.population_placements.get(self.selected?)?;
+        let placement = self.try_body(self.selected?)?;
         let ground = self.ground_under(placement);
         let empty_inventory: crate::logic::death::Inventory<carried::Carried> =
             crate::logic::death::Inventory::new();
@@ -7068,7 +7187,7 @@ impl GameScene {
                 if name == "InventoryScreen" {
                     if let (Some(sys_name), Some(widget)) = (
                         self.selected
-                            .and_then(|index| self.population_placements.get(index))
+                            .and_then(|index| self.try_body(index))
                             .map(|placement| placement.sys_name.clone()),
                         screen.widget(HERO_PORTRAIT_WIDGET),
                     ) {
@@ -7235,7 +7354,7 @@ impl GameScene {
     #[must_use]
     fn cursor_selection(&self) -> Option<cursor_manager::Selection> {
         let index = self.selected?;
-        let placement = self.population_placements.get(index)?;
+        let placement = self.try_body(index)?;
         Some(cursor_manager::Selection {
             // Every placement this port puts on a map is a person; the vehicle visitor
             // (`sub_573620`) is reachable only once a vehicle can be the SELECTED unit, which
@@ -7296,11 +7415,7 @@ impl GameScene {
         let monitors: Vec<MonitorRow> = self
             .squad_panel_order()
             .into_iter()
-            .filter_map(|index| {
-                self.population_placements
-                    .get(index)
-                    .map(|row| (index, row))
-            })
+            .filter_map(|index| self.try_body(index).map(|row| (index, row)))
             // ⭐ [ДИЗ] `HumanIcons::sub_570C70` — близнец `RobotIcons::sub_570D30`, и это
             // ЕДИНСТВЕННЫЙ обработчик, заводящий `PersonIconMgr::Icon`. Порядок его проверок:
             //
@@ -7375,7 +7490,7 @@ impl GameScene {
             .collect();
 
         let selected = self.selected.and_then(|index| {
-            let placement = self.population_placements.get(index)?;
+            let placement = self.try_body(index)?;
             // ⭐ 2026-08-14 ≙ `GameFormDetail::WeaponSelector::visit` (`sub_5736C0`), which is the
             // ONLY thing that calls `GameScreen::setWeapon` (`sub_466B30`) with a body's data
             // (`docs/audit/recon-active-item-consumers.md` §2). It opens with
@@ -7523,9 +7638,7 @@ impl GameScene {
         };
         let size = icons::ICON_SIZE;
         let hostile: HashSet<usize> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(index, placement)| {
                 turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
                     && !self.is_gone(*index)
@@ -7538,9 +7651,7 @@ impl GameScene {
         let mut seen_by_squad: HashSet<usize> = HashSet::new();
         if !hostile.is_empty() {
             for (index, _) in self
-                .population_placements
-                .iter()
-                .enumerate()
+                .bodies()
                 .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
             {
                 if let Some(targets) =
@@ -7559,9 +7670,7 @@ impl GameScene {
             .map(|list| list.into_iter().collect())
             .unwrap_or_default();
         let enemies: Vec<icons::EnemyEntry> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(index, _)| seen_by_squad.contains(index))
             .map(|(index, placement)| icons::EnemyEntry {
                 body: index,
@@ -7570,9 +7679,7 @@ impl GameScene {
             })
             .collect();
         let vehicles: Vec<icons::HackEntry> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(index, placement)| {
                 placement.is_vehicle
                     && placement.is_robot
@@ -7618,11 +7725,7 @@ impl GameScene {
     /// переводит, что и есть наблюдаемая половина поведения.
     fn click_icon(&mut self, body: usize, kind: crate::level::enemy_icons::IconKind) {
         use crate::level::enemy_icons::{IconKind, CAMERA_SECONDS};
-        let Some(position) = self
-            .population_placements
-            .get(body)
-            .map(|placement| placement.position)
-        else {
+        let Some(position) = self.try_body(body).map(|placement| placement.position) else {
             return;
         };
         if matches!(kind, IconKind::Vehicle) {
@@ -8033,7 +8136,7 @@ impl GameScene {
         use crate::logic::slot_view::{icon_variant, IconVariant};
         let taker = self
             .selected
-            .and_then(|index| self.population_placements.get(index))
+            .and_then(|index| self.try_body(index))
             .map(|placement| crate::logic::slots::Taker {
                 move_points: placement.current_mp.unwrap_or(0),
                 wisdom: placement.wisdom + placement.wisdom_bonus,
@@ -8105,7 +8208,7 @@ impl GameScene {
     ) -> Option<crate::logic::carried::Carried> {
         let view = layout.groups.get(group)?;
         if view.strategy.group.is_some() {
-            let placement = self.population_placements.get(self.selected?)?;
+            let placement = self.try_body(self.selected?)?;
             return placement.inventory.slot(slot).cloned();
         }
         // Группа без хранилища -- земля или прилавок. Их ровно две на весь порт, и различает их
@@ -8114,7 +8217,7 @@ impl GameScene {
         if view.def.name.trim() == "S_TRADE" {
             return self.trade_counter.get(slot).cloned();
         }
-        let placement = self.population_placements.get(self.selected?)?;
+        let placement = self.try_body(self.selected?)?;
         self.ground_under(placement).get(slot).cloned()
     }
 
@@ -8256,7 +8359,7 @@ impl GameScene {
         let Some(Pick::Body { id, .. }) = self.cursor_pick else {
             return lines;
         };
-        let Some(placement) = self.population_placements.get(id as usize) else {
+        let Some(placement) = self.try_body(id as usize) else {
             return lines;
         };
         if placement.display_name.is_empty() {
@@ -8346,7 +8449,7 @@ impl GameScene {
             .camera
             .view_projection_matrix(width as f32 / height as f32);
         let mut out = Vec::new();
-        for (index, placement) in self.population_placements.iter().enumerate() {
+        for (index, placement) in self.bodies() {
             if out.len() == banners::QUEUE_LIMIT {
                 break;
             }
@@ -8793,10 +8896,7 @@ impl GameScene {
             return;
         };
         let min_rank = item_min_rank(&item, &self.item_tables);
-        let player_rank = self
-            .population_placements
-            .get(buyer_index)
-            .map(|placement| placement.rank);
+        let player_rank = self.try_body(buyer_index).map(|placement| placement.rank);
         let outcome = crate::logic::trade::buy(
             &mut self.purse,
             &trader,
@@ -8807,7 +8907,7 @@ impl GameScene {
         );
         match outcome {
             Ok(price) => {
-                let Some(buyer) = self.population_placements.get_mut(buyer_index) else {
+                let Some(buyer) = self.try_body_mut(buyer_index) else {
                     return;
                 };
                 match buyer.inventory.insert(Group::Backpack, item) {
@@ -8921,7 +9021,7 @@ impl GameScene {
                     .get(group)
                     .and_then(|view| view.items.get(item))
                     .map(|slot_item| slot_item.inventory_slot);
-                let Some(placement) = self.population_placements.get_mut(index) else {
+                let Some(placement) = self.try_body_mut(index) else {
                     return;
                 };
                 let outcome = slot_drag::take(&layout, hit, &mut placement.inventory, (x, y));
@@ -8946,7 +9046,17 @@ impl GameScene {
             }
             Some(held) => {
                 // Drop: `sub_5B1530` + `sub_5B0650`.
-                let Some(placement) = self.population_placements.get_mut(index) else {
+                //
+                // Сцена разбирается на поля: телу правится инвентарь, а рядом читаются таблицы
+                // предметов и боевой режим — см. [`Self::body_of_mut`].
+                let Self {
+                    population_placements,
+                    item_tables,
+                    combat_mode,
+                    ..
+                } = self;
+                let combat_mode = *combat_mode;
+                let Some(placement) = Self::body_of_mut(population_placements, index) else {
                     self.held_item = Some(held);
                     return;
                 };
@@ -8962,9 +9072,9 @@ impl GameScene {
                     &held,
                     (x, y),
                     &mut placement.inventory,
-                    &self.item_tables,
+                    item_tables,
                     &taker,
-                    self.combat_mode,
+                    combat_mode,
                 );
                 match outcome {
                     // ⭐ Блок A: ячейка приходит ОТ `drop_into` (`0x484E00`: клик её и посчитал),
@@ -9095,7 +9205,7 @@ impl GameScene {
                     .get(group)
                     .and_then(|view| view.items.get(item))
                     .map(|slot_item| slot_item.inventory_slot);
-                let Some(placement) = self.population_placements.get_mut(index) else {
+                let Some(placement) = self.try_body_mut(index) else {
                     return;
                 };
                 let outcome = slot_drag::take(&layout, hit, &mut placement.inventory, (x, y));
@@ -9118,7 +9228,15 @@ impl GameScene {
                 }
             }
             Some(held) => {
-                let Some(placement) = self.population_placements.get_mut(index) else {
+                // Заимствование по частям — как у брата-обработчика выше.
+                let Self {
+                    population_placements,
+                    item_tables,
+                    combat_mode,
+                    ..
+                } = self;
+                let combat_mode = *combat_mode;
+                let Some(placement) = Self::body_of_mut(population_placements, index) else {
                     self.held_item = Some(held);
                     return;
                 };
@@ -9134,9 +9252,9 @@ impl GameScene {
                     &held,
                     (x, y),
                     &mut placement.inventory,
-                    &self.item_tables,
+                    item_tables,
                     &taker,
-                    self.combat_mode,
+                    combat_mode,
                 );
                 match outcome {
                     // ⭐ Блок A: ячейка -- из `drop_into`, в СКЛЕЕННОЙ нумерации групп
@@ -9273,7 +9391,7 @@ impl GameScene {
         item: usize,
         cursor: (i32, i32),
     ) {
-        let Some(placement) = self.population_placements.get(body_index) else {
+        let Some(placement) = self.try_body(body_index) else {
             return;
         };
         let Some(slot_item) = layout
@@ -9385,8 +9503,7 @@ impl GameScene {
             return;
         };
         let bone = self
-            .population_placements
-            .get(index)
+            .try_body(index)
             .map(|placement| placement.view_bone.clone())
             .unwrap_or_default();
         if bone.is_empty() {
@@ -9418,8 +9535,7 @@ impl GameScene {
             return false;
         };
         let Some(bone) = self
-            .population_placements
-            .get(index)
+            .try_body(index)
             .map(|placement| placement.view_bone.clone())
             .filter(|bone| !bone.is_empty())
         else {
@@ -9462,7 +9578,7 @@ impl GameScene {
         let Some(index) = self.selected else {
             return;
         };
-        let Some(placement) = self.population_placements.get_mut(index) else {
+        let Some(placement) = self.try_body_mut(index) else {
             return;
         };
         placement.fire_mode = mode;
@@ -9606,7 +9722,7 @@ impl GameScene {
         let Some(target_hex) = self.cursor_target_hex() else {
             return;
         };
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             return;
         };
         let start_hex = placement.hex;
@@ -9655,7 +9771,8 @@ impl GameScene {
         if self.selected == Some(index) || self.is_gone(index) {
             return None;
         }
-        (index < self.population_placements.len()).then_some(index)
+        // `R4a1`: «номер в пределах списка» стало «за номером есть тело».
+        self.try_body(index).is_some().then_some(index)
     }
 
     /// ⭐ **E2** (была: блок C, только торговля) — левый клик по ТЕЛУ: вход во весь тракт
@@ -9725,8 +9842,8 @@ impl GameScene {
             return false;
         }
         let (Some(actor_hex), Some(target_hex)) = (
-            self.population_placements.get(actor).map(|body| body.hex),
-            self.population_placements.get(target).map(|body| body.hex),
+            self.try_body(actor).map(|body| body.hex),
+            self.try_body(target).map(|body| body.hex),
         ) else {
             return false;
         };
@@ -9853,11 +9970,7 @@ impl GameScene {
     /// завершается. Что делает в этом случае оригинал, дизассемблером не прочитано; порт
     /// отказывается заговаривать через полкарты и говорит об этом строкой в логе.
     fn finish_use_approach(&mut self, pending: PendingUse) {
-        let Some(reached) = self
-            .population_placements
-            .get(pending.actor)
-            .map(|body| body.hex)
-        else {
+        let Some(reached) = self.try_body(pending.actor).map(|body| body.hex) else {
             return;
         };
         if reached != pending.goal_hex {
@@ -9870,8 +9983,7 @@ impl GameScene {
         }
         // ⭐ Шаг 1: событие 7. ВСЕГДА и ПЕРВЫМ, торговец это или нет.
         let Some(target_name) = self
-            .population_placements
-            .get(pending.target)
+            .try_body(pending.target)
             .map(|body| body.sys_name.clone())
         else {
             return;
@@ -9905,8 +10017,7 @@ impl GameScene {
         }
         // Шаг 3, гейт 6.
         let hostile = self
-            .population_placements
-            .get(pending.target)
+            .try_body(pending.target)
             .is_some_and(|body| squad::side_of(&body.team) == TargetSide::Enemy);
         if hostile {
             self.post_str_res("gf_cant_trade");
@@ -9930,8 +10041,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: TradeScreen opens with trader #{trader} {:?} (sub_550E90)",
             self.level_name,
-            self.population_placements
-                .get(trader)
+            self.try_body(trader)
                 .map_or("?", |body| body.sys_name.as_str())
         );
         self.open_screen(crate::logic::screens::GameScreenState::Trade);
@@ -9956,16 +10066,11 @@ impl GameScene {
     /// его центр и радиус.
     #[must_use]
     fn trade_heroes_in_radius(&self) -> Vec<usize> {
-        let Some(trader) = self
-            .trade_partner()
-            .and_then(|index| self.population_placements.get(index))
-        else {
+        let Some(trader) = self.trade_partner().and_then(|index| self.try_body(index)) else {
             return Vec::new();
         };
         let centre = trader.position;
-        self.population_placements
-            .iter()
-            .enumerate()
+        self.bodies()
             .filter(|(index, body)| {
                 body.section == Section::People
                     && squad::can_select(&body.team, self.possess_any)
@@ -10049,7 +10154,7 @@ impl GameScene {
         let Some(sealed) = self.sealed_grid.as_ref() else {
             return false;
         };
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             return false;
         };
         let Some(movement_snapshot) = placement.movement.clone() else {
@@ -10195,7 +10300,7 @@ impl GameScene {
         let index = active.index;
         let live_mp = active.body.mp_remaining();
         let arrived = active.body.is_arrived();
-        if let Some(placement) = self.population_placements.get_mut(index) {
+        if let Some(placement) = self.try_body_mut(index) {
             if placement.current_mp.is_some() {
                 placement.current_mp = Some(live_mp);
             }
@@ -10211,14 +10316,13 @@ impl GameScene {
         let final_hex = active
             .body
             .reached_hex()
-            .or_else(|| self.population_placements.get(index).map(|p| p.hex));
+            .or_else(|| self.try_body(index).map(|p| p.hex));
         // M8.1: a walk the camera was NOT following still ran, hex by hex, for as many frames as
         // any other -- this line is here to make that visible in a live run, because the previous
         // revision skipped such walks entirely and nothing in the log said so.
         if !active.camera_follows {
             let name = self
-                .population_placements
-                .get(index)
+                .try_body(index)
                 .map_or("?", |placement| placement.sys_name.as_str());
             eprintln!(
                 "kdr level {}: ARRIVED body #{index} {name:?} at hex {:?} ({:.1},{:.1}) -- \
@@ -10232,7 +10336,7 @@ impl GameScene {
         // (`Self::just_stopped_movement`'s own doc), the same way it already pushes one for a body
         // that just STARTED walking (`Self::active_movement_action`).
         self.just_stopped_movement = Some(index);
-        if let Some(placement) = self.population_placements.get_mut(index) {
+        if let Some(placement) = self.try_body_mut(index) {
             placement.position = final_position.to_array();
             if let Some(hex) = final_hex {
                 placement.hex = hex;
@@ -10295,7 +10399,7 @@ impl GameScene {
     ///
     /// Recon: `docs/audit/recon-vehicle-facing-render.md`.
     fn set_body_facing(&mut self, index: usize, radians: f32) {
-        let Some(placement) = self.population_placements.get_mut(index) else {
+        let Some(placement) = self.try_body_mut(index) else {
             return;
         };
         placement.facing_degrees = radians.to_degrees();
@@ -10319,7 +10423,7 @@ impl GameScene {
     /// сообщить рендеру то, что и так знает.
     fn all_body_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
         let walker = self.active_movement_transform();
-        (0..self.population_placements.len())
+        self.body_numbers()
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
                 // Идущее тело живёт на своём ходоке, а не на размещении — то же правило, что у
@@ -10329,7 +10433,7 @@ impl GameScene {
                         return Some((drawn, position, facing));
                     }
                 }
-                let placement = self.population_placements.get(index)?;
+                let placement = self.try_body(index)?;
                 Some((drawn, placement.position, placement.facing_degrees))
             })
             .collect()
@@ -10355,11 +10459,11 @@ impl GameScene {
     /// её, а лишний пуш пере-выбрал бы клип (`Instance::set_stance_pools` тянет новый номер из
     /// своего генератора) и завёл бы полусекундное смешение на ровном месте.
     fn all_body_stance_pools(&self) -> Vec<(usize, StancePools)> {
-        (0..self.population_placements.len())
+        self.body_numbers()
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
                 let pools = self.stance_pools.get(index)?.as_ref()?;
-                let placement = self.population_placements.get(index)?;
+                let placement = self.try_body(index)?;
                 let wanted = if placement.stance.is_crouching() {
                     &pools.crouch
                 } else {
@@ -10384,7 +10488,7 @@ impl GameScene {
     ///
     /// Выпадает тело, у которого слепок и так держит нужный вид.
     fn all_body_held_kinds(&self) -> Vec<(usize, Option<usize>)> {
-        (0..self.population_placements.len())
+        self.body_numbers()
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
                 let wanted = self.active_prop_kind(index);
@@ -10406,7 +10510,7 @@ impl GameScene {
         std::mem::take(&mut self.facing_pushes)
             .into_iter()
             .filter_map(|index| {
-                let placement = self.population_placements.get(index)?;
+                let placement = self.try_body(index)?;
                 Some((index, placement.position, placement.facing_degrees))
             })
             .collect()
@@ -10448,8 +10552,7 @@ impl GameScene {
     pub fn active_movement_action(&self) -> Option<(usize, Action)> {
         let active = self.active_movement.as_ref()?;
         let gait = self
-            .population_placements
-            .get(active.index)
+            .try_body(active.index)
             .map_or(movepoints::Gait::Walk, |placement| placement.gait);
         Some((
             active.index,
@@ -10621,7 +10724,7 @@ impl GameScene {
         requested: movepoints::Gait,
     ) -> Option<movepoints::GaitChange> {
         let unit_inv = self.unit_inv;
-        let placement = self.population_placements.get_mut(index)?;
+        let placement = self.try_body_mut(index)?;
         let change = movepoints::set_gait(placement.gait, requested, placement.can_run);
         placement.gait = change.gait;
         if !change.changed {
@@ -10694,7 +10797,7 @@ impl GameScene {
     ) -> Option<movepoints::StanceChange> {
         let unit_inv = self.unit_inv?;
         let combat_mode = self.combat_mode;
-        let placement = self.population_placements.get_mut(index)?;
+        let placement = self.try_body_mut(index)?;
         let change = movepoints::set_stance(
             placement.stance,
             requested,
@@ -10781,7 +10884,7 @@ impl GameScene {
         body: usize,
         gait: crate::logic::pol::world::MoveGait,
     ) -> Option<crate::logic::pol::world::ScriptMove> {
-        let placement = self.population_placements.get(body)?;
+        let placement = self.try_body(body)?;
         let saved = crate::logic::pol::world::ScriptMove {
             body,
             saved_gait: placement.gait,
@@ -10813,7 +10916,7 @@ impl GameScene {
         stance: movepoints::Stance,
     ) {
         let unit_inv = self.unit_inv;
-        let Some(placement) = self.population_placements.get_mut(body) else {
+        let Some(placement) = self.try_body_mut(body) else {
             return;
         };
         let stance_changed = placement.stance != stance;
@@ -10906,7 +11009,7 @@ impl GameScene {
         let Some(unit_inv) = self.unit_inv else {
             return (None, None);
         };
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             return (None, None);
         };
         let stance = placement.stance;
@@ -11013,7 +11116,7 @@ impl GameScene {
             return None;
         }
         let index = self.selected?;
-        let crouching = self.population_placements.get(index)?.stance.is_crouching();
+        let crouching = self.try_body(index)?.stance.is_crouching();
         Some(if crouching {
             self.switch_to_stand(index)
         } else {
@@ -11060,7 +11163,7 @@ impl GameScene {
             return None;
         }
         let index = self.selected?;
-        let running = self.population_placements.get(index)?.gait == movepoints::Gait::Run;
+        let running = self.try_body(index)?.gait == movepoints::Gait::Run;
         let (_, gait) = if running {
             self.switch_to_stand(index)
         } else {
@@ -11096,7 +11199,7 @@ impl GameScene {
             return None;
         }
         let index = self.selected?;
-        let placement = self.population_placements.get(index)?;
+        let placement = self.try_body(index)?;
         let burst_available =
             Self::body_weapon(placement, &self.item_tables).is_some_and(|(weapon, _ammo)| {
                 shot::mp_cost(weapon, accuracy::FireMode::Autoshot).is_some()
@@ -11108,7 +11211,7 @@ impl GameScene {
                 accuracy::FireMode::Aimed
             }
         };
-        self.population_placements.get_mut(index)?.fire_mode = next;
+        self.try_body_mut(index)?.fire_mode = next;
         Some((index, next))
     }
 
@@ -11146,7 +11249,7 @@ impl GameScene {
         if self.player_input_locked() {
             return None;
         }
-        let placement = self.population_placements.get(index)?;
+        let placement = self.try_body(index)?;
         let (slot, carried_charge) = carried::medikit_slot(&placement.inventory)?;
         let record = placement
             .inventory
@@ -11157,7 +11260,7 @@ impl GameScene {
         // `things::ThingSpec`'s third argument is optional and `equipment.txt` carries the default.
         let charge = carried_charge.or(record.charge)?;
         let mut health = placement.health?;
-        let placement = self.population_placements.get_mut(index)?;
+        let placement = self.try_body_mut(index)?;
         let done = crate::logic::treatment::treat(
             &mut health,
             &mut placement.stat_penalties,
@@ -11198,7 +11301,7 @@ impl GameScene {
     ///
     /// Returns what moved, or `None` when the body reloads nothing -- with the reason logged.
     fn reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
-        let placement = self.population_placements.get(index)?;
+        let placement = self.try_body(index)?;
         // ⭐ 2026-08-14: step 1 of `sub_566AD0` is `sub_516A10(storage, 1)` -- the ACTIVE item
         // filtered by the weapon class, not a hands scan. With the quick-access flag up a body
         // reloads the gun the cursor is on, and reloads nothing at all while the cursor is on a
@@ -11228,11 +11331,17 @@ impl GameScene {
             );
             return None;
         }
-        let placement = self.population_placements.get_mut(index)?;
+        // Заимствование по частям: телу правится инвентарь, таблицы предметов читаются рядом.
+        let Self {
+            population_placements,
+            item_tables,
+            ..
+        } = self;
+        let placement = Self::body_of_mut(population_placements, index)?;
         // Unconditional, exactly as `sub_518DF0(unit, -mp2reload)` is: out of combat the gate above
         // never bites and this still runs.
         placement.current_mp = placement.current_mp.map(|mp| mp - cost);
-        let done = carried::reload(&mut placement.inventory, &self.item_tables, weapon_slot)?;
+        let done = carried::reload(&mut placement.inventory, item_tables, weapon_slot)?;
         eprintln!(
             "kdr level {}: body #{index} reloaded {} {} -> {} (capacity), {cost} MP, drawn from \
              {:?}, emptied {:?}",
@@ -11283,7 +11392,7 @@ impl GameScene {
         if self.player_input_locked() {
             return PickUp::Nothing;
         }
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             return PickUp::Nothing;
         };
         let standing =
@@ -11339,7 +11448,7 @@ impl GameScene {
             facts.equip,
             false,
         );
-        let Some(placement) = self.population_placements.get_mut(index) else {
+        let Some(placement) = self.try_body_mut(index) else {
             return PickUp::Nothing;
         };
         // Безусловно, ровно как `sub_518DF0(unit, -cost)`: вне боя гейт выше не кусается, а
@@ -11394,7 +11503,7 @@ impl GameScene {
     /// map first to drain it. A no-op for a body this port tracks no MP for at all
     /// (`current_mp == None`, a vehicle/trader), which must not silently GAIN a balance here.
     pub fn debug_set_current_mp(&mut self, index: usize, mp: i32) {
-        if let Some(placement) = self.population_placements.get_mut(index) {
+        if let Some(placement) = self.try_body_mut(index) {
             if placement.current_mp.is_some() {
                 placement.current_mp = Some(mp);
             }
@@ -11432,7 +11541,12 @@ impl GameScene {
     /// [`Self::refused_selection_diagnostics`]'s own doc) when `index` is out of range or the gate
     /// refuses the body that owns it.
     fn try_select(&mut self, index: usize) -> bool {
-        let Some(placement) = self.population_placements.get(index) else {
+        // Имя и команда снимаются копией: ниже пишется свой же список пожаловавшихся, а он живёт
+        // в той же сцене, что и тело.
+        let Some((sys_name, team)) = self
+            .try_body(index)
+            .map(|placement| (placement.sys_name.clone(), placement.team.clone()))
+        else {
             return false;
         };
         // M7.6: a corpse is not a soldier. Until this gate existed, a body whose HP had reached
@@ -11441,18 +11555,19 @@ impl GameScene {
         if self.is_gone(index) {
             if self.refused_selection_diagnostics.insert(index) {
                 eprintln!(
-                    "kdr level {}: cannot select body #{index} sys_name={:?}: it is dead",
-                    self.level_name, placement.sys_name
+                    "kdr level {}: cannot select body #{index} sys_name={sys_name:?}: it is dead",
+                    self.level_name
                 );
             }
             return false;
         }
-        if !squad::can_select(&placement.team, self.possess_any) {
+        if !squad::can_select(&team, self.possess_any) {
             if self.refused_selection_diagnostics.insert(index) {
                 eprintln!(
-                    "kdr level {}: cannot select body #{index} sys_name={:?} (team {:?}); pass \
-                     -possess-any or press KeyP to enable the M5.4 debug possession mode",
-                    self.level_name, placement.sys_name, placement.team
+                    "kdr level {}: cannot select body #{index} sys_name={sys_name:?} (team \
+                     {team:?}); pass -possess-any or press KeyP to enable the M5.4 debug \
+                     possession mode",
+                    self.level_name
                 );
             }
             return false;
@@ -11503,7 +11618,7 @@ impl GameScene {
         if !self.selection_diagnostics {
             return;
         }
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             return;
         };
         let neighbor = self
@@ -11547,7 +11662,7 @@ impl GameScene {
                 } else {
                     bodies
                         .iter()
-                        .filter_map(|&other| self.population_placements.get(other))
+                        .filter_map(|&other| self.try_body(other))
                         .map(|other| format!("{:?}", other.sys_name))
                         .collect::<Vec<_>>()
                         .join(",")
@@ -11576,7 +11691,7 @@ impl GameScene {
     /// [`vision::Spectator`] at all -- matching [`vision::spectator_for`]'s own cases).
     #[must_use]
     fn spectator_of(&self, index: usize) -> Option<vision::Spectator> {
-        let placement = self.population_placements.get(index)?;
+        let placement = self.try_body(index)?;
         let (sight_radius, sight_angle) = placement.sight?;
         let eye_xy = [placement.position[0], placement.position[1]];
         let facing = placement.facing_degrees.to_radians();
@@ -11658,7 +11773,7 @@ impl GameScene {
         keep: impl Fn(usize) -> bool + 'a,
     ) -> Option<impl Iterator<Item = usize> + 'a> {
         let grid = self.sealed_grid.as_ref()?;
-        let observer = self.population_placements.get(index)?;
+        let observer = self.try_body(index)?;
         let spectator = self.spectator_of(index)?;
         let from_hex = observer.hex;
         // M11-fix: the observer's own LIVE stance (`PopulationPlacement::stance`, live since M5.9
@@ -11674,9 +11789,7 @@ impl GameScene {
             vision::eye_height(observer.position[2], observer.stance.is_crouching()),
         ];
         Some(
-            self.population_placements
-                .iter()
-                .enumerate()
+            self.bodies()
                 .filter(move |&(other_index, _)| other_index != index && keep(other_index))
                 .filter(move |&(_, target)| {
                     vision::body_visible(
@@ -11729,7 +11842,7 @@ impl GameScene {
     /// pointer instead (recon §4.1, UNRESOLVED). The effect is the same either way.
     #[must_use]
     fn is_hostile_to_player(&self, index: usize) -> bool {
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             return false;
         };
         match turn::side_of_team(&placement.team) {
@@ -11771,7 +11884,8 @@ impl GameScene {
     /// between them, recomputing more often can no longer change the answer.
     #[must_use]
     fn recompute_combat_mode(&self) -> bool {
-        (0..self.population_placements.len()).any(|index| self.is_hostile_to_player(index))
+        self.body_numbers()
+            .any(|number| self.is_hostile_to_player(number))
     }
 
     /// M5.7: whether combat mode is currently on ([`Self::combat_mode`]'s own doc) -- for a
@@ -11888,14 +12002,9 @@ impl GameScene {
     fn restore_mp_on_combat_flip(&mut self) {
         // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
         // refilled either (`PopulationPlacement::vanished`).
-        let gone: Vec<bool> = (0..self.population_placements.len())
-            .map(|index| self.is_gone(index))
-            .collect();
         let bodies = self
-            .population_placements
-            .iter()
-            .enumerate()
-            .filter(|&(index, _)| !gone[index])
+            .bodies()
+            .filter(|(_, placement)| !placement.is_gone())
             .map(|(index, placement)| {
                 (
                     index,
@@ -11908,7 +12017,7 @@ impl GameScene {
         let restored = turn::combat_flip_mp_restore(bodies);
         let mut changed = 0usize;
         for &(index, mp) in &restored {
-            if let Some(placement) = self.population_placements.get_mut(index) {
+            if let Some(placement) = self.try_body_mut(index) {
                 // `None` stays `None`: a body this port keeps no balance for (a vehicle, a trader)
                 // must not silently GAIN one here, the same rule `Self::debug_set_current_mp` and
                 // `Self::begin_side_turn` already follow.
@@ -11926,7 +12035,7 @@ impl GameScene {
             self.level_name,
             if self.combat_mode { "ON" } else { "OFF" },
             restored.len(),
-            self.population_placements.len(),
+            self.bodies().count(),
         );
     }
 
@@ -12195,7 +12304,7 @@ impl GameScene {
     /// debt `sub_56CBF0`).
     #[must_use]
     fn hidden_movement_candidate(&self, body: usize) -> hidden_movement::Candidate {
-        let Some(placement) = self.population_placements.get(body) else {
+        let Some(placement) = self.try_body(body) else {
             return hidden_movement::Candidate::Body(hidden_movement::Category::Other(-1));
         };
         if placement.section == Section::Vehicles {
@@ -12272,7 +12381,7 @@ impl GameScene {
     ///
     /// `false` when the body is gone -- there is then nothing to price and nothing to turn.
     fn queue_rotation(&mut self, body: usize, target_facing: f32, mask: u32) -> bool {
-        let Some(placement) = self.population_placements.get(body) else {
+        let Some(placement) = self.try_body(body) else {
             return false;
         };
         let billing_mark = placement.facing_degrees.to_radians();
@@ -12314,8 +12423,8 @@ impl GameScene {
     /// world heading into the stored facing convention.
     #[must_use]
     fn facing_from_body_to(&self, from: usize, to: usize) -> Option<f32> {
-        let a = self.population_placements.get(from)?.position;
-        let b = self.population_placements.get(to)?.position;
+        let a = self.try_body(from)?.position;
+        let b = self.try_body(to)?.position;
         let delta = glam::Vec2::new(b[0] - a[0], b[1] - a[1]);
         if delta.length_squared() <= f32::EPSILON {
             return None;
@@ -12338,7 +12447,7 @@ impl GameScene {
         let Some(wanted) = self.facing_from_body_to(body, target) else {
             return true;
         };
-        let Some(placement) = self.population_placements.get(body) else {
+        let Some(placement) = self.try_body(body) else {
             return true;
         };
         activity::is_shot_aligned(placement.facing_degrees.to_radians(), wanted)
@@ -12422,7 +12531,7 @@ impl GameScene {
     ///
     /// `false` when the body is gone.
     fn start_sweep_leg(&mut self, body: usize, leg: u32) -> bool {
-        let Some(placement) = self.population_placements.get(body) else {
+        let Some(placement) = self.try_body(body) else {
             self.sweep_origin.remove(&body);
             return false;
         };
@@ -12477,7 +12586,7 @@ impl GameScene {
         let index = rotation.index;
         let target_facing = rotation.target_facing;
         let camera_follows = rotation.camera_follows;
-        let Some(placement) = self.population_placements.get(index) else {
+        let Some(placement) = self.try_body(index) else {
             // The body left the level mid-turn: the activity has nothing to drive.
             self.active_rotation = None;
             return;
@@ -12496,8 +12605,7 @@ impl GameScene {
         if spent > 0 {
             let combat_mode = self.combat_mode;
             if let Some(current_mp) = self
-                .population_placements
-                .get_mut(index)
+                .try_body_mut(index)
                 .and_then(|placement| placement.current_mp.as_mut())
             {
                 *current_mp = movepoints::spend_mp(*current_mp, spent, combat_mode);
@@ -12507,12 +12615,9 @@ impl GameScene {
             self.invalidate_move_range();
         }
         if reached {
-            let (name, left) = self
-                .population_placements
-                .get(index)
-                .map_or(("?", None), |placement| {
-                    (placement.sys_name.as_str(), placement.current_mp)
-                });
+            let (name, left) = self.try_body(index).map_or(("?", None), |placement| {
+                (placement.sys_name.as_str(), placement.current_mp)
+            });
             eprintln!(
                 "kdr level {}: TURNED body #{index} {name:?} {:.1} -> {:.1} deg (camera={}, \
                  {spent} MP on this last tick, {left:?} MP left)",
@@ -12540,14 +12645,9 @@ impl GameScene {
         // every round before this, which is how a corpse could go on shooting.
         // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
         // refilled either (`PopulationPlacement::vanished`).
-        let gone: Vec<bool> = (0..self.population_placements.len())
-            .map(|index| self.is_gone(index))
-            .collect();
         let bodies = self
-            .population_placements
-            .iter()
-            .enumerate()
-            .filter(|&(index, _)| !gone[index])
+            .bodies()
+            .filter(|(_, placement)| !placement.is_gone())
             .map(|(index, placement)| {
                 (
                     index,
@@ -12563,7 +12663,7 @@ impl GameScene {
         // `sub_51FCC0`: an ASSIGNMENT into the live balance (this method's own doc) -- whatever the
         // body had left over is overwritten, never added to.
         for &(index, mp) in &restored {
-            if let Some(placement) = self.population_placements.get_mut(index) {
+            if let Some(placement) = self.try_body_mut(index) {
                 placement.current_mp = Some(mp);
             }
         }
@@ -12575,11 +12675,9 @@ impl GameScene {
         // M7.6: the LIVING count, so the line stops claiming 21 enemies on a map where several are
         // already dead.
         let side_body_count = self
-            .population_placements
-            .iter()
-            .enumerate()
-            .filter(|&(index, placement)| {
-                turn::side_of_team(&placement.team) == Some(started) && !gone[index]
+            .bodies()
+            .filter(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(started) && !placement.is_gone()
             })
             .count();
         // M8.6: one loud banner per turn. A live run's log is hundreds of lines of walks and
@@ -12708,8 +12806,7 @@ impl GameScene {
         // hands. While the quick-access flag is down the two answers coincide, which is every AI
         // body and every player who never pressed `B`.
         if self
-            .population_placements
-            .get(shooter_index)
+            .try_body(shooter_index)
             .is_some_and(|body| Self::throw_item_slot_of(body).is_some())
         {
             let Some(aim) = self.body_aim_point(target_index) else {
@@ -12724,9 +12821,11 @@ impl GameScene {
         if camera_follows {
             self.look_at_shown_activity(shooter_index);
         }
+        // ⭐ Заимствование по частям ([`Self::body_of`]): ниже из этой же сцены берутся таблицы
+        // предметов, трасса мира и генератор — целиком её занять здесь нельзя.
         let (Some(shooter_body), Some(target_body)) = (
-            self.population_placements.get(shooter_index),
-            self.population_placements.get(target_index),
+            Self::body_of(&self.population_placements, shooter_index),
+            Self::body_of(&self.population_placements, target_index),
         ) else {
             return false;
         };
@@ -12830,9 +12929,7 @@ impl GameScene {
         // Every OTHER body is a potential blocker on the line -- the shooter and the target
         // themselves must be excluded, which is `shot::line_of_fire`'s own contract.
         let bystanders: Vec<BodyCandidate> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|&(index, _)| index != shooter_index && index != target_index)
             .map(|(index, placement)| BodyCandidate {
                 id: index as u32,
@@ -12875,20 +12972,16 @@ impl GameScene {
         // original computes it once for the whole burst.
         self.last_shot_from_rear = Some(from_rear);
         // The price, once for the pull. `shot::mp_cost` prices the MODE, not the round.
-        if let Some(body) = self.population_placements.get_mut(shooter_index) {
+        if let Some(body) = self.try_body_mut(shooter_index) {
             body.current_mp = body.current_mp.map(|mp| mp - pull.mp_spent);
         }
         let (shooter_name, target_name) = (
-            self.population_placements
-                .get(shooter_index)
-                .map_or(String::new(), |body| {
-                    format!("{}/{}", body.sys_name, body.subteam)
-                }),
-            self.population_placements
-                .get(target_index)
-                .map_or(String::new(), |body| {
-                    format!("{}/{}", body.sys_name, body.subteam)
-                }),
+            self.try_body(shooter_index).map_or(String::new(), |body| {
+                format!("{}/{}", body.sys_name, body.subteam)
+            }),
+            self.try_body(target_index).map_or(String::new(), |body| {
+                format!("{}/{}", body.sys_name, body.subteam)
+            }),
         );
         eprintln!(
             "kdr level {}: SHOOT {shooter_index} ({shooter_name}) -> {target_index} \
@@ -12954,7 +13047,7 @@ impl GameScene {
         if camera_follows {
             self.look_at_shown_activity(shooter_index);
         }
-        let Some(shooter_body) = self.population_placements.get(shooter_index) else {
+        let Some(shooter_body) = self.try_body(shooter_index) else {
             // `"bad entity"` (`0x697B94`).
             return false;
         };
@@ -13023,9 +13116,7 @@ impl GameScene {
         // only body excluded, because unlike `Self::fire_between` there is no target to exclude as
         // well: any body on the line really would be shot at.
         let bystanders: Vec<BodyCandidate> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|&(index, _)| index != shooter_index)
             .map(|(index, placement)| BodyCandidate {
                 id: index as u32,
@@ -13045,7 +13136,7 @@ impl GameScene {
             );
             return false;
         }
-        if let Some(body) = self.population_placements.get_mut(shooter_index) {
+        if let Some(body) = self.try_body_mut(shooter_index) {
             body.current_mp = body.current_mp.map(|mp| mp - needed);
         }
         eprintln!(
@@ -13121,15 +13212,11 @@ impl GameScene {
             .active_shot
             .as_ref()
             .map_or([0.0, 0.0], |shot| shot.home);
-        let at_home = self
-            .population_placements
-            .get(shooter)
-            .is_none_or(|placement| {
-                let dx = placement.position[0] - home[0];
-                let dy = placement.position[1] - home[1];
-                dx * dx + dy * dy
-                    < shoot_activity::RETURN_TOLERANCE * shoot_activity::RETURN_TOLERANCE
-            });
+        let at_home = self.try_body(shooter).is_none_or(|placement| {
+            let dx = placement.position[0] - home[0];
+            let dy = placement.position[1] - home[1];
+            dx * dx + dy * dy < shoot_activity::RETURN_TOLERANCE * shoot_activity::RETURN_TOLERANCE
+        });
         let clock = self.clock_seconds;
         let Some(mut shot) = self.active_shot.take() else {
             return;
@@ -13145,7 +13232,7 @@ impl GameScene {
         for order in shot.activity.take_orders() {
             match order {
                 ShootOrder::Turn { facing } => {
-                    if let Some(placement) = self.population_placements.get(shooter) {
+                    if let Some(placement) = self.try_body(shooter) {
                         let current = placement.facing_degrees.to_radians();
                         let (next, _) = movement::step_turn(current, facing, dt, self.anispeed);
                         // ⛔ Through the seam -- see [`Self::set_body_facing`]. This is the writer
@@ -13231,9 +13318,10 @@ impl GameScene {
         let Some(inv) = self.unit_inv else {
             return;
         };
+        // Заимствование по частям, как у брата-выстрела выше.
         let (Some(shooter_body), Some(target_body)) = (
-            self.population_placements.get(shooter_index),
-            self.population_placements.get(target_index),
+            Self::body_of(&self.population_placements, shooter_index),
+            Self::body_of(&self.population_placements, target_index),
         ) else {
             return;
         };
@@ -13280,9 +13368,7 @@ impl GameScene {
             health,
         };
         let bystanders: Vec<BodyCandidate> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|&(index, _)| index != shooter_index && index != target_index)
             .map(|(index, placement)| BodyCandidate {
                 id: index as u32,
@@ -13333,7 +13419,7 @@ impl GameScene {
         // `ShootManagerDetails::AmmoDec`, once per `sub_5BA800` -- so a burst debits exactly as many
         // rounds as it resolves bullets, by construction rather than by two numbers agreeing.
         if let Some(slot) = shot.weapon_slot {
-            if let Some(body) = self.population_placements.get_mut(shooter_index) {
+            if let Some(body) = self.try_body_mut(shooter_index) {
                 carried::spend_rounds(&mut body.inventory, slot, 1);
             }
         }
@@ -13376,7 +13462,7 @@ impl GameScene {
             self.sound.emit_at(sound::GROUP_ONETIME, &variant, muzzle);
         }
         if let Some(slot) = shot.weapon_slot {
-            if let Some(body) = self.population_placements.get_mut(shooter_index) {
+            if let Some(body) = self.try_body_mut(shooter_index) {
                 carried::spend_rounds(&mut body.inventory, slot, 1);
             }
         }
@@ -13425,11 +13511,7 @@ impl GameScene {
         if self.is_gone(target_index) {
             return;
         }
-        let Some(health) = self
-            .population_placements
-            .get(target_index)
-            .and_then(|body| body.health)
-        else {
+        let Some(health) = self.try_body(target_index).and_then(|body| body.health) else {
             return;
         };
         let bullet = hit.outcome;
@@ -13437,7 +13519,7 @@ impl GameScene {
         let mut after = health;
         after.apply_delta(-lost);
         let died = after.is_dead();
-        if let Some(body) = self.population_placements.get_mut(target_index) {
+        if let Some(body) = self.try_body_mut(target_index) {
             // M11-fix (audit F3): the stat penalty moves with EVERY health change -- `sub_526B50`.
             body.stat_penalties
                 .after_health_change(after.current - health.current, after);
@@ -13467,8 +13549,7 @@ impl GameScene {
                 self.roll_panic(target_index);
             }
             if let Some(impact) = self
-                .population_placements
-                .get(target_index)
+                .try_body(target_index)
                 .map(|placement| placement.position)
             {
                 self.play_effect_sound(effect, impact);
@@ -13542,8 +13623,7 @@ impl GameScene {
             return 0.0;
         };
         let crouching = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .is_some_and(|placement| placement.stance == movepoints::Stance::Crouch);
         let block = if crouching {
             &pools.crouch
@@ -13615,8 +13695,7 @@ impl GameScene {
             return 0;
         };
         let crouching = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .is_some_and(|placement| placement.stance == movepoints::Stance::Crouch);
         let block = if crouching {
             &pools.crouch
@@ -13664,9 +13743,7 @@ impl GameScene {
     /// ([`crate::logic::blast::deliver`] measures to `BlastTarget::position`), so raising the aim
     /// would put every body a constant distance further from every blast.
     fn body_aim_point(&self, index: usize) -> Option<[f32; 3]> {
-        self.population_placements
-            .get(index)
-            .map(|placement| placement.position)
+        self.try_body(index).map(|placement| placement.position)
     }
 
     /// M11-fix wave 3 (audit F2): the SELECTED body throws the grenade in its hands at whatever the
@@ -13774,7 +13851,7 @@ impl GameScene {
             );
             return false;
         };
-        let Some(thrower) = self.population_placements.get(thrower_index) else {
+        let Some(thrower) = self.try_body(thrower_index) else {
             return false;
         };
         // ⭐ 2026-08-14 ≙ `sub_516A10(inv, 772)` -- the ACTIVE item filtered by the throwing mask
@@ -13832,7 +13909,7 @@ impl GameScene {
         // The grenade leaves the hand whether or not it lands where it was aimed --
         // `sub_5BE6C0` pulls it out of the storage as its FIRST act (`sub_516A10` then
         // `sub_51F670`) and `sub_5BE9C0` destroys it once it goes off.
-        if let Some(body) = self.population_placements.get_mut(thrower_index) {
+        if let Some(body) = self.try_body_mut(thrower_index) {
             body.inventory.take(slot);
         }
 
@@ -13840,9 +13917,7 @@ impl GameScene {
         // Every living body with an HP pool is a candidate; `blast::deliver` drops the ones outside
         // the radius itself. The thrower is in this list on purpose -- see this method's own doc.
         let targets: Vec<blast::BlastTarget> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|&(index, placement)| !self.is_gone(index) && placement.health.is_some())
             .map(|(index, placement)| blast::BlastTarget {
                 id: index as u32,
@@ -13903,11 +13978,10 @@ impl GameScene {
         for hit in &hits {
             let index = hit.id as usize;
             let before = self
-                .population_placements
-                .get(index)
+                .try_body(index)
                 .and_then(|body| body.health)
                 .map_or(0, |health| health.current);
-            if let Some(body) = self.population_placements.get_mut(index) {
+            if let Some(body) = self.try_body_mut(index) {
                 // Same rule the shot path follows: the wound penalty moves with EVERY health change
                 // (`treatment::StatPenalties::after_health_change`), off the pool this scene held.
                 let delta = hit.health_after.current - before;
@@ -14191,7 +14265,8 @@ impl GameScene {
         // B0.2: `sub_566F50` reads the ACTOR (`[this+120]`, the body `ObjectUseManager` was armed
         // with), not the level. No body selected, no actor -- the original's `sub_567E20` bails on
         // exactly the same test (`mov eax,[esi+0x78]; test eax,eax; je`).
-        let Some(actor) = selected.and_then(|index| population_placements.get(index)) else {
+        let Some(actor) = selected.and_then(|number| Self::body_of(population_placements, number))
+        else {
             eprintln!("kdr level {level_name}: nobody is selected to use anything");
             return false;
         };
@@ -14282,7 +14357,9 @@ impl GameScene {
         // deleting destructor: **the key is spent**, lockpick included (25 of the corpus's 46 locks
         // want `picklock`). Nothing puts it back.
         if let doors::UseVerdict::KeyUsed { slot } = verdict {
-            if let Some(actor) = selected.and_then(|index| population_placements.get_mut(index)) {
+            if let Some(actor) =
+                selected.and_then(|number| Self::body_of_mut(population_placements, number))
+            {
                 actor.inventory.take(slot);
             }
             // `gf_key_used` is `%s: использовали: %s` -- the actor, then the key. The original
@@ -14776,11 +14853,11 @@ impl GameScene {
             return false;
         };
         let (actor_hex, actor_name, mp_before) = {
-            let actor = &self.population_placements[actor_index];
+            let actor = self.body(actor_index);
             (actor.hex, actor.sys_name.clone(), actor.current_mp)
         };
         let (target_hex, target_name, target_cells, experience_for_hack) = {
-            let target = &self.population_placements[target_index];
+            let target = self.body(target_index);
             (
                 target.hex,
                 target.sys_name.clone(),
@@ -14803,7 +14880,7 @@ impl GameScene {
         let outcome = hack::resolve(chance, roll, experience_for_hack);
         // `sub_567AD0`: the tail BOTH branches fall into -- event, ten move points, one line.
         let combat_mode = self.combat_mode;
-        if let Some(actor) = self.population_placements.get_mut(actor_index) {
+        if let Some(actor) = self.try_body_mut(actor_index) {
             if let Some(current_mp) = actor.current_mp.as_mut() {
                 *current_mp = movepoints::spend_mp(*current_mp, outcome.mp_cost, combat_mode);
             }
@@ -14814,12 +14891,12 @@ impl GameScene {
             // written as joining `squad::PLAYER_TEAM` -- which is what makes the robot selectable,
             // countable in the squad slots, and skipped by the enemy turn, all at once.
             debug_assert_eq!(side, turn::Side::Player);
-            if let Some(robot) = self.population_placements.get_mut(target_index) {
+            if let Some(robot) = self.try_body_mut(target_index) {
                 robot.team = squad::PLAYER_TEAM.to_owned();
             }
             // `sub_526650` -> `sub_514190`: `stats[+0x14] += xp`. The level-up half is not
             // reproduced -- `PopulationPlacement::experience`'s own doc.
-            if let Some(actor) = self.population_placements.get_mut(actor_index) {
+            if let Some(actor) = self.try_body_mut(actor_index) {
                 if let Some(experience) = actor.experience.as_mut() {
                     *experience = experience.saturating_add(outcome.experience);
                 }
@@ -14843,7 +14920,7 @@ impl GameScene {
             outcome.event,
             outcome.mp_cost,
             mp_before,
-            self.population_placements[actor_index].current_mp,
+            self.body(actor_index).current_mp,
             outcome.experience,
         );
         self.post_message(line);
@@ -14858,8 +14935,8 @@ impl GameScene {
     /// this scene -- see [`crate::logic::hack::HackAttempt`] for what each one is in the original.
     #[must_use]
     fn hack_attempt(&self, actor: Option<usize>, target: Option<usize>) -> hack::HackAttempt {
-        let actor_body = actor.and_then(|index| self.population_placements.get(index));
-        let target_body = target.and_then(|index| self.population_placements.get(index));
+        let actor_body = actor.and_then(|index| self.try_body(index));
+        let target_body = target.and_then(|index| self.try_body(index));
         // Gate 1 also refuses a corpse: a dead body is not an actor anywhere else in this scene
         // either ([`Self::try_select`]'s own gate).
         let has_actor = actor_body.is_some() && !actor.is_some_and(|index| self.is_gone(index));
@@ -14907,7 +14984,7 @@ impl GameScene {
         let Some(sealed) = self.sealed_grid.as_ref() else {
             return false;
         };
-        let Some(actor_body) = self.population_placements.get(actor_index) else {
+        let Some(actor_body) = self.try_body(actor_index) else {
             return false;
         };
         let occupancy = self.occupancy_by_hex();
@@ -15037,8 +15114,7 @@ impl GameScene {
     /// column simply has no voice, which is also what the original does with a miss.
     fn play_voice(&mut self, body: usize, event: &str) {
         let Some((scheme, position)) = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .map(|placement| (placement.sys_name.clone(), placement.position))
         else {
             return;
@@ -15061,8 +15137,7 @@ impl GameScene {
     /// доиграла. Это единственная последовательная очередь звука в игре.
     fn play_teammate_voice(&mut self, body: usize, key: &str) {
         let Some(scheme) = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .map(|placement| placement.sys_name.clone())
         else {
             return;
@@ -15101,7 +15176,7 @@ impl GameScene {
     /// [`PopulationPlacement::is_gone`] — ближайшее, что у порта под это есть.
     fn check_weapon_voices(&mut self) {
         let mut events: Vec<(usize, u8, &'static str)> = Vec::new();
-        for (index, placement) in self.population_placements.iter().enumerate() {
+        for (index, placement) in self.bodies() {
             if placement.is_gone() {
                 continue;
             }
@@ -15133,12 +15208,11 @@ impl GameScene {
         for (index, mask, event) in events {
             // Бит взводится ПЕРЕД тем, как сказать (`0x5805DF` и три его близнеца), иначе молчащий
             // кубик оставил бы фразу «ещё не сказанной» и она полезла бы каждый кадр.
-            if let Some(placement) = self.population_placements.get_mut(index) {
+            if let Some(placement) = self.try_body_mut(index) {
                 placement.said_weapon_voices |= mask;
             }
             let Some(scheme) = self
-                .population_placements
-                .get(index)
+                .try_body(index)
                 .map(|placement| placement.sys_name.clone())
             else {
                 continue;
@@ -15171,9 +15245,7 @@ impl GameScene {
     fn broadcast_teammate_voices(&mut self, subject: usize, key_self: &str, key_others: &str) {
         self.play_teammate_voice(subject, key_self);
         let others: Vec<usize> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(index, placement)| {
                 *index != subject && placement.team == squad::PLAYER_TEAM && !placement.is_gone()
             })
@@ -15195,12 +15267,13 @@ impl GameScene {
     /// one at `0x5d0191` (the killer is no longer in the entity table) are the two `None`-like
     /// cases, and both fall out of the `Option` plus the lookup below.
     fn retire_dead_body(&mut self, index: usize, torn_apart: bool, killer: Option<usize>) {
-        let killed_by_player_side = killer
-            .and_then(|killer| self.population_placements.get(killer))
-            .is_some_and(|killer| {
-                !killer.sys_name.is_empty()
-                    && turn::side_of_team(&killer.team) == Some(turn::Side::Player)
-            });
+        let killed_by_player_side =
+            killer
+                .and_then(|killer| self.try_body(killer))
+                .is_some_and(|killer| {
+                    !killer.sys_name.is_empty()
+                        && turn::side_of_team(&killer.team) == Some(turn::Side::Player)
+                });
         self.play_voice(index, sound::EVENT_DEATH);
         if self.selected == Some(index) {
             self.selected = None;
@@ -15225,7 +15298,7 @@ impl GameScene {
             level_name,
             ..
         } = self;
-        if let Some(placement) = population_placements.get_mut(index) {
+        if let Some(placement) = Self::body_of_mut(population_placements, index) {
             if placement.current_mp.is_some() {
                 placement.current_mp = Some(0);
             }
@@ -15311,8 +15384,7 @@ impl GameScene {
     /// and its tests.
     #[must_use]
     fn is_dead(&self, index: usize) -> bool {
-        self.population_placements
-            .get(index)
+        self.try_body(index)
             .and_then(|placement| placement.health)
             .is_some_and(|health| health.is_dead())
     }
@@ -15331,8 +15403,7 @@ impl GameScene {
     pub fn is_gone(&self, index: usize) -> bool {
         self.is_dead(index)
             || self
-                .population_placements
-                .get(index)
+                .try_body(index)
                 .is_some_and(|placement| placement.vanished)
     }
 
@@ -15361,11 +15432,7 @@ impl GameScene {
     /// экран паники вылезал бы на каждого запаниковавшего врага, чего в игре заведомо не бывает.
     /// Само назначение (`assign`) гейта не имеет: оно у оригинала на всех телах.
     fn roll_panic(&mut self, body: usize) {
-        let Some(morale) = self
-            .population_placements
-            .get(body)
-            .and_then(|placement| placement.morale)
-        else {
+        let Some(morale) = self.try_body(body).and_then(|placement| placement.morale) else {
             return;
         };
         if self.panic_table.is_empty() {
@@ -15373,22 +15440,17 @@ impl GameScene {
         }
         // The table and the generator are scene fields; the selector is the body's own, so it is
         // taken out for the evaluation and put back.
-        let Some(mut selector) = self
-            .population_placements
-            .get(body)
-            .map(|placement| placement.panic)
-        else {
+        let Some(mut selector) = self.try_body(body).map(|placement| placement.panic) else {
             return;
         };
         let before = selector.state();
         let state = selector.evaluate(&self.panic_table, morale, false, false, &mut self.rng);
-        if let Some(placement) = self.population_placements.get_mut(body) {
+        if let Some(placement) = self.try_body_mut(body) {
             placement.panic = selector;
         }
         if state != before {
             let name = self
-                .population_placements
-                .get(body)
+                .try_body(body)
                 .map_or(String::new(), |placement| placement.sys_name.clone());
             eprintln!(
                 "kdr level {}: body {body} ({name}) morale {morale}: {before:?} -> {state:?}",
@@ -15401,8 +15463,7 @@ impl GameScene {
         let started = self.panic_player.assign(body, state);
         // ⭐ Шаг 2 -- `sub_550B40`: есть поведение, значит игроку это показывают.
         let players_own = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .is_some_and(|placement| placement.team == squad::PLAYER_TEAM);
         if started && players_own {
             self.open_screen(crate::logic::screens::GameScreenState::Panic);
@@ -15426,10 +15487,7 @@ impl GameScene {
     /// A dead body is nobody's enemy: a corpse must not hold a computer side's turn open.
     #[must_use]
     fn is_hostile(&self, body: usize, other: usize) -> bool {
-        let (Some(subject), Some(object)) = (
-            self.population_placements.get(body),
-            self.population_placements.get(other),
-        ) else {
+        let (Some(subject), Some(object)) = (self.try_body(body), self.try_body(other)) else {
             return false;
         };
         if object.is_gone() {
@@ -15448,11 +15506,11 @@ impl GameScene {
     /// certainly among them.
     #[must_use]
     fn ai_target_for(&self, body: usize) -> Option<usize> {
-        let observer = self.population_placements.get(body)?;
+        let observer = self.try_body(body)?;
         let visible = self.visible_bodies_matching(body, |other| self.is_hostile(body, other))?;
         visible.into_iter().min_by(|&a, &b| {
             let distance = |index: usize| {
-                self.population_placements.get(index).map_or(f32::MAX, |p| {
+                self.try_body(index).map_or(f32::MAX, |p| {
                     Vec3::from_array(p.position)
                         .distance_squared(Vec3::from_array(observer.position))
                 })
@@ -15534,10 +15592,7 @@ impl GameScene {
     /// turn-onto-target step for the AI at all, so "aimed" means the shot would not be rejected.
     #[must_use]
     fn ai_can_fire(&self, body: usize, target: usize) -> bool {
-        let (Some(shooter), Some(victim)) = (
-            self.population_placements.get(body),
-            self.population_placements.get(target),
-        ) else {
+        let (Some(shooter), Some(victim)) = (self.try_body(body), self.try_body(target)) else {
             return false;
         };
         let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.item_tables) else {
@@ -15577,9 +15632,7 @@ impl GameScene {
             ),
         );
         let bystanders: Vec<BodyCandidate> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|&(index, _)| index != body && index != target)
             .map(|(index, placement)| BodyCandidate {
                 id: index as u32,
@@ -15665,8 +15718,8 @@ impl GameScene {
         kind: ai_node::HexComparatorKind,
     ) -> Option<Vec<usize>> {
         let sealed = self.sealed_grid.as_ref()?;
-        let mover = self.population_placements.get(body)?;
-        let victim = self.population_placements.get(target)?;
+        let mover = self.try_body(body)?;
+        let victim = self.try_body(target)?;
         let walking = matches!(
             kind,
             ai_node::HexComparatorKind::Patrol | ai_node::HexComparatorKind::WalkingTech
@@ -15782,7 +15835,7 @@ impl GameScene {
     /// compute and this answers `0`, which is the engine's own "choose no cell this turn".
     #[must_use]
     fn ai_walk_radius(&self, body: usize) -> i32 {
-        let Some(placement) = self.population_placements.get(body) else {
+        let Some(placement) = self.try_body(body) else {
             return 0;
         };
         let (Some(unit_inv), Some(movement)) = (self.unit_inv, placement.movement.as_ref()) else {
@@ -15922,7 +15975,7 @@ impl GameScene {
             return None;
         }
         let sealed = self.sealed_grid.as_ref()?;
-        let mover = self.population_placements.get(body)?;
+        let mover = self.try_body(body)?;
         let occupancy = self.occupancy_by_hex();
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
         let candidates: Vec<usize> = field
@@ -15974,14 +16027,13 @@ impl GameScene {
     /// [`Self::fire_between`] does. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
     fn note_civilian_hit(&mut self, shooter: usize, victim: usize) {
         if !matches!(
-            self.population_placements.get(victim).map(|p| &p.behaviour),
+            self.try_body(victim).map(|p| &p.behaviour),
             Some(ai_table::Behaviour::RandomNpc(_))
         ) {
             return;
         }
         let Some(faction) = self
-            .population_placements
-            .get(shooter)
+            .try_body(shooter)
             .and_then(|placement| turn::side_of_team(&placement.team))
             .map(turn::Side::code)
         else {
@@ -15990,7 +16042,7 @@ impl GameScene {
         let Some(away) = self.civilian_away_from(victim, shooter) else {
             return;
         };
-        if let Some(placement) = self.population_placements.get_mut(victim) {
+        if let Some(placement) = self.try_body_mut(victim) {
             placement.civilian_hit = Some(ai_node::CivilianAttacker {
                 faction,
                 away,
@@ -16009,15 +16061,13 @@ impl GameScene {
     /// `CivilianNode` are live code that the shipped `randomNPC` data can never trigger.
     fn civilian_point(&mut self, body: usize) -> Option<crate::logic::checkpoints::CheckPoint> {
         if let Some(point) = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .and_then(|placement| placement.civilian_point)
         {
             return Some(point);
         }
         self.civilian_next_point(body);
-        self.population_placements
-            .get(body)
+        self.try_body(body)
             .and_then(|placement| placement.civilian_point)
     }
 
@@ -16028,11 +16078,7 @@ impl GameScene {
     /// caught downstream by the route coming back empty, which is exactly what makes state `3`
     /// re-draw up to ten times per attempt.
     fn civilian_next_point(&mut self, body: usize) {
-        let spread = match self
-            .population_placements
-            .get(body)
-            .map(|placement| &placement.behaviour)
-        {
+        let spread = match self.try_body(body).map(|placement| &placement.behaviour) {
             Some(ai_table::Behaviour::RandomNpc(spread)) => *spread,
             _ => return,
         };
@@ -16041,8 +16087,7 @@ impl GameScene {
         };
         let (width, height) = (grid.width, grid.height);
         let Some(base) = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .and_then(|placement| grid.coords(placement.spawn_hex))
         else {
             return;
@@ -16057,7 +16102,7 @@ impl GameScene {
             let cell = self.grid.as_ref()?.index(drawn.cell.0, drawn.cell.1)?;
             Some(drawn.as_check_point(cell))
         });
-        if let Some(placement) = self.population_placements.get_mut(body) {
+        if let Some(placement) = self.try_body_mut(body) {
             placement.civilian_point = point;
         }
     }
@@ -16068,7 +16113,7 @@ impl GameScene {
     /// `None` reproduces the engine's own three rejections in one: off the map, or a cell whose
     /// `+52` (the "occupied" word of the 56-byte grid record) is set.
     fn civilian_projected_cell(&self, body: usize, away: [f32; 3], range: i32) -> Option<usize> {
-        let here = self.population_placements.get(body)?.hex;
+        let here = self.try_body(body)?.hex;
         let (x, y) = self.grid.as_ref()?.coords(here)?;
         let world = crate::logic::hex::hex_to_world(x, y, 0.0);
         #[expect(
@@ -16082,7 +16127,7 @@ impl GameScene {
     /// M12 (P1-12): the same test for the fallback's integer `(dx, dy)` offset from the current
     /// cell -- `sub_5993A0`'s second half.
     fn civilian_offset_cell(&self, body: usize, dx: i32, dy: i32) -> Option<usize> {
-        let here = self.population_placements.get(body)?.hex;
+        let here = self.try_body(body)?.hex;
         let grid = self.grid.as_ref()?;
         let (x, y) = grid.coords(here)?;
         let x = usize::try_from(i64::try_from(x).ok()? + i64::from(dx)).ok()?;
@@ -16101,9 +16146,8 @@ impl GameScene {
     /// somebody already stands on.
     fn civilian_cell_is_free(&self, cell: usize) -> bool {
         !self
-            .population_placements
-            .iter()
-            .any(|placement| placement.hex == cell && !placement.is_gone())
+            .bodies()
+            .any(|(_, placement)| placement.hex == cell && !placement.is_gone())
     }
 
     /// M12 (P1-12): the body scan of `sub_598550` -- the first LIVING body whose faction code is in
@@ -16116,16 +16160,13 @@ impl GameScene {
         if factions == 0 {
             return None;
         }
-        self.population_placements
-            .iter()
-            .enumerate()
-            .position(|(index, placement)| {
-                index != body
-                    && !placement.is_gone()
-                    && turn::side_of_team(&placement.team)
-                        .is_some_and(|side| side.code() & factions != 0)
-                    && self.ai_can_fire(body, index)
-            })
+        self.bodies().position(|(index, placement)| {
+            index != body
+                && !placement.is_gone()
+                && turn::side_of_team(&placement.team)
+                    .is_some_and(|side| side.code() & factions != 0)
+                && self.ai_can_fire(body, index)
+        })
     }
 
     /// M11: the world point of a hex INDEX, for the two distance tests the assault node's inputs
@@ -16158,9 +16199,7 @@ impl GameScene {
             return;
         };
         let noticed: Vec<usize> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(index, placement)| {
                 *index != shooter
                     && !placement.is_gone()
@@ -16170,7 +16209,7 @@ impl GameScene {
             .map(|(index, _)| index)
             .collect();
         for index in noticed {
-            self.population_placements[index].shot_at_from = Some(shooter_hex);
+            self.body_mut(index).shot_at_from = Some(shooter_hex);
         }
     }
 
@@ -16181,7 +16220,7 @@ impl GameScene {
     #[must_use]
     fn ai_patrol_path(&mut self, body: usize, target: usize) -> Option<Vec<usize>> {
         let sealed = self.sealed_grid.as_ref()?;
-        let mover = self.population_placements.get(body)?;
+        let mover = self.try_body(body)?;
         if mover.hex == target {
             return None;
         }
@@ -16205,7 +16244,7 @@ impl GameScene {
         if !self.combat_mode {
             return u32::MAX;
         }
-        let Some(placement) = self.population_placements.get(body) else {
+        let Some(placement) = self.try_body(body) else {
             return 0;
         };
         let Some(movement) = placement.movement.as_ref() else {
@@ -16231,8 +16270,8 @@ impl GameScene {
     #[must_use]
     fn ai_route(&self, body: usize, other: usize, toward: bool) -> Option<(usize, Vec<usize>)> {
         let sealed = self.sealed_grid.as_ref()?;
-        let mover = self.population_placements.get(body)?;
-        let anchor = Vec3::from_array(self.population_placements.get(other)?.position);
+        let mover = self.try_body(body)?;
+        let anchor = Vec3::from_array(self.try_body(other)?.position);
         let occupancy = self.occupancy_by_hex();
         let field = PassField::compute(sealed, mover.hex, occupant_lookup(&occupancy));
         let distance =
@@ -16319,10 +16358,8 @@ impl GameScene {
     /// of range or this is the only body on the level.
     #[must_use]
     fn nearest_neighbor_distance(&self, index: usize) -> Option<f32> {
-        let target = self.population_placements.get(index)?.position;
-        self.population_placements
-            .iter()
-            .enumerate()
+        let target = self.try_body(index)?.position;
+        self.bodies()
             .filter(|&(other, _)| other != index)
             .map(|(_, placement)| {
                 let [dx, dy, dz] = [
@@ -16371,9 +16408,7 @@ impl GameScene {
     /// порядком расстановки. Техника сюда не попадает: `[ДИЗ]` `0x570C9E` спрашивает слот
     /// `AsHuman()` ДО команды, и у машины он отдаёт `NULL`.
     fn squad_panel_order(&self) -> Vec<usize> {
-        self.population_placements
-            .iter()
-            .enumerate()
+        self.bodies()
             .filter(|&(index, placement)| {
                 placement.team == squad::PLAYER_TEAM
                     && !placement.is_vehicle
@@ -16400,7 +16435,7 @@ impl GameScene {
             return;
         };
         if self.selected == Some(index) {
-            if let Some(placement) = self.population_placements.get(index) {
+            if let Some(placement) = self.try_body(index) {
                 self.center_camera_on_body(placement.position);
             }
         } else {
@@ -16415,9 +16450,7 @@ impl GameScene {
     /// rather than refusing to act just because the CURRENT selection is not one.
     fn cycle_squad_selection(&mut self) {
         let members: Vec<usize> = self
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
             .map(|(index, _)| index)
             .collect();
@@ -16601,11 +16634,7 @@ impl GameScene {
     /// `sub_530660`) — the same point the take will keep aiming at, computed in one place so the
     /// first frame cannot disagree with the rest.
     fn look_at_shown_activity(&mut self, index: usize) {
-        let Some(position) = self
-            .population_placements
-            .get(index)
-            .map(|placement| placement.position)
-        else {
+        let Some(position) = self.try_body(index).map(|placement| placement.position) else {
             return;
         };
         // `sub_52AB50` builds the take BEFORE anything is aimed anywhere; the aim below is the
@@ -16669,11 +16698,7 @@ impl GameScene {
     /// body where it stands, so the placement is its live position for them.
     #[must_use]
     fn followed_body_position(&self, body: usize) -> Option<[f32; 3]> {
-        let standing = || {
-            self.population_placements
-                .get(body)
-                .map(|placement| placement.position)
-        };
+        let standing = || self.try_body(body).map(|placement| placement.position);
         if let Some(active) = self.active_movement.as_ref() {
             if active.index == body && active.camera_follows {
                 return Some(active.body.position().to_array());
@@ -16907,9 +16932,7 @@ impl GameScene {
         let Some(grid) = self.grid.as_ref() else {
             return Vec::new();
         };
-        self.population_placements
-            .iter()
-            .enumerate()
+        self.bodies()
             .filter(|(_, placement)| {
                 placement.team == squad::PLAYER_TEAM
                     && placement.section == Section::People
@@ -17558,7 +17581,7 @@ impl GameScene {
     ) -> Option<&'static str> {
         let mut total = 0usize;
         let mut same_kind = 0usize;
-        for (index, placement) in self.population_placements.iter().enumerate() {
+        for (index, placement) in self.bodies() {
             if placement.team != squad::PLAYER_TEAM || self.is_gone(index) {
                 continue;
             }
@@ -17579,7 +17602,7 @@ impl GameScene {
         }
         let player_rank = self
             .player_body()
-            .and_then(|index| self.population_placements.get(index))
+            .and_then(|index| self.try_body(index))
             .map(|placement| placement.rank);
         match player_rank {
             Some(rank) if rank < candidate_rank => Some("gqs_cannot_add_hero_no_rank"),
@@ -17591,9 +17614,7 @@ impl GameScene {
     /// every entity verb of the script opens with. The first match in placement order; bodies
     /// already out of the game are skipped, because the original's registry does not hold them.
     fn body_by_sys_name(&self, sys_name: &str) -> Option<usize> {
-        self.population_placements
-            .iter()
-            .enumerate()
+        self.bodies()
             .find(|&(index, placement)| placement.sys_name == sys_name && !self.is_gone(index))
             .map(|(index, _)| index)
     }
@@ -17608,9 +17629,7 @@ impl GameScene {
                 return Some(active.body.position().to_array());
             }
         }
-        self.population_placements
-            .get(index)
-            .map(|placement| placement.position)
+        self.try_body(index).map(|placement| placement.position)
     }
 
     /// ⭐ **E1** ≙ `sub_550FB0` (`0x550FB0`) — единственная «покажи реплику» во всём образе, до
@@ -17665,8 +17684,7 @@ impl GameScene {
         }
         let phrase = self.phrases.say(phrase_key);
         let display = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .map(|placement| placement.display_name.clone())
             .unwrap_or_default();
         let record = SayRecord::compose(who, &display, &phrase);
@@ -17969,10 +17987,10 @@ impl GameScene {
         // `kind_offset`/`character_offset` block in `load_from_bytes_with_trace_and_phase_and_incoming`.
         let kind_offset = self.prepared.character_kinds.len();
         let character_offset = self.prepared.characters.len();
-        let placement_offset = self.population_placements.len();
-        let mut placements = population.placements;
+        let mut placements: Vec<Option<PopulationPlacement>> =
+            population.placements.into_iter().map(Some).collect();
         if kind_offset > 0 {
-            for placement in &mut placements {
+            for placement in placements.iter_mut().flatten() {
                 placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
             }
         }
@@ -17998,30 +18016,43 @@ impl GameScene {
                 );
             }
         }
-        self.drawn_body.extend(
-            population
-                .drawn
-                .into_iter()
-                .map(|slot| slot.map(|index| index + character_offset)),
+        let pass_drawn: Vec<Option<usize>> = population
+            .drawn
+            .into_iter()
+            .map(|slot| slot.map(|index| index + character_offset))
+            .collect();
+        load_portraits(
+            &self.assets,
+            placements.iter().flatten(),
+            &mut self.ui_resources,
         );
-        self.stance_pools.extend(population.stance_pools);
-        for (index, stock) in population.trader_stock {
-            self.trader_stock.insert(index + placement_offset, stock);
-        }
-        load_portraits(&self.assets, &placements, &mut self.ui_resources);
         // ⭐ R3: скриптовая расстановка кладёт тела в ТОТ ЖЕ общий список, что и загрузка карты —
         // у оригинала обе идут через фабрики `EntityBuilder`, а те кончаются регистрацией
-        // (`sub_516E90`). Реестр прохода приходит со своими номерами (нагрузка — индекс в списке
-        // ЭТОГО прохода), поэтому смещается ровно так же, как ключи товара строкой выше.
-        for (_, entry) in
-            population
-                .entities
-                .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
-        {
-            self.entities
-                .add(entry.word(), *entry.payload() + placement_offset);
-        }
-        self.population_placements.extend(placements);
+        // (`sub_516E90`).
+        //
+        // ⭐ `R4a1`: номера ей выдаёт тот же реестр, и выдаёт он ПЕРВЫЕ СВОБОДНЫЕ
+        // (`[ДИЗ 0x516EB7..0x516ECC]`). Прежнего «смещения на длину списка» здесь больше нет и быть
+        // не может: `disappear` этой же сцены освобождает номера, и они переиспользуются — ровно
+        // это и меряет `logic_registry_wiring` на вступительной сцене `h_house`.
+        let mut bodies = BodiesByNumber {
+            placements: std::mem::take(&mut self.population_placements),
+            drawn: std::mem::take(&mut self.drawn_body),
+            stance_pools: std::mem::take(&mut self.stance_pools),
+            trader_stock: std::mem::take(&mut self.trader_stock),
+        };
+        let mut pass_stock = population.trader_stock;
+        bodies.seat(
+            &mut self.entities,
+            &population.entities,
+            placements,
+            population.stance_pools,
+            &pass_drawn,
+            &mut pass_stock,
+        );
+        self.population_placements = bodies.placements;
+        self.drawn_body = bodies.drawn;
+        self.stance_pools = bodies.stance_pools;
+        self.trader_stock = bodies.trader_stock;
         // The bodies are on the map; the picture catches up on the next frame.
         self.gpu = None;
         eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
@@ -18083,28 +18114,30 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     ///
     /// ⭐ **This is not a death** (`recon-script-09` §5): no death event, no corpse, no entry in any
     /// killed list. Contract §5: the placement is MARKED
-    /// ([`PopulationPlacement::vanished`]) rather than removed, because the port addresses that
-    /// vector by index from a dozen places; the drawn instance really is removed, by
-    /// [`GameScene::undraw_bodies`].
+    /// ([`PopulationPlacement::vanished`]) rather than removed; the drawn instance really is
+    /// removed, by [`GameScene::undraw_bodies`].
+    ///
+    /// ⚠️ **`R4a1`: пометка и реестр с этого момента расходятся.** Из реестра запись уходит
+    /// по-настоящему, а помеченное тело остаётся лежать в своём слоте хранилища до тех пор, пока
+    /// номер не выдадут заново. Значит [`GameScene::bodies`] такое тело уже не выдаст, а
+    /// [`GameScene::try_body`] по его номеру — выдаст. Записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; закрывает расхождение задача `R4c`, где смерть
+    /// (и исчезновение) снимают тело из хранилища так же, как из реестра.
     ///
     /// A name nobody carries removes nothing and is not an error — the original's loop simply never
     /// starts.
     fn disappear(&mut self, sys_id: &str) -> usize {
         let bodies: Vec<usize> = self
-            .population_placements
-            .iter()
-            .enumerate()
-            .filter(|&(index, placement)| placement.sys_name == sys_id && !self.is_gone(index))
-            .map(|(index, _)| index)
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == sys_id && !placement.is_gone())
+            .map(|(number, _)| number)
             .collect();
-        for &index in &bodies {
-            self.population_placements[index].vanished = true;
+        for &number in &bodies {
+            self.body_mut(number).vanished = true;
         }
         // ⭐ R3: из ОБЩЕГО СПИСКА тело уходит по-настоящему. `PoL::DisappearAct` (`0x633460`)
         // зовёт `sub_5C6960` на каждое найденное тело, а тот — `sub_51F590`, то есть удаление из
         // реестра: слот обнуляется, соседи не сдвигаются, номера остальных тел не меняются.
-        // Именно поэтому «пометить, а не выбросить» осталось у `population_placements` (её
-        // адресуют индексом из десятка мест), а реестр ведёт себя как у движка.
         //
         // Обход и удаление идут ОДНИМ проходом, тем же механизмом, что и групповой снос движка
         // (`sub_50B960`): шаг делается ПОСЛЕ того, как текущий слот обнулён. Реестр между шагами
@@ -18114,11 +18147,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.entities
                 .begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
         while let Some(slot) = cursor.slot() {
-            let doomed = self
-                .entities
-                .entry(slot)
-                .is_some_and(|entry| bodies.contains(entry.payload()));
-            if doomed {
+            if bodies.contains(&slot) {
                 self.entities.erase(slot);
             }
             cursor.step(&self.entities);
@@ -18209,7 +18238,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn grant_experience(&mut self, per_member: &[i32]) {
         let recipients = self.experience_recipients();
         for (&index, &share) in recipients.iter().zip(per_member) {
-            let Some(placement) = self.population_placements.get_mut(index) else {
+            let Some(placement) = self.try_body_mut(index) else {
                 continue;
             };
             let Some(pool) = placement.experience.as_mut() else {
@@ -18264,7 +18293,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return;
         };
-        let Some(placement) = self.population_placements.get_mut(index) else {
+        let Some(placement) = self.try_body_mut(index) else {
             return;
         };
         let owner = placement.sys_name.clone();
@@ -18369,7 +18398,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return false;
         };
-        let Some(placement) = self.population_placements.get_mut(index) else {
+        let Some(placement) = self.try_body_mut(index) else {
             return false;
         };
         if placement.section != Section::People || placement.team == squad::PLAYER_TEAM {
@@ -18388,7 +18417,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return false;
         }
-        let Some(placement) = self.population_placements.get_mut(index) else {
+        let Some(placement) = self.try_body_mut(index) else {
             return false;
         };
         placement.team = squad::PLAYER_TEAM.to_owned();
@@ -18433,8 +18462,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Субтитров у самих реплик нет вовсе: в `sounds.txt` лежат только имена `.wav`, ни ключа
         // локализации, ни строки. Имя — ОТОБРАЖАЕМОЕ, как и в вопросе о вербовке.
         let shown = self
-            .population_placements
-            .get(index)
+            .try_body(index)
             .map(|placement| placement.display_name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| sys_id.to_owned());
@@ -18469,7 +18497,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // `sys_id`, чтобы вопрос не остался без имени вовсе.
         let shown = self
             .body_by_sys_name(sys_id)
-            .and_then(|index| self.population_placements.get(index))
+            .and_then(|index| self.try_body(index))
             .map(|placement| placement.display_name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| sys_id.to_owned());
@@ -18530,7 +18558,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let Some(index) = self.body_by_sys_name(sys_id) else {
             return false;
         };
-        let Some(placement) = self.population_placements.get_mut(index) else {
+        let Some(placement) = self.try_body_mut(index) else {
             return false;
         };
         if placement.team != squad::PLAYER_TEAM {
@@ -18549,8 +18577,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.broadcast_teammate_voices(index, sound::TEAMMATE_DISMISS, sound::TEAMMATE_LEAVE);
         // Зеркало `aiu_join` — [ДАН] `aiu_leave` «`%s` покинул(а) команду».
         let shown = self
-            .population_placements
-            .get(index)
+            .try_body(index)
             .map(|placement| placement.display_name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| sys_id.to_owned());
@@ -18673,10 +18700,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Step 1. `sub_5C6A50` walks the WHOLE entity list and takes the first match; a body this
         // port has marked gone is no longer on that list at all (`Self::is_gone`).
         let Some(body) = self
-            .population_placements
-            .iter()
-            .position(|placement| placement.sys_name == sys_id)
-            .filter(|&index| !self.is_gone(index))
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == sys_id)
+            .map(|(number, _)| number)
+            .filter(|&number| !self.is_gone(number))
         else {
             eprintln!(
                 "kdr level {}: script move: no entity with sys_id {sys_id:?}",
@@ -18719,7 +18746,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return None;
         };
         // Step 4. Already there.
-        let start_hex = self.population_placements[body].hex;
+        let start_hex = self.body(body).hex;
         if start_hex == target_hex {
             eprintln!(
                 "kdr level {}: script move: {sys_id} already stands on ({x},{y})",
@@ -18775,8 +18802,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             "kdr level {}: script move of body #{} finished on hex {}",
             self.level_name,
             handle.body,
-            self.population_placements
-                .get(handle.body)
+            self.try_body(handle.body)
                 .map_or(usize::MAX, |placement| placement.hex)
         );
     }
@@ -18802,17 +18828,18 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// [`PopulationPlacement::corpse`] as well as [`Self::is_gone`]: the death seam lays a corpse
     /// without emptying the HP pool, and `is_gone` is the HP question.
     fn entity_position(&self, sys_id: &str) -> Option<[f32; 3]> {
-        let index = self.population_placements.iter().position(|placement| {
-            placement.sys_name == sys_id && !placement.is_gone() && placement.corpse.is_none()
-        })?;
+        let index = self
+            .bodies()
+            .find(|(_, placement)| {
+                placement.sys_name == sys_id && !placement.is_gone() && placement.corpse.is_none()
+            })
+            .map(|(number, _)| number)?;
         if let Some(active) = self.active_movement.as_ref() {
             if active.index == index {
                 return Some(active.body.position().to_array());
             }
         }
-        self.population_placements
-            .get(index)
-            .map(|placement| placement.position)
+        self.try_body(index).map(|placement| placement.position)
     }
 
     /// ≙ `sub_4315D0(objects, name)` → the record's `+372/+376/+380`.
@@ -19302,9 +19329,9 @@ fn load_interface(
 /// `static_states = 0`; the runtime (`sub_4682A0`) sets the picture.  The original loads it at the
 /// moment it builds the path; the port loads all of them up front at level load — the same
 /// pictures, just before the first frame, and there are not many.
-fn load_portraits(
+fn load_portraits<'a>(
     assets: &Assets,
-    placements: &[PopulationPlacement],
+    placements: impl Iterator<Item = &'a PopulationPlacement>,
     resources: &mut crate::level::ui::UiResources,
 ) {
     use crate::level::hud::portrait_path;
@@ -20086,6 +20113,71 @@ struct CharacterPushes {
     actions: Vec<(usize, Action)>,
     stance_pools: Vec<(usize, StancePools)>,
     held_kinds: Vec<(usize, Option<usize>)>,
+}
+
+/// ⭐ **`R4a1`: всё, что сцена держит про тело, — по НОМЕРУ СУЩНОСТИ.**
+///
+/// `[ДИЗ 0x516F35..0x516F38]` `mov [ecx+4], eax; mov [edx+eax*4], ecx` — у оригинала номер слота
+/// пишется ВНУТРЬ сущности в тот же момент, что и сама сущность в слот: второго адреса у тела нет
+/// вовсе. Поэтому и здесь все четыре хранилища тела адресуются одним номером, а не индексом
+/// прохода расстановки, каким они адресовались до этой задачи.
+///
+/// Длина векторов — ровно [`registry::SLOTS`], и это не запас «на всякий случай»: столько слотов у
+/// массива оригинала (`[ДИЗ 0x516550: push 0x400]`), номер за них не выходит, а `len()` у массива
+/// с дырами всё равно ничего не значит.
+struct BodiesByNumber {
+    placements: Vec<Option<PopulationPlacement>>,
+    drawn: Vec<Option<usize>>,
+    stance_pools: Vec<Option<BodyPools>>,
+    trader_stock: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+}
+
+impl BodiesByNumber {
+    /// Карта без единого тела.
+    fn empty() -> Self {
+        Self {
+            placements: (0..registry::SLOTS).map(|_| None).collect(),
+            drawn: vec![None; registry::SLOTS],
+            stance_pools: (0..registry::SLOTS).map(|_| None).collect(),
+            trader_stock: BTreeMap::new(),
+        }
+    }
+
+    /// ⭐ Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности.
+    ///
+    /// `[ДИЗ 0x516E90..0x516F38]` номер выдаёт сам реестр — первый свободный слот начиная с
+    /// единицы, и освободившийся номер выдаётся заново. Отсюда два следствия, оба несущие:
+    /// на чистой карте номера идут подряд с единицы (то есть номер тела ровно на один больше его
+    /// прежнего места в списке), а скриптовая расстановка занимает номера, освобождённые
+    /// `disappear`, и подряд они уже не идут.
+    ///
+    /// Проход обходится РЕЕСТРОМ прохода, а не своим списком: у оригинала обе расстановки
+    /// (`sub_549BC0` и `sub_54B490`) кончаются фабрикой `EntityBuilder`, а та — регистрацией, так
+    /// что порядок выдачи номеров задаёт именно реестр.
+    fn seat(
+        &mut self,
+        entities: &mut registry::Registry<()>,
+        pass: &registry::Registry<usize>,
+        mut placements: Vec<Option<PopulationPlacement>>,
+        mut stance_pools: Vec<Option<BodyPools>>,
+        drawn: &[Option<usize>],
+        trader_stock: &mut BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+    ) {
+        for (_, entry) in pass.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE) {
+            let index = *entry.payload();
+            let number = entities.add(entry.word(), ());
+            self.placements[number] = placements
+                .get_mut(index)
+                .and_then(Option::take)
+                .map(Some)
+                .expect("запись прохода указывает на тело, которого в его списке нет");
+            self.drawn[number] = drawn.get(index).copied().flatten();
+            self.stance_pools[number] = stance_pools.get_mut(index).and_then(Option::take);
+            if let Some(stock) = trader_stock.remove(&index) {
+                self.trader_stock.insert(number, stock);
+            }
+        }
+    }
 }
 
 /// Result of [`load_population`]: every distinct skin+material set the level's population needs,
@@ -22311,9 +22403,7 @@ impl AiWorld for GameScene {
         let Some(side) = turn::Side::from_code(side_code) else {
             return Vec::new();
         };
-        self.population_placements
-            .iter()
-            .enumerate()
+        self.bodies()
             .filter(|(_, placement)| turn::side_of_team(&placement.team) == Some(side))
             .filter(|(_, placement)| !placement.is_gone())
             .map(|(index, _)| index)
@@ -22321,7 +22411,7 @@ impl AiWorld for GameScene {
     }
 
     fn sense(&self, body: usize) -> ai_turn::Sensed {
-        let Some(placement) = self.population_placements.get(body) else {
+        let Some(placement) = self.try_body(body) else {
             return ai_turn::Sensed::default();
         };
         // M9: a vehicle's gun is its `tech.txt` row, not something in its hands.
@@ -22391,21 +22481,19 @@ impl AiWorld for GameScene {
             // Same number and same planar distance the four comparators gate on, so a guard that
             // stays put is one whose own cell would have won its comparator's range test anyway.
             target_in_weapon_range: target.is_some_and(|target| {
-                self.population_placements
-                    .get(target)
-                    .is_some_and(|victim| {
-                        #[expect(
-                            clippy::cast_precision_loss,
-                            reason = "the engine's own `(float)v4` on an int range column"
-                        )]
-                        let range = ai_node::HexComparator::effective_range(Self::ai_weapon_range(
-                            placement,
-                            &self.item_tables,
-                        )) as f32;
-                        let here = [placement.position[0], placement.position[1]];
-                        let there = [victim.position[0], victim.position[1]];
-                        range >= ai_node::plane_distance(here, there)
-                    })
+                self.try_body(target).is_some_and(|victim| {
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "the engine's own `(float)v4` on an int range column"
+                    )]
+                    let range = ai_node::HexComparator::effective_range(Self::ai_weapon_range(
+                        placement,
+                        &self.item_tables,
+                    )) as f32;
+                    let here = [placement.position[0], placement.position[1]];
+                    let there = [victim.position[0], victim.position[1]];
+                    range >= ai_node::plane_distance(here, there)
+                })
             }),
             // M9: the civilian factory's own types get civilian nodes. Before this every one of
             // them was handed a combat leaf, which saw "no weapon", went to `thinkWeaponSearch`
@@ -22468,9 +22556,7 @@ impl AiWorld for GameScene {
     }
 
     fn body_hex(&self, body: usize) -> Option<usize> {
-        self.population_placements
-            .get(body)
-            .map(|placement| placement.hex)
+        self.try_body(body).map(|placement| placement.hex)
     }
 
     fn patrol_draw(&mut self, body: usize) -> Option<usize> {
@@ -22536,16 +22622,14 @@ impl AiWorld for GameScene {
     /// entered by any body. The pair now asks the two different questions the node asks:
     /// [`carried::armed_slot`] reports the rounds, and an empty magazine reads as unloaded.
     fn civilian_loaded_weapon(&self, body: usize) -> bool {
-        self.population_placements
-            .get(body)
+        self.try_body(body)
             .and_then(|placement| Self::active_weapon_slot_of(placement, &self.item_tables))
             .is_some_and(|(_slot, rounds)| rounds.is_some_and(|rounds| rounds > 0))
     }
 
     /// `sub_516A10(character, 1)` alone -- a weapon in the hands, loaded or not.
     fn civilian_has_weapon(&self, body: usize) -> bool {
-        self.population_placements
-            .get(body)
+        self.try_body(body)
             .is_some_and(|placement| Self::body_weapon(placement, &self.item_tables).is_some())
     }
 
@@ -22570,8 +22654,8 @@ impl AiWorld for GameScene {
     }
 
     fn civilian_away_from(&self, body: usize, target: usize) -> Option<[f32; 3]> {
-        let me = self.population_placements.get(body)?.position;
-        let him = self.population_placements.get(target)?.position;
+        let me = self.try_body(body)?.position;
+        let him = self.try_body(target)?.position;
         Some([me[0] - him[0], me[1] - him[1], me[2] - him[2]])
     }
 
@@ -22594,10 +22678,7 @@ impl AiWorld for GameScene {
     }
 
     fn take_civilian_hit(&mut self, body: usize) -> Option<ai_node::CivilianAttacker> {
-        self.population_placements
-            .get_mut(body)?
-            .civilian_hit
-            .take()
+        self.try_body_mut(body)?.civilian_hit.take()
     }
 
     fn patrol_walk(&mut self, body: usize, target: usize) -> bool {
@@ -22704,11 +22785,7 @@ impl AiWorld for GameScene {
     /// axes. **The constant is bytes, not the decompiler** -- `0x59b328 movss xmm0, [0x68210c]` and
     /// the four bytes there are `00 00 80 3f`.
     fn bot_repair_shot(&mut self, body: usize) -> bool {
-        let Some(position) = self
-            .population_placements
-            .get(body)
-            .map(|placement| placement.position)
-        else {
+        let Some(position) = self.try_body(body).map(|placement| placement.position) else {
             return false;
         };
         self.shoot_at_point(
@@ -22723,9 +22800,7 @@ impl AiWorld for GameScene {
     /// is used. They are the same cell on a level that has just been loaded, which is every level
     /// this port can produce.
     fn bot_home_cell(&self, body: usize) -> Option<usize> {
-        self.population_placements
-            .get(body)
-            .map(|placement| placement.hex)
+        self.try_body(body).map(|placement| placement.hex)
     }
 
     // -- M12 (P1-14): the ALARMIST seam ---------------------------------------------------------
@@ -22743,12 +22818,17 @@ impl AiWorld for GameScene {
     /// so there is no roll to defer.
     fn force_shock(&mut self, body: usize) {
         let table = std::mem::take(&mut self.panic_table);
-        if let Some(placement) = self.population_placements.get_mut(body) {
+        // Заимствование по частям ([`Self::body_of_mut`]): у тела правится паника, а бросок идёт
+        // из общего генератора сцены.
+        let Self {
+            population_placements,
+            rng,
+            ..
+        } = self;
+        if let Some(placement) = Self::body_of_mut(population_placements, body) {
             let morale = placement.morale.unwrap_or(0);
             let before = placement.panic.state();
-            let after = placement
-                .panic
-                .evaluate(&table, morale, true, false, &mut self.rng);
+            let after = placement.panic.evaluate(&table, morale, true, false, rng);
             if before != after {
                 eprintln!(
                     "kdr level {}: alarmist body {body}: {before:?} -> {after:?} (forced)",
@@ -22778,8 +22858,7 @@ impl AiWorld for GameScene {
     /// The receiver, `sub_5A5460`, keeps the CLOSEST report -- reproduced below.
     fn alert_allies(&mut self, body: usize, target: usize) {
         let Some((origin, side)) = self
-            .population_placements
-            .get(body)
+            .try_body(body)
             .map(|placement| (placement.position, turn::side_of_team(&placement.team)))
         else {
             return;
@@ -22787,17 +22866,13 @@ impl AiWorld for GameScene {
         let Some(enemy_hex) = self.body_hex(target) else {
             return;
         };
-        let Some(enemy_pos) = self
-            .population_placements
-            .get(target)
-            .map(|placement| placement.position)
-        else {
+        let Some(enemy_pos) = self.try_body(target).map(|placement| placement.position) else {
             return;
         };
         // Decided first, written afterwards: the "closest report wins" test reads the grid, and the
         // write borrows the placements mutably.
         let mut told: Vec<usize> = Vec::new();
-        for (index, placement) in self.population_placements.iter().enumerate() {
+        for (index, placement) in self.bodies() {
             if index == body {
                 continue;
             }
@@ -22828,7 +22903,7 @@ impl AiWorld for GameScene {
             }
         }
         for index in told {
-            self.population_placements[index].reported_enemy_at = Some(enemy_hex);
+            self.body_mut(index).reported_enemy_at = Some(enemy_hex);
         }
     }
 
@@ -22840,7 +22915,7 @@ impl AiWorld for GameScene {
         body: usize,
         which: ai_node::PursuitTrigger,
     ) -> Option<usize> {
-        let placement = self.population_placements.get_mut(body)?;
+        let placement = self.try_body_mut(body)?;
         match which {
             ai_node::PursuitTrigger::ShotAt => placement.shot_at_from.take(),
             ai_node::PursuitTrigger::Reported => placement.reported_enemy_at.take(),
@@ -22851,7 +22926,7 @@ impl AiWorld for GameScene {
     /// in state `2`, `3` or `4`; this port raises it on the body when damage lands and drops it here
     /// on the frames the engine would have refused.
     fn forget_being_shot_at(&mut self, body: usize) {
-        if let Some(placement) = self.population_placements.get_mut(body) {
+        if let Some(placement) = self.try_body_mut(body) {
             placement.shot_at_from = None;
         }
     }
@@ -24861,7 +24936,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let target = (0..scene.population_placements.len())
             .filter(|index| *index != selected)
             .find_map(|index| {
-                let placement = &scene.population_placements[index];
+                let placement = scene.body(index);
                 if placement.display_name.is_empty() || placement.is_gone() {
                     return None;
                 }
@@ -24885,9 +24960,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             eprintln!("skip: луч не попал в тело {target} на ({x}, {y})");
             return;
         };
-        let name = scene.population_placements[id as usize]
-            .display_name
-            .clone();
+        let name = scene.body(id as usize).display_name.clone();
         assert!(
             scene.cursor_manager.writes_target_name(),
             "менеджер {:?} над телом обязан писать имя",
@@ -25071,9 +25144,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// so a use test must not draw one by accident.
     fn select_a_body_with_wisdom(scene: &mut GameScene) -> i32 {
         let Some((index, wisdom)) = scene
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .map(|(index, placement)| (index, placement.wisdom))
             .find(|(_, wisdom)| *wisdom > 0)
         else {
@@ -25223,9 +25294,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let grid = scene.grid.clone()?;
         let sealed = scene.sealed_grid.clone()?;
         let (index, start) = scene
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .find(|(_, placement)| {
                 placement.team == squad::PLAYER_TEAM && placement.section == Section::People
             })
@@ -25253,7 +25322,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_advance_movement(Duration::from_millis(16));
         }
         assert!(!scene.is_moving(), "the walk must have finished");
-        let hex = scene.population_placements[index].hex;
+        let hex = scene.body(index).hex;
         let mask = grid
             .hexes
             .get(hex)
@@ -26485,11 +26554,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("a selected body must answer the run toggle");
         assert_eq!(change.gait, movepoints::Gait::Run);
         assert!(!change.vetoed, "h_house's player body may run");
-        assert_eq!(
-            scene.population_placements[player].gait,
-            movepoints::Gait::Run
-        );
-        let running_price = scene.population_placements[player]
+        assert_eq!(scene.body(player).gait, movepoints::Gait::Run);
+        let running_price = scene
+            .body(player)
             .movement
             .as_ref()
             .map(|movement| movement.mp_per_hex);
@@ -26558,7 +26625,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // `Switch2Sit` пишет ОБЕ оси: стойка `1`, походка `2` («садишься — переходишь на шаг»).
         assert_eq!(gait.map(|change| change.gait), Some(movepoints::Gait::Walk));
-        let crouched_price = scene.population_placements[player]
+        let crouched_price = scene
+            .body(player)
             .movement
             .as_ref()
             .map(|movement| movement.mp_per_hex);
@@ -26735,7 +26803,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .position(|placement| placement.sys_name == "samlee")
             .expect("china_town сажает Сам-Ли");
-        let hex = scene.population_placements[trader].hex;
+        let hex = scene.body(trader).hex;
 
         assert_eq!(
             scene.occupancy_by_hex().get(hex).copied().flatten(),
@@ -26743,7 +26811,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "клетка торговца обязана быть занята им самим -- «хакер проходит сквозь него»"
         );
 
-        let position = scene.population_placements[trader].position;
+        let position = scene.body(trader).position;
         scene.center_camera_on_body_over(position, 0.0);
         scene.settle_camera();
         scene.frame_size = (800, 600);
@@ -27683,9 +27751,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             occupied, GAPPY_OCCUPIED,
             "the fixture is what the ring tests assume"
         );
-        scene.population_placements[body].inventory = storage;
-        scene.population_placements[body].fast_access = false;
-        scene.population_placements[body].fast_access_slot = None;
+        scene.body(body).inventory = storage;
+        scene.body(body).fast_access = false;
+        scene.body(body).fast_access_slot = None;
         body
     }
 
@@ -27702,16 +27770,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let neighbour = (0..scene.population_placements.len())
             .find(|index| *index != body)
             .expect("h_house places more than one body");
-        scene.population_placements[neighbour].fast_access = false;
+        scene.body(neighbour).fast_access = false;
 
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = silent_ctx(&sound, &text);
 
-        assert!(
-            !scene.population_placements[body].fast_access,
-            "starts down"
-        );
+        assert!(!scene.body(body).fast_access, "starts down");
         scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
         // ⛔ The whole point: the original's `B` calls none of `sub_550850`/`sub_550960`/
         // `sub_550AC0`, so nothing may be on screen afterwards.
@@ -27721,18 +27786,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "`B` used to open `InventoryScreen` here -- `sub_56B780` opens nothing at all"
         );
         assert_eq!(scene.screens.current(), GameScreenState::None);
+        assert!(scene.body(body).fast_access, "false -> true");
         assert!(
-            scene.population_placements[body].fast_access,
-            "false -> true"
-        );
-        assert!(
-            !scene.population_placements[neighbour].fast_access,
+            !scene.body(neighbour).fast_access,
             "`sub_538050` reaches the SELECTED body's storage and no other"
         );
 
         scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
         assert!(
-            !scene.population_placements[body].fast_access,
+            !scene.body(body).fast_access,
             "true -> false: `sub_51FC00(!value)`"
         );
         assert_eq!(scene.screens.current(), GameScreenState::None);
@@ -27796,10 +27858,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
         assert_eq!(scene.screens.current(), GameScreenState::Inventory);
 
-        let expected_name = scene.population_placements[body].display_name.clone();
-        let expected_portrait =
-            crate::level::hud::hero_portrait_path(&scene.population_placements[body].sys_name);
-        let expected_traits = hero_trait_values(&scene.population_placements[body]);
+        let expected_name = scene.body(body).display_name.clone();
+        let expected_portrait = crate::level::hud::hero_portrait_path(scene.body(body).sys_name);
+        let expected_traits = hero_trait_values(scene.body(body));
         assert!(
             !expected_name.is_empty(),
             "у выбранного тела должно быть отображаемое имя, иначе тест ничего не меряет"
@@ -27853,10 +27914,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Сопротивления идут форматом `%0.2d%%`, а вес -- `%0.2d/%0.2d`.
         assert_eq!(
             widget_text("shock_res"),
-            format!(
-                "{}%",
-                printf_0_2d(scene.population_placements[body].resistances.shock)
-            )
+            format!("{}%", printf_0_2d(scene.body(body).resistances.shock))
         );
         assert!(
             widget_text("weight").contains('/') && widget_text("weight") != "00/00",
@@ -27884,7 +27942,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             Some(1),
             "`sub_516A10`'s down branch is `slots[3]`, not a scan of the storage"
         );
-        scene.population_placements[body].fast_access_slot = Some(22);
+        scene.body(body).fast_access_slot = Some(22);
         assert_eq!(
             scene.active_item_slot(body, any),
             Some(3),
@@ -27892,22 +27950,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         // Flag up: whatever the cursor points at.
-        scene.population_placements[body].fast_access = true;
+        scene.body(body).fast_access = true;
         assert_eq!(scene.active_item_slot(body, any), Some(22));
-        scene.population_placements[body].fast_access_slot = Some(24);
+        scene.body(body).fast_access_slot = Some(24);
         assert_eq!(scene.active_item_slot(body, any), Some(24));
 
         // ⭐ 2026-08-14 [ДИЗ `0x516A51 je 0x516A81`]: a cursor pointing at NOTHING falls back to
         // the hands -- a raised flag does not mean "the backpack only". Both spellings of
         // "nothing" take that branch: an emptied slot ([ВЫВОД ПОРТА]) and a cursor never stepped.
-        scene.population_placements[body].fast_access_slot = Some(23);
+        scene.body(body).fast_access_slot = Some(23);
         assert_eq!(scene.active_item_slot(body, any), Some(3));
         assert_ne!(
             scene.active_item_slot(body, any),
             None,
             "this port answered `None` here until the disassembly said otherwise"
         );
-        scene.population_placements[body].fast_access_slot = None;
+        scene.body(body).fast_access_slot = None;
         assert_eq!(scene.active_item_slot(body, any), Some(3));
     }
 
@@ -27930,8 +27988,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.active_item_slot(body, class::ANY), Some(3));
 
         // Cursor on the medikit (slot 26): now it is the other way round.
-        scene.population_placements[body].fast_access = true;
-        scene.population_placements[body].fast_access_slot = Some(26);
+        scene.body(body).fast_access = true;
+        scene.body(body).fast_access_slot = Some(26);
         assert_eq!(scene.active_item_slot(body, class::MEDIKIT), Some(26));
         assert_eq!(
             scene.active_item_slot(body, class::WEAPON),
@@ -27945,12 +28003,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         // The grenade is `4`, so it passes the throw mask `772` and misses the weapon mask.
-        scene.population_placements[body].fast_access_slot = Some(24);
+        scene.body(body).fast_access_slot = Some(24);
         assert_eq!(scene.active_item_slot(body, class::THROWN), Some(24));
         assert_eq!(scene.active_item_slot(body, class::GRENADE), Some(24));
         assert_eq!(scene.active_item_slot(body, class::WEAPON), None);
         // ...and the cartridges pass only the ammunition bit.
-        scene.population_placements[body].fast_access_slot = Some(22);
+        scene.body(body).fast_access_slot = Some(22);
         assert_eq!(scene.active_item_slot(body, class::AMMO), Some(22));
         assert_eq!(scene.active_item_slot(body, class::ANY), Some(22));
         assert_eq!(scene.active_item_slot(body, class::WEAPON), None);
@@ -27971,11 +28029,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut ctx = silent_ctx(&sound, &text);
 
         // The gate, first: with the flag down neither key may touch the cursor.
-        scene.population_placements[body].fast_access_slot = Some(22);
+        scene.body(body).fast_access_slot = Some(22);
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
         scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
         assert_eq!(
-            scene.population_placements[body].fast_access_slot,
+            scene.body(body).fast_access_slot,
             Some(22),
             "`sub_56DE20` runs cases 1 and 2 only under `*(storage + 72) == 1`"
         );
@@ -27983,30 +28041,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Flag up: `]` walks forward through `GAPPY_RING` = [24, 26, 27] -- the grenade, the medikit
         // and the shield -- skipping the empty slot 23, skipping the WEAPON IN THE HANDS, and
         // wrapping past the last one back onto the first.
-        scene.population_placements[body].fast_access = true;
-        scene.population_placements[body].fast_access_slot = Some(GAPPY_RING[0]);
+        scene.body(body).fast_access = true;
+        scene.body(body).fast_access_slot = Some(GAPPY_RING[0]);
         for expected in [26, 27, 24, 26] {
             scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
-            assert_eq!(
-                scene.population_placements[body].fast_access_slot,
-                Some(expected)
-            );
+            assert_eq!(scene.body(body).fast_access_slot, Some(expected));
         }
         // `[` walks the other way, through the same ring, wrap included.
         for expected in [24, 27, 26, 24] {
             scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
-            assert_eq!(
-                scene.population_placements[body].fast_access_slot,
-                Some(expected)
-            );
+            assert_eq!(scene.body(body).fast_access_slot, Some(expected));
         }
         // [ВЫВОД ПОРТА] a cursor pointing nowhere enters the ring from the end the press came from.
-        scene.population_placements[body].fast_access_slot = None;
+        scene.body(body).fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(27));
-        scene.population_placements[body].fast_access_slot = None;
+        assert_eq!(scene.body(body).fast_access_slot, Some(27));
+        scene.body(body).fast_access_slot = None;
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(24));
+        assert_eq!(scene.body(body).fast_access_slot, Some(24));
 
         // ...and the walk is visible to the player: every step names what it landed on.
         assert!(
@@ -28039,14 +28091,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = silent_ctx(&sound, &text);
-        scene.population_placements[body].fast_access = true;
+        scene.body(body).fast_access = true;
 
         // Two full laps in each direction: every stop the ring has must be seen, and nothing else.
         let mut seen: Vec<usize> = Vec::new();
         for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
             for _ in 0..2 * GAPPY_OCCUPIED.len() {
                 scene.on_event(key_event(key, true), &mut ctx);
-                if let Some(slot) = scene.population_placements[body].fast_access_slot {
+                if let Some(slot) = scene.body(body).fast_access_slot {
                     if !seen.contains(&slot) {
                         seen.push(slot);
                     }
@@ -28087,18 +28139,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             },
         );
         storage.place(23, carried::Carried::Grenade("handy_grenade".to_owned()));
-        scene.population_placements[body].inventory = storage;
-        scene.population_placements[body].fast_access_slot = None;
+        scene.body(body).inventory = storage;
+        scene.body(body).fast_access_slot = None;
         for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
             for _ in 0..3 {
                 scene.on_event(key_event(key, true), &mut ctx);
                 assert_eq!(
-                    scene.population_placements[body].fast_access_slot,
+                    scene.body(body).fast_access_slot,
                     Some(23),
                     "the grenade is the only stop; the cartridges are not one"
                 );
                 assert_ne!(
-                    scene.population_placements[body].fast_access_slot,
+                    scene.body(body).fast_access_slot,
                     Some(22),
                     "«перебор показывает патроны» -- the defect this asserts is gone"
                 );
@@ -28128,8 +28180,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = silent_ctx(&sound, &text);
-        scene.population_placements[body].fast_access = true;
-        scene.population_placements[body].fast_access_slot = None;
+        scene.body(body).fast_access = true;
+        scene.body(body).fast_access_slot = None;
 
         // 1. Two full laps each way. The gun in the hands is hand-holdable and inside group 8, so
         // nothing but the fourth condition can keep it out.
@@ -28137,7 +28189,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             for _ in 0..2 * GAPPY_OCCUPIED.len() {
                 scene.on_event(key_event(key, true), &mut ctx);
                 assert_ne!(
-                    scene.population_placements[body].fast_access_slot,
+                    scene.body(body).fast_access_slot,
                     Some(3),
                     "the ring stopped on the HANDS -- that is the owner's report verbatim"
                 );
@@ -28154,13 +28206,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         storage.place(3, gun());
         storage.place(23, gun());
-        scene.population_placements[body].inventory = storage;
-        scene.population_placements[body].fast_access_slot = None;
+        scene.body(body).inventory = storage;
+        scene.body(body).fast_access_slot = None;
         for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
             for _ in 0..3 {
                 scene.on_event(key_event(key, true), &mut ctx);
                 assert_eq!(
-                    scene.population_placements[body].fast_access_slot,
+                    scene.body(body).fast_access_slot,
                     Some(23),
                     "the SECOND `du` is a different instance and stays in the ring -- the original \
                      compares `item+4`, an instance id, not a type"
@@ -28193,7 +28245,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
         assert_eq!(
-            scene.population_placements[body].fast_access_slot,
+            scene.body(body).fast_access_slot,
             Some(GAPPY_RING[0]),
             "the constructor's own step, taken when the flag went up"
         );
@@ -28211,11 +28263,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // [ВЫВОД ПОРТА] a cursor already seated survives a `B`/`B` round trip (the recon's
         // UNRESOLVED-5: nothing traced destroys the strategy at `inv+0x11C`).
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
-        assert_eq!(scene.population_placements[body].fast_access_slot, Some(26));
+        assert_eq!(scene.body(body).fast_access_slot, Some(26));
         scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
         scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
         assert_eq!(
-            scene.population_placements[body].fast_access_slot,
+            scene.body(body).fast_access_slot,
             Some(26),
             "re-entering quick access must not rewind the cursor to the first entry"
         );
@@ -28253,16 +28305,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 count: Some(10),
             },
         );
-        scene.population_placements[body].inventory = storage;
-        scene.population_placements[body].fast_access_slot = None;
+        scene.body(body).inventory = storage;
+        scene.body(body).fast_access_slot = None;
 
         scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
-        assert!(
-            scene.population_placements[body].fast_access,
-            "the flag is up"
-        );
+        assert!(scene.body(body).fast_access, "the flag is up");
         assert_eq!(
-            scene.population_placements[body].fast_access_slot, None,
+            scene.body(body).fast_access_slot,
+            None,
             "an empty ring seats nothing; the cursor stays empty"
         );
         assert_eq!(
@@ -28304,10 +28354,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             physical: (x as f64, y as f64),
         };
 
-        assert!(
-            !scene.population_placements[body].fast_access,
-            "starts down"
-        );
+        assert!(!scene.body(body).fast_access, "starts down");
         scene.on_event(at(x, y), &mut ctx);
         scene.on_event(mouse_event(true), &mut ctx);
         // The tremor: one physical pixel, button still down.
@@ -28315,11 +28362,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.on_event(mouse_event(false), &mut ctx);
 
         assert!(
-            scene.population_placements[body].fast_access,
+            scene.body(body).fast_access,
             "button 13 must raise `storage+72` even when the mouse jitters mid-click"
         );
         assert_eq!(
-            scene.population_placements[body].fast_access_slot,
+            scene.body(body).fast_access_slot,
             Some(GAPPY_RING[0]),
             "and it goes through the same `toggle_fast_access` the `B` key does, seating included"
         );
@@ -28337,7 +28384,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ([`GameScene::prop_kinds`]) ключуется моделью, а «в каком слоте что» тесты считают здесь —
     /// прямо из инвентаря, как это делает и сама игра.
     fn prop_slots(scene: &GameScene, body: usize) -> Vec<(usize, usize)> {
-        scene.population_placements[body]
+        scene
+            .body(body)
             .inventory
             .iter_group(crate::logic::death::Group::Everything)
             .filter_map(|(slot, item)| Some((slot, scene.prop_kind_of(item)?)))
@@ -28381,8 +28429,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.active_prop_kind(body), Some(hands_kind));
 
         // Quick access up, cursor on the other item: the hand has to change what it draws.
-        scene.population_placements[body].fast_access = true;
-        scene.population_placements[body].fast_access_slot = Some(other_slot);
+        scene.body(body).fast_access = true;
+        scene.body(body).fast_access_slot = Some(other_slot);
         assert_eq!(
             scene.active_prop_kind(body),
             Some(other_kind),
@@ -28406,7 +28454,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         // Flag back down: `0x516A81` makes the hands the active item again, and the gun comes back.
-        scene.population_placements[body].fast_access = false;
+        scene.body(body).fast_access = false;
         assert_eq!(
             scene.take_held_kind_changes(),
             vec![(body, Some(hands_kind))]
@@ -28415,14 +28463,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // An item with no `hold_model` at all (a medikit on the shipped rows) empties the hand,
         // which is `sub_548020`'s own no-active-item arm -- only asserted where such a slot exists.
         let drawn_slots = prop_slots(&scene, body);
-        let bare = scene.population_placements[body]
+        let bare = scene
+            .body(body)
             .inventory
             .iter_group(crate::logic::death::Group::Everything)
             .map(|(slot, _item)| slot)
             .find(|slot| !drawn_slots.iter().any(|(drawn, _)| drawn == slot));
         if let Some(bare) = bare {
-            scene.population_placements[body].fast_access = true;
-            scene.population_placements[body].fast_access_slot = Some(bare);
+            scene.body(body).fast_access = true;
+            scene.body(body).fast_access_slot = Some(bare);
             assert_eq!(scene.take_held_kind_changes(), vec![(body, None)]);
         }
     }
@@ -28473,7 +28522,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         scene.click_inventory_slot(hands_x, hands_y);
         assert_eq!(
-            scene.population_placements[body]
+            scene
+                .body(body)
                 .inventory
                 .slot(3)
                 .and_then(|item| scene.prop_kind_of(item)),
@@ -28528,7 +28578,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Тело стороны игрока, чья звуковая схема несёт строку `got shotgun`.
         let body = (0..scene.population_placements.len())
             .find(|index| {
-                let placement = &scene.population_placements[*index];
+                let placement = scene.body(*index);
                 turn::side_of_team(&placement.team) == Some(turn::Side::Player)
                     && scene
                         .sound_schemes
@@ -28547,9 +28597,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             Some("1.8".parse().unwrap()),
             "если калибр `briggit` изменился, тест проверяет не ту ветку"
         );
-        let hands = crate::logic::death::Group::Hands
-            .range(scene.population_placements[body].inventory.slot_count());
-        scene.population_placements[body].inventory.place(
+        let hands =
+            crate::logic::death::Group::Hands.range(scene.body(body).inventory.slot_count());
+        scene.body(body).inventory.place(
             hands.start,
             carried::Carried::Weapon {
                 weapon: "briggit".to_owned(),
@@ -28557,7 +28607,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 rounds: None,
             },
         );
-        scene.population_placements[body].fast_access = false;
+        scene.body(body).fast_access = false;
 
         frame(&mut scene);
         let said: Vec<String> = scene.sound.voice_log()[before..].to_vec();
@@ -28572,10 +28622,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         let scheme_names = scene
             .sound_schemes
-            .cue(
-                &scene.population_placements[body].sys_name,
-                sound::EVENT_GOT_SHOTGUN,
-            )
+            .cue(scene.body(body).sys_name, sound::EVENT_GOT_SHOTGUN)
             .expect("строка схемы")
             .names;
         assert!(
@@ -28595,7 +28642,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "фраза про оружие говорится один раз за жизнь тела на карте"
         );
         assert_eq!(
-            scene.population_placements[body].said_weapon_voices, 1,
+            scene.body(body).said_weapon_voices,
+            1,
             "взведён бит 0 -- ветка дробовика `test cl, 1`"
         );
     }
@@ -28630,8 +28678,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("prison arms somebody with a gun in hand and another prop in the pack");
         let drawn = scene.drawn_body(body).expect("это тело рисуется");
 
-        scene.population_placements[body].fast_access = true;
-        scene.population_placements[body].fast_access_slot = Some(other_slot);
+        scene.body(body).fast_access = true;
+        scene.body(body).fast_access_slot = Some(other_slot);
         assert_eq!(
             scene.take_held_kind_changes(),
             vec![(body, Some(other_kind))],
@@ -28684,7 +28732,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // The load-time prop and the active item agree body for body: nothing here changes what
         // an untouched level draws.
-        for (index, placement) in scene.population_placements.iter().enumerate() {
+        for (index, placement) in scene.bodies() {
             assert_eq!(
                 placement.drawn_prop_kind,
                 scene.active_prop_kind(index),
@@ -28710,7 +28758,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .fast_access
         };
         assert!(!panel_flag(&scene), "the body starts on its hands");
-        scene.population_placements[body].fast_access = true;
+        scene.body(body).fast_access = true;
         assert!(panel_flag(&scene), "and the panel follows the body");
     }
 
@@ -28758,8 +28806,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // Flag up, cursor on the GRENADE (slot 24): a different icon, no cartridge line, no prices,
         // and nothing to reload.
-        scene.population_placements[body].fast_access = true;
-        scene.population_placements[body].fast_access_slot = Some(24);
+        scene.body(body).fast_access = true;
+        scene.body(body).fast_access_slot = Some(24);
         let thrown = panel(&scene);
         let grenade_icon = thrown
             .weapon_icon
@@ -28789,7 +28837,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // ...and back onto the gun, by moving the cursor rather than by dropping the flag: the
         // panel follows the CURSOR, not the flag.
-        scene.population_placements[body].fast_access_slot = Some(3);
+        scene.body(body).fast_access_slot = Some(3);
         let back = panel(&scene);
         assert_eq!(back.weapon_icon.as_deref(), Some(gun_icon.as_str()));
         assert!(back.active_is_weapon);
@@ -28818,23 +28866,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // holding a real inventory weapon.
         let mut pair = None;
         'search: for shooter in 0..count {
-            if carried::armed_slot(
-                &scene.population_placements[shooter].inventory,
-                &scene.item_tables,
-            )
-            .is_none()
-            {
+            if carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables).is_none() {
                 continue;
             }
             for target in 0..count {
-                if shooter == target || scene.population_placements[target].health.is_none() {
+                if shooter == target || scene.body(target).health.is_none() {
                     continue;
                 }
-                let full = scene.population_placements[target].health;
-                scene.population_placements[shooter].current_mp = Some(500);
+                let full = scene.body(target).health;
+                scene.body(shooter).current_mp = Some(500);
                 let fired = scene.fire_between(shooter, target);
                 scene.debug_finish_shot();
-                scene.population_placements[target].health = full;
+                scene.body(target).health = full;
                 if fired {
                     pair = Some((shooter, target));
                     break 'search;
@@ -28843,22 +28886,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         let (shooter, target) =
             pair.expect("prison must offer one shot from a body holding a real weapon");
-        let (hands_slot, _) = carried::armed_slot(
-            &scene.population_placements[shooter].inventory,
-            &scene.item_tables,
-        )
-        .expect("the search only accepted a body with an inventory weapon");
+        let (hands_slot, _) =
+            carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables)
+                .expect("the search only accepted a body with an inventory weapon");
 
         // A grenade and a SECOND weapon in the backpack, so "the hands" and "the active item" can
         // disagree.
-        let grenade_slot = scene.population_placements[shooter]
+        let grenade_slot = scene
+            .body(shooter)
             .inventory
             .insert(
                 crate::logic::death::Group::Backpack,
                 carried::Carried::Grenade("handy_grenade".to_owned()),
             )
             .expect("the backpack grows");
-        let spare_slot = scene.population_placements[shooter]
+        let spare_slot = scene
+            .body(shooter)
             .inventory
             .insert(
                 crate::logic::death::Group::Backpack,
@@ -28870,7 +28913,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             )
             .expect("the backpack grows");
         assert!(carried::set_rounds(
-            &mut scene.population_placements[shooter].inventory,
+            scene.body_mut(shooter).inventory,
             hands_slot,
             100
         ));
@@ -28883,51 +28926,44 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // so its answer says whether the grenade FLEW, not whether the gun fired. What this half
         // pins is that the gun cannot fire at all while the cursor stands on the grenade -- which
         // is what `0x5AE327 push 1` makes true -- and that the magazine below proves it.
-        scene.population_placements[shooter].fast_access = true;
-        scene.population_placements[shooter].fast_access_slot = Some(grenade_slot);
-        scene.population_placements[shooter].current_mp = Some(500);
-        let full = scene.population_placements[target].health;
+        scene.body(shooter).fast_access = true;
+        scene.body(shooter).fast_access_slot = Some(grenade_slot);
+        scene.body(shooter).current_mp = Some(500);
+        let full = scene.body(target).health;
         assert!(
-            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
-                .is_none(),
+            GameScene::body_weapon(scene.body(shooter), &scene.item_tables).is_none(),
             "`sub_516A10(inv, 1)` answers nullptr for a grenade and `sub_5AE2E0` returns early"
         );
         scene.fire_between(shooter, target);
         scene.debug_finish_shot();
-        scene.population_placements[target].health = full;
+        scene.body(target).health = full;
         assert_eq!(
-            carried::armed_slot(
-                &scene.population_placements[shooter].inventory,
-                &scene.item_tables
-            ),
+            carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables),
             Some((hands_slot, Some(100))),
             "a refused shot spends nothing"
         );
 
         // 2. Active item = the spare weapon in the BACKPACK: it fires, and it is that magazine
         // which is debited.
-        scene.population_placements[shooter].fast_access_slot = Some(spare_slot);
-        let (weapon, _ammo) =
-            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
-                .expect("the active item is a weapon again");
+        scene.body(shooter).fast_access_slot = Some(spare_slot);
+        let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+            .expect("the active item is a weapon again");
         assert_eq!(
             weapon.common.sys_name, "du",
             "the resolved weapon is the ACTIVE one, not the one in the hands"
         );
-        let mode = scene.population_placements[shooter].fire_mode;
+        let mode = scene.body(shooter).fire_mode;
         let expected = shot::rounds_per_pull(weapon, mode, Some(100));
-        scene.population_placements[shooter].current_mp = Some(500);
-        let full = scene.population_placements[target].health;
+        scene.body(shooter).current_mp = Some(500);
+        let full = scene.body(target).health;
         assert!(scene.fire_between(shooter, target));
         scene.debug_finish_shot();
-        scene.population_placements[target].health = full;
-        let rounds_of = |scene: &GameScene, slot: usize| match scene.population_placements[shooter]
-            .inventory
-            .slot(slot)
-        {
-            Some(carried::Carried::Weapon { rounds, .. }) => *rounds,
-            _ => None,
-        };
+        scene.body(target).health = full;
+        let rounds_of =
+            |scene: &GameScene, slot: usize| match scene.body(shooter).inventory.slot(slot) {
+                Some(carried::Carried::Weapon { rounds, .. }) => *rounds,
+                _ => None,
+            };
         assert_eq!(
             rounds_of(&scene, spare_slot),
             Some(100 - expected),
@@ -28974,7 +29010,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // One unit away: inside every shipped grenade's reach, so the arithmetic never becomes the
         // reason a phase fails.
         let aim = {
-            let at = scene.population_placements[thrower].position;
+            let at = scene.body(thrower).position;
             [at[0] + 1.0, at[1], at[2]]
         };
         // The blast reaches the thrower (`sub_401760` skips nobody) and the shipped `player` has 20
@@ -28990,8 +29026,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             for (placement, health) in scene.population_placements.iter_mut().zip(&healths) {
                 placement.health = *health;
             }
-            scene.population_placements[thrower].health =
-                Some(crate::logic::health::Health::full(100_000));
+            scene.body(thrower).health = Some(crate::logic::health::Health::full(100_000));
         };
         let gun = || carried::Carried::Weapon {
             weapon: "du".to_owned(),
@@ -29004,14 +29039,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             for (slot, item) in items {
                 storage.place(*slot, item.clone());
             }
-            scene.population_placements[thrower].inventory = storage;
+            scene.body(thrower).inventory = storage;
         };
-        let slot_of = |scene: &GameScene, slot: usize| {
-            scene.population_placements[thrower]
-                .inventory
-                .slot(slot)
-                .cloned()
-        };
+        let slot_of =
+            |scene: &GameScene, slot: usize| scene.body(thrower).inventory.slot(slot).cloned();
 
         // 1. Gun in the hands, grenade at slot 24, cursor ON the grenade.
         stock(
@@ -29021,8 +29052,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 (24, carried::Carried::Grenade("handy_grenade".to_owned())),
             ],
         );
-        scene.population_placements[thrower].fast_access = true;
-        scene.population_placements[thrower].fast_access_slot = Some(24);
+        scene.body(thrower).fast_access = true;
+        scene.body(thrower).fast_access_slot = Some(24);
         heal(&mut scene);
         assert!(
             scene.debug_throw_between(thrower, aim),
@@ -29047,8 +29078,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 (22, gun()),
             ],
         );
-        scene.population_placements[thrower].fast_access = true;
-        scene.population_placements[thrower].fast_access_slot = Some(22);
+        scene.body(thrower).fast_access = true;
+        scene.body(thrower).fast_access_slot = Some(22);
         heal(&mut scene);
         assert!(
             !scene.debug_throw_between(thrower, aim),
@@ -29072,8 +29103,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             &mut scene,
             &[(3, carried::Carried::Grenade("handy_grenade".to_owned()))],
         );
-        scene.population_placements[thrower].fast_access = false;
-        scene.population_placements[thrower].fast_access_slot = None;
+        scene.body(thrower).fast_access = false;
+        scene.body(thrower).fast_access_slot = None;
         heal(&mut scene);
         assert!(
             scene.debug_throw_between(thrower, aim),
@@ -29102,10 +29133,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let body = a_body_with_a_gappy_storage(&mut scene);
         let hands = 3;
         let put = |scene: &mut GameScene, item: carried::Carried| {
-            scene.population_placements[body].inventory.take(hands);
-            scene.population_placements[body]
-                .inventory
-                .place(hands, item);
+            scene.body(body).inventory.take(hands);
+            scene.body(body).inventory.place(hands, item);
         };
 
         for (item, throwable) in [
@@ -29122,7 +29151,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             ),
         ] {
             put(&mut scene, item.clone());
-            let slot = GameScene::throw_item_slot_of(&scene.population_placements[body]);
+            let slot = GameScene::throw_item_slot_of(scene.body(body));
             assert_eq!(
                 slot.is_some(),
                 throwable,
@@ -29138,8 +29167,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             carried::Carried::Camera("spy_camera".to_owned()),
         );
         assert_ne!(
-            GameScene::throw_item_slot_of(&scene.population_placements[body]),
-            carried::grenade_slot(&scene.population_placements[body].inventory),
+            GameScene::throw_item_slot_of(scene.body(body)),
+            carried::grenade_slot(scene.body(body).inventory),
             "mask 772 is not the grenade bit alone"
         );
     }
@@ -29699,16 +29728,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     && placement.section == Section::People
             })
             .expect("h_house places enemies at phase 0");
-        let hex = scene.population_placements[victim].hex;
-        let side = turn::side_of_team(&scene.population_placements[victim].team)
-            .expect("the victim has a side");
+        let hex = scene.body(victim).hex;
+        let side = turn::side_of_team(scene.body(victim).team).expect("the victim has a side");
 
         assert!(!scene.is_gone(victim), "it is on the map to begin with");
         assert_eq!(scene.occupancy_by_hex()[hex], Some(victim as u32));
         assert!(scene.side_bodies(side.code() as i32).contains(&victim));
 
         // ⭐ What `ScriptWorld::disappear` (task C4) will do, and the ONLY thing it will do.
-        scene.population_placements[victim].vanished = true;
+        scene.body(victim).vanished = true;
 
         assert!(scene.is_gone(victim), "it must be out of the game");
         assert!(
@@ -29716,7 +29744,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "`disappear` is not a death: no signal, no corpse, no killed-list entry"
         );
         assert!(
-            scene.population_placements[victim].corpse.is_none(),
+            scene.body(victim).corpse.is_none(),
             "and no corpse state either"
         );
         assert_eq!(
@@ -29748,7 +29776,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let occupancy = scene.occupancy_by_hex();
         assert_eq!(occupancy.len(), grid_len);
         let mut checked_a_trader = false;
-        for (index, placement) in scene.population_placements.iter().enumerate() {
+        for (index, placement) in scene.bodies() {
             if placement.section == Section::Traders {
                 checked_a_trader = true;
                 continue;
@@ -29783,7 +29811,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let grid = scene.grid.as_ref().expect("prison ships a grid");
         let occupancy = scene.occupancy_by_hex();
         let mut saw_a_ringed_body = false;
-        for (index, placement) in scene.population_placements.iter().enumerate() {
+        for (index, placement) in scene.bodies() {
             if placement.footprint_rings == 0 {
                 continue;
             }
@@ -30069,7 +30097,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         scene.debug_pin_combat_mode(Some(false));
         let body = scene.selected.expect("h_house enters with a body up");
-        let start_hex = scene.population_placements[body].hex;
+        let start_hex = scene.body(body).hex;
         let sealed = scene
             .sealed_grid
             .clone()
@@ -30713,7 +30741,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
             .expect("the carried squad must have landed as a player-side body");
-        let before = scene.population_placements[player_body]
+        let before = scene
+            .body(player_body)
             .health
             .expect("a person has an HP pool")
             .current;
@@ -30740,7 +30769,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     scene.current_turn_side()
                 );
             }
-            after = scene.population_placements[player_body]
+            after = scene
+                .body(player_body)
                 .health
                 .expect("a person has an HP pool")
                 .current;
@@ -30774,9 +30804,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let patrols: Vec<usize> = scene
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(_, placement)| {
                 matches!(
                     placement.behaviour,
@@ -30799,7 +30827,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         for body in patrols {
             let radius = scene.ai_walk_radius(body);
             let budget = i32::try_from(scene.body_budget_hexes(body)).unwrap_or(i32::MAX);
-            let placement = &scene.population_placements[body];
+            let placement = scene.body(body);
             let mp = placement.current_mp.unwrap_or(0);
             let per_hex = placement
                 .movement
@@ -30832,7 +30860,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 // from the start is bounded by the radius.
                 let sealed = scene.sealed_grid.as_ref().expect("h_house has a grid");
                 let start = sealed
-                    .coords(scene.population_placements[body].hex)
+                    .coords(scene.body(body).hex)
                     .expect("the body stands on a real cell");
                 let end = sealed
                     .coords(*path.last().expect("a non-empty route"))
@@ -30880,23 +30908,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(AiWorld::civilian_loaded_weapon(&scene, armed));
 
         // Empty the magazine: the two questions must now DIFFER, which is the whole point.
-        let slot = carried::armed_slot(
-            &scene.population_placements[armed].inventory,
-            &scene.item_tables,
-        )
-        .expect("just checked")
-        .0;
+        let slot = carried::armed_slot(scene.body(armed).inventory, &scene.item_tables)
+            .expect("just checked")
+            .0;
         // ⚠️ **Доказано данными: NO shipped `h_house` body carries a spare box of its own
         // caliber**, so the reload half has to be given one -- otherwise `sub_566AD0` refuses and
         // the seam would be exercised only through its "no". Measured, not assumed: the search
         // above was first written to require one and found nothing on the whole level.
-        let ammo_name = match scene.population_placements[armed].inventory.slot(slot) {
+        let ammo_name = match scene.body(armed).inventory.slot(slot) {
             Some(carried::Carried::Weapon {
                 ammo: Some(name), ..
             }) => name.clone(),
             _ => panic!("an armed body's hand slot holds a loaded weapon"),
         };
-        scene.population_placements[armed]
+        scene
+            .body(armed)
             .inventory
             .insert(
                 crate::logic::death::Group::Backpack,
@@ -30907,7 +30933,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             )
             .expect("the backpack grows rather than filling up");
         assert!(carried::set_rounds(
-            &mut scene.population_placements[armed].inventory,
+            scene.body_mut(armed).inventory,
             slot,
             0
         ));
@@ -30924,8 +30950,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // The gait seam is `GameScene::set_gait`, so it writes the field the mover reads.
         AiWorld::civilian_set_gait(&mut scene, armed, movepoints::Gait::Run);
         assert_eq!(
-            scene.population_placements[armed].gait,
-            if scene.population_placements[armed].can_run {
+            scene.body(armed).gait,
+            if scene.body(armed).can_run {
                 movepoints::Gait::Run
             } else {
                 movepoints::Gait::Walk
@@ -30967,8 +30993,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Stand the victim one unit from the thrower, well inside every shipped grenade's `range`
         // and inside every body's throw reach -- the geometry of the shipped level is not the
         // thing under test here.
-        let at = scene.population_placements[thrower].position;
-        scene.population_placements[victim].position = [at[0] + 1.0, at[1], at[2]];
+        let at = scene.body(thrower).position;
+        scene.body(victim).position = [at[0] + 1.0, at[1], at[2]];
 
         // Put a shipped grenade in the thrower's hands. `handy_grenade` is `range 4`,
         // `basic_dmg 30 strike` -- the row `explosion::Blast::from_grenade`'s own test spells out.
@@ -30977,23 +31003,26 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "grenades.txt must carry handy_grenade"
         );
         let hands = crate::logic::death::Group::Hands
-            .range(scene.population_placements[thrower].inventory.slot_count())
+            .range(scene.body(thrower).inventory.slot_count())
             .start;
-        scene.population_placements[thrower]
+        scene
+            .body(thrower)
             .inventory
             .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
 
-        let before = scene.population_placements[victim]
+        let before = scene
+            .body(victim)
             .health
             .expect("a person has an HP pool")
             .current;
-        let aim = scene.population_placements[victim].position;
+        let aim = scene.body(victim).position;
         assert!(
             scene.debug_throw_between(thrower, aim),
             "the throw must happen"
         );
 
-        let after = scene.population_placements[victim]
+        let after = scene
+            .body(victim)
             .health
             .expect("a person has an HP pool")
             .current;
@@ -31003,14 +31032,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // The grenade left the hand -- `sub_5BE6C0` pulls it out of the storage as its first act.
         assert!(
-            carried::grenade_slot(&scene.population_placements[thrower].inventory).is_none(),
+            carried::grenade_slot(scene.body(thrower).inventory).is_none(),
             "a thrown grenade must leave the thrower's hands"
         );
         // ...and the thrower, standing one unit from the blast, is inside it too: nothing in
         // `sub_401760` skips the entity that threw.
-        let thrower_hp = scene.population_placements[thrower]
-            .health
-            .expect("a person has an HP pool");
+        let thrower_hp = scene.body(thrower).health.expect("a person has an HP pool");
         assert!(
             thrower_hp.current < thrower_hp.max,
             "a grenade at your own feet hurts you: {thrower_hp:?}"
@@ -31066,11 +31093,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .and_then(|grid| grid.hex(cells[0].0, cells[0].1))
             .expect("the door hex exists")
             .center;
-        scene.population_placements[thrower].position = centre;
+        scene.body(thrower).position = centre;
         let hands = crate::logic::death::Group::Hands
-            .range(scene.population_placements[thrower].inventory.slot_count())
+            .range(scene.body(thrower).inventory.slot_count())
             .start;
-        scene.population_placements[thrower]
+        scene
+            .body(thrower)
             .inventory
             .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
         assert!(
@@ -31285,7 +31313,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .position(|placement| placement.wisdom > 0 && placement.wisdom <= 60)
             .expect("h_house places a body of ordinary wisdom");
         scene.selected = Some(actor);
-        let actor_name = scene.population_placements[actor].sys_name.clone();
+        let actor_name = scene.body(actor).sys_name.clone();
         let hex = scene
             .sealed_grid
             .as_ref()
@@ -31311,7 +31339,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         // Hand it a lockpick -- the item 25 of the corpus's 46 locks ask for.
-        let slot = scene.population_placements[actor]
+        let slot = scene
+            .body(actor)
             .inventory
             .insert(
                 crate::logic::death::Group::Backpack,
@@ -31334,10 +31363,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_messages()
         );
         assert!(
-            scene.population_placements[actor]
-                .inventory
-                .slot(slot)
-                .is_none(),
+            scene.body(actor).inventory.slot(slot).is_none(),
             "the key is spent -- sub_566F50 destroys it on use"
         );
 
@@ -31407,17 +31433,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "the sticky bit alone reaches Hack, with no key held"
         );
 
-        let intelligence = scene.population_placements[robot].intelligence;
+        let intelligence = scene.body(robot).intelligence;
         assert!(
             intelligence > 0,
             "a shipped robot row carries a real `intelligence`"
         );
-        let reward = scene.population_placements[robot].experience_for_hack;
+        let reward = scene.body(robot).experience_for_hack;
         assert!(reward > 0, "a shipped robot row pays for being hacked");
         // A certain success: `(500 - intelligence) * 2 + 30` is far past 100, so `sub_527440`
         // takes its `1.0f` branch and only a `1.0` draw could still fail.
-        scene.population_placements[hacker].wisdom = 500;
-        let experience_before = scene.population_placements[hacker]
+        scene.body(hacker).wisdom = 500;
+        let experience_before = scene
+            .body(hacker)
             .experience
             .expect("a person carries an experience pool");
         let messages_before = scene.debug_messages().len();
@@ -31425,16 +31452,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.debug_hack(robot), "the hack must land");
 
         assert_eq!(
-            scene.population_placements[robot].team,
+            scene.body(robot).team,
             squad::PLAYER_TEAM,
             "sub_5287F0(target, 4): the robot joins side 4"
         );
         assert_eq!(
-            turn::side_of_team(&scene.population_placements[robot].team),
+            turn::side_of_team(scene.body(robot).team),
             Some(turn::Side::Player)
         );
         assert_eq!(
-            scene.population_placements[hacker].experience,
+            scene.body(hacker).experience,
             Some(experience_before + reward),
             "the hacker is paid tech.txt::expirience_for_hack"
         );
@@ -31453,7 +31480,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.select(hacker);
         assert!(!scene.debug_hack(robot), "a teammate cannot be hacked");
         assert_eq!(
-            scene.population_placements[robot].team,
+            scene.body(robot).team,
             squad::PLAYER_TEAM,
             "and nothing took it back"
         );
@@ -31483,9 +31510,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Ради самого дефекта: роботов на карте должно быть БОЛЬШЕ одного, иначе «показал троих»
         // этим тестом не поймать.
         let live_robots = scene
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(index, placement)| {
                 placement.is_vehicle && placement.is_robot && !scene.is_dead(*index)
             })
@@ -31503,10 +31528,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         scene.debug_pin_combat_mode(Some(false));
         scene.select(hacker);
-        scene.population_placements[hacker].wisdom = 500;
+        scene.body(hacker).wisdom = 500;
         assert!(scene.debug_hack(robot), "the hack must land");
         assert_eq!(
-            scene.population_placements[robot].team,
+            scene.body(robot).team,
             squad::PLAYER_TEAM,
             "sub_5287F0(target, 4)"
         );
@@ -31567,9 +31592,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         scene.debug_pin_combat_mode(Some(false));
         scene.select(hacker);
-        scene.population_placements[hacker].wisdom = 500;
+        scene.body(hacker).wisdom = 500;
         assert!(scene.debug_hack(robot), "the hack must land");
-        assert_eq!(scene.population_placements[robot].team, squad::PLAYER_TEAM);
+        assert_eq!(scene.body(robot).team, squad::PLAYER_TEAM);
 
         // Верхняя панель ему полагается...
         assert_eq!(scene.icon_frame(1024, 768).vehicles.len(), 1);
@@ -31607,23 +31632,23 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_pin_combat_mode(Some(true));
         scene.select(hacker);
         // Enough to buy the whole map, so gate 4's budget test cannot be what refuses.
-        scene.population_placements[hacker].current_mp = Some(1_000);
+        scene.body(hacker).current_mp = Some(1_000);
         // The lowest chance the gate can leave: equal wisdom -> exactly 30 %. Whichever way the
         // level's own seed sends this roll, the price is the same.
-        let intelligence = scene.population_placements[robot].intelligence;
-        scene.population_placements[hacker].wisdom = intelligence;
-        scene.population_placements[hacker].wisdom_bonus = 0;
+        let intelligence = scene.body(robot).intelligence;
+        scene.body(hacker).wisdom = intelligence;
+        scene.body(hacker).wisdom_bonus = 0;
 
         let outcome = scene.debug_hack(robot);
         assert_eq!(
-            scene.population_placements[hacker].current_mp,
+            scene.body(hacker).current_mp,
             Some(1_000 - hack::MP_COST),
             "ten points, {} (sub_518DF0(stats, -10))",
             if outcome { "won" } else { "lost" }
         );
         // ...and the loss really is a loss: nothing changed sides and nothing was paid.
         if !outcome {
-            assert_ne!(scene.population_placements[robot].team, squad::PLAYER_TEAM);
+            assert_ne!(scene.body(robot).team, squad::PLAYER_TEAM);
         }
     }
 
@@ -31639,19 +31664,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         scene.debug_pin_combat_mode(Some(false));
         scene.select(hacker);
-        let intelligence = scene.population_placements[robot].intelligence;
-        scene.population_placements[hacker].wisdom = intelligence - 1;
-        scene.population_placements[hacker].wisdom_bonus = 0;
+        let intelligence = scene.body(robot).intelligence;
+        scene.body(hacker).wisdom = intelligence - 1;
+        scene.body(hacker).wisdom_bonus = 0;
         assert!(!scene.debug_hack(robot));
         assert_eq!(
             scene.debug_messages().last().map(String::as_str),
             Some(scene.strings.get("gf_no_wisdom_4_hack")),
         );
-        assert_ne!(scene.population_placements[robot].team, squad::PLAYER_TEAM);
+        assert_ne!(scene.body(robot).team, squad::PLAYER_TEAM);
 
         // ...and ONE point of implant bonus is enough to pass it, because the gate is `jge` and
         // `sub_516C50` adds the worn bonus in. Both halves of one line.
-        scene.population_placements[hacker].wisdom_bonus = 1;
+        scene.body(hacker).wisdom_bonus = 1;
         // The roll itself is the level seed's business; what is asserted is that the GATE no
         // longer refuses.
         let _rolled = scene.debug_hack(robot);
@@ -31682,7 +31707,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         scene.debug_pin_combat_mode(Some(false));
         scene.select(hacker);
-        scene.population_placements[hacker].wisdom = 500;
+        scene.body(hacker).wisdom = 500;
         assert!(!scene.debug_hack(vehicle));
         assert_eq!(
             scene.debug_messages().last().map(String::as_str),
@@ -31718,18 +31743,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .expect("h_house places an enemy with an HP pool");
 
-        let at = scene.population_placements[thrower].position;
-        scene.population_placements[victim].position = [at[0] + 1.0, at[1], at[2]];
+        let at = scene.body(thrower).position;
+        scene.body(victim).position = [at[0] + 1.0, at[1], at[2]];
         let hands = crate::logic::death::Group::Hands
-            .range(scene.population_placements[thrower].inventory.slot_count())
+            .range(scene.body(thrower).inventory.slot_count())
             .start;
         // Whatever weapon the spawn row gave this body is REPLACED, so the branch is the only
         // reason a throw could happen.
-        scene.population_placements[thrower]
+        scene
+            .body(thrower)
             .inventory
             .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
 
-        let thrower_before = scene.population_placements[thrower]
+        let thrower_before = scene
+            .body(thrower)
             .health
             .expect("a person has an HP pool")
             .current;
@@ -31737,7 +31764,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.fire_between(thrower, victim),
             "the attack must happen"
         );
-        let thrower_after = scene.population_placements[thrower]
+        let thrower_after = scene
+            .body(thrower)
             .health
             .expect("a person has an HP pool")
             .current;
@@ -31747,7 +31775,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
              {thrower_before} -> {thrower_after}"
         );
         assert!(
-            carried::grenade_slot(&scene.population_placements[thrower].inventory).is_none(),
+            carried::grenade_slot(scene.body(thrower).inventory).is_none(),
             "the grenade must have been spent"
         );
     }
@@ -31773,7 +31801,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .position(|placement| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
             .expect("h_house places enemies");
-        let dead_hex = scene.population_placements[player].hex;
+        let dead_hex = scene.body(player).hex;
 
         // Alive first: everything below must be a CHANGE, not a property of the fixture.
         assert!(scene.try_select(player), "a living body selects");
@@ -31783,7 +31811,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .contains(&player));
 
         // Kill it.
-        scene.population_placements[player].health = Some(health::Health {
+        scene.body(player).health = Some(health::Health {
             current: 0,
             max: 100,
         });
@@ -31813,10 +31841,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         // And the refill skips it: the pool stays where death left it.
-        scene.population_placements[player].current_mp = Some(0);
+        scene.body(player).current_mp = Some(0);
         scene.begin_side_turn(turn::Side::Player);
         assert_eq!(
-            scene.population_placements[player].current_mp,
+            scene.body(player).current_mp,
             Some(0),
             "a corpse must not be handed a fresh turn's move points"
         );
@@ -31889,9 +31917,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         ));
         let sealed = scene.sealed_grid.clone()?;
         let (index, start_hex) = scene
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .find(|(_, placement)| {
                 placement.section == Section::People
                     && placement.movement.is_some()
@@ -32032,8 +32058,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let Some(body) = (0..scene.population_placements.len()).find(|&body| {
-            scene.population_placements[body].team == squad::PLAYER_TEAM
-                && !scene.population_placements[body].view_bone.is_empty()
+            scene.body(body).team == squad::PLAYER_TEAM && !scene.body(body).view_bone.is_empty()
         }) else {
             eprintln!("skip: h_house offered no player body with a view_bone");
             return;
@@ -32102,7 +32127,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let body = (0..scene.population_placements.len())
-            .find(|&index| scene.population_placements[index].team == squad::PLAYER_TEAM)
+            .find(|&index| scene.body(index).team == squad::PLAYER_TEAM)
             .expect("на h_house есть боец игрока");
         // Свежий кадр: накопленного нет.
         let _ = scene.take_facing_changes();
@@ -32121,7 +32146,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             pushes[0].2
         );
         assert_eq!(
-            pushes[0].1, scene.population_placements[body].position,
+            pushes[0].1,
+            scene.body(body).position,
             "позиция едет вместе с углом -- пуш несёт оба"
         );
         assert!(
@@ -32131,7 +32157,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // ⛔ И то же самое ЧЕРЕЗ БОЕВОЙ ПУТЬ: `RotateActivity` -- тот самый писатель, который
         // раньше до кадра не доезжал.
-        let before = scene.population_placements[body].facing_degrees;
+        let before = scene.body(body).facing_degrees;
         assert!(scene.debug_select(body));
         let target = (before + 90.0).to_radians();
         if scene.queue_rotation(body, target, crate::logic::activity::MASK_ROTATE_AIM) {
@@ -32144,8 +32170,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "⛔ поворот активностью обязан доезжать до кадра"
             );
             assert!(
-                (pushes.last().unwrap().2 - scene.population_placements[body].facing_degrees).abs()
-                    < 1e-3,
+                (pushes.last().unwrap().2 - scene.body(body).facing_degrees).abs() < 1e-3,
                 "в кадр уехал не тот угол, который в логике"
             );
         }
@@ -32212,7 +32237,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         let body = (0..scene.population_placements.len())
-            .find(|&index| scene.population_placements[index].team == squad::PLAYER_TEAM)
+            .find(|&index| scene.body(index).team == squad::PLAYER_TEAM)
             .expect("на h_house есть боец игрока");
         assert!(scene.debug_select(body));
 
@@ -32238,7 +32263,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         // Кольцо стоит ВОКРУГ тела, радиусом 0.5 в плане, и приподнято на 0.5 над его точкой.
-        let origin = scene.population_placements[body].position;
+        let origin = scene.body(body).position;
         for (material, sprites) in &groups {
             for sprite in sprites {
                 let dx = sprite.position[0] - origin[0];
@@ -32253,7 +32278,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
 
         // Кольцо ЕДЕТ за телом: центр берётся из живой позиции, а не запоминается при выделении.
-        scene.population_placements[body].position[0] += 3.0;
+        scene.body(body).position[0] += 3.0;
         let moved = scene.selection_ring_sprites();
         let moved_x = moved[0].1[0].position[0];
         let before_x = groups[0].1[0].position[0];
@@ -33009,14 +33034,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut pair = None;
         'search: for shooter in 0..count {
             for target in 0..count {
-                if shooter == target || scene.population_placements[target].health.is_none() {
+                if shooter == target || scene.body(target).health.is_none() {
                     continue;
                 }
-                let full = scene.population_placements[target].health;
-                scene.population_placements[shooter].current_mp = Some(500);
+                let full = scene.body(target).health;
+                scene.body(shooter).current_mp = Some(500);
                 scene.last_shot_from_rear = None;
                 let fired = scene.fire_between(shooter, target);
-                scene.population_placements[target].health = full;
+                scene.body(target).health = full;
                 if fired && scene.debug_last_shot_from_rear().is_some() {
                     pair = Some((shooter, target));
                     break 'search;
@@ -33027,23 +33052,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             pair.expect("h_house must offer at least one shot the resolver accepts");
 
         let along = {
-            let (from, to) = (
-                scene.population_placements[shooter].position,
-                scene.population_placements[target].position,
-            );
+            let (from, to) = (scene.body(shooter).position, scene.body(target).position);
             glam::Vec2::new(to[0] - from[0], to[1] - from[1])
         };
         // `facing_from_heading` is `forward`'s exact inverse (`logic::facing`'s own round-trip
         // test), so this is the facing of a body looking exactly ALONG the incoming shot -- its
         // back to the shooter.
         let mut fire_with_target_facing = |heading: glam::Vec2| {
-            let full = scene.population_placements[target]
+            let full = scene
+                .body(target)
                 .health
                 .map(|health| health::Health::full(health.max));
-            scene.population_placements[target].health = full;
-            scene.population_placements[target].facing_degrees =
-                facing::facing_from_heading(heading).to_degrees();
-            scene.population_placements[shooter].current_mp = Some(500);
+            scene.body(target).health = full;
+            scene.body(target).facing_degrees = facing::facing_from_heading(heading).to_degrees();
+            scene.body(shooter).current_mp = Some(500);
             scene.last_shot_from_rear = None;
             assert!(
                 scene.fire_between(shooter, target),
@@ -33124,7 +33146,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         let index =
             changed_index.expect("h_house must hold at least one body that can afford to crouch");
-        assert!(scene.population_placements[index].stance.is_crouching());
+        assert!(scene.body(index).stance.is_crouching());
         assert_eq!(
             scene.combat_mode, expected,
             "the crouch left `combat_mode` at the falsified value -- nothing re-derived it"
@@ -33204,7 +33226,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
             if let Some((observer_index, target_index, expected)) = target_pair {
                 if !checked_target_side {
-                    scene.population_placements[target_index].stance = movepoints::Stance::Crouch;
+                    scene.body(target_index).stance = movepoints::Stance::Crouch;
                     let visible = scene
                         .visible_bodies(observer_index)
                         .expect("the observer resolved a spectator during the search above");
@@ -33214,14 +33236,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                         "{level}: body {target_index} crouched, so the scene must answer the way \
                          `vision::body_visible` answers for a crouching TARGET"
                     );
-                    scene.population_placements[target_index].stance =
-                        movepoints::Stance::SimpleStand;
+                    scene.body(target_index).stance = movepoints::Stance::SimpleStand;
                     checked_target_side = true;
                 }
             }
             if let Some((observer_index, target_index, expected)) = observer_pair {
                 if !checked_observer_side {
-                    scene.population_placements[observer_index].stance = movepoints::Stance::Crouch;
+                    scene.body(observer_index).stance = movepoints::Stance::Crouch;
                     let visible = scene
                         .visible_bodies(observer_index)
                         .expect("the observer resolved a spectator during the search above");
@@ -33287,11 +33308,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                             .count()
             })
             .expect("h_house must place at least one body wearing an implant AND carrying gear");
-        let implants = scene.population_placements[index]
+        let implants = scene
+            .body(index)
             .inventory
             .iter_group(crate::logic::death::Group::Implants)
             .count();
-        let everything = scene.population_placements[index]
+        let everything = scene
+            .body(index)
             .inventory
             .iter_group(crate::logic::death::Group::Everything)
             .count();
@@ -33312,13 +33335,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
              is exactly the bug `strip_on_death`'s order exists to prevent"
         );
         assert!(
-            scene.population_placements[index]
-                .inventory
-                .is_empty_of_items(),
+            scene.body(index).inventory.is_empty_of_items(),
             "a corpse keeps nothing at all"
         );
         assert_eq!(
-            scene.population_placements[index].corpse,
+            scene.body(index).corpse,
             Some(crate::logic::death::CorpseFate::CorpseState),
             "an ordinary death leaves a corpse: the tear-apart bit was clear"
         );
@@ -33359,7 +33380,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.retire_dead_body(index, true, None);
 
         assert_eq!(
-            scene.population_placements[index].corpse,
+            scene.body(index).corpse,
             Some(crate::logic::death::CorpseFate::RemovedFromScene)
         );
         assert!(
@@ -33392,9 +33413,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .expect("h_house must place at least one body carrying something");
         let taker = scene
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .position(|(index, body)| {
                 index != victim
                     && !body.is_vehicle
@@ -33410,10 +33429,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // Ставим подбирающего на тот же гекс: слот `S_GROUND` оригинала показывает ровно то, что
         // лежит под ногами.
-        let where_it_fell = scene.population_placements[victim].position;
-        scene.population_placements[taker].position = where_it_fell;
+        let where_it_fell = scene.body(victim).position;
+        scene.body(taker).position = where_it_fell;
         scene.debug_set_current_mp(taker, 200);
-        let carried_before = scene.population_placements[taker]
+        let carried_before = scene
+            .body(taker)
             .inventory
             .iter_group(crate::logic::death::Group::Everything)
             .count();
@@ -33424,12 +33444,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         assert!(cost >= 1, "минимальная цена подъёма -- одно очко хода");
         assert_eq!(
-            scene.population_placements[taker].current_mp,
+            scene.body(taker).current_mp,
             Some(200 - cost),
             "цена списана ровно та, что вернул sub_5275C0"
         );
         assert_eq!(
-            scene.population_placements[taker]
+            scene
+                .body(taker)
                 .inventory
                 .iter_group(crate::logic::death::Group::Everything)
                 .count(),
@@ -33475,9 +33496,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .expect("h_house must place at least one body carrying something");
         let taker = scene
-            .population_placements
-            .iter()
-            .enumerate()
+            .bodies()
             .position(|(index, body)| {
                 index != victim
                     && !body.is_vehicle
@@ -33486,8 +33505,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .expect("h_house must place a SECOND person with a move-point balance");
         scene.retire_dead_body(victim, false, None);
-        let where_it_fell = scene.population_placements[victim].position;
-        scene.population_placements[taker].position = where_it_fell;
+        let where_it_fell = scene.body(victim).position;
+        scene.body(taker).position = where_it_fell;
         scene.debug_set_current_mp(taker, 0);
 
         scene.combat_mode = false;
@@ -33525,22 +33544,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let count = scene.population_placements.len();
         let mut pair = None;
         'search: for shooter in 0..count {
-            if carried::armed_slot(
-                &scene.population_placements[shooter].inventory,
-                &scene.item_tables,
-            )
-            .is_none()
-            {
+            if carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables).is_none() {
                 continue;
             }
             for target in 0..count {
-                if shooter == target || scene.population_placements[target].health.is_none() {
+                if shooter == target || scene.body(target).health.is_none() {
                     continue;
                 }
-                let full = scene.population_placements[target].health;
-                scene.population_placements[shooter].current_mp = Some(500);
+                let full = scene.body(target).health;
+                scene.body(shooter).current_mp = Some(500);
                 let fired = scene.fire_between(shooter, target);
-                scene.population_placements[target].health = full;
+                scene.body(target).health = full;
                 if fired {
                     pair = Some((shooter, target));
                     break 'search;
@@ -33549,57 +33563,50 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         let (shooter, target) =
             pair.expect("h_house must offer one shot from a body holding a real weapon");
-        let (slot, _) = carried::armed_slot(
-            &scene.population_placements[shooter].inventory,
-            &scene.item_tables,
-        )
-        .expect("the search only accepted a body with an inventory weapon");
-        let (weapon, _ammo) =
-            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
-                .expect("the same body resolves a weapon record");
-        let mode = scene.population_placements[shooter].fire_mode;
+        let (slot, _) = carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables)
+            .expect("the search only accepted a body with an inventory weapon");
+        let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+            .expect("the same body resolves a weapon record");
+        let mode = scene.body(shooter).fire_mode;
         let expected = shot::rounds_per_pull(weapon, mode, Some(100));
 
         // A full magazine, written directly so the count is exact whatever the spawn spelled.
         assert!(carried::set_rounds(
-            &mut scene.population_placements[shooter].inventory,
+            scene.body_mut(shooter).inventory,
             slot,
             100
         ));
-        scene.population_placements[shooter].current_mp = Some(500);
-        let full = scene.population_placements[target].health;
+        scene.body(shooter).current_mp = Some(500);
+        let full = scene.body(target).health;
         assert!(scene.fire_between(shooter, target));
         // M13 (P1-16): `fire_between` now only STARTS the pull -- the rounds leave the magazine one
         // per bullet, inside `ShootActivity`'s state 13, so the pull has to be played out.
         scene.debug_finish_shot();
-        scene.population_placements[target].health = full;
+        scene.body(target).health = full;
         assert_eq!(
-            carried::armed_slot(
-                &scene.population_placements[shooter].inventory,
-                &scene.item_tables
-            ),
+            carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables),
             Some((slot, Some(100 - expected))),
             "one pull must take `rounds_per_pull` rounds, not a constant"
         );
 
         assert!(carried::set_rounds(
-            &mut scene.population_placements[shooter].inventory,
+            scene.body_mut(shooter).inventory,
             slot,
             0
         ));
-        scene.population_placements[shooter].current_mp = Some(500);
+        scene.body(shooter).current_mp = Some(500);
         assert!(
             !scene.fire_between(shooter, target),
             "an empty magazine is `sub_5BA800`'s own first refusal"
         );
         assert!(
-            carried::set_rounds(&mut scene.population_placements[shooter].inventory, slot, 1),
+            carried::set_rounds(scene.body_mut(shooter).inventory, slot, 1),
             "and the refusal is about the count, not about the slot"
         );
-        scene.population_placements[shooter].current_mp = Some(500);
-        let full = scene.population_placements[target].health;
+        scene.body(shooter).current_mp = Some(500);
+        let full = scene.body(target).health;
         assert!(scene.fire_between(shooter, target));
-        scene.population_placements[target].health = full;
+        scene.body(target).health = full;
     }
 
     /// ⭐ **M13 (P1-16): the acceptance criterion of this whole milestone.**
@@ -33629,23 +33636,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // magazine, and therefore the round count, is under this test's control).
         let mut pair = None;
         'search: for shooter in 0..count {
-            if carried::armed_slot(
-                &scene.population_placements[shooter].inventory,
-                &scene.item_tables,
-            )
-            .is_none()
-            {
+            if carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables).is_none() {
                 continue;
             }
             for target in 0..count {
-                if shooter == target || scene.population_placements[target].health.is_none() {
+                if shooter == target || scene.body(target).health.is_none() {
                     continue;
                 }
-                let full = scene.population_placements[target].health;
-                scene.population_placements[shooter].current_mp = Some(500);
+                let full = scene.body(target).health;
+                scene.body(shooter).current_mp = Some(500);
                 let fired = scene.fire_between(shooter, target);
                 scene.debug_finish_shot();
-                scene.population_placements[target].health = full;
+                scene.body(target).health = full;
                 if fired {
                     pair = Some((shooter, target));
                     break 'search;
@@ -33654,28 +33656,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         let (shooter, target) =
             pair.expect("h_house must offer one shot from a body holding a real weapon");
-        let (slot, _) = carried::armed_slot(
-            &scene.population_placements[shooter].inventory,
-            &scene.item_tables,
-        )
-        .expect("the search only accepted a body with an inventory weapon");
+        let (slot, _) = carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables)
+            .expect("the search only accepted a body with an inventory weapon");
         assert!(carried::set_rounds(
-            &mut scene.population_placements[shooter].inventory,
+            scene.body_mut(shooter).inventory,
             slot,
             100
         ));
-        let (weapon, _ammo) =
-            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
-                .expect("the same body resolves a weapon record");
-        let mode = scene.population_placements[shooter].fire_mode;
+        let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+            .expect("the same body resolves a weapon record");
+        let mode = scene.body(shooter).fire_mode;
         let rounds = shot::rounds_per_pull(weapon, mode, Some(100));
         assert!(
             rounds > 0,
             "a pull that sends no bullet proves nothing here"
         );
 
-        scene.population_placements[shooter].current_mp = Some(500);
-        let full = scene.population_placements[target].health;
+        scene.body(shooter).current_mp = Some(500);
+        let full = scene.body(target).health;
         assert!(scene.fire_between(shooter, target));
         // (1) The pull is an OBJECT now. Before M13 this call had already resolved everything.
         assert!(
@@ -33683,7 +33681,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "the shot must outlive the call that started it -- that is the whole milestone"
         );
         let played = scene.debug_finish_shot();
-        scene.population_placements[target].health = full;
+        scene.body(target).health = full;
         assert!(!scene.debug_shot_playing(), "and it must finish");
 
         // (2) Every request goes to the SHOOTER, and the sequence is the engine's own.
@@ -33744,13 +33742,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut pair = None;
         'search: for shooter in 0..count {
             for target in 0..count {
-                if shooter == target || scene.population_placements[target].health.is_none() {
+                if shooter == target || scene.body(target).health.is_none() {
                     continue;
                 }
-                let full = scene.population_placements[target].health;
-                scene.population_placements[shooter].current_mp = Some(5000);
+                let full = scene.body(target).health;
+                scene.body(shooter).current_mp = Some(5000);
                 let fired = scene.fire_between(shooter, target);
-                scene.population_placements[target].health = full;
+                scene.body(target).health = full;
                 if fired {
                     pair = Some((shooter, target));
                     break 'search;
@@ -33765,9 +33763,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // now correctly refuse. Drop the leftover activity: this test is about the PRICE of a mode,
         // not about the input gate, which `a_second_order_mid_walk_is_ignored` covers on its own.
         scene.active_shot = None;
-        let (weapon, _ammo) =
-            GameScene::body_weapon(&scene.population_placements[shooter], &scene.item_tables)
-                .expect("a body that fired holds a weapon");
+        let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+            .expect("a body that fired holds a weapon");
         let aimed = shot::mp_cost(weapon, accuracy::FireMode::Aimed).expect("aimed always exists");
         let snapshot =
             shot::mp_cost(weapon, accuracy::FireMode::Snapshot).expect("snapshot always exists");
@@ -33779,7 +33776,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         scene.selected = Some(shooter);
         assert_eq!(
-            scene.population_placements[shooter].fire_mode,
+            scene.body(shooter).fire_mode,
             accuracy::FireMode::Aimed,
             "every body starts aimed"
         );
@@ -33798,36 +33795,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // However long the cycle is, it comes back round to aimed.
         for _ in 0..3 {
-            if scene.population_placements[shooter].fire_mode == accuracy::FireMode::Aimed {
+            if scene.body(shooter).fire_mode == accuracy::FireMode::Aimed {
                 break;
             }
             scene.toggle_selected_fire_mode();
         }
-        assert_eq!(
-            scene.population_placements[shooter].fire_mode,
-            accuracy::FireMode::Aimed
-        );
+        assert_eq!(scene.body(shooter).fire_mode, accuracy::FireMode::Aimed);
 
         // And the price actually follows the field.
         let mut price_of = |mode: accuracy::FireMode| {
-            scene.population_placements[shooter].fire_mode = mode;
-            scene.population_placements[shooter].current_mp = Some(5000);
-            let full = scene.population_placements[target].health;
-            let (slot, _) = carried::armed_slot(
-                &scene.population_placements[shooter].inventory,
-                &scene.item_tables,
-            )
-            .unwrap_or((3, None));
-            carried::set_rounds(
-                &mut scene.population_placements[shooter].inventory,
-                slot,
-                100,
-            );
+            scene.body(shooter).fire_mode = mode;
+            scene.body(shooter).current_mp = Some(5000);
+            let full = scene.body(target).health;
+            let (slot, _) = carried::armed_slot(scene.body(shooter).inventory, &scene.item_tables)
+                .unwrap_or((3, None));
+            carried::set_rounds(scene.body_mut(shooter).inventory, slot, 100);
             assert!(scene.fire_between(shooter, target));
-            scene.population_placements[target].health = full;
-            5000 - scene.population_placements[shooter]
-                .current_mp
-                .expect("a person has a pool")
+            scene.body(target).health = full;
+            5000 - scene.body(shooter).current_mp.expect("a person has a pool")
         };
         assert_eq!(price_of(accuracy::FireMode::Aimed), aimed);
         assert_eq!(price_of(accuracy::FireMode::Snapshot), snapshot);
@@ -33848,27 +33833,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut wounded = None;
         'search: for shooter in 0..count {
             for target in 0..count {
-                if shooter == target || scene.population_placements[target].health.is_none() {
+                if shooter == target || scene.body(target).health.is_none() {
                     continue;
                 }
-                scene.population_placements[shooter].current_mp = Some(5000);
-                scene.population_placements[target].health = scene.population_placements[target]
+                scene.body(shooter).current_mp = Some(5000);
+                scene.body(target).health = scene
+                    .body(target)
                     .health
                     .map(|health| health::Health::full(health.max));
-                scene.population_placements[target].stat_penalties =
+                scene.body(target).stat_penalties =
                     crate::logic::treatment::StatPenalties::default();
-                let before = scene.population_placements[target]
-                    .health
-                    .expect("checked above")
-                    .current;
+                let before = scene.body(target).health.expect("checked above").current;
                 if scene.fire_between(shooter, target) {
                     // M13 (P1-16): the damage lands when the BULLET does, not when the trigger is
                     // pulled -- play the pull out before reading the pool.
                     scene.debug_finish_shot();
-                    let after = scene.population_placements[target]
-                        .health
-                        .expect("checked above")
-                        .current;
+                    let after = scene.body(target).health.expect("checked above").current;
                     if after < before {
                         wounded = Some((target, before - after));
                         break 'search;
@@ -33880,7 +33860,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             wounded.expect("h_house must offer at least one shot that actually connects");
         let expected_step = (lost / 5).max(1);
         assert_eq!(
-            scene.population_placements[body].stat_penalties.slots(),
+            scene.body(body).stat_penalties.slots(),
             &[expected_step; 5],
             "{lost} points lost must raise every one of the five slots by `delta / 5`"
         );
@@ -33889,20 +33869,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // already be carrying one (`specops_1` on h_house carries an `advanced_medikit`), so its
         // own kits are taken out first -- the expected numbers below are the shipped
         // `standart_medikit` row's and must not silently become some other row's.
-        let existing: Vec<usize> = scene.population_placements[body]
+        let existing: Vec<usize> = scene
+            .body(body)
             .inventory
             .iter_group(crate::logic::death::Group::Everything)
             .filter(|(_, item)| matches!(item, carried::Carried::Medikit { .. }))
             .map(|(slot, _)| slot)
             .collect();
         for slot in existing {
-            scene.population_placements[body].inventory.take(slot);
+            scene.body(body).inventory.take(slot);
         }
-        assert_eq!(
-            carried::medikit_slot(&scene.population_placements[body].inventory),
-            None
-        );
-        let slot = scene.population_placements[body]
+        assert_eq!(carried::medikit_slot(scene.body(body).inventory), None);
+        let slot = scene
+            .body(body)
             .inventory
             .insert(
                 crate::logic::death::Group::Backpack,
@@ -33913,10 +33892,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             )
             .expect("the backpack grows rather than filling up");
         assert!(slot > 0);
-        let hurt = scene.population_placements[body]
-            .health
-            .expect("checked above")
-            .current;
+        let hurt = scene.body(body).health.expect("checked above").current;
         let done = scene
             .debug_use_medikit(body)
             .expect("`standart_medikit` is `basic_effect 6`, `charge 24` in the shipped table");
@@ -33926,19 +33902,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "24 - 6, a POOL and not a use count"
         );
         assert_eq!(
-            scene.population_placements[body]
-                .health
-                .expect("checked above")
-                .current,
+            scene.body(body).health.expect("checked above").current,
             hurt + done.restored
         );
         assert_eq!(
-            carried::medikit_slot(&scene.population_placements[body].inventory),
+            carried::medikit_slot(scene.body(body).inventory),
             Some((slot, Some(18))),
             "the debited charge is written back into the item, not thrown away"
         );
         // Healing repairs the penalty through the same engine, so every slot fell.
-        let after = *scene.population_placements[body].stat_penalties.slots();
+        let after = *scene.body(body).stat_penalties.slots();
         assert!(
             after.iter().all(|slot| *slot < expected_step) || expected_step == 0,
             "healing must LOWER the penalty ({expected_step} before, {after:?} after) -- a wiring \
@@ -33967,14 +33940,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut other = 0_usize;
         for body in 0..scene.population_placements.len() {
             let is_assault_row = matches!(
-                scene.population_placements[body].behaviour,
+                scene.body(body).behaviour,
                 ai_table::Behaviour::Assault | ai_table::Behaviour::AssaultTech
             );
             assert_eq!(
                 AiWorld::sense(&scene, body).assault,
                 is_assault_row,
                 "body {body} ({:?}) reached the AI as the wrong class",
-                scene.population_placements[body].behaviour
+                scene.body(body).behaviour
             );
             if is_assault_row {
                 assault += 1;
@@ -34052,12 +34025,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 // No game directory at all -- the same silent skip every other real-data test takes.
                 return;
             };
-            if let Some(body) = (0..scene.population_placements.len()).find(|&body| {
-                matches!(
-                    scene.population_placements[body].behaviour,
-                    ai_table::Behaviour::RepairBot
-                )
-            }) {
+            if let Some(body) = (0..scene.population_placements.len())
+                .find(|&body| matches!(scene.body(body).behaviour, ai_table::Behaviour::RepairBot))
+            {
                 found = Some((scene, body, *name));
                 break;
             }
@@ -34069,8 +34039,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // has something to answer with. A row that did not would be a DATA answer, and saying so
         // beats a green test that proves nothing.
         assert!(
-            GameScene::body_weapon(&scene.population_placements[body], &scene.item_tables)
-                .is_some(),
+            GameScene::body_weapon(scene.body(body), &scene.item_tables).is_some(),
             "{level}: the repair bot's own tech row must carry a weapon"
         );
         let before: Vec<Option<i32>> = scene
@@ -34078,7 +34047,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .map(|placement| placement.health.map(|health| health.current))
             .collect();
-        scene.population_placements[body].current_mp = Some(500);
+        scene.body(body).current_mp = Some(500);
 
         assert!(
             AiWorld::bot_repair_shot(&mut scene, body),
@@ -34143,12 +34112,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let bots: Vec<usize> = (0..scene.population_placements.len())
-            .filter(|&body| {
-                matches!(
-                    scene.population_placements[body].behaviour,
-                    ai_table::Behaviour::RepairBot
-                )
-            })
+            .filter(|&body| matches!(scene.body(body).behaviour, ai_table::Behaviour::RepairBot))
             .collect();
         assert!(
             !bots.is_empty(),
@@ -34175,7 +34139,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_pin_combat_mode(Some(true));
         for _ in 0..2 {
             for &body in &bots {
-                scene.population_placements[body].current_mp = Some(500);
+                scene.body(body).current_mp = Some(500);
             }
             side.begin_turn();
             let mut frames = 0;
@@ -34213,7 +34177,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let mut seen = std::collections::BTreeMap::<&'static str, usize>::new();
         for body in 0..scene.population_placements.len() {
-            let row = &scene.population_placements[body].behaviour;
+            let row = scene.body(body).behaviour;
             let expected = match row {
                 ai_table::Behaviour::AdvertisingBot => Some(ai_turn::CivilianBehaviour::Bot {
                     kind: ai_bot::BotKind::Advertising,
@@ -34269,22 +34233,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(mut scene) = real_level(ALARMIST_LEVEL) else {
             return;
         };
-        let Some(body) = (0..scene.population_placements.len()).find(|&body| {
-            matches!(
-                scene.population_placements[body].behaviour,
-                ai_table::Behaviour::Alarmist
-            )
-        }) else {
+        let Some(body) = (0..scene.population_placements.len())
+            .find(|&body| matches!(scene.body(body).behaviour, ai_table::Behaviour::Alarmist))
+        else {
             panic!("{ALARMIST_LEVEL} must carry an alarmist row");
         };
         assert_eq!(
-            scene.population_placements[body].panic.state(),
+            scene.body(body).panic.state(),
             panic::PanicState::Normal,
             "nothing has forced it yet"
         );
         AiWorld::force_shock(&mut scene, body);
         assert_eq!(
-            scene.population_placements[body].panic.state(),
+            scene.body(body).panic.state(),
             panic::PanicState::Shock,
             "`sub_5834E0`'s first branch: the flag answers shock without a roll"
         );
@@ -34316,8 +34277,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "panic.txt must load, or every roll is a no-op"
         );
         let Some(body) = (0..scene.population_placements.len()).find(|&body| {
-            scene.population_placements[body].team == squad::PLAYER_TEAM
-                && scene.population_placements[body].morale.is_some()
+            scene.body(body).team == squad::PLAYER_TEAM && scene.body(body).morale.is_some()
         }) else {
             panic!("h_house must carry a player body with morale");
         };
@@ -34328,9 +34288,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             crate::logic::screens::GameScreenState::None,
             "экран ещё не открыт"
         );
-        scene.population_placements[body].morale = Some(0);
+        scene.body(body).morale = Some(0);
         scene.roll_panic(body);
-        let state = scene.population_placements[body].panic.state();
+        let state = scene.body(body).panic.state();
         assert!(
             crate::logic::panic::PanicPlayer::has_behaviour(state),
             "строка `morale 0` шипнутой panic.txt не содержит `normal` вовсе, выпало {state:?}"
@@ -34347,12 +34307,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // в этот слот ноль), поэтому экран не открывается. Селектор сбрасывается руками --
         // «липкость» паники (счётчик выносливости `4`) иначе переиграла бы бросок.
         scene.open_screen(crate::logic::screens::GameScreenState::None);
-        scene.population_placements[body].panic = crate::logic::panic::PanicSelector::new();
-        scene.population_placements[body].morale = Some(60);
+        scene.body(body).panic = crate::logic::panic::PanicSelector::new();
+        scene.body(body).morale = Some(60);
         for _ in 0..20 {
             scene.roll_panic(body);
             assert_eq!(
-                scene.population_placements[body].panic.state(),
+                scene.body(body).panic.state(),
                 crate::logic::panic::PanicState::Normal
             );
             assert_eq!(
@@ -34371,19 +34331,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let Some(body) = (0..scene.population_placements.len()).find(|&body| {
-            scene.population_placements[body].team != squad::PLAYER_TEAM
-                && scene.population_placements[body].morale.is_some()
+            scene.body(body).team != squad::PLAYER_TEAM && scene.body(body).morale.is_some()
         }) else {
             eprintln!("skip: h_house carries no non-player body with morale");
             return;
         };
-        scene.population_placements[body].morale = Some(0);
+        scene.body(body).morale = Some(0);
         let mut panicked = false;
         for _ in 0..1000 {
             scene.roll_panic(body);
-            panicked |= crate::logic::panic::PanicPlayer::has_behaviour(
-                scene.population_placements[body].panic.state(),
-            );
+            panicked |=
+                crate::logic::panic::PanicPlayer::has_behaviour(scene.body(body).panic.state());
             assert_eq!(
                 scene.screens.current(),
                 crate::logic::screens::GameScreenState::None
@@ -34402,16 +34360,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(scene) = real_level(CIVIL_LEVEL) else {
             return;
         };
-        let Some(body) = (0..scene.population_placements.len()).find(|&body| {
-            matches!(
-                scene.population_placements[body].behaviour,
-                ai_table::Behaviour::TradingBot
-            )
-        }) else {
+        let Some(body) = (0..scene.population_placements.len())
+            .find(|&body| matches!(scene.body(body).behaviour, ai_table::Behaviour::TradingBot))
+        else {
             panic!("{CIVIL_LEVEL} must carry a t_bot row");
         };
         let home = AiWorld::bot_home_cell(&scene, body).expect("a placed body has a cell");
-        assert_eq!(home, scene.population_placements[body].hex);
+        assert_eq!(home, scene.body(body).hex);
         let zone = ai_bot::BotZone {
             home,
             radius: ai_bot::TRADING_ZONE_RADIUS,
@@ -34598,13 +34553,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let bots: Vec<(usize, usize)> = (0..scene.population_placements.len())
             .filter(|&body| {
                 matches!(
-                    scene.population_placements[body].behaviour,
+                    scene.body(body).behaviour,
                     ai_table::Behaviour::AdvertisingBot
                         | ai_table::Behaviour::TradingBot
                         | ai_table::Behaviour::RepairBot
                 )
             })
-            .map(|body| (body, scene.population_placements[body].hex))
+            .map(|body| (body, scene.body(body).hex))
             .collect();
         assert!(
             !bots.is_empty(),
@@ -34639,7 +34594,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         let moved = bots
             .iter()
-            .filter(|(body, hex)| scene.population_placements[*body].hex != *hex)
+            .filter(|(body, hex)| scene.body(*body).hex != *hex)
             .count();
         Some((moved, bots))
     }
@@ -34657,25 +34612,25 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .population_placements
             .iter()
             .position(|placement| {
-                turn::side_of_team(&placement.team)
-                    != turn::side_of_team(&scene.population_placements[shooter].team)
+                turn::side_of_team(&placement.team) != turn::side_of_team(scene.body(shooter).team)
             })
             .expect("a shipped level has more than one side");
-        let impact = scene.population_placements[target].position;
-        let shooter_hex = scene.population_placements[shooter].hex;
+        let impact = scene.body(target).position;
+        let shooter_hex = scene.body(shooter).hex;
 
         scene.note_shot_landed(shooter, impact, Some(target));
 
         assert_eq!(
-            scene.population_placements[target].shot_at_from,
+            scene.body(target).shot_at_from,
             Some(shooter_hex),
             "the target notices whatever the distance, and remembers WHERE the shot came from"
         );
         assert_eq!(
-            scene.population_placements[shooter].shot_at_from, None,
+            scene.body(shooter).shot_at_from,
+            None,
             "`sub_5B5450(owner) != a2` -- a body never reports itself"
         );
-        for (index, placement) in scene.population_placements.iter().enumerate() {
+        for (index, placement) in scene.bodies() {
             if index == shooter || index == target {
                 continue;
             }
@@ -34706,22 +34661,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         // The body with the most same-side neighbours nearby, so the broadcast has an audience.
-        let side_of = |scene: &GameScene, body: usize| {
-            turn::side_of_team(&scene.population_placements[body].team)
-        };
+        let side_of = |scene: &GameScene, body: usize| turn::side_of_team(scene.body(body).team);
         let speaker = (0..scene.population_placements.len())
             .max_by_key(|&body| {
                 scene
-                    .population_placements
-                    .iter()
-                    .enumerate()
+                    .bodies()
                     .filter(|&(index, placement)| {
                         index != body
                             && turn::side_of_team(&placement.team) == side_of(&scene, body)
-                            && distance3(
-                                placement.position,
-                                scene.population_placements[body].position,
-                            ) <= ALERT_RADIUS
+                            && distance3(placement.position, scene.body(body).position)
+                                <= ALERT_RADIUS
                     })
                     .count()
             })
@@ -34731,14 +34680,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .position(|placement| turn::side_of_team(&placement.team) != side_of(&scene, speaker))
             .expect("a shipped level has more than one side");
-        let enemy_hex = scene.population_placements[enemy].hex;
-        let origin = scene.population_placements[speaker].position;
+        let enemy_hex = scene.body(enemy).hex;
+        let origin = scene.body(speaker).position;
         let speaker_side = side_of(&scene, speaker);
 
         scene.alert_allies(speaker, enemy);
 
         let mut told = 0_usize;
-        for (index, placement) in scene.population_placements.iter().enumerate() {
+        for (index, placement) in scene.bodies() {
             if index == speaker {
                 assert_eq!(
                     placement.reported_enemy_at, None,
@@ -34767,13 +34716,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // And it is a RADIUS, not a side-wide announcement.
         assert!(
-            scene
-                .population_placements
-                .iter()
-                .enumerate()
-                .any(|(index, placement)| index != speaker
-                    && turn::side_of_team(&placement.team) == speaker_side
-                    && placement.reported_enemy_at.is_none()),
+            scene.bodies().any(|(index, placement)| index != speaker
+                && turn::side_of_team(&placement.team) == speaker_side
+                && placement.reported_enemy_at.is_none()),
             "a 22.0-unit radius that reached every ally on a shipped level would not be a radius"
         );
     }
@@ -34785,8 +34730,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
             return;
         };
-        scene.population_placements[1].shot_at_from = Some(31);
-        scene.population_placements[1].reported_enemy_at = Some(77);
+        scene.body(1).shot_at_from = Some(31);
+        scene.body(1).reported_enemy_at = Some(77);
 
         assert_eq!(
             AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::ShotAt),
@@ -34839,11 +34784,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .position(|placement| placement.current_mp.is_some())
             .expect("h_house must place at least one body this port keeps an MP balance for");
-        scene.population_placements[body].facing_degrees = 0.0;
-        scene.population_placements[body].current_mp = Some(50);
-        let before = scene.population_placements[body]
-            .current_mp
-            .expect("just set");
+        scene.body(body).facing_degrees = 0.0;
+        scene.body(body).current_mp = Some(50);
+        let before = scene.body(body).current_mp.expect("just set");
 
         assert!(
             scene.start_sweep_leg(body, 0),
@@ -34880,7 +34823,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             assert!(ticks < 10_000, "the turn must finish, not spin forever");
         }
 
-        let after = scene.population_placements[body]
+        let after = scene
+            .body(body)
             .current_mp
             .expect("the balance is not removed by a turn");
         assert_eq!(
@@ -34907,11 +34851,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .position(|placement| placement.current_mp.is_some())
             .expect("h_house must place at least one body this port keeps an MP balance for");
-        scene.population_placements[body].facing_degrees = 0.0;
-        scene.population_placements[body].current_mp = Some(50);
-        let before = scene.population_placements[body]
-            .current_mp
-            .expect("just set");
+        scene.body(body).facing_degrees = 0.0;
+        scene.body(body).current_mp = Some(50);
+        let before = scene.body(body).current_mp.expect("just set");
 
         assert!(scene.start_sweep_leg(body, 0));
         let mut billed_mid_turn = false;
@@ -34920,9 +34862,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.advance_active_rotation(1.0 / 60.0);
             ticks += 1;
             assert!(ticks < 10_000, "the turn must finish, not spin forever");
-            if scene.active_rotation.is_some()
-                && scene.population_placements[body].current_mp < Some(before)
-            {
+            if scene.active_rotation.is_some() && scene.body(body).current_mp < Some(before) {
                 billed_mid_turn = true;
             }
         }
@@ -34950,7 +34890,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .iter()
             .position(|placement| placement.current_mp.is_some())
             .expect("h_house must place at least one body this port keeps an MP balance for");
-        scene.population_placements[body].facing_degrees = 0.0;
+        scene.body(body).facing_degrees = 0.0;
 
         assert!(scene.queue_rotation(body, std::f32::consts::PI, activity::MASK_ROTATE_AIM));
 
@@ -35072,12 +35012,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // `h_sandbox` гранат не раздаёт, а искать по всему корпусу карту, которая раздаёт, значило
         // бы привязать тест к чужим данным.
         let hands = crate::logic::death::Group::Hands
-            .range(scene.population_placements[thrower].inventory.slot_count())
+            .range(scene.body(thrower).inventory.slot_count())
             .start;
-        scene.population_placements[thrower]
+        scene
+            .body(thrower)
             .inventory
             .place(hands, carried::Carried::Grenade("army_grenade".to_owned()));
-        let from = scene.population_placements[thrower].position;
+        let from = scene.body(thrower).position;
         let aim = [from[0] + 4.0, from[1] + 4.0, from[2]];
         assert!(
             scene.debug_throw_between(thrower, aim),
