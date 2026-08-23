@@ -4149,10 +4149,14 @@ impl GameScene {
         self.try_select(index)
     }
 
-    /// [`Self::debug_select`], but naming a HEX instead of an already-known placement index —
-    /// selects the FIRST [`Self::population_placements`] entry standing on `hex`, per this
-    /// module's own "which body owns a hex" convention ([`Self::squad_anchor_hex`]'s doc). `false`
-    /// when nothing stands on `hex`, or the gate refuses the body that does.
+    /// [`Self::debug_select`], but naming a HEX instead of an already-known НОМЕР СУЩНОСТИ —
+    /// selects the body with the LOWEST number standing on `hex`, per this module's own "which
+    /// body owns a hex" convention ([`Self::squad_anchor_hex`]'s doc). `false` when nothing stands
+    /// on `hex`, or the gate refuses the body that does.
+    ///
+    /// ⚠️ **`R4a1b`: «первое» — по номеру, а не по порядку расстановки** ([`Self::bodies`] обходит
+    /// реестр, `[ДИЗ 0x513AF0]`). После `disappear` + `spawnz` два порядка расходятся; записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     pub fn debug_select_by_hex(&mut self, hex: usize) -> bool {
         let Some(number) = self
             .bodies()
@@ -14551,9 +14555,13 @@ impl GameScene {
     ///
     /// ⭐ Блок C: у `TradeScreen` есть аргумент — торговец ([`Self::trade_partner`]), и снимок
     /// экрана без него показал бы пустые полки. Поэтому здесь, **и только здесь**, партнёром
-    /// становится первый посаженный торговец уровня, если игрок ещё ни к кому не подошёл. Это
+    /// становится торговец с НАИМЕНЬШИМ номером, если игрок ещё ни к кому не подошёл. Это
     /// отладочный шов, а не игровая логика: настоящий путь — клик по телу торговца
     /// ([`Self::start_use_approach_at_cursor`]), и он торговца знает.
+    ///
+    /// ⚠️ **`R4a1b`: «первый посаженный» — снятая правда.** Ключ `trader_stock` стал номером
+    /// сущности, а не местом в списке расстановки, так что `keys().next()` отвечает по номеру.
+    /// Записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     pub fn debug_open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
         if state == crate::logic::screens::GameScreenState::Trade && self.trade_with.is_none() {
             if let Some(first) = self.trader_stock.keys().next().copied() {
@@ -16464,8 +16472,14 @@ impl GameScene {
     ///
     /// Правило порядка — `docs/audit/recon-squad-panel-order.md`: сортировки нет, тело с именем
     /// прототипа `player` поднимается в голову (`[ДИЗ]` `0x56C489` + `0x517292`), остальные идут
-    /// порядком расстановки. Техника сюда не попадает: `[ДИЗ]` `0x570C9E` спрашивает слот
+    /// порядком обхода. Техника сюда не попадает: `[ДИЗ]` `0x570C9E` спрашивает слот
     /// `AsHuman()` ДО команды, и у машины он отдаёт `NULL`.
+    ///
+    /// ⚠️ **`R4a1b`: «порядок расстановки» здесь означает теперь порядок НОМЕРОВ.**
+    /// [`Self::bodies`] обходит реестр по слотам (`[ДИЗ 0x513AF0]`), а не список расстановки, и
+    /// после `disappear` + `spawnz` эти два порядка расходятся — новый боец встаёт в панели на
+    /// место, чей номер освободился. У оригинала `PersonIconMgr` кормится тем же обходом, так что
+    /// это шаг К нему; расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     fn squad_panel_order(&self) -> Vec<usize> {
         self.bodies()
             .filter(|&(index, placement)| {
@@ -17670,8 +17684,15 @@ impl GameScene {
     }
 
     /// The body carrying this `sys_name`, or `None` — ≙ `sub_5C6A50(name)`, the registry lookup
-    /// every entity verb of the script opens with. The first match in placement order; bodies
-    /// already out of the game are skipped, because the original's registry does not hold them.
+    /// every entity verb of the script opens with. Bodies already out of the game are skipped,
+    /// because the original's registry does not hold them.
+    ///
+    /// ⚠️ **`R4a1b`: «первое совпадение в порядке расстановки» — снятая правда.** Первое — по
+    /// возрастанию НОМЕРА, потому что [`Self::bodies`] обходит реестр (`[ДИЗ 0x513AF0]` — шаг это
+    /// `+1` слот с пропуском пустых). На чистой загрузке это то же самое, а после `disappear` +
+    /// `spawnz` — уже нет: освободившийся номер достаётся новому телу, и оно отвечает раньше
+    /// соседей. Это шаг К оригиналу; расхождение записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     fn body_by_sys_name(&self, sys_name: &str) -> Option<usize> {
         self.bodies()
             .find(|&(index, placement)| placement.sys_name == sys_name && !self.is_gone(index))
