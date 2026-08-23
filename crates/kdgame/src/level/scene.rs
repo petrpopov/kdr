@@ -4585,6 +4585,31 @@ impl GameScene {
         self.sweep_origin.remove(&number);
     }
 
+    /// ⭐ **`R4a1b`: приём в отряд игрока — ОДНА дверь, и она правит оба места разом.**
+    ///
+    /// `[ДИЗ 0x5C678D..0x5C67D8]` `PoL` зовёт `sub_5287F0(тело, 4)`, а тот кончается перезаписью
+    /// младшего байта слова живой записи — `[ДИЗ 0x528A3E call 0x516670]` (старый байт),
+    /// `[ДИЗ 0x528A46 call 0x515A30]` (`and [ecx+8], ~байт`), `[ДИЗ 0x528A50 call 0x518F80]`
+    /// (`or [ecx+8], байт`). То есть у оригинала сторона тела записана ровно в одном месте — в
+    /// слове записи, — и приём в отряд её ПЕРЕПИСЫВАЕТ.
+    ///
+    /// У порта то же состояние лежит дважды: строкой в [`PopulationPlacement::team`] и младшим
+    /// байтом слова записи. Оба писателя стороны (`add_hero` `sub_5C62E0` и взлом робота
+    /// `sub_567AD0`) правили только строку, а слово оставляли прежним — сегодня безвредно, потому
+    /// что все обходы порта идут широкой маской `0xFF`, но `R5`–`R9` вносят узкие маски по
+    /// стороне, и тогда каждый завербованный и каждый взломанный отбирался бы неверно.
+    ///
+    /// Тело, которого нет в хранилище, не вербуется и не считается ошибкой: оба вызывающих уже
+    /// отказали бы такому раньше. Запись реестра при этом обязана быть — обе двери пропускают
+    /// только тело, которое выдал обход ([`Self::body_by_sys_name`], гейт 2 `hack_attempt`).
+    fn recruit_into_player_squad(&mut self, number: usize) {
+        let Some(placement) = self.try_body_mut(number) else {
+            return;
+        };
+        placement.team = squad::PLAYER_TEAM.to_owned();
+        self.entities.set_team(number, registry::TEAM_PLAYER_SQUAD);
+    }
+
     /// ⭐ `R3`: общий список сущностей этой карты — [`Self::entities`], только на чтение.
     ///
     /// Номер слота есть номер сущности и он же номер тела ([`Self::body`]). Отдаётся наружу
@@ -14923,9 +14948,9 @@ impl GameScene {
             // written as joining `squad::PLAYER_TEAM` -- which is what makes the robot selectable,
             // countable in the squad slots, and skipped by the enemy turn, all at once.
             debug_assert_eq!(side, turn::Side::Player);
-            if let Some(robot) = self.try_body_mut(target_index) {
-                robot.team = squad::PLAYER_TEAM.to_owned();
-            }
+            // ⭐ `R4a1b`: сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова
+            // записи реестра ([`GameScene::recruit_into_player_squad`]).
+            self.recruit_into_player_squad(target_index);
             // `sub_526650` -> `sub_514190`: `stats[+0x14] += xp`. The level-up half is not
             // reproduced -- `PopulationPlacement::experience`'s own doc.
             if let Some(actor) = self.try_body_mut(actor_index) {
@@ -18461,7 +18486,6 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let Some(placement) = self.try_body_mut(index) else {
             return false;
         };
-        placement.team = squad::PLAYER_TEAM.to_owned();
         placement.subteam = PLAYER_SUBTEAM.to_owned();
         let member = crate::logic::squad::SquadMember {
             person: placement.sys_name.clone(),
@@ -18470,6 +18494,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             gait: placement.gait,
             stance: placement.stance,
         };
+        // ⭐ `R4a1b`: сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова записи
+        // реестра ([`GameScene::recruit_into_player_squad`], там же адреса `sub_5287F0`).
+        self.recruit_into_player_squad(index);
         self.squad.members.push(member);
         // ⛔ **Портреты грузятся ОДИН РАЗ, на загрузке уровня** (`load_portraits`), и только для тел,
         // которые УЖЕ в команде игрока. Боец, вступивший позже скриптом, не попадал ни в один

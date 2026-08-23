@@ -172,19 +172,23 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
     );
     // Кого именно уносит сцена — по имени, а не по счёту: ниже проверяется, что ни одного из них
     // на карте не осталось.
+    // ⛔ Все ПЯТЬ имён, а не четыре: `patrol_drone` пропускался, и его исчезновение тест не
+    // проверял вовсе. Счёт точный, а не «больше нуля»: `recon-script-09` §6.1 говорит, что сцена
+    // уносит ВСЕХ СЕМЕРЫХ враждебных, — а «больше нуля» прошло бы и на одном теле.
     let doomed = [
         "controller",
         "controller_n",
         "controller_w",
         "controller_w_n",
+        "patrol_drone",
     ];
     let doomed_before = scene
         .bodies()
         .filter(|(_, placement)| doomed.contains(&placement.sys_name.as_str()))
         .count();
-    assert!(
-        doomed_before > 0,
-        "h_house обязана поставить тела, которые сцена унесёт, иначе тест меряет пустоту"
+    assert_eq!(
+        doomed_before, hostiles_before,
+        "пять `disappear` обязаны накрывать ровно всех враждебных, которых видит игрок"
     );
 
     // The scene is a chain of acts, and the five `disappear`/five `spawnz` stand at its head; the

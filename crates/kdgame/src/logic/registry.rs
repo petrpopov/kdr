@@ -422,6 +422,40 @@ impl<T> Registry<T> {
             .payload
     }
 
+    /// ⭐ Переписать МЛАДШИЙ БАЙТ слова живой записи — `[ДИЗ 0x528A3C..0x528A50]`, хвост вербовки
+    /// `sub_5287F0`:
+    ///
+    /// ```text
+    /// 0x528a3c  mov  ecx, ebx
+    /// 0x528a3e  call 0x516670   ; movzx eax, byte [ecx+8]   -- старый младший байт
+    /// 0x528a43  push eax
+    /// 0x528a46  call 0x515a30   ; not eax; and [ecx+8], eax -- старый байт СНЯТ
+    /// 0x528a4b  push [ebp+0xc]  ; новый байт (у приёма в отряд -- 4)
+    /// 0x528a50  call 0x518f80   ; or  [ecx+8], eax          -- новый байт положен
+    /// ```
+    ///
+    /// ⇒ смена стороны у оригинала — это правка слова ЖИВОЙ записи на месте: номер, вид и место
+    /// у тела остаются прежними, вторая запись не заводится. То же одним выражением делает
+    /// [`EntityWord::with_team`], и это её единственный боевой вызывающий.
+    ///
+    /// ⛔ **Без этого мутатора узкая маска отбирает неверно.** Пока все обходы порта идут широкой
+    /// маской `0xFF`, завербованный со старым байтом `0x01` всё равно выдаётся; обход
+    /// `walk(вид, 0x04, где)` его пропустит. Такие обходы вносят `R5`–`R9`.
+    ///
+    /// # Паника
+    ///
+    /// Слот пуст или лежит вне массива — как и у [`Registry::erase`]: `sub_5287F0` получает
+    /// сущность из реестра, так что правая часть у оригинала всегда живая.
+    pub fn set_team(&mut self, slot: usize, team: u8) {
+        let entry = self
+            .slots
+            .get_mut(slot)
+            .unwrap_or_else(|| panic!("номер сущности {slot} вне реестра (0..{SLOTS})"))
+            .as_mut()
+            .unwrap_or_else(|| panic!("в слоте {slot} нет сущности"));
+        entry.word = entry.word.with_team(team);
+    }
+
     /// Начало обхода — `[ДИЗ 0x5205F0..0x52062B]`: записать три маски, поставить
     /// `it[3] = база - 4`, `it[4] = база + 0x400` и СРАЗУ шагнуть на первый подходящий.
     ///
@@ -883,5 +917,34 @@ mod tests {
     fn erasing_an_empty_slot_is_an_error() {
         let mut registry = Registry::<usize>::new();
         registry.erase(7);
+    }
+
+    /// ⭐ Вербовка правит слово ЖИВОЙ записи, и узкая маска сразу отвечает по-новому.
+    ///
+    /// Реализация, которая меняет только сторону тела и слово не трогает, здесь красная: слот 2
+    /// не выйдет из обхода `0x04`, а номер, вид и место обязаны остаться прежними.
+    #[test]
+    fn recruiting_rewrites_the_low_byte_of_the_living_entry() {
+        let mut registry = mixed();
+        assert_eq!(walk(&registry, (ANY_KIND, 0x04, ANY_PLACE)), vec![4, 9, 13]);
+        registry.set_team(2, TEAM_PLAYER_SQUAD);
+        assert_eq!(
+            walk(&registry, (ANY_KIND, 0x04, ANY_PLACE)),
+            vec![2, 4, 9, 13],
+            "завербованный не выдан узкой маской 0x04"
+        );
+        let word = registry.entry(2).expect("слот 2 занят").word();
+        assert_eq!(word.raw(), 0x1_0104, "переписан ровно младший байт");
+        assert_eq!(*registry.entry(2).expect("слот 2 занят").payload(), 2);
+        // Прежний младший байт снят целиком, а не дополнен битом.
+        assert_eq!(word.team(), TEAM_PLAYER_SQUAD);
+    }
+
+    /// Слот без записи менять некому: у оригинала сущность приходит из реестра.
+    #[test]
+    #[should_panic(expected = "нет сущности")]
+    fn recruiting_an_empty_slot_is_an_error() {
+        let mut registry = Registry::<usize>::new();
+        registry.set_team(7, TEAM_PLAYER_SQUAD);
     }
 }
