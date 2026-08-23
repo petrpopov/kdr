@@ -4154,8 +4154,10 @@ impl GameScene {
     /// body owns a hex" convention ([`Self::squad_anchor_hex`]'s doc). `false` when nothing stands
     /// on `hex`, or the gate refuses the body that does.
     ///
-    /// ⚠️ **`R4a1b`: «первое» — по номеру, а не по порядку расстановки** ([`Self::bodies`] обходит
-    /// реестр, `[ДИЗ 0x513AF0]`). После `disappear` + `spawnz` два порядка расходятся; записано в
+    /// ⚠️ **`R4a1b`: «первое» — по номеру, а не по порядку расстановки**: [`Self::bodies`] обходит
+    /// реестр (адреса шага — у [`Self::body_by_sys_name`], повторять их здесь нельзя: этот шов
+    /// игра не зовёт, и цитата завела бы в реестре соответствий запись без вызывающего). После
+    /// `disappear` + `spawnz` два порядка расходятся; записано в
     /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     pub fn debug_select_by_hex(&mut self, hex: usize) -> bool {
         let Some(number) = self
