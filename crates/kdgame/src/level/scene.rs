@@ -29984,10 +29984,29 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.occupancy_by_hex()[hex], Some(victim as u32));
         assert!(scene.side_bodies(side.code() as i32).contains(&victim));
 
+        // Сколько ФИГУР унесёт глагол: у оригинала `sub_5C6960` снимает узел со сцены
+        // (`sub_5164E0` → `sub_546430`) вплотную перед удалением записи.
+        let drawn_before = scene.prepared().characters.len();
+        let drawn_doomed = scene
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == sys_name)
+            .filter_map(|(number, _)| scene.drawn_body(number))
+            .count();
+        assert!(drawn_doomed > 0, "жертва обязана рисоваться");
+
         // ⭐ Настоящий глагол, а не правка поля: `PoL::DisappearAct` (`0x633460`) зовёт
         // `sub_5C6960` на КАЖДОЕ тело с этим именем.
         let taken = scene.disappear(&sys_name);
         assert!(taken >= 1, "глагол обязан унести хотя бы жертву");
+
+        // ⛔ Фигуры сняты. Красная реализация — та, что снимает узел ПОСЛЕ удаления записи:
+        // рисуемый индекс лежит внутри записи, спросить его будет уже не у кого, и фигура
+        // осталась бы на карте.
+        assert_eq!(
+            scene.prepared().characters.len(),
+            drawn_before - drawn_doomed,
+            "фигуры унесённых тел остались в кадре: узел снимается после удаления записи"
+        );
 
         // ⛔ Тела нет вовсе — ни по номеру, ни в реестре. Реализация, которая тело только
         // помечает, здесь красная на первой же строке.
