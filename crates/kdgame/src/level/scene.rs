@@ -3574,6 +3574,10 @@ impl GameScene {
                 .map(|(_, entry)| entry.payload().placement()),
             &mut ui_resources,
         );
+        // ⭐ `R4a2`: бойцы отряда связываются со СВОИМИ телами номерами этой карты. Безусловно —
+        // приехавший отряд несёт номера предыдущей, и оставить их значило бы указать на чужое
+        // тело.
+        bind_squad_bodies(&mut squad, &entities);
         let mut scene = Self {
             assets,
             system_config: system_config.clone(),
@@ -4393,26 +4397,23 @@ impl GameScene {
     /// `sub_545720`). В оригинале терять было НЕЧЕГО: `UsualLevelEnter` не пересоздаёт тела, он их
     /// только переставляет (`docs/audit/recon-gait-and-yes-no-keys.md` §2).
     ///
-    /// ⚠️ **`R4a1b`: «совпадают по построению» — снятая правда.** Держалось это на том, что список
-    /// тел только рос, и потому боец, вступивший позже, оказывался в его хвосте — как и в хвосте
-    /// [`Squad::members`]. Теперь номера ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), и
-    /// завербованный может получить номер меньше, чем у стартового бойца, — тогда
-    /// [`Self::squad_body_indices`] выдаст его раньше, а в [`Squad::members`] он по-прежнему
-    /// последний, и позы уехали бы на соседа.
+    /// ⭐ **`R4a2`: боец и его тело связаны НОМЕРОМ, а не порядком.** До этой задачи здесь стоял
+    /// `zip` двух списков, и держался он на том, что список тел только рос: боец, вступивший
+    /// позже, оказывался и в хвосте тел, и в хвосте [`Squad::members`]. С `R4a1` номера
+    /// ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), а [`Self::squad_body_indices`] идёт обходом
+    /// реестра, то есть по возрастанию номера, — завербованный с меньшим номером выдавался бы
+    /// раньше стартового бойца, и позы уехали бы на соседа.
     ///
-    /// Сегодня недостижимо: единственный писатель [`Squad::members`] после загрузки — `add_hero`,
-    /// а на карте, где кого-то унесли, он в шипнутой кампании не встречается. Пара «список тел ↔
-    /// список бойцов» перестанет быть параллельной по построению в `R4a2`, когда владение переедет
-    /// внутрь записи; связать их номером — задача той же вехи, здесь она названа, а не сделана
-    /// (запрет 2 `docs/REGLAMENT.md` §2: архитектурные вопросы решает координатор).
+    /// Номер бойца — [`crate::logic::squad::SquadMember::body`]; ставят его [`bind_squad_bodies`]
+    /// на загрузке и вербовка (`ScriptWorld::squad_add`).
     #[must_use]
     fn carried_squad(&self) -> Squad {
         let mut squad = self.squad.clone();
         squad.adopt_poses(
             self.squad_body_indices()
-                .map(|index| {
-                    let placement = self.body(index);
-                    (placement.gait, placement.stance)
+                .map(|number| {
+                    let placement = self.body(number);
+                    (number, placement.gait, placement.stance)
                 })
                 .collect::<Vec<_>>(),
         );
@@ -18535,6 +18536,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             items: Vec::new(),
             gait: placement.gait,
             stance: placement.stance,
+            // ⭐ `R4a2`: боец связывается со СВОИМ телом номером сразу. Тело уже стоит на карте —
+            // вербовка его не создаёт, а переписывает младший байт слова живой записи
+            // (`sub_5287F0`), — так что номер известен и меняться не будет.
+            body: Some(index),
         };
         // ⭐ `R4a1b`: сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова записи
         // реестра ([`GameScene::recruit_into_player_squad`], там же адреса `sub_5287F0`).
@@ -20262,6 +20267,38 @@ impl Body {
     #[must_use]
     pub fn placement(&self) -> &PopulationPlacement {
         &self.placement
+    }
+}
+
+/// ⭐ **`R4a2`: связать каждого бойца отряда с ЕГО телом на этой карте — номером сущности.**
+///
+/// `[ДИЗ 0x516F35: mov [ecx+4], eax]` у оригинала отряд — это не список, а младший байт `0x04`
+/// слова записи (`sub_5287F0`), то есть боец и есть сущность. Порт тела между картами не
+/// переносит, поэтому список [`Squad::members`] у него есть, — и его надо чем-то привязать к
+/// телам. Привязка идёт номером ([`crate::logic::squad::SquadMember::body`]), а не порядком:
+/// номера ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), и порядок с ними расходится.
+///
+/// Здесь, на ЗАГРУЗКЕ, порядок ещё сходится, и это доказуемо: и [`Squad::form`] (фильтр по
+/// итоговому списку тел слева направо), и посадка ([`seat_bodies`], номера из пустого реестра
+/// подряд с единицы) обходят один и тот же список в одну сторону; у приехавшего отряда тела
+/// посажены первыми и в порядке `members` ([`crate::logic::squad::land`]). Расходиться порядок
+/// начинает ПОСЛЕ загрузки — вербовкой, — и там номер ставится явно.
+///
+/// Прежние номера снимаются со ВСЕХ: приехавший отряд несёт номера предыдущей карты, а там за
+/// ними стоят чужие тела.
+fn bind_squad_bodies(squad: &mut Squad, entities: &registry::Registry<Body>) {
+    for member in &mut squad.members {
+        member.body = None;
+    }
+    let numbers = entities
+        .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+        .filter(|(_, entry)| {
+            let placement = entry.payload().placement();
+            placement.section == Section::People && placement.team == squad::PLAYER_TEAM
+        })
+        .map(|(number, _)| number);
+    for (member, number) in squad.members.iter_mut().zip(numbers) {
+        member.body = Some(number);
     }
 }
 
@@ -25906,6 +25943,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     items: Vec::new(),
                     gait: movepoints::Gait::Walk,
                     stance: movepoints::Stance::SimpleStand,
+                    // Номер тела приехавшему раздаёт та карта, на которую он едет
+                    // (`bind_squad_bodies`), — здесь его знать неоткуда.
+                    body: None,
                 }],
             },
             landing_point: Some(point),
@@ -26855,6 +26895,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             // Приезжает БЕГУЩИМ — то самое, что вето обязано погасить.
             gait: movepoints::Gait::Run,
             stance: movepoints::Stance::SimpleStand,
+            body: None,
         };
         let arrive = |items: Vec<(&'static str, Vec<String>)>| {
             let incoming = Incoming {
@@ -30621,6 +30662,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             items: Vec::new(),
             gait: movepoints::Gait::Walk,
             stance: movepoints::Stance::SimpleStand,
+            body: None,
         };
         let incoming = Incoming {
             squad: Squad {
