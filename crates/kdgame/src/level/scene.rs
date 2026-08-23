@@ -62,6 +62,7 @@ use crate::logic::panic;
 use crate::logic::path::PassField;
 use crate::logic::people::{PeopleTables, TechInfo};
 use crate::logic::pick::{self, BodyCandidate, Pick};
+use crate::logic::registry;
 use crate::logic::rng::Lehmer;
 use crate::logic::shoot_activity::{self, ShootOrder, ShootTarget};
 use crate::logic::shot;
@@ -441,6 +442,20 @@ pub struct GameScene {
     /// a future selection feature reads the same list by a different rule instead of `load_population`
     /// growing a second bespoke return field for it.
     population_placements: Vec<PopulationPlacement>,
+    /// ⭐ `R3`: **общий список сущностей** — то, чем у движка адресуется всё живое на карте.
+    ///
+    /// `[ДИЗ 0x516550]` у оригинала это один статический массив на 256 слотов (`0x70F648`), где
+    /// индекс слота ЕСТЬ номер сущности, и живёт он до конца процесса; у порта сцена
+    /// пересобирается на каждой карте, поэтому здесь он живёт вместе со сценой. Это записанное
+    /// расхождение (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`), и веха `R` его не закрывает.
+    ///
+    /// Нагрузка записи — индекс тела в [`Self::population_placements`]. То есть реестр пока не
+    /// хозяин состояния, а второй адрес того же тела: переселение тел ВНУТРЬ реестра — задача
+    /// `R4`. Пишут его три места, и все три отвечают местам оригинала:
+    /// [`load_population`] (проход расстановки, `sub_549BC0`), [`Self::script_spawn`]
+    /// (`spawnz`, слот 12 `sub_54B490`) и `ScriptWorld::disappear` (`PoL::DisappearAct`, чей
+    /// `sub_5C6960` и зовёт удаление из реестра).
+    entities: registry::Registry<usize>,
     /// ⛔ **Перевод «индекс тела» → «индекс РИСУЕМОГО тела»** ([`PopulationAssembly::drawn`]).
     ///
     /// Параллелен [`Self::population_placements`]. `None` — тело, которого в кадре нет вовсе
@@ -3296,6 +3311,9 @@ impl GameScene {
         let mut panic_table = panic::PanicTable::default();
         // M8/B3-3: empty when no grid was loaded at all -- same reason `item_tables` above is.
         let mut trader_stock = BTreeMap::new();
+        // ⭐ R3: общий список сущностей уровня. Пуст, когда сетки нет вовсе: тогда и тела ни
+        // одного, а регистрировать в реестре кроме тел трёх видов нечего.
+        let mut entities: registry::Registry<usize> = registry::Registry::new();
         // Unlike the tables above this one has nothing to do with the grid: `sub_448F40` reads it
         // on first use, not per level, and a level with no bodies still has an audible world.
         // CP1251 in the description cells never reaches a lookup key -- every scheme and event
@@ -3432,6 +3450,7 @@ impl GameScene {
             alignment_graph = population.alignment;
             panic_table = population.panic_table;
             trader_stock = population.trader_stock;
+            entities = population.entities;
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -3576,6 +3595,7 @@ impl GameScene {
             grid_diagnostic,
             squad,
             population_placements,
+            entities,
             drawn_body,
             stance_pools,
             pending_stance_pools: Vec::new(),
@@ -4412,6 +4432,16 @@ impl GameScene {
     #[must_use]
     pub fn population_placements(&self) -> &[PopulationPlacement] {
         &self.population_placements
+    }
+
+    /// ⭐ `R3`: общий список сущностей этой карты — [`Self::entities`], только на чтение.
+    ///
+    /// Номер слота есть номер сущности, нагрузка записи есть индекс тела в
+    /// [`Self::population_placements`]. Отдаётся наружу затем, что иначе проводку реестра
+    /// нечем проверить: у него пока нет ни одного видимого на экране следствия.
+    #[must_use]
+    pub fn entities(&self) -> &registry::Registry<usize> {
+        &self.entities
     }
 
     /// ⭐ C4 test/capture seam: the level `level(X)` asked for and this frame has not yet acted on --
@@ -17979,6 +18009,18 @@ impl GameScene {
             self.trader_stock.insert(index + placement_offset, stock);
         }
         load_portraits(&self.assets, &placements, &mut self.ui_resources);
+        // ⭐ R3: скриптовая расстановка кладёт тела в ТОТ ЖЕ общий список, что и загрузка карты —
+        // у оригинала обе идут через фабрики `EntityBuilder`, а те кончаются регистрацией
+        // (`sub_516E90`). Реестр прохода приходит со своими номерами (нагрузка — индекс в списке
+        // ЭТОГО прохода), поэтому смещается ровно так же, как ключи товара строкой выше.
+        for (_, entry) in
+            population
+                .entities
+                .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+        {
+            self.entities
+                .add(entry.word(), *entry.payload() + placement_offset);
+        }
         self.population_placements.extend(placements);
         // The bodies are on the map; the picture catches up on the next frame.
         self.gpu = None;
@@ -18057,6 +18099,29 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .collect();
         for &index in &bodies {
             self.population_placements[index].vanished = true;
+        }
+        // ⭐ R3: из ОБЩЕГО СПИСКА тело уходит по-настоящему. `PoL::DisappearAct` (`0x633460`)
+        // зовёт `sub_5C6960` на каждое найденное тело, а тот — `sub_51F590`, то есть удаление из
+        // реестра: слот обнуляется, соседи не сдвигаются, номера остальных тел не меняются.
+        // Именно поэтому «пометить, а не выбросить» осталось у `population_placements` (её
+        // адресуют индексом из десятка мест), а реестр ведёт себя как у движка.
+        //
+        // Обход и удаление идут ОДНИМ проходом, тем же механизмом, что и групповой снос движка
+        // (`sub_50B960`): шаг делается ПОСЛЕ того, как текущий слот обнулён. Реестр между шагами
+        // никем не занят — это и есть то свойство, ради которого курсор сделан значением, и
+        // второго прохода со списком приговорённых оно не требует.
+        let mut cursor =
+            self.entities
+                .begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
+        while let Some(slot) = cursor.slot() {
+            let doomed = self
+                .entities
+                .entry(slot)
+                .is_some_and(|entry| bodies.contains(entry.payload()));
+            if doomed {
+                self.entities.erase(slot);
+            }
+            cursor.step(&self.entities);
         }
         if self.selected.is_some_and(|index| bodies.contains(&index)) {
             self.selected = None;
@@ -20081,6 +20146,14 @@ struct PopulationAssembly {
     /// see [`load_population`]'s own doc for why that needs re-keying whenever a carried-in squad
     /// filters/reorders the population it was rolled against.
     trader_stock: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+    /// ⭐ `R3`: общий список сущностей этой загрузки — по записи на каждое тело из
+    /// [`Self::placements`], нагрузка записи есть индекс тела в нём.
+    ///
+    /// Собран в порядке итогового списка (сначала приехавший отряд, потом население), потому что
+    /// у движка к моменту прохода расстановки отряд в реестре уже лежит — см. блок `R3` в
+    /// [`load_population`]. Хозяином состояния тело пока остаётся в `placements`; переселение —
+    /// задача `R4`.
+    entities: registry::Registry<usize>,
 }
 
 /// M7.2: `Scripts/Spawn/ai.txt` -- outside `Scripts/Logic/`, like the spawn tables it keys off.
@@ -20315,6 +20388,8 @@ fn load_population(
         alignment: alignment::Alignment::default(),
         panic_table: panic::PanicTable::default(),
         trader_stock: BTreeMap::new(),
+        // Ни одного тела не поставлено -- регистрировать нечего.
+        entities: registry::Registry::new(),
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -20618,6 +20693,10 @@ fn load_population(
     let mut trader_stock_all: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>> =
         this_phase.trader_stock;
     let all_placed: Vec<PlacedCharacter> = this_phase.placed;
+    // ⭐ R3: реестр ПРОХОДА — каждое посаженное тело записью, нагрузка = его номер в `all_placed`
+    // (`spawn_runtime::Population::registry`). Перенумеровывается в реестр УРОВНЯ ниже, тем же
+    // выражением, что и ключи товара.
+    let pass_entities: registry::Registry<usize> = this_phase.registry;
 
     let squad = match incoming {
         Some(value) => value.squad.clone(),
@@ -20627,10 +20706,19 @@ fn load_population(
     // «ключ есть номер тела в ЭТОМ списке» (`PopulationAssembly::trader_stock`'s own doc), и пока
     // список и ключи собирались двумя отдельными шагами, держался он только тем, что `insert` шёл
     // ровно перед `push`. Так его видно типом.
-    let (placed_bodies, trader_stock): (
+    //
+    // ⭐ R3: третьим членом отсюда выходит ПЕРЕНУМЕРАЦИЯ — «тело номер N прохода расстановки
+    // стало телом номер M итогового списка, либо не стало никем». Она нужна ровно тому же, чему
+    // и пересчёт ключей товара: реестр сущностей ниже держит номер тела в ИТОГОВОМ списке, а
+    // проход знает только свои собственные номера.
+    /// Итог развилки «приехали / своя карта»: тела, ключи товара и перенумерация — одним типом,
+    /// чтобы тройку было видно по имени, а не по трём строкам аннотации.
+    type SeatedBodies = (
         Vec<PlacedCharacter>,
         BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
-    ) = if incoming.is_some() {
+        Vec<Option<usize>>,
+    );
+    let (placed_bodies, trader_stock, renumbered): SeatedBodies = if incoming.is_some() {
         // ⚠️ Условие — `incoming.is_some()`, а НЕ `landed.is_empty()`. Приехать может и пустой
         // отряд (переезд с карты, где он не сформировался), а фильтр строк «свой» ниже обязан
         // отработать всё равно: без него тела команды игрока из таблицы этой карты нарисуются
@@ -20650,15 +20738,18 @@ fn load_population(
         bodies.reserve(all_placed.len());
         let mut stock_by_body: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>> =
             BTreeMap::new();
+        let mut renumbered: Vec<Option<usize>> = Vec::with_capacity(all_placed.len());
         for (old_index, body) in all_placed.into_iter().enumerate() {
             // Строки «своих» из таблицы уровня выбрасываются как и раньше: эти тела уже
             // приехали, рисовать их вторым экземпляром нельзя.
             if Squad::is_member(&body) {
+                renumbered.push(None);
                 continue;
             }
             if let Some(stock) = trader_stock_all.remove(&old_index) {
                 stock_by_body.insert(bodies.len(), stock);
             }
+            renumbered.push(Some(bodies.len()));
             bodies.push(body);
         }
         // Фраза «приехавший боец никогда не торговец» до этой строки ничем не подпиралась: у тела,
@@ -20668,12 +20759,100 @@ fn load_population(
             "товар остался у тела, выброшенного фильтром: {:?}",
             trader_stock_all.keys().collect::<Vec<_>>()
         );
-        (bodies, stock_by_body)
+        (bodies, stock_by_body, renumbered)
     } else {
         // Ни одного тела не выброшено и ни одного не добавлено в голову списка, значит номера
         // прохода расстановки и есть номера итогового списка.
-        (all_placed, trader_stock_all)
+        let renumbered = (0..all_placed.len()).map(Some).collect();
+        (all_placed, trader_stock_all, renumbered)
     };
+    // ⭐ R3: ОБЩИЙ СПИСОК СУЩНОСТЕЙ уровня — то, чего у порта не было вовсе.
+    //
+    // `[ДИЗ 0x516550]` у движка это один статический массив на 256 слотов (`0x70F648`), где
+    // индекс слота ЕСТЬ номер сущности; тело попадает в него в момент создания
+    // (`sub_516E90` — последний вызов каждой из трёх фабрик `EntityBuilder`), а к моменту
+    // прохода расстановки приехавший отряд в нём уже лежит: заход на карту `sub_5107C0` не
+    // пересоздаёт его записи, а лишь сносит чужие (`sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)`).
+    // Поэтому и здесь отряд регистрируется ПЕРВЫМ, а население — после него и в порядке
+    // итогового списка.
+    //
+    // Нагрузка записи — номер тела в `placed_bodies`, он же номер в `placements` ниже. Хозяином
+    // состояния тело пока остаётся там: переселение тел внутрь реестра — задача `R4`.
+    //
+    // Младший байт слова: `0x01` — умолчание конструктора `sub_511710`
+    // (`[ДИЗ 0x51173C: or eax, 0x10001]`), `0x04` — отряд игрока. Байтов `0x02` и `0x08` порт не
+    // раздаёт: соответствие бита стороны строке `alignment.txt` разведкой не закрыто
+    // (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`).
+    //
+    // ⭐ `[ДИЗ 0x5C6780..0x5C67D8]` **`0x04` ставится в момент ВСТУПЛЕНИЯ в отряд, а не при
+    // создании тела и не по тому, откуда игрок пришёл на карту.** Приём в отряд:
+    //
+    // ```text
+    // 0x5c678d  cmp esi, 4                 ; вступают в отряд игрока?
+    // 0x5c6792  push 0x3b0000 / push esi / push 0x100
+    // 0x5c67a1  call 0x516550 / 0x5c67a8 call 0x5205f0   ; begin(0x100, 4, 0x3B0000)
+    // 0x5c67bd  cmp ecx,[eax+0xc] / 0x5c67c8 cmp ecx,[eax+0x10] ; отряд ещё пуст?
+    // 0x5c67d8  call 0x5287f0              ; ВОТ ЗДЕСЬ телу переписывается младший байт
+    // ```
+    //
+    // а сам `sub_5287F0` кончается `[ДИЗ 0x528A3C..0x528A50]`:
+    //
+    // ```text
+    // 0x528a3e  call 0x516670   ; старый младший байт
+    // 0x528a46  call 0x515a30   ; слово &= ~старый байт  -- младший байт обнулён
+    // 0x528a50  call 0x518f80   ; слово |= новый байт
+    // ```
+    //
+    // То есть тело СОЗДАЁТСЯ фабрикой со словом `вид | 0x10001` и получает `0x04` отдельным
+    // вызовом, когда вступает в отряд. У порта момент вступления на СВОЕЙ карте — это
+    // [`Squad::form`], и её фильтр (`section == People && team == "player"`) повторён здесь
+    // дословно.
+    //
+    // `[ДАН]` подтверждение с другой стороны: заход на карту `sub_5107C0` зовёт
+    // `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` — сносит всех, у кого в младшем байте есть бит,
+    // отличный от `0x04`. Оставь порт стартовому отряду умолчание `0x01`, и этот снос вынес бы
+    // его при первом же переходе: одно и то же тело не может нести разное слово в зависимости от
+    // того, как игрок попал на карту.
+    let mut entities: registry::Registry<usize> = registry::Registry::new();
+    for index in 0..squad_landed {
+        // Приехавший боец — всегда человек: `squad::land` сажает только их.
+        entities.add(
+            registry::EntityWord::created(registry::KIND_PEOPLE)
+                .with_team(registry::TEAM_PLAYER_SQUAD),
+            index,
+        );
+    }
+    // Слова вида берутся из реестра ПРОХОДА, а не выводятся заново из секции: так у записи
+    // ровно один источник, и расхождение «в проходе одно, в уровне другое» невозможно. Младший
+    // байт — единственное, что здесь дописывается, и ровно тем телам, которые только что
+    // вступили в отряд.
+    for (_, entry) in
+        pass_entities.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+    {
+        let Some(index) = renumbered
+            .get(*entry.payload())
+            .copied()
+            .expect("нагрузка записи прохода вне его собственного списка тел")
+        else {
+            // Тело выброшено фильтром «свой»: в итоговом списке его нет, значит и в реестре
+            // уровня ему места нет.
+            continue;
+        };
+        // На карте с приехавшим отрядом сюда не доходит ни одно «своё» тело — их все выбросил
+        // фильтр выше, — так что ветка `0x04` работает ровно на стартовой карте.
+        let body = &placed_bodies[index];
+        let word = if body.section == Section::People && Squad::is_member(body) {
+            entry.word().with_team(registry::TEAM_PLAYER_SQUAD)
+        } else {
+            entry.word()
+        };
+        entities.add(word, index);
+    }
+    debug_assert_eq!(
+        entities.occupied(),
+        placed_bodies.len(),
+        "в реестре уровня не столько записей, сколько тел"
+    );
     // M5.3: every body's `hex`/`team`/`section`, taken here -- before the loop below consumes
     // `placed_bodies` -- rather than tracked from `characters` as it fills: a body whose
     // skin/species/clip data fails to resolve still occupies a real hex and is still a fine
@@ -21506,6 +21685,7 @@ fn load_population(
         alignment: alignment_graph,
         panic_table,
         trader_stock,
+        entities,
     }
 }
 
@@ -25436,6 +25616,47 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             fresh.prepared().characters.len(),
             "arriving must not add the carried squad ON TOP OF h_house's own team==player row \
              (player) -- the two carried/local single bodies must trade places, not add up"
+        );
+
+        // ⭐ R3: та же развилка глазами ОБЩЕГО СПИСКА СУЩНОСТЕЙ. Проверяется здесь, а не в
+        // отдельном файле, потому что приезд отряда — единственный путь, на котором младший байт
+        // слова становится `0x04`, а тело таблицы карты выбрасывается фильтром «свой»; и
+        // потому что `load_arriving` — это ровно то, что зовёт настоящий переход между картами
+        // (`Self::arrive_through_exit`), а не отдельная тестовая дверь.
+        let entries: Vec<(usize, u32, usize)> = arrived
+            .entities()
+            .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+            .map(|(slot, entry)| (slot, entry.word().raw(), *entry.payload()))
+            .collect();
+        assert_eq!(
+            entries.len(),
+            arrived.population_placements().len(),
+            "в реестре не столько записей, сколько тел"
+        );
+        // Приехавший боец идёт ПЕРВЫМ и держит слот 1: у движка отряд лежит в реестре ещё до
+        // прохода расстановки, потому что заход на карту его не пересоздаёт.
+        let (first_slot, first_word, first_payload) = entries[0];
+        assert_eq!((first_slot, first_payload), (1, 0));
+        assert_eq!(
+            (first_word & 0xFF) as u8,
+            registry::TEAM_PLAYER_SQUAD,
+            "приехавший боец обязан получить младший байт 0x04"
+        );
+        assert_eq!(first_word & 0x700, registry::KIND_PEOPLE);
+        // ...а всё остальное пришло из таблицы карты и держит умолчание конструктора.
+        assert!(
+            entries[1..]
+                .iter()
+                .all(|&(_, word, _)| (word & 0xFF) as u8 == registry::TEAM_CREATED),
+            "тело из таблицы расстановки не должно получать 0x04"
+        );
+        // Собственная строка `player` этой карты выброшена фильтром «свой» -- значит и записи в
+        // реестре у неё нет, а номера тел не разъехались с номерами записей.
+        let payloads: Vec<usize> = entries.iter().map(|(_, _, payload)| *payload).collect();
+        assert_eq!(
+            payloads,
+            (0..arrived.population_placements().len()).collect::<Vec<_>>(),
+            "нагрузки записей обязаны быть номерами тел ИТОГОВОГО списка, без дыр и сдвигов"
         );
     }
 

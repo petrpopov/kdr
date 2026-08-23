@@ -70,6 +70,7 @@ pub mod people;
 pub mod pick;
 pub mod pol;
 pub mod random_phrases;
+pub mod registry;
 pub mod rng;
 pub mod say;
 pub mod screens;
