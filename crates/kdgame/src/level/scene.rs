@@ -15480,8 +15480,7 @@ impl GameScene {
     /// `false` нарочно — исчезновение убийством не является (`recon-script-09` §5).
     #[must_use]
     pub fn is_gone(&self, index: usize) -> bool {
-        self.try_body(index)
-            .is_none_or(PopulationPlacement::is_gone)
+        self.try_body(index).is_none() || self.is_dead(index)
     }
 
     /// M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).
