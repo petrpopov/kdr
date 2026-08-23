@@ -1135,6 +1135,18 @@ pub struct GameScene {
     /// the original's own "pick it up" seam; this port has no inventory screen and no ground-item
     /// model, so what a drop produces today is a registry entry and a log line.
     world_drops: crate::logic::death::WorldDrops<carried::Carried>,
+    /// ⭐ **`R4b`: дом трупа** — всё, что от погибшего тела останется, когда `R4c` снимет его
+    /// запись из общего списка.
+    ///
+    /// `[ДИЗ 0x518C5B..0x518C63]` смерть НЕ снимает узел показа со сцены (у `sub_50B960` и
+    /// `sub_5C6960` на этом месте стоит `sub_546430`, у смерти его нет), а `sub_51F590` тут же
+    /// уничтожает саму сущность ⇒ труп у оригинала есть только на стороне отрисовки. Устройство,
+    /// доказательства и «почему список, а не таблица по номеру» — в доке
+    /// [`crate::logic::death::Corpse`]; состав показа — [`CorpseDisplay`].
+    ///
+    /// Заполняется [`Self::retire_dead_body`], сдвигается [`Self::undraw_bodies`], читается тремя
+    /// сборщиками пересборки ([`Self::all_body_transforms`] и соседи).
+    corpses: crate::logic::death::Corpses<CorpseDisplay>,
     /// M8 block 8: the sticky HACK mode -- `GameForm+40` bit 2, toggled by `sub_56B700`
     /// (`*(this+10) ^= 4`) off the `H` key and cleared again by `HackCursorMgr::onClick`
     /// (`sub_568FB0`), so one press arms exactly one attempt.
@@ -3750,6 +3762,8 @@ impl GameScene {
             combat_mode_override: None,
             last_shot_from_rear: None,
             world_drops: crate::logic::death::WorldDrops::new(),
+            // ⭐ `R4b`: на свежей карте трупов нет. Дом живёт ровно одну карту, как и сама сцена.
+            corpses: crate::logic::death::Corpses::new(),
             // M8 block 8: the mode bit starts DOWN -- `GameForm`'s own `+40` is zeroed by its
             // constructor and only the key raises it.
             hack_mode: false,
@@ -10506,7 +10520,31 @@ impl GameScene {
                 let placement = self.try_body(index)?;
                 Some((drawn, placement.position, placement.facing_degrees))
             })
+            .chain(
+                self.orphaned_corpses()
+                    .map(|display| (display.drawn, display.position, display.facing_degrees))
+                    .filter_map(|(drawn, position, facing)| Some((drawn?, position, facing))),
+            )
             .collect()
+    }
+
+    /// ⭐ **`R4b`: трупы, у которых записи в общем списке уже НЕТ.**
+    ///
+    /// Это шов, ради которого дом и заведён. Пока запись жива, труп попадает в три сборщика
+    /// пересборки обычным обходом, и повторять его отсюда нельзя — рендер получил бы два пуша на
+    /// один и тот же номер рисуемого тела. Как только `R4c` заставит смерть снимать запись,
+    /// вся троица начнёт брать труп ровно здесь, и переставлять ничего не придётся.
+    ///
+    /// ⚠️ **Сегодня в живой игре этот обход пуст, и это сказано вслух, а не спрятано.** Настоящая
+    /// смерть оставляет запись на месте (её снимает `R4c`), а `disappear` до мёртвого тела не
+    /// доходит — [`Self::disappear`] отбирает по `!is_gone`. Непустым он бывает у проверок,
+    /// которые кладут труп швом [`Self::debug_kill_body`] (тот не опустошает запас здоровья) и
+    /// затем снимают запись `disappear`'ом; ими же он и сторожится.
+    fn orphaned_corpses(&self) -> impl Iterator<Item = &CorpseDisplay> {
+        self.corpses
+            .iter()
+            .filter(|corpse| self.entities.payload(corpse.was_number()).is_none())
+            .map(crate::logic::death::Corpse::display)
     }
 
     /// ⭐⭐ **В какой СТОЙКЕ каждое тело стоит прямо сейчас** — вторая половина той же пересборки,
@@ -10545,6 +10583,16 @@ impl GameScene {
                 }
                 Some((drawn, wanted.clone()))
             })
+            // ⭐ `R4b`: труп без записи берёт свою строку из дома — [`Self::orphaned_corpses`].
+            .chain(self.orphaned_corpses().filter_map(|display| {
+                let drawn = display.drawn?;
+                let wanted = display.stance_pools.as_ref()?;
+                let snapshot = self.prepared.characters.get(drawn)?;
+                if std::sync::Arc::ptr_eq(&snapshot.clip_pool, &wanted.stay) {
+                    return None;
+                }
+                Some((drawn, wanted.clone()))
+            }))
             .collect()
     }
 
@@ -10567,6 +10615,14 @@ impl GameScene {
                 }
                 Some((drawn, wanted))
             })
+            // ⭐ `R4b`: труп без записи берёт свой предмет из дома — [`Self::orphaned_corpses`].
+            .chain(self.orphaned_corpses().filter_map(|display| {
+                let drawn = display.drawn?;
+                if self.prepared.characters.get(drawn)?.held_kind == display.held_kind {
+                    return None;
+                }
+                Some((drawn, display.held_kind))
+            }))
             .collect()
     }
 
@@ -15365,6 +15421,10 @@ impl GameScene {
         // the scene's generator at once, and a whole-`self` method borrow cannot give all three.
         // The campaign is told AFTER the block, for the same reason -- it needs `self.assets`.
         let mut died_sys_name: Option<(String, [f32; 3])> = None;
+        // ⭐ `R4b`: судьба трупа, снятая внутри блока и разобранная СНАРУЖИ него — сборка показа
+        // (`Self::drawn_body`, `Self::body_pools`, `Self::active_prop_kind`) держит `&self`
+        // целиком, а здесь сцена разобрана на поля.
+        let mut laid_to_rest: Option<(crate::logic::death::CorpseFate, [f32; 3], f32, bool)> = None;
         let Self {
             entities,
             world_drops,
@@ -15410,6 +15470,12 @@ impl GameScene {
                     0
                 });
                 placement.corpse = Some(fate);
+                laid_to_rest = Some((
+                    fate,
+                    placement.position,
+                    placement.facing_degrees,
+                    placement.stance.is_crouching(),
+                ));
                 eprintln!(
                     "kdr level {level_name}: body {index} ({}) died on hex {}: {} implants \
                      destroyed, {} items dropped, fate {fate:?}",
@@ -15419,6 +15485,9 @@ impl GameScene {
                     dropped.len(),
                 );
             }
+        }
+        if let Some((fate, position, facing_degrees, crouching)) = laid_to_rest {
+            self.lay_corpse(index, fate, position, facing_degrees, crouching);
         }
         if let Some((sys_name, died_at)) = died_sys_name {
             crate::logic::pol::runtime::with(&self.assets, |campaign| {
@@ -15438,6 +15507,87 @@ impl GameScene {
     /// placements with their real `team` strings, which is what this hands the real function.
     pub fn debug_kill_body(&mut self, index: usize, killer: Option<usize>) {
         self.retire_dead_body(index, false, killer);
+    }
+
+    /// ⭐ **`R4b`: положить труп в его дом** — второй половиной того же `sub_582180`, следом за
+    /// выпадением вещей.
+    ///
+    /// ⛔ **Судьба «ни трупа, ни показа» дома НЕ получает.** `[ДИЗ 0x582399..0x5823B9]` при
+    /// взведённом бите `0x200000` смерть зовёт `sub_546430(наглядная)`, то есть освобождает место
+    /// в складе сцены; узла не остаётся, класть в дом нечего. Вещи при этом всё равно выпадают —
+    /// оба обхода склада стоят ДО проверки бита (`[ДИЗ 0x5822C6..0x58238B]` против `0x582399`), и
+    /// это правка разведки 2026-08-23 к прежнему отчёту.
+    ///
+    /// Состав показа и почему он именно такой — дока [`CorpseDisplay`].
+    ///
+    /// ⚠️ **Предмет в руке снимается ПОСЛЕ того, как вещи выпали**, то есть у трупа его уже нет.
+    /// Это не выбор, а сохранение сегодняшнего поведения: [`Self::all_body_held_kinds`] считает
+    /// [`Self::active_prop_kind`] живьём, а склад к этому моменту пуст, — значит и сегодня
+    /// пересборка гасит трупу предмет в руке. У оригинала `sub_582180` `sub_548020` не зовёт
+    /// вовсе, так что модель остаётся с оружием; расхождение записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md` и закрывается задачей `R4d`, а не этой.
+    fn lay_corpse(
+        &mut self,
+        index: usize,
+        fate: crate::logic::death::CorpseFate,
+        position: [f32; 3],
+        facing_degrees: f32,
+        crouching: bool,
+    ) {
+        if fate == crate::logic::death::CorpseFate::RemovedFromScene {
+            return;
+        }
+        let stance_pools = self.body_pools(index).map(|pools| {
+            if crouching {
+                pools.crouch.clone()
+            } else {
+                pools.stand.clone()
+            }
+        });
+        let display = CorpseDisplay {
+            drawn: self.drawn_body(index),
+            position,
+            facing_degrees,
+            stance_pools,
+            held_kind: self.active_prop_kind(index),
+        };
+        self.corpses.lay(index, display);
+    }
+
+    /// ⭐ `R4b`: сколько трупов лежит на карте, и под какими номерами они лежали при жизни —
+    /// шов для проверок, потому что у дома трупа своего видимого следствия пока нет.
+    #[must_use]
+    pub fn debug_corpse_numbers(&self) -> Vec<usize> {
+        self.corpses
+            .iter()
+            .map(crate::logic::death::Corpse::was_number)
+            .collect()
+    }
+
+    /// ⭐ `R4b` шов проверок: показ трупа, лёгшего под номером `number`, — `(номер рисуемого тела,
+    /// место, поворот, есть ли строка клипов, предмет в руке)`.
+    ///
+    /// Отдаётся ПЯТЁРКОЙ, а не самим [`CorpseDisplay`]: тип приватный (в нём лежат клипы уровня),
+    /// а проверке нужно ровно то, что дом обязан нести. Несколько трупов под одним номером —
+    /// законно ([`crate::logic::death::Corpses`]), выдаются в порядке гибели.
+    #[must_use]
+    pub fn debug_corpse_display(
+        &self,
+        number: usize,
+    ) -> Vec<(Option<usize>, [f32; 3], f32, bool, Option<usize>)> {
+        self.corpses
+            .of_number(number)
+            .map(|corpse| {
+                let display = corpse.display();
+                (
+                    display.drawn,
+                    display.position,
+                    display.facing_degrees,
+                    display.stance_pools.is_some(),
+                    display.held_kind,
+                )
+            })
+            .collect()
     }
 
     /// M11-fix test/capture seam: the level's registry of dropped loot
@@ -17995,6 +18145,22 @@ impl GameScene {
             let below = drawn.iter().filter(|&&gone| gone < instance).count();
             body.drawn = Some(instance - below);
         }
+        // ⭐ `R4b`: сдвиг доходит и до ТРУПОВ. Их номер рисуемого тела указывает в тот же плотный
+        // список, и без этой петли фигура трупа после каждого `disappear` получала бы чужой
+        // трансформ — а `Scripts/acts/_bus_turn.act` делает `disappear` каждый ход. Записи у
+        // трупа своей нет и после `R4c` не будет, так что пересчитать её негде, кроме как здесь.
+        for corpse in self.corpses.iter_mut() {
+            let display = corpse.display_mut();
+            let Some(instance) = display.drawn else {
+                continue;
+            };
+            if drawn.binary_search(&instance).is_ok() {
+                display.drawn = None;
+                continue;
+            }
+            let below = drawn.iter().filter(|&&gone| gone < instance).count();
+            display.drawn = Some(instance - below);
+        }
         self.gpu = None;
     }
 
@@ -20267,6 +20433,55 @@ impl Body {
     pub fn placement(&self) -> &PopulationPlacement {
         &self.placement
     }
+}
+
+/// ⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как
+/// его записи не станет.**
+///
+/// `[ДИЗ 0x518C5B..0x518C63]` у оригинала это буквально один объект — узел показа, оставшийся в
+/// складе сцены без хозяина, застывший на движении №3 (`[ДИЗ 0x5823B0..0x5823B9]`). Логического
+/// состояния у трупа там нет вовсе, поэтому его здесь нет тоже: ни стороны, ни имени, ни здоровья,
+/// ни очков хода, ни склада — всё это читатели порта берут обходом общего списка, а общий список
+/// движка трупа не содержит.
+///
+/// # Пять полей = ТРИ разовых пуша пересборки
+///
+/// ⛔ **Это не выбор «что бы пригодилось», а перепись читателей.** У порта место, поза и предмет
+/// тела хранятся ДВАЖДЫ: логически здесь и в инстансах, собранных из `PreparedLevel::characters` —
+/// слепка ЗАГРУЗКИ. Пересборка уровня (её гоняет `Scripts/acts/_bus_turn.act` каждый ход на
+/// `china_town`) собирает инстансы заново, и сцена обязана переустановить три разовых пуша:
+/// [`GameScene::all_body_transforms`], [`GameScene::all_body_stance_pools`],
+/// [`GameScene::all_body_held_kinds`]. Все три ходят обходом общего списка ⇒ вместе со снятием
+/// записи (`R4c`) труп из них выпадет, и на следующей пересборке его фигура уедет туда, где тело
+/// стояло при загрузке.
+///
+/// | поле | какой пуш держит |
+/// |---|---|
+/// | [`Self::drawn`] | приёмник всех трёх — номер РИСУЕМОГО тела ([`GameScene::drawn_body`]) |
+/// | [`Self::position`], [`Self::facing_degrees`] | `set_character_transform_override` |
+/// | [`Self::stance_pools`] | `set_character_stance_pools_override` (`sub_449800`) |
+/// | [`Self::held_kind`] | `set_character_held_kind_override` (`sub_548020`) |
+///
+/// Снимаются они в момент смерти и больше не меняются — труп не ходит
+/// ([`GameScene::start_move_along`] отказывает мёртвому), не поворачивается, не меняет позу и
+/// ничего не берёт в руки. Единственная правка после смерти — сдвиг [`Self::drawn`], потому что
+/// список рисуемых тел ПЛОТНЫЙ и `disappear` вынимает из него элемент со сдвигом
+/// ([`GameScene::undraw_bodies`]).
+#[derive(Clone)]
+struct CorpseDisplay {
+    /// Номер этого трупа в `PreparedLevel::characters`, `None` — тело не рисовалось вовсе.
+    drawn: Option<usize>,
+    /// Где труп лежит. `[ДИЗ 0x582235..0x58229E]` место трупу назначает сама смерть, ДО развилки
+    /// по биту `0x200000`: пассажира вынимают из носителя и ставят на его клетку (`sub_547930`),
+    /// прочих доводит `sub_546990`/`sub_546CC0`.
+    position: [f32; 3],
+    /// Куда он смотрит — вторая половина того же пуша трансформа.
+    facing_degrees: f32,
+    /// Строка матрицы клипов, уже выбранная по стойке погибшего. `None` — тело, за которым не
+    /// стоит ни один вид (техника, торговец, несобравшийся скин).
+    stance_pools: Option<StancePools>,
+    /// Предмет в руке, каким его видел рендер в момент смерти.
+    held_kind: Option<usize>,
 }
 
 /// ⭐ **`R4a2`: связать каждого бойца отряда с ЕГО телом на этой карте — номером сущности.**
@@ -33638,6 +33853,233 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let dropped = scene.debug_world_drops().len();
         scene.retire_dead_body(index, false, None);
         assert_eq!(scene.debug_world_drops().len(), dropped);
+    }
+
+    /// ⭐ **`R4b`, тест 1: смерть на настоящей карте даёт трупу дом, и в доме лежит ВСЁ, что
+    /// назвала перепись читателей.**
+    ///
+    /// Каждое поле сверяется с независимо взятым значением — с тем, что сцена отвечает про тело
+    /// сама, — а не с константой. Поэтому дом, из которого убрали любое поле (или подставили в
+    /// него умолчание), здесь красный: номер рисуемого тела, место и поворот проверяются против
+    /// живых ответов до смерти, строка клипов — против [`GameScene::body_pools`], предмет в руке —
+    /// против [`GameScene::active_prop_kind`] после смерти.
+    #[test]
+    fn a_death_gives_the_corpse_a_home_carrying_every_rebuild_push() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Тело, которое РИСУЕТСЯ и за которым стоит вид: иначе половина полей дома законно пуста
+        // и проверка ничего не сторожит.
+        let index = scene
+            .body_numbers()
+            .find(|&number| scene.drawn_body(number).is_some() && scene.body_pools(number).is_some())
+            .expect("h_house ставит хотя бы одно рисуемое тело с набором клипов");
+        let drawn_before = scene.drawn_body(index).expect("тело рисуется");
+        let position_before = scene.body(index).position;
+        let facing_before = scene.body(index).facing_degrees;
+        assert!(
+            scene.debug_corpse_numbers().is_empty(),
+            "до первой смерти трупов нет"
+        );
+
+        scene.retire_dead_body(index, false, None);
+
+        assert_eq!(
+            scene.debug_corpse_numbers(),
+            vec![index],
+            "труп лёг в дом под тем номером, который тело носило при жизни"
+        );
+        let laid = scene.debug_corpse_display(index);
+        assert_eq!(laid.len(), 1, "ровно одна запись");
+        let (drawn, position, facing, has_pools, held_kind) = laid[0];
+        assert_eq!(drawn, Some(drawn_before), "номер рисуемого тела");
+        assert_eq!(position, position_before, "место, где труп лежит");
+        assert_eq!(facing, facing_before, "поворот");
+        assert!(has_pools, "строка матрицы клипов");
+        assert_eq!(
+            held_kind,
+            scene.active_prop_kind(index),
+            "предмет в руке — снятый ПОСЛЕ того, как вещи выпали (см. `lay_corpse`)"
+        );
+        // Второе замечание той же смерти дом не удваивает: сторож «раздевается ровно один раз».
+        scene.retire_dead_body(index, false, None);
+        assert_eq!(scene.debug_corpse_numbers(), vec![index]);
+    }
+
+    /// ⭐ **`R4b`, тест 2: вещи погибшего лежат НА ЗЕМЛЕ и достаются с земли, а не из трупа.**
+    ///
+    /// То есть дому трупа склад не нужен, и он его не несёт: `sub_582180` опустошает склад ДО
+    /// развилки по биту `0x200000` (`[ДИЗ 0x5822C6..0x58238B]` против `0x582399`).
+    #[test]
+    fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let index = scene
+            .bodies()
+            .find(|(_, body)| {
+                body.inventory
+                    .iter_group(crate::logic::death::Group::Everything)
+                    .count()
+                    > body
+                        .inventory
+                        .iter_group(crate::logic::death::Group::Implants)
+                        .count()
+            })
+            .map(|(number, _)| number)
+            .expect("h_house ставит тело, несущее не только импланты");
+
+        scene.retire_dead_body(index, false, None);
+
+        assert!(
+            scene.body(index).inventory.is_empty_of_items(),
+            "у трупа не осталось ничего: живого склада у него быть не может"
+        );
+        // Вещи лежат на земле под тем гексом, где тело упало, и достаются ОТТУДА — тем же
+        // `ground_entries_under`, которым их берёт клик по слоту земли.
+        let placement = scene.body(index).clone();
+        let on_the_ground = scene.ground_entries_under(&placement);
+        assert!(
+            !on_the_ground.is_empty(),
+            "выпавшее лежит на гексе, где тело упало"
+        );
+        let (entry, _) = on_the_ground[0].clone();
+        assert!(
+            scene.debug_world_drops().get(entry).is_some(),
+            "и живёт оно в складе земли, а не в кармане трупа"
+        );
+        // Дом трупа склада не несёт вовсе: спрашивать его не у кого и незачем.
+        let laid = scene.debug_corpse_display(index);
+        assert_eq!(laid.len(), 1, "труп в доме есть");
+    }
+
+    /// ⭐ **`R4b`, тест 3: судьба «ни трупа, ни показа» дома НЕ получает.**
+    ///
+    /// `[ДИЗ 0x582399..0x5823B9]` при взведённом `0x200000` смерть зовёт `sub_546430`, то есть
+    /// освобождает место в складе сцены; узла показа не остаётся, и класть в дом нечего. Вещи при
+    /// этом всё равно падают — соседний тест это и держит.
+    #[test]
+    fn a_torn_apart_body_gets_no_home_at_all() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let index = scene
+            .body_numbers()
+            .find(|&number| scene.drawn_body(number).is_some())
+            .expect("h_house ставит рисуемое тело");
+
+        scene.retire_dead_body(index, true, None);
+
+        assert_eq!(
+            scene.body(index).corpse,
+            Some(crate::logic::death::CorpseFate::RemovedFromScene)
+        );
+        assert!(
+            scene.debug_corpse_numbers().is_empty(),
+            "разорванное тело дома не получает"
+        );
+        assert!(
+            scene.debug_corpse_display(index).is_empty(),
+            "и по его номеру в доме пусто"
+        );
+    }
+
+    /// ⭐ **`R4b`: дом реально КОРМИТ пересборку, как только записи не стало.**
+    ///
+    /// Это тот самый шов, ради которого дом заведён ([`GameScene::orphaned_corpses`]): пока запись
+    /// жива, труп попадает в три сборщика обычным обходом и повторяться из дома не имеет права;
+    /// как только запись снята, всё то же самое приходит из дома. Здесь запись снимает
+    /// `disappear` — единственный путь порта, который сегодня до этого доводит (настоящая смерть
+    /// запись пока оставляет, её снимет `R4c`).
+    #[test]
+    fn once_the_record_is_gone_the_corpse_feeds_the_rebuild_from_its_home() {
+        use crate::logic::pol::world::ScriptWorld;
+
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let index = scene
+            .body_numbers()
+            .find(|&number| scene.drawn_body(number).is_some() && scene.body_pools(number).is_some())
+            .expect("h_house ставит рисуемое тело с набором клипов");
+        let sys_name = scene.body(index).sys_name.clone();
+        let position = scene.body(index).position;
+        let facing = scene.body(index).facing_degrees;
+
+        scene.retire_dead_body(index, false, None);
+        // Пока запись на месте, дом молчит: иначе рендер получил бы ДВА пуша на один и тот же
+        // номер рисуемого тела.
+        assert_eq!(scene.orphaned_corpses().count(), 0);
+
+        let removed = scene.disappear(&sys_name);
+        assert!(removed > 0, "исчезновение сняло запись");
+        assert!(scene.try_body(index).is_none(), "записи больше нет");
+
+        assert_eq!(
+            scene.orphaned_corpses().count(),
+            1,
+            "теперь труп осиротел, и дом обязан его отдать — вот этот обход и есть шов `R4c`"
+        );
+        // `disappear` у оригинала снимает и узел показа (`sub_5C6960` → `sub_546430`), поэтому
+        // рисовать этому трупу больше нечего — и дом честно отвечает «номера рисуемого тела нет».
+        // Всё остальное при этом на месте: место, поворот и строка клипов уцелели.
+        assert_eq!(
+            scene.debug_corpse_display(index),
+            vec![(None, position, facing, true, None)]
+        );
+    }
+
+    /// ⭐ **`R4b`: сдвиг плотного списка рисуемых тел доходит и до трупа.**
+    ///
+    /// Номер рисуемого тела указывает в `PreparedLevel::characters`, а тот плотный: `disappear`
+    /// вынимает из него элемент СО СДВИГОМ ([`GameScene::undraw_bodies`]). Без петли по дому труп
+    /// после каждого исчезновения получал бы чужой трансформ — а `_bus_turn.act` делает
+    /// `disappear` каждый ход.
+    #[test]
+    fn a_corpses_drawn_index_follows_the_shift_of_the_dense_list() {
+        use crate::logic::pol::world::ScriptWorld;
+
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Труп нужен ПОЗДНЕЕ в плотном списке, чем то, что исчезнет: сдвигается только хвост.
+        let mut drawn_bodies: Vec<(usize, usize)> = scene
+            .body_numbers()
+            .filter_map(|number| Some((number, scene.drawn_body(number)?)))
+            .collect();
+        drawn_bodies.sort_by_key(|&(_, drawn)| drawn);
+        let Some(&(victim, _)) = drawn_bodies.first() else {
+            return;
+        };
+        let victim_name = scene.body(victim).sys_name.clone();
+        let Some(&(corpse_number, corpse_drawn)) = drawn_bodies
+            .iter()
+            .find(|&&(number, _)| scene.body(number).sys_name != victim_name)
+        else {
+            return;
+        };
+
+        scene.retire_dead_body(corpse_number, false, None);
+        assert_eq!(
+            scene.debug_corpse_display(corpse_number)[0].0,
+            Some(corpse_drawn)
+        );
+
+        let removed = scene.disappear(&victim_name);
+        assert!(removed > 0);
+
+        let after_record = scene
+            .drawn_body(corpse_number)
+            .expect("труп всё ещё в записи: смерть её пока не снимает");
+        assert_eq!(
+            scene.debug_corpse_display(corpse_number)[0].0,
+            Some(after_record),
+            "дом обязан сдвинуться ровно так же, как запись"
+        );
+        assert!(
+            after_record < corpse_drawn,
+            "снятое тело стояло в списке РАНЬШЕ, значит хвост уехал вниз"
+        );
     }
 
     /// F7, the branch: the tear-apart bit changes the BODY's fate and nothing about the loot.
