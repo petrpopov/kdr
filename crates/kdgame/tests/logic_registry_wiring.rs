@@ -16,6 +16,7 @@
 
 use kdgame::level::scene::{Body, GameScene};
 use kdgame::logic::campaign;
+use kdgame::logic::death::DeathStrategy;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::registry::{
     Registry, ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, KIND_TRADER, KIND_VEHICLE, PLACE_ON_MAP,
@@ -755,4 +756,225 @@ fn dismissing_a_hero_through_real_frames_rewrites_the_entrys_own_word() {
     // Переписан РОВНО младший байт: вид и место у записи прежние.
     assert_eq!(word.kind(), KIND_PEOPLE, "вид записи не трогается");
     assert_eq!(word.place(), PLACE_ON_MAP, "место записи не трогается");
+}
+
+// ---------------------------------------------------------------------------------------------
+// ⭐ `R4c`: СМЕРТЬ СПРАШИВАЕТ СТРАТЕГИЮ ГИБЕЛИ и снимает запись.
+//
+// `[ДИЗ 0x518C04..0x518C16]` `sub_518BC0` зовёт слот 3 объекта по `начинка+0x2C` и берёт ответ в
+// `bl`; `[ДИЗ 0x518C28..0x518C63]` при ненулевом ответе — `mov ecx, 0x70F648; call 0x51F590`, то
+// есть обнуление слота реестра и удаляющий деструктор. У человека `sub_582180` отвечает `1`
+// (`[ДИЗ 0x5823BB: mov al,1]`), у одичавшей машины `sub_582050` — `0` (`[ДИЗ 0x582164: xor al,al]`).
+//
+// Ни один тест ниже не зовёт `erase`: номер освобождает НАСТОЯЩАЯ смерть, а занимает его
+// настоящий `spawnz` из очереди актов.
+// ---------------------------------------------------------------------------------------------
+
+/// ⭐ **Человек погиб — запись ушла, номер достался следующему созданному телу, труп на месте.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении** («смерть запись оставляет»): мёртвое тело так и лежало бы в
+/// своём слоте, номер никому бы не достался, и первая же проверка про нового жильца провалилась бы.
+/// ⛔ **КРАСНЕЕТ и на «всегда удалять» соседнего теста** — там ветка обратная.
+///
+/// Номер погибшего — это ПЕРВАЯ дырка снизу (`[ДИЗ 0x516EB7..0x516ECC]`: поиск свободного слота
+/// идёт с единицы), поэтому в жертвы берётся тело с наименьшим номером, кроме бойца отряда: все
+/// слоты под ним заняты, значит следующий `add` обязан отдать именно его.
+#[test]
+fn a_dead_humans_number_is_handed_to_the_next_body_and_the_corpse_stays() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4c_reuse = context(h_house,0) : spawnz(specops).\n",
+    ) else {
+        return;
+    };
+    let Some((victim, victim_name)) = scene
+        .bodies()
+        .filter(|(_, placement)| {
+            placement.section == Section::People && placement.team != PLAYER_TEAM
+        })
+        .map(|(number, placement)| (number, placement.sys_name.clone()))
+        .min_by_key(|&(number, _)| number)
+    else {
+        return;
+    };
+    let fell_at = scene.body(victim).position;
+    let alive_before = scene.bodies().count();
+    assert!(
+        scene.debug_corpse_numbers().is_empty(),
+        "до первой смерти трупов нет"
+    );
+
+    scene.debug_kill_body(victim, None);
+
+    assert!(
+        scene.try_body(victim).is_none(),
+        "стратегия человека отвечает 1 -- слот #{victim} обязан обнулиться"
+    );
+    assert_eq!(
+        scene.bodies().count(),
+        alive_before - 1,
+        "из общего списка ушла ровно одна запись"
+    );
+    assert_eq!(
+        scene.debug_corpse_numbers(),
+        vec![victim],
+        "труп остался лежать под своим прежним номером"
+    );
+
+    // Номер выдаётся заново — настоящим `spawnz` из очереди актов.
+    let mut retaken = None;
+    for _ in 0..60 {
+        run_frames(&mut scene, 1);
+        if let Some(placement) = scene.try_body(victim) {
+            retaken = Some(placement.sys_name.clone());
+            break;
+        }
+    }
+    let Some(tenant) = retaken else {
+        panic!("номер #{victim} так и не достался новому телу: проверять нечего");
+    };
+    assert_ne!(
+        tenant, victim_name,
+        "по номеру #{victim} стоит НОВОЕ тело, а не воскресшее старое"
+    );
+    // ...и труп при этом на месте, со своим собственным местом, а не с местом нового жильца.
+    let laid = scene.debug_corpse_display(victim);
+    assert_eq!(laid.len(), 1, "труп никем не затёрт и не удвоен");
+    assert_eq!(laid[0].1, fell_at, "в доме лежит место ТРУПА");
+}
+
+/// ⭐ **Стратегия, которая отказывается, запись НЕ отдаёт — и это одна проверка на обе мутации.**
+///
+/// ⛔ **КРАСНЕЕТ на «всегда удалять»**: машина с [`DeathStrategy::FeralCar`] исчезла бы из общего
+/// списка.
+/// ⛔ **КРАСНЕЕТ на «никогда не удалять»**: человек рядом, на той же карте и той же смертью,
+/// обязан из списка уйти.
+///
+/// Обе половины стоят в одном тесте нарочно: правило «всегда» и правило «никогда» ловятся им
+/// поодиночке, а вместе они и есть то, что задача переносит — ЛОГИЧЕСКИЙ ответ обработчика.
+#[test]
+fn only_the_strategy_that_refuses_keeps_its_entry() {
+    let Some(mut scene) = h_house() else {
+        return;
+    };
+    let Some(machine) = scene
+        .bodies()
+        .find(|(_, placement)| placement.section == Section::Vehicles)
+        .map(|(number, _)| number)
+    else {
+        panic!("на `h_house` больше нет техники -- тест снялся с якоря");
+    };
+    let Some(person) = scene
+        .bodies()
+        .find(|(number, placement)| *number != machine && placement.section == Section::People)
+        .map(|(number, _)| number)
+    else {
+        return;
+    };
+    let machine_word = scene
+        .entities()
+        .entry(machine)
+        .expect("техника лежит в реестре")
+        .word();
+    assert_eq!(machine_word.kind(), KIND_VEHICLE, "это запись техники");
+
+    // «Одичавшая» машина: у оригинала стратегию подменяют на ЖИВОЙ сущности (`sub_51FB70`), и
+    // писателя у порта нет -- см. доку `GameScene::debug_set_death_strategy`.
+    scene.debug_set_death_strategy(machine, DeathStrategy::FeralCar);
+    assert!(
+        !DeathStrategy::FeralCar.erases_the_registry_entry(),
+        "sub_582050 отвечает 0 -- иначе тест мерил бы не ту ветку"
+    );
+
+    scene.debug_kill_body(machine, None);
+    scene.debug_kill_body(person, None);
+
+    assert!(
+        scene.try_body(machine).is_some(),
+        "стратегия ответила 0, а запись #{machine} всё равно снята"
+    );
+    assert_eq!(
+        scene
+            .entities()
+            .entry(machine)
+            .expect("запись на месте")
+            .word(),
+        machine_word,
+        "запись отказавшей стратегии остаётся ТОЙ ЖЕ: слово вида не трогается"
+    );
+    assert!(
+        scene.try_body(person).is_none(),
+        "стратегия человека ответила 1, а запись #{person} осталась"
+    );
+    // Склад опустошается ДО развилки, поэтому вещи падают у обоих (`[ДИЗ 0x5822C6..0x58238B]`
+    // против `0x582399`) -- отказ касается ровно записи реестра, и ничего больше.
+    assert!(
+        !scene.debug_world_drops().is_empty(),
+        "оба обхода склада стоят до ответа стратегии"
+    );
+}
+
+/// ⭐ **Новый жилец номера, освобождённого СМЕРТЬЮ, не наследует бойца отряда.**
+///
+/// Тот же дефект и та же дверь ([`GameScene::forget_body_number`]), что уже проверены для
+/// исчезновения, — но приходит к ней теперь и смерть. ⛔ **КРАСНЕЕТ, если смерть зовёт `erase`
+/// мимо этой двери**: `SquadMember::body` остался бы указывать в слот, за которым стоит чужое
+/// тело, и `Squad::adopt_poses` увёз бы на следующую карту чужую позу.
+///
+/// Кампания своя, из одного объявления: в поставке нет акта, который убивал бы тело отряда.
+#[test]
+fn a_number_freed_by_a_death_does_not_hand_the_squad_member_to_its_new_tenant() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4c_squad = context(h_house,0) : spawnz(specops).\n",
+    ) else {
+        return;
+    };
+    let number = scene
+        .squad()
+        .members
+        .first()
+        .and_then(|member| member.body)
+        .expect("на `h_house` отряд из одного бойца, и тело ему уже выдано");
+    assert_eq!(
+        scene.body(number).sys_name,
+        "player",
+        "боец отряда связан не со своим телом -- проверка мерила бы пустоту"
+    );
+
+    scene.debug_kill_body(number, None);
+    assert!(
+        scene.try_body(number).is_none(),
+        "смерть обязана снять запись, иначе номер не освободится"
+    );
+
+    let mut retaken = false;
+    for _ in 0..60 {
+        run_frames(&mut scene, 1);
+        if scene.try_body(number).is_some() {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{number} так и не достался новому телу: проверять нечего"
+    );
+
+    let member = scene
+        .squad()
+        .members
+        .first()
+        .cloned()
+        .expect("боец на месте");
+    assert_eq!(
+        member.person, "player",
+        "смерть тела отряд не распускает -- уходит только связь с телом"
+    );
+    assert_eq!(
+        member.body,
+        None,
+        "боец отряда держит номер #{number}, за которым теперь стоит {:?}",
+        scene.body(number).sys_name
+    );
 }
