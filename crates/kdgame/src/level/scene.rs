@@ -718,13 +718,18 @@ pub struct GameScene {
     /// [`Self::handle_tactical_click`]'s "cannot select" refusal line -- that one is throttled a
     /// different way, see [`Self::refused_selection_diagnostics`]'s own doc.
     selection_diagnostics: bool,
-    /// M5.4: which [`Self::population_placements`] indices [`Self::handle_tactical_click`] has
-    /// already printed a "cannot select" refusal for -- so idly hovering/clicking the SAME
-    /// forbidden body over and over (normal while scouting a level in `possess_any == false`
-    /// tactical mode) prints the reason ONCE, not once per click, while a genuinely NEW refused
-    /// body still gets its own line. Cleared by nothing on purpose: a refusal reason for a given
-    /// body never changes mid-session (team is fixed at load time, and `possess_any` flipping would
-    /// make the click SUCCEED, not refuse again) -- so there is nothing to invalidate this against.
+    /// M5.4: which НОМЕРА СУЩНОСТЕЙ [`Self::handle_tactical_click`] has already printed a
+    /// "cannot select" refusal for -- so idly hovering/clicking the SAME forbidden body over and
+    /// over (normal while scouting a level in `possess_any == false` tactical mode) prints the
+    /// reason ONCE, not once per click, while a genuinely NEW refused body still gets its own line.
+    ///
+    /// ⚠️ **`R4a1b`: «причина отказа за сессию не меняется» — снятая правда.** Держалась она на
+    /// том, что номер тела принадлежал одному телу до конца уровня. Теперь номер освобождается
+    /// (`disappear`) и выдаётся заново `[ДИЗ 0x516EB7..0x516ECC]`, а новый жилец слота может быть
+    /// другой команды — поэтому чистится при освобождении номера
+    /// ([`GameScene::forget_body_number`]). Внутри жизни ОДНОГО тела прежнее рассуждение в силе:
+    /// команда фиксируется на загрузке, а `possess_any` заставил бы клик пройти, а не отказать
+    /// заново.
     refused_selection_diagnostics: BTreeSet<usize>,
     /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
     /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
@@ -4059,6 +4064,12 @@ impl GameScene {
     /// when a walk BEGINS (`0x456734 divss`, `logic/movement.rs`'s module doc), reading the global
     /// once. A walk in flight keeps the timing it started with in both builds; only walks that start
     /// after the change get the new number.
+    ///
+    /// ⭐ **`R4a1b`: ЕДИНСТВЕННОЕ место, которое ходит по хранилищу мимо [`Self::bodies`], и это
+    /// нарочно.** Обход реестра выдаёт только тела, которые на карте ЕСТЬ, а `anispeed` —
+    /// настройка приложения (`sub_4AD680`), она меняет скорость клипов у всех, включая тело,
+    /// снятое `disappear` и ещё лежащее в своём слоте до `R4c`. Выдай такому телу прежнюю
+    /// скорость, и оно вернулось бы на карту рассинхронизированным. Поэтому здесь — весь массив.
     fn rescale_walk_speeds(&mut self, old: f32, new: f32) {
         // Written as a positive test so a NaN on either side falls through to the early return
         // rather than scaling every body by a NaN.
@@ -4482,9 +4493,8 @@ impl GameScene {
     ///
     /// Номера `number` на этой карте нет.
     pub fn body_mut(&mut self, number: usize) -> &mut PopulationPlacement {
-        let complaint = Self::no_such_body(number);
         self.try_body_mut(number)
-            .unwrap_or_else(|| panic!("{complaint}"))
+            .unwrap_or_else(|| panic!("{}", Self::no_such_body(number)))
     }
 
     /// Тело по номеру, либо `None` — для номера вне массива и для освободившегося слота.
@@ -4554,6 +4564,25 @@ impl GameScene {
         self.entities
             .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
             .map(|(number, _)| number)
+    }
+
+    /// ⛔ **Всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ и что не переживает освобождение слота.**
+    ///
+    /// `[ДИЗ 0x516EB7..0x516ECC]` добавление отдаёт ПЕРВЫЙ СВОБОДНЫЙ слот, то есть номер
+    /// освободившегося тела достаётся следующему созданному. У оригинала наследовать нечего:
+    /// три хранилища ниже — порт-сторонние (у движка это поля самой сущности либо их нет вовсе),
+    /// и они пережили бы своего жильца, потому что ключ у них общий с новым.
+    ///
+    /// ⚡ Достижимо в живой игре: на `china_town` `_bus_turn.act` каждый ход делает
+    /// `disappear` двух автобусов и `spawnz` двух новых, так что номера переиспользуются
+    /// каждый ход.
+    ///
+    /// [`Self::selected`] чистится отдельно (там не множество, а один номер), а вот тело в
+    /// хранилище до `R4c` остаётся лежать помеченным — см. [`GameScene::disappear`].
+    fn forget_body_number(&mut self, number: usize) {
+        self.facing_pushes.remove(&number);
+        self.refused_selection_diagnostics.remove(&number);
+        self.sweep_origin.remove(&number);
     }
 
     /// ⭐ `R3`: общий список сущностей этой карты — [`Self::entities`], только на чтение.
@@ -18164,6 +18193,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if self.selected.is_some_and(|index| bodies.contains(&index)) {
             self.selected = None;
         }
+        for &number in &bodies {
+            self.forget_body_number(number);
+        }
         self.undraw_bodies(&bodies);
         eprintln!(
             "kdr level {}: disappear({sys_id}) -- {} body(ies) taken off the level",
@@ -20172,19 +20204,36 @@ impl BodiesByNumber {
         drawn: &[Option<usize>],
         trader_stock: &mut BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
     ) {
-        for (_, entry) in pass.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE) {
+        // Пустой реестр сцены — это ЗАГРУЗКА карты: тогда `add` отдаёт `1, 2, 3, …`, а проход
+        // сложил свой реестр тем же `add` из пустого, так что его слоты — те же `1, 2, 3, …`.
+        // Совпадение держит весь блок `R4a1` («номер тела ровно на один больше прежнего места в
+        // списке»), а вот скриптовая расстановка на живой карте его не имеет и иметь не должна:
+        // ей достаются ОСВОБОДИВШИЕСЯ номера. Отсюда и условие.
+        let onto_empty_scene = entities.occupied() == 0;
+        for (slot, entry) in pass.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+        {
             let index = *entry.payload();
             let number = entities.add(entry.word(), ());
-            self.placements[number] = placements
-                .get_mut(index)
-                .and_then(Option::take)
-                .map(Some)
-                .expect("запись прохода указывает на тело, которого в его списке нет");
+            debug_assert!(
+                !onto_empty_scene || number == slot,
+                "загрузка карты выдала телу номер {number}, а в реестре прохода оно лежит в слоте \
+                 {slot}: два края одной нумерации разошлись"
+            );
+            self.placements[number] = Some(
+                placements
+                    .get_mut(index)
+                    .and_then(Option::take)
+                    .expect("запись прохода указывает на тело, которого в его списке нет"),
+            );
             self.drawn[number] = drawn.get(index).copied().flatten();
             self.stance_pools[number] = stance_pools.get_mut(index).and_then(Option::take);
-            if let Some(stock) = trader_stock.remove(&index) {
-                self.trader_stock.insert(number, stock);
-            }
+            // ⛔ Товар присваивается БЕЗУСЛОВНО, как и три хранилища выше. Записью «только если
+            // есть» слот, освобождённый исчезновением торговца и выданный заново, донашивал бы
+            // товар прежнего жильца, и обычное тело становилось бы прилавком.
+            match trader_stock.remove(&index) {
+                Some(stock) => self.trader_stock.insert(number, stock),
+                None => self.trader_stock.remove(&number),
+            };
         }
     }
 }
