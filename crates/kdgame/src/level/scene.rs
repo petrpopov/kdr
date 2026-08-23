@@ -10615,13 +10615,24 @@ impl GameScene {
                 }
                 Some((drawn, wanted))
             })
-            // ⭐ `R4b`: труп без записи берёт свой предмет из дома — [`Self::orphaned_corpses`].
+            // ⭐ `R4b`: у трупа в руке НИЧЕГО, и это не поле дома, а следствие.
+            //
+            // `[ДИЗ 0x5822C6..0x58238B]` оба обхода склада стоят ДО развилки по биту `0x200000`
+            // (`0x582399`), то есть к моменту, когда труп ложится, склад пуст —
+            // [`Self::active_prop_kind`] по пустому складу отвечает `None` и ответить иначе не
+            // может. Хранить в доме поле, которое всегда `None`, значило бы завести поле, которое
+            // ничего не значит; здесь стоит сам ответ, а сторожит его
+            // `a_death_gives_the_corpse_a_home_carrying_every_rebuild_push`.
+            //
+            // ⚠️ Оригинал `sub_548020` на пути смерти не зовёт вовсе, так что его модель остаётся
+            // с оружием в руке. Расхождение записано в `oracle/KNOWN_DIVERGENCES.md`; здесь
+            // сохраняется СЕГОДНЯШНЕЕ поведение порта — его меняет `R4d`, не эта задача.
             .chain(self.orphaned_corpses().filter_map(|display| {
                 let drawn = display.drawn?;
-                if self.prepared.characters.get(drawn)?.held_kind == display.held_kind {
+                if self.prepared.characters.get(drawn)?.held_kind.is_none() {
                     return None;
                 }
-                Some((drawn, display.held_kind))
+                Some((drawn, None))
             }))
             .collect()
     }
@@ -15549,7 +15560,6 @@ impl GameScene {
             position,
             facing_degrees,
             stance_pools,
-            held_kind: self.active_prop_kind(index),
         };
         self.corpses.lay(index, display);
     }
@@ -15580,7 +15590,6 @@ impl GameScene {
                     display.position,
                     display.facing_degrees,
                     display.stance_pools.is_some(),
-                    display.held_kind,
                 )
             })
             .collect()
@@ -20440,7 +20449,7 @@ impl Body {
 /// ни очков хода, ни склада — всё это читатели порта берут обходом общего списка, а общий список
 /// движка трупа не содержит.
 ///
-/// # Пять полей = ТРИ разовых пуша пересборки
+/// # Четыре поля = ТРИ разовых пуша пересборки
 ///
 /// ⛔ **Это не выбор «что бы пригодилось», а перепись читателей.** У порта место, поза и предмет
 /// тела хранятся ДВАЖДЫ: логически здесь и в инстансах, собранных из `PreparedLevel::characters` —
@@ -20456,7 +20465,14 @@ impl Body {
 /// | [`Self::drawn`] | приёмник всех трёх — номер РИСУЕМОГО тела ([`GameScene::drawn_body`]) |
 /// | [`Self::position`], [`Self::facing_degrees`] | `set_character_transform_override` |
 /// | [`Self::stance_pools`] | `set_character_stance_pools_override` (`sub_449800`) |
-/// | [`Self::held_kind`] | `set_character_held_kind_override` (`sub_548020`) |
+///
+/// ⛔ **Предмета в руке здесь НЕТ, и это результат проверки мутацией, а не забывчивость.**
+/// Третий пуш (`set_character_held_kind_override`, `sub_548020`) у трупа всегда «ничего»:
+/// `[ДИЗ 0x5822C6..0x58238B]` оба обхода склада стоят ДО развилки по биту `0x200000`
+/// (`0x582399`), так что к моменту, когда труп ложится, склад пуст и
+/// [`GameScene::active_prop_kind`] по нему отвечает `None` — ответить иначе он не может. Поле,
+/// которое всегда `None`, ничего не несёт и ничем не сторожится (мутация его не роняет), поэтому
+/// сам ответ стоит на месте чтения — в [`GameScene::all_body_held_kinds`].
 ///
 /// Снимаются они в момент смерти и больше не меняются — труп не ходит
 /// ([`GameScene::start_move_along`] отказывает мёртвому), не поворачивается, не меняет позу и
@@ -20476,14 +20492,12 @@ struct CorpseDisplay {
     /// Строка матрицы клипов, уже выбранная по стойке погибшего. `None` — тело, за которым не
     /// стоит ни один вид (техника, торговец, несобравшийся скин).
     stance_pools: Option<StancePools>,
-    /// Предмет в руке, каким его видел рендер в момент смерти.
-    held_kind: Option<usize>,
 }
 
 /// ⭐ `R4b`: тот же показ трупа, но без клипов уровня — вид, в котором дом виден СНАРУЖИ
 /// ([`GameScene::debug_corpse_display`]): `(номер рисуемого тела, место, поворот, есть ли строка
-/// клипов, предмет в руке)`. Сам [`CorpseDisplay`] наружу не выходит: в нём лежат клипы.
-pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool, Option<usize>);
+/// клипов)`. Сам [`CorpseDisplay`] наружу не выходит: в нём лежат клипы.
+pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool);
 
 /// ⭐ **`R4a2`: связать каждого бойца отряда с ЕГО телом на этой карте — номером сущности.**
 ///
@@ -33894,15 +33908,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         let laid = scene.debug_corpse_display(index);
         assert_eq!(laid.len(), 1, "ровно одна запись");
-        let (drawn, position, facing, has_pools, held_kind) = laid[0];
+        let (drawn, position, facing, has_pools) = laid[0];
         assert_eq!(drawn, Some(drawn_before), "номер рисуемого тела");
         assert_eq!(position, position_before, "место, где труп лежит");
         assert_eq!(facing, facing_before, "поворот");
         assert!(has_pools, "строка матрицы клипов");
+        // ...и ПЯТОГО поля в доме нет нарочно: предмет в руке у трупа не может быть ничем, кроме
+        // «ничего», — склад опустошён раньше, чем труп лёг ([`CorpseDisplay`]'s own doc). Поле,
+        // которое всегда `None`, дом не несёт; вот сам ответ, и он сторожит это утверждение.
         assert_eq!(
-            held_kind,
             scene.active_prop_kind(index),
-            "предмет в руке — снятый ПОСЛЕ того, как вещи выпали (см. `lay_corpse`)"
+            None,
+            "у трупа склад пуст, значит и в руке ничего"
         );
         // Второе замечание той же смерти дом не удваивает: сторож «раздевается ровно один раз».
         scene.retire_dead_body(index, false, None);
@@ -34030,7 +34047,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Всё остальное при этом на месте: место, поворот и строка клипов уцелели.
         assert_eq!(
             scene.debug_corpse_display(index),
-            vec![(None, position, facing, true, None)]
+            vec![(None, position, facing, true)]
         );
     }
 
