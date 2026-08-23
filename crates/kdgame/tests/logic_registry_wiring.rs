@@ -498,7 +498,11 @@ fn a_reused_number_does_not_inherit_the_previous_tenants_ai_leaf() {
         .filter(|(_, placement)| names.contains(&placement.sys_name.as_str()))
         .map(|(number, _)| number)
         .collect();
-    assert_eq!(doomed.len(), 7, "recon-script-09 §6.2: сцена уносит семерых");
+    assert_eq!(
+        doomed.len(),
+        7,
+        "recon-script-09 §6.2: сцена уносит семерых"
+    );
 
     // Ход игрока сдан — думать начинает сторона врага, и она заводит лист на каждое своё тело.
     scene.debug_end_turn();
@@ -591,13 +595,19 @@ fn a_squad_member_lets_go_of_a_number_that_is_handed_out_again() {
         "номер #{number} так и не достался новому телу: проверять нечего"
     );
 
-    let member = scene.squad().members.first().cloned().expect("боец на месте");
+    let member = scene
+        .squad()
+        .members
+        .first()
+        .cloned()
+        .expect("боец на месте");
     assert_eq!(
         member.person, "player",
         "исчезновение тела отряд не распускает -- уходит только связь с телом"
     );
     assert_eq!(
-        member.body, None,
+        member.body,
+        None,
         "боец отряда держит номер #{number}, за которым теперь стоит {:?}: на следующую карту \
          уедет поза чужого тела",
         scene.body(number).sys_name

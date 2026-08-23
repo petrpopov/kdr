@@ -21652,8 +21652,9 @@ fn load_population(
         species: BTreeMap::new(),
     };
     // M5.9: parallel to `placements` -- `None` for every body that never resolves a species (a
-    // vehicle, a trader, a failed skin), filled in the people loop below. `GameScene::stance_pools`
-    // is what this becomes; see `BodyPools`'s own doc for why the level keeps both blocks.
+    // vehicle, a trader, a failed skin), filled in the people loop below. ⭐ `R4a2`: это становится
+    // полем `Body::stance_pools` ВНУТРИ записи реестра, а не отдельным хранилищем сцены; кладёт его
+    // туда `seat_bodies`. См. `BodyPools` — там про то, зачем уровень держит оба блока póз.
     let mut stance_pools: Vec<Option<BodyPools>> = (0..placements.len()).map(|_| None).collect();
     let mut characters: Vec<PlacedCharacterInstance> = Vec::new();
     // ⛔ `placements[i]` и `characters[i]` — НЕ одно и то же тело: торговцы и всякий сбой резолва
@@ -22315,7 +22316,8 @@ struct ClipCaches {
 /// `Simple Stand` block (every pool this loader has resolved since M4.9); `crouch` is the `Sit`
 /// block, resolved by the identical machinery one stance index over.
 ///
-/// Kept for the whole level (`GameScene::stance_pools`), not consumed at load: a live stance change
+/// Kept for the whole level (⭐ `R4a2`: полем `Body::stance_pools` внутри записи реестра, а не
+/// отдельным хранилищем сцены), not consumed at load: a live stance change
 /// (`sub_449800`) is exactly "hand the renderer the OTHER one of these two", and re-resolving a
 /// species file mid-frame is not something this scene is set up to do.
 #[derive(Clone)]

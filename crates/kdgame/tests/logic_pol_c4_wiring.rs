@@ -108,8 +108,11 @@ fn run_frames_answering(scene: &mut GameScene, frames: usize, yes: bool) {
     }
 }
 
-/// How many bodies are IN the game right now — a body `disappear(X)` took off the level is not one,
-/// and neither is a corpse ([`GameScene::population_placements`] keeps both).
+/// How many bodies are IN the game right now — a corpse is not one.
+///
+/// ⭐ `R4a2`: тела, которое `disappear(X)` унёс с карты, в обходе уже НЕТ вовсе — слот реестра
+/// освобождается вместе с телом. Отсеивать остаётся только труп: он лежит в своей записи
+/// помеченным ([`GameScene::bodies`] его выдаёт, [`PopulationPlacement::is_gone`] отвечает «да»).
 fn standing(scene: &GameScene) -> usize {
     scene
         .bodies()

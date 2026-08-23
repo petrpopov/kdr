@@ -100,7 +100,8 @@ impl MoveGait {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScriptMove {
     /// Which body is walking. ≙ the act's `+68` (`HumanEntity*`); in this port a body is an index
-    /// into `crate::level::scene::GameScene::population_placements`.
+    /// НОМЕР СУЩНОСТИ этого тела (`R4a1`) — индекс слота
+    /// `crate::logic::registry::Registry`, он же ключ `crate::level::scene::GameScene::body`.
     pub body: usize,
     /// ≙ the act's `+60` — the gait the body had before the verb overwrote it.
     pub saved_gait: Gait,
