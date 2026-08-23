@@ -1986,13 +1986,19 @@ pub struct PopulationPlacement {
     /// body this port tracks no health for keeps forever.
     ///
     /// This is the "the body is dead and empty" state [`GameScene::retire_dead_body`]'s own doc
-    /// asks for: the entity number survives (every id in this scene is one, and renumbering would
-    /// break picking, occupancy and the AI's rosters at once), but the inventory is gone into
-    /// [`GameScene::world_drops`] and the fate says whether the original would have left a corpse
-    /// standing there at all.
+    /// asks for: the inventory is gone into [`GameScene::world_drops`] and the fate says whether
+    /// the original would have left a corpse standing there at all.
     ///
     /// It is also the idempotence guard: a body is stripped exactly once, however many times
     /// something notices it is dead.
+    ///
+    /// ⭐ **`R4c`: у тела с СОГЛАСИВШЕЙСЯ стратегией гибели этого поля больше никто не увидит** —
+    /// смерть снимает запись целиком (`[ДИЗ 0x518C28..0x518C63]`), и вместе с ней исчезает и это
+    /// поле. Прежняя оговорка «номер сущности при этом остаётся» была правдой ровно про порт до
+    /// `R4c`; у оригинала номер освобождается сразу и достаётся следующему созданному телу.
+    /// Живым сторожем поле остаётся для стратегии, которая отдавать слот ОТКАЗАЛАСЬ
+    /// ([`crate::logic::death::DeathStrategy::FeralCar`]): такая сущность после гибели лежит в
+    /// реестре дальше, и второе замечание её смерти обязано ничего не делать.
     pub corpse: Option<crate::logic::death::CorpseFate>,
     /// The body's biography — what `HeroInfoScreen`'s `content` textbox shows.
     pub description: String,
@@ -19283,6 +19289,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// The test that `debug_kill_body` leaves behind is why this asks for
     /// [`PopulationPlacement::corpse`] as well as [`Self::is_gone`]: the death seam lays a corpse
     /// without emptying the HP pool, and `is_gone` is the HP question.
+    ///
+    /// ⭐ `R4c`: у погибшего человека сюда доходить уже нечему — смерть снимает его запись, и
+    /// обход его не выдаёт вовсе. Проверка по `corpse` остаётся живой для сущности, чья стратегия
+    /// гибели слот отдавать ОТКАЗАЛАСЬ ([`crate::logic::death::DeathStrategy::FeralCar`]): она
+    /// после гибели лежит в реестре дальше, и `sub_5C6A50` выдал бы её.
     fn entity_position(&self, sys_id: &str) -> Option<[f32; 3]> {
         let index = self
             .bodies()
