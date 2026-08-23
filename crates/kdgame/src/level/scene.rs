@@ -3443,11 +3443,6 @@ impl GameScene {
                 &pass_drawn,
                 &mut pass_stock,
             );
-            debug_assert!(
-                pass_stock.is_empty(),
-                "товар остался у тела, которого нет в реестре прохода: {:?}",
-                pass_stock.keys().collect::<Vec<_>>()
-            );
             let placed_anyone = !population.characters.is_empty();
             if placed_anyone {
                 assembly.prepared = assembly
@@ -20399,6 +20394,22 @@ fn bind_squad_bodies(squad: &mut Squad, entities: &registry::Registry<Body>) {
 /// Проход обходится РЕЕСТРОМ прохода, а не своим списком: у оригинала обе расстановки
 /// (`sub_549BC0` и `sub_54B490`) кончаются фабрикой `EntityBuilder`, а та — регистрацией, так что
 /// порядок выдачи номеров задаёт именно реестр.
+///
+/// # ⛔ `R4a2b`: рассинхрон индексов прохода — ОТКАЗ, а не тихая потеря
+///
+/// Четыре входа ниже нумерованы ОДНИМ и тем же индексом прохода, и до `R4a2b` его сверял ровно
+/// один из них: размещение бралось через `expect`, а рисуемый индекс, наборы поз и товар при
+/// индексе за границей своего списка тихо отвечали `None`. Тело садилось бы невидимым и без
+/// наборов поз — тот самый класс «фигурка стоит, а логика идёт», который гейт не видит.
+///
+/// Поэтому граница проверяется у всех четырёх, а `None` ВНУТРИ списка остаётся законным ответом:
+/// у тела действительно может не быть ни фигуры (торговец, несобравшийся скин), ни наборов поз
+/// (не человек), ни товара (не торговец). Разница между «в списке лежит `None`» и «списка на этот
+/// индекс не хватило» и есть то, что здесь разделяется.
+///
+/// # Паника
+///
+/// Индекс прохода за границей любого из четырёх списков, либо размещение уже забрали.
 fn seat_bodies(
     entities: &mut registry::Registry<Body>,
     pass: &registry::Registry<usize>,
@@ -20419,13 +20430,22 @@ fn seat_bodies(
         // присваивания по номеру исчезли вместе со вторым хозяином, а с ними и оговорка «товар
         // присваивается безусловно, иначе новый жилец донашивал бы прилавок прежнего»: донашивать
         // теперь нечего — слот освобождается вместе со всей нагрузкой.
+        // ⛔ `R4a2b`: граница сверяется у ВСЕХ ЧЕТЫРЁХ списков, а не у одного. Тихий `None` от
+        // короткого списка дал бы невидимое тело без наборов поз вместо отказа.
+        assert!(
+            index < placements.len() && index < stance_pools.len() && index < drawn.len(),
+            "запись прохода (слот {slot}) указывает на тело №{index}, а списки прохода короче: \
+             размещений {}, наборов поз {}, рисуемых {}",
+            placements.len(),
+            stance_pools.len(),
+            drawn.len()
+        );
         let body = Body {
-            placement: placements
-                .get_mut(index)
-                .and_then(Option::take)
-                .expect("запись прохода указывает на тело, которого в его списке нет"),
-            drawn: drawn.get(index).copied().flatten(),
-            stance_pools: stance_pools.get_mut(index).and_then(Option::take),
+            placement: placements[index].take().unwrap_or_else(|| {
+                panic!("тело №{index} уже забрали: реестр прохода выдал его дважды")
+            }),
+            drawn: drawn[index],
+            stance_pools: stance_pools[index].take(),
             stock: trader_stock.remove(&index),
         };
         let number = entities.add(entry.word(), body);
@@ -20435,6 +20455,15 @@ fn seat_bodies(
              {slot}: два края одной нумерации разошлись"
         );
     }
+    // ⭐ `R4a2b`: товар, за которым не пришло тело, — тот же рассинхрон, и проверяется он ЗДЕСЬ, а
+    // не у одного из двух вызывающих. До задачи `debug_assert` стоял только на пути загрузки
+    // (`GameScene::load`), а скриптовая расстановка (`GameScene::script_spawn`) молча теряла бы
+    // прилавок.
+    debug_assert!(
+        trader_stock.is_empty(),
+        "товар остался у тела, которого нет в реестре прохода: {:?}",
+        trader_stock.keys().collect::<Vec<_>>()
+    );
 }
 
 /// Result of [`load_population`]: every distinct skin+material set the level's population needs,
