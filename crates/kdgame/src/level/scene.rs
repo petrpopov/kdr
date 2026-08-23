@@ -1222,7 +1222,7 @@ pub struct GameScene {
     purse: crate::logic::trade::Purse,
     /// M8/B3-3: что имеет на продажу каждый посаженный торговец -- `crate::logic::trade::assortment`'s
     /// roll, threaded up from [`load_population`] (`PopulationAssembly::trader_stock`'s own doc).
-    /// Keyed the same way that field is: an index into [`Self::population_placements`].
+    /// Keyed the same way that field is: НОМЕРОМ СУЩНОСТИ (`R4a1`).
     trader_stock: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
     /// M8/B3-3: `Scripts/interface/TradeSlots.txt`, memoized the same way
     /// [`Self::inventory_slot_table`] is -- see that field's own doc, `dword_7111F0` serves both
@@ -2011,12 +2011,15 @@ pub struct PopulationPlacement {
     ///
     /// # Why a flag rather than an actual removal
     ///
-    /// The original really does erase the entity. This port's
-    /// [`GameScene::population_placements`] is addressed by INDEX from a dozen places at once
-    /// (`selected`, the active walk, the turn ring, the AI rosters, the render list, the drawn
-    /// instance vector built once at load), so removing an element would silently renumber every
-    /// one of them. Decision of the coordinator, `docs/superpowers/specs/
-    /// 2026-08-19-script-engine-session-c-seam.md` §5; recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// The original really does erase the entity. Decision of the coordinator,
+    /// `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md` §5; recorded in
+    /// `oracle/KNOWN_DIVERGENCES.md`. Обоснование было в том, что список тел адресовался ПОЗИЦИЕЙ,
+    /// и удаление элемента молча перенумеровало бы всех соседей.
+    ///
+    /// ⚠️ **`R4a1` это обоснование снял**: тело адресуется номером слота реестра, дырка соседей не
+    /// двигает, и удалять стало безопасно. Флаг остался только потому, что снятие тела из
+    /// хранилища — задача `R4c`; до неё пометка и реестр расходятся, и расхождение записано
+    /// (`oracle/KNOWN_DIVERGENCES.md`, раздел `R4a1`).
     ///
     /// Everything that asks "is this body still in the game" goes through
     /// [`Self::is_gone`]/[`GameScene::is_gone`], which is `dead OR vanished`.
@@ -5050,8 +5053,8 @@ impl GameScene {
     }
 
     /// The currently [`Self::selected`] body's hex, or `None` when nothing is selected (or the
-    /// index has somehow gone stale -- it cannot in practice, [`Self::population_placements`]
-    /// never shrinks after load, but this stays a lookup rather than an assumption regardless).
+    /// номер тела мог освободиться -- `disappear` его освобождает, и потому это остаётся
+    /// поиском, а не предположением).
     #[must_use]
     fn selected_hex(&self) -> Option<usize> {
         self.selected
@@ -5080,7 +5083,7 @@ impl GameScene {
     /// [`PassField::compute`]/[`PassField::border`]'s `occupant` closure's data source, so a
     /// placed body actually blocks the wave flood the way requirement 6 of the task brief asks
     /// ("проведи её в `PassField::compute`, чтобы тела блокировали путь"). The port's own body
-    /// identifier is simply the placement's own index into [`Self::population_placements`], cast
+    /// identifier is simply НОМЕР СУЩНОСТИ (`R4a1`), cast
     /// to `u32` (`PassField::compute`'s own signature): the original's blocker table keys on an
     /// engine-side entity id this port never recovered ([`crate::logic::path`]'s own module doc),
     /// and a placement index is the closest stable, already-available substitute -- it uniquely
@@ -10544,7 +10547,7 @@ impl GameScene {
     /// live value.
     ///
     /// Falls back to [`movepoints::Gait::Walk`] if the walker's own placement has somehow gone
-    /// (impossible in practice: [`Self::population_placements`] never shrinks after load), rather
+    /// (impossible in practice: у слота, выданного обходом, тело есть по построению), rather
     /// than dropping the action entirely -- a walking body must always be given SOME action to play.
     ///
     /// `None` whenever nobody is walking, same as [`Self::active_movement_transform`].
@@ -17933,10 +17936,14 @@ impl GameScene {
     /// that do not outlive it — so rather than a second, divergent copy of that loop, the whole
     /// function is run again for this one pass ([`ScriptedSpawn`]) and its output APPENDED.
     ///
-    /// ⭐ Appending, not replacing: [`Self::population_placements`] is addressed by index from a
-    /// dozen places, so every existing index has to keep meaning the same body. The new drawn
-    /// instances are offset by the length of the list they join, exactly as the level load offsets
-    /// them past whatever the map itself already drew.
+    /// ⭐ `R4a1`: новые тела не «дописываются в хвост», а получают номера от РЕЕСТРА — первые
+    /// свободные, начиная с единицы (`[ДИЗ 0x516EB7..0x516ECC]`). Номер, освобождённый `disappear`
+    /// этой же сцены, выдаётся заново; прежнего смещения на длину списка здесь больше нет. Номера
+    /// уже стоящих тел при этом не двигаются: слот занят — значит занят.
+    ///
+    /// Новые рисуемые фигуры по-прежнему смещаются на длину списка, в который они попадают:
+    /// `PreparedLevel::characters` — это отдельная нумерация, и перевод в неё делает
+    /// [`Self::drawn_body`].
     ///
     /// Dropping [`Self::gpu`] is what puts them on screen: the next [`GpuScene::render`] rebuilds
     /// the GPU level from the edited [`Self::prepared`]. One rebuild per frame at most, however many
