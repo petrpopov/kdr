@@ -460,7 +460,7 @@ pub struct GameScene {
     /// расхождение (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`), и веха `R` его не закрывает.
     ///
     /// ⭐ **`R4a1`: нагрузки у записи больше нет.** До этой задачи она несла индекс тела в
-    /// [`Self::population_placements`] — то есть второе имя того же тела. Теперь номер слота И
+    /// [`Self::bodies`] — то есть второе имя того же тела. Теперь номер слота И
     /// ЕСТЬ номер тела ([`Self::body`]), и нагрузка была бы вторым источником правды о том же
     /// самом. У оригинала в слоте лежит сама сущность (`[ДИЗ 0x516F38: mov [edx+eax*4], ecx]`), и
     /// переезд состояния тела ВНУТРЬ записи — задача `R4a2`; до неё нагрузка пуста.
@@ -472,7 +472,7 @@ pub struct GameScene {
     entities: registry::Registry<()>,
     /// ⛔ **Перевод «НОМЕР тела» → «индекс РИСУЕМОГО тела»** ([`PopulationAssembly::drawn`]).
     ///
-    /// Параллелен [`Self::population_placements`] и, как он, адресуется номером сущности (`R4a1`).
+    /// Параллелен [`Self::bodies`] и, как он, адресуется номером сущности (`R4a1`).
     /// `None` — тело, которого в кадре нет вовсе (торговец, несобравшийся скин): ему нечего
     /// толкать в рендер.
     ///
@@ -482,11 +482,11 @@ pub struct GameScene {
     /// пропущенных тел, и живой прогон 2026-08-16 это доказал числами (см. поле-источник).
     drawn_body: Vec<Option<usize>>,
     /// M5.9: both stance blocks' resolved clip pools per body, parallel to
-    /// [`Self::population_placements`] ([`PopulationAssembly::stance_pools`]). [`Self::set_stance`]
+    /// [`Self::bodies`] ([`PopulationAssembly::stance_pools`]). [`Self::set_stance`]
     /// reads the entry for the stance a body just moved to and queues it for the renderer
     /// ([`Self::pending_stance_pools`]) -- the port's `sub_449800`.
     stance_pools: Vec<Option<BodyPools>>,
-    /// M5.9: `(placement index, that stance's pools)` waiting for the next [`Self::render`] to hand
+    /// M5.9: `(entity number, that stance's pools)` waiting for the next [`Self::render`] to hand
     /// to [`GpuLevel::set_character_stance_pools_override`] -- the same
     /// "the scene decides, `render` is the only thing holding a `&mut GpuLevel`" shape
     /// [`Self::just_stopped_movement`] already uses for a one-shot action push. A `Vec` rather than
@@ -594,7 +594,7 @@ pub struct GameScene {
     /// [`crate::core::cli::LaunchOptions::possess_any`]'s value from load time; `KeyP` flips it
     /// live so a session does not have to restart to reach it.
     possess_any: bool,
-    /// M5.4: the currently selected body — an index into [`Self::population_placements`], the
+    /// M5.4: the currently selected body — an entity number, the
     /// port's whole-scene equivalent of the original's single `GameForm` selection field
     /// (`sub_56B0E0`'s target, task brief's own "одно поле" note). `None` when nothing is selected.
     ///
@@ -629,7 +629,7 @@ pub struct GameScene {
     /// `sub_4AD640(width >> 1, height >> 1)` сразу за постановкой границ ([ДИЗ] `0x46AE61`).
     cursor_screen: Option<(f32, f32)>,
     /// M5.4's single cursor trace result (`crate::logic::pick::pick_ray`), a DERIVED value of
-    /// (camera pose, [`Self::cursor_screen`], [`Self::frame_size`], [`Self::population_placements`])
+    /// (camera pose, [`Self::cursor_screen`], [`Self::frame_size`], [`Self::bodies`])
     /// -- see [`Self::cursor_pick_dirty`]'s own doc for exactly when it is refreshed. `None`
     /// before the first refresh, or whenever there is no [`Self::grid`] to trace against at all.
     cursor_pick: Option<Pick>,
@@ -753,7 +753,7 @@ pub struct GameScene {
     /// resolved inside one call and there was no object at all -- so nothing ever asked a body to
     /// play its `Shoot`/`Shoot Recoil` clips, and the player could not see who had fired.
     active_shot: Option<ActiveShot>,
-    /// M13 (P1-16): the `(placement index, action)` the shooting activity asked for since
+    /// M13 (P1-16): the `(entity number, action)` the shooting activity asked for since
     /// [`Self::render`] last consumed it -- the port's side of `GraphEntity` slot 6.
     ///
     /// A one-shot push exactly like [`Self::just_stopped_movement`]'s, and for the same reason:
@@ -763,7 +763,7 @@ pub struct GameScene {
     /// M8.6: how many turns have begun this session -- the number in the turn banner
     /// ([`GameScene::begin_side_turn`]). Diagnostics only; nothing reads it back.
     turn_counter: u32,
-    /// M8.5: where each body was facing when its look-round sweep began, by placement index.
+    /// M8.5: where each body was facing when its look-round sweep began, by entity number.
     ///
     /// The sweep's second and third legs are measured from this, not from the body's live facing --
     /// see [`GameScene::start_sweep_leg`]. An entry lives only for the duration of one sweep.
@@ -773,7 +773,7 @@ pub struct GameScene {
     /// Off by default and never set by gameplay -- see
     /// [`crate::core::cli::LaunchOptions::autoturn`] for why it exists.
     autoturn: bool,
-    /// M5.5c: which [`Self::population_placements`] index just stopped walking (arrived, or the
+    /// M5.5c: which entity number just stopped walking (arrived, or the
     /// budget ran out) since the last time [`Self::render`] consumed this -- so the render loop can
     /// push exactly ONE `Action::Stay` request for it (`Self::take_stopped_movement_action`).
     /// Needed because [`Self::active_movement_transform`]/[`Self::active_movement_action`] both
@@ -1145,9 +1145,9 @@ pub struct GameScene {
     /// (`crate::logic::death::WorldDrops`), scattered over the hexes their owners fell on.
     ///
     /// It is a SEPARATE registry rather than items left in the corpse's own inventory precisely
-    /// because the audit's blocker was renumbering (`docs/audit/m6-combat.md` F7): a placement index
+    /// because the audit's blocker was renumbering (`docs/audit/m6-combat.md` F7): a entity number
     /// is this scene's body id everywhere, so nothing may be removed from
-    /// [`Self::population_placements`] -- but the loot has to leave the body, and a registry keyed
+    /// [`Self::bodies`] -- but the loot has to leave the body, and a registry keyed
     /// by its own index is exactly how the original stores it.
     ///
     /// ⚠️ **Nothing picks an item back up, and nothing DRAWS one.** `WorldDrops::take` exists and is
@@ -1278,7 +1278,7 @@ pub struct GameScene {
 /// идёт. См. [`GameScene::pending_use`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PendingUse {
-    /// Индекс идущего бойца в [`GameScene::population_placements`] — тот же, что у
+    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
     /// [`ActiveMovement::index`], пока идёт подход.
     actor: usize,
     /// Индекс цели там же. Торговец это или обычный NPC, решается по прибытии — ровно как у
@@ -1293,7 +1293,7 @@ struct PendingUse {
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
 /// [`crate::logic::movement::MovingBody`] state.
 struct ActiveMovement {
-    /// Index into [`GameScene::population_placements`] -- the SAME identifier
+    /// Index into [`GameScene::bodies`] -- the SAME identifier
     /// [`GameScene::occupancy_by_hex`]'s own `occupant` closure uses (that method's own doc).
     index: usize,
     body: movement::MovingBody,
@@ -1330,7 +1330,7 @@ struct ActiveMovement {
 /// [`crate::logic::movement::MovingBody::start`] refuses an empty route by construction -- and
 /// because in the original they ARE two different classes.
 struct ActiveRotation {
-    /// Index into [`GameScene::population_placements`].
+    /// Index into [`GameScene::bodies`].
     index: usize,
     /// Where the body is turning to, in the stored facing convention
     /// ([`crate::logic::facing`]'s module doc).
@@ -1476,7 +1476,7 @@ pub enum PickUp {
 
 /// M5.3: one body [`load_population`] placed, reduced to what a debug overlay or a future
 /// selection feature (M5.4) needs to look it up by hex or filter it by team/section -- see
-/// [`GameScene::population_placements`]'s own doc for why this exists as its own slim type instead
+/// [`GameScene::bodies`]'s own doc for why this exists as its own slim type instead
 /// of either a single `Option<usize>` or the full [`PlacedCharacter`].
 ///
 /// M5.4 grew three more fields ([`Self::position`], [`Self::sys_name`], [`Self::record`]) beyond
@@ -1997,7 +1997,7 @@ pub struct PopulationPlacement {
     /// body this port tracks no health for keeps forever.
     ///
     /// This is the "the body is dead and empty" state [`GameScene::retire_dead_body`]'s own doc
-    /// asks for: the placement index survives (every id in this scene is one, and renumbering would
+    /// asks for: the entity number survives (every id in this scene is one, and renumbering would
     /// break picking, occupancy and the AI's rosters at once), but the inventory is gone into
     /// [`GameScene::world_drops`] and the fate says whether the original would have left a corpse
     /// standing there at all.
@@ -2627,7 +2627,7 @@ struct AnchoredOverlay {
     /// (it is naturally invalidated no more often than `front` already is) and avoids a THIRD cache
     /// shape for a value this cheap to keep alongside these two.
     joint: Vec<[f32; 3]>,
-    /// M5.5a: which [`GameScene::population_placements`] entry occupies [`Self::anchor`], resolved
+    /// M5.5a: which body occupies [`Self::anchor`], resolved
     /// ONCE alongside `front`/`joint` (reusing the SAME `occupancy` that cache-miss branch already
     /// built for `occupant_lookup`) so [`GameScene::overlay_anchor_movement`] -- and therefore
     /// [`GameScene::cursor_route_cost`], the hot path a per-frame HUD would exercise -- does not
@@ -4130,7 +4130,7 @@ impl GameScene {
         self.selection_diagnostics = enabled;
     }
 
-    /// M5.4: the currently selected body, as an index into [`Self::population_placements`] — for
+    /// M5.4: the currently selected body, as an entity number — for
     /// a test/capture that wants to assert or drive selection without going through
     /// [`Self::on_event`]. See [`Self::debug_select`] to set it the same way, and
     /// [`Self::debug_select_by_hex`] for a capture-friendly "select whoever stands on this hex"
@@ -4140,7 +4140,7 @@ impl GameScene {
         self.selected
     }
 
-    /// Selects [`Self::population_placements`]`[index]` the same way a tactical click would --
+    /// Selects [`Self::body`]`(index)` the same way a tactical click would --
     /// a thin wrapper over [`Self::try_select`] (the SAME gate [`Self::handle_tactical_click`]
     /// itself calls, not a re-implementation of it) -- for a test/capture that wants the real
     /// selection path without driving mouse events through [`Self::on_event`]. Returns whether the
@@ -4431,8 +4431,18 @@ impl GameScene {
     /// `sub_545720`). В оригинале терять было НЕЧЕГО: `UsualLevelEnter` не пересоздаёт тела, он их
     /// только переставляет (`docs/audit/recon-gait-and-yes-no-keys.md` §2).
     ///
-    /// Порядок тел и порядок [`crate::logic::squad::SquadMember`] совпадают по построению — см.
-    /// [`crate::logic::squad::Squad::adopt_poses`].
+    /// ⚠️ **`R4a1b`: «совпадают по построению» — снятая правда.** Держалось это на том, что список
+    /// тел только рос, и потому боец, вступивший позже, оказывался в его хвосте — как и в хвосте
+    /// [`Squad::members`]. Теперь номера ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), и
+    /// завербованный может получить номер меньше, чем у стартового бойца, — тогда
+    /// [`Self::squad_body_indices`] выдаст его раньше, а в [`Squad::members`] он по-прежнему
+    /// последний, и позы уехали бы на соседа.
+    ///
+    /// Сегодня недостижимо: единственный писатель [`Squad::members`] после загрузки — `add_hero`,
+    /// а на карте, где кого-то унесли, он в шипнутой кампании не встречается. Пара «список тел ↔
+    /// список бойцов» перестанет быть параллельной по построению в `R4a2`, когда владение переедет
+    /// внутрь записи; связать их номером — задача той же вехи, здесь она названа, а не сделана
+    /// (запрет 2 `docs/REGLAMENT.md` §2: архитектурные вопросы решает координатор).
     #[must_use]
     fn carried_squad(&self) -> Squad {
         let mut squad = self.squad.clone();
@@ -4447,7 +4457,7 @@ impl GameScene {
         squad
     }
 
-    /// Индексы отрядных тел в [`Self::population_placements`], слева направо — тот же фильтр,
+    /// Индексы отрядных тел в [`Self::bodies`], слева направо — тот же фильтр,
     /// которым [`crate::logic::squad::Squad::form`] отбирает бойцов из расстановки
     /// (`section == People && team == "player"`), и та же его половина, по которой
     /// [`crate::logic::squad::land`] раздаёт гексы. Один фильтр на оба конца переезда, чтобы
@@ -4984,8 +4994,8 @@ impl GameScene {
     }
 
     /// M5.3: the hex the anchor of the debug tactical overlay's `front`/`path` layers currently
-    /// stands on -- the FIRST [`Self::population_placements`] entry that is both on the player's
-    /// team and a body ([`Section::People`]) at all, in placement order. Deliberately mirrors
+    /// stands on -- the FIRST body that is both on the player's
+    /// team and a body ([`Section::People`]) at all, in walk order. Deliberately mirrors
     /// [`Squad::is_member`] AND [`Squad::form`]'s OWN combined filter (`team == PLAYER_TEAM &&
     /// section == Section::People`) rather than calling [`Squad::is_member`] alone -- that
     /// function only checks `team`, and a `team == "player"` row can legitimately be a vehicle or
@@ -5058,7 +5068,7 @@ impl GameScene {
             .and_then(|placement| placement.movement.as_ref())
     }
 
-    /// M5.7: which [`Self::population_placements`] entry the overlay anchor's hex holds -- the one
+    /// M5.7: which body the overlay anchor's hex holds -- the one
     /// lookup [`Self::overlay_anchor_movement`] and the live-MP readers below share, with the same
     /// cache fast path / [`Self::occupancy_by_hex`] slow path split that method's own doc describes.
     #[must_use]
@@ -5137,17 +5147,20 @@ impl GameScene {
         self.cursor_pick.as_ref().and_then(Pick::hex)
     }
 
-    /// M5.4: which [`Self::population_placements`] index (if any) currently stands on each hex --
+    /// M5.4: which entity number (if any) currently stands on each hex --
     /// [`PassField::compute`]/[`PassField::border`]'s `occupant` closure's data source, so a
     /// placed body actually blocks the wave flood the way requirement 6 of the task brief asks
     /// ("проведи её в `PassField::compute`, чтобы тела блокировали путь"). The port's own body
     /// identifier is simply НОМЕР СУЩНОСТИ (`R4a1`), cast
-    /// to `u32` (`PassField::compute`'s own signature): the original's blocker table keys on an
-    /// engine-side entity id this port never recovered ([`crate::logic::path`]'s own module doc),
-    /// and a placement index is the closest stable, already-available substitute -- it uniquely
-    /// identifies a body for exactly as long as one `PassField` computation needs it (the whole
-    /// vector never changes after load), which is all [`PassField::compute`]'s own `occupant`
-    /// contract requires.
+    /// to `u32` (`PassField::compute`'s own signature) -- и это больше не «ближайшая доступная
+    /// замена», а тот самый номер, который у оригинала лежит внутри сущности
+    /// (`[ДИЗ 0x516F35: mov [ecx+4], eax]`).
+    ///
+    /// ⚠️ **`R4a1b`: «вектор не меняется после загрузки» — снятая правда.** `disappear` освобождает
+    /// номер, `spawnz` его занимает заново. Уникальность на время ОДНОГО счёта `PassField` при
+    /// этом уцелела, и это всё, чего требует контракт `occupant`: карта занятости строится заново
+    /// на каждый промах кеша [`Self::anchored_overlay`], а мир между её постройкой и её
+    /// потреблением не меняется.
     ///
     /// Built once per [`Self::anchored_overlay`] cache miss (i.e. on an anchor change, not on
     /// every call -- an earlier revision built this fresh on every `grid_overlay_layers` call,
@@ -5669,7 +5682,7 @@ impl GameScene {
 
     /// M5.4 CRITICAL FIX: recomputes [`Self::cursor_pick`] from [`Self::cursor_screen`], this
     /// scene's own [`Self::camera`] and [`Self::frame_size`] -- a DERIVATION of those three plus
-    /// [`Self::population_placements`], not an "event handler" (an earlier revision was called
+    /// [`Self::bodies`], not an "event handler" (an earlier revision was called
     /// only from `UiEvent::CursorPosition`, which is exactly what left it stale under camera
     /// movement -- see [`Self::cursor_pick_dirty`]'s own doc). Call through
     /// [`Self::refresh_cursor_pick_if_dirty`], not this directly, outside of tests. A no-op (clears
@@ -10110,7 +10123,7 @@ impl GameScene {
 
     /// ⭐ Блок C: бойцы, которых показывает `RadiusHeroScroller` — те из отряда, кто стоит внутри
     /// [`crate::logic::trade::HERO_SCROLLER_RADIUS`] от торговца, в порядке
-    /// [`Self::population_placements`].
+    /// [`Self::bodies`].
     ///
     /// [ДАН] `dword_710C18 = 1084227584 = 0x40A00000 = 5.0f`; `sub_572110` заполняет скроллер
     /// позицией торговца и этим радиусом ⇒ на экране торговли листаются **не все**, а только
@@ -10577,7 +10590,7 @@ impl GameScene {
             .collect()
     }
 
-    /// M5.5b: `(placement index, world position, facing degrees)` of whoever
+    /// M5.5b: `(entity number, world position, facing degrees)` of whoever
     /// [`Self::active_movement`] is currently walking, for a caller (the live render loop's own
     /// GPU-transform push, or a capture/test driving the same thing without a window) to feed into
     /// [`crate::level::gpu::GpuLevel::set_character_transform_override`]. `None` whenever nobody is
@@ -10592,7 +10605,7 @@ impl GameScene {
         ))
     }
 
-    /// M5.5c: `(placement index, action)` of whoever [`Self::active_movement`] is currently
+    /// M5.5c: `(entity number, action)` of whoever [`Self::active_movement`] is currently
     /// walking, for a caller to feed into
     /// [`crate::level::gpu::GpuLevel::set_character_action_override`] the same frame it pushes
     /// [`Self::active_movement_transform`] -- `crate::logic::movement::action_for`'s own table,
@@ -10646,6 +10659,10 @@ impl GameScene {
     /// по индексу `70`, которого в списке рисуемых тел нет вовсе. Игрок ходил, очки списывались,
     /// кольцо выделения ехало — фигурка стояла. Собрано в одно место, чтобы забыть перевод было
     /// НЕГДЕ.
+    ///
+    /// ⚠️ Числа этого замера — в нумерации ДО `R4a1`, то есть индексы списка расстановки. Сегодня
+    /// тот же боец носил бы номер сущности `71`; сам перекос никуда не делся — рисуемых тел
+    /// по-прежнему меньше, и их список по-прежнему плотный.
     ///
     /// Что берётся (и почему именно тут — борроу-чекер: ниже `render` держит `&mut self.gpu`):
     ///
@@ -11549,7 +11566,7 @@ impl GameScene {
 
     /// M5.9 test/capture seam: what [`Self::set_stance`] has queued for the renderer and
     /// [`Self::render`] has not yet handed to
-    /// [`GpuLevel::set_character_stance_pools_override`] -- `(placement index, that stance's five
+    /// [`GpuLevel::set_character_stance_pools_override`] -- `(entity number, that stance's five
     /// clip pools)`. Exists so a headless test can assert that a body which just crouched was given
     /// its `Sit` block's OWN pools (by measuring the queued `walk` pool's root motion and comparing
     /// it against [`PopulationPlacement::crouch_walk_speed`]) without a GPU in the process.
@@ -11744,7 +11761,7 @@ impl GameScene {
         );
     }
 
-    /// M5.6: builds a [`vision::Spectator`] for `Self::population_placements[index]`, off its own
+    /// M5.6: builds a [`vision::Spectator`] for the body numbered `index`, off its own
     /// load-time [`PopulationPlacement::sight`] snapshot -- `None` when `index` is out of range,
     /// carries no `sight` snapshot at all ([`Section::Traders`], or an unresolved `sys_name`;
     /// [`PopulationPlacement::sight`]'s own doc), or names a [`Section`] this function does not
@@ -11773,7 +11790,7 @@ impl GameScene {
         }
     }
 
-    /// M5.6: every OTHER [`Self::population_placements`] index the body at `index` can currently
+    /// M5.6: every OTHER entity number the body at `index` can currently
     /// see (`crate::logic::vision::body_visible`) -- this scene's minimal "who does the selected
     /// body see" wiring; there is no live-updating fog/cache behind it (`logic::vision`'s own module
     /// doc: the original has none either), this simply answers fresh every call. `None` when
@@ -11789,7 +11806,7 @@ impl GameScene {
     }
 
     /// [`Self::visible_bodies`] restricted to the targets `keep` accepts, by
-    /// [`Self::population_placements`] index. [`Self::visible_targets`]'s own iterator, collected.
+    /// entity number. [`Self::visible_targets`]'s own iterator, collected.
     #[must_use]
     fn visible_bodies_matching(
         &self,
@@ -14186,7 +14203,7 @@ impl GameScene {
     /// model and its shadow. Every LOGIC consumer already treats it as gone
     /// ([`Self::is_dead`] gates selection, firing, the MP refill, the AI roster and
     /// [`Self::occupancy_by_hex`]), which is why this is a render debt rather than a rules one.
-    /// The placement index itself is never removed -- see [`PopulationPlacement::corpse`].
+    /// The entity number itself is never removed -- see [`PopulationPlacement::corpse`].
     /// Blows every door the blast reaches open — the ONE runtime door trigger recon found.
     ///
     /// `sub_430BD0` (the explosion's damage function) is the single caller of
@@ -15321,7 +15338,7 @@ impl GameScene {
         }
     }
 
-    /// `killer` is the placement index of whoever landed the killing damage, and `None` for a
+    /// `killer` is the entity number of whoever landed the killing damage, and `None` for a
     /// death nobody owns (a scripted `die(X)`, and every path a later session adds where the
     /// damage has no shooter). It exists for exactly one reason: `on_kill` is not "somebody killed
     /// X" but "the PLAYER's side killed X" — `[ДИЗ]` `sub_5D0020`, `0x5d0197 call 0x516670` reads
@@ -16418,7 +16435,7 @@ impl GameScene {
         }
     }
 
-    /// The straight-line distance, in world units, from [`Self::population_placements`]`[index]`
+    /// The straight-line distance, in world units, from [`Self::body`]`(index)`
     /// to the nearest OTHER placement -- the exact measurement
     /// `docs/bugs/2026-08-01-overlapping-characters.md`'s closing checklist asks for
     /// ("расстояние между выделенным телом и ближайшим соседом"). `None` only when `index` is out
@@ -16441,11 +16458,11 @@ impl GameScene {
             })
     }
 
-    /// The [`Self::population_placements`] index of the `slot`-th (1-based) player-team body, in
-    /// placement order -- [`Self::select_squad_slot`]'s own lookup. `None` for `slot == 0` or a
+    /// The entity number of the `slot`-th (1-based) player-team body, in
+    /// walk order -- [`Self::select_squad_slot`]'s own lookup. `None` for `slot == 0` or a
     /// slot past however many player-team bodies this level actually placed.
     ///
-    /// Ordering by [`Self::population_placements`] rather than [`Self::squad`]`.members` is a
+    /// Ordering by the registry walk rather than [`Self::squad`]`.members` is a
     /// deliberate choice: the latter has no `hex` of its own to select BY at all (`SquadMember`'s
     /// own doc lists exactly what a squad member carries across a level transition, and a
     /// position/hex is not part of it) -- this level's OWN placement list is the only thing this
@@ -17596,7 +17613,7 @@ impl GameScene {
     }
 
     /// The body a `give(item)` with no second argument hands the item to — the FIRST body of the
-    /// player's own team, in placement order.
+    /// player's own team, in walk order.
     ///
     /// ≙ `sub_5C6B40()`, the third and last of `PoL::GiveItemsAct`'s target lookups ("the player").
     /// ⚠️ The middle one — the conversation's current interlocutor, `sub_6349C0()` — has no port
@@ -17937,11 +17954,16 @@ impl GameScene {
     /// level stops being rendered.
     ///
     /// ≙ nothing of the original by itself: there `sub_5C6960` deletes the entity outright and its
-    /// model goes with it. In this port the placement list is addressed by INDEX from a dozen
-    /// places (contract §5), so the placement stays and only its drawn instance goes — which means
-    /// every LATER drawn index shifts down by one and [`Self::drawn_body`] has to be re-based, or
-    /// every body behind the removed one would be pushed somebody else's transform. That re-basing
-    /// is the whole reason this is a method rather than two lines at the call site.
+    /// model goes with it. In this port the body itself stays in its slot until `R4c`, and only its
+    /// drawn instance goes.
+    ///
+    /// ⚠️ **Сдвиг — про [`PreparedLevel::characters`], а не про тела.** Тело адресуется НОМЕРОМ
+    /// СУЩНОСТИ (`R4a1`) и не сдвигается ни на что и никогда: слот освобождается на месте
+    /// (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4], 0]`). А вот список РИСУЕМЫХ тел плотный, элемент из
+    /// него вынимается со сдвигом, — поэтому каждый следующий рисуемый индекс уезжает на один и
+    /// [`Self::drawn_body`] приходится пересчитывать, иначе телу за снятым уходил бы чужой
+    /// трансформ. Это пересчитывание и есть причина, по которой здесь метод, а не две строки на
+    /// месте вызова.
     ///
     /// Dropping [`Self::gpu`] is what makes the next [`GpuScene::render`] rebuild the level from the
     /// edited [`Self::prepared`]; doing it here rather than inside the caller's loop means a scene
@@ -20295,7 +20317,7 @@ struct PopulationAssembly {
     summary: String,
     squad: Squad,
     /// M5.3: every body this load placed, reduced to `hex`/`team`/`section` -- see
-    /// [`GameScene::population_placements`]'s own doc for why this is a slim projection of the
+    /// [`GameScene::bodies`]'s own doc for why this is a slim projection of the
     /// whole placement list rather than a single pre-picked `Option<usize>` anchor.
     placements: Vec<PopulationPlacement>,
     /// ⛔ **Живой дефект 2026-08-16: `placements` и `characters` — РАЗНЫЕ нумерации.** Для каждого
@@ -20308,6 +20330,10 @@ struct PopulationAssembly {
     /// `characters[67]`. Пуш `set_character_transform_override(70, …)` уходил в пустоту: игрок
     /// ходил логически, фигурка стояла. На `h_house` (`placements=31`, `characters=31`, ноль
     /// торговцев) перекоса нет, поэтому баг вылезал только ПОСЛЕ перехода.
+    ///
+    /// ⚠️ Числа замера — в нумерации ДО `R4a1` (индексы списка расстановки). Само поле по-прежнему
+    /// параллельно [`Self::placements`]: это продукт ОДНОГО прохода, и номера сущностей ему
+    /// раздаёт уже [`BodiesByNumber::seat`].
     drawn: Vec<Option<usize>>,
     /// M5.8: the `Scripts/pol/unit_inv.txt` constants this load read, handed back so
     /// [`GameScene::set_gait`] can REPRICE a body's hex (`sub_583730`) without re-reading the file
@@ -22504,7 +22530,7 @@ impl AiWorld for GameScene {
         self.combat_mode
     }
 
-    /// Every living body of the side, in placement order. A dead body has nothing left to play out.
+    /// Every living body of the side, in walk order. A dead body has nothing left to play out.
     fn side_bodies(&self, side_code: i32) -> Vec<usize> {
         let Some(side) = turn::Side::from_code(side_code) else {
             return Vec::new();
@@ -26418,11 +26444,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// `Enter`, «да» (тот самый вход, который остался у перехода после удаления `Shift`+цифры),
     /// прибыть на `china_town`, пойти — и сверить то, что уходит в РЕНДЕР, а не логику.
     ///
-    /// Причина, названная числами замером: на `china_town` `population_placements` длиной `71`, а
+    /// Причина, названная числами замером: на `china_town` расстановка положила `71` тело, а
     /// рисуемых тел `68` — три торговца (`toru`, `samlee`, `doshi`) не рисуются вовсе. Пришедший
     /// боец лежит в `placements[70]` и в `characters[67]`, а пуш уходил по индексу `70`, которого
     /// в списке рисуемых тел НЕТ. На `h_house` (`31` = `31`) перекоса нет — оттого баг и
     /// появился «вместе с переходом».
+    ///
+    /// ⚠️ Числа замера — в нумерации ДО `R4a1`: «длиной 71» было длиной списка расстановки, а у
+    /// хранилища тел длина теперь всегда `registry::SLOTS` и ничего не означает. Тот же боец
+    /// носит сегодня номер сущности `71`.
     ///
     /// Мутанта не переживёт: индекс пуша сверяется точно, и обе стороны границы — он обязан
     /// отличаться от индекса тела и обязан попадать в список рисуемых тел.
@@ -26574,7 +26604,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             pushes.transforms,
             vec![(drawn, logic_position, logic_facing)],
-            "the frame must move the DRAWN body #{drawn}; pushing #{player} (the placement index) \
+            "the frame must move the DRAWN body #{drawn}; pushing #{player} (the entity number) \
              is what left the figure standing while the hexes and the move points moved"
         );
         assert!(
@@ -29870,7 +29900,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// M5.4 review fix #4: [`GameScene::occupancy_by_hex`] must mark every non-trader placement's
-    /// OWN hex with its OWN placement index -- the exact `occupant` data
+    /// OWN hex with its OWN entity number -- the exact `occupant` data
     /// [`PassField::compute`]/[`PassField::border`] consume (task brief requirement 6).
     #[test]
     fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
@@ -33390,7 +33420,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     // -----------------------------------------------------------------------------------------
 
     /// F7: dying really runs `sub_582180` -- implants destroyed, everything else on the ground,
-    /// the placement index untouched.
+    /// the entity number untouched.
     ///
     /// The expected drop count comes from counting the body's own slots BEFORE the death, group by
     /// group, rather than from anything [`crate::logic::death::die_over_hex`] returns: implants sit

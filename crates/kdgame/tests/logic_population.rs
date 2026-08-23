@@ -23,7 +23,7 @@
 //!
 //! `every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit` also carries the M6.1
 //! `PopulationPlacement::health` corpus gate (formerly its own `tests/logic_health.rs`), folded
-//! into this test's existing per-level `GameScene::load` + `scene.population_placements()` sweep
+//! into this test's existing per-level `GameScene::load` + `scene.bodies()` sweep
 //! rather than repeating a third independent full-corpus load -- `docs/05-process-speed.md` rule 3
 //! names these full corpus sweeps as the real remaining lever on fast-gate time, so a new corpus
 //! measurement joins an existing sweep instead of adding one.
@@ -474,7 +474,7 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 ///
 /// This function additionally carries the health measurement the M6.1 task brief asked to be
 /// pinned before any code was written, riding the SAME per-level `GameScene::load` +
-/// `scene.population_placements()` sweep above rather than opening a third independent full-corpus
+/// `scene.bodies()` sweep above rather than opening a third independent full-corpus
 /// load next to this file's own `rendered_population_matches_populate_across_every_shipped_level`
 /// (`docs/05-process-speed.md` rule 3: these full sweeps, not the exclusion list, are the real
 /// remaining lever on fast-gate time). It checks three things, per placement:

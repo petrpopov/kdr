@@ -218,8 +218,6 @@ fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
     // отличить от его отсутствия.
     let Some((index, drawn)) = scene
         .body_numbers()
-        .collect::<Vec<_>>()
-        .into_iter()
         .filter(|&index| !scene.body(index).view_bone.is_empty())
         .find_map(|index| {
             let drawn = scene.debug_drawn_body_index(index)?;

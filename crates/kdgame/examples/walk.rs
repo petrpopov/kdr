@@ -216,7 +216,7 @@ fn main() {
         .bodies()
         .find(|(_, p)| p.hex == select_hex)
         .map(|(number, _)| number)
-        .expect("select_hex resolved to a placement index");
+        .expect("select_hex resolved to a entity number");
     let before_position = scene.body(before_index).position;
     // ⛔ Индекс тела и индекс РИСУЕМОГО тела -- разные нумерации: карта, где хоть одно тело не
     // рисуется (торговец, несобравшийся скин), сдвигает вторую относительно первой.
