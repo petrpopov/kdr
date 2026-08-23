@@ -15462,18 +15462,25 @@ impl GameScene {
             .is_some_and(|health| health.is_dead())
     }
 
-    /// **Is this body out of the game** — [`Self::is_dead`].
+    /// **Is this body out of the game** — тела по этому номеру НЕТ, либо оно мертво.
     ///
     /// This is the one predicate every "is it still in the game" check goes through: selection,
     /// firing (as shooter and as target), the move-point refill, the AI's own roster, hex
     /// occupancy and the turn-start body count. Before it existed each of those decided for itself,
     /// and most of them decided wrong.
     ///
-    /// `false` for an index no placement answers to, which is what every caller here already
-    /// assumed of [`Self::is_dead`].
+    /// ⭐ **`R4a2`: «тела нет» отвечает ДА, и это не новое поведение, а прежнее.** До задачи
+    /// исчезнувшее тело лежало в своём слоте помеченным, и предикат отвечал «да» через пометку;
+    /// теперь тела в слоте нет вовсе, и ответ обязан остаться тем же. Отвечай он «нет»,
+    /// вызывающий-гейт (`if is_gone(n) { return; }`) прошёл бы дальше и упал бы на [`Self::body`],
+    /// который по несуществующему номеру паникует.
+    ///
+    /// ⚠️ Не путать с [`Self::is_dead`]: тот про смерть, и по несуществующему номеру отвечает
+    /// `false` нарочно — исчезновение убийством не является (`recon-script-09` §5).
     #[must_use]
     pub fn is_gone(&self, index: usize) -> bool {
-        self.is_dead(index)
+        self.try_body(index)
+            .is_none_or(PopulationPlacement::is_gone)
     }
 
     /// M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).
