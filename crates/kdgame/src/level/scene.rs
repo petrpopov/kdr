@@ -69,7 +69,7 @@ use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{
-    populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy, PlacedCharacter,
+    self, populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy, PlacedCharacter,
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
@@ -15438,6 +15438,41 @@ impl GameScene {
     /// not approximated. The earlier gate at `0x5d0172` (the killer's `sys_id` is empty) and the
     /// one at `0x5d0191` (the killer is no longer in the entity table) are the two `None`-like
     /// cases, and both fall out of the `Option` plus the lookup below.
+    ///
+    /// # ⭐ `R4c`: это `sub_518BC0`, и кончается оно СНЯТИЕМ ЗАПИСИ
+    ///
+    /// `[ДИЗ 0x518C04..0x518C63]` — «сущность выбывает» спрашивает стратегию гибели
+    /// ([`crate::logic::death::DeathStrategy`]) и при ненулевом ответе зовёт `sub_51F590`:
+    /// слот реестра обнуляется, объект уничтожается. Здесь то же самое, и снятие стоит ПОСЛЕДНИМ —
+    /// у оригинала оно идёт после обоих оповещений и после самой стратегии.
+    ///
+    /// ⛔ **Проверки «а мёртвое ли тело» тут нет, и это не упущение.** Границу «тело умерло»
+    /// проводит ТРАКТ УРОНА, а не это место: `[ДИЗ 0x584FB9..0x584FC7]` `sub_584D60` читает запас
+    /// здоровья (`call 0x516680; call 0x516340`), и только при `test eax,eax` == 0 переходит к
+    /// `call 0x518bc0`. То же у обоих вызывающих порта — [`Self::apply_bullet_arrival`] и
+    /// [`Self::throw_between`] считают `died` сами и зовут это отсюда. Больше того, один из семи
+    /// вызывающих `sub_518BC0` заходит сюда **безусловно и с полным запасом здоровья**:
+    /// `sub_631170`, скриптовое «убить сущность по системному имени»
+    /// (`docs/audit/2026-08-23-registry-04-death.md` §4). Поставь здесь гейт по здоровью — и этот
+    /// путь перестал бы работать. Оттого и [`Self::debug_kill_body`] запас здоровья не трогает:
+    /// он повторяет именно эту, скриптовую, дверь.
+    ///
+    /// # Что становится видно игроку, и чего требует оригинал
+    ///
+    /// Снятие записи — первое изменение вехи `R` с наблюдаемыми следствиями. Перепись читателей
+    /// мёртвого тела (все обходы [`Self::bodies`]/[`Self::body_numbers`]) даёт ровно три группы:
+    ///
+    /// | что | было | стало | чего требует оригинал |
+    /// |---|---|---|---|
+    /// | ход, стрельба, выделение, панель отряда, счёт живых, занятость клетки, видимость, боевой режим, `on_talk` | труп в списке был, но каждый читатель отсеивал его сам ([`Self::is_gone`]) | трупа в списке нет вовсе | то же: `[ДИЗ 0x51F5C2]` слот обнуляется, обход `sub_513AF0` пустой слот пропускает |
+    /// | выбор мышью и подсказка под курсором ([`Self::update_cursor_pick`]) | труп был кандидатом наведения и заслонял собой землю под собой | труп для курсора прозрачен | то же: трассировка `sub_5208F0` идёт ОБХОДОМ РЕЕСТРА (маска `0x10000`), а трупа в реестре нет — он только узел показа (`docs/audit/2026-08-23-registry-04-death.md` §3.2) |
+    /// | три разовых пуша пересборки ([`Self::all_body_transforms`] и двое соседей) | труп ехал в них обходом списка | труп едет в них из своего дома — [`Self::orphaned_corpses`] | у оригинала расхождения нет вовсе: модель есть часть сущности, пересобирать нечего. Дом заведён `R4b` ровно под это |
+    ///
+    /// ⚠️ **Панель отряда погибшего бойца не теряет — она его и так не показывала.**
+    /// [`Self::squad_panel_order`] отсеивает по [`Self::is_gone`] с M7.6, то есть состояние
+    /// портрета `_dead` (`off_6F2104`) в живой игре недостижимо и БЕЗ этой задачи. Как оригинал
+    /// показывает портрет погибшего бойца, разведкой не установлено; `R4c` этого не меняет ни в
+    /// какую сторону, и запись расхождения остаётся за той задачей, которая это разведает.
     fn retire_dead_body(&mut self, index: usize, torn_apart: bool, killer: Option<usize>) {
         let killed_by_player_side =
             killer
@@ -15466,6 +15501,11 @@ impl GameScene {
         // (`Self::drawn_body`, `Self::body_pools`, `Self::active_prop_kind`) держит `&self`
         // целиком, а здесь сцена разобрана на поля.
         let mut laid_to_rest: Option<(crate::logic::death::CorpseFate, [f32; 3], f32, bool)> = None;
+        // ⭐ `R4c`: ответ стратегии гибели, снятый ВНУТРИ сторожа «раздевается ровно один раз» и
+        // разобранный в самом конце — `[ДИЗ 0x518C16: mov bl, al]`, `[ДИЗ 0x518C28: test bl,bl]`.
+        // Второе замечание той же смерти сюда не доходит, и снимать нечего: у стратегии, которая
+        // соглашается, записи уже нет, а у отказавшей сторож закрыт.
+        let mut entry_erased_by_the_strategy = false;
         let Self {
             entities,
             world_drops,
@@ -15474,6 +15514,9 @@ impl GameScene {
             level_name,
             ..
         } = self;
+        // `[ДИЗ 0x518C04: mov ecx, [esi + 0x2c]]` — стратегия лежит на самой сущности, поэтому
+        // берётся из записи, а не из размещения ([`Body::death_strategy`]).
+        let strategy = entities.payload(index).map(|body| body.death_strategy);
         if let Some(placement) = Self::body_of_mut(entities, index) {
             if placement.current_mp.is_some() {
                 placement.current_mp = Some(0);
@@ -15511,6 +15554,11 @@ impl GameScene {
                     0
                 });
                 placement.corpse = Some(fate);
+                // ⭐ `R4c`: ответ слота 3 — тот самый `mov bl, al` `[ДИЗ 0x518C16]`. Снимается
+                // здесь потому, что слот 3 и есть эта работа: `sub_582180` роняет вещи, ставит
+                // трупу позу и последней инструкцией отвечает `1` `[ДИЗ 0x5823BB]`.
+                entry_erased_by_the_strategy = strategy
+                    .is_some_and(crate::logic::death::DeathStrategy::erases_the_registry_entry);
                 laid_to_rest = Some((
                     fate,
                     placement.position,
@@ -15534,6 +15582,23 @@ impl GameScene {
             crate::logic::pol::runtime::with(&self.assets, |campaign| {
                 campaign.body_died(&sys_name, killed_by_player_side, died_at);
             });
+        }
+        // ⭐ **`R4c`: и вот здесь запись УХОДИТ.** `[ДИЗ 0x518C28..0x518C63]`
+        // `test bl,bl; je выход`, иначе `mov ecx, 0x70F648; call 0x51F590` — обнуление слота плюс
+        // удаляющий деструктор. Стоит ПОСЛЕДНИМ, как у оригинала: и оба оповещения (коды 3 и 5), и
+        // сама стратегия отработали раньше.
+        //
+        // ⛔ Наглядная часть при этом НЕ снимается, и это отличие пути смерти от прочих удалений:
+        // `[ДИЗ 0x518C5B..0x518C63]` между `push dword [esi+0x1c]` и `call 0x51f590` нет ни одной
+        // инструкции, тогда как `sub_50B960` и `sub_5C6960` зовут там `sub_546430`. Отсюда труп и
+        // остаётся видимым — [`Self::undraw_bodies`] здесь не вызывается нарочно.
+        if entry_erased_by_the_strategy {
+            self.entities.erase(index);
+            // ⛔ Через ту же дверь, что и исчезновение: всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ,
+            // обязано сняться вместе со слотом. Номер выдаётся заново ПЕРВЫМ СВОБОДНЫМ
+            // (`[ДИЗ 0x516EB7..0x516ECC]`), и без этого мёртвый номер утащил бы новому жильцу
+            // память ИИ, бойца отряда и открытую торговлю ([`Self::forget_body_number`]).
+            self.forget_body_number(index);
         }
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
@@ -20513,6 +20578,14 @@ pub struct Body {
     stance_pools: Option<BodyPools>,
     /// M8/B3-3: что этот торговец продаёт. `None` у всех, кто не прилавок.
     stock: Option<Vec<crate::logic::trade::StockEntry>>,
+    /// ⭐ `R4c`: стратегия гибели этого тела — то самое поле `начинка+0x2C`, у которого смерть
+    /// спрашивает, уходить ли записи ([`crate::logic::death::DeathStrategy`]).
+    ///
+    /// Ставится при создании, вместе со словом вида и той же развилкой по секции
+    /// ([`crate::logic::spawn_runtime::death_strategy_for`]) — у оригинала обе записи делает одна
+    /// и та же фабрика `EntityBuilder`. Лежит на записи, а не на размещении, потому что у
+    /// оригинала это поле сущности, а не её логического состояния.
+    death_strategy: crate::logic::death::DeathStrategy,
 }
 
 impl Body {
@@ -20671,10 +20744,14 @@ fn seat_bodies(
             stance_pools.len(),
             drawn.len()
         );
+        let placement = placements[index].take().unwrap_or_else(|| {
+            panic!("тело №{index} уже забрали: реестр прохода выдал его дважды")
+        });
         let body = Body {
-            placement: placements[index].take().unwrap_or_else(|| {
-                panic!("тело №{index} уже забрали: реестр прохода выдал его дважды")
-            }),
+            // ⭐ `R4c`: стратегия гибели ставится ТУТ ЖЕ, где вид, — у оригинала обе записи делает
+            // одна фабрика (`[ДИЗ 0x514F08]` рядом с регистрацией в реестре).
+            death_strategy: spawn_runtime::death_strategy_for(placement.section),
+            placement,
             drawn: drawn[index],
             stance_pools: stance_pools[index].take(),
             stock: trader_stock.remove(&index),
