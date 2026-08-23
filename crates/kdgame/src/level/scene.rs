@@ -15564,17 +15564,13 @@ impl GameScene {
             .collect()
     }
 
-    /// ⭐ `R4b` шов проверок: показ трупа, лёгшего под номером `number`, — `(номер рисуемого тела,
-    /// место, поворот, есть ли строка клипов, предмет в руке)`.
+    /// ⭐ `R4b` шов проверок: показ трупа, лёгшего под номером `number`, — [`CorpseFacts`].
     ///
-    /// Отдаётся ПЯТЁРКОЙ, а не самим [`CorpseDisplay`]: тип приватный (в нём лежат клипы уровня),
+    /// Отдаётся пятёркой, а не самим [`CorpseDisplay`]: тип приватный (в нём лежат клипы уровня),
     /// а проверке нужно ровно то, что дом обязан нести. Несколько трупов под одним номером —
     /// законно ([`crate::logic::death::Corpses`]), выдаются в порядке гибели.
     #[must_use]
-    pub fn debug_corpse_display(
-        &self,
-        number: usize,
-    ) -> Vec<(Option<usize>, [f32; 3], f32, bool, Option<usize>)> {
+    pub fn debug_corpse_display(&self, number: usize) -> Vec<CorpseFacts> {
         self.corpses
             .of_number(number)
             .map(|corpse| {
@@ -20483,6 +20479,11 @@ struct CorpseDisplay {
     /// Предмет в руке, каким его видел рендер в момент смерти.
     held_kind: Option<usize>,
 }
+
+/// ⭐ `R4b`: тот же показ трупа, но без клипов уровня — вид, в котором дом виден СНАРУЖИ
+/// ([`GameScene::debug_corpse_display`]): `(номер рисуемого тела, место, поворот, есть ли строка
+/// клипов, предмет в руке)`. Сам [`CorpseDisplay`] наружу не выходит: в нём лежат клипы.
+pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool, Option<usize>);
 
 /// ⭐ **`R4a2`: связать каждого бойца отряда с ЕГО телом на этой карте — номером сущности.**
 ///
@@ -33872,7 +33873,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // и проверка ничего не сторожит.
         let index = scene
             .body_numbers()
-            .find(|&number| scene.drawn_body(number).is_some() && scene.body_pools(number).is_some())
+            .find(|&number| {
+                scene.drawn_body(number).is_some() && scene.body_pools(number).is_some()
+            })
             .expect("h_house ставит хотя бы одно рисуемое тело с набором клипов");
         let drawn_before = scene.drawn_body(index).expect("тело рисуется");
         let position_before = scene.body(index).position;
@@ -34000,7 +34003,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let index = scene
             .body_numbers()
-            .find(|&number| scene.drawn_body(number).is_some() && scene.body_pools(number).is_some())
+            .find(|&number| {
+                scene.drawn_body(number).is_some() && scene.body_pools(number).is_some()
+            })
             .expect("h_house ставит рисуемое тело с набором клипов");
         let sys_name = scene.body(index).sys_name.clone();
         let position = scene.body(index).position;
