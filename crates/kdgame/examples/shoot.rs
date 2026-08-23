@@ -258,15 +258,14 @@ fn main() {
         // A discovery aid, not required output -- `select=HEX` needs SOME hex to name, and this
         // is the cheapest way to find one that actually has a body on it without a window to
         // click through.
-        if let Some(first_player) = scene
-            .population_placements()
-            .iter()
-            .find(|placement| placement.team == squad::PLAYER_TEAM)
+        if let Some((_, first_player)) = scene
+            .bodies()
+            .find(|(_, placement)| placement.team == squad::PLAYER_TEAM)
         {
             eprintln!(
                 "hint: population has {} bodies; first team=player one stands on hex {} \
                  (try `select={}`)",
-                scene.population_placements().len(),
+                scene.bodies().count(),
                 first_player.hex,
                 first_player.hex,
             );
@@ -294,10 +293,9 @@ fn main() {
     if let Some(system) = &effect_system {
         let at = effect_at.or_else(|| {
             scene
-                .population_placements()
-                .iter()
-                .find(|placement| placement.team == squad::PLAYER_TEAM)
-                .map(|placement| placement.position)
+                .bodies()
+                .find(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+                .map(|(_, placement)| placement.position)
         });
         match at {
             Some(at) => {

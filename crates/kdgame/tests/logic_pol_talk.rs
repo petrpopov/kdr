@@ -88,14 +88,12 @@ fn talks() -> u64 {
 /// Тело с этим `sys_name` и ближайшее к нему тело игрока — пара «кто к кому идёт».
 fn pair(scene: &GameScene, target_sys: &str) -> Option<(usize, usize)> {
     let target = scene
-        .population_placements()
-        .iter()
-        .position(|body| body.sys_name == target_sys)?;
-    let target_hex = scene.population_placements()[target].hex;
+        .bodies()
+        .find(|(_, body)| body.sys_name == target_sys)
+        .map(|(number, _)| number)?;
+    let target_hex = scene.body(target).hex;
     let walker = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(index, body)| {
             *index != target && body.section == Section::People && !body.is_gone()
         })

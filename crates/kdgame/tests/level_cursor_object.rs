@@ -90,9 +90,8 @@ fn the_cursor_over_plain_ground_still_offers_move() {
     let doors = Doors::from_grid(&sealed);
     // Клетка, на которой стоит живое тело расстановки, но НЕ дверная: под курсором пол.
     let Some(ground_hex) = scene
-        .population_placements()
-        .iter()
-        .map(|placement| placement.hex)
+        .bodies()
+        .map(|(_, placement)| placement.hex)
         .find(|&hex| {
             sealed
                 .coords(hex)

@@ -77,8 +77,13 @@ fn main() {
             scene.tick(std::time::Duration::from_millis(16), &mut ctx);
         }
     }
-    let bodies = scene.population_placements().len();
-    let selected = (0..bodies).find(|index| scene.debug_select(*index));
+    // ⛔ **`R4a1b`: перебирается ОБХОД РЕЕСТРА, а не диапазон по счёту.** Номера сущностей идут
+    // с единицы и в них бывают дыры, так что `0..count` и ноль пробовал впустую, и старший номер
+    // не пробовал вовсе.
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let selected = numbers
+        .into_iter()
+        .find(|&number| scene.debug_select(number));
     println!("selected body: {selected:?}");
     // ⭐ M8 (camera block): `KDR_HUD_FOCUS=1` runs the `Space` key's own camera focus
     // (`GameScene::center_camera_on` -> `Camera::focus_on`, the original's `sub_494300`) and
@@ -97,9 +102,8 @@ fn main() {
             // ⭐ L7-в: the metre the original's `EntityFocus` adds (`sub_530660`) -- the search
             // fires its sixteen rays from THIS point, so a table printed from the body's feet
             // would be a different measurement than the one the camera actually made.
-            let position = kdgame::logic::camera_take::EntityTake::focus_point(
-                scene.population_placements()[index].position,
-            );
+            let position =
+                kdgame::logic::camera_take::EntityTake::focus_point(scene.body(index).position);
             let measured = scene.debug_focus_clearances(position);
             // Scores and the winner, not just the raw distances: the previous round's report read a
             // clearance table and guessed which candidate it implied, and the guess was wrong.
@@ -152,7 +156,7 @@ fn main() {
         println!("eyes: attached_body={:?}", scene.debug_person_camera_body());
     }
     if let Some(index) = selected {
-        let target = glam::Vec3::from_array(scene.population_placements()[index].position);
+        let target = glam::Vec3::from_array(scene.body(index).position);
         let camera = scene.camera();
         // Where the selected body lands ON SCREEN: `(0.5, 0.5)` is dead centre, and that is what a
         // focus has to produce -- a number the picture cannot argue with.
@@ -291,7 +295,7 @@ fn main() {
     // inside `render`). `facing_degrees` is the body's own stored heading, so the two together say
     // whether the camera looks where the body looks.
     if let (Some(index), Some(attached)) = (selected, scene.debug_person_camera_body()) {
-        let placement = &scene.population_placements()[index];
+        let placement = scene.body(index);
         let camera = scene.camera();
         println!(
             "eyes: body={attached} bone={:?} eye={:?} yaw={:.1}deg pitch={:.1}deg \

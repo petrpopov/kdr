@@ -213,11 +213,11 @@ fn main() {
     let (device, queue) = device();
 
     let before_index = scene
-        .population_placements()
-        .iter()
-        .position(|p| p.hex == select_hex)
-        .expect("select_hex resolved to a placement index");
-    let before_position = scene.population_placements()[before_index].position;
+        .bodies()
+        .find(|(_, p)| p.hex == select_hex)
+        .map(|(number, _)| number)
+        .expect("select_hex resolved to a entity number");
+    let before_position = scene.body(before_index).position;
     // ⛔ Индекс тела и индекс РИСУЕМОГО тела -- разные нумерации: карта, где хоть одно тело не
     // рисуется (торговец, несобравшийся скин), сдвигает вторую относительно первой.
     // `GameScene::drawn_body` -- единственный переводчик; без него захват двигал бы чужую модель.
@@ -254,7 +254,7 @@ fn main() {
     let (after_position, after_facing_degrees, arrived) = match scene.active_movement_transform() {
         Some((_, position, facing_degrees)) => (position, facing_degrees, false),
         None => {
-            let placement = &scene.population_placements()[before_index];
+            let placement = scene.body(before_index);
             (placement.position, placement.facing_degrees, true)
         }
     };

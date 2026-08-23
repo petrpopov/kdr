@@ -785,7 +785,7 @@ fn the_running_game_still_places_nothing_on_spawnz_until_task_c4() {
     let assets = Rc::new(Assets::new(base));
     let scene = GameScene::load(assets, "h_house").expect("h_house должен загрузиться");
     assert_eq!(
-        scene.population_placements().len(),
+        scene.bodies().count(),
         17,
         "загрузка карты ставит 17 тел -- ровно фазу 0, без строк с пустой фазой"
     );

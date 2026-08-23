@@ -7,6 +7,7 @@ use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -32,20 +33,22 @@ fn main() {
     let bytes = std::fs::read(maps.join(format!("{level}.mllev"))).expect("read level");
     let mut scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
 
-    let mut names: Vec<String> = scene
-        .population_placements()
-        .iter()
-        .map(|placement| placement.display_name.clone())
+    // ⛔ **`R4a1b`: ключ здесь — НОМЕР СУЩНОСТИ, а не место в плотном списке.** Номера идут с
+    // единицы и в них бывают дыры (`disappear` освобождает слот), так что плотный вектор,
+    // собранный обходом с нуля, сравнивал каждое тело с позицией СОСЕДА, а телу со старшим
+    // номером каждый кадр печатал «появилось». Прибор, который врёт, хуже, чем никакого.
+    let mut names: BTreeMap<usize, String> = scene
+        .bodies()
+        .map(|(number, placement)| (number, placement.display_name.clone()))
         .collect();
 
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let frame = Duration::from_millis(16);
 
-    let mut previous_positions: Vec<[f32; 3]> = scene
-        .population_placements()
-        .iter()
-        .map(|placement| placement.position)
+    let mut previous_positions: BTreeMap<usize, [f32; 3]> = scene
+        .bodies()
+        .map(|(number, placement)| (number, placement.position))
         .collect();
     let mut previous_eye = scene.camera().position();
 
@@ -66,32 +69,31 @@ fn main() {
                 println!("  [f{frames:>5}] camera eye -> {eye:?}");
                 previous_eye = eye;
             }
-            for (index, placement) in scene.population_placements().iter().enumerate() {
+            for (number, placement) in scene.bodies() {
                 let now = placement.position;
-                if index >= previous_positions.len() {
-                    previous_positions.push(now);
-                    names.push(placement.display_name.clone());
+                let Some(&before) = previous_positions.get(&number) else {
+                    previous_positions.insert(number, now);
+                    names.insert(number, placement.display_name.clone());
                     println!(
-                        "  [f{frames:>5}] #{index} {} APPEARED at hex {} {now:?}",
+                        "  [f{frames:>5}] #{number} {} APPEARED at hex {} {now:?}",
                         placement.display_name, placement.hex
                     );
                     continue;
-                }
-                let before = previous_positions[index];
+                };
                 let moved = (0..3)
                     .map(|k| (now[k] - before[k]).abs())
                     .fold(0.0, f32::max);
                 if moved > 1.5 {
                     println!(
-                        "  [f{frames:>5}] #{index} {} moved {before:?} -> {now:?}",
-                        names[index]
+                        "  [f{frames:>5}] #{number} {} moved {before:?} -> {now:?}",
+                        names[&number]
                     );
-                    previous_positions[index] = now;
+                    previous_positions.insert(number, now);
                 }
             }
             if scene.current_turn_side() == Some(kdgame::logic::turn::Side::Player) {
                 println!("  turn is back with the player after {frames} frames");
-                for (index, placement) in scene.population_placements().iter().enumerate() {
+                for (index, placement) in scene.bodies() {
                     println!(
                         "    #{index:<3} {:<20} hex {:>5} pos ({:6.1},{:6.1}) gone={}",
                         placement.display_name,

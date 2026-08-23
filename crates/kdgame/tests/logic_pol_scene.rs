@@ -331,9 +331,8 @@ fn the_level_keeps_ticking_while_a_cutscene_runs() {
     };
     let standing = |scene: &GameScene| {
         scene
-            .population_placements()
-            .iter()
-            .filter(|placement| !placement.is_gone())
+            .bodies()
+            .filter(|(_, placement)| !placement.is_gone())
             .count()
     };
 

@@ -530,10 +530,9 @@ fn camfocus_of_bartolomiu_really_aims_the_camera_at_him_on_h_house() {
         return;
     };
     let Some(bartolomiu) = scene
-        .population_placements()
-        .iter()
-        .find(|placement| placement.sys_name == "bartolomiu")
-        .map(|placement| placement.position)
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "bartolomiu")
+        .map(|(_, placement)| placement.position)
     else {
         panic!("на h_house нет тела bartolomiu -- тест мерил бы пустоту");
     };
@@ -579,9 +578,7 @@ fn a_body_that_died_is_still_a_camfocus_target_where_it_fell() {
         return;
     };
     let Some((index, victim, fell_at)) = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| placement.sys_name == "bartolomiu")
         .map(|(index, placement)| (index, placement.sys_name.clone(), placement.position))
     else {

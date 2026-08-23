@@ -112,9 +112,8 @@ fn run_frames_answering(scene: &mut GameScene, frames: usize, yes: bool) {
 /// and neither is a corpse ([`GameScene::population_placements`] keeps both).
 fn standing(scene: &GameScene) -> usize {
     scene
-        .population_placements()
-        .iter()
-        .filter(|placement| !placement.is_gone())
+        .bodies()
+        .filter(|(_, placement)| !placement.is_gone())
         .count()
 }
 
@@ -123,9 +122,8 @@ fn standing(scene: &GameScene) -> usize {
 /// `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §6 counts as «враждебных».
 fn hostile(scene: &GameScene) -> usize {
     scene
-        .population_placements()
-        .iter()
-        .filter(|placement| !placement.is_gone() && placement.team == "enemy")
+        .bodies()
+        .filter(|(_, placement)| !placement.is_gone() && placement.team == "enemy")
         .count()
 }
 
@@ -172,6 +170,26 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
         (17, 7),
         "recon-script-09 §6.1: the player first sees 17 bodies, 7 of them hostile"
     );
+    // Кого именно уносит сцена — по имени, а не по счёту: ниже проверяется, что ни одного из них
+    // на карте не осталось.
+    // ⛔ Все ПЯТЬ имён, а не четыре: `patrol_drone` пропускался, и его исчезновение тест не
+    // проверял вовсе. Счёт точный, а не «больше нуля»: `recon-script-09` §6.1 говорит, что сцена
+    // уносит ВСЕХ СЕМЕРЫХ враждебных, — а «больше нуля» прошло бы и на одном теле.
+    let doomed = [
+        "controller",
+        "controller_n",
+        "controller_w",
+        "controller_w_n",
+        "patrol_drone",
+    ];
+    let doomed_before = scene
+        .bodies()
+        .filter(|(_, placement)| doomed.contains(&placement.sys_name.as_str()))
+        .count();
+    assert_eq!(
+        doomed_before, hostiles_before,
+        "пять `disappear` обязаны накрывать ровно всех враждебных, которых видит игрок"
+    );
 
     // The scene is a chain of acts, and the five `disappear`/five `spawnz` stand at its head; the
     // `say`/`run` verbs behind them are stubs that finish at once. Sixty frames is three seconds of
@@ -183,18 +201,23 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
         (22, 12),
         "recon-script-09 §6.2: after `first_scene_act` 22 bodies stand, 12 of them hostile"
     );
-    // ...and the seven that went are MARKED, not deleted: the indices of everybody else must not
-    // have moved, which is the whole reason contract §5 chose a flag over a removal.
-    let vanished = scene
-        .population_placements()
-        .iter()
-        .filter(|placement| placement.vanished)
+    // ⭐ `R4a1`: здесь проверялось, что снятые тела ПОМЕЧЕНЫ, а не удалены, — «индексы остальных
+    // не должны сдвинуться». Свойство никуда не делось, но проверяется теперь прямо: тело
+    // адресуется номером слота реестра, `disappear` слот освобождает, и никакой сдвиг соседей
+    // при этом невозможен по устройству. Считать помеченных в списке больше нельзя: освободившийся
+    // номер выдаётся заново, и `spawnz` той же сцены занимает его новым телом
+    // (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, закрывает `R4c`).
+    let doomed_after = scene
+        .bodies()
+        .filter(|(_, placement)| doomed.contains(&placement.sys_name.as_str()))
         .count();
-    assert_eq!(vanished, 7, "all five `disappear` calls took seven bodies");
     assert_eq!(
-        scene.population_placements().len(),
-        17 + 12,
-        "the twelve new bodies were APPENDED; nobody was removed from the list"
+        doomed_after, 0,
+        "все пять `disappear` унесли своих: обход не имеет права выдать ни одного из них"
+    );
+    assert!(
+        scene.bodies().all(|(_, placement)| !placement.vanished),
+        "обход выдал помеченное `disappear` тело"
     );
 }
 
@@ -333,9 +356,7 @@ fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
     let grid = scene.debug_grid()?.clone();
     let sealed = scene.debug_sealed_grid()?.clone();
     let (index, start) = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| placement.team == "player" && !placement.is_vehicle)
         .map(|(index, placement)| (index, placement.hex))?;
     let points = CrossingPoints::from_grid(&grid);
@@ -361,7 +382,7 @@ fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
         scene.debug_advance_movement(Duration::from_millis(16));
     }
     assert!(!scene.is_moving(), "the walk must have finished");
-    Some(scene.population_placements()[index].hex)
+    Some(scene.body(index).hex)
 }
 
 /// ⭐ **`disable_level(X)` really shuts the way out, and `enable_level(X)` opens it again.**
@@ -453,10 +474,9 @@ fn the_verb_exp_really_moves_a_fighters_experience() {
         return;
     };
     let before: Vec<(String, Option<i32>)> = scene
-        .population_placements()
-        .iter()
-        .filter(|placement| placement.team == "player")
-        .map(|placement| (placement.sys_name.clone(), placement.experience))
+        .bodies()
+        .filter(|(_, placement)| placement.team == "player")
+        .map(|(_, placement)| (placement.sys_name.clone(), placement.experience))
         .collect();
     assert!(
         !before.is_empty(),
@@ -464,10 +484,9 @@ fn the_verb_exp_really_moves_a_fighters_experience() {
     );
     run_frames(&mut scene, 20);
     let after: Vec<(String, Option<i32>)> = scene
-        .population_placements()
-        .iter()
-        .filter(|placement| placement.team == "player")
-        .map(|placement| (placement.sys_name.clone(), placement.experience))
+        .bodies()
+        .filter(|(_, placement)| placement.team == "player")
+        .map(|(_, placement)| (placement.sys_name.clone(), placement.experience))
         .collect();
     let share = 600 / i32::try_from(before.len()).expect("a squad fits in an i32");
     for ((name, was), (_, now)) in before.iter().zip(&after) {
@@ -487,10 +506,9 @@ fn the_verb_exp_really_moves_a_fighters_experience() {
 /// Сколько тел стоит сейчас за игрока.
 fn squad_bodies(scene: &GameScene) -> Vec<String> {
     scene
-        .population_placements()
-        .iter()
-        .filter(|placement| !placement.is_gone() && placement.team == "player")
-        .map(|placement| placement.sys_name.clone())
+        .bodies()
+        .filter(|(_, placement)| !placement.is_gone() && placement.team == "player")
+        .map(|(_, placement)| placement.sys_name.clone())
         .collect()
 }
 
@@ -574,9 +592,8 @@ fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
     // ⛔ Без этой проверки тест прошёл бы ВХОЛОСТУЮ: тело, которого на карте нет, тоже не попадёт
     // в отряд, и счёт сошёлся бы сам собой. Отказ обязан достаться тому, кто реально стоит рядом.
     let refused_is_really_there = scene
-        .population_placements()
-        .iter()
-        .any(|placement| placement.sys_name == "gaper" && !placement.is_gone());
+        .bodies()
+        .any(|(_, placement)| placement.sys_name == "gaper" && !placement.is_gone());
     assert!(
         refused_is_really_there,
         "`gaper` обязан стоять на `h_house` -- иначе тест меряет не предел, а опечатку"

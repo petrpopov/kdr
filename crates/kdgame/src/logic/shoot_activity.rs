@@ -278,7 +278,7 @@ pub struct PendingHit {
     /// `if (clock <= arrive_at) it is still flying`, so a bullet whose arrival equals the clock of
     /// the frame it was fired on lands on the NEXT frame, never the same one.
     pub arrive_at: f32,
-    /// The body this bullet was resolved against, by the scene's own placement index.
+    /// The body this bullet was resolved against, by the scene's own entity number.
     ///
     /// **`None` for a point shot** (`sub_5B71F0`), and that is the record's own shape rather than a
     /// port convenience: the descriptor `sub_5AD550` built names the SHOOTER, so `sub_5BA080`'s
@@ -398,7 +398,7 @@ pub enum ShootOrder {
 /// Field names carry the original's offsets in their docs; the layout is this port's.
 #[derive(Debug, Clone)]
 pub struct ShootActivity {
-    /// `+120/124`: the `EntityRef` to the shooter. A placement index here.
+    /// `+120/124`: the `EntityRef` to the shooter. A entity number here.
     pub shooter: usize,
     /// `sub_5AE2E0`'s fourth argument -- the target descriptor, in the only shape that matters
     /// here: a body ([`ShootTarget::Body`], `sub_5B7360`) or a point ([`ShootTarget::Point`],

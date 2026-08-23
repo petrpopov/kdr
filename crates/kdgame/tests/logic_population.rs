@@ -23,7 +23,7 @@
 //!
 //! `every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit` also carries the M6.1
 //! `PopulationPlacement::health` corpus gate (formerly its own `tests/logic_health.rs`), folded
-//! into this test's existing per-level `GameScene::load` + `scene.population_placements()` sweep
+//! into this test's existing per-level `GameScene::load` + `scene.bodies()` sweep
 //! rather than repeating a third independent full-corpus load -- `docs/05-process-speed.md` rule 3
 //! names these full corpus sweeps as the real remaining lever on fast-gate time, so a new corpus
 //! measurement joins an existing sweep instead of adding one.
@@ -474,7 +474,7 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 ///
 /// This function additionally carries the health measurement the M6.1 task brief asked to be
 /// pinned before any code was written, riding the SAME per-level `GameScene::load` +
-/// `scene.population_placements()` sweep above rather than opening a third independent full-corpus
+/// `scene.bodies()` sweep above rather than opening a third independent full-corpus
 /// load next to this file's own `rendered_population_matches_populate_across_every_shipped_level`
 /// (`docs/05-process-speed.md` rule 3: these full sweeps, not the exclusion list, are the real
 /// remaining lever on fast-gate time). It checks three things, per placement:
@@ -538,7 +538,7 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
             }
         };
         any_level = true;
-        for placement in scene.population_placements() {
+        for (_, placement) in scene.bodies() {
             let degrees = placement.facing_degrees;
             assert!(
                 (lowest..=highest).contains(&degrees),
@@ -672,10 +672,9 @@ fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
         }
     };
     let hostiles: Vec<&str> = scene
-        .population_placements()
-        .iter()
-        .filter(|placement| placement.team == "enemy")
-        .map(|placement| placement.sys_name.as_str())
+        .bodies()
+        .filter(|(_, placement)| placement.team == "enemy")
+        .map(|(_, placement)| placement.sys_name.as_str())
         .collect();
     println!("h_house @ phase 0 hostiles: {hostiles:?}");
     assert_eq!(
@@ -746,7 +745,7 @@ fn no_empty_phase_row_is_ever_placed_by_a_level_load() {
             }
         };
         checked_levels += 1;
-        for placement in scene.population_placements() {
+        for (_, placement) in scene.bodies() {
             if script_only.contains(&placement.record) {
                 offenders.push(format!(
                     "{level}: record {} ({}) has an EMPTY phase column but was placed at load",
@@ -823,9 +822,8 @@ fn the_player_is_placed_on_every_map_whose_player_row_the_load_phase_accepts() {
             Err(error) => panic!("{level} carries a `player` row but failed to load: {error}"),
         };
         let seated = scene
-            .population_placements()
-            .iter()
-            .filter(|placement| placement.sys_name == "player")
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == "player")
             .count();
         if expected_at_load {
             assert!(

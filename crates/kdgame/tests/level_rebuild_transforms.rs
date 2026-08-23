@@ -165,9 +165,7 @@ fn a_rebuilt_level_keeps_every_body_where_the_game_thinks_it_is() {
 
     // Тело, у которого есть чем ходить — тот же отбор, что у `tests/logic_movement.rs`.
     let Some((index, start_hex)) = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| placement.movement.is_some() && placement.walk_speed.is_some())
         .map(|(index, placement)| (index, placement.hex))
     else {
@@ -265,9 +263,7 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
     // «строка сменилась» нечем отличить от «строка та же» (`tests/logic_stance.rs` требует того же
     // и по той же причине).
     let Some((index, hex)) = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(index, placement)| {
             placement.section == Section::People
                 && placement.can_crouch()
@@ -281,9 +277,7 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
         eprintln!("skip: h_house offered no drawn body with a measurably different Sit block");
         return;
     };
-    let crouch_walk_speed = scene.population_placements()[index]
-        .crouch_walk_speed
-        .expect("отобрано выше");
+    let crouch_walk_speed = scene.body(index).crouch_walk_speed.expect("отобрано выше");
 
     let standing = scene
         .debug_drawn_stance_pools(index)
@@ -295,7 +289,7 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
     assert!(scene.debug_select_by_hex(hex), "тело выделяется");
     press(&mut scene, KeyCode::KeyS);
     assert!(
-        scene.population_placements()[index].stance.is_crouching(),
+        scene.body(index).stance.is_crouching(),
         "клавиша `S` обязана посадить выделенное тело"
     );
     render_frame(&mut scene, &device, &queue);
