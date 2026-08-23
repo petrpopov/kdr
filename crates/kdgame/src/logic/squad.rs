@@ -118,6 +118,20 @@ pub struct SquadMember {
     /// ⚠️ Стоит **7 MP** на смену (`dword_703EA4`), так что потерянная при переходе стойка — это
     /// ещё и потерянные очки хода.
     pub stance: Stance,
+    /// ⭐ **`R4a2`: НОМЕР СУЩНОСТИ тела этого бойца на ТЕКУЩЕЙ карте**, `None` — тела здесь нет.
+    ///
+    /// `[ДИЗ 0x516F35: mov [ecx+4], eax]` у оригинала боец отряда — это сама сущность: список
+    /// `members` там не существует вовсе, отряд задан младшим байтом `0x04` слова записи
+    /// (`sub_5287F0`). Порт тела между картами не переносит, поэтому список ему нужен, — а вот
+    /// связывать его с телами ПОРЯДКОМ нельзя: номера переиспользуются
+    /// (`[ДИЗ 0x516EB7..0x516ECC]`), и завербованный может получить номер меньше, чем у стартового
+    /// бойца. Тогда обход выдал бы его раньше, а в `members` он по-прежнему последний, и позы
+    /// уехали бы на соседа.
+    ///
+    /// ⚠️ Номер действителен ровно на одну карту. Ставит его загрузка уровня
+    /// (`level::scene::bind_squad_bodies`) и вербовка (`ScriptWorld::squad_add`); приехавший на
+    /// новую карту отряд получает номера заново.
+    pub body: Option<usize>,
 }
 
 impl SquadMember {
@@ -131,6 +145,9 @@ impl SquadMember {
             // попадает сюда позже, через `Squad::adopt_poses`.
             gait: Gait::default(),
             stance: Stance::default(),
+            // Номера сущностей на момент формирования отряда ещё не выданы: их раздаёт реестр
+            // уже посаженным телам. Ставит их `level::scene::bind_squad_bodies`.
+            body: None,
         }
     }
 }
@@ -168,21 +185,33 @@ impl Squad {
 
     /// Снимает ЖИВУЮ позу с тел и кладёт её в отряд — то, что уезжает на следующую карту.
     ///
-    /// `poses` — `(походка, стойка)` каждого отрядного тела В ТОМ ЖЕ ПОРЯДКЕ, в каком лежат
-    /// [`Self::members`]. Порядок сходится по построению, и это не совпадение: и [`form`](Self::form)
-    /// (фильтр по `all_placed`), и [`land`] (`zip` по `members`) обходят один и тот же список слева
-    /// направо, а состав отряда внутри уровня не меняется.
+    /// `poses` — тройки `(номер сущности, походка, стойка)`, по одной на отрядное тело карты.
+    /// Каждый боец берёт позу СВОЕГО тела, [`SquadMember::body`], а не тела, стоящего на его месте
+    /// в списке.
     ///
-    /// Лишние `poses` игнорируются, недостающие оставляют бойцу его прежнюю позу — `zip`, а не
-    /// индексация: рассинхрон длин не должен ни паниковать, ни молча сдвигать позы на соседа.
+    /// ⛔ **Сшивка по порядку здесь была бы дефектом, а не стилем.** До `R4a2` тут стоял `zip`, и
+    /// держался он на том, что список тел только рос: боец, вступивший позже, оказывался и в
+    /// хвосте тел, и в хвосте [`Self::members`]. С `R4a1` номера ПЕРЕИСПОЛЬЗУЮТСЯ
+    /// (`[ДИЗ 0x516EB7..0x516ECC]`), и завербованный может стоять в списке тел раньше стартового
+    /// бойца — тогда `zip` увёз бы позы на соседа.
+    ///
+    /// Тройка про чужой номер игнорируется, боец без своего тела на этой карте оставляет прежнюю
+    /// позу: рассинхрон не должен ни паниковать, ни молча сдвигать позы.
     ///
     /// ⛔ Вето `sub_514A70` («может ли это тело бежать») здесь НЕ применяется и применяться не
     /// должно: тут снимают состояние, а не назначают его. Вето живёт на другом конце переезда,
     /// там, где у прибывшего тела уже посчитан `can_run`
     /// (`crate::level::scene::PopulationPlacement::can_run`), — оно и гасит бег персонально
     /// перегруженному бойцу, молча заменяя бег шагом.
-    pub fn adopt_poses<I: IntoIterator<Item = (Gait, Stance)>>(&mut self, poses: I) {
-        for (member, (gait, stance)) in self.members.iter_mut().zip(poses) {
+    pub fn adopt_poses<I: IntoIterator<Item = (usize, Gait, Stance)>>(&mut self, poses: I) {
+        for (number, gait, stance) in poses {
+            let Some(member) = self
+                .members
+                .iter_mut()
+                .find(|member| member.body == Some(number))
+            else {
+                continue;
+            };
             member.gait = gait;
             member.stance = stance;
         }
@@ -823,14 +852,14 @@ mod tests {
     }
 
     /// ⭐ То, ради чего поля вообще заведены: живая поза снимается с тел и уезжает с отрядом.
-    /// Обе оси, точными значениями, и в ПОРЯДКЕ бойцов — сдвиг на соседа тест не переживёт.
+    /// Обе оси, точными значениями, и адресно — сдвиг на соседа тест не переживёт.
     #[test]
     fn adopt_poses_takes_both_axes_in_member_order() {
         let mut squad = squad_of(&["player", "job", "tony"]);
         squad.adopt_poses([
-            (Gait::Run, Stance::SimpleStand),
-            (Gait::Walk, Stance::Crouch),
-            (Gait::Run, Stance::GuardStand),
+            (1, Gait::Run, Stance::SimpleStand),
+            (2, Gait::Walk, Stance::Crouch),
+            (3, Gait::Run, Stance::GuardStand),
         ]);
         assert_eq!(
             squad
@@ -846,12 +875,12 @@ mod tests {
         );
     }
 
-    /// Рассинхрон длин не должен ни паниковать, ни сдвигать позу на соседа: лишние позы
-    /// отбрасываются, недостающие оставляют бойцу его прежнюю.
+    /// Рассинхрон не должен ни паниковать, ни сдвигать позу на соседа: поза чужого номера
+    /// отбрасывается, боец без своей позы остаётся при прежней.
     #[test]
     fn adopt_poses_zips_rather_than_indexes() {
         let mut squad = squad_of(&["player", "job"]);
-        squad.adopt_poses([(Gait::Run, Stance::Crouch)]);
+        squad.adopt_poses([(1, Gait::Run, Stance::Crouch)]);
         assert_eq!(
             (squad.members[0].gait, squad.members[0].stance),
             (Gait::Run, Stance::Crouch)
@@ -864,12 +893,69 @@ mod tests {
 
         let mut squad = squad_of(&["player"]);
         squad.adopt_poses([
-            (Gait::Run, Stance::SimpleStand),
-            (Gait::Walk, Stance::Crouch),
+            (1, Gait::Run, Stance::SimpleStand),
+            (2, Gait::Walk, Stance::Crouch),
         ]);
         assert_eq!(
             (squad.members[0].gait, squad.members[0].stance),
             (Gait::Run, Stance::SimpleStand)
+        );
+        assert_eq!(
+            squad.len(),
+            1,
+            "поза чужого номера не имеет права завести бойца"
+        );
+    }
+
+    /// ⭐ **`R4a2`: поза уезжает по НОМЕРУ тела, а не по месту бойца в списке.**
+    ///
+    /// `[ДИЗ 0x516EB7..0x516ECC]` добавление отдаёт первый свободный слот, поэтому завербованный
+    /// может занять номер МЕНЬШЕ, чем у стартового бойца, — а в [`Squad::members`] он всё равно
+    /// последний. Тела при этом выдаются обходом реестра, то есть по возрастанию номера
+    /// (`GameScene::squad_body_indices`).
+    ///
+    /// ⛔ **КРАСНЕЕТ на сшивке по порядку.** Здесь `player` стоит в теле `7`, а вступивший позже
+    /// `job` — в теле `2`; обход выдаст пары в порядке `2, 7`, и `zip` по списку бойцов вручил бы
+    /// позу `job`'а игроку.
+    #[test]
+    fn adopt_poses_binds_by_entity_number_not_by_member_order() {
+        let mut squad = squad_numbered(&[("player", 7), ("job", 2)]);
+        // Порядок обхода реестра: возрастание номера слота.
+        squad.adopt_poses([
+            (2, Gait::Walk, Stance::Crouch),
+            (7, Gait::Run, Stance::SimpleStand),
+        ]);
+        assert_eq!(
+            squad
+                .members
+                .iter()
+                .map(|member| (member.person.as_str(), member.gait, member.stance))
+                .collect::<Vec<_>>(),
+            [
+                ("player", Gait::Run, Stance::SimpleStand),
+                ("job", Gait::Walk, Stance::Crouch),
+            ],
+            "позы уехали на соседа: сшивка идёт по порядку, а не по номеру тела"
+        );
+    }
+
+    /// Боец, чьего тела на этой карте нет вовсе, позу не теряет и чужую не забирает.
+    #[test]
+    fn a_member_without_a_body_on_this_map_keeps_its_pose() {
+        let mut squad = Squad {
+            members: vec![SquadMember {
+                person: "player".to_owned(),
+                label: "lbl".to_owned(),
+                items: Vec::new(),
+                gait: Gait::Walk,
+                stance: Stance::SimpleStand,
+                body: None,
+            }],
+        };
+        squad.adopt_poses([(1, Gait::Run, Stance::Crouch)]);
+        assert_eq!(
+            (squad.members[0].gait, squad.members[0].stance),
+            (Gait::Walk, Stance::SimpleStand)
         );
     }
 
@@ -877,16 +963,30 @@ mod tests {
     // land -- mutation: N members must take N DISTINCT hexes, in squad order
     // -----------------------------------------------------------------------------------------
 
+    /// Отряд, чьи бойцы связаны с телами номерами `1, 2, 3, …` — то есть порядок и номера
+    /// СОВПАДАЮТ. Ровно тот случай, на котором сшивка по порядку выглядит рабочей.
     fn squad_of(names: &[&str]) -> Squad {
-        Squad {
-            members: names
+        squad_numbered(
+            &names
                 .iter()
-                .map(|name| SquadMember {
+                .enumerate()
+                .map(|(index, name)| (*name, index + 1))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    /// Отряд с ЯВНО заданными номерами тел.
+    fn squad_numbered(members: &[(&str, usize)]) -> Squad {
+        Squad {
+            members: members
+                .iter()
+                .map(|(name, number)| SquadMember {
                     person: (*name).to_owned(),
                     label: "lbl".to_owned(),
                     items: Vec::new(),
                     gait: Gait::Walk,
                     stance: Stance::SimpleStand,
+                    body: Some(*number),
                 })
                 .collect(),
         }

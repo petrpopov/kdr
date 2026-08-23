@@ -317,6 +317,28 @@ impl<T> Registry<T> {
         self.slots.get(slot).and_then(Option::as_ref)
     }
 
+    /// Нагрузка слота на чтение — то, ЧЕМ сущность является, без её слова вида.
+    ///
+    /// `[ДИЗ 0x516F38: mov [edx+eax*4], ecx]` у оригинала в слоте лежит сам объект, а слово `+8` —
+    /// одно из его полей. Здесь слово отделено от нагрузки типом, поэтому дверей две; эта — к
+    /// нагрузке.
+    #[must_use]
+    pub fn payload(&self, slot: usize) -> Option<&T> {
+        self.entry(slot).map(Entry::payload)
+    }
+
+    /// [`Registry::payload`] на запись.
+    ///
+    /// ⛔ Слово вида отсюда НЕ достать, и это нарочно: единственный его писатель у живой записи —
+    /// [`Registry::set_team`] (`sub_51FDF0`/`sub_5287F0`). Отдай эта дверь `&mut Entry`, и слово
+    /// правилось бы мимо него.
+    pub fn payload_mut(&mut self, slot: usize) -> Option<&mut T> {
+        self.slots
+            .get_mut(slot)?
+            .as_mut()
+            .map(|entry| &mut entry.payload)
+    }
+
     /// Сколько слотов занято. Не путать со счётом по маске — тот идёт обходом.
     #[must_use]
     pub fn occupied(&self) -> usize {
@@ -946,5 +968,25 @@ mod tests {
     fn recruiting_an_empty_slot_is_an_error() {
         let mut registry = Registry::<usize>::new();
         registry.set_team(7, TEAM_PLAYER_SQUAD);
+    }
+
+    /// ⭐ `R4a2`: нагрузка правится НА МЕСТЕ, и слово вида этим не трогается.
+    ///
+    /// Дырка и номер вне массива отвечают `None`, а не паникой: у этой двери есть вызывающие,
+    /// которые спрашивают про освободившийся номер (`GameScene::try_body_mut`).
+    #[test]
+    fn the_payload_is_edited_in_place_and_the_word_is_untouched() {
+        let mut registry = mixed();
+        *registry.payload_mut(4).expect("слот 4 занят") = 42;
+        assert_eq!(registry.payload(4), Some(&42));
+        assert_eq!(
+            registry.entry(4).expect("слот 4 занят").word().raw(),
+            0x1_0104,
+            "правка нагрузки переписала слово вида"
+        );
+        assert_eq!(registry.payload(5), None, "дырка");
+        assert_eq!(registry.payload_mut(5), None);
+        assert_eq!(registry.payload(SLOTS), None, "номер вне массива");
+        assert_eq!(registry.payload_mut(SLOTS), None);
     }
 }

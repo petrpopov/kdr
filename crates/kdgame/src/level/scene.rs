@@ -444,14 +444,12 @@ pub struct GameScene {
     ///
     /// ⭐ **`R4a1`: адресуется НОМЕРОМ СУЩНОСТИ, а не позицией в списке.** `[ДИЗ 0x516E90..0x516F38]`
     /// у оригинала тело живёт в слоте реестра, и `mov [ecx+4], eax` кладёт номер слота внутрь самой
-    /// сущности: второго адреса у тела нет вовсе. Здесь поэтому длина ровно [`registry::SLOTS`],
-    /// индекс есть номер сущности, слот `0` не занимается никогда
-    /// (`[ДИЗ 0x516EB7: mov eax, 1]`), а дырки — это освободившиеся номера.
+    /// сущности: второго адреса у тела нет вовсе.
     ///
-    /// ⛔ **Напрямую не индексировать**: дверь — [`Self::body`], [`Self::body_mut`],
-    /// [`Self::try_body`], [`Self::try_body_mut`] и [`Self::bodies`]. `len()` у массива с дырами
-    /// не значит ничего: «сколько тел» — это счёт обхода реестра, а не длина.
-    population_placements: Vec<Option<PopulationPlacement>>,
+    /// ⭐ **`R4a2`: и самого списка тел больше нет — тело ЛЕЖИТ В ЗАПИСИ** ([`Body`],
+    /// [`Self::entities`]). Дверь прежняя: [`Self::body`], [`Self::body_mut`], [`Self::try_body`],
+    /// [`Self::try_body_mut`], [`Self::bodies`].
+    ///
     /// ⭐ `R3`: **общий список сущностей** — то, чем у движка адресуется всё живое на карте.
     ///
     /// `[ДИЗ 0x516550]` у оригинала это один статический массив на 256 слотов (`0x70F648`), где
@@ -459,33 +457,16 @@ pub struct GameScene {
     /// пересобирается на каждой карте, поэтому здесь он живёт вместе со сценой. Это записанное
     /// расхождение (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`), и веха `R` его не закрывает.
     ///
-    /// ⭐ **`R4a1`: нагрузки у записи больше нет.** До этой задачи она несла индекс тела в
-    /// [`Self::bodies`] — то есть второе имя того же тела. Теперь номер слота И
-    /// ЕСТЬ номер тела ([`Self::body`]), и нагрузка была бы вторым источником правды о том же
-    /// самом. У оригинала в слоте лежит сама сущность (`[ДИЗ 0x516F38: mov [edx+eax*4], ecx]`), и
-    /// переезд состояния тела ВНУТРЬ записи — задача `R4a2`; до неё нагрузка пуста.
+    /// ⭐ **`R4a2`: нагрузка записи ЕСТЬ тело целиком.** `[ДИЗ 0x516F38: mov [edx+eax*4], ecx]` —
+    /// в слоте у оригинала лежит сам объект. До этой задачи нагрузка была пуста, а тело лежало
+    /// рядом, в четырёх хранилищах с ключом-номером; расхождение «слот занят, а тела нет» держалось
+    /// на договорённости и один раз уже случилось (`disappear`). Теперь оно невыразимо по типу.
     ///
     /// Пишут реестр три места, и все три отвечают местам оригинала: [`load_population`] (проход
     /// расстановки, `sub_549BC0`), [`Self::script_spawn`] (`spawnz`, слот 12 `sub_54B490`) и
     /// `ScriptWorld::disappear` (`PoL::DisappearAct`, чей `sub_5C6960` и зовёт удаление из
-    /// реестра).
-    entities: registry::Registry<()>,
-    /// ⛔ **Перевод «НОМЕР тела» → «индекс РИСУЕМОГО тела»** ([`PopulationAssembly::drawn`]).
-    ///
-    /// Параллелен [`Self::bodies`] и, как он, адресуется номером сущности (`R4a1`).
-    /// `None` — тело, которого в кадре нет вовсе (торговец, несобравшийся скин): ему нечего
-    /// толкать в рендер.
-    ///
-    /// Всё, что уходит в `GpuLevel::set_character_*_override` и в
-    /// `GpuLevel::character_bone_world`, обязано пройти через [`Self::drawn_body`] — индексы
-    /// `population_placements` и `PreparedLevel::characters` совпадают только на картах без
-    /// пропущенных тел, и живой прогон 2026-08-16 это доказал числами (см. поле-источник).
-    drawn_body: Vec<Option<usize>>,
-    /// M5.9: both stance blocks' resolved clip pools per body, parallel to
-    /// [`Self::bodies`] ([`PopulationAssembly::stance_pools`]). [`Self::set_stance`]
-    /// reads the entry for the stance a body just moved to and queues it for the renderer
-    /// ([`Self::pending_stance_pools`]) -- the port's `sub_449800`.
-    stance_pools: Vec<Option<BodyPools>>,
+    /// реестра, `sub_51F590`).
+    entities: registry::Registry<Body>,
     /// M5.9: `(entity number, that stance's pools)` waiting for the next [`Self::render`] to hand
     /// to [`GpuLevel::set_character_stance_pools_override`] -- the same
     /// "the scene decides, `render` is the only thing holding a `&mut GpuLevel`" shape
@@ -1225,10 +1206,6 @@ pub struct GameScene {
     /// нигде в живой игре не читался и не писался: деньги сквозь `Take` (`sub_52C360`) -- первый
     /// путь, который их вообще куда-то зачисляет.
     purse: crate::logic::trade::Purse,
-    /// M8/B3-3: что имеет на продажу каждый посаженный торговец -- `crate::logic::trade::assortment`'s
-    /// roll, threaded up from [`load_population`] (`PopulationAssembly::trader_stock`'s own doc).
-    /// Keyed the same way that field is: НОМЕРОМ СУЩНОСТИ (`R4a1`).
-    trader_stock: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
     /// M8/B3-3: `Scripts/interface/TradeSlots.txt`, memoized the same way
     /// [`Self::inventory_slot_table`] is -- see that field's own doc, `dword_7111F0` serves both
     /// `InventoryFormImp3::ctor` and `ShopFormImp::ctor`.
@@ -2005,30 +1982,6 @@ pub struct PopulationPlacement {
     /// It is also the idempotence guard: a body is stripped exactly once, however many times
     /// something notices it is dead.
     pub corpse: Option<crate::logic::death::CorpseFate>,
-    /// C2: `disappear(X)` took this body off the level — ≙ `PoL::DisappearAct` (`sub_633460`)
-    /// having run `sub_5C6960` on it, i.e. the entity is no longer in the level's registry.
-    ///
-    /// ⚠️ **This is NOT a death**, and reading it as one would be wrong in three visible ways:
-    /// no death signal is raised, no corpse is left, and no "killed earlier" list records the name
-    /// (`docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §5). `first_scene_act` on
-    /// `h_house` removes all seven of the map's starting enemies this way; if that counted as
-    /// killing them, the player would be credited with seven kills he never made.
-    ///
-    /// # Why a flag rather than an actual removal
-    ///
-    /// The original really does erase the entity. Decision of the coordinator,
-    /// `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md` §5; recorded in
-    /// `oracle/KNOWN_DIVERGENCES.md`. Обоснование было в том, что список тел адресовался ПОЗИЦИЕЙ,
-    /// и удаление элемента молча перенумеровало бы всех соседей.
-    ///
-    /// ⚠️ **`R4a1` это обоснование снял**: тело адресуется номером слота реестра, дырка соседей не
-    /// двигает, и удалять стало безопасно. Флаг остался только потому, что снятие тела из
-    /// хранилища — задача `R4c`; до неё пометка и реестр расходятся, и расхождение записано
-    /// (`oracle/KNOWN_DIVERGENCES.md`, раздел `R4a1`).
-    ///
-    /// Everything that asks "is this body still in the game" goes through
-    /// [`Self::is_gone`]/[`GameScene::is_gone`], which is `dead OR vanished`.
-    pub vanished: bool,
     /// The body's biography — what `HeroInfoScreen`'s `content` textbox shows.
     pub description: String,
     /// ⭐ **E1: отображаемое имя** — то, что даёт `sub_52B5B0` и что `sub_550FB0` ставит перед
@@ -2044,7 +1997,7 @@ pub struct PopulationPlacement {
 }
 
 impl PopulationPlacement {
-    /// **Is this body out of the game** — dead, or taken off the level by `disappear(X)`.
+    /// **Is this body out of the game** — то есть мертво.
     ///
     /// The one predicate every "may this body still act / may anything still act on it" check goes
     /// through, in both of its spellings: this one, for a caller that already holds the placement,
@@ -2053,12 +2006,21 @@ impl PopulationPlacement {
     /// `GameScene::is_dead(index)` in fifteen more, and a second reason for a body to be gone had
     /// nowhere to be added.
     ///
-    /// `false` for a body this port tracks no health for at all (a vehicle, a trader) unless it
-    /// vanished — that is a DIFFERENT statement from "at zero HP" ([`Self::health`]'s own doc), and
-    /// treating it as gone would take every vehicle out of the game.
+    /// ⭐ **`R4a2`: второй причины больше нет, и это не упрощение, а перенос.** Ею было
+    /// `disappear(X)`, и тело помечалось флагом `vanished` вместо удаления только потому, что
+    /// у порта тело лежало во втором хранилище, из которого его нечем было убрать. `[ПСК 0x51F590]`
+    /// у движка удаление из реестра ЕСТЬ уничтожение объекта: слот обнуляется
+    /// (`[ДИЗ 0x51F5C2]`), и следом идёт удаляющий деструктор (`[ДИЗ 0x51F5CD: call [eax]]`);
+    /// «отцепить, но оставить жить» там не существует. Тело живёт теперь в самой записи ([`Body`]),
+    /// исчезновение снимает её целиком, и спрашивать «а не исчезло ли оно» стало не у кого — такого
+    /// тела просто нет.
+    ///
+    /// `false` for a body this port tracks no health for at all (a vehicle, a trader) — that is a
+    /// DIFFERENT statement from "at zero HP" ([`Self::health`]'s own doc), and treating it as gone
+    /// would take every vehicle out of the game.
     #[must_use]
     pub fn is_gone(&self) -> bool {
-        self.vanished || self.health.is_some_and(|health| health.is_dead())
+        self.health.is_some_and(|health| health.is_dead())
     }
 
     /// M5.9: the root-motion speed of the clip this body would ACTUALLY play if sent walking right
@@ -3319,9 +3281,6 @@ impl GameScene {
         // land anybody against (a level whose grid fails to parse loses no squad member that was
         // never rendered here in the first place; it simply carries nothing forward either).
         let mut squad = Squad::default();
-        // ⭐ `R4a1`: тело, его рисуемый двойник, его наборы клипов и его товар — все четыре
-        // адресуются НОМЕРОМ СУЩНОСТИ, поэтому и держатся одним хозяином.
-        let mut bodies = BodiesByNumber::empty();
         // M5.8: `None` when there is no grid at all (nothing was placed, so nothing can be
         // repriced), and when `unit_inv.txt` itself failed to load -- see `GameScene::unit_inv`.
         let mut unit_inv = None;
@@ -3334,7 +3293,9 @@ impl GameScene {
         let mut panic_table = panic::PanicTable::default();
         // ⭐ R3: общий список сущностей уровня. Пуст, когда сетки нет вовсе: тогда и тела ни
         // одного, а регистрировать в реестре кроме тел трёх видов нечего.
-        let mut entities: registry::Registry<()> = registry::Registry::new();
+        //
+        // ⭐ `R4a2`: он же и единственный хозяин тел — нагрузка записи есть тело ([`Body`]).
+        let mut entities: registry::Registry<Body> = registry::Registry::new();
         // Unlike the tables above this one has nothing to do with the grid: `sub_448F40` reads it
         // on first use, not per level, and a level with no bodies still has an audible world.
         // CP1251 in the description cells never reaches a lookup key -- every scheme and event
@@ -3474,7 +3435,7 @@ impl GameScene {
             // родилась, реестр пуст, поэтому номера идут подряд с единицы — то есть в том же
             // порядке, в каком проход расстановки сложил свой список.
             let mut pass_stock = population.trader_stock;
-            bodies.seat(
+            seat_bodies(
                 &mut entities,
                 &population.entities,
                 pass_placements,
@@ -3608,15 +3569,15 @@ impl GameScene {
             load_interface(&assets, &strings);
         load_portraits(
             &assets,
-            bodies.placements.iter().flatten(),
+            entities
+                .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+                .map(|(_, entry)| entry.payload().placement()),
             &mut ui_resources,
         );
-        let BodiesByNumber {
-            placements: population_placements,
-            drawn: drawn_body,
-            stance_pools,
-            trader_stock,
-        } = bodies;
+        // ⭐ `R4a2`: бойцы отряда связываются со СВОИМИ телами номерами этой карты. Безусловно —
+        // приехавший отряд несёт номера предыдущей, и оставить их значило бы указать на чужое
+        // тело.
+        bind_squad_bodies(&mut squad, &entities);
         let mut scene = Self {
             assets,
             system_config: system_config.clone(),
@@ -3640,10 +3601,7 @@ impl GameScene {
             sealed_grid,
             grid_diagnostic,
             squad,
-            population_placements,
             entities,
-            drawn_body,
-            stance_pools,
             pending_stance_pools: Vec::new(),
             unit_inv,
             // `PLAN.md` F8 ≙ `sub_547BB0`: the original has NO way to turn the markers off. Layer 2
@@ -3766,7 +3724,6 @@ impl GameScene {
             trade_cells: crate::logic::slot_view::CellMemory::new(),
             icon_interest: crate::logic::slot_view::IconInterest::new(),
             purse: crate::logic::trade::Purse::new(),
-            trader_stock,
             trade_slot_table: None,
             trader_table: None,
             trade_counter: Vec::new(),
@@ -4065,11 +4022,12 @@ impl GameScene {
     /// once. A walk in flight keeps the timing it started with in both builds; only walks that start
     /// after the change get the new number.
     ///
-    /// ⭐ **`R4a1b`: ЕДИНСТВЕННОЕ место, которое ходит по хранилищу мимо [`Self::bodies`], и это
-    /// нарочно.** Обход реестра выдаёт только тела, которые на карте ЕСТЬ, а `anispeed` —
-    /// настройка приложения (`sub_4AD680`), она меняет скорость клипов у всех, включая тело,
-    /// снятое `disappear` и ещё лежащее в своём слоте до `R4c`. Выдай такому телу прежнюю
-    /// скорость, и оно вернулось бы на карту рассинхронизированным. Поэтому здесь — весь массив.
+    /// ⭐ **`R4a2`: обычный ОБХОД, как и всё остальное.** До этой задачи здесь стоял перебор всего
+    /// массива хранилища мимо [`Self::bodies`], и оговорка объясняла, зачем: обход выдавал только
+    /// тела, которые на карте есть, а снятое `disappear` тело лежало в своём слоте помеченным и
+    /// вернулось бы на карту рассинхронизированным. Таких тел больше не бывает — исчезновение
+    /// снимает запись вместе с телом (`sub_5C6960` → `sub_51F590`), — и второго способа дойти до
+    /// тела в сцене не осталось вовсе.
     fn rescale_walk_speeds(&mut self, old: f32, new: f32) {
         // Written as a positive test so a NaN on either side falls through to the early return
         // rather than scaling every body by a NaN.
@@ -4078,7 +4036,13 @@ impl GameScene {
             return;
         }
         let ratio = new / old;
-        for placement in self.population_placements.iter_mut().flatten() {
+        // Номера снимаются заранее: обход держит реестр взаймы, а правка тела просит его на
+        // запись. Множество номеров при этом не меняется — здесь никто не создаётся и не гибнет.
+        let numbers: Vec<usize> = self.body_numbers().collect();
+        for number in numbers {
+            let Some(placement) = self.try_body_mut(number) else {
+                continue;
+            };
             for speed in [
                 &mut placement.walk_speed,
                 &mut placement.run_speed,
@@ -4433,26 +4397,23 @@ impl GameScene {
     /// `sub_545720`). В оригинале терять было НЕЧЕГО: `UsualLevelEnter` не пересоздаёт тела, он их
     /// только переставляет (`docs/audit/recon-gait-and-yes-no-keys.md` §2).
     ///
-    /// ⚠️ **`R4a1b`: «совпадают по построению» — снятая правда.** Держалось это на том, что список
-    /// тел только рос, и потому боец, вступивший позже, оказывался в его хвосте — как и в хвосте
-    /// [`Squad::members`]. Теперь номера ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), и
-    /// завербованный может получить номер меньше, чем у стартового бойца, — тогда
-    /// [`Self::squad_body_indices`] выдаст его раньше, а в [`Squad::members`] он по-прежнему
-    /// последний, и позы уехали бы на соседа.
+    /// ⭐ **`R4a2`: боец и его тело связаны НОМЕРОМ, а не порядком.** До этой задачи здесь стоял
+    /// `zip` двух списков, и держался он на том, что список тел только рос: боец, вступивший
+    /// позже, оказывался и в хвосте тел, и в хвосте [`Squad::members`]. С `R4a1` номера
+    /// ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), а [`Self::squad_body_indices`] идёт обходом
+    /// реестра, то есть по возрастанию номера, — завербованный с меньшим номером выдавался бы
+    /// раньше стартового бойца, и позы уехали бы на соседа.
     ///
-    /// Сегодня недостижимо: единственный писатель [`Squad::members`] после загрузки — `add_hero`,
-    /// а на карте, где кого-то унесли, он в шипнутой кампании не встречается. Пара «список тел ↔
-    /// список бойцов» перестанет быть параллельной по построению в `R4a2`, когда владение переедет
-    /// внутрь записи; связать их номером — задача той же вехи, здесь она названа, а не сделана
-    /// (запрет 2 `docs/REGLAMENT.md` §2: архитектурные вопросы решает координатор).
+    /// Номер бойца — [`crate::logic::squad::SquadMember::body`]; ставят его [`bind_squad_bodies`]
+    /// на загрузке и вербовка (`ScriptWorld::squad_add`).
     #[must_use]
     fn carried_squad(&self) -> Squad {
         let mut squad = self.squad.clone();
         squad.adopt_poses(
             self.squad_body_indices()
-                .map(|index| {
-                    let placement = self.body(index);
-                    (placement.gait, placement.stance)
+                .map(|number| {
+                    let placement = self.body(number);
+                    (number, placement.gait, placement.stance)
                 })
                 .collect::<Vec<_>>(),
         );
@@ -4484,7 +4445,7 @@ impl GameScene {
     /// списывались и кольцо выделения уезжало на новый гекс.
     #[must_use]
     pub fn drawn_body(&self, placement: usize) -> Option<usize> {
-        self.drawn_body.get(placement).copied().flatten()
+        self.entities.payload(placement).and_then(|body| body.drawn)
     }
 
     /// ⭐ **`R4a1`: ЕДИНСТВЕННАЯ дверь к телу — по номеру сущности.**
@@ -4516,33 +4477,66 @@ impl GameScene {
     /// Тело по номеру, либо `None` — для номера вне массива и для освободившегося слота.
     #[must_use]
     pub fn try_body(&self, number: usize) -> Option<&PopulationPlacement> {
-        self.population_placements.get(number)?.as_ref()
+        Self::body_of(&self.entities, number)
     }
 
     /// [`Self::try_body`] на запись.
     pub fn try_body_mut(&mut self, number: usize) -> Option<&mut PopulationPlacement> {
-        self.population_placements.get_mut(number)?.as_mut()
+        Self::body_of_mut(&mut self.entities, number)
     }
 
     /// ⛔ **`R4a1`: та же дверь для места, которое заимствует сцену ПО ЧАСТЯМ.**
     ///
     /// [`Self::body_mut`] держит всю сцену, а половине правок тела нужен рядом ещё и другой её
     /// кусок — таблицы предметов, генератор, склад выпавшего. Такое место разбирает `self` на
-    /// поля (`let Self { .. } = self`) и приходит сюда со списком: перевод «номер → тело» и здесь
-    /// остаётся ОДНИМ выражением, а не расходится по десятку `get_mut(n)?.as_mut()`.
+    /// поля (`let Self { .. } = self`) и приходит сюда с реестром: перевод «номер → тело» и здесь
+    /// остаётся ОДНИМ выражением, а не расходится по десятку `payload_mut(n)`.
     fn body_of_mut(
-        placements: &mut [Option<PopulationPlacement>],
+        entities: &mut registry::Registry<Body>,
         number: usize,
     ) -> Option<&mut PopulationPlacement> {
-        placements.get_mut(number)?.as_mut()
+        entities.payload_mut(number).map(|body| &mut body.placement)
     }
 
     /// [`Self::body_of_mut`] на чтение.
-    fn body_of(
-        placements: &[Option<PopulationPlacement>],
+    fn body_of(entities: &registry::Registry<Body>, number: usize) -> Option<&PopulationPlacement> {
+        entities.payload(number).map(Body::placement)
+    }
+
+    /// M5.9: наборы клипов обеих стоек этого тела ([`Body::stance_pools`]).
+    fn body_pools(&self, number: usize) -> Option<&BodyPools> {
+        self.entities
+            .payload(number)
+            .and_then(|body| body.stance_pools.as_ref())
+    }
+
+    /// M8/B3-3: что этот торговец продаёт ([`Body::stock`]). `None` у всех, кто не прилавок, — и
+    /// у номера, за которым тела нет вовсе.
+    fn body_stock(&self, number: usize) -> Option<&[crate::logic::trade::StockEntry]> {
+        self.entities
+            .payload(number)
+            .and_then(|body| body.stock.as_deref())
+    }
+
+    /// Номер тела с НАИМЕНЬШИМ номером, у которого есть прилавок, — обходом реестра.
+    ///
+    /// Один вызывающий, и он отладочный ([`Self::debug_open_screen`]): у игры торговец приходит
+    /// от клика по телу.
+    fn first_trader_with_stock(&self) -> Option<usize> {
+        self.entities
+            .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+            .find(|(_, entry)| entry.payload().stock.is_some())
+            .map(|(number, _)| number)
+    }
+
+    /// [`Self::body_stock`] на запись.
+    fn body_stock_mut(
+        &mut self,
         number: usize,
-    ) -> Option<&PopulationPlacement> {
-        placements.get(number)?.as_ref()
+    ) -> Option<&mut Vec<crate::logic::trade::StockEntry>> {
+        self.entities
+            .payload_mut(number)
+            .and_then(|body| body.stock.as_mut())
     }
 
     /// Текст отказа — один на обе двери, чтобы номер и границы назывались одинаково.
@@ -4560,18 +4554,18 @@ impl GameScene {
     /// ([`crate::logic::registry::selects`]). Выдаёт `(номер сущности, тело)` по возрастанию
     /// номера.
     ///
-    /// ⛔ Это НЕ перебор списка: у списка есть дырки от освободившихся номеров, и длина у него
-    /// поэтому ничего не значит. Место, где раньше стояло `population_placements.len()` как
+    /// ⛔ Это НЕ перебор списка: у реестра есть дырки от освободившихся номеров, и число слотов
+    /// поэтому ничего не значит. Место, где раньше стояло «длина списка тел» как
     /// «сколько тел», считает теперь этот обход.
+    ///
+    /// ⭐ `R4a2`: тело берётся ПРЯМО ИЗ ЗАПИСИ, а не вторым обращением по номеру. У оригинала так
+    /// же: шаг `sub_513AF0` уже держит указатель на сущность (`[ДИЗ 0x513B02 test ebx,ebx]`), и
+    /// разыменование итератора его просто отдаёт. Прежнее `expect("реестр выдал номер, за которым
+    /// нет тела")` было единственным местом, где сверялись два хозяина, — сверять стало нечего.
     pub fn bodies(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {
         self.entities
             .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
-            .map(move |(number, _)| {
-                let body = self
-                    .try_body(number)
-                    .expect("реестр выдал номер, за которым нет тела");
-                (number, body)
-            })
+            .map(|(number, entry)| (number, entry.payload().placement()))
     }
 
     /// Номера всех тел карты, тем же обходом, что и [`Self::bodies`] — для места, которому нужен
@@ -4632,7 +4626,7 @@ impl GameScene {
     /// затем, что иначе проводку реестра нечем проверить: у него пока нет ни одного видимого на
     /// экране следствия.
     #[must_use]
-    pub fn entities(&self) -> &registry::Registry<()> {
+    pub fn entities(&self) -> &registry::Registry<Body> {
         &self.entities
     }
 
@@ -6951,7 +6945,7 @@ impl GameScene {
     }
 
     /// M8/B3-3: the CURRENT tab's stock list — [`TRADE_TABS`]`[`[`Self::screen_page`]`]`'s
-    /// category set, filtered over [`Self::trade_partner`]'s own [`Self::trader_stock`] entry.
+    /// category set, filtered over [`Self::trade_partner`]'s own [`Body::stock`] entry.
     /// Empty (not a fallback list) with no trader, no stock, or a `screen_page` `TradeScreen`
     /// itself never produces (`>= 5`) — the last one only reachable by another screen's page index
     /// surviving a switch, which [`Self::open_screen`]'s own reset already forecloses.
@@ -6960,7 +6954,7 @@ impl GameScene {
         let Some(trader) = self.trade_partner() else {
             return Vec::new();
         };
-        let Some(stock) = self.trader_stock.get(&trader) else {
+        let Some(stock) = self.body_stock(trader) else {
             return Vec::new();
         };
         let categories = TRADE_TABS
@@ -8992,7 +8986,7 @@ impl GameScene {
                         // The trader's own shelf empties by one -- `assortment`'s own doc: the
                         // factory creates `count` SEPARATE things, and this is the port's stand-in
                         // for one of them changing hands.
-                        if let Some(stock) = self.trader_stock.get_mut(&trader_index) {
+                        if let Some(stock) = self.body_stock_mut(trader_index) {
                             if let Some(row) = stock.iter_mut().find(|row| {
                                 row.sys_name == entry.sys_name && row.category == entry.category
                             }) {
@@ -9126,13 +9120,13 @@ impl GameScene {
                 // Сцена разбирается на поля: телу правится инвентарь, а рядом читаются таблицы
                 // предметов и боевой режим — см. [`Self::body_of_mut`].
                 let Self {
-                    population_placements,
+                    entities,
                     item_tables,
                     combat_mode,
                     ..
                 } = self;
                 let combat_mode = *combat_mode;
-                let Some(placement) = Self::body_of_mut(population_placements, index) else {
+                let Some(placement) = Self::body_of_mut(entities, index) else {
                     self.held_item = Some(held);
                     return;
                 };
@@ -9306,13 +9300,13 @@ impl GameScene {
             Some(held) => {
                 // Заимствование по частям — как у брата-обработчика выше.
                 let Self {
-                    population_placements,
+                    entities,
                     item_tables,
                     combat_mode,
                     ..
                 } = self;
                 let combat_mode = *combat_mode;
-                let Some(placement) = Self::body_of_mut(population_placements, index) else {
+                let Some(placement) = Self::body_of_mut(entities, index) else {
                     self.held_item = Some(held);
                     return;
                 };
@@ -9832,7 +9826,7 @@ impl GameScene {
     /// наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем угодно, а торговца от прочих отличает
     /// уже `Accept` по прибытии: `TraderEntity` уходит в слот 2 визитора (`sub_572110`), все
     /// остальные — в слоты 1/3 (`sub_5723F0`). Пока тут стоял фильтр по
-    /// [`Self::trader_stock`], клик по обычному NPC проваливался в объектную ветку и `on_talk(X)`
+    /// [`Body::stock`], клик по обычному NPC проваливался в объектную ветку и `on_talk(X)`
     /// не поднимался ни разу.
     ///
     /// `None`, когда под курсором не тело, тело уже вне игры, или тот самый боец, которым играют
@@ -10079,7 +10073,7 @@ impl GameScene {
             self.play_random_phrase(&target_name);
         }
         // Дальше — только ветка торговца (`sub_572110`); у обычного NPC тело визитора кончилось.
-        if !self.trader_stock.contains_key(&pending.target) {
+        if self.body_stock(pending.target).is_none() {
             return;
         }
         // Шаг 2, гейт 5.
@@ -10538,7 +10532,7 @@ impl GameScene {
         self.body_numbers()
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
-                let pools = self.stance_pools.get(index)?.as_ref()?;
+                let pools = self.body_pools(index)?;
                 let placement = self.try_body(index)?;
                 let wanted = if placement.stance.is_crouching() {
                     &pools.crouch
@@ -10847,7 +10841,7 @@ impl GameScene {
     /// 4. **Drops the move-range overlay cache**, because the highlight is `MP / mp_per_hex` hexes
     ///    wide and BOTH of those numbers just changed. The original's own overlay is subscribed to
     ///    `sub_583730`'s `0x15` event for exactly this reason.
-    /// 5. **Hands the renderer the other stance block's clip pools** ([`Self::stance_pools`] ->
+    /// 5. **Hands the renderer the other stance block's clip pools** (`Body::stance_pools` ->
     ///    [`Self::pending_stance_pools`]) -- `sub_449800`, which is the WHOLE animation side of a
     ///    stance change: no transition clip exists, only a `0.5 s` cross-fade
     ///    (`crate::level::skin_pass::STANCE_BLEND_SECONDS`).
@@ -10910,7 +10904,7 @@ impl GameScene {
             movement.mp_per_hex =
                 movepoints::mp_per_hex(movement.dexterity, stance, gait, &unit_inv);
         }
-        if let Some(Some(pools)) = self.stance_pools.get(index) {
+        if let Some(pools) = self.body_pools(index) {
             let pools = if stance.is_crouching() {
                 pools.crouch.clone()
             } else {
@@ -11011,7 +11005,7 @@ impl GameScene {
         if !stance_changed {
             return;
         }
-        if let Some(Some(pools)) = self.stance_pools.get(body) {
+        if let Some(pools) = self.body_pools(body) {
             let pools = if stance.is_crouching() {
                 pools.crouch.clone()
             } else {
@@ -11413,11 +11407,11 @@ impl GameScene {
         }
         // Заимствование по частям: телу правится инвентарь, таблицы предметов читаются рядом.
         let Self {
-            population_placements,
+            entities,
             item_tables,
             ..
         } = self;
-        let placement = Self::body_of_mut(population_placements, index)?;
+        let placement = Self::body_of_mut(entities, index)?;
         // Unconditional, exactly as `sub_518DF0(unit, -mp2reload)` is: out of combat the gate above
         // never bites and this still runs.
         placement.current_mp = placement.current_mp.map(|mp| mp - cost);
@@ -12081,7 +12075,7 @@ impl GameScene {
     /// be noise rather than fidelity.
     fn restore_mp_on_combat_flip(&mut self) {
         // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
-        // refilled either (`PopulationPlacement::vanished`).
+        // refilled either.
         let bodies = self
             .bodies()
             .filter(|(_, placement)| !placement.is_gone())
@@ -12724,7 +12718,7 @@ impl GameScene {
         // M7.6: a dead body is not refilled. It kept getting a fresh turn's worth of move points
         // every round before this, which is how a corpse could go on shooting.
         // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
-        // refilled either (`PopulationPlacement::vanished`).
+        // refilled either.
         let bodies = self
             .bodies()
             .filter(|(_, placement)| !placement.is_gone())
@@ -12904,8 +12898,8 @@ impl GameScene {
         // ⭐ Заимствование по частям ([`Self::body_of`]): ниже из этой же сцены берутся таблицы
         // предметов, трасса мира и генератор — целиком её занять здесь нельзя.
         let (Some(shooter_body), Some(target_body)) = (
-            Self::body_of(&self.population_placements, shooter_index),
-            Self::body_of(&self.population_placements, target_index),
+            Self::body_of(&self.entities, shooter_index),
+            Self::body_of(&self.entities, target_index),
         ) else {
             return false;
         };
@@ -13400,8 +13394,8 @@ impl GameScene {
         };
         // Заимствование по частям, как у брата-выстрела выше.
         let (Some(shooter_body), Some(target_body)) = (
-            Self::body_of(&self.population_placements, shooter_index),
-            Self::body_of(&self.population_placements, target_index),
+            Self::body_of(&self.entities, shooter_index),
+            Self::body_of(&self.entities, target_index),
         ) else {
             return;
         };
@@ -13699,7 +13693,7 @@ impl GameScene {
     /// `0.0` for a body with no resolved pools at all, which as a deadline means "act again on the
     /// next frame" -- the original's own answer when nothing plays (`sub_545CF0`'s `fldz`).
     fn anim_seconds(&self, body: usize, action: Action) -> f32 {
-        let Some(Some(pools)) = self.stance_pools.get(body) else {
+        let Some(pools) = self.body_pools(body) else {
             return 0.0;
         };
         let crouching = self
@@ -13771,7 +13765,7 @@ impl GameScene {
     /// `docs/06-spec-driven-porting.md` insists on not guessing at.
     #[must_use]
     pub fn debug_action_clip_count(&self, body: usize, action: Action) -> usize {
-        let Some(Some(pools)) = self.stance_pools.get(body) else {
+        let Some(pools) = self.body_pools(body) else {
             return 0;
         };
         let crouching = self
@@ -13944,7 +13938,7 @@ impl GameScene {
             );
             return false;
         };
-        // Owned: the blast is delivered while `self.population_placements` is being written back,
+        // Owned: the blast is delivered while the bodies of `self.entities` are being written back,
         // so nothing may still be borrowing `self.item_tables` through the record.
         let Some(grenade) = thrower
             .inventory
@@ -14334,7 +14328,7 @@ impl GameScene {
             sound,
             grid_overlay_dirty,
             level_name,
-            population_placements,
+            entities,
             selected,
             strings,
             ..
@@ -14345,8 +14339,7 @@ impl GameScene {
         // B0.2: `sub_566F50` reads the ACTOR (`[this+120]`, the body `ObjectUseManager` was armed
         // with), not the level. No body selected, no actor -- the original's `sub_567E20` bails on
         // exactly the same test (`mov eax,[esi+0x78]; test eax,eax; je`).
-        let Some(actor) = selected.and_then(|number| Self::body_of(population_placements, number))
-        else {
+        let Some(actor) = selected.and_then(|number| Self::body_of(entities, number)) else {
             eprintln!("kdr level {level_name}: nobody is selected to use anything");
             return false;
         };
@@ -14437,9 +14430,7 @@ impl GameScene {
         // deleting destructor: **the key is spent**, lockpick included (25 of the corpus's 46 locks
         // want `picklock`). Nothing puts it back.
         if let doors::UseVerdict::KeyUsed { slot } = verdict {
-            if let Some(actor) =
-                selected.and_then(|number| Self::body_of_mut(population_placements, number))
-            {
+            if let Some(actor) = selected.and_then(|number| Self::body_of_mut(entities, number)) {
                 actor.inventory.take(slot);
             }
             // `gf_key_used` is `%s: использовали: %s` -- the actor, then the key. The original
@@ -14578,12 +14569,12 @@ impl GameScene {
     /// отладочный шов, а не игровая логика: настоящий путь — клик по телу торговца
     /// ([`Self::start_use_approach_at_cursor`]), и он торговца знает.
     ///
-    /// ⚠️ **`R4a1b`: «первый посаженный» — снятая правда.** Ключ `trader_stock` стал номером
-    /// сущности, а не местом в списке расстановки, так что `keys().next()` отвечает по номеру.
+    /// ⚠️ **`R4a1b`: «первый посаженный» — снятая правда.** Товар лежит внутри записи (`R4a2`), и
+    /// обход выдаёт записи по возрастанию НОМЕРА, а не по месту в списке расстановки.
     /// Записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     pub fn debug_open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
         if state == crate::logic::screens::GameScreenState::Trade && self.trade_with.is_none() {
-            if let Some(first) = self.trader_stock.keys().next().copied() {
+            if let Some(first) = self.first_trader_with_stock() {
                 eprintln!(
                     "kdr level {}: debug_open_screen(Trade) with no approached trader -- \
                      standing in the level's FIRST seated trader #{first} (capture seam only)",
@@ -15375,14 +15366,14 @@ impl GameScene {
         // The campaign is told AFTER the block, for the same reason -- it needs `self.assets`.
         let mut died_sys_name: Option<(String, [f32; 3])> = None;
         let Self {
-            population_placements,
+            entities,
             world_drops,
             rng,
             grid,
             level_name,
             ..
         } = self;
-        if let Some(placement) = Self::body_of_mut(population_placements, index) {
+        if let Some(placement) = Self::body_of_mut(entities, index) {
             if placement.current_mp.is_some() {
                 placement.current_mp = Some(0);
             }
@@ -15462,10 +15453,9 @@ impl GameScene {
     /// DIFFERENT statement from "at zero HP" ([`PopulationPlacement::health`]'s own doc), and
     /// treating it as dead would take every vehicle out of the game.
     ///
-    /// ⚠️ **Death alone.** Every "is it still in the game" gate asks [`Self::is_gone`] instead,
-    /// which is this OR `disappear(X)` — see [`PopulationPlacement::vanished`]. What is left here
-    /// is the death question itself, for the two places that really do mean death: the corpse path
-    /// and its tests.
+    /// ⚠️ Every "is it still in the game" gate asks [`Self::is_gone`] instead. С `R4a2` эти двое
+    /// отвечают одно и то же (исчезнувшего тела больше не бывает), и остаются они врозь потому,
+    /// что спрашивают разное: здесь — смерть, там — «может ли это тело ещё действовать».
     #[must_use]
     fn is_dead(&self, index: usize) -> bool {
         self.try_body(index)
@@ -15473,22 +15463,24 @@ impl GameScene {
             .is_some_and(|health| health.is_dead())
     }
 
-    /// **Is this body out of the game** — [`Self::is_dead`], or taken off the level by
-    /// `disappear(X)` ([`PopulationPlacement::vanished`]).
+    /// **Is this body out of the game** — тела по этому номеру НЕТ, либо оно мертво.
     ///
     /// This is the one predicate every "is it still in the game" check goes through: selection,
     /// firing (as shooter and as target), the move-point refill, the AI's own roster, hex
     /// occupancy and the turn-start body count. Before it existed each of those decided for itself,
     /// and most of them decided wrong.
     ///
-    /// `false` for an index no placement answers to, which is what every caller here already
-    /// assumed of [`Self::is_dead`].
+    /// ⭐ **`R4a2`: «тела нет» отвечает ДА, и это не новое поведение, а прежнее.** До задачи
+    /// исчезнувшее тело лежало в своём слоте помеченным, и предикат отвечал «да» через пометку;
+    /// теперь тела в слоте нет вовсе, и ответ обязан остаться тем же. Отвечай он «нет»,
+    /// вызывающий-гейт (`if is_gone(n) { return; }`) прошёл бы дальше и упал бы на [`Self::body`],
+    /// который по несуществующему номеру паникует.
+    ///
+    /// ⚠️ Не путать с [`Self::is_dead`]: тот про смерть, и по несуществующему номеру отвечает
+    /// `false` нарочно — исчезновение убийством не является (`recon-script-09` §5).
     #[must_use]
     pub fn is_gone(&self, index: usize) -> bool {
-        self.is_dead(index)
-            || self
-                .try_body(index)
-                .is_some_and(|placement| placement.vanished)
+        self.try_body(index).is_none() || self.is_dead(index)
     }
 
     /// M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).
@@ -17955,17 +17947,20 @@ impl GameScene {
     /// Take the given bodies OUT of the drawn list, so that a body `disappear(X)` removed from the
     /// level stops being rendered.
     ///
-    /// ≙ nothing of the original by itself: there `sub_5C6960` deletes the entity outright and its
-    /// model goes with it. In this port the body itself stays in its slot until `R4c`, and only its
-    /// drawn instance goes.
+    /// ≙ the model half of `sub_5C6960`: там снятие узла со сцены (`sub_5164E0` → `sub_546430`)
+    /// идёт вплотную перед удалением записи `sub_51F590`, и `R4a2` эту пару восстановила — сначала
+    /// сюда, потом `erase`.
     ///
     /// ⚠️ **Сдвиг — про [`PreparedLevel::characters`], а не про тела.** Тело адресуется НОМЕРОМ
     /// СУЩНОСТИ (`R4a1`) и не сдвигается ни на что и никогда: слот освобождается на месте
     /// (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4], 0]`). А вот список РИСУЕМЫХ тел плотный, элемент из
     /// него вынимается со сдвигом, — поэтому каждый следующий рисуемый индекс уезжает на один и
-    /// [`Self::drawn_body`] приходится пересчитывать, иначе телу за снятым уходил бы чужой
+    /// [`Body::drawn`] приходится пересчитывать ВСЕМ, иначе телу за снятым уходил бы чужой
     /// трансформ. Это пересчитывание и есть причина, по которой здесь метод, а не две строки на
     /// месте вызова.
+    ///
+    /// ⛔ **Зовётся ДО того, как записи снесены**: рисуемый индекс лежит внутри записи, и после
+    /// `erase` спросить его было бы уже не у кого.
     ///
     /// Dropping [`Self::gpu`] is what makes the next [`GpuScene::render`] rebuild the level from the
     /// edited [`Self::prepared`]; doing it here rather than inside the caller's loop means a scene
@@ -17973,7 +17968,7 @@ impl GameScene {
     fn undraw_bodies(&mut self, bodies: &[usize]) {
         let mut drawn: Vec<usize> = bodies
             .iter()
-            .filter_map(|&index| self.drawn_body.get(index).copied().flatten())
+            .filter_map(|&index| self.drawn_body(index))
             .collect();
         if drawn.is_empty() {
             return;
@@ -17987,14 +17982,18 @@ impl GameScene {
             }
         }
         self.prepared.characters = std::sync::Arc::from(characters);
-        for slot in &mut self.drawn_body {
-            let Some(instance) = *slot else { continue };
+        let numbers: Vec<usize> = self.body_numbers().collect();
+        for number in numbers {
+            let Some(body) = self.entities.payload_mut(number) else {
+                continue;
+            };
+            let Some(instance) = body.drawn else { continue };
             if drawn.binary_search(&instance).is_ok() {
-                *slot = None;
+                body.drawn = None;
                 continue;
             }
             let below = drawn.iter().filter(|&&gone| gone < instance).count();
-            *slot = Some(instance - below);
+            body.drawn = Some(instance - below);
         }
         self.gpu = None;
     }
@@ -18117,7 +18116,7 @@ impl GameScene {
             Ok(prepared) => self.prepared = prepared,
             Err(error) => {
                 // A skin the GPU layer refuses is not a reason to lose the bodies themselves: they
-                // stand, walk and shoot off `population_placements`, and only the picture is
+                // stand, walk and shoot off their own registry entries, and only the picture is
                 // missing. Diagnosed rather than swallowed.
                 eprintln!(
                     "kdr level {level_name}: spawnz({sys_id}): the placed bodies cannot be drawn: {error}"
@@ -18142,14 +18141,11 @@ impl GameScene {
         // (`[ДИЗ 0x516EB7..0x516ECC]`). Прежнего «смещения на длину списка» здесь больше нет и быть
         // не может: `disappear` этой же сцены освобождает номера, и они переиспользуются — ровно
         // это и меряет `logic_registry_wiring` на вступительной сцене `h_house`.
-        let mut bodies = BodiesByNumber {
-            placements: std::mem::take(&mut self.population_placements),
-            drawn: std::mem::take(&mut self.drawn_body),
-            stance_pools: std::mem::take(&mut self.stance_pools),
-            trader_stock: std::mem::take(&mut self.trader_stock),
-        };
+        //
+        // ⭐ `R4a2`: перекладывать четыре хранилища из сцены и обратно больше не нужно — тело
+        // целиком садится в свою запись одним `add`.
         let mut pass_stock = population.trader_stock;
-        bodies.seat(
+        seat_bodies(
             &mut self.entities,
             &population.entities,
             placements,
@@ -18157,10 +18153,6 @@ impl GameScene {
             &pass_drawn,
             &mut pass_stock,
         );
-        self.population_placements = bodies.placements;
-        self.drawn_body = bodies.drawn;
-        self.stance_pools = bodies.stance_pools;
-        self.trader_stock = bodies.trader_stock;
         // The bodies are on the map; the picture catches up on the next frame.
         self.gpu = None;
         eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
@@ -18221,16 +18213,20 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// `disappear(controller)` takes both the light and the medium one.
     ///
     /// ⭐ **This is not a death** (`recon-script-09` §5): no death event, no corpse, no entry in any
-    /// killed list. Contract §5: the placement is MARKED
-    /// ([`PopulationPlacement::vanished`]) rather than removed; the drawn instance really is
-    /// removed, by [`GameScene::undraw_bodies`].
+    /// killed list.
     ///
-    /// ⚠️ **`R4a1`: пометка и реестр с этого момента расходятся.** Из реестра запись уходит
-    /// по-настоящему, а помеченное тело остаётся лежать в своём слоте хранилища до тех пор, пока
-    /// номер не выдадут заново. Значит [`GameScene::bodies`] такое тело уже не выдаст, а
-    /// [`GameScene::try_body`] по его номеру — выдаст. Записано в
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; закрывает расхождение задача `R4c`, где смерть
-    /// (и исчезновение) снимают тело из хранилища так же, как из реестра.
+    /// ⭐ **`R4a2`: исчезнувшее тело исчезает ПО-НАСТОЯЩЕМУ.** `[ПСК 0x51F590]` удаление из реестра
+    /// у движка обнуляет слот и тут же зовёт удаляющий деструктор
+    /// (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4],0]`, `[ДИЗ 0x51F5CD: call [eax]]`) — отдельного
+    /// «отцепить, но оставить жить» там нет вовсе (`docs/audit/2026-08-22-registry-01-structure.md`
+    /// §5). Значит после этого глагола слот свободен, тела нет, и обращение по его прежнему номеру
+    /// отвечает «нет такого».
+    ///
+    /// Пометки для этого пути больше не существует: до `R4a2` тело лежало во втором хранилище и
+    /// его приходилось помечать `vanished`, потому что удалить его оттуда было нечем. Хранилище
+    /// одно — помечать нечего.
+    ///
+    /// ⚠️ Смерть этим НЕ трогается: там тело только помечается, и разбирают её `R4b`/`R4c`.
     ///
     /// A name nobody carries removes nothing and is not an error — the original's loop simply never
     /// starts.
@@ -18240,9 +18236,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .filter(|(_, placement)| placement.sys_name == sys_id && !placement.is_gone())
             .map(|(number, _)| number)
             .collect();
-        for &number in &bodies {
-            self.body_mut(number).vanished = true;
-        }
+        // Наглядная часть снимается ПЕРВОЙ, и это порядок оригинала: `sub_5C6960` зовёт
+        // `sub_5164E0` (→ `sub_546430`, снять узел со сцены) вплотную перед `sub_51F590`. У порта
+        // порядок ещё и обязателен: рисуемый индекс лежит внутри записи, и после `erase`
+        // спрашивать его было бы не у кого.
+        self.undraw_bodies(&bodies);
         // ⭐ R3: из ОБЩЕГО СПИСКА тело уходит по-настоящему. `PoL::DisappearAct` (`0x633460`)
         // зовёт `sub_5C6960` на каждое найденное тело, а тот — `sub_51F590`, то есть удаление из
         // реестра: слот обнуляется, соседи не сдвигаются, номера остальных тел не меняются.
@@ -18266,7 +18264,6 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         for &number in &bodies {
             self.forget_body_number(number);
         }
-        self.undraw_bodies(&bodies);
         eprintln!(
             "kdr level {}: disappear({sys_id}) -- {} body(ies) taken off the level",
             self.level_name,
@@ -18538,6 +18535,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             items: Vec::new(),
             gait: placement.gait,
             stance: placement.stance,
+            // ⭐ `R4a2`: боец связывается со СВОИМ телом номером сразу. Тело уже стоит на карте —
+            // вербовка его не создаёт, а переписывает младший байт слова живой записи
+            // (`sub_5287F0`), — так что номер известен и меняться не будет.
+            body: Some(index),
         };
         // ⭐ `R4a1b`: сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова записи
         // реестра ([`GameScene::recruit_into_player_squad`], там же адреса `sub_5287F0`).
@@ -20228,85 +20229,124 @@ struct CharacterPushes {
     held_kinds: Vec<(usize, Option<usize>)>,
 }
 
-/// ⭐ **`R4a1`: всё, что сцена держит про тело, — по НОМЕРУ СУЩНОСТИ.**
+/// ⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**
 ///
-/// `[ДИЗ 0x516F35..0x516F38]` `mov [ecx+4], eax; mov [edx+eax*4], ecx` — у оригинала номер слота
-/// пишется ВНУТРЬ сущности в тот же момент, что и сама сущность в слот: второго адреса у тела нет
-/// вовсе. Поэтому и здесь все четыре хранилища тела адресуются одним номером, а не индексом
-/// прохода расстановки, каким они адресовались до этой задачи.
+/// `[ДИЗ 0x516F38: mov [edx+eax*4], ecx]` — у оригинала в слоте лежит сам объект-сущность, а всё,
+/// что про неё известно, лежит в его полях: `+4` номер (он же индекс слота), `+8` слово вида,
+/// `+0x10` держатель наглядной части. Второго адреса у тела нет вовсе — `sub_51F590` обнуляет
+/// слот и тут же зовёт удаляющий деструктор (`[ДИЗ 0x51F5C2, 0x51F5CD]`), то есть **удаление из
+/// реестра ЕСТЬ уничтожение объекта**, и «отцепить, но оставить жить» в движке не существует.
 ///
-/// Длина векторов — ровно [`registry::SLOTS`], и это не запас «на всякий случай»: столько слотов у
-/// массива оригинала (`[ДИЗ 0x516550: push 0x400]`), номер за них не выходит, а `len()` у массива
-/// с дырами всё равно ничего не значит.
-struct BodiesByNumber {
-    placements: Vec<Option<PopulationPlacement>>,
-    drawn: Vec<Option<usize>>,
-    stance_pools: Vec<Option<BodyPools>>,
-    trader_stock: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+/// До `R4a2` у порта то же тело лежало в ДВУХ структурах сразу: запись реестра с пустой нагрузкой
+/// и четыре отдельных хранилища с ключом-номером. Держались они синхронными только общим кодом, и
+/// расхождение (`disappear` снимал запись, а хранилище донашивало помеченное тело) было записано в
+/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`. Теперь оно невыразимо по типу: слот занят ⇔ тело
+/// есть.
+///
+/// Четыре поля — те же четыре хранилища, только внутри записи. Три из них порт-сторонние:
+/// у движка наглядная часть висит на самой сущности (`+0x10`), наборы клипов живут в её
+/// `GraphHuman`, а товара у сущности нет вовсе (торговец — это вид `0x400`, а его прилавок
+/// собирает `sub_53F8A0` по запросу).
+pub struct Body {
+    /// Всё логическое состояние тела — гекс, сторона, очки хода, карманы, здоровье, поза.
+    placement: PopulationPlacement,
+    /// Индекс этого тела в `PreparedLevel::characters`, `None` — тело не рисуется вовсе
+    /// (торговец, несобравшийся скин). Нумерация СВОЯ и плотная, поэтому перевод обязателен —
+    /// [`GameScene::drawn_body`].
+    drawn: Option<usize>,
+    /// M5.9: наборы клипов обеих стоек, `None` — тело, за которым не стоит ни один вид
+    /// (техника, торговец, несобравшийся скин).
+    stance_pools: Option<BodyPools>,
+    /// M8/B3-3: что этот торговец продаёт. `None` у всех, кто не прилавок.
+    stock: Option<Vec<crate::logic::trade::StockEntry>>,
 }
 
-impl BodiesByNumber {
-    /// Карта без единого тела.
-    fn empty() -> Self {
-        Self {
-            placements: (0..registry::SLOTS).map(|_| None).collect(),
-            drawn: vec![None; registry::SLOTS],
-            stance_pools: (0..registry::SLOTS).map(|_| None).collect(),
-            trader_stock: BTreeMap::new(),
-        }
+impl Body {
+    /// Логическое состояние тела.
+    #[must_use]
+    pub fn placement(&self) -> &PopulationPlacement {
+        &self.placement
     }
+}
 
-    /// ⭐ Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности.
-    ///
-    /// `[ДИЗ 0x516E90..0x516F38]` номер выдаёт сам реестр — первый свободный слот начиная с
-    /// единицы, и освободившийся номер выдаётся заново. Отсюда два следствия, оба несущие:
-    /// на чистой карте номера идут подряд с единицы (то есть номер тела ровно на один больше его
-    /// прежнего места в списке), а скриптовая расстановка занимает номера, освобождённые
-    /// `disappear`, и подряд они уже не идут.
-    ///
-    /// Проход обходится РЕЕСТРОМ прохода, а не своим списком: у оригинала обе расстановки
-    /// (`sub_549BC0` и `sub_54B490`) кончаются фабрикой `EntityBuilder`, а та — регистрацией, так
-    /// что порядок выдачи номеров задаёт именно реестр.
-    fn seat(
-        &mut self,
-        entities: &mut registry::Registry<()>,
-        pass: &registry::Registry<usize>,
-        mut placements: Vec<Option<PopulationPlacement>>,
-        mut stance_pools: Vec<Option<BodyPools>>,
-        drawn: &[Option<usize>],
-        trader_stock: &mut BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
-    ) {
-        // Пустой реестр сцены — это ЗАГРУЗКА карты: тогда `add` отдаёт `1, 2, 3, …`, а проход
-        // сложил свой реестр тем же `add` из пустого, так что его слоты — те же `1, 2, 3, …`.
-        // Совпадение держит весь блок `R4a1` («номер тела ровно на один больше прежнего места в
-        // списке»), а вот скриптовая расстановка на живой карте его не имеет и иметь не должна:
-        // ей достаются ОСВОБОДИВШИЕСЯ номера. Отсюда и условие.
-        let onto_empty_scene = entities.occupied() == 0;
-        for (slot, entry) in pass.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
-        {
-            let index = *entry.payload();
-            let number = entities.add(entry.word(), ());
-            debug_assert!(
-                !onto_empty_scene || number == slot,
-                "загрузка карты выдала телу номер {number}, а в реестре прохода оно лежит в слоте \
-                 {slot}: два края одной нумерации разошлись"
-            );
-            self.placements[number] = Some(
-                placements
-                    .get_mut(index)
-                    .and_then(Option::take)
-                    .expect("запись прохода указывает на тело, которого в его списке нет"),
-            );
-            self.drawn[number] = drawn.get(index).copied().flatten();
-            self.stance_pools[number] = stance_pools.get_mut(index).and_then(Option::take);
-            // ⛔ Товар присваивается БЕЗУСЛОВНО, как и три хранилища выше. Записью «только если
-            // есть» слот, освобождённый исчезновением торговца и выданный заново, донашивал бы
-            // товар прежнего жильца, и обычное тело становилось бы прилавком.
-            match trader_stock.remove(&index) {
-                Some(stock) => self.trader_stock.insert(number, stock),
-                None => self.trader_stock.remove(&number),
-            };
-        }
+/// ⭐ **`R4a2`: связать каждого бойца отряда с ЕГО телом на этой карте — номером сущности.**
+///
+/// `[ДИЗ 0x516F35: mov [ecx+4], eax]` у оригинала отряд — это не список, а младший байт `0x04`
+/// слова записи (`sub_5287F0`), то есть боец и есть сущность. Порт тела между картами не
+/// переносит, поэтому список [`Squad::members`] у него есть, — и его надо чем-то привязать к
+/// телам. Привязка идёт номером ([`crate::logic::squad::SquadMember::body`]), а не порядком:
+/// номера ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), и порядок с ними расходится.
+///
+/// Здесь, на ЗАГРУЗКЕ, порядок ещё сходится, и это доказуемо: и [`Squad::form`] (фильтр по
+/// итоговому списку тел слева направо), и посадка ([`seat_bodies`], номера из пустого реестра
+/// подряд с единицы) обходят один и тот же список в одну сторону; у приехавшего отряда тела
+/// посажены первыми и в порядке `members` ([`crate::logic::squad::land`]). Расходиться порядок
+/// начинает ПОСЛЕ загрузки — вербовкой, — и там номер ставится явно.
+///
+/// Прежние номера снимаются со ВСЕХ: приехавший отряд несёт номера предыдущей карты, а там за
+/// ними стоят чужие тела.
+fn bind_squad_bodies(squad: &mut Squad, entities: &registry::Registry<Body>) {
+    for member in &mut squad.members {
+        member.body = None;
+    }
+    let numbers = entities
+        .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+        .filter(|(_, entry)| {
+            let placement = entry.payload().placement();
+            placement.section == Section::People && placement.team == squad::PLAYER_TEAM
+        })
+        .map(|(number, _)| number);
+    for (member, number) in squad.members.iter_mut().zip(numbers) {
+        member.body = Some(number);
+    }
+}
+
+/// ⭐ Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности.
+///
+/// `[ДИЗ 0x516E90..0x516F38]` номер выдаёт сам реестр — первый свободный слот начиная с единицы,
+/// и освободившийся номер выдаётся заново. Отсюда два следствия, оба несущие: на чистой карте
+/// номера идут подряд с единицы (то есть номер тела ровно на один больше его прежнего места в
+/// списке), а скриптовая расстановка занимает номера, освобождённые `disappear`, и подряд они уже
+/// не идут.
+///
+/// Проход обходится РЕЕСТРОМ прохода, а не своим списком: у оригинала обе расстановки
+/// (`sub_549BC0` и `sub_54B490`) кончаются фабрикой `EntityBuilder`, а та — регистрацией, так что
+/// порядок выдачи номеров задаёт именно реестр.
+fn seat_bodies(
+    entities: &mut registry::Registry<Body>,
+    pass: &registry::Registry<usize>,
+    mut placements: Vec<Option<PopulationPlacement>>,
+    mut stance_pools: Vec<Option<BodyPools>>,
+    drawn: &[Option<usize>],
+    trader_stock: &mut BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+) {
+    // Пустой реестр сцены — это ЗАГРУЗКА карты: тогда `add` отдаёт `1, 2, 3, …`, а проход сложил
+    // свой реестр тем же `add` из пустого, так что его слоты — те же `1, 2, 3, …`. Совпадение
+    // держит весь блок `R4a1` («номер тела ровно на один больше прежнего места в списке»), а вот
+    // скриптовая расстановка на живой карте его не имеет и иметь не должна: ей достаются
+    // ОСВОБОДИВШИЕСЯ номера. Отсюда и условие.
+    let onto_empty_scene = entities.occupied() == 0;
+    for (slot, entry) in pass.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE) {
+        let index = *entry.payload();
+        // ⭐ `R4a2`: тело собирается ЦЕЛИКОМ и кладётся в слот одним `add`. Прежние четыре
+        // присваивания по номеру исчезли вместе со вторым хозяином, а с ними и оговорка «товар
+        // присваивается безусловно, иначе новый жилец донашивал бы прилавок прежнего»: донашивать
+        // теперь нечего — слот освобождается вместе со всей нагрузкой.
+        let body = Body {
+            placement: placements
+                .get_mut(index)
+                .and_then(Option::take)
+                .expect("запись прохода указывает на тело, которого в его списке нет"),
+            drawn: drawn.get(index).copied().flatten(),
+            stance_pools: stance_pools.get_mut(index).and_then(Option::take),
+            stock: trader_stock.remove(&index),
+        };
+        let number = entities.add(entry.word(), body);
+        debug_assert!(
+            !onto_empty_scene || number == slot,
+            "загрузка карты выдала телу номер {number}, а в реестре прохода оно лежит в слоте \
+             {slot}: два края одной нумерации разошлись"
+        );
     }
 }
 
@@ -20335,7 +20375,7 @@ struct PopulationAssembly {
     ///
     /// ⚠️ Числа замера — в нумерации ДО `R4a1` (индексы списка расстановки). Само поле по-прежнему
     /// параллельно [`Self::placements`]: это продукт ОДНОГО прохода, и номера сущностей ему
-    /// раздаёт уже [`BodiesByNumber::seat`].
+    /// раздаёт уже [`seat_bodies`].
     drawn: Vec<Option<usize>>,
     /// M5.8: the `Scripts/pol/unit_inv.txt` constants this load read, handed back so
     /// [`GameScene::set_gait`] can REPRICE a body's hex (`sub_583730`) without re-reading the file
@@ -21409,7 +21449,6 @@ fn load_population(
                 // M11-fix: alive.
                 corpse: None,
                 // C2: on the level. Only `disappear(X)` ever sets this.
-                vanished: false,
                 // The overlay, not the table -- see the `locale2` binding's own comment. `people`
                 // first and `tech` second, matching every other row lookup in this literal; a
                 // missing key yields an empty biography, which is what the original shows too
@@ -22954,12 +22993,8 @@ impl AiWorld for GameScene {
         let table = std::mem::take(&mut self.panic_table);
         // Заимствование по частям ([`Self::body_of_mut`]): у тела правится паника, а бросок идёт
         // из общего генератора сцены.
-        let Self {
-            population_placements,
-            rng,
-            ..
-        } = self;
-        if let Some(placement) = Self::body_of_mut(population_placements, body) {
+        let Self { entities, rng, .. } = self;
+        if let Some(placement) = Self::body_of_mut(entities, body) {
             let morale = placement.morale.unwrap_or(0);
             let before = placement.panic.state();
             let after = placement.panic.evaluate(&table, morale, true, false, rng);
@@ -25907,6 +25942,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     items: Vec::new(),
                     gait: movepoints::Gait::Walk,
                     stance: movepoints::Stance::SimpleStand,
+                    // Номер тела приехавшему раздаёт та карта, на которую он едет
+                    // (`bind_squad_bodies`), — здесь его знать неоткуда.
+                    body: None,
                 }],
             },
             landing_point: Some(point),
@@ -26797,7 +26835,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let drawn = arrived
             .drawn_body(landed)
             .expect("the carried squad member IS drawn");
-        let Some(Some(pools)) = arrived.stance_pools.get(landed) else {
+        let Some(pools) = arrived.body_pools(landed) else {
             panic!("a resolved people body must have both stance blocks");
         };
         assert!(
@@ -26856,6 +26894,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             // Приезжает БЕГУЩИМ — то самое, что вето обязано погасить.
             gait: movepoints::Gait::Run,
             stance: movepoints::Stance::SimpleStand,
+            body: None,
         };
         let arrive = |items: Vec<(&'static str, Vec<String>)>| {
             let incoming = Incoming {
@@ -29847,28 +29886,96 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ C2: a body `disappear(X)` took off the level really is out of the game — on a REAL map,
-    /// through the gates the game itself uses, not through the predicate alone.
+    /// ⭐ **`R4a2`: поза уезжает с бойцом ПО НОМЕРУ его тела, а не по месту в списке.**
     ///
-    /// Four of them at once, because the defect this port keeps repeating is "the predicate is
-    /// right and one caller never asks it": the cell it stood on frees up, it stops being
-    /// selectable, it leaves its side's roster, and it stops holding the turn ring open.
+    /// `[ДИЗ 0x516EB7..0x516ECC]` номер — первый свободный слот, и обход реестра идёт по
+    /// возрастанию номера; а список [`Squad::members`] порт держит в порядке ВСТУПЛЕНИЯ. Два
+    /// порядка расходятся, как только кто-то ушёл и вернулся, — и `remove_hero` в шипнутой кампании
+    /// встречается 35 раз.
     ///
-    /// ⚠️ It is NOT dead — [`GameScene::is_dead`] must still answer `false`, or `disappear` would
-    /// credit the player with kills he never made and file the name in the "killed earlier" lists
-    /// (`docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §5).
+    /// ⛔ **КРАСНЕЕТ на сшивке по порядку.** Здесь после трёх настоящих глаголов
+    /// (`sub_5C62E0` / `sub_5C71A0` / `sub_5C62E0`) отряд стоит как `[bartolomiu #4, player #3]`,
+    /// а обход выдаёт тела в порядке `#3, #4`: `zip` вручил бы позу игрока Бартоломью.
     #[test]
-    fn a_vanished_body_leaves_every_gate_without_ever_being_dead() {
+    fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
+        use crate::logic::pol::world::ScriptWorld;
+
         let Some(mut scene) = real_h_house() else {
             return;
         };
-        let victim = scene
+        // ≙ `PoL::HeroAct` `0x5D11E0`: пускает в отряд только тех, кого объявили допущенными.
+        crate::logic::squad::roster::with(|roster| {
+            roster.allow("bartolomiu");
+            roster.allow("player");
+        });
+        assert!(scene.squad_add("bartolomiu"), "Бартоломью стоит на h_house");
+        assert!(scene.squad_remove("player"), "игрок был в отряде");
+        assert!(scene.squad_add("player"), "и вернулся в него");
+        crate::logic::squad::roster::reset();
+
+        let numbers: Vec<Option<usize>> = scene.squad().members.iter().map(|m| m.body).collect();
+        let [Some(first), Some(second)] = numbers[..] else {
+            panic!("отряд обязан состоять ровно из двух бойцов: {numbers:?}");
+        };
+        // Без этого проверка была бы вакуумной: сшивка по порядку совпадает с правильной, пока
+        // номера идут по возрастанию вместе со списком бойцов.
+        assert!(
+            first > second,
+            "порядок бойцов и порядок номеров совпали ({first}, {second}) -- тест перестал              отличать сшивку по номеру от сшивки по порядку"
+        );
+
+        // Позы ставятся тем же входом, что у игрока (кнопка панели -> `Switch2Run`,
+        // `sub_545F70` / `sub_449800`), и РАЗНЫЕ, иначе перепутать их было бы нечем.
+        scene.set_gait(first, movepoints::Gait::Run);
+        scene.set_stance(second, movepoints::Stance::Crouch);
+        let expected: Vec<(movepoints::Gait, movepoints::Stance)> = [first, second]
+            .into_iter()
+            .map(|number| (scene.body(number).gait, scene.body(number).stance))
+            .collect();
+        assert_ne!(expected[0], expected[1], "позы обязаны различаться");
+
+        let carried = scene.carried_squad();
+        assert_eq!(
+            carried
+                .members
+                .iter()
+                .map(|member| (member.gait, member.stance))
+                .collect::<Vec<_>>(),
+            expected,
+            "поза уехала на соседа: отряд сшит с телами по порядку, а не по номеру"
+        );
+    }
+
+    /// ⭐ **`R4a2`: `disappear(X)` уносит тело ПО-НАСТОЯЩЕМУ** — на настоящей карте, глаголом,
+    /// а не правкой поля.
+    ///
+    /// `[ПСК 0x51F590]` у движка удаление из реестра ЕСТЬ уничтожение объекта: слот обнуляется
+    /// (`[ДИЗ 0x51F5C2]`) и следом идёт удаляющий деструктор (`[ДИЗ 0x51F5CD: call [eax]]`);
+    /// отдельного «отцепить, но оставить жить» там нет
+    /// (`docs/audit/2026-08-22-registry-01-structure.md` §5). До `R4a2` порт тело помечал, и
+    /// пометка с реестром расходилась.
+    ///
+    /// Гейты проверяются те же, что и до задачи — дефект, который порт повторяет чаще всего, это
+    /// «предикат верный, а один вызывающий его не спрашивает»: клетка освобождается, тело
+    /// перестаёт выбираться, уходит из списка своей стороны и перестаёт держать кольцо хода.
+    ///
+    /// ⚠️ Смертью это НЕ является: [`GameScene::is_dead`] по прежнему номеру обязан отвечать
+    /// `false`, иначе `disappear` записал бы игроку убийства, которых не было
+    /// (`docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §5).
+    #[test]
+    fn a_disappeared_body_is_really_gone_and_was_never_dead() {
+        use crate::logic::pol::world::ScriptWorld;
+
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (victim, sys_name) = scene
             .bodies()
             .find(|(_, placement)| {
                 turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
                     && placement.section == Section::People
             })
-            .map(|(number, _)| number)
+            .map(|(number, placement)| (number, placement.sys_name.clone()))
             .expect("h_house places enemies at phase 0");
         let hex = scene.body(victim).hex;
         let side = turn::side_of_team(&scene.body(victim).team).expect("the victim has a side");
@@ -29877,17 +29984,49 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.occupancy_by_hex()[hex], Some(victim as u32));
         assert!(scene.side_bodies(side.code() as i32).contains(&victim));
 
-        // ⭐ What `ScriptWorld::disappear` (task C4) will do, and the ONLY thing it will do.
-        scene.body_mut(victim).vanished = true;
+        // Сколько ФИГУР унесёт глагол: у оригинала `sub_5C6960` снимает узел со сцены
+        // (`sub_5164E0` → `sub_546430`) вплотную перед удалением записи.
+        let drawn_before = scene.prepared().characters.len();
+        let drawn_doomed = scene
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == sys_name)
+            .filter_map(|(number, _)| scene.drawn_body(number))
+            .count();
+        assert!(drawn_doomed > 0, "жертва обязана рисоваться");
+
+        // ⭐ Настоящий глагол, а не правка поля: `PoL::DisappearAct` (`0x633460`) зовёт
+        // `sub_5C6960` на КАЖДОЕ тело с этим именем.
+        let taken = scene.disappear(&sys_name);
+        assert!(taken >= 1, "глагол обязан унести хотя бы жертву");
+
+        // ⛔ Фигуры сняты. Красная реализация — та, что снимает узел ПОСЛЕ удаления записи:
+        // рисуемый индекс лежит внутри записи, спросить его будет уже не у кого, и фигура
+        // осталась бы на карте.
+        assert_eq!(
+            scene.prepared().characters.len(),
+            drawn_before - drawn_doomed,
+            "фигуры унесённых тел остались в кадре: узел снимается после удаления записи"
+        );
+
+        // ⛔ Тела нет вовсе — ни по номеру, ни в реестре. Реализация, которая тело только
+        // помечает, здесь красная на первой же строке.
+        assert!(
+            scene.try_body(victim).is_none(),
+            "тело #{victim} достаётся по прежнему номеру: исчезновение его только пометило"
+        );
+        assert!(
+            !scene.entities().is_occupied(victim),
+            "слот #{victim} остался занятым"
+        );
+        assert!(
+            !scene.bodies().any(|(number, _)| number == victim),
+            "обход всё ещё выдаёт унесённое тело"
+        );
 
         assert!(scene.is_gone(victim), "it must be out of the game");
         assert!(
             !scene.is_dead(victim),
             "`disappear` is not a death: no signal, no corpse, no killed-list entry"
-        );
-        assert!(
-            scene.body(victim).corpse.is_none(),
-            "and no corpse state either"
         );
         assert_eq!(
             scene.occupancy_by_hex()[hex],
@@ -30601,6 +30740,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             items: Vec::new(),
             gait: movepoints::Gait::Walk,
             stance: movepoints::Stance::SimpleStand,
+            body: None,
         };
         let incoming = Incoming {
             squad: Squad {

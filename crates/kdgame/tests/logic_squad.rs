@@ -98,6 +98,9 @@ fn synthetic_squad(size: usize) -> Squad {
                 // unit tests и `level::scene`'s пара тестов про переход).
                 gait: Gait::Walk,
                 stance: Stance::SimpleStand,
+                // Номер тела раздаёт загрузка карты (`bind_squad_bodies`); этот отряд ни на
+                // какой карте не стоит.
+                body: None,
             })
             .collect(),
     }
