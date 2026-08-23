@@ -84,6 +84,20 @@ fn install_campaign(source: &str) {
     )]));
 }
 
+/// Настоящая карта с уже поставленной кампанией — `install_campaign` обязан отработать ДО загрузки:
+/// объявление уровня читается на входе в него.
+fn level_with_campaign(level: &str, source: &str) -> Option<GameScene> {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return None;
+    }
+    runtime::reset();
+    campaign::reset();
+    install_campaign(source);
+    let assets = Rc::new(Assets::new(base));
+    GameScene::load(assets, level).ok()
+}
+
 /// Ответить «да» окну вербовки «Взять %s в команду?» — НАЖАТИЕМ КЛАВИШИ, тем же скан-кодом, что
 /// читает `QuestionBox::on_event` (слот 37, `sub_477370`). Без ответа очередь актов стоит вечно.
 fn run_frames_answering(scene: &mut GameScene, frames: usize) {
@@ -436,4 +450,219 @@ fn recruiting_through_real_frames_rewrites_the_entrys_own_word() {
     assert_eq!(word.team(), TEAM_PLAYER_SQUAD);
 
     kdgame::logic::squad::roster::reset();
+}
+
+// ---------------------------------------------------------------------------------------------
+// ⭐ `R4a2b`: НОМЕР ПЕРЕИСПОЛЬЗУЕТСЯ, а память о прежнем жильце — нет.
+//
+// `[ДИЗ 0x51F5C2..0x51F5CD]` удаление из реестра обнуляет слот и тут же зовёт удаляющий
+// деструктор: `mov dword [eax+edx*4], 0`, затем `mov eax,[ecx]; push 1; call [eax]`. Сущности
+// после этого нет вовсе. `[ДИЗ 0x516EB7..0x516ECC]` а номер живёт дальше и достаётся следующему
+// созданному телу. Всё, что порт держит С КЛЮЧОМ-НОМЕРОМ (у движка этого нет: там либо поля самой
+// сущности, либо ничего), обязано сниматься вместе со слотом — иначе новое тело донашивает чужое.
+//
+// Три проверки ниже — по одной на каждое такое хранилище, и ни одна не зовёт `forget_body_number`:
+// номер освобождает НАСТОЯЩИЙ глагол `disappear` из очереди актов, а занимает его настоящий
+// `spawnz`.
+// ---------------------------------------------------------------------------------------------
+
+/// ⭐ **Новое тело, занявшее освободившийся номер, НЕ наследует лист дерева поведения.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении.** До `R4a2b` `AiSide::nodes` прореживанию не подлежал вовсе:
+/// прореживался только `spent`, а узел лишь «выключался». Семь мест вида
+/// `nodes.entry(body).or_insert_with(...)` отдавали новому телу СТАРЫЙ узел — чужую точку патруля,
+/// чужого запомненного врага, чужую ногу маршрута, — а через `spent` ещё и «уже отходил», то есть
+/// новое тело не ходило бы вовсе.
+///
+/// Ни одного вызова реестра и ни одной правки узла руками. Порядок кадров — тот же, что в живой
+/// игре: игрок отдаёт ход (`debug_end_turn`, та же дорога, что у клавиши), сторона врага думает и
+/// заводит листья на СВОИ тела, а вступительная сцена `h_house` (`__sys.act:44` →
+/// `first_scene_act`) тем временем уносит семерых и ставит двенадцать, переиспользуя их номера.
+///
+/// ⚡ То же самое достижимо каждый ход на `china_town`: `_bus_turn.act` по `on_start_turn` делает
+/// `disappear` двух автобусов и `spawnz` двух новых.
+#[test]
+fn a_reused_number_does_not_inherit_the_previous_tenants_ai_leaf() {
+    let Some(mut scene) = h_house() else {
+        return;
+    };
+    let names = [
+        "controller",
+        "controller_n",
+        "controller_w",
+        "controller_w_n",
+        "patrol_drone",
+    ];
+    let doomed: Vec<usize> = scene
+        .bodies()
+        .filter(|(_, placement)| names.contains(&placement.sys_name.as_str()))
+        .map(|(number, _)| number)
+        .collect();
+    assert_eq!(doomed.len(), 7, "recon-script-09 §6.2: сцена уносит семерых");
+
+    // Ход игрока сдан — думать начинает сторона врага, и она заводит лист на каждое своё тело.
+    scene.debug_end_turn();
+    run_frames(&mut scene, 1);
+    let with_leaves = scene.debug_bodies_with_ai_nodes();
+    for number in &doomed {
+        assert!(
+            with_leaves.contains(number),
+            "у тела #{number} нет листа дерева ещё ДО исчезновения: проверка мерила бы пустоту, \
+             {with_leaves:?}"
+        );
+    }
+
+    // Кадры до того мгновения, когда сцена уже унесла семерых и поставила двенадцать. Дальше не
+    // крутим НАРОЧНО: у нового жильца слота лист может появиться законно — своим первым ходом, — и
+    // проверять надо ровно то, что он не достался ему по наследству.
+    let mut reused = Vec::new();
+    for _ in 0..60 {
+        run_frames(&mut scene, 1);
+        reused = doomed
+            .iter()
+            .copied()
+            .filter(|number| {
+                scene
+                    .try_body(*number)
+                    .is_some_and(|placement| !names.contains(&placement.sys_name.as_str()))
+            })
+            .collect();
+        if reused.len() == doomed.len() {
+            break;
+        }
+    }
+    assert_eq!(
+        reused.len(),
+        doomed.len(),
+        "не все семь номеров достались новым телам, проверять нечего: {reused:?}"
+    );
+
+    let after = scene.debug_bodies_with_ai_nodes();
+    for number in &doomed {
+        assert!(
+            !after.contains(number),
+            "новое тело #{number} ({}) получило лист дерева от прежнего жильца слота: {after:?}",
+            scene.body(*number).sys_name
+        );
+    }
+}
+
+/// ⭐ **Боец отряда отпускает номер, за которым его тела больше нет.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `SquadMember::body` не снимался ничем, а
+/// `Squad::adopt_poses` ищет тело по нему (`find(body == Some(number))`). Освободившийся номер
+/// достаётся новому телу — и на следующую карту уехала бы поза ЧУЖОГО тела.
+///
+/// Кампания здесь своя, из одного объявления: в поставке нет акта, который снимал бы с карты тело
+/// отряда, а дорога до глагола та же самая — очередь актов и `ScriptWorld::disappear`.
+#[test]
+fn a_squad_member_lets_go_of_a_number_that_is_handed_out_again() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4a2b_squad = context(h_house,0) : disappear(player) & spawnz(specops).\n",
+    ) else {
+        return;
+    };
+    let number = scene
+        .squad()
+        .members
+        .first()
+        .and_then(|member| member.body)
+        .expect("на `h_house` отряд из одного бойца, и тело ему уже выдано");
+    assert_eq!(
+        scene.body(number).sys_name,
+        "player",
+        "боец отряда связан не со своим телом -- проверка мерила бы пустоту"
+    );
+
+    let mut retaken = false;
+    for _ in 0..60 {
+        run_frames(&mut scene, 1);
+        if scene
+            .try_body(number)
+            .is_some_and(|placement| placement.sys_name != "player")
+        {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{number} так и не достался новому телу: проверять нечего"
+    );
+
+    let member = scene.squad().members.first().cloned().expect("боец на месте");
+    assert_eq!(
+        member.person, "player",
+        "исчезновение тела отряд не распускает -- уходит только связь с телом"
+    );
+    assert_eq!(
+        member.body, None,
+        "боец отряда держит номер #{number}, за которым теперь стоит {:?}: на следующую карту \
+         уедет поза чужого тела",
+        scene.body(number).sys_name
+    );
+}
+
+/// ⭐ **Открытый экран торговли отпускает торговца, которого скрипт снял с карты.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `trade_with` не входил в `forget_body_number` и
+/// исчезновением не сбрасывался (сбрасывался только `selected`). Номер прилавка достаётся новому
+/// телу, и открытый экран начинает показывать ЕГО товар — товар лежит внутри записи реестра.
+///
+/// `china_town`, потому что торговцы стоят там: `toru`, `samlee`, `doshi` (номера 58, 59, 60).
+/// Экран открывается настоящей дверью `open_trade_with` (`sub_550E90`), а снимает торговца
+/// настоящий глагол `disappear` из очереди актов.
+#[test]
+fn an_open_trade_screen_lets_go_of_a_trader_the_script_took_off_the_map() {
+    let Some(mut scene) = level_with_campaign(
+        "china_town",
+        "strigger r4a2b_trade = context(china_town,0) : r4a2b_trade_act.\n\
+         r4a2b_trade_act = sscene(wait(1) & disappear(toru) & spawnz(city_bus_02)).\n",
+    ) else {
+        return;
+    };
+    let traders: Vec<(usize, String)> = scene
+        .bodies()
+        .filter(|(_, placement)| placement.section == Section::Traders)
+        .map(|(number, placement)| (number, placement.sys_name.clone()))
+        .collect();
+    assert!(
+        traders.iter().any(|(_, name)| name == "toru"),
+        "на `china_town` больше нет торговца `toru`, тест снялся с якоря: {traders:?}"
+    );
+
+    scene.debug_open_screen(kdgame::logic::screens::GameScreenState::Trade);
+    run_frames(&mut scene, 1);
+    let partner = scene
+        .debug_trade_partner()
+        .expect("экран торговли обязан открыться на торговце");
+    assert_eq!(
+        scene.body(partner).sys_name,
+        "toru",
+        "экран открылся не на том торговце -- дальше мерили бы не то"
+    );
+
+    let mut retaken = false;
+    for _ in 0..80 {
+        run_frames(&mut scene, 1);
+        if scene
+            .try_body(partner)
+            .is_some_and(|placement| placement.sys_name != "toru")
+        {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{partner} так и не достался новому телу: проверять нечего"
+    );
+    assert_eq!(
+        scene.debug_trade_partner(),
+        None,
+        "экран торговли держит номер #{partner}, за которым теперь стоит {:?}: покупатель увидит \
+         прилавок нового жильца слота",
+        scene.body(partner).sys_name
+    );
 }
