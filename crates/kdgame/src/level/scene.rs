@@ -16160,13 +16160,15 @@ impl GameScene {
         if factions == 0 {
             return None;
         }
-        self.bodies().position(|(index, placement)| {
-            index != body
-                && !placement.is_gone()
-                && turn::side_of_team(&placement.team)
-                    .is_some_and(|side| side.code() & factions != 0)
-                && self.ai_can_fire(body, index)
-        })
+        self.bodies()
+            .find(|&(index, placement)| {
+                index != body
+                    && !placement.is_gone()
+                    && turn::side_of_team(&placement.team)
+                        .is_some_and(|side| side.code() & factions != 0)
+                    && self.ai_can_fire(body, index)
+            })
+            .map(|(number, _)| number)
     }
 
     /// M11: the world point of a hex INDEX, for the two distance tests the assault node's inputs
@@ -33421,12 +33423,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("h_house must place at least one body carrying something");
         let taker = scene
             .bodies()
-            .position(|(index, body)| {
+            .find(|&(index, body)| {
                 index != victim
                     && !body.is_vehicle
                     && body.current_mp.is_some()
                     && body.health.is_some()
             })
+            .map(|(number, _)| number)
             .expect("h_house must place a SECOND person with a move-point balance");
         assert_ne!(victim, taker, "подбирает ДРУГОЕ тело, а не труп");
 
@@ -33504,12 +33507,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("h_house must place at least one body carrying something");
         let taker = scene
             .bodies()
-            .position(|(index, body)| {
+            .find(|&(index, body)| {
                 index != victim
                     && !body.is_vehicle
                     && body.current_mp.is_some()
                     && body.health.is_some()
             })
+            .map(|(number, _)| number)
             .expect("h_house must place a SECOND person with a move-point balance");
         scene.retire_dead_body(victim, false, None);
         let where_it_fell = scene.body(victim).position;
@@ -34622,7 +34626,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
             return;
         };
-        let shooter = 0_usize;
+        // ⭐ `R4a1`: номер тела — это номер слота реестра, а первый выдаваемый слот — `1`
+        // (`[ДИЗ 0x516EB7: mov eax, 1]`). Прежде здесь стоял `0`.
+        let shooter = 1_usize;
         let target = scene
             .bodies()
             .find(|(_, placement)| {
