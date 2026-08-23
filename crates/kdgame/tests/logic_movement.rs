@@ -1467,14 +1467,14 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
 /// moment it landed, this file's helpers started picking targets on the far side of shut doors and
 /// eleven tests failed on a bare `assert!(scene.is_moving())`.
 ///
-/// The measurement below is the whole story: body #0 stands on hex `1631`, and hex `2791` is
+/// The measurement below is the whole story: body #1 stands on hex `1631`, and hex `2791` is
 /// ordinary floor 52 hops away, on the far side of the single hex `door05` occupies. It is not
 /// itself sealed -- nothing about it is reachable while that door is shut, and the port shutting it
 /// is correct (`0x43623B`-`0x43626F` calls `sub_437170` with flag `0`, and `0x437242`-`0x43724B`
 /// makes flag `0` mean cost `100`).
 ///
 /// ⚠️ **Числа пересняты 2026-08-21.** Прежние (`START` `2567`, цель `2062`, 46 досягаемых клеток)
-/// снимались до того, как расстановку стал вести генератор движка: тело №0 садилось в другую
+/// снимались до того, как расстановку стал вести генератор движка: тело №1 садилось в другую
 /// клетку зоны `player`, и с неё карта выглядела иначе. Смысл проверки не менялся.
 ///
 /// This test fails if `seal_all` is ever dropped from the load path again, and it fails loudly
@@ -1498,9 +1498,9 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     const START: usize = 1631;
     const OLD_TARGET: usize = 2791;
     assert_eq!(
-        scene.body(0).hex,
+        scene.body(1).hex,
         START,
-        "body #0 still stands where this measurement was taken"
+        "body #1 still stands where this measurement was taken"
     );
 
     let count = |grid: &SealedGrid| {
