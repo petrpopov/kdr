@@ -81,9 +81,9 @@ python3 tools/portmap_gen.py                          # wired=false не дол�
 сумма зелёных рапортов ≠ зелёное дерево.
 
 ```
-всего 3168 passed, 9 failed, 4 ignored (97 бинарей) ← замер 2026-08-23, по ВСЕМУ пакету
---lib 2222 passed, 4 ignored                        ← замер 2026-08-23 (R4a1)
-fmt / clippy чисто   check_wiring exit 0   portmap wired=false 100   gold 466
+всего 3187 passed, 9 failed, 4 ignored (97 бинарей) ← замер 2026-08-24, по ВСЕМУ пакету
+--lib 2235 passed, 4 ignored                        ← замер 2026-08-24 (R4b)
+fmt / clippy чисто   check_wiring exit 0   portmap wired=false 100   gold 469
 ```
 
 ⚠️ `--tests` включает и библиотечный бинарь, поэтому 3168 = 2222 (`--lib`) + 946 (проверки).
@@ -97,9 +97,9 @@ fmt / clippy чисто   check_wiring exit 0   portmap wired=false 100   gold 4
 
 | тест | что известно |
 |---|---|
-| `level_shadows::a_real_characters_shadow_extents_…` | «half_u drifted 0.641354», с начала августа. `docs/bugs/2026-08-19-shadow-extents-test-red-before-session-c.md` |
+| `level_shadows::a_real_characters_shadow_extents_…` | «half_u drifted 0.6372396» (⚠️ **не** `0.641354`, как стояло здесь до 2026-08-24 — замер координатора). С начала августа. `docs/bugs/2026-08-19-shadow-extents-test-red-before-session-c.md` |
 | `logic_population::rendered_population_matches_populate_across_every_shipped_level` | десять карт, те же числа и на чистом дереве |
-| `logic_trade_screen::walking_up_to_a_trader_opens_the_screen_on_that_very_trader` | подход кончается в клетке `4936`, торговец в соседней `5028`; экран при этом ОТКРЫВАЕТСЯ. Либо клетка прилавка занята, либо подход и должен останавливаться рядом — вопрос к разведке, задача не заводилась |
+| `logic_trade_screen::walking_up_to_a_trader_opens_the_screen_on_that_very_trader` | ⚠️ **прежняя запись здесь была неверной** (замер координатора 2026-08-24): падает не «экран открылся не на том», а «ни к одному из торговцев `[58, 59, 60]` подход не дошёл — цепочка блока C мертва», строка `:408`. Разведка не заводилась |
 | `logic_hold::a_rifle_body_plays_the_rifle_column_clip_not_the_freehands_one` | ⚠️ не разбирался; красный и на базе ветки |
 | `logic_movement::several_real_maps_walk_a_squad_member_to_completion_with_no_panics` | ⚠️ не разбирался; красный и на базе ветки |
 | `logic_movement::the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates` | ⚠️ не разбирался; красный и на базе ветки |
