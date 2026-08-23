@@ -9826,7 +9826,7 @@ impl GameScene {
     /// наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем угодно, а торговца от прочих отличает
     /// уже `Accept` по прибытии: `TraderEntity` уходит в слот 2 визитора (`sub_572110`), все
     /// остальные — в слоты 1/3 (`sub_5723F0`). Пока тут стоял фильтр по
-    /// [`Self::trader_stock`], клик по обычному NPC проваливался в объектную ветку и `on_talk(X)`
+    /// [`Body::stock`], клик по обычному NPC проваливался в объектную ветку и `on_talk(X)`
     /// не поднимался ни разу.
     ///
     /// `None`, когда под курсором не тело, тело уже вне игры, или тот самый боец, которым играют
@@ -10841,7 +10841,7 @@ impl GameScene {
     /// 4. **Drops the move-range overlay cache**, because the highlight is `MP / mp_per_hex` hexes
     ///    wide and BOTH of those numbers just changed. The original's own overlay is subscribed to
     ///    `sub_583730`'s `0x15` event for exactly this reason.
-    /// 5. **Hands the renderer the other stance block's clip pools** ([`Self::stance_pools`] ->
+    /// 5. **Hands the renderer the other stance block's clip pools** (`Body::stance_pools` ->
     ///    [`Self::pending_stance_pools`]) -- `sub_449800`, which is the WHOLE animation side of a
     ///    stance change: no transition clip exists, only a `0.5 s` cross-fade
     ///    (`crate::level::skin_pass::STANCE_BLEND_SECONDS`).
@@ -20375,7 +20375,7 @@ struct PopulationAssembly {
     ///
     /// ⚠️ Числа замера — в нумерации ДО `R4a1` (индексы списка расстановки). Само поле по-прежнему
     /// параллельно [`Self::placements`]: это продукт ОДНОГО прохода, и номера сущностей ему
-    /// раздаёт уже [`BodiesByNumber::seat`].
+    /// раздаёт уже [`seat_bodies`].
     drawn: Vec<Option<usize>>,
     /// M5.8: the `Scripts/pol/unit_inv.txt` constants this load read, handed back so
     /// [`GameScene::set_gait`] can REPRICE a body's hex (`sub_583730`) without re-reading the file
