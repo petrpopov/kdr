@@ -304,9 +304,7 @@ fn trade_scene() -> Option<GameScene> {
 
 fn traders_of(scene: &GameScene) -> Vec<usize> {
     scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(_, body)| body.section == Section::Traders)
         .map(|(index, _)| index)
         .collect()
@@ -315,11 +313,9 @@ fn traders_of(scene: &GameScene) -> Vec<usize> {
 /// Ближайшее к `trader` тело, которое можно выделить и которое умеет ходить — тот, кем игрок в
 /// живом запуске и пошёл бы к прилавку.
 fn nearest_walker(scene: &GameScene, trader: usize) -> Option<usize> {
-    let centre = scene.population_placements()[trader].position;
+    let centre = scene.body(trader).position;
     let mut candidates: Vec<(f32, usize)> = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(index, body)| {
             *index != trader && body.section == Section::People && body.movement.is_some()
         })
@@ -427,8 +423,8 @@ fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
     );
     // И боец действительно дошёл до клетки прилавка, а не открыл экран через полкарты.
     assert_eq!(
-        scene.population_placements()[walker].hex,
-        scene.population_placements()[target].hex,
+        scene.body(walker).hex,
+        scene.body(target).hex,
         "подход обязан кончиться на клетке торговца (она не занята: occupancy_by_hex пропускает \
          Section::Traders)"
     );
@@ -480,12 +476,11 @@ fn the_hero_scroller_is_cut_to_five_units_around_the_trader() {
     let trader = traders[0];
     scene.debug_open_screen(GameScreenState::Trade);
     assert_eq!(scene.debug_trade_partner(), Some(trader));
-    let centre = scene.population_placements()[trader].position;
+    let centre = scene.body(trader).position;
     let heroes = scene.debug_trade_heroes();
     let selectable = scene
-        .population_placements()
-        .iter()
-        .filter(|body| body.section == Section::People)
+        .bodies()
+        .filter(|(_, body)| body.section == Section::People)
         .count();
     eprintln!("RadiusHeroScroller у {trader}: {heroes:?} из {selectable} тел People");
     assert!(
@@ -499,7 +494,7 @@ fn the_hero_scroller_is_cut_to_five_units_around_the_trader() {
         heroes.len()
     );
     for &hero in &heroes {
-        let position = scene.population_placements()[hero].position;
+        let position = scene.body(hero).position;
         assert!(
             trade::within_hero_radius(centre, position),
             "тело #{hero} попало в скроллер, стоя дальше {} от прилавка",
@@ -511,9 +506,7 @@ fn the_hero_scroller_is_cut_to_five_units_around_the_trader() {
     // списка. Именно это отличает подключённый радиус от «листаем всех подряд»: тело вне радиуса
     // при полном списке осталось бы выделенным и просто сдвинулось бы на соседнее.
     let outsider = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(index, body)| {
             body.section == Section::People
                 && !heroes.contains(index)

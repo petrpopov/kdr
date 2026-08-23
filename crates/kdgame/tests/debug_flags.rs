@@ -360,16 +360,12 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
     let tables = ItemTables::load(&assets).expect("item tables must parse");
     let plain = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");
     let armed_before: Vec<usize> = plain
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(_, placement)| carried::armed_slot(&placement.inventory, &tables).is_some())
         .map(|(index, _)| index)
         .collect();
     let grenades_before: Vec<usize> = plain
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(_, placement)| carried::grenade_slot(&placement.inventory).is_some())
         .map(|(index, _)| index)
         .collect();
@@ -385,9 +381,7 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
     )
     .expect("h_sandbox must load with -give");
     let grenades_after: Vec<usize> = given
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(_, placement)| carried::grenade_slot(&placement.inventory).is_some())
         .map(|(index, _)| index)
         .collect();

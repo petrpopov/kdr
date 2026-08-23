@@ -33,9 +33,8 @@ fn main() {
     let mut scene = GameScene::load_from_bytes(assets, &level, &bytes).expect("load");
 
     let mut names: Vec<String> = scene
-        .population_placements()
-        .iter()
-        .map(|placement| placement.display_name.clone())
+        .bodies()
+        .map(|(_, placement)| placement.display_name.clone())
         .collect();
 
     let sound = SilentPlayer;
@@ -43,9 +42,8 @@ fn main() {
     let frame = Duration::from_millis(16);
 
     let mut previous_positions: Vec<[f32; 3]> = scene
-        .population_placements()
-        .iter()
-        .map(|placement| placement.position)
+        .bodies()
+        .map(|(_, placement)| placement.position)
         .collect();
     let mut previous_eye = scene.camera().position();
 
@@ -66,7 +64,7 @@ fn main() {
                 println!("  [f{frames:>5}] camera eye -> {eye:?}");
                 previous_eye = eye;
             }
-            for (index, placement) in scene.population_placements().iter().enumerate() {
+            for (index, placement) in scene.bodies() {
                 let now = placement.position;
                 if index >= previous_positions.len() {
                     previous_positions.push(now);
@@ -91,7 +89,7 @@ fn main() {
             }
             if scene.current_turn_side() == Some(kdgame::logic::turn::Side::Player) {
                 println!("  turn is back with the player after {frames} frames");
-                for (index, placement) in scene.population_placements().iter().enumerate() {
+                for (index, placement) in scene.bodies() {
                     println!(
                         "    #{index:<3} {:<20} hex {:>5} pos ({:6.1},{:6.1}) gone={}",
                         placement.display_name,

@@ -190,9 +190,7 @@ fn pick_body_and_target(scene: &GameScene) -> Option<(usize, usize, usize)> {
     let grid = scene.debug_grid()?.clone();
     let sealed = SealedGrid::seal(grid.clone());
     let (start_index, start_hex) = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| {
             placement.section == Section::People
                 && placement.movement.is_some()

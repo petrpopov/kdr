@@ -93,9 +93,7 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
     let sealed = scene.debug_sealed_grid()?.clone();
 
     let (start_index, start_hex) = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| {
             // Not restricted to `team == PLAYER_TEAM`: `set_possess_any(true)` below already lets
             // any body be selected, and most of the shipped maps place no player-team person at
@@ -145,7 +143,7 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
         "{level}: body #{start_index} never finished walking within {ticks} ticks"
     );
 
-    let final_placement = &scene.population_placements()[start_index];
+    let final_placement = scene.body(start_index);
     let expected_center = grid.hexes[final_placement.hex].center;
     let distance = (final_placement.position[0] - expected_center[0]).powi(2)
         + (final_placement.position[1] - expected_center[1]).powi(2)
@@ -215,7 +213,7 @@ fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
             eprintln!("{level}: no eligible body/route");
             continue;
         };
-        let placement = &scene.population_placements()[index];
+        let placement = scene.body(index);
         let price = placement.movement.as_ref().unwrap().mp_per_hex;
         let start_mp = placement
             .current_mp
@@ -247,7 +245,8 @@ fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
         }
         assert!(!scene.is_moving(), "{level}: the walk must finish");
 
-        let remaining = scene.population_placements()[index]
+        let remaining = scene
+            .body(index)
             .current_mp
             .expect("the live balance must survive the walk");
         let walked = u32::try_from((start_mp - remaining) / price).unwrap();
@@ -293,7 +292,7 @@ fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
         eprintln!("skip: {level} has no eligible body/route");
         return;
     };
-    let placement = &scene.population_placements()[index];
+    let placement = scene.body(index);
     let price = placement.movement.as_ref().unwrap().mp_per_hex;
     let start_mp = placement.current_mp.unwrap();
     assert!(
@@ -320,12 +319,12 @@ fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
     }
     assert!(!scene.is_moving());
     assert_eq!(
-        scene.population_placements()[index].current_mp,
+        scene.body(index).current_mp,
         Some(start_mp),
         "out of combat sub_518DF0 deducts nothing at all"
     );
     assert_eq!(
-        scene.population_placements()[index].hex,
+        scene.body(index).hex,
         target_hex,
         "out of combat StepLimitDrv never refuses, so the whole route is walked"
     );
@@ -392,7 +391,7 @@ fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
         scene.is_moving(),
         "{level}: the route must still be playing, or this test proves nothing"
     );
-    let mp_mid_walk = scene.population_placements()[index].current_mp;
+    let mp_mid_walk = scene.body(index).current_mp;
 
     // The interrupting click.
     scene.debug_set_cursor_hex(Some(second_target));
@@ -402,7 +401,7 @@ fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
     // replaced the mover the balance would have moved on this very line -- that is exactly the
     // "points keep draining on every click" the live run showed.
     assert_eq!(
-        scene.population_placements()[index].current_mp,
+        scene.body(index).current_mp,
         mp_mid_walk,
         "{level}: the refused order must not be priced"
     );
@@ -417,7 +416,7 @@ fn a_second_order_mid_walk_is_ignored_and_the_body_keeps_its_first_route() {
         scene.debug_advance_movement(tick);
         ticks += 1;
     }
-    let finished_at = scene.population_placements()[index].hex;
+    let finished_at = scene.body(index).hex;
     assert_ne!(
         finished_at, second_target,
         "{level}: landing on the SECOND click's target would mean it replaced the mover"
@@ -468,8 +467,8 @@ fn an_order_given_during_the_enemy_turn_never_reaches_the_body() {
         "{level}: nothing may be playing, or this would retest the P1-17 half"
     );
 
-    let mp_before = scene.population_placements()[index].current_mp;
-    let hex_before = scene.population_placements()[index].hex;
+    let mp_before = scene.body(index).current_mp;
+    let hex_before = scene.body(index).hex;
 
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
@@ -479,12 +478,12 @@ fn an_order_given_during_the_enemy_turn_never_reaches_the_body() {
         "{level}: a click during a computer side's turn must not start a walk"
     );
     assert_eq!(
-        scene.population_placements()[index].current_mp,
+        scene.body(index).current_mp,
         mp_before,
         "{level}: the refused order must not be priced"
     );
     assert_eq!(
-        scene.population_placements()[index].hex,
+        scene.body(index).hex,
         hex_before,
         "{level}: the body must not have moved"
     );
@@ -511,7 +510,7 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
         eprintln!("skip: {level} has no eligible body/route");
         return;
     };
-    let placement = &scene.population_placements()[index];
+    let placement = scene.body(index);
     let fresh_turn_mp = placement.movement.as_ref().unwrap().turn_start_mp;
     let Some(side) = side_of_team(&placement.team) else {
         eprintln!("skip: this body's team joins no registered side");
@@ -528,7 +527,7 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
         scene.debug_advance_movement(tick);
         ticks += 1;
     }
-    let spent_down = scene.population_placements()[index].current_mp.unwrap();
+    let spent_down = scene.body(index).current_mp.unwrap();
     assert!(
         spent_down < fresh_turn_mp,
         "{level}: the walk must actually have spent MP ({spent_down} of {fresh_turn_mp})"
@@ -539,7 +538,7 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
     for _ in 0..8 {
         scene.debug_end_turn();
         if scene.current_turn_side() == Some(side) {
-            first_restore = scene.population_placements()[index].current_mp;
+            first_restore = scene.body(index).current_mp;
             break;
         }
     }
@@ -555,7 +554,7 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
     for _ in 0..8 {
         scene.debug_end_turn();
         if scene.current_turn_side() == Some(side) {
-            second_restore = scene.population_placements()[index].current_mp;
+            second_restore = scene.body(index).current_mp;
             break;
         }
     }
@@ -604,7 +603,7 @@ fn combat_mode_is_derived_not_assumed() {
         };
         let mut player = 0usize;
         let mut enemy = 0usize;
-        for placement in scene.population_placements() {
+        for (_, placement) in scene.bodies() {
             match side_of_team(&placement.team) {
                 Some(kdgame::logic::turn::Side::Player) => player += 1,
                 Some(kdgame::logic::turn::Side::Enemy) => enemy += 1,
@@ -653,11 +652,7 @@ fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
         eprintln!("skip: {level} has no eligible body/route");
         return;
     };
-    let price = scene.population_placements()[index]
-        .movement
-        .as_ref()
-        .unwrap()
-        .mp_per_hex;
+    let price = scene.body(index).movement.as_ref().unwrap().mp_per_hex;
 
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
@@ -669,13 +664,13 @@ fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
         scene.debug_advance_movement(tick);
         ticks += 1;
     }
-    let left = scene.population_placements()[index].current_mp.unwrap();
+    let left = scene.body(index).current_mp.unwrap();
     assert!(
         left < price,
         "{level}: the first walk must have spent the balance down below one hex's price \
          ({left} left, {price} per hex) for this test to mean anything"
     );
-    let landed_on = scene.population_placements()[index].hex;
+    let landed_on = scene.body(index).hex;
     assert_ne!(landed_on, start_hex, "{level}: the body must have moved");
 
     // Second order, same turn, back the way it came -- a route it demonstrably could walk.
@@ -687,7 +682,7 @@ fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
          be refused -- reading the turn-start snapshot here would let the body walk twice"
     );
     assert_eq!(
-        scene.population_placements()[index].hex,
+        scene.body(index).hex,
         landed_on,
         "{level}: the refused order must not have moved the body"
     );
@@ -715,10 +710,7 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
         eprintln!("skip: {level} has no eligible body/route");
         return;
     };
-    let movement = scene.population_placements()[index]
-        .movement
-        .clone()
-        .unwrap();
+    let movement = scene.body(index).movement.clone().unwrap();
     let fresh_turn_mp = movement.turn_start_mp;
 
     scene.set_possess_any(true);
@@ -739,7 +731,7 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
         scene.debug_advance_movement(tick);
         ticks += 1;
     }
-    let live_mp = scene.population_placements()[index].current_mp.unwrap();
+    let live_mp = scene.body(index).current_mp.unwrap();
     assert!(
         live_mp < fresh_turn_mp,
         "{level}: the walk must have spent MP for this test to mean anything"
@@ -817,12 +809,8 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
         eprintln!("skip: {level} has no eligible body/route");
         return;
     };
-    let price = scene.population_placements()[index]
-        .movement
-        .as_ref()
-        .unwrap()
-        .mp_per_hex;
-    let start_mp = scene.population_placements()[index].current_mp.unwrap();
+    let price = scene.body(index).movement.as_ref().unwrap().mp_per_hex;
+    let start_mp = scene.body(index).current_mp.unwrap();
 
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
@@ -842,13 +830,13 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
         if !scene.is_moving() {
             break;
         }
-        let mp = scene.population_placements()[index].current_mp.unwrap();
+        let mp = scene.body(index).current_mp.unwrap();
         if *samples.last().unwrap() != mp {
             samples.push(mp);
         }
     }
     assert!(!scene.is_moving(), "{level}: the walk must finish");
-    let final_mp = scene.population_placements()[index].current_mp.unwrap();
+    let final_mp = scene.body(index).current_mp.unwrap();
     eprintln!(
         "{level}: body #{index} over a {route_hexes}-hex route at {price} MP/hex: {} distinct \
          mid-walk balances {:?}.. -> {final_mp} (started on {start_mp})",
@@ -918,7 +906,7 @@ fn the_selection_ring_travels_with_the_walking_body() {
         eprintln!("skip: {level} has no `small_selection` effect in 3DEffects.txt");
         return;
     };
-    let standing = scene.population_placements()[index].position;
+    let standing = scene.body(index).position;
     assert!(
         (at_rest[0] - standing[0]).abs() < 2.0 && (at_rest[1] - standing[1]).abs() < 2.0,
         "{level}: кольцо стоящего бойца обязано быть под ним: {at_rest:?} против {standing:?}"
@@ -1011,7 +999,7 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
         !zone_at_rest.is_empty(),
         "{level}: this test needs a body with a real, bounded move range to watch"
     );
-    let start_mp = scene.population_placements()[index].current_mp.unwrap();
+    let start_mp = scene.body(index).current_mp.unwrap();
 
     scene.debug_start_move();
     assert_started_moving(&scene, level, start_hex, target_hex);
@@ -1025,7 +1013,7 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
         if !scene.is_moving() {
             break;
         }
-        mp_readings.insert(scene.population_placements()[index].current_mp.unwrap());
+        mp_readings.insert(scene.body(index).current_mp.unwrap());
         // Read the overlay the way the render loop does, on every tick, mid-walk.
         let zone_now = scene.grid_overlay_layers().front;
         assert_eq!(
@@ -1042,7 +1030,7 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
     // The zone only counts as "held still" if the thing it is drawn FROM actually moved meanwhile:
     // the live balance must have fallen through several distinct values during the loop above, or
     // the assertion inside it proved nothing.
-    let final_mp = scene.population_placements()[index].current_mp.unwrap();
+    let final_mp = scene.body(index).current_mp.unwrap();
     assert!(
         mp_readings.len() >= 3,
         "{level}: the balance must have fallen through several values mid-walk for this test to \
@@ -1205,15 +1193,11 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
         eprintln!("skip: {level} has no eligible body/route");
         return;
     };
-    if !scene.population_placements()[index].can_run {
+    if !scene.body(index).can_run {
         eprintln!("skip: {level}'s first routable body may not run, so nothing can reprice it");
         return;
     }
-    let walking_price = scene.population_placements()[index]
-        .movement
-        .as_ref()
-        .unwrap()
-        .mp_per_hex;
+    let walking_price = scene.body(index).movement.as_ref().unwrap().mp_per_hex;
     // A route this body can afford OUTRIGHT, with plenty left over -- the point of this test is the
     // SECOND route, so the first one must not drain the balance the way the farthest reachable hex
     // does (26 of 70 hexes at 4 MP/hex is exactly all 104 of `loris`'s points).
@@ -1236,11 +1220,11 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
     // Halfway: tick until the balance has actually moved at least twice, so the gait flip lands
     // mid-route rather than before the first hex or after the last.
     let tick = Duration::from_secs_f32(1.0 / 30.0);
-    let start_mp = scene.population_placements()[index].current_mp.unwrap();
+    let start_mp = scene.body(index).current_mp.unwrap();
     let mut ticks = 0usize;
     while scene.is_moving()
         && ticks < 100_000
-        && start_mp - scene.population_placements()[index].current_mp.unwrap() < 2 * walking_price
+        && start_mp - scene.body(index).current_mp.unwrap() < 2 * walking_price
     {
         scene.debug_advance_movement(tick);
         ticks += 1;
@@ -1249,15 +1233,11 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
         scene.is_moving(),
         "{level}: the route must still be under way for this test to mean anything"
     );
-    let mp_at_the_flip = scene.population_placements()[index].current_mp.unwrap();
+    let mp_at_the_flip = scene.body(index).current_mp.unwrap();
 
     let change = scene.set_gait(index, Gait::Run).expect("a real body index");
     assert!(change.changed && !change.vetoed, "{level}: walk -> run");
-    let running_price = scene.population_placements()[index]
-        .movement
-        .as_ref()
-        .unwrap()
-        .mp_per_hex;
+    let running_price = scene.body(index).movement.as_ref().unwrap().mp_per_hex;
     assert!(
         running_price != walking_price,
         "{level}: running must actually cost a different number ({walking_price}), or this test \
@@ -1276,8 +1256,7 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
         ticks += 1;
     }
     assert!(!scene.is_moving(), "{level}: the walk must finish");
-    let spent_after_the_flip =
-        mp_at_the_flip - scene.population_placements()[index].current_mp.unwrap();
+    let spent_after_the_flip = mp_at_the_flip - scene.body(index).current_mp.unwrap();
     eprintln!(
         "{level}: body #{index} flipped walk({walking_price}) -> run({running_price}) mid-route; \
          {spent_after_the_flip} MP spent after the flip"
@@ -1290,7 +1269,7 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
     );
 
     // The NEXT route, however, is built at the new price.
-    let landed_on = scene.population_placements()[index].hex;
+    let landed_on = scene.body(index).hex;
     let next_target = hex_at_distance(&scene, landed_on, 3).expect("another reachable hex");
     scene.debug_set_cursor_hex(Some(next_target));
     scene.debug_start_move();
@@ -1333,11 +1312,8 @@ fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
         eprintln!("skip: {level} did not place an overloaded bik14 this run");
         return;
     };
-    let movement = scene.population_placements()[index]
-        .movement
-        .clone()
-        .expect("checked above");
-    let mp = scene.population_placements()[index].current_mp.unwrap();
+    let movement = scene.body(index).movement.clone().expect("checked above");
+    let mp = scene.body(index).current_mp.unwrap();
     eprintln!(
         "{level}: bik14 #{index} carries {:.1} of a {:.1} limit, holding {mp} MP at {} MP/hex",
         movement.carried_weight, movement.max_weight, movement.mp_per_hex
@@ -1365,7 +1341,7 @@ fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
         "{level}: an overloaded body must not take a single step"
     );
     assert_eq!(
-        scene.population_placements()[index].hex,
+        scene.body(index).hex,
         start_hex,
         "{level}: and must not have been moved by the refused order"
     );
@@ -1406,9 +1382,7 @@ fn body_with_the_longest_route(
 ) -> Option<(usize, usize, usize, u32)> {
     let sealed = scene.debug_sealed_grid()?;
     scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(_, placement)| placement.section == Section::People && predicate(placement))
         .filter_map(|(index, placement)| {
             let start_hex = placement.hex;
@@ -1524,7 +1498,7 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     const START: usize = 1631;
     const OLD_TARGET: usize = 2791;
     assert_eq!(
-        scene.population_placements()[0].hex,
+        scene.body(0).hex,
         START,
         "body #0 still stands where this measurement was taken"
     );
@@ -1600,7 +1574,7 @@ fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
             eprintln!("{level}: failed to load, skipping");
             continue;
         };
-        for placement in scene.population_placements() {
+        for (_, placement) in scene.bodies() {
             if placement.section != Section::People {
                 continue;
             }
@@ -1658,9 +1632,7 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
         .expect("h_house has a grid")
         .clone();
     let Some((start_index, start_hex)) = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| {
             placement.section == Section::People
                 && placement.movement.is_some()
@@ -1906,12 +1878,9 @@ fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
         return;
     };
 
-    let before = scene.population_placements()[index]
-        .movement
-        .clone()
-        .expect("checked above");
+    let before = scene.body(index).movement.clone().expect("checked above");
     assert_eq!(
-        scene.population_placements()[index].gait,
+        scene.body(index).gait,
         Gait::Walk,
         "every body starts walking, exactly as the original defaults"
     );
@@ -1925,15 +1894,12 @@ fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
     assert!(change.changed, "walk -> run is a change");
     assert!(!change.vetoed);
 
-    let after = scene.population_placements()[index]
-        .movement
-        .clone()
-        .expect("still there");
+    let after = scene.body(index).movement.clone().expect("still there");
     let expected =
         movepoints::mp_per_hex(before.dexterity, MoveStance::SimpleStand, Gait::Run, &inv);
     eprintln!(
         "{level}: body #{index} sys_name={:?} dexterity={} -- walking {} MP/hex, running {} MP/hex",
-        scene.population_placements()[index].sys_name,
+        scene.body(index).sys_name,
         before.dexterity,
         before.mp_per_hex,
         after.mp_per_hex
@@ -1951,7 +1917,7 @@ fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
     assert_eq!(after.turn_start_mp, before.turn_start_mp);
     assert_eq!(after.carried_weight, before.carried_weight);
     assert_eq!(
-        scene.population_placements()[index].current_mp,
+        scene.body(index).current_mp,
         Some(before.turn_start_mp),
         "a gait change is free: the live balance must be untouched"
     );
@@ -2013,7 +1979,7 @@ fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
             panic!("{level}: no placed body called {sys_name:?} -- the spawn corpus changed shape");
         };
         assert!(
-            !scene.population_placements()[index].can_run,
+            !scene.body(index).can_run,
             "{level}/{sys_name} (#{index}, hex {hex}) must be refused: {why}"
         );
         let change = scene.set_gait(index, Gait::Run).expect("a real body index");
@@ -2027,9 +1993,9 @@ fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
             !change.changed,
             "{level}/{sys_name}: a body that was already walking did not change"
         );
-        assert_eq!(scene.population_placements()[index].gait, Gait::Walk);
+        assert_eq!(scene.body(index).gait, Gait::Walk);
         // And the price is untouched -- nothing was repriced, because nothing changed.
-        let movement = scene.population_placements()[index].movement.clone();
+        let movement = scene.body(index).movement.clone();
         if let Some(movement) = movement {
             let inv = kdgame::logic::unit_inv::load(&Assets::new(game_dir()))
                 .expect("unit_inv.txt must parse")
@@ -2076,7 +2042,7 @@ fn asking_for_the_gait_a_body_is_already_in_is_not_a_change() {
     assert!(scene.set_gait(index, Gait::Run).unwrap().changed);
     assert!(!scene.set_gait(index, Gait::Run).unwrap().changed);
     assert!(scene.set_gait(index, Gait::Walk).unwrap().changed);
-    assert_eq!(scene.population_placements()[index].gait, Gait::Walk);
+    assert_eq!(scene.body(index).gait, Gait::Walk);
 }
 
 /// Requirement 7: a body that starts running can reach FURTHER on the same movement points, and the
@@ -2173,7 +2139,7 @@ fn a_real_bodys_run_speed_is_its_run_clips_speed_and_beats_its_walk_clips() {
         eprintln!("skip: {level} has no runnable body with both speeds measured");
         return;
     };
-    let placement = &scene.population_placements()[index];
+    let placement = scene.body(index);
     let walk_speed = placement.walk_speed.expect("checked");
     let run_speed = placement.run_speed.expect("checked");
     eprintln!(
@@ -2304,7 +2270,7 @@ fn a_running_body_reports_action_run_not_action_walk() {
         eprintln!("skip: {level} has no eligible body/route");
         return;
     };
-    if !scene.population_placements()[index].can_run {
+    if !scene.body(index).can_run {
         eprintln!("skip: {level}'s first routable body may not run");
         return;
     }
@@ -2344,9 +2310,7 @@ fn first_body(
     predicate: impl Fn(&kdgame::level::scene::PopulationPlacement) -> bool,
 ) -> Option<(usize, usize)> {
     scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| placement.section == Section::People && predicate(placement))
         .map(|(index, placement)| (index, placement.hex))
 }
@@ -2378,7 +2342,7 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
             eprintln!("skip: {level} has no eligible body/route");
             return;
         };
-        if !scene.population_placements()[index].can_run {
+        if !scene.body(index).can_run {
             eprintln!("skip: {level}'s first routable body may not run");
             return;
         }
@@ -2393,7 +2357,7 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
             scene.debug_advance_movement(tick);
             ticks += 1;
         }
-        let landed = scene.population_placements()[index].hex;
+        let landed = scene.body(index).hex;
         assert_eq!(
             landed, target_hex,
             "{level}: out of combat the whole route is walked, {gait:?}"
@@ -2454,7 +2418,7 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
         "{level}: this body must be able to run"
     );
 
-    let placement = &scene.population_placements()[index];
+    let placement = scene.body(index);
     let price = placement.movement.as_ref().unwrap().mp_per_hex;
     let start_mp = placement
         .current_mp
@@ -2480,7 +2444,7 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
     while scene.is_moving() && ticks < 100_000 {
         scene.debug_advance_movement(tick);
         ticks += 1;
-        let mp = scene.population_placements()[index].current_mp.unwrap();
+        let mp = scene.body(index).current_mp.unwrap();
         if *trace.last().unwrap() != mp {
             trace.push(mp);
         }
@@ -2508,7 +2472,7 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
         0,
         "{level}: {left} MP must not buy a single {price} MP hex"
     );
-    let stopped_hex = scene.population_placements()[index].hex;
+    let stopped_hex = scene.body(index).hex;
     // ⛔ Пин обязателен: конец ходьбы уже пересчитал боевой режим по зрению, а вне боя отказа не
     // будет (`spend_mp` ничего не списывает, `hex_budget` маршрут не ограничивает) -- и вдобавок
     // сам переход флага теперь возвращает полный запас (`sub_5C39D0`), что и надо исключить здесь.
@@ -2524,7 +2488,7 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
         "{level}: with {left} MP left the body must not start a {price} MP hex at all"
     );
     assert_eq!(
-        scene.population_placements()[index].hex,
+        scene.body(index).hex,
         stopped_hex,
         "{level}: a refused order must not move the body"
     );
@@ -2561,16 +2525,8 @@ fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
         return;
     };
     scene.set_gait(index, Gait::Run);
-    let full = scene.population_placements()[index]
-        .movement
-        .as_ref()
-        .unwrap()
-        .turn_start_mp;
-    let price = scene.population_placements()[index]
-        .movement
-        .as_ref()
-        .unwrap()
-        .mp_per_hex;
+    let full = scene.body(index).movement.as_ref().unwrap().turn_start_mp;
+    let price = scene.body(index).movement.as_ref().unwrap().mp_per_hex;
 
     // Тратим бегом всё, что можно, — как в живом прогоне.
     scene.set_possess_any(true);
@@ -2584,7 +2540,7 @@ fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
         scene.debug_advance_movement(tick);
         ticks += 1;
     }
-    let spent_down_to = scene.population_placements()[index].current_mp.unwrap();
+    let spent_down_to = scene.body(index).current_mp.unwrap();
     assert_eq!(
         (full, price, spent_down_to),
         (59, 3, 2),
@@ -2599,7 +2555,7 @@ fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
     // Бой КОНЧИЛСЯ (`sub_5C3AE0`): всем возвращается полный запас.
     scene.debug_pin_combat_mode(Some(false));
     assert_eq!(
-        scene.population_placements()[index].current_mp,
+        scene.body(index).current_mp,
         Some(full),
         "{level}: leaving combat must hand the full turn's worth back (sub_5C3AE0)"
     );
@@ -2608,7 +2564,7 @@ fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
     scene.debug_set_current_mp(index, 5);
     scene.debug_pin_combat_mode(Some(false));
     assert_eq!(
-        scene.population_placements()[index].current_mp,
+        scene.body(index).current_mp,
         Some(5),
         "{level}: a flag that did not CHANGE refills nothing (`sub_5C3A80`'s own `!=`)"
     );
@@ -2616,14 +2572,12 @@ fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
     // Бой НАЧАЛСЯ (`sub_5C39D0`): снова полный запас, у КАЖДОГО тела, не только у игрока.
     scene.debug_pin_combat_mode(Some(true));
     assert_eq!(
-        scene.population_placements()[index].current_mp,
+        scene.body(index).current_mp,
         Some(full),
         "{level}: entering combat must hand the full turn's worth back (sub_5C39D0)"
     );
     let short: Vec<usize> = scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(_, placement)| {
             placement.current_mp.is_some_and(|mp| {
                 placement
@@ -2641,7 +2595,7 @@ fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
     );
 
     // И боец снова может бежать — ровно то, чего не мог игрок в живом прогоне.
-    let stopped_hex = scene.population_placements()[index].hex;
+    let stopped_hex = scene.body(index).hex;
     let next_hex = hex_at_distance(&scene, stopped_hex, 1).expect("a neighbour exists");
     assert!(scene.debug_select_by_hex(stopped_hex));
     scene.debug_set_cursor_hex(Some(next_hex));

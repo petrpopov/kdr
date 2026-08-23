@@ -73,9 +73,7 @@ fn shipped_unit_inv() -> UnitInv {
 /// body" is NOT automatically a crouchable-and-measurable one.
 fn first_crouchable(scene: &GameScene) -> Option<(usize, usize)> {
     scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| {
             placement.section == Section::People
                 && placement.movement.is_some()
@@ -100,9 +98,7 @@ fn first_crouchable(scene: &GameScene) -> Option<(usize, usize)> {
 fn crouchable_with_room_to_move(scene: &GameScene) -> Option<(usize, usize)> {
     let sealed = scene.debug_sealed_grid()?;
     scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .filter(|(_, placement)| {
             placement.section == Section::People
                 && placement.movement.is_some()
@@ -130,9 +126,7 @@ fn crouchable_with_room_to_move(scene: &GameScene) -> Option<(usize, usize)> {
 /// 25 `prostitute.txt` under `Freehands` and 6 `space.txt` under `Cannon`, on 11 maps.
 fn first_without_a_crouch_walk_clip(scene: &GameScene) -> Option<(usize, usize)> {
     scene
-        .population_placements()
-        .iter()
-        .enumerate()
+        .bodies()
         .find(|(_, placement)| {
             placement.section == Section::People
                 && placement.movement.is_some()
@@ -144,7 +138,7 @@ fn first_without_a_crouch_walk_clip(scene: &GameScene) -> Option<(usize, usize)>
 }
 
 fn placement(scene: &GameScene, index: usize) -> &PopulationPlacement {
-    &scene.population_placements()[index]
+    scene.body(index)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -370,9 +364,7 @@ fn a_scuba_suited_body_cannot_crouch_on_the_maps_that_ship_one() {
             continue;
         };
         let indices: Vec<usize> = scene
-            .population_placements()
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(_, placement)| placement.section == Section::People && placement.wears_scuba)
             .map(|(index, _)| index)
             .collect();
@@ -995,9 +987,7 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
         };
         scene.debug_pin_combat_mode(Some(false));
         let candidates: Vec<usize> = scene
-            .population_placements()
-            .iter()
-            .enumerate()
+            .bodies()
             .filter(|(_, placement)| {
                 placement.section == Section::People
                     && placement.movement.is_some()
@@ -1055,9 +1045,8 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
             disagreeing += 1;
         }
         checked += scene
-            .population_placements()
-            .iter()
-            .filter(|placement| placement.section == Section::People)
+            .bodies()
+            .filter(|(_, placement)| placement.section == Section::People)
             .count();
     }
     eprintln!(
@@ -1168,7 +1157,7 @@ fn can_run_over_the_corpus_counts_resolved_clips_not_spelled_names() {
 
     for level in &levels {
         let Some(scene) = load(level) else { continue };
-        for placement in scene.population_placements() {
+        for (_, placement) in scene.bodies() {
             if placement.section != Section::People {
                 continue;
             }

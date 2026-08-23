@@ -431,7 +431,7 @@ fn a_kill_by_the_players_side_raises_both_signals_in_the_game() {
     let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
         return;
     };
-    let name = scene.population_placements()[victim].sys_name.clone();
+    let name = scene.body(victim).sys_name.clone();
     runtime::install(campaign(&death_watch(&name)));
     assert_eq!(counter("killed"), Some(0), "nothing has died yet");
 
@@ -457,7 +457,7 @@ fn a_kill_by_another_side_raises_only_on_dead_in_the_game() {
     let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Enemy) else {
         return;
     };
-    let name = scene.population_placements()[victim].sys_name.clone();
+    let name = scene.body(victim).sys_name.clone();
     runtime::install(campaign(&death_watch(&name)));
 
     scene.debug_kill_body(victim, Some(killer));
@@ -485,7 +485,7 @@ fn a_death_with_no_killer_raises_only_on_dead_in_the_game() {
     let Some((mut scene, _killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
         return;
     };
-    let name = scene.population_placements()[victim].sys_name.clone();
+    let name = scene.body(victim).sys_name.clone();
     runtime::install(campaign(&death_watch(&name)));
 
     scene.debug_kill_body(victim, None);
@@ -506,19 +506,19 @@ fn h_house_with_a_killer(side: turn::Side) -> Option<(GameScene, usize, usize)> 
     let assets = Rc::new(Assets::new(base));
     let scene = GameScene::load(assets, "h_house").ok()?;
     let killer = scene
-        .population_placements()
-        .iter()
-        .position(|body| turn::side_of_team(&body.team) == Some(side))
+        .bodies()
+        .find(|(_, body)| turn::side_of_team(&body.team) == Some(side))
+        .map(|(number, _)| number)
         .unwrap_or_else(|| panic!("h_house must place a body on side {side:?}"));
     let victim = scene
-        .population_placements()
-        .iter()
-        .position(|body| body.sys_name != scene.population_placements()[killer].sys_name)
+        .bodies()
+        .find(|(_, body)| body.sys_name != scene.body(killer).sys_name)
+        .map(|(number, _)| number)
         .expect("h_house must place a body the killer is not");
     assert!(
-        is_an_identifier(&scene.population_placements()[victim].sys_name),
+        is_an_identifier(&scene.body(victim).sys_name),
         "the victim's sys_name has to survive the `.act` lexer, and {:?} would not",
-        scene.population_placements()[victim].sys_name
+        scene.body(victim).sys_name
     );
     Some((scene, killer, victim))
 }
@@ -711,7 +711,7 @@ fn a_dead_quest_runs_from_the_load_to_on_success_in_the_game() {
     let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
         return;
     };
-    let name = scene.population_placements()[victim].sys_name.clone();
+    let name = scene.body(victim).sys_name.clone();
     runtime::install(campaign_with_data(&quest_watching(&name), &game_dir()));
 
     // The load itself hands the quest out -- an absent `start_task` counts as `Completed`.
@@ -743,7 +743,7 @@ fn a_live_quest_files_the_locale_text_in_the_journal_not_the_key() {
     let Some((mut scene, _killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
         return;
     };
-    let name = scene.population_placements()[victim].sys_name.clone();
+    let name = scene.body(victim).sys_name.clone();
     runtime::install(campaign_with_data(&quest_watching(&name), &game_dir()));
 
     // `on start` was queued by the load; it runs on frames, like every other act.
@@ -770,7 +770,7 @@ fn eraserec_from_a_live_quest_takes_the_record_out_again() {
     let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
         return;
     };
-    let name = scene.population_placements()[victim].sys_name.clone();
+    let name = scene.body(victim).sys_name.clone();
     runtime::install(campaign_with_data(&quest_watching(&name), &game_dir()));
     run_level_frames(&mut scene, 30);
     assert!(
@@ -799,7 +799,7 @@ fn add_news_from_a_live_quest_reaches_the_news_feed() {
     let Some((mut scene, killer, victim)) = h_house_with_a_killer(turn::Side::Player) else {
         return;
     };
-    let name = scene.population_placements()[victim].sys_name.clone();
+    let name = scene.body(victim).sys_name.clone();
     runtime::install(campaign_with_data(&quest_watching(&name), &game_dir()));
     assert_eq!(news_names(), Vec::<String>::new(), "the feed starts empty");
 
@@ -851,9 +851,9 @@ fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
         return;
     };
     let victim = scene
-        .population_placements()
-        .iter()
-        .position(|body| body.sys_name == "motty")
+        .bodies()
+        .find(|(_, body)| body.sys_name == "motty")
+        .map(|(number, _)| number)
         .expect("`sewer` places `motty`");
     assert!(
         news_names().is_empty(),

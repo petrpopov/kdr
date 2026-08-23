@@ -218,13 +218,11 @@ fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
         panic!("h_house обязан грузиться");
     };
     let body = scene
-        .population_placements()
-        .iter()
-        .position(|placement| placement.current_mp.is_some())
+        .bodies()
+        .find(|(_, placement)| placement.current_mp.is_some())
+        .map(|(number, _)| number)
         .expect("хоть у одного тела есть баланс очков");
-    let full = scene.population_placements()[body]
-        .current_mp
-        .expect("баланс");
+    let full = scene.body(body).current_mp.expect("баланс");
     assert!(full > 1, "полный ход обязан быть больше единицы: {full}");
     assert!(scene.combat_mode(), "h_house входится В БОЮ");
 
@@ -235,7 +233,7 @@ fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
     scene.resync_combat_mode_silently();
     assert!(scene.combat_mode(), "тихий ресинк флаг всё-таки ставит");
     assert_eq!(
-        scene.population_placements()[body].current_mp,
+        scene.body(body).current_mp,
         Some(1),
         "и при этом очков не раздаёт"
     );
@@ -244,7 +242,7 @@ fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
     scene.debug_force_combat_flag(false);
     scene.debug_pin_combat_mode(Some(true));
     assert_eq!(
-        scene.population_placements()[body].current_mp,
+        scene.body(body).current_mp,
         Some(full),
         "sub_5C3A80 на смене флага раздаёт полный ход"
     );
@@ -287,7 +285,7 @@ fn combat_mode_at_level_entry_matches_the_gold_table() {
             scene.combat_mode(),
             *want,
             "{level}: боевой режим на входе. Тел: {}",
-            scene.population_placements().len()
+            scene.bodies().count()
         );
     }
     assert!(checked >= 20, "загрузилось всего {checked} уровней");

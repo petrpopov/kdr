@@ -91,9 +91,9 @@ fn h_house(source: &str) -> Option<(Rc<Assets>, GameScene)> {
 /// Индекс тела с этим `sys_id` — то же, что ищет `sub_5C6A50`.
 fn body_of(scene: &GameScene, sys_id: &str) -> usize {
     scene
-        .population_placements()
-        .iter()
-        .position(|placement| placement.sys_name == sys_id)
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == sys_id)
+        .map(|(number, _)| number)
         .unwrap_or_else(|| panic!("на карте нет тела с sys_id {sys_id:?}"))
 }
 
@@ -115,7 +115,7 @@ fn the_verb_runz_walks_a_real_body_to_a_cell_found_by_name() {
         return;
     };
     let body = body_of(&scene, "player");
-    let from = scene.population_placements()[body].hex;
+    let from = scene.body(body).hex;
 
     let target = scene
         .debug_grid()
@@ -146,7 +146,7 @@ fn the_verb_runz_walks_a_real_body_to_a_cell_found_by_name() {
     assert!(drained() > 0, "акт движения так и не кончился");
     assert!(!scene.is_moving(), "ходок должен быть отпущен");
     assert_eq!(
-        scene.population_placements()[body].hex,
+        scene.body(body).hex,
         target_hex,
         "боец обязан стоять в клетке, подписанной hacker_leave (шёл из {from})"
     );
@@ -165,7 +165,7 @@ fn a_scripted_run_sets_the_running_gait_and_puts_the_old_one_back() {
         return;
     };
     let body = body_of(&scene, "player");
-    let before = scene.population_placements()[body].gait;
+    let before = scene.body(body).gait;
 
     let mut seen_running = false;
     for _ in 0..600 {
@@ -173,7 +173,7 @@ fn a_scripted_run_sets_the_running_gait_and_puts_the_old_one_back() {
             break;
         }
         run_frames(&mut scene, 1);
-        if scene.is_moving() && scene.population_placements()[body].gait == Gait::Run {
+        if scene.is_moving() && scene.body(body).gait == Gait::Run {
             seen_running = true;
         }
     }
@@ -183,7 +183,7 @@ fn a_scripted_run_sets_the_running_gait_and_puts_the_old_one_back() {
         "во время `runz` боец обязан быть в беге: строка таблицы 0x70AADC для run — 1"
     );
     assert_eq!(
-        scene.population_placements()[body].gait,
+        scene.body(body).gait,
         before,
         "по окончании ходьбы 0x633AB0 кладёт сохранённую походку обратно"
     );
@@ -204,7 +204,7 @@ fn a_scripted_walk_spends_no_movement_points_even_in_combat() {
     };
     scene.debug_pin_combat_mode(Some(true));
     let body = body_of(&scene, "player");
-    let before = scene.population_placements()[body].current_mp;
+    let before = scene.body(body).current_mp;
     assert!(
         before.is_some_and(|mp| mp > 0),
         "у бойца обязан быть ненулевой запас, иначе тест ничего не мерит"
@@ -218,7 +218,7 @@ fn a_scripted_walk_spends_no_movement_points_even_in_combat() {
     }
     assert!(drained() > 0, "акт движения так и не кончился");
     assert_eq!(
-        scene.population_placements()[body].current_mp,
+        scene.body(body).current_mp,
         before,
         "в маске скрипта нет UpdateMPDrv: с баланса не должно уйти ни очка"
     );
@@ -235,7 +235,7 @@ fn a_refusal(source: &str, sys_id: &str) -> (usize, usize, usize) {
         return (0, 0, 0);
     };
     let body = body_of(&scene, sys_id);
-    let before = scene.population_placements()[body].hex;
+    let before = scene.body(body).hex;
     let mut frames = 0;
     for _ in 0..40 {
         if drained() > 0 {
@@ -252,7 +252,7 @@ fn a_refusal(source: &str, sys_id: &str) -> (usize, usize, usize) {
         !scene.is_moving(),
         "никакой ходьбы в этих случаях начаться не должно"
     );
-    (before, scene.population_placements()[body].hex, frames)
+    (before, scene.body(body).hex, frames)
 }
 
 /// Имени зоны нет ни на одной клетке ⇒ акт готов, никто не идёт, ошибки наружу нет.
@@ -298,7 +298,7 @@ fn a_body_already_on_the_target_cell_finishes_the_act_at_once() {
         return;
     };
     let body = body_of(&scene, "player");
-    let hex = scene.population_placements()[body].hex;
+    let hex = scene.body(body).hex;
     let (x, y) = scene
         .debug_grid()
         .expect("сетка")

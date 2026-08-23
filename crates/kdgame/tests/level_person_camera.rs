@@ -142,7 +142,7 @@ fn the_eye_view_looks_where_the_body_looks() {
         eprintln!("skip: h_house entered with nobody selected");
         return;
     };
-    let placement = &scene.population_placements()[index];
+    let placement = scene.body(index);
     if placement.view_bone.is_empty() {
         eprintln!("skip: this body names no view_bone");
         return;
@@ -216,8 +216,8 @@ fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
 
     // Тело, у которого номер размещения и номер рисуемого РАЗОШЛИСЬ, — иначе перевод нечем
     // отличить от его отсутствия.
-    let Some((index, drawn)) = (0..scene.population_placements().len())
-        .filter(|&index| !scene.population_placements()[index].view_bone.is_empty())
+    let Some((index, drawn)) = (0..scene.bodies().count())
+        .filter(|&index| !scene.body(index).view_bone.is_empty())
         .find_map(|index| {
             let drawn = scene.debug_drawn_body_index(index)?;
             (drawn != index).then_some((index, drawn))

@@ -538,7 +538,7 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
             }
         };
         any_level = true;
-        for placement in scene.population_placements() {
+        for (_, placement) in scene.bodies() {
             let degrees = placement.facing_degrees;
             assert!(
                 (lowest..=highest).contains(&degrees),
@@ -672,10 +672,9 @@ fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
         }
     };
     let hostiles: Vec<&str> = scene
-        .population_placements()
-        .iter()
-        .filter(|placement| placement.team == "enemy")
-        .map(|placement| placement.sys_name.as_str())
+        .bodies()
+        .filter(|(_, placement)| placement.team == "enemy")
+        .map(|(_, placement)| placement.sys_name.as_str())
         .collect();
     println!("h_house @ phase 0 hostiles: {hostiles:?}");
     assert_eq!(
@@ -746,7 +745,7 @@ fn no_empty_phase_row_is_ever_placed_by_a_level_load() {
             }
         };
         checked_levels += 1;
-        for placement in scene.population_placements() {
+        for (_, placement) in scene.bodies() {
             if script_only.contains(&placement.record) {
                 offenders.push(format!(
                     "{level}: record {} ({}) has an EMPTY phase column but was placed at load",
@@ -823,9 +822,8 @@ fn the_player_is_placed_on_every_map_whose_player_row_the_load_phase_accepts() {
             Err(error) => panic!("{level} carries a `player` row but failed to load: {error}"),
         };
         let seated = scene
-            .population_placements()
-            .iter()
-            .filter(|placement| placement.sys_name == "player")
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == "player")
             .count();
         if expected_at_load {
             assert!(
