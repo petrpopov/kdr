@@ -29887,6 +29887,66 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ **`R4a2`: поза уезжает с бойцом ПО НОМЕРУ его тела, а не по месту в списке.**
+    ///
+    /// `[ДИЗ 0x516EB7..0x516ECC]` номер — первый свободный слот, и обход реестра идёт по
+    /// возрастанию номера; а список [`Squad::members`] порт держит в порядке ВСТУПЛЕНИЯ. Два
+    /// порядка расходятся, как только кто-то ушёл и вернулся, — и `remove_hero` в шипнутой кампании
+    /// встречается 35 раз.
+    ///
+    /// ⛔ **КРАСНЕЕТ на сшивке по порядку.** Здесь после трёх настоящих глаголов
+    /// (`sub_5C62E0` / `sub_5C71A0` / `sub_5C62E0`) отряд стоит как `[bartolomiu #4, player #3]`,
+    /// а обход выдаёт тела в порядке `#3, #4`: `zip` вручил бы позу игрока Бартоломью.
+    #[test]
+    fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
+        use crate::logic::pol::world::ScriptWorld;
+
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // ≙ `PoL::HeroAct` `0x5D11E0`: пускает в отряд только тех, кого объявили допущенными.
+        crate::logic::squad::roster::with(|roster| {
+            roster.allow("bartolomiu");
+            roster.allow("player");
+        });
+        assert!(scene.squad_add("bartolomiu"), "Бартоломью стоит на h_house");
+        assert!(scene.squad_remove("player"), "игрок был в отряде");
+        assert!(scene.squad_add("player"), "и вернулся в него");
+        crate::logic::squad::roster::reset();
+
+        let numbers: Vec<Option<usize>> = scene.squad().members.iter().map(|m| m.body).collect();
+        let [Some(first), Some(second)] = numbers[..] else {
+            panic!("отряд обязан состоять ровно из двух бойцов: {numbers:?}");
+        };
+        // Без этого проверка была бы вакуумной: сшивка по порядку совпадает с правильной, пока
+        // номера идут по возрастанию вместе со списком бойцов.
+        assert!(
+            first > second,
+            "порядок бойцов и порядок номеров совпали ({first}, {second}) -- тест перестал              отличать сшивку по номеру от сшивки по порядку"
+        );
+
+        // Позы ставятся тем же входом, что у игрока (кнопка панели -> `Switch2Run`,
+        // `sub_545F70` / `sub_449800`), и РАЗНЫЕ, иначе перепутать их было бы нечем.
+        scene.set_gait(first, movepoints::Gait::Run);
+        scene.set_stance(second, movepoints::Stance::Crouch);
+        let expected: Vec<(movepoints::Gait, movepoints::Stance)> = [first, second]
+            .into_iter()
+            .map(|number| (scene.body(number).gait, scene.body(number).stance))
+            .collect();
+        assert_ne!(expected[0], expected[1], "позы обязаны различаться");
+
+        let carried = scene.carried_squad();
+        assert_eq!(
+            carried
+                .members
+                .iter()
+                .map(|member| (member.gait, member.stance))
+                .collect::<Vec<_>>(),
+            expected,
+            "поза уехала на соседа: отряд сшит с телами по порядку, а не по номеру"
+        );
+    }
+
     /// ⭐ **`R4a2`: `disappear(X)` уносит тело ПО-НАСТОЯЩЕМУ** — на настоящей карте, глаголом,
     /// а не правкой поля.
     ///

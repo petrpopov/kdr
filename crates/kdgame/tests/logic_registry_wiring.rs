@@ -294,6 +294,76 @@ fn the_opening_scene_erases_and_adds_registry_entries_through_real_frames() {
     );
 }
 
+/// ⭐ **`R4a2`: исчезнувшего тела НЕТ, а его номер выдаётся заново — на настоящих кадрах.**
+///
+/// `[ПСК 0x51F590]` у движка удаление из реестра ЕСТЬ уничтожение объекта: слот обнуляется
+/// (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4],0]`), и следом идёт удаляющий деструктор
+/// (`[ДИЗ 0x51F5CD: call [eax]]`); «отцепить, но оставить жить» там нет
+/// (`docs/audit/2026-08-22-registry-01-structure.md` §5). До `R4a2` порт запись снимал, а тело в
+/// хранилище только помечал, и по прежнему номеру оно ещё выдавалось.
+///
+/// ⛔ **КРАСНЕЕТ на пометке вместо удаления**: помеченное тело достаётся по своему номеру
+/// [`GameScene::try_body`], и первая же проверка ниже это ловит.
+///
+/// Ни одного вызова реестра руками: вступительная сцена `h_house` (`first_scene_act`) сама делает
+/// пять `disappear` и пять `spawnz`, унося семь тел и ставя двенадцать.
+#[test]
+fn a_disappeared_body_is_unreachable_and_its_number_is_handed_out_again() {
+    let Some(mut scene) = h_house() else {
+        return;
+    };
+    // Те самые семеро, которых унесёт сцена: пять имён, которые называет `first_scene_act`
+    // (`logic_pol_c4_wiring.rs` держит тот же список).
+    let names = [
+        "controller",
+        "controller_n",
+        "controller_w",
+        "controller_w_n",
+        "patrol_drone",
+    ];
+    let doomed: Vec<(usize, String)> = scene
+        .bodies()
+        .filter(|(_, placement)| names.contains(&placement.sys_name.as_str()))
+        .map(|(number, placement)| (number, placement.sys_name.clone()))
+        .collect();
+    assert_eq!(
+        doomed.len(),
+        7,
+        "recon-script-09 §6.2: пять `disappear` уносят семь тел, {doomed:?}"
+    );
+
+    run_frames(&mut scene, 60);
+
+    // Ни одного из семи на карте не осталось — ни обходом, ни по имени.
+    assert!(
+        !scene
+            .bodies()
+            .any(|(_, placement)| names.contains(&placement.sys_name.as_str())),
+        "обход выдал тело, которое сцена унесла"
+    );
+
+    for (number, name) in &doomed {
+        // ⛔ Здесь красная реализация, которая тело лишь помечает: по прежнему номеру она отдаёт
+        // ТО ЖЕ САМОЕ тело.
+        assert_ne!(
+            scene.try_body(*number).map(|placement| &placement.sys_name),
+            Some(name),
+            "по номеру #{number} достаётся всё то же тело {name}: исчезновение его лишь пометило"
+        );
+        // ⭐ И вторая половина: освободившийся номер выдан ЗАНОВО. Двенадцать новых тел не
+        // уместились бы в номера `1..=22`, если бы номер выдавал монотонный счётчик, — а при
+        // пометке вместо удаления эти семь номеров вообще не освободились бы.
+        assert!(
+            scene.entities().is_occupied(*number),
+            "номер #{number}, освободившийся после {name}, не достался никому из двенадцати новых"
+        );
+        assert!(
+            scene.try_body(*number).is_some(),
+            "слот #{number} занят, а тела за ним нет"
+        );
+    }
+}
+
 /// ⭐ **`R4a1b`: вербовка ПЕРЕПИСЫВАЕТ слово живой записи, и узкая маска отвечает по-новому.**
 ///
 /// `[ДИЗ 0x5C678D..0x5C67D8]` приём в отряд зовёт `sub_5287F0(тело, 4)`, а тот кончается тремя
