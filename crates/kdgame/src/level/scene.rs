@@ -4602,6 +4602,48 @@ impl GameScene {
             .map(|(number, entry)| (number, entry.payload().placement()))
     }
 
+    /// ⭐ **`R5`: отряд игрока — это УЗКАЯ маска обхода `(0x100, 4, 0x3B0000)`, а не сравнение
+    /// строки команды.**
+    ///
+    /// `[ДИЗ 0x5C6792]` (приём в отряд, `sub_5C6780`) — `push 0x3b0000; push esi; push 0x100`, где
+    /// `esi = a2` и выше стоит `cmp esi, 4 / jne`, то есть литеральная четвёрка. Та же тройка
+    /// стоит буквой в букву ещё у трёх узлов этой задачи:
+    ///
+    /// ```text
+    /// 0x528bf9  push 0x3b0000 / push 4 / push 0x100   ; sub_5287F0 -- рассылка отряду
+    /// 0x589fa9  push 0x3b0000 / push 4 / push 0x100   ; sub_589E10 -- увольнение
+    /// 0x5c6504  push 0x3b0000 / push 4 / push 0x100   ; sub_5C64B0 -- пускать ли в отряд
+    /// ```
+    ///
+    /// `[ДАН]` `docs/audit/2026-08-22-registry-03-callers-b.md` §3: маской `4` в одном только
+    /// пакете Б ходят ТРИНАДЦАТЬ узлов, и все тринадцать — «отряд игрока».
+    ///
+    /// # Чем это отличается от прежнего `bodies().filter(team == "player")`
+    ///
+    /// 1. **`0x100` отсекает не-людей.** Машина или торговец с командой `player` (у порта такое
+    ///    выразимо: [`PopulationPlacement::team`] — строка, и её носит любая секция) в отряд по
+    ///    маске оригинала не попадает. Это правка поведения, и она названа вслух: рассылка реплик
+    ///    и подсчёт мест в отряде считают ЛЮДЕЙ.
+    /// 2. **Младший байт слова записи, а не строка.** Уволенный
+    ///    ([`registry::TEAM_DISMISSED`]) выпадает отсюда мгновенно, потому что
+    ///    [`Registry::set_team`](registry::Registry::set_team) переписал ему байт; завербованный —
+    ///    появляется. Строка `team` при этом остаётся вторым хозяином, и веха `R` её не сносит.
+    /// 3. **Проверки «а живо ли тело» здесь НЕТ, и это не упущение.** Ни у одного из четырёх
+    ///    узлов оригинала её нет тоже: `[ДИЗ 0x5C6504..0x5C6577]` (`sub_5C64B0`) между шагом
+    ///    итератора и `++v3` не читает ни здоровья, ни чего-либо ещё. У порта она стала не нужна
+    ///    задачей `R4c`: погибший человек ИЗ РЕЕСТРА уходит ([`Self::retire_dead_body`], снятие
+    ///    записи `sub_51F590`), и обход его больше не выдаёт. Держать здесь `is_gone` значило бы
+    ///    страховать снятое условие.
+    pub fn player_squad_people(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {
+        self.entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, entry)| (number, entry.payload().placement()))
+    }
+
     /// Номера всех тел карты, тем же обходом, что и [`Self::bodies`] — для места, которому нужен
     /// один номер, а тело оно возьмёт потом (в том числе через `&mut self`).
     pub fn body_numbers(&self) -> impl Iterator<Item = usize> + '_ {
@@ -4781,6 +4823,43 @@ impl GameScene {
         };
         placement.team = squad::PLAYER_TEAM.to_owned();
         self.entities.set_team(number, registry::TEAM_PLAYER_SQUAD);
+    }
+
+    /// ⭐ **`R5.4` ≙ `sub_5C6780`** — приём в отряд ЦЕЛИКОМ: сначала «а был ли отряд пуст», потом
+    /// смена стороны, и только для пустого отряда — выделение новичка.
+    ///
+    /// `[ДИЗ 0x5C678D..0x5C67D8]`, вся функция:
+    ///
+    /// ```text
+    /// 0x5c678d  cmp  esi, 4                ; новая сторона -- отряд игрока?
+    /// 0x5c6792  push 0x3b0000 / push esi / push 0x100
+    /// 0x5c67a8  call 0x5205f0              ; begin(0x100, 4, 0x3B0000)
+    /// 0x5c67b6  call 0x5206f0              ; end
+    /// 0x5c67bd  cmp  ecx,[eax+0xc]         ; текущий  == конец  и
+    /// 0x5c67c8  cmp  ecx,[eax+0x10]        ; граница  == конец  -> отряд ПУСТ
+    /// 0x5c67d8  call 0x5287f0              ; ...и ТОЛЬКО ПОТОМ смена стороны
+    /// 0x5c67e5  call 0x56b0e0              ; был пуст -> новичок становится выделенным
+    /// ```
+    ///
+    /// ⛔ **Порядок здесь несущий, а не стилистический.** `sub_5287F0` переписывает младший байт
+    /// слова живой записи ([`Self::recruit_into_player_squad`]), то есть ПОСЛЕ него обход маской
+    /// `4` уже выдаёт самого новичка — и «отряд пуст» не бывает истинным никогда. Замер «до»
+    /// снят с оригинала буквально: сравнение начала с концом стоит выше `call 0x5287f0` на
+    /// семьдесят с лишним байт.
+    ///
+    /// ⚠️ **Второй писатель стороны `4` сюда НЕ заходит, и это тоже с оригинала.** Взлом робота
+    /// `[ПСК 0x56FBF0]` зовёт `sub_5287F0(робот, 4)` напрямую, а выделяет его
+    /// `sub_56B0E0(mgr, робот, 0)` — БЕЗУСЛОВНО и с другим третьим аргументом. Поэтому «пустой
+    /// отряд» живёт здесь, у своего единственного узла, а [`Self::resolve_hack`] продолжает
+    /// звать [`Self::recruit_into_player_squad`].
+    ///
+    /// Выделение идёт через [`Self::select`] — порт `sub_56B0E0`, разбор в его собственном доке.
+    fn admit_into_player_squad(&mut self, number: usize) {
+        let squad_was_empty = self.player_squad_people().next().is_none();
+        self.recruit_into_player_squad(number);
+        if squad_was_empty {
+            self.select(number);
+        }
     }
 
     /// ⭐ `R3`: общий список сущностей этой карты — [`Self::entities`], только на чтение.
@@ -15715,14 +15794,32 @@ impl GameScene {
     /// ⚠️ Соответствие `46 → come` / `47 → new` снято разведкой с таблицы переходов Hex-Rays, а не
     /// побайтово (`§UNRESOLVED-1` того же отчёта). Ошибка меняет реплики местами и слышна за одну
     /// вербовку: новичок скажет приветствие вместо «я в деле».
+    ///
+    /// # ⭐ `R5.1`: получателей выбирает МАСКА ОБХОДА, а не строка команды
+    ///
+    /// `[ДИЗ 0x528BF9..0x528C08]` — тройка масок у `sub_5287F0` уложена прямо перед `call
+    /// 0x5205F0`:
+    ///
+    /// ```text
+    /// 0x528bf9  push 0x3b0000      ; где -- не сужать
+    /// 0x528bfe  push 4             ; чей -- отряд игрока, младшим БАЙТОМ
+    /// 0x528c00  push 0x100         ; вид -- ЛЮДИ, а не «все живые»
+    /// 0x528c08  call 0x5205f0
+    /// ```
+    ///
+    /// а виновника оригинал пропускает СРАВНЕНИЕМ НОМЕРОВ, а не отсутствием в выдаче
+    /// `[ДИЗ 0x528C45: mov eax,[edi+4]; 0x528C4E: cmp eax,[esi+4]]` — то есть поле `+4` записи, то
+    /// самое, которое здесь и есть номер слота ([`registry::Registry`] — «номер сущности = индекс
+    /// слота»). Отсюда порядок: сначала обход, потом сравнение номеров.
+    ///
+    /// Разбор трёх снятых предикатов порта — [`Self::player_squad_people`]. Слышимое следствие
+    /// ровно одно: реплику пополнения перестаёт получать машина или торговец с командой `player`.
     fn broadcast_teammate_voices(&mut self, subject: usize, key_self: &str, key_others: &str) {
         self.play_teammate_voice(subject, key_self);
         let others: Vec<usize> = self
-            .bodies()
-            .filter(|(index, placement)| {
-                *index != subject && placement.team == squad::PLAYER_TEAM && !placement.is_gone()
-            })
-            .map(|(index, _)| index)
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .filter(|&number| number != subject)
             .collect();
         for other in others {
             self.play_teammate_voice(other, key_others);
@@ -18299,10 +18396,11 @@ impl GameScene {
     ) -> Option<&'static str> {
         let mut total = 0usize;
         let mut same_kind = 0usize;
-        for (index, placement) in self.bodies() {
-            if placement.team != squad::PLAYER_TEAM || self.is_gone(index) {
-                continue;
-            }
+        // ⭐ `R5.2`: обход реестра маской `(0x100, 4, 0x3B0000)` — `[ДИЗ 0x5C6504]`
+        // `push 0x3b0000 / push 4 / push 0x100`, разбор в [`Self::player_squad_people`]. Оба
+        // счётчика оставлены как были: `v3` растёт ДО любого отбора (`[ДИЗ 0x5C672D: inc ebx]`),
+        // `v2` — только у тел с тем же байтом `+108`.
+        for (_, placement) in self.player_squad_people() {
             total += 1;
             if placement.cannot_dismiss == candidate_cannot_dismiss {
                 same_kind += 1;
@@ -19208,7 +19306,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         };
         // ⭐ `R4a1b`: сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова записи
         // реестра ([`GameScene::recruit_into_player_squad`], там же адреса `sub_5287F0`).
-        self.recruit_into_player_squad(index);
+        // ⭐ `R5.4`: и заходит она через `sub_5C6780`, который ДО смены стороны спрашивает, был ли
+        // отряд пуст, и пустому отряду выделяет новичка ([`GameScene::admit_into_player_squad`]).
+        self.admit_into_player_squad(index);
         self.squad.members.push(member);
         // ⛔ **Портреты грузятся ОДИН РАЗ, на загрузке уровня** (`load_portraits`), и только для тел,
         // которые УЖЕ в команде игрока. Боец, вступивший позже скриптом, не попадал ни в один
