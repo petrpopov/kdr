@@ -12683,6 +12683,32 @@ impl GameScene {
         self.hidden_movement_checkboxes = checkboxes;
     }
 
+    /// ⭐ `R4e` test/capture seam: завести настоящий поворот через [`Self::queue_rotation`], тем же
+    /// путём, каким его заводит ИИ перед выстрелом, — без подбора цели и без хода стороны.
+    ///
+    /// Существует по той же причине, что [`Self::debug_fire_between`]: проверке нужна ДЛИННАЯ
+    /// деятельность на настоящих кадрах, а весь путь «сдать ход, дождаться, пока сторона ИИ
+    /// захочет повернуться именно это тело» к делу не относится и от карты к карте разный.
+    ///
+    /// ⚠️ Адресов оригинала здесь нарочно нет: они стоят у [`Self::queue_rotation`], и повтор
+    /// завёл бы вторую запись реестра соответствий без вызывающих (инвариант 4 `HANDOFF.md`).
+    pub fn debug_turn_body(&mut self, body: usize, target_facing: f32) -> bool {
+        self.queue_rotation(body, target_facing, activity::MASK_ROTATE_AIM)
+    }
+
+    /// ⭐ `R4e` test seam: КОГО крутит поворот, идущий прямо сейчас.
+    #[must_use]
+    pub fn debug_turning_body(&self) -> Option<usize> {
+        self.active_rotation.as_ref().map(|rotation| rotation.index)
+    }
+
+    /// ⭐ `R4e` test seam: кто к кому идёт прямо сейчас — оба номера [`Self::pending_use`].
+    #[must_use]
+    pub fn debug_pending_use(&self) -> Option<(usize, usize)> {
+        self.pending_use
+            .map(|pending| (pending.actor, pending.target))
+    }
+
     /// M7.4: what the hidden-movement matcher sees when it looks at this body.
     ///
     /// The categories are the camera's own, i.e. relative to the PLAYER: a body of
@@ -12767,29 +12793,6 @@ impl GameScene {
     /// here, and it is what decides whether this turn is billed at all
     /// ([`ActiveRotation::billing_enabled`]).
     ///
-    /// ⭐ `R4e` test/capture seam: завести настоящий поворот через [`Self::queue_rotation`], тем же
-    /// путём, каким его заводит ИИ перед выстрелом, — без подбора цели и без хода стороны.
-    ///
-    /// Существует по той же причине, что [`Self::debug_fire_between`]: проверке нужна ДЛИННАЯ
-    /// деятельность на настоящих кадрах, а весь путь «сдать ход, дождаться, пока сторона ИИ
-    /// захочет повернуться именно это тело» к делу не относится и от карты к карте разный.
-    pub fn debug_turn_body(&mut self, body: usize, target_facing: f32) -> bool {
-        self.queue_rotation(body, target_facing, activity::MASK_ROTATE_AIM)
-    }
-
-    /// ⭐ `R4e` test seam: КОГО крутит поворот, идущий прямо сейчас.
-    #[must_use]
-    pub fn debug_turning_body(&self) -> Option<usize> {
-        self.active_rotation.as_ref().map(|rotation| rotation.index)
-    }
-
-    /// ⭐ `R4e` test seam: кто к кому идёт прямо сейчас — оба номера [`Self::pending_use`].
-    #[must_use]
-    pub fn debug_pending_use(&self) -> Option<(usize, usize)> {
-        self.pending_use
-            .map(|pending| (pending.actor, pending.target))
-    }
-
     /// `false` when the body is gone -- there is then nothing to price and nothing to turn.
     fn queue_rotation(&mut self, body: usize, target_facing: f32, mask: u32) -> bool {
         let Some(placement) = self.try_body(body) else {
