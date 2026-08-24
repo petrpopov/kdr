@@ -558,6 +558,101 @@ fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
     );
 }
 
+/// ⭐ **`R4d`: заказ ТОГО ЖЕ движения не сдвигает отсчёт клипа** — ранний выход `sub_448B40`
+/// `[ДИЗ 0x448BA3..0x448BAD]`, перенесённый в логику (`crate::logic::idle::should_restart`).
+///
+/// Ходок пушит `Walk` КАЖДЫЙ кадр, и без этого гейта запись отмечала бы «клип начат сейчас» каждый
+/// кадр — а значит пересборка вернула бы шагающему телу клип с нулевой фазы. Проверяется на
+/// настоящей ходьбе настоящими тактами: пока строка не меняется, отсчёт обязан стоять.
+#[test]
+fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        eprintln!("skip: h_house did not load");
+        return;
+    };
+    render_frame(&mut scene, &device, &queue);
+
+    let Some((index, start_hex)) = scene
+        .bodies()
+        .find(|(index, placement)| {
+            placement.movement.is_some()
+                && placement.walk_speed.is_some()
+                && scene.debug_drawn_body_index(*index).is_some()
+        })
+        .map(|(index, placement)| (index, placement.hex))
+    else {
+        eprintln!("skip: h_house offered no drawn body with a walk speed");
+        return;
+    };
+    let sealed = scene
+        .debug_sealed_grid()
+        .expect("у уровня есть сетка")
+        .clone();
+    let grid = scene.debug_grid().expect("у уровня есть сетка").clone();
+    let field = PassField::compute(&sealed, start_hex, |_| None);
+    let Some(target_hex) = (0..grid.hexes.len())
+        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+        .max_by_key(|&(distance, hex)| (distance, hex))
+        .map(|(_, hex)| hex)
+        .filter(|&hex| hex != start_hex)
+    else {
+        eprintln!("skip: nowhere to walk on h_house");
+        return;
+    };
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+
+    // ⛔ Номер ПЕРЕИСПОЛЬЗУЕТСЯ (`R4c`): скриптовый `disappear` на h_house снимает тела в первые
+    // же кадры, и освободившийся номер достаётся новому жильцу. Сравнивать отсчёт клипа через
+    // такую подмену бессмысленно, поэтому личность тела сторожится его собственным именем.
+    let walker_name = scene.body(index).sys_name.clone();
+    let mut previous: Option<(Action, f32)> = None;
+    let mut same_action_frames = 0_u32;
+    for _ in 0..400 {
+        tick_frame(&mut scene, Duration::from_millis(16));
+        render_frame(&mut scene, &device, &queue);
+        if scene.try_body(index).map(|body| body.sys_name.as_str()) != Some(walker_name.as_str()) {
+            break;
+        }
+        let Some(playing) = scene.debug_body_playing(index) else {
+            continue;
+        };
+        let now = (playing.action(), playing.since_clock());
+        if let Some(before) = previous {
+            if before.0 == now.0 {
+                same_action_frames += 1;
+                assert!(
+                    (now.1 - before.1).abs() < 1e-6,
+                    "заказ той же строки `{:?}` сдвинул отсчёт клипа: было с {}, стало с {} — \
+                     ранний выход `sub_448B40` не сработал",
+                    now.0,
+                    before.1,
+                    now.1
+                );
+            }
+        }
+        previous = Some(now);
+        if !scene.is_moving() {
+            break;
+        }
+    }
+    assert!(
+        same_action_frames >= 3,
+        "тело не прошло подряд ни трёх кадров с одной строкой — проверять нечего"
+    );
+}
+
 /// ⭐ **`R4d`: труп переживает пересборку и остаётся там, где упал.**
 ///
 /// Запись из реестра смерть снимает (`R4c`), так что все сборщики пересборки берут труп из его
