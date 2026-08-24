@@ -17,12 +17,12 @@
 use kdgame::level::scene::{Body, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::death::DeathStrategy;
+use kdgame::logic::hidden_movement_screen::Form;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::registry::{
     Registry, ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, KIND_TRADER, KIND_VEHICLE, PLACE_ON_MAP,
     SLOTS, TEAM_CREATED, TEAM_DISMISSED, TEAM_PLAYER_SQUAD,
 };
-use kdgame::logic::hidden_movement_screen::Form;
 use kdgame::logic::spawn::Section;
 use kdgame::logic::squad::PLAYER_TEAM;
 use kdgame::shell::Assets;
