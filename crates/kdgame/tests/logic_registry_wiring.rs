@@ -1142,50 +1142,90 @@ fn a_number_freed_mid_turn_does_not_hand_the_rotation_to_its_new_tenant() {
 /// обоснования). Убитый в пути торговец освобождает номер, новый жилец его занимает, и подход по
 /// прибытии открывает прилавок ЧУЖОГО тела.
 ///
-/// `china_town`, потому что торговцы стоят там. Подход заводит настоящая дверь
-/// `start_use_approach` (левый клик по телу), снимает торговца настоящий `disappear`.
+/// Карта — `h_house`: отряд игрока есть на ней при фазе `0`, а на `china_town` при той же фазе
+/// героев ноль (`entering level china_town phase 0 with 0 hero(es)`), и выделять было бы некого.
+/// Подход заводит настоящая дверь `start_use_approach` (левый клик по телу), номер освобождает
+/// настоящий `disappear`, занимает — настоящий `spawnz`.
+///
+/// ⚠️ **Разведочный проход обязателен, и вот почему.** Кампания читается на ВХОДЕ в уровень,
+/// значит имя снимаемого тела надо знать до загрузки; а к кому боец вообще может подойти, решает
+/// проходимость карты (`use_approach_goal` + волна `PassField`), то есть узнать это можно только
+/// на загруженной карте. Отсюда два прохода: первый ищет пару, второй меряет.
 #[test]
 fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
-    let Some(mut scene) = level_with_campaign(
-        "china_town",
-        "strigger r4e_use = context(china_town,0) : r4e_use_act.\n\
-         r4e_use_act = sscene(wait(1) & disappear(toru) & spawnz(city_bus_02)).\n",
-    ) else {
+    // --- проход 1: к кому боец `h_house` вообще может подойти -----------------------------------
+    let Some(mut probe) = h_house() else {
         return;
     };
-    let trader = scene
+    let Some(probe_hero) = probe.squad().members.first().and_then(|member| member.body) else {
+        eprintln!("skip: на h_house отряду не выдано тело");
+        return;
+    };
+    probe.body_mut(probe_hero).current_mp = Some(500);
+    assert!(
+        probe.debug_select(probe_hero),
+        "боец обязан выделиться -- иначе клик по телу не пойдёт"
+    );
+    let candidates: Vec<(usize, String)> = probe
         .bodies()
-        .find(|(_, placement)| placement.sys_name == "toru")
-        .map(|(number, _)| number)
-        .expect("на `china_town` стоит торговец `toru`");
+        .map(|(number, placement)| (number, placement.sys_name.clone()))
+        .collect();
+    let mut victim = None;
+    for (number, sys_name) in candidates {
+        if number == probe_hero || sys_name.is_empty() {
+            continue;
+        }
+        probe.debug_use_body(number);
+        if probe
+            .debug_pending_use()
+            .is_some_and(|(_, target)| target == number)
+        {
+            victim = Some(sys_name);
+            break;
+        }
+    }
+    let Some(victim) = victim else {
+        eprintln!("skip: на h_house боец не может подойти ни к кому");
+        return;
+    };
+
+    // --- проход 2: та же карта, но кампания снимает именно это имя -------------------------------
+    // Спавнов пять — те же, что у шипнутой вступительной сцены: `disappear` может унести НЕСКОЛЬКО
+    // тел одного имени, и заполнять надо все дырки, иначе нужный номер останется свободным.
+    let source = format!(
+        "strigger r4e_use = context(h_house,0) : r4e_use_act.\n\
+         r4e_use_act = sscene(wait(1) & disappear({victim}) & spawnz(specops) & spawnz(specops_1) \
+         & spawnz(specops_2) & spawnz(specops_3) & spawnz(armored_vechicle)).\n"
+    );
+    let Some(mut scene) = level_with_campaign("h_house", &source) else {
+        return;
+    };
     let hero = scene
         .squad()
         .members
         .first()
         .and_then(|member| member.body)
-        .expect("отряд игрока на карте");
+        .expect("отряд игрока на h_house");
     scene.body_mut(hero).current_mp = Some(500);
-    assert!(
-        scene.debug_select(hero),
-        "боец обязан выделиться -- иначе клик по телу не пойдёт"
-    );
-    scene.debug_use_body(trader);
-    let Some((actor, target)) = scene.debug_pending_use() else {
-        eprintln!("skip: подход к `toru` не завёлся на этой раскладке");
-        return;
-    };
+    assert!(scene.debug_select(hero));
+    let target = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == victim)
+        .map(|(number, _)| number)
+        .expect("тело, найденное разведочным проходом, стоит и здесь");
+    scene.debug_use_body(target);
     assert_eq!(
-        (actor, target),
-        (hero, trader),
+        scene.debug_pending_use(),
+        Some((hero, target)),
         "подход завёлся не на тех телах -- дальше мерили бы не то"
     );
 
     let mut retaken = false;
-    for _ in 0..200 {
+    for _ in 0..300 {
         run_frames(&mut scene, 1);
         if scene
-            .try_body(trader)
-            .is_some_and(|placement| placement.sys_name != "toru")
+            .try_body(target)
+            .is_some_and(|placement| placement.sys_name != victim)
         {
             retaken = true;
             break;
@@ -1193,14 +1233,14 @@ fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
     }
     assert!(
         retaken,
-        "номер #{trader} так и не достался новому телу: проверять нечего"
+        "номер #{target} так и не достался новому телу: проверять нечего"
     );
     assert_eq!(
         scene.debug_pending_use().map(|(_, target)| target),
         None,
-        "подход остался нацелен на номер #{trader}, за которым теперь стоит {:?}: по прибытии \
+        "подход остался нацелен на номер #{target}, за которым теперь стоит {:?}: по прибытии \
          откроется прилавок нового жильца слота",
-        scene.body(trader).sys_name
+        scene.body(target).sys_name
     );
 }
 
