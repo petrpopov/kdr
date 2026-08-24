@@ -13965,6 +13965,17 @@ impl GameScene {
         self.fire_at_cursor()
     }
 
+    /// ⭐ `R4d` test/capture seam: начать НАСТОЯЩИЙ выстрел одного тела по другому
+    /// ([`Self::fire_between`]) — та же дверь, в которую заходят и клавиша, и ИИ, без выделения,
+    /// курсора и подбора цели.
+    ///
+    /// Существует по той же причине, что [`Self::debug_kill_body`]: проверке, которой нужен ДЛИННЫЙ
+    /// клип на настоящих кадрах (`Shoot`/`ShootRecoil` — единственные такие у порта), иначе
+    /// пришлось бы воспроизводить весь путь наведения, а он к делу не относится.
+    pub fn debug_fire_between(&mut self, shooter: usize, target: usize) -> bool {
+        self.fire_between(shooter, target)
+    }
+
     /// P1-18 test/capture seam: what the pull running right now is aimed at.
     ///
     /// Exists because "a shot happened" and "a shot at a POINT happened" are two different claims,
@@ -14803,6 +14814,16 @@ impl GameScene {
     #[must_use]
     pub fn debug_drawn_body_position(&self, index: usize) -> Option<[f32; 3]> {
         let drawn = self.drawn_body(index)?;
+        Some(self.gpu.as_ref()?.character_position(drawn)?.to_array())
+    }
+
+    /// ⭐ `R4d` test/capture seam: то же место, но по номеру УЖЕ РИСУЕМОГО тела, без перевода.
+    ///
+    /// Нужен там, где переводить нечем: у ТРУПА записи в реестре нет (`R4c`), значит и
+    /// [`Self::drawn_body`] по его прежнему номеру отвечает `None`, — а фигура на карте есть, и
+    /// проверка обязана уметь спросить, где она.
+    #[must_use]
+    pub fn debug_gpu_body_position(&self, drawn: usize) -> Option<[f32; 3]> {
         Some(self.gpu.as_ref()?.character_position(drawn)?.to_array())
     }
 

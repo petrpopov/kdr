@@ -28,6 +28,7 @@ use kdgame::level::scene::GameScene;
 use kdgame::logic::movement::walking_speed;
 use kdgame::logic::path::PassField;
 use kdgame::logic::spawn::Section;
+use kdgame::model::species::Action;
 use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx, UiElementState, UiEvent};
@@ -123,6 +124,19 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
     scene.render(&mut ctx, &mut frame);
     queue.submit([encoder.finish()]);
     let _ = device.poll(wgpu::Maintain::Wait);
+}
+
+/// Один настоящий ТАКТ сцены — тот же `GpuScene::tick`, что зовёт оконный драйвер. Он и двигает
+/// часы уровня, и крутит стреляющую деятельность.
+fn tick_frame(scene: &mut GameScene, dt: Duration) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.tick(dt, &mut ctx);
 }
 
 /// Нажать клавишу настоящим событием ввода — тот же путь, каким её получает игра.
@@ -335,4 +349,307 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
              (HUD рисует «сидит»), а фигура играет стоячую строку"
         );
     }
+}
+
+/// ⭐⭐ **`R4d`: ЧЕТВЁРТЫЙ разовый пуш — текущее движение.**
+///
+/// Остаток расхождения строки `L15`, записанный в `oracle/KNOWN_DIVERGENCES.md` дословно: «клип
+/// выстрела, смерти или боли, застигнутый пересборкой, пропадает — а идущее тело чинится само,
+/// потому что ходьба пушит действие каждый кадр». Идущее тело сторожить бесполезно ровно по этой
+/// причине; сторожится ВЫСТРЕЛ — единственный длинный клип, который порт заказывает разово.
+///
+/// Пересборка идёт кадром БЕЗ такта, чтобы стреляющая деятельность не успела заказать движение
+/// заново: восстановить обязана сама пересборка, из записи, а не следующий заказ.
+#[test]
+fn a_rebuilt_level_keeps_the_clip_a_body_is_in_the_middle_of() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        eprintln!("skip: h_house did not load");
+        return;
+    };
+    render_frame(&mut scene, &device, &queue);
+
+    // Пара, чей выстрел настоящая фабрика принимает: перебор по НОМЕРАМ тел, как в реестре.
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let mut pair = None;
+    'search: for shooter in numbers.iter().copied() {
+        if scene.debug_drawn_body_index(shooter).is_none() {
+            continue;
+        }
+        for target in numbers.iter().copied() {
+            if shooter == target || scene.body(target).health.is_none() {
+                continue;
+            }
+            let full = scene.body(target).health;
+            scene.body_mut(shooter).current_mp = Some(500);
+            let fired = scene.debug_fire_between(shooter, target);
+            scene.debug_finish_shot();
+            scene.body_mut(target).health = full;
+            if fired {
+                pair = Some((shooter, target));
+                break 'search;
+            }
+        }
+    }
+    let Some((shooter, target)) = pair else {
+        eprintln!("skip: h_house offered no accepted shot");
+        return;
+    };
+
+    // Настоящий выстрел, доведённый до середины НАСТОЯЩИМИ кадрами (такт + отрисовка).
+    let full = scene.body(target).health;
+    scene.body_mut(shooter).current_mp = Some(500);
+    assert!(
+        scene.debug_fire_between(shooter, target),
+        "та же пара обязана выстрелить второй раз"
+    );
+    let mut caught = None;
+    for _ in 0..600 {
+        tick_frame(&mut scene, Duration::from_millis(16));
+        render_frame(&mut scene, &device, &queue);
+        if let Some(playing) = scene.debug_body_playing(shooter) {
+            if playing.action() != Action::Stay {
+                caught = Some(playing);
+                break;
+            }
+        }
+        if !scene.debug_shot_playing() {
+            break;
+        }
+    }
+    scene.body_mut(target).health = full;
+    let Some(playing) = caught else {
+        eprintln!("skip: the shot never asked for a clip of its own on this pair");
+        return;
+    };
+    let before = scene
+        .debug_drawn_action(shooter)
+        .expect("стреляющее тело рисуется");
+    assert_eq!(
+        before.0,
+        playing.action(),
+        "до пересборки рендер играет ровно то, что говорит запись"
+    );
+
+    // ⭐ ПЕРЕСБОРКА посреди клипа — то, что на `china_town` делает каждый ход `_bus_turn.act`.
+    // Без такта: заказать движение заново в этом кадре некому.
+    scene.debug_rebuild_level_next_frame();
+    render_frame(&mut scene, &device, &queue);
+
+    let after = scene
+        .debug_drawn_action(shooter)
+        .expect("тело рисуется и после пересборки");
+    assert_eq!(
+        after.0, before.0,
+        "клип, застигнутый пересборкой, пропал: было {before:?}, стало {after:?}"
+    );
+    assert!(
+        (after.1 - before.1).abs() < 1e-4,
+        "клип начался заново вместо того, чтобы продолжиться: было с {}, стало с {}",
+        before.1,
+        after.1
+    );
+}
+
+/// ⭐ **`R4d`: пересборка не зависит от того, сколько пушей было до неё.**
+///
+/// Проекция обязана строиться ИЗ ЗАПИСЕЙ, а не донашивать накопленное: два одинаковых заказа
+/// подряд дают тот же кадр, что один. Сторожит ровно то, чем разовый пуш и опасен — что состояние
+/// зависит от истории вызовов, а не от состояния мира.
+#[test]
+fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        eprintln!("skip: h_house did not load");
+        return;
+    };
+    render_frame(&mut scene, &device, &queue);
+
+    let Some((index, hex)) = scene
+        .bodies()
+        .find(|(index, placement)| {
+            placement.section == Section::People
+                && placement.can_crouch()
+                && scene.debug_drawn_stance_pools(*index).is_some()
+        })
+        .map(|(index, placement)| (index, placement.hex))
+    else {
+        eprintln!("skip: h_house offered no drawn body that can crouch");
+        return;
+    };
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(hex), "тело выделяется");
+    // Слепок ЗАГРУЗКИ: то, к чему пересборка откатилась бы, не переустанови она ничего. Без этого
+    // якоря сравнение «один пуш против двух» прошло бы и на двух откатах к слепку.
+    let snapshot = scene
+        .debug_drawn_stance_pools(index)
+        .expect("тело рисуется");
+
+    // Один заказ приседа, кадр, пересборка, кадр — снимок «одного пуша».
+    press(&mut scene, KeyCode::KeyS);
+    render_frame(&mut scene, &device, &queue);
+    scene.debug_rebuild_level_next_frame();
+    render_frame(&mut scene, &device, &queue);
+    let once = scene
+        .debug_drawn_stance_pools(index)
+        .expect("тело рисуется");
+    assert!(
+        !Arc::ptr_eq(&snapshot.walk, &once.walk),
+        "пересборка откатила строку к слепку загрузки — сравнивать «один пуш против двух» \
+         бессмысленно, пока не переустановлен ни один"
+    );
+    let once_position = scene
+        .debug_drawn_body_position(index)
+        .expect("тело рисуется");
+    let once_playing = scene.debug_body_playing(index).map(|play| play.action());
+
+    // Два заказа подряд (встать, снова сесть — то же состояние мира) и снова пересборка.
+    press(&mut scene, KeyCode::KeyS);
+    render_frame(&mut scene, &device, &queue);
+    press(&mut scene, KeyCode::KeyS);
+    render_frame(&mut scene, &device, &queue);
+    assert!(
+        scene.body(index).stance.is_crouching(),
+        "мир обязан прийти в то же состояние, иначе сравнивать нечего"
+    );
+    scene.debug_rebuild_level_next_frame();
+    render_frame(&mut scene, &device, &queue);
+
+    let twice = scene
+        .debug_drawn_stance_pools(index)
+        .expect("тело рисуется");
+    for (name, one, two) in [
+        ("stay", &once.stay, &twice.stay),
+        ("walk", &once.walk, &twice.walk),
+        ("turn", &once.turn, &twice.turn),
+    ] {
+        assert!(
+            Arc::ptr_eq(one, two),
+            "пул `{name}` после пересборки зависит от числа пушей до неё"
+        );
+    }
+    assert_eq!(
+        once_position,
+        scene
+            .debug_drawn_body_position(index)
+            .expect("тело рисуется"),
+        "место после пересборки зависит от числа пушей до неё"
+    );
+    assert_eq!(
+        once_playing,
+        scene.debug_body_playing(index).map(|play| play.action()),
+        "движение после пересборки зависит от числа пушей до неё"
+    );
+}
+
+/// ⭐ **`R4d`: труп переживает пересборку и остаётся там, где упал.**
+///
+/// Запись из реестра смерть снимает (`R4c`), так что все сборщики пересборки берут труп из его
+/// дома. Проверка настоящими кадрами: отойти от точки загрузки, умереть, пересобрать — и
+/// потребовать, чтобы фигура осталась на месте гибели.
+#[test]
+fn a_corpse_survives_the_rebuild_where_it_fell() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        eprintln!("skip: h_house did not load");
+        return;
+    };
+    render_frame(&mut scene, &device, &queue);
+
+    let Some((index, start_hex)) = scene
+        .bodies()
+        .find(|(index, placement)| {
+            placement.movement.is_some()
+                && placement.walk_speed.is_some()
+                && scene.debug_drawn_body_index(*index).is_some()
+        })
+        .map(|(index, placement)| (index, placement.hex))
+    else {
+        eprintln!("skip: h_house offered no drawn body with a walk speed");
+        return;
+    };
+    let drawn = scene.debug_drawn_body_index(index).expect("отобрано выше");
+    let spawned_at = scene
+        .debug_drawn_body_position(index)
+        .expect("тело рисуется");
+
+    let sealed = scene
+        .debug_sealed_grid()
+        .expect("у уровня есть сетка")
+        .clone();
+    let grid = scene.debug_grid().expect("у уровня есть сетка").clone();
+    let field = PassField::compute(&sealed, start_hex, |_| None);
+    let Some(target_hex) = (0..grid.hexes.len())
+        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+        .max_by_key(|&(distance, hex)| (distance, hex))
+        .map(|(_, hex)| hex)
+        .filter(|&hex| hex != start_hex)
+    else {
+        eprintln!("skip: nowhere to walk on h_house");
+        return;
+    };
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    for _ in 0..2000 {
+        scene.debug_advance_movement(Duration::from_millis(16));
+        if scene.active_movement_transform().is_none() {
+            break;
+        }
+    }
+    render_frame(&mut scene, &device, &queue);
+    let fell_at = scene
+        .debug_drawn_body_position(index)
+        .expect("тело рисуется");
+    assert!(
+        (fell_at[0] - spawned_at[0]).hypot(fell_at[1] - spawned_at[1]) > 1.0,
+        "тест бессмыслен, если тело не отошло от точки загрузки"
+    );
+
+    scene.debug_kill_body(index, None);
+    assert!(
+        scene.try_body(index).is_none(),
+        "стратегия человека отвечает 1 — записи больше нет"
+    );
+    let laid = scene.debug_corpse_display(index);
+    assert_eq!(laid.len(), 1, "труп лёг ровно один раз");
+    assert_eq!(laid[0].0, Some(drawn), "в доме лежит номер РИСУЕМОГО тела");
+
+    // ⭐ ПЕРЕСБОРКА: у трупа записи в реестре уже нет, и ехать в сборщики он обязан из дома.
+    scene.debug_rebuild_level_next_frame();
+    render_frame(&mut scene, &device, &queue);
+
+    let after = scene
+        .debug_gpu_body_position(drawn)
+        .expect("труп рисуется и после пересборки");
+    assert!(
+        (after[0] - fell_at[0]).abs() < 1e-3 && (after[1] - fell_at[1]).abs() < 1e-3,
+        "после пересборки труп уехал в точку загрузки: упал в {fell_at:?}, оказался в {after:?} \
+         (загружался в {spawned_at:?})"
+    );
 }
