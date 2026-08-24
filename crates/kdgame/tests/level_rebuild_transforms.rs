@@ -748,3 +748,100 @@ fn a_corpse_survives_the_rebuild_where_it_fell() {
          (загружался в {spawned_at:?})"
     );
 }
+
+/// ⭐ **`R4d`: тело, погибшее НА ХОДУ, перестаёт перебирать ногами — и продолжает не перебирать
+/// после пересборки.**
+///
+/// ⛔ Дефект, найденный проверкой `R4c`: [`GameScene::retire_dead_body`] ставит
+/// `just_stopped_movement`, а следом снимает запись, — и единственный пуш, который останавливал
+/// клип (`Action::Stay`), терялся на переводе номера в рисуемое тело. Труп крутил ходьбу.
+///
+/// Правильный ответ взят не из «поставим Stay», а из оригинала: `[ДИЗ 0x5823B0..0x5823B9]`
+/// стратегия гибели играет движение №3, строку `Death` ([`kdgame::logic::shoot_activity::
+/// ANIM_DEATH`]).
+#[test]
+fn a_body_killed_mid_walk_stops_playing_the_walk_clip() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        eprintln!("skip: h_house did not load");
+        return;
+    };
+    render_frame(&mut scene, &device, &queue);
+
+    let Some((index, start_hex)) = scene
+        .bodies()
+        .find(|(index, placement)| {
+            placement.movement.is_some()
+                && placement.walk_speed.is_some()
+                && scene.debug_drawn_body_index(*index).is_some()
+        })
+        .map(|(index, placement)| (index, placement.hex))
+    else {
+        eprintln!("skip: h_house offered no drawn body with a walk speed");
+        return;
+    };
+    let drawn = scene.debug_drawn_body_index(index).expect("отобрано выше");
+    let sealed = scene
+        .debug_sealed_grid()
+        .expect("у уровня есть сетка")
+        .clone();
+    let grid = scene.debug_grid().expect("у уровня есть сетка").clone();
+    let field = PassField::compute(&sealed, start_hex, |_| None);
+    let Some(target_hex) = (0..grid.hexes.len())
+        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+        .max_by_key(|&(distance, hex)| (distance, hex))
+        .map(|(_, hex)| hex)
+        .filter(|&hex| hex != start_hex)
+    else {
+        eprintln!("skip: nowhere to walk on h_house");
+        return;
+    };
+    scene.set_possess_any(true);
+    assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
+    scene.debug_set_cursor_hex(Some(target_hex));
+    scene.debug_start_move();
+    // Несколько кадров ПОСРЕДИ ходьбы: рендеру уже сказали, что тело шагает.
+    for _ in 0..6 {
+        scene.debug_advance_movement(Duration::from_millis(16));
+        render_frame(&mut scene, &device, &queue);
+    }
+    assert!(scene.is_moving(), "тело обязано быть в середине ходьбы");
+    let walking = scene
+        .debug_drawn_action(index)
+        .expect("идущее тело рисуется");
+    assert_eq!(
+        walking.0,
+        Action::Walk,
+        "до смерти рендер играет ходьбу — иначе проверять нечего"
+    );
+
+    scene.debug_kill_body(index, None);
+    render_frame(&mut scene, &device, &queue);
+    let dead = scene
+        .debug_gpu_action(drawn)
+        .expect("труп рисуется и после смерти");
+    assert_ne!(
+        dead.0,
+        Action::Walk,
+        "тело погибло на ходу и продолжает перебирать ногами"
+    );
+
+    // ...и пересборка это не теряет: движение трупа едет из его дома.
+    scene.debug_rebuild_level_next_frame();
+    render_frame(&mut scene, &device, &queue);
+    let after = scene
+        .debug_gpu_action(drawn)
+        .expect("труп рисуется и после пересборки");
+    assert_eq!(
+        after.0, dead.0,
+        "после пересборки труп вернулся к строке слепка загрузки: было {dead:?}, стало {after:?}"
+    );
+}

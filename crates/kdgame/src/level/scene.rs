@@ -10563,23 +10563,31 @@ impl GameScene {
             .collect()
     }
 
-    /// ⭐ **`R4b`: трупы, у которых записи в общем списке уже НЕТ.**
+    /// ⭐ **`R4b`: трупы, у которых хозяина уже НЕТ** — единственный источник трупа для всех
+    /// четырёх сборщиков пересборки.
     ///
-    /// Это шов, ради которого дом и заведён. Пока запись жива, труп попадает в три сборщика
-    /// пересборки обычным обходом, и повторять его отсюда нельзя — рендер получил бы два пуша на
-    /// один и тот же номер рисуемого тела. Как только `R4c` заставит смерть снимать запись,
-    /// вся троица начнёт брать труп ровно здесь, и переставлять ничего не придётся.
+    /// Пока запись жива (стратегия гибели отказалась её отдавать), труп попадает в сборщики
+    /// обычным обходом, и повторять его отсюда нельзя — рендер получил бы два пуша на один и тот же
+    /// номер рисуемого тела. Отсюда и отбор.
     ///
-    /// ⚠️ **Сегодня в живой игре этот обход пуст, и это сказано вслух, а не спрятано.** Настоящая
-    /// смерть оставляет запись на месте (её снимает `R4c`), а `disappear` до мёртвого тела не
-    /// доходит — [`Self::disappear`] отбирает по `!is_gone`. Непустым он бывает у проверок,
-    /// которые кладут труп швом [`Self::debug_kill_body`] (тот не опустошает запас здоровья) и
-    /// затем снимают запись `disappear`'ом; ими же он и сторожится.
+    /// ⛔ **Признак «осиротел» лежит НА ТРУПЕ, а не вычисляется по номеру, и это правка `R4d`
+    /// (дефект найден проверкой `R4c`).** Прежняя редакция спрашивала «пуст ли слот с этим
+    /// номером» — а после `R4c` номер освобождается сразу и достаётся следующему созданному телу
+    /// (`[ДИЗ 0x516EB7..0x516ECC]`, поиск первого свободного слота с единицы, метки поколения нет).
+    /// Значит на первом же `spawnz` слот снова занят, труп молча выпадал из ВСЕХ пушей, и
+    /// пересборка ставила его фигуру туда, где тело стояло при ЗАГРУЗКЕ. На `china_town`
+    /// `Scripts/acts/_bus_turn.act` делает `disappear` + `spawnz` каждый ход, то есть номера
+    /// переиспользуются постоянно. Ни одна проверка этого не видела: [`Self::debug_corpse_display`]
+    /// и [`Self::debug_corpse_numbers`] читают дом напрямую, мимо отбора; сторожит теперь
+    /// [`Self::debug_rebuild_transforms`].
+    ///
+    /// Ответ ставится там, где он и становится правдой — в [`Self::retire_dead_body`], по ответу
+    /// стратегии гибели.
     fn orphaned_corpses(&self) -> impl Iterator<Item = &CorpseDisplay> {
         self.corpses
             .iter()
-            .filter(|corpse| self.entities.payload(corpse.was_number()).is_none())
             .map(crate::logic::death::Corpse::display)
+            .filter(|display| display.orphaned)
     }
 
     /// ⭐⭐ **В какой СТОЙКЕ каждое тело стоит прямо сейчас** — вторая половина той же пересборки,
@@ -10707,13 +10715,16 @@ impl GameScene {
     /// состояние инстанса, — дока [`PlayingAction`]. Здесь только правило отбора: тело без записи
     /// движения выпадает, потому что свежесобранный инстанс и так стоит на [`SNAPSHOT_ACTION`].
     ///
-    /// ⛔ **Трупов здесь нет, и это не пропуск.** `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели
-    /// человека ставит трупу движение №3, то есть строку `Death`, — а НЕ то, в чём он умер. Набора
-    /// клипов `Death` у порта нет вовсе (`crate::level::skin_pass::Instance::pool_for` знает семь
-    /// строк, `Death` среди них нет), так что положить сюда труп значило бы либо оживить его
-    /// зацикленным `Walk`, в котором его застрелили, либо выдать `Death` за строку, которой не
-    /// существует. Расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; труп
-    /// по-прежнему едет тремя соседними сборщиками из своего дома ([`Self::orphaned_corpses`]).
+    /// ⛔ **Труп берётся из дома, как и у трёх соседей** ([`Self::orphaned_corpses`]), и движение у
+    /// него своё: `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели играет строку `Death`, а не ту, в
+    /// которой тело застали. Без этого труп, убитый на ходу, после пересборки снова перебирал бы
+    /// ногами ([`Self::lay_corpse`], там же разбор дефекта).
+    ///
+    /// ⚠️ Клипов строки `Death` у порта нет ни одного (`skin_pass::Instance::pool_for` знает семь
+    /// строк, `Death` среди них нет), так что рендер отыграет её собственным запасным набором
+    /// `Stay` и застынет на последней позе — `Death` не входит ни в одну из двух групп
+    /// [`crate::logic::idle::dispatch_group`]. Расхождение записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     fn all_body_actions(&self) -> Vec<(usize, Action, f32)> {
         self.body_numbers()
             .filter_map(|index| {
@@ -10721,6 +10732,10 @@ impl GameScene {
                 let playing = self.entities.payload(index)?.playing?;
                 Some((drawn, playing.action(), playing.since_clock()))
             })
+            .chain(self.orphaned_corpses().filter_map(|display| {
+                let playing = display.playing?;
+                Some((display.drawn?, playing.action(), playing.since_clock()))
+            }))
             .collect()
     }
 
@@ -14827,6 +14842,14 @@ impl GameScene {
         Some(self.gpu.as_ref()?.character_position(drawn)?.to_array())
     }
 
+    /// ⭐ `R4d` test/capture seam: то же движение, но по номеру УЖЕ РИСУЕМОГО тела — пара к
+    /// [`Self::debug_gpu_body_position`], нужна там же и потому же: у трупа записи нет, а фигура
+    /// есть.
+    #[must_use]
+    pub fn debug_gpu_action(&self, drawn: usize) -> Option<(Action, f32)> {
+        self.gpu.as_ref()?.character_action(drawn)
+    }
+
     /// ⭐ test/capture seam: из какой строки матрицы клипов НАРИСОВАННОЕ тело `index` играет прямо
     /// сейчас — пара к [`Self::debug_drawn_body_position`] и такая же проверка «а дошло ли до
     /// рендера то, что знает логика».
@@ -15681,7 +15704,14 @@ impl GameScene {
             }
         }
         if let Some((fate, position, facing_degrees, crouching)) = laid_to_rest {
-            self.lay_corpse(index, fate, position, facing_degrees, crouching);
+            self.lay_corpse(
+                index,
+                fate,
+                position,
+                facing_degrees,
+                crouching,
+                entry_erased_by_the_strategy,
+            );
         }
         if let Some((sys_name, died_at)) = died_sys_name {
             crate::logic::pol::runtime::with(&self.assets, |campaign| {
@@ -15759,7 +15789,17 @@ impl GameScene {
     /// [`Self::active_prop_kind`] живьём, а склад к этому моменту пуст, — значит и сегодня
     /// пересборка гасит трупу предмет в руке. У оригинала `sub_582180` `sub_548020` не зовёт
     /// вовсе, так что модель остаётся с оружием; расхождение записано в
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md` и закрывается задачей `R4d`, а не этой.
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, и `R4d` его НЕ закрыла.
+    ///
+    /// ⭐ **`R4d`: труп получает ещё и ДВИЖЕНИЕ.** `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели
+    /// последним делом перед ответом `1` играет движение №3, то есть строку `Death`. До этой задачи
+    /// порт не заказывал её вовсе, и тело, погибшее НА ХОДУ, продолжало перебирать ногами:
+    /// единственный пуш, который его останавливал (`Action::Stay` от
+    /// [`Self::take_stopped_movement_action`]), терялся — запись к тому моменту снята, и перевод
+    /// номера в рисуемое тело отвечает `None`. Дефект найден проверкой `R4c`.
+    ///
+    /// Рендеру об этом говорится ЗДЕСЬ ЖЕ, а не только на следующей пересборке, и по той же
+    /// причине: обычный пуш этого кадра до трупа уже не доедет.
     fn lay_corpse(
         &mut self,
         index: usize,
@@ -15767,6 +15807,7 @@ impl GameScene {
         position: [f32; 3],
         facing_degrees: f32,
         crouching: bool,
+        orphaned: bool,
     ) {
         if fate == crate::logic::death::CorpseFate::RemovedFromScene {
             return;
@@ -15778,13 +15819,39 @@ impl GameScene {
                 pools.stand.clone()
             }
         });
+        let drawn = self.drawn_body(index);
+        // Код движения переводится в строку тем же единственным переводчиком, что и все прочие
+        // коды деятельности (`sub_545CF0`).
+        let playing = drawn.and(shoot_activity::anim_action(shoot_activity::ANIM_DEATH).map(
+            |action| PlayingAction {
+                action,
+                since_clock: self.clock_seconds,
+            },
+        ));
         let display = CorpseDisplay {
-            drawn: self.drawn_body(index),
+            drawn,
             position,
             facing_degrees,
             stance_pools,
+            playing,
+            orphaned,
         };
+        if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.gpu.as_mut()) {
+            gpu.set_character_action_override(drawn, playing.action());
+        }
         self.corpses.lay(index, display);
+    }
+
+    /// ⭐ `R4d` test/capture seam: ровно тот список пушей места, который получит СЛЕДУЮЩАЯ
+    /// пересборка уровня ([`Self::all_body_transforms`]), в номерах РИСУЕМЫХ тел.
+    ///
+    /// ⛔ Существует потому, что дом трупа проверялся до сих пор мимо отбора:
+    /// [`Self::debug_corpse_display`] и [`Self::debug_corpse_numbers`] читают дом напрямую, а из
+    /// пушей труп выпадал молча ([`Self::orphaned_corpses`], разбор дефекта). Спрашивать надо то,
+    /// что уедет в рендер.
+    #[must_use]
+    pub fn debug_rebuild_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
+        self.all_body_transforms()
     }
 
     /// ⭐ `R4b`: сколько трупов лежит на карте, и под какими номерами они лежали при жизни —
@@ -20868,6 +20935,21 @@ struct CorpseDisplay {
     /// Строка матрицы клипов, уже выбранная по стойке погибшего. `None` — тело, за которым не
     /// стоит ни один вид (техника, торговец, несобравшийся скин).
     stance_pools: Option<StancePools>,
+    /// ⭐ `R4d`: движение, на котором труп застыл, и с какого показания часов оно идёт —
+    /// четвёртый пуш пересборки ([`PlayingAction`]).
+    ///
+    /// `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели человека последним делом играет ДВИЖЕНИЕ №3, то
+    /// есть строку `Death` ([`crate::logic::shoot_activity::ANIM_DEATH`]), а не ту, в которой тело
+    /// застали. Это и лежит здесь: тело, убитое на ходу, обязано перестать перебирать ногами.
+    ///
+    /// `None` — труп не рисуется вовсе, играть нечего.
+    playing: Option<PlayingAction>,
+    /// ⭐ `R4d`: ушла ли вместе с этой смертью и ЗАПИСЬ из реестра — ответ стратегии гибели
+    /// (`[ДИЗ 0x518C28]`), снятый в момент, когда он был правдой.
+    ///
+    /// ⛔ Вычислять его позже по номеру нельзя: номер переиспользуется — разбор дефекта в доке
+    /// [`GameScene::orphaned_corpses`], из-за него это поле и появилось.
+    orphaned: bool,
 }
 
 /// ⭐ `R4b`: тот же показ трупа, но без клипов уровня — вид, в котором дом виден СНАРУЖИ

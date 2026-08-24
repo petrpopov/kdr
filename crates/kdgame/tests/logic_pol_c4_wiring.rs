@@ -306,6 +306,88 @@ fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
     );
 }
 
+/// ⭐ **`R4d`: труп, чей номер уже занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.**
+///
+/// ⛔ Дефект, найденный проверкой `R4c`: отбор трупов для всех сборщиков пересборки спрашивал «пуст
+/// ли слот с этим номером». После `R4c` номер освобождается сразу и достаётся следующему созданному
+/// телу (`[ДИЗ 0x516EB7..0x516ECC]`), так что на первом же `spawnz` слот снова занят — и труп молча
+/// выпадал из всех пушей. Пересборка после этого ставила его фигуру туда, где тело стояло при
+/// ЗАГРУЗКЕ карты. На `china_town` `_bus_turn.act` делает `disappear` + `spawnz` каждый ход.
+///
+/// Соседний тест (`a_corpse_outlives_the_reuse_of_the_number_it_had`) этого не видел: он читает дом
+/// напрямую, мимо отбора. Здесь спрашивается то, что реально уедет в рендер.
+#[test]
+fn a_corpse_whose_number_was_retaken_still_travels_in_the_rebuild_pushes() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    let Some((number, sys_name)) = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "controller")
+        .map(|(number, placement)| (number, placement.sys_name.clone()))
+    else {
+        panic!("на h_house нет тела controller — таблица расстановки изменилась");
+    };
+    let fell_at = scene.body(number).position;
+
+    scene.debug_kill_body(number, None);
+    let laid = scene.debug_corpse_display(number);
+    assert_eq!(laid.len(), 1, "смерть положила ровно один труп");
+    let Some(drawn) = laid[0].0 else {
+        panic!("труп {sys_name} не рисуется вовсе — проверять нечего");
+    };
+
+    // Пока номер свободен, труп в пушах есть — иначе следующая половина ничего не доказывает.
+    assert!(
+        scene
+            .debug_rebuild_transforms()
+            .iter()
+            .any(|&(index, _, _)| index == drawn),
+        "сразу после смерти труп обязан ехать в пушах пересборки"
+    );
+
+    // ...а теперь вступительная сцена отдаёт его номер новому телу.
+    run_frames(&mut scene, 60);
+    let new_tenant = scene
+        .try_body(number)
+        .map(|placement| placement.sys_name.clone());
+    assert!(
+        new_tenant.is_some_and(|name| name != sys_name),
+        "освободившийся номер {number} обязан достаться кому-то новому — иначе тест ничего не \
+         проверяет"
+    );
+
+    // ⚠️ Номер РИСУЕМОГО тела за эти кадры сдвинулся: список рисуемых плотный, и `disappear`
+    // вынимает из него со сдвигом (`GameScene::undraw_bodies` доводит сдвиг и до дома трупа).
+    // Спрашивать надо сегодняшний номер, а не снятый до исчезновения.
+    let laid_now = scene.debug_corpse_display(number);
+    assert_eq!(laid_now.len(), 1, "труп никем не затёрт и не удвоен");
+    let Some(drawn_now) = laid_now[0].0 else {
+        panic!("труп {sys_name} перестал рисоваться");
+    };
+    let pushed = scene
+        .debug_rebuild_transforms()
+        .into_iter()
+        .find(|&(index, _, _)| index == drawn_now);
+    let Some((_, position, _)) = pushed else {
+        panic!(
+            "труп выпал из пушей пересборки, как только его номер {number} занял новый жилец: \
+             после пересборки его фигура уедет в точку загрузки"
+        );
+    };
+    assert_eq!(
+        position, fell_at,
+        "в пуш уехало место ТРУПА, а не нового жильца номера"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 2. `alignment(...)` outlives the map
 // ---------------------------------------------------------------------------
