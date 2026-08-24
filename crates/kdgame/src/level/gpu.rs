@@ -2719,6 +2719,11 @@ pub struct GpuLevel {
     /// stops -- see `crate::level::scene::GameScene::active_movement_action`/
     /// `take_stopped_movement_action`'s own docs for how that scene drives this.
     pending_character_action_overrides: Vec<(usize, Action)>,
+    /// ⭐ `R4d`: `(номер рисуемого тела, строка, с какого показания часов)` —
+    /// [`Self::restore_character_action_override`] в очереди. Применяется в [`Self::render`] ПЕРЕД
+    /// [`Self::pending_character_action_overrides`], потому что это восстановление ПРОШЛОГО
+    /// состояния, а заказ того же кадра обязан лечь поверх него.
+    pending_character_action_restores: Vec<(usize, Action, f32)>,
     /// M5.9: `(character index, that stance's clip pools)` pairs
     /// [`Self::set_character_stance_pools_override`] queued but [`Self::render`] has not yet
     /// applied — same "caller sets, `render` applies" contract as
@@ -3275,6 +3280,7 @@ impl GpuLevel {
             pending_curtain: false,
             pending_character_overrides: Vec::new(),
             pending_character_action_overrides: Vec::new(),
+            pending_character_action_restores: Vec::new(),
             pending_character_stance_pools: Vec::new(),
             pending_character_held_kinds: Vec::new(),
             hidden_character: None,
@@ -3591,6 +3597,14 @@ impl GpuLevel {
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, pools) in self.pending_character_stance_pools.drain(..) {
                 characters.set_character_stance_pools(index, pools, clock_seconds);
+            }
+        }
+        // ⭐ `R4d`: сперва ВОССТАНОВЛЕНИЕ движения из записей реестра (ветка сборки уровня), и
+        // только потом заказы этого кадра ниже — восстановленное состояние прошлое, заказ свежий,
+        // и побеждать обязан заказ.
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, action, since_clock) in self.pending_character_action_restores.drain(..) {
+                characters.restore_character_action(index, action, since_clock);
             }
         }
         // M5.5c: consumes whatever `Self::set_character_action_override` queued since the last
@@ -3939,6 +3953,28 @@ impl GpuLevel {
     pub fn set_character_action_override(&mut self, index: usize, action: Action) {
         self.pending_character_action_overrides
             .push((index, action));
+    }
+
+    /// ⭐ `R4d`: ставит в очередь ВОССТАНОВЛЕНИЕ движения тела `index` — «оно уже играет `action`,
+    /// начатое на `since_clock`». Отличия от [`Self::set_character_action_override`] и почему их
+    /// три — `SkinPass::restore_character_action`; кто зовёт —
+    /// `crate::level::scene::GameScene::all_body_actions`, из ветки СБОРКИ уровня.
+    pub fn restore_character_action_override(
+        &mut self,
+        index: usize,
+        action: Action,
+        since_clock: f32,
+    ) {
+        self.pending_character_action_restores
+            .push((index, action, since_clock));
+    }
+
+    /// Какую строку матрицы клипов тело `index` играет прямо сейчас и с какого показания часов —
+    /// диагностический шов `R4d`, пара к [`Self::character_stance_pools`] и с той же оговоркой про
+    /// «видно применённое, а не поставленное в очередь».
+    #[must_use]
+    pub fn character_action(&self, index: usize) -> Option<(Action, f32)> {
+        self.character_pass.as_ref()?.character_action(index)
     }
 
     /// M5.9: queues a request for body `index` to switch to a different stance block's clip pools

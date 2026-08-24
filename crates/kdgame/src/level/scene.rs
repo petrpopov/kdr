@@ -14821,6 +14821,20 @@ impl GameScene {
         self.gpu.as_ref()?.character_stance_pools(drawn)
     }
 
+    /// ⭐ `R4d` test/capture seam: какое движение НАРИСОВАННОЕ тело `index` играет прямо сейчас и с
+    /// какого показания часов уровня — пара к [`Self::debug_body_playing`] («что об этом знает
+    /// запись») и такая же проверка «дошло ли до рендера то, что знает логика».
+    ///
+    /// Разъезжалась ровно эта пара: запись знала про выстрел, а пересобранный инстанс играл
+    /// стоячий клип из слепка загрузки (`oracle/KNOWN_DIVERGENCES.md`, остаток строки `L15`).
+    ///
+    /// `None`, если уровень ещё не собран (не было ни одного кадра) или тело не рисуется.
+    #[must_use]
+    pub fn debug_drawn_action(&self, index: usize) -> Option<(Action, f32)> {
+        let drawn = self.drawn_body(index)?;
+        self.gpu.as_ref()?.character_action(drawn)
+    }
+
     /// ⭐ **L1** test/capture seam: клик мышью по интерфейсу в точке устройства.
     ///
     /// Мимо проходит ровно одно звено настоящего пути — чтение [`Self::cursor_screen`] и
@@ -24659,6 +24673,14 @@ impl GpuScene for GameScene {
                     }
                     for (drawn, kind) in self.all_body_held_kinds() {
                         gpu.set_character_held_kind_override(drawn, kind);
+                    }
+                    // ⭐⭐ `R4d`: и ЧЕТВЁРТОЕ — движение, которое тело играет прямо сейчас. До этой
+                    // задачи его переустанавливать было нечем: порт нигде не хранил «какой клип
+                    // играет», это было состояние инстанса. Теперь это поле записи
+                    // ([`PlayingAction`], `[ДИЗ 0x448C8F]`), и пересборка берёт его оттуда же,
+                    // откуда берёт остальные три, — из реестра, а не из накопленных пушей.
+                    for (drawn, action, since_clock) in self.all_body_actions() {
+                        gpu.restore_character_action_override(drawn, action, since_clock);
                     }
                     self.gpu = Some(gpu);
                     // ...и четвёртое разовое: подсветка клеток. Её содержимое лежит в СОБРАННОМ

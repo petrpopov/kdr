@@ -704,6 +704,27 @@ impl SkinPass {
         }
     }
 
+    /// ⭐ `R4d`: восстановить телу `index` движение, которое оно уже играло, начатое `since_clock`
+    /// ([`Instance::restore_action`] — там же и три отличия от заказа смены). Зовут ровно из ветки
+    /// СБОРКИ уровня, из записей реестра; вне её этому методу делать нечего. Индекс за границей —
+    /// молчаливое не-действие, та же договорённость, что у [`Self::set_transform`].
+    pub fn restore_character_action(&mut self, index: usize, action: Action, since_clock: f32) {
+        if let Some(instance) = self.instances.get_mut(index) {
+            let kind = &self.kinds[instance.kind];
+            instance.restore_action(kind, action, since_clock);
+        }
+    }
+
+    /// ⭐ `R4d` диагностический шов: какую строку матрицы клипов тело `index` играет прямо сейчас и
+    /// с какого показания часов — то же «видно применённое, а не поставленное в очередь», что у
+    /// [`Self::character_stance_pools`].
+    #[must_use]
+    pub fn character_action(&self, index: usize) -> Option<(Action, f32)> {
+        self.instances
+            .get(index)
+            .map(|instance| (instance.current_action, instance.clip_start_clock))
+    }
+
     /// ⭐ 2026-08-14 (round 3): swaps the PROP body `index` holds in its right hand, live.
     ///
     /// ≙ what `GraphHuman`'s slot 9 (`sub_548020`) does every time it runs: it reads the body's
@@ -1300,6 +1321,37 @@ impl Instance {
         // A binding only stays valid for the clip it was resolved against (module doc, same
         // reasoning as `Self::update`'s own auto-dispatch rebind).
         let rebind_pose = next_pool[self.current_clip].sample(0.0);
+        self.binding = kind.mesh.bind_to(&rebind_pose);
+    }
+
+    /// ⭐ **`R4d`: поставить тело на движение, которое оно УЖЕ играет, начатое `since_clock`** —
+    /// не заказ смены ([`Self::request_action`]), а восстановление проекции после пересборки
+    /// уровня.
+    ///
+    /// Отличий от заказа три, и все три следуют из того, что пересборка — не событие мира:
+    ///
+    /// 1. **Гейта раннего выхода нет** ([`idle::should_restart`]): у только что собранного инстанса
+    ///    состояние взято из слепка загрузки, и совпадение строк ничего не значит — фазу всё равно
+    ///    надо вернуть.
+    /// 2. **Кросс-фейда нет** (`previous_pose = None`, `blend_duration = 0.0`): смешивать не с чем,
+    ///    прошлой позы у нового инстанса не существует.
+    /// 3. **Отсчёт клипа берётся снаружи**, а не с текущих часов: тем и держится «клип
+    ///    продолжается, а не начинается заново».
+    ///
+    /// ⚠️ **Вариант клипа внутри строки перевыбирается здесь, а не приходит снаружи.** У оригинала
+    /// он лежит на сущности (`+0x160`, `[ДИЗ 0x44A107..0x44A10E]`) и катается там же, в коде
+    /// сущности (`sub_44A000`); у порта катает его инстанс, из своего потока
+    /// ([`Instance::rng`]) — расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    fn restore_action(&mut self, kind: &Kind, action: Action, since_clock: f32) {
+        let resolved = self.resolved_next_action(action);
+        self.current_action = resolved;
+        let pool = Arc::clone(self.pool_for(resolved));
+        let clip_count = u32::try_from(pool.len()).unwrap_or(u32::MAX);
+        self.current_clip = self.rng.next_below(clip_count) as usize;
+        self.clip_start_clock = since_clock;
+        self.previous_pose = None;
+        self.blend_duration = 0.0;
+        let rebind_pose = pool[self.current_clip].sample(0.0);
         self.binding = kind.mesh.bind_to(&rebind_pose);
     }
 
