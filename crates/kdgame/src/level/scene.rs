@@ -4637,6 +4637,7 @@ impl GameScene {
     /// | [`crate::logic::squad::SquadMember::body`] | поза чужого тела уехала бы на другую карту |
     /// | [`Self::trade_with`] | открытый экран торговли показал бы прилавок нового жильца |
     /// | [`Self::active_shot`] (стрелок) | остаток очереди пуль стрелял бы из нового жильца |
+    /// | [`Self::pending_shot_action`] | разовый заказ клипа выстрела уехал бы новому жильцу |
     /// | [`Self::active_rotation`] | новый жилец крутился бы и платил за это своими очками хода |
     /// | [`Self::active_movement`] | новый жилец продолжал бы чужой маршрут |
     /// | [`Self::pending_use`] (оба номера) | подход открыл бы прилавок чужого тела |
@@ -4712,13 +4713,16 @@ impl GameScene {
             .is_some_and(|shot| shot.activity.shooter == number)
         {
             self.active_shot = None;
-            // Разовый пуш той же очереди: он адресован номеру, а номер сейчас уйдёт.
-            if self
-                .pending_shot_action
-                .is_some_and(|(index, _)| index == number)
-            {
-                self.pending_shot_action = None;
-            }
+        }
+        // Разовый пуш той же очереди ([`Self::pending_shot_action`]): он адресован НОМЕРУ, а номер
+        // сейчас уйдёт. Снимается отдельной проверкой, а не внутри ветки выше: пуш переживает свою
+        // очередь на кадр — его потребляет [`Self::render`], — и завязывать одно на другое значило
+        // бы держать в голове их порядок.
+        if self
+            .pending_shot_action
+            .is_some_and(|(index, _)| index == number)
+        {
+            self.pending_shot_action = None;
         }
         // ⭐ `R4e`, пункт 4: поворот. `Self::advance_active_rotation` списывает очки хода тому, чей
         // номер здесь записан, — то есть новому жильцу слота.
