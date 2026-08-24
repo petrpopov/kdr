@@ -10673,6 +10673,64 @@ impl GameScene {
             .collect()
     }
 
+    /// ⭐ **`R4d`: единственный писатель [`Body::playing`]** — «сущности заказали движение».
+    ///
+    /// ≙ `sub_448B40` целиком в той части, которая трогает поле: `[ДИЗ 0x448BA3..0x448BAD]`
+    /// ранний выход (`test [edi+0x158], 0x1C052; je выход`, то есть заказ ТОГО ЖЕ движения —
+    /// не-действие, если бит не в маске повторного пуска), и `[ДИЗ 0x448C8F]` сама запись. Гейт
+    /// раннего выхода у порта уже перенесён и лежит в логике —
+    /// [`crate::logic::idle::should_restart`]; здесь он спрашивается ровно затем, чтобы запись не
+    /// сдвигала отсчёт клипа каждый кадр, пока ходок пушит `Walk`.
+    ///
+    /// ⚠️ Тело, чьей записи уже нет (умерло этим же кадром), просто выпадает: слот пуст ⇒ тела нет
+    /// ([`Body`]'s own doc).
+    fn note_action_played(&mut self, index: usize, action: Action) {
+        let clock = self.clock_seconds;
+        let Some(body) = self.entities.payload_mut(index) else {
+            return;
+        };
+        let current = body.playing.map_or(SNAPSHOT_ACTION, PlayingAction::action);
+        if !crate::logic::idle::should_restart(current, action) {
+            return;
+        }
+        body.playing = Some(PlayingAction {
+            action,
+            since_clock: clock,
+        });
+    }
+
+    /// ⭐⭐ **`R4d`: что каждое тело играет прямо сейчас — ЧЕТВЁРТЫЙ сборщик пересборки**, рядом с
+    /// [`Self::all_body_transforms`], [`Self::all_body_stance_pools`] и
+    /// [`Self::all_body_held_kinds`].
+    ///
+    /// Перепись всех разовых пушей и доказательство того, что движение — поле сущности, а не
+    /// состояние инстанса, — дока [`PlayingAction`]. Здесь только правило отбора: тело без записи
+    /// движения выпадает, потому что свежесобранный инстанс и так стоит на [`SNAPSHOT_ACTION`].
+    ///
+    /// ⛔ **Трупов здесь нет, и это не пропуск.** `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели
+    /// человека ставит трупу движение №3, то есть строку `Death`, — а НЕ то, в чём он умер. Набора
+    /// клипов `Death` у порта нет вовсе (`crate::level::skin_pass::Instance::pool_for` знает семь
+    /// строк, `Death` среди них нет), так что положить сюда труп значило бы либо оживить его
+    /// зацикленным `Walk`, в котором его застрелили, либо выдать `Death` за строку, которой не
+    /// существует. Расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; труп
+    /// по-прежнему едет тремя соседними сборщиками из своего дома ([`Self::orphaned_corpses`]).
+    fn all_body_actions(&self) -> Vec<(usize, Action, f32)> {
+        self.body_numbers()
+            .filter_map(|index| {
+                let drawn = self.drawn_body(index)?;
+                let playing = self.entities.payload(index)?.playing?;
+                Some((drawn, playing.action(), playing.since_clock()))
+            })
+            .collect()
+    }
+
+    /// ⭐ `R4d` test/capture seam: что запись тела `index` считает играющим движением — пара к
+    /// [`Self::debug_drawn_stance_pools`] со стороны ЛОГИКИ.
+    #[must_use]
+    pub fn debug_body_playing(&self, index: usize) -> Option<PlayingAction> {
+        self.entities.payload(index)?.playing
+    }
+
     /// The bodies [`Self::set_body_facing`] turned since the last frame, as GPU transform pushes.
     ///
     /// Same "drain once per frame" contract as [`Self::take_held_kind_changes`]: a still level
@@ -10785,6 +10843,12 @@ impl GameScene {
         let walking = self.active_movement_action();
         let stopped = self.take_stopped_movement_action();
         let shot = self.take_shot_action();
+        // ⭐ `R4d`: **запись узнаёт о движении ЗДЕСЬ, там же, где делается разовый пуш.** Порядок
+        // тот же, что у самого списка `actions` ниже (ходок, дошедший, стреляющий), потому что
+        // побеждает последний — и в записи обязан победить тот же, кто победит в рендере.
+        for (index, action) in walking.iter().chain(&stopped).chain(&shot) {
+            self.note_action_played(*index, *action);
+        }
         let stances: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
         let held = self.take_held_kind_changes();
         CharacterPushes {
@@ -20620,6 +20684,13 @@ pub struct Body {
     /// и та же фабрика `EntityBuilder`. Лежит на записи, а не на размещении, потому что у
     /// оригинала это поле сущности, а не её логического состояния.
     death_strategy: crate::logic::death::DeathStrategy,
+    /// ⭐ `R4d`: какое движение тело играет прямо сейчас — поле сущности `+0x158`
+    /// ([`PlayingAction`]). `None` — телу ни разу не заказывали движение, значит его инстанс стоит
+    /// на строке слепка загрузки ([`SNAPSHOT_ACTION`]) и переустанавливать нечего.
+    ///
+    /// Пишет [`GameScene::note_action_played`] — там же, где делается разовый пуш
+    /// (`set_character_action_override`); читает [`GameScene::all_body_actions`] при пересборке.
+    playing: Option<PlayingAction>,
 }
 
 impl Body {
@@ -20629,6 +20700,92 @@ impl Body {
         &self.placement
     }
 }
+
+/// ⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**
+///
+/// # Откуда взято устройство
+///
+/// `[ДИЗ 0x448B4E: mov eax, [edi+0x158]]` и `[ДИЗ 0x448C8F: mov [edi+0x158], ebx]` — у оригинала
+/// текущее движение лежит ПОЛЕМ САМОЙ СУЩНОСТИ (`Person`/`Vehicle`, то есть `RealEntity`), в
+/// `+0x158`, одной маской: номер строки матрицы клипов = номер взведённого бита
+/// (`[ДИЗ 0x44A035: bsf eax, [ebp-0x10]]`). Писатель ровно один — `sub_448B40`, и заходят в него
+/// через `sub_449280` (слот 4) и `sub_44E1C0`. Тот же байт читает и гейт подписи по `Tab`
+/// (`e+344 != 128`, [`Self::banner_overlays`]) — это одно и то же поле.
+///
+/// Рядом на сущности лежит и остальное состояние показа `[ДИЗ 0x44A03C..0x44A10E]`:
+/// `+0x150` — строка стойки, `+0x154` — набор, `+0x15C` — сам проигрыватель (объект на 24 байта,
+/// заводится тут же: `[ДИЗ 0x44A11C: push 0x18; call 0x63FA60]`), `+0x160` — ВЫБРАННЫЙ клип строки.
+/// ⇒ у движка «какой клип играет сейчас» — часть сущности целиком, и пересобирать нечего.
+///
+/// **Поля «зациклено ли» у сущности НЕТ, и заводить его здесь нельзя.** Ответ выводится из самой
+/// маски: `sub_443880` делит все движения на три группы одной проверкой битов (`0x1E07` разовые,
+/// `0x118` зацикленные — [`crate::logic::idle::dispatch`]), а не по флагу на теле. Поэтому здесь
+/// два поля, а третье — [`Self::loops`], вычисляемое.
+///
+/// # Перепись: всё, что сцена сообщает рендеру ПОСЛЕ загрузки
+///
+/// ⛔ Составлена до правки, потому что вопрос задачи — «полон ли список», а не «починить один
+/// пункт». Пересборку уровня (`GameScene::gpu = None`) гоняют [`GameScene::spawn_by_sys_id`] и
+/// [`GameScene::undraw_bodies`]; на `china_town` это КАЖДЫЙ ход (`Scripts/acts/_bus_turn.act`).
+///
+/// | # | что сообщается | чем | как часто | переустанавливается ли пересборкой |
+/// |---|---|---|---|---|
+/// | 1 | место и поворот тела | `set_character_transform_override` | по повороту + каждый кадр у ходока | ✅ [`GameScene::all_body_transforms`] |
+/// | 2 | строка матрицы клипов (стойка) | `set_character_stance_pools_override` | разово, на [`GameScene::set_stance`] | ✅ [`GameScene::all_body_stance_pools`] |
+/// | 3 | предмет в руке | `set_character_held_kind_override` | по изменению | ✅ [`GameScene::all_body_held_kinds`] |
+/// | 4 | **текущее движение** | `set_character_action_override` | разово; у ходока каждый кадр | ⛔ **не переустанавливалось — это и есть задача**, теперь ✅ [`GameScene::all_body_actions`] |
+/// | 5 | подсветка клеток | `set_grid_overlay` | по флагу `grid_overlay_dirty` | ✅ флаг взводится в ветке сборки |
+/// | 6 | скрытое тело (вид из глаз) | `set_hidden_character` | КАЖДЫЙ кадр, безусловно | не нужно: следующий кадр ставит заново |
+/// | 7 | спрайты событийных эффектов | `set_event_effect_sprites` | каждый кадр | не нужно, по той же причине |
+/// | 8 | интерфейс (HUD, панель, курсор) | `set_ui` | каждый кадр | не нужно |
+/// | 9 | занавес | `set_curtain` | каждый кадр | не нужно |
+/// | 10 | скорость анимации | `set_anispeed` | ТОЛЬКО в ветке сборки | ✅ по построению |
+///
+/// Что было бы, застигни пересборка каждый из них в середине: `1`–`3` до раунда 7/`L15` роняли
+/// фигуру в точку загрузки, ставили её из приседа и возвращали в руку предмет времён загрузки;
+/// `5` гасил дальность хода и нарисованный путь до следующего движения курсора; `6`–`9` не теряют
+/// ничего, потому что это не разовые пуши, а содержимое кадра. Пункт `4` терял клип: у ходока это
+/// незаметно (ходьба пушит движение каждый кадр), у выстрела, боли и смерти — заметно.
+///
+/// ⚠️ **Пункт `10` — отдельный дефект, найденный этой переписью и НЕ чинимый здесь.** Живое
+/// изменение ползунка скорости анимации ([`GameScene::set_anispeed`]) пишет только поле сцены;
+/// единственный вызывающий `GpuLevel::set_anispeed` стоит в ветке СБОРКИ, так что до рендера новая
+/// скорость доезжает не раньше следующей пересборки уровня. Записано в
+/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayingAction {
+    /// Строка матрицы клипов ≙ маска `+0x158`.
+    action: Action,
+    /// Показание часов уровня, с которого клип идёт ≙ время внутри проигрывателя `+0x15C`.
+    since_clock: f32,
+}
+
+impl PlayingAction {
+    /// Строка матрицы клипов, которую тело играет.
+    #[must_use]
+    pub const fn action(self) -> Action {
+        self.action
+    }
+
+    /// С какого показания часов уровня клип идёт.
+    #[must_use]
+    pub const fn since_clock(self) -> f32 {
+        self.since_clock
+    }
+
+    /// Зациклен ли этот клип — ВЫЧИСЛЯЕТСЯ по маске (`sub_443880`, группа `0x118`), потому что
+    /// поля с таким смыслом у сущности нет (дока типа).
+    #[must_use]
+    pub fn loops(self) -> bool {
+        crate::logic::idle::dispatch_group(self.action) == crate::logic::idle::Group::Looping
+    }
+}
+
+/// Строка матрицы клипов, на которой стоит ТОЛЬКО ЧТО СОБРАННЫЙ инстанс
+/// (`crate::level::skin_pass::Instance::create`). Тело, чья запись говорит ровно это и с самого
+/// начала уровня, из [`GameScene::all_body_actions`] выпадает — то же правило «выпадает тот, у кого
+/// слепок и так держит нужное», что у трёх соседних сборщиков.
+const SNAPSHOT_ACTION: Action = Action::Stay;
 
 /// ⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как
 /// его записи не станет.**
@@ -20789,6 +20946,9 @@ fn seat_bodies(
             drawn: drawn[index],
             stance_pools: stance_pools[index].take(),
             stock: trader_stock.remove(&index),
+            // ⭐ `R4d`: свежепосаженное тело ещё ничего не играет по заказу — его инстанс стоит на
+            // строке слепка ([`SNAPSHOT_ACTION`]), и это ровно то, что значит `None`.
+            playing: None,
         };
         let number = entities.add(entry.word(), body);
         debug_assert!(
