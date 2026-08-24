@@ -4414,6 +4414,16 @@ impl GameScene {
         self.sound.voice_log()
     }
 
+    /// ⭐ `R5.6` тестовый шов: на каком слоте стоит пятёрка обхода хода ПРЯМО СЕЙЧАС
+    /// ([`Self::player_turn_walk`]), либо `None` — обход исчерпан.
+    ///
+    /// Шов, а не поле наружу: сам курсор — значение, и отдай его целиком, вызывающий мог бы
+    /// шагать им по чужому реестру.
+    #[must_use]
+    pub fn debug_player_turn_walk(&self) -> Option<usize> {
+        self.player_turn_walk.slot()
+    }
+
     #[must_use]
     pub fn load_trace(&self) -> &LevelTrace {
         &self.load_trace

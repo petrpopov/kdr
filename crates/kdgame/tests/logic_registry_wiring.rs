@@ -22,6 +22,7 @@ use kdgame::logic::registry::{
     Registry, ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, KIND_TRADER, KIND_VEHICLE, PLACE_ON_MAP,
     SLOTS, TEAM_CREATED, TEAM_DISMISSED, TEAM_PLAYER_SQUAD,
 };
+use kdgame::logic::hidden_movement_screen::Form;
 use kdgame::logic::spawn::Section;
 use kdgame::logic::squad::PLAYER_TEAM;
 use kdgame::shell::Assets;
@@ -1382,5 +1383,283 @@ fn a_number_freed_mid_script_walk_does_not_hand_the_gait_to_its_new_tenant() {
         !scene.body(number).stance.is_crouching(),
         "новому жильцу номера #{number} ({:?}) вернули присед прежнего",
         scene.body(number).sys_name
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// ⭐ `R5`: ШЕСТЬ УЗЛОВ ОБХОДА — отбор «свой» перестал быть сравнением строки.
+//
+// `[ДИЗ]` четыре узла задачи несут одну и ту же тройку масок, буква в букву:
+//
+// ```text
+// 0x528bf9  push 0x3b0000 / push 4 / push 0x100   ; sub_5287F0  -- рассылка отряду
+// 0x589fa9  push 0x3b0000 / push 4 / push 0x100   ; sub_589E10  -- увольнение
+// 0x5c6504  push 0x3b0000 / push 4 / push 0x100   ; sub_5C64B0  -- пускать ли в отряд
+// 0x5c6792  push 0x3b0000 / push esi / push 0x100 ; sub_5C6780  -- приём (esi = 4, выше cmp esi,4)
+// ```
+//
+// а пятый и шестой (`sub_5573C0` и `sub_557510`) берут `(0x700, сторона, 0x3B0000)`.
+// ---------------------------------------------------------------------------------------------
+
+/// ⭐ **`R5.1`/`R5.2`/`R5.4`: отряд — это МАСКА ЗАПИСИ, а не строка `team` тела.**
+///
+/// Проверка ставит два тела в положение, где два хозяина расходятся, и смотрит, кого слушает
+/// обход. Оба положения выразимы у порта потому, что состояние стороны у него лежит ДВАЖДЫ
+/// (`HANDOFF.md`, инвариант 1), и ровно поэтому вопрос «кого слушать» имеет цену:
+///
+/// 1. **машина со строкой `player`** — старый отбор `bodies().filter(team == "player")` выдал бы
+///    её, маска `0x100` не выдаёт. Это названная правка поведения: у оригинала первая маска
+///    отбирает `HumanEntity`, и ни рассылка реплик, ни подсчёт мест в отряде техники не видят;
+/// 2. **человек с ПУСТОЙ строкой, но с младшим байтом `0x04`** — старый отбор его терял, маска
+///    выдаёт. У оригинала строки нет вовсе: сторона живёт только в слове записи.
+///
+/// ⛔ **КРАСНЕЕТ на прежней реализации в ОБЕ стороны**: наивный отбор по строке добавил бы машину
+/// и потерял бы бойца.
+#[test]
+fn the_squad_walk_is_a_registry_mask_and_not_the_team_string() {
+    let Some(mut scene) = h_house() else {
+        return;
+    };
+    let before: Vec<usize> = scene.player_squad_people().map(|(n, _)| n).collect();
+    assert_eq!(
+        before.len(),
+        1,
+        "на `h_house` за игрока стоит ровно одно тело -- иначе тест мерит не то: {before:?}"
+    );
+    let member = before[0];
+
+    // (1) Машине приписывается СТРОКА отряда, слово записи не трогается.
+    let vehicle = scene
+        .bodies()
+        .find(|(_, placement)| placement.is_vehicle)
+        .map(|(number, _)| number)
+        .expect("на `h_house` стоят патрульные дроны");
+    scene.body_mut(vehicle).team = PLAYER_TEAM.to_owned();
+    assert_eq!(
+        scene
+            .entities()
+            .entry(vehicle)
+            .expect("машина лежит в реестре")
+            .word()
+            .kind(),
+        KIND_VEHICLE,
+        "вид записи обязан остаться машинным -- строка его не трогает"
+    );
+    let walked: Vec<usize> = scene.player_squad_people().map(|(n, _)| n).collect();
+    assert!(
+        !walked.contains(&vehicle),
+        "маска 0x100 выдала машину #{vehicle} со строкой `player`: отбор идёт по строке, {walked:?}"
+    );
+
+    // (2) У бойца отряда строка стирается, младший байт слова остаётся `0x04`.
+    scene.body_mut(member).team = String::new();
+    let walked: Vec<usize> = scene.player_squad_people().map(|(n, _)| n).collect();
+    assert_eq!(
+        walked,
+        vec![member],
+        "маска 0x04 потеряла бойца #{member} с пустой строкой: отбор идёт по строке"
+    );
+}
+
+/// ⭐ **`R5`: обход выдаёт номера ПО ВОЗРАСТАНИЮ СЛОТА, а не в порядке вступления и не по имени.**
+///
+/// `[ДИЗ 0x513AF0]` шаг итератора — это `+1` слот с пропуском пустых; порядок появления записей
+/// в нём не участвует вовсе.
+///
+/// ⛔ **КРАСНЕЕТ на «собрать и отсортировать по чему-то другому»**: на `h_house` после вербовки
+/// отряд это `player` (меньший номер) и `bartolomiu` (больший), то есть порядок по имени —
+/// обратный порядку по номеру, и сортировка по имени даёт другую последовательность. Красным
+/// станет и обход задом наперёд.
+#[test]
+fn the_squad_walk_yields_slot_numbers_in_ascending_order() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger r5_order = context(h_house,0) : add_hero(bartolomiu).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        return;
+    };
+    run_frames_answering(&mut scene, 20);
+
+    let walked: Vec<usize> = scene.player_squad_people().map(|(n, _)| n).collect();
+    assert_eq!(
+        walked.len(),
+        2,
+        "вербовка не довела `bartolomiu` до отряда -- порядок мерить не на чем: {walked:?}"
+    );
+    // Порядок по имени -- ОБРАТНЫЙ порядку по номеру, значит сортировка по имени была бы видна.
+    let names: Vec<String> = walked
+        .iter()
+        .map(|&n| scene.body(n).sys_name.clone())
+        .collect();
+    assert_eq!(names, vec!["player".to_owned(), "bartolomiu".to_owned()]);
+    assert!(
+        walked.windows(2).all(|pair| pair[0] < pair[1]),
+        "обход выдал номера не по возрастанию: {walked:?}"
+    );
+    // ...и это ровно те слоты, что дал бы прямой проход по массиву от нуля вверх.
+    let by_scan: Vec<usize> = (0..SLOTS)
+        .filter(|&slot| {
+            scene.entities().entry(slot).is_some_and(|entry| {
+                entry.word().kind() == KIND_PEOPLE && entry.word().team() == TEAM_PLAYER_SQUAD
+            })
+        })
+        .collect();
+    assert_eq!(walked, by_scan);
+
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ **`R5.4` ≙ `sub_5C6780`: «отряд был пуст» спрашивается ДО смены стороны.**
+///
+/// `[ДИЗ 0x5C67BD/0x5C67C8]` сравнение начала обхода с концом стоит ВЫШЕ `call 0x5287f0`
+/// (`0x5C67D8`) — и иначе быть не может: смена стороны переписывает младший байт живой записи, и
+/// после неё обход маской `4` выдаёт уже самого новичка.
+///
+/// ⛔ **КРАСНЕЕТ на «спросить после»**: отряд после перевода не пуст НИКОГДА, поэтому новичок не
+/// стал бы выделенным ни разу.
+///
+/// Карта — `bar`: в её таблице расстановки нет ни одной строки со стороной `player`, то есть
+/// отряд там действительно пуст (это же свойство карты использует `tests/level_hidden_movement.rs`).
+#[test]
+fn joining_an_empty_squad_selects_the_newcomer_and_joining_a_full_one_does_not() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger r5_admit = context(bar,0) : add_hero(mike).\n");
+    let assets = Rc::new(Assets::new(base.clone()));
+    let Ok(mut scene) = GameScene::load(assets, "bar") else {
+        return;
+    };
+    assert!(
+        scene.player_squad_people().next().is_none(),
+        "на `bar` отряд обязан быть пуст -- иначе ветка `sub_5C6780` не проверяется"
+    );
+    assert_eq!(scene.selected(), None, "выделять на пустом отряде нечего");
+
+    run_frames_answering(&mut scene, 40);
+
+    let recruit = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "mike")
+        .map(|(number, _)| number)
+        .expect("`mike` стоит на `bar` при фазе 0");
+    assert_eq!(
+        scene.body(recruit).team,
+        PLAYER_TEAM,
+        "вербовка не довела тело до отряда -- тест мерил бы пустоту"
+    );
+    assert_eq!(
+        scene.selected(),
+        Some(recruit),
+        "отряд был пуст, значит новичок обязан стать выделенным (`sub_56B0E0(.., a1, 1)`)"
+    );
+
+    // Вторая половина: на карте, где отряд НЕ пуст, выделение не переезжает на новичка.
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger r5_admit2 = context(h_house,0) : add_hero(bartolomiu).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        return;
+    };
+    let squad_before: Vec<usize> = scene.player_squad_people().map(|(n, _)| n).collect();
+    assert_eq!(squad_before.len(), 1, "на `h_house` отряд не пуст");
+    let selected_before = scene.selected();
+
+    run_frames_answering(&mut scene, 20);
+
+    let recruit = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "bartolomiu")
+        .map(|(number, _)| number)
+        .expect("`bartolomiu` стоит на h_house при фазе 0");
+    assert_eq!(scene.body(recruit).team, PLAYER_TEAM);
+    assert_ne!(
+        scene.selected(),
+        Some(recruit),
+        "отряд не был пуст -- выделение обязано остаться прежним"
+    );
+    assert_eq!(scene.selected(), selected_before);
+
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ **`R5.6` ≙ `sub_557510` + `sub_557090`: ход игрока — это ОБХОД РЕЕСТРА, и форму игроку
+/// отдаёт его КОНЕЦ.**
+///
+/// `[ДИЗ 0x557555..0x55758E]` начало хода строит пятёрку `(0x700, моя команда, 0x3B0000)`,
+/// кладёт её в поля объекта и делает первый шаг (`sub_556CA0`); `[ДИЗ 0x5570F1..0x5570FA]` тик
+/// кадра, добравшись до конца обхода, зовёт `sub_550490(FormMgr, 1)` — то самое «ход у игрока»,
+/// которое опускает занавес скрытого движения.
+///
+/// ⛔ **КРАСНЕЕТ, если `enter_game` вернуть на событие «начался ход»**, откуда `R5.6` его убрал:
+/// тогда конец обхода перестаёт что-либо значить, и мутация «не звать `enter_game` в ветке конца»
+/// оставляет занавес поднятым навсегда.
+///
+/// ⚠️ Ветка ОДНОЙ ЗАПИСИ (передача тела объекту паники) здесь не измеряется: у порта нет
+/// длящихся реакций, объект паники отцепляет тело в том же шаге, и наблюдать в нём между шагами
+/// нечего. Её половина покрыта проверкой `a_panic_roll_opens_the_panic_screen_for_the_players_own_body`
+/// в `level::scene::tests` — там те же два шага (`sub_5AD060` и `sub_550B40`).
+#[test]
+fn the_players_turn_is_a_registry_walk_and_its_end_hands_the_form_back() {
+    let Some(mut scene) = h_house() else {
+        return;
+    };
+    assert_eq!(
+        player_squad_slots(scene.entities()).len(),
+        1,
+        "обход хода обязан быть непустым, иначе он кончается на первом же шаге"
+    );
+    // Кольцо уже прокрутило свой кадр на загрузке: обход исчерпан, форма у игрока.
+    assert_eq!(
+        scene.debug_player_turn_walk(),
+        None,
+        "пятёрка обязана быть доведена до конца"
+    );
+    assert_eq!(scene.forms().current(), Form::Game);
+    assert!(!scene.hidden_movement_curtain_up());
+
+    // Игрок отдаёт ход -- тем же путём, что и клавишей: занавес поднимается.
+    scene.debug_pin_combat_mode(Some(true));
+    scene.debug_end_turn();
+    run_frames(&mut scene, 1);
+    assert_eq!(
+        scene.forms().current(),
+        Form::HiddenMovement,
+        "ход не ушёл компьютерной стороне -- дальше мерили бы не то"
+    );
+    assert_eq!(
+        scene.debug_player_turn_walk(),
+        None,
+        "между ходами игрока пятёрка стоит на конце: тик кадра не делает ничего"
+    );
+
+    // ...и ход, вернувшийся к игроку, опускает занавес КОНЦОМ ОБХОДА, а не событием.
+    let mut frames = 0usize;
+    while scene.forms().current() == Form::HiddenMovement && frames < 8000 {
+        run_frames(&mut scene, 1);
+        frames += 1;
+    }
+    assert!(
+        frames < 8000,
+        "форма так и не вернулась игроку за {frames} кадров: конец обхода не зовёт `enter_game`"
+    );
+    assert_eq!(scene.forms().current(), Form::Game);
+    assert!(!scene.hidden_movement_curtain_up());
+    assert_eq!(
+        scene.debug_player_turn_walk(),
+        None,
+        "новый ход игрока построил пятёрку заново и снова довёл её до конца"
     );
 }
