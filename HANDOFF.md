@@ -81,8 +81,8 @@ python3 tools/portmap_gen.py                          # wired=false не дол�
 сумма зелёных рапортов ≠ зелёное дерево.
 
 ```
-всего 3187 passed, 9 failed, 4 ignored (97 бинарей) ← замер 2026-08-24, по ВСЕМУ пакету
---lib 2235 passed, 4 ignored                        ← замер 2026-08-24 (R4b)
+всего 3191 passed, 9 failed, 4 ignored (97 бинарей) ← замер 2026-08-24, по ВСЕМУ пакету
+--lib 2236 passed, 4 ignored                        ← замер 2026-08-24 (R4c)
 fmt / clippy чисто   check_wiring exit 0   portmap wired=false 100   gold 469
 ```
 
