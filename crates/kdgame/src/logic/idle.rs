@@ -134,6 +134,37 @@ pub enum DispatchOutcome {
     Freeze,
 }
 
+/// ⭐ `R4d`: which of `sub_443880`'s THREE groups an action's bit falls in — the classification
+/// [`dispatch`] itself branches on, named separately so a caller that needs only the group (and has
+/// no clip to finish and no `rng` to draw from) can ask for it without pretending a clip ended.
+///
+/// The port's one such caller is `crate::level::scene::PlayingAction::loops`: the original stores no
+/// "is this clip looped" flag on the entity at all (the entity's animation fields are `+0x150`,
+/// `+0x154`, `+0x158`, `+0x15C`, `+0x160` — that method's own doc), it re-derives the answer from
+/// the action mask every time a clip runs out, which is exactly this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// [`ONE_SHOT_MASK`] — resolves to `Stay` (or, from `Stay`, rolls for `Lazy`).
+    OneShot,
+    /// [`LOOPING_MASK`] — the same action keeps playing, a freshly re-picked variant.
+    Looping,
+    /// Neither mask: the body freezes on the finished clip's last pose.
+    Freezing,
+}
+
+/// [`Group`] of `action`, read off the same two measured constants [`dispatch`] uses.
+#[must_use]
+pub const fn dispatch_group(action: Action) -> Group {
+    let action_bit = bit(action);
+    if action_bit & ONE_SHOT_MASK != 0 {
+        Group::OneShot
+    } else if action_bit & LOOPING_MASK != 0 {
+        Group::Looping
+    } else {
+        Group::Freezing
+    }
+}
+
 /// `sub_443880`: decides what a body currently playing `current` does now that its clip has
 /// finished. `rng` is drawn from exactly once, and only for the `Stay -> Lazy` roll (module doc) --
 /// the SEPARATE draw that picks WHICH variant of the resolved action's pool plays next is the
@@ -141,20 +172,19 @@ pub enum DispatchOutcome {
 /// and its later variant-pick are two independent `rand()` calls.
 #[must_use]
 pub fn dispatch(current: Action, rng: &mut Lehmer) -> DispatchOutcome {
-    let current_bit = bit(current);
-    if current_bit & ONE_SHOT_MASK != 0 {
-        let next = if current == Action::Stay
-            && rng.next_below(STAY_TO_LAZY_ROLL_DENOMINATOR) < STAY_TO_LAZY_ROLL_NUMERATOR
-        {
-            Action::Lazy
-        } else {
-            Action::Stay
-        };
-        DispatchOutcome::Switch { action: next }
-    } else if current_bit & LOOPING_MASK != 0 {
-        DispatchOutcome::Reroll
-    } else {
-        DispatchOutcome::Freeze
+    match dispatch_group(current) {
+        Group::OneShot => {
+            let next = if current == Action::Stay
+                && rng.next_below(STAY_TO_LAZY_ROLL_DENOMINATOR) < STAY_TO_LAZY_ROLL_NUMERATOR
+            {
+                Action::Lazy
+            } else {
+                Action::Stay
+            };
+            DispatchOutcome::Switch { action: next }
+        }
+        Group::Looping => DispatchOutcome::Reroll,
+        Group::Freezing => DispatchOutcome::Freeze,
     }
 }
 

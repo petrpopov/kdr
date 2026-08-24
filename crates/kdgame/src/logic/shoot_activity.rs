@@ -171,6 +171,11 @@ pub const fn anim_action(code: u32) -> Option<Action> {
     }
 }
 
+/// ⭐ `R4d`: движение №3 — строка `Death`. `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели человека
+/// (`sub_582180`) последним делом перед ответом `1` играет именно его: `push 3` в тот же
+/// переводчик кодов, чью таблицу разбирает [`anim_action`]. Зовёт
+/// `crate::level::scene::GameScene::lay_corpse`.
+pub const ANIM_DEATH: u32 = 3;
 /// `push 0xc` at `0x5BC330` -- "raise the weapon", the row `Shoot` of the species matrix.
 pub const ANIM_READY: u32 = 12;
 /// `push 0xd` at `0x5BC40D` -- **the shot itself**, one pass per bullet, the row `Shoot Recoil`.
