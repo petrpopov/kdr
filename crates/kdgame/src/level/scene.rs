@@ -4672,10 +4672,14 @@ impl GameScene {
     ///    появляется. Строка `team` при этом остаётся вторым хозяином, и веха `R` её не сносит.
     /// 3. **Проверки «а живо ли тело» здесь НЕТ, и это не упущение.** Ни у одного из четырёх
     ///    узлов оригинала её нет тоже: `[ДИЗ 0x5C6504..0x5C6577]` (`sub_5C64B0`) между шагом
-    ///    итератора и `++v3` не читает ни здоровья, ни чего-либо ещё. У порта она стала не нужна
-    ///    задачей `R4c`: погибший человек ИЗ РЕЕСТРА уходит ([`Self::retire_dead_body`], снятие
-    ///    записи `sub_51F590`), и обход его больше не выдаёт. Держать здесь `is_gone` значило бы
-    ///    страховать снятое условие.
+    ///    итератора и `++v3` не читает ни здоровья, ни чего-либо ещё.
+    ///
+    ///    ⚠️ Снятие держится на этом, а НЕ на «мёртвых в реестре не бывает»: смерть снимает
+    ///    запись только при СОГЛАСИИ стратегии гибели (`[ДИЗ 0x518C28]`,
+    ///    [`Self::retire_dead_body`]), а `FeralCarDeathStrategy` отвечает `0`
+    ///    (`[ДИЗ 0x582164: xor al,al]`), и такая сущность после гибели в реестре остаётся.
+    ///    Задачей `R4c` не стало ровно одного случая — погибшего ЧЕЛОВЕКА, у которого стратегия
+    ///    соглашается всегда ([`crate::logic::spawn_runtime::death_strategy_for`]).
     pub fn player_squad_people(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {
         self.entities
             .walk(
@@ -4892,7 +4896,7 @@ impl GameScene {
     /// ⚠️ **Второй писатель стороны `4` сюда НЕ заходит, и это тоже с оригинала.** Взлом робота
     /// `[ПСК 0x56FBF0]` зовёт `sub_5287F0(робот, 4)` напрямую, а выделяет его
     /// `sub_56B0E0(mgr, робот, 0)` — БЕЗУСЛОВНО и с другим третьим аргументом. Поэтому «пустой
-    /// отряд» живёт здесь, у своего единственного узла, а [`Self::resolve_hack`] продолжает
+    /// отряд» живёт здесь, у своего единственного узла, а [`Self::hack_body`] продолжает
     /// звать [`Self::recruit_into_player_squad`].
     ///
     /// Выделение идёт через [`Self::select`] — порт `sub_56B0E0`, разбор в его собственном доке.
@@ -12770,8 +12774,11 @@ impl GameScene {
         // стоит на конце ([`Self::player_turn_walk`]), и тик тогда не делает ничего — ровно как у
         // оригинала, где сравнение с концом на вершине цикла выходит сразу.
         //
-        // Стоит прямо перед насосом форм, потому что `[ДИЗ 0x557138..0x557142]` `sub_54F6E0` —
-        // это хвост того же `sub_557090`, за выходом из цикла.
+        // Стоит прямо перед [`Self::forms`]`.pump`, и обоснование здесь ТОЛЬКО порядковое:
+        // `[ДИЗ 0x557138..0x557142]` `sub_54F6E0` — хвост того же `sub_557090`, за выходом из
+        // цикла. Что она делает, разведка `R5.6` не читала (см. док
+        // [`Self::advance_player_turn_walk`]); отождествление с насосом форм пришло из вехи `M8`,
+        // и на месте вызова оно не держится.
         self.advance_player_turn_walk();
         self.forms.pump(self.clock_seconds, &mut self.screens);
         self.log_turn_progress();
@@ -13242,10 +13249,17 @@ impl GameScene {
             // писатель байтов `2`/`8` в порту не заведён (см. ветку `else`).
             //
             // ⛔ **Проверки `!is_gone()` здесь больше нет, и это снятое условие, а не потерянное.**
-            // Она стояла с `M7.6` («труп продолжал стрелять») и с `C2` («`disappear` не пополняем»),
-            // но обе дыры закрыла задача `R4c`: и смерть человека, и `disappear` СНИМАЮТ ЗАПИСЬ
-            // (`sub_51F590`), так что обход их не выдаёт вовсе. У самого `sub_5573C0` фильтра по
-            // здоровью нет ни одного — между шагом итератора и `call 0x527570` нет ничего.
+            // У самого `sub_5573C0` фильтра по здоровью нет ни одного: `[ДИЗ 0x5573EF..]` между
+            // шагом итератора и `call 0x527570` не читается ни здоровья, ни чего-либо ещё.
+            //
+            // ⚠️ **Снятие держится не на «мёртвых в реестре не бывает».** Смерть снимает запись
+            // ТОЛЬКО при согласии стратегии гибели (`[ДИЗ 0x518C28]`, [`Self::retire_dead_body`]),
+            // а `FeralCarDeathStrategy` отвечает `0` (`[ДИЗ 0x582164: xor al,al]`) — такая
+            // сущность после гибели в реестре ОСТАЁТСЯ, и обход её выдаёт. Оригинал её тоже
+            // выдаёт и тоже пополняет; это перенос, а не дыра, и он держится проверкой
+            // `a_dead_body_is_out_of_the_game`. Пополнение всё-таки не доходит до тела, снятого
+            // `disappear` или смертью с согласившейся стратегией, — но по той причине, что записи
+            // нет вовсе (`sub_51F590`, задача `R4c`), а не по здоровью.
             let bodies = self
                 .entities
                 .walk(
@@ -13378,9 +13392,15 @@ impl GameScene {
     /// (разбор в доке поля [`Self::player_turn_walk`]). Здесь повторена та же развилка, включая
     /// то, что «занято» спрашивается ДО шага, а конец — дважды: на вершине и сразу после шага.
     ///
-    /// Хвост `sub_54F6E0` (насос форм) у порта стоит отдельной строкой в
-    /// [`Self::pump_turn_ring`] — [`Self::forms`]`.pump`, — и повторять его здесь незачем: это тот
-    /// же единственный на кадр вызов.
+    /// ⚠️ **Про хвост `sub_54F6E0` разведка `R5.6` установила ровно одно: он стоит хвостом
+    /// `sub_557090`** — `[ДИЗ 0x557138..0x557142]` `sub_54F6E0(sub_54F5D0(), аргумент_тика)` за
+    /// выходом из цикла. ЧЕМ она является, тот же отчёт помечает непрочитанным
+    /// (`docs/audit/2026-08-24-registry-08-state-bits-and-player-turn.md`, таблица «что осталось
+    /// непрочитанным»). Отождествление с насосом форм взято НЕ отсюда, а из вехи `M8`:
+    /// `docs/audit/recon-hm-curtain.md:176` читает её тело `[ДИЗ]` — «занят `+4` — гоняем его,
+    /// иначе `current->tick(out)`», — и там же лежит разбор `recon-ingame-menu.md:180`. У порта
+    /// это [`Self::forms`]`.pump`, и зовётся оно отдельной строкой в [`Self::pump_turn_ring`];
+    /// повторять его здесь незачем — вызов на кадр один.
     fn advance_player_turn_walk(&mut self) {
         loop {
             if self.player_turn_walk.is_end() {
@@ -19494,7 +19514,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     ///
     /// The port's equivalent of "attached to the player" is the body's TEAM: `team ==
     /// `[`squad::PLAYER_TEAM`] is what makes it selectable, take a turn and count as a fighter --
-    /// the same translation [`GameScene::resolve_hack`] already makes for a hacked robot.
+    /// the same translation [`GameScene::hack_body`] already makes for a hacked robot.
     ///
     /// ⚠️ **The new member arrives with no `items`.** [`crate::logic::squad::SquadMember::items`]
     /// carries the spawn-table columns a body is REBUILT from on the next map, and a body already
@@ -33417,11 +33437,29 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// M7.6: a body whose HP reached zero is out of the game -- it cannot be selected, cannot
-    /// fire, is not fired at, gets no move points and blocks no route.
+    /// fire, is not fired at and blocks no route.
     ///
     /// Every one of those was broken until this test existed, and a live run proved it: a DEAD
     /// player killed an enemy on the turn after his own death, having been handed a fresh 59 move
     /// points by the turn-start refill.
+    ///
+    /// # ⭐ `R5f`: тело доводится НАСТОЯЩИМ путём гибели, и запись его переживает
+    ///
+    /// ⛔ **Стратегия гибели здесь подменена на отказывающуюся нарочно**
+    /// (`[ДИЗ 0x582164: xor al,al]`, [`crate::logic::death::DeathStrategy::FeralCar`]). У
+    /// согласившейся стратегии `[ДИЗ 0x518C28..0x518C63]` смерть обнуляет слот реестра, и каждая
+    /// проверка ниже выродилась бы в тавтологию: тела нет — значит нечему ни выделяться, ни
+    /// ходить, ни стрелять, ни занимать клетку. Отказавшая запись оставляет
+    /// ([`crate::logic::death::DeathStrategy`], таблица ответов), и все проверки меряют РЕШЕНИЕ, а
+    /// не отсутствие записи.
+    ///
+    /// ⭐ **А пополнение очков хода до такого трупа ДОХОДИТ, и это перенос, а не недосмотр.**
+    /// `[ДИЗ 0x5573E1..0x5573EF]` у `sub_5573C0` между шагом итератора и `call 0x527570` нет ни
+    /// одной инструкции — ни чтения здоровья, ни чего-либо ещё. Отсюда красная мутация: верни
+    /// кто-нибудь в ветку игрока [`Self::begin_side_turn`] страховку `!is_gone()`, снятую задачей
+    /// `R5.5`, — и последняя проверка упадёт. Прежняя редакция этой половины сравнивала
+    /// `try_body(...).is_none()` до и после `begin_side_turn`, то есть не меряла ничего:
+    /// [`Self::bodies`] сам есть обход реестра, а `begin_side_turn` записей не заводит никогда.
     #[test]
     fn a_dead_body_is_out_of_the_game() {
         let Some(mut scene) = real_h_house() else {
@@ -33445,13 +33483,30 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene
             .side_bodies(turn_ring::PLAYER_SIDE_CODE)
             .contains(&player));
+        let full_turn_mp = scene
+            .body(player)
+            .movement
+            .as_ref()
+            .map(|movement| movement.turn_start_mp)
+            .expect("у бойца отряда есть снимок движения");
+        assert!(
+            full_turn_mp > 0,
+            "боец с нулевым запасом на ход не отличит пополнение от его отсутствия"
+        );
 
-        // Kill it.
+        // Kill it -- НАСТОЯЩИМ путём гибели (`sub_518BC0`), но со стратегией, которая слот не
+        // отдаёт: иначе записи не станет и мерить будет нечего.
+        scene.debug_set_death_strategy(player, crate::logic::death::DeathStrategy::FeralCar);
         scene.body_mut(player).health = Some(health::Health {
             current: 0,
             max: 100,
         });
         scene.selected = None;
+        scene.debug_kill_body(player, None);
+        assert!(
+            scene.try_body(player).is_some(),
+            "стратегия ответила 0 -- запись обязана остаться, иначе проверки ниже тавтологичны"
+        );
 
         assert!(scene.is_dead(player));
         assert!(!scene.try_select(player), "a corpse must not select");
@@ -33476,28 +33531,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "a corpse must not hold its side's turn"
         );
 
-        // И пополнение до трупа не доходит.
-        //
-        // ⭐ **`R5.5` переписал ЭТУ половину теста, и вот почему.** Прежде здесь стояло «запас
-        // остался нулевым», и держалось оно на страховке `!placement.is_gone()` внутри
-        // [`GameScene::begin_side_turn`]. У `sub_5573C0` такой страховки нет ни одной инструкции:
-        // между шагом итератора и `call 0x527570` не читается ни здоровья, ни чего-либо ещё. Чем
-        // до трупа не доходит пополнение у оригинала — тем, что труп НЕ ЛЕЖИТ В РЕЕСТРЕ: путь
-        // гибели `sub_518BC0` кончается `sub_51F590`, слот обнуляется (задача `R4c`).
-        //
-        // ⇒ измеряется теперь ровно это, и НАСТОЯЩИМ путём гибели, а не записью в запас здоровья
-        // мимо него. Верни кто-нибудь в ветку игрока обход по строке команды — и тело, снятое с
-        // реестра, снова стало бы попадать в пополнение через `PopulationPlacement`.
-        scene.body_mut(player).current_mp = Some(0);
-        scene.debug_kill_body(player, None);
-        assert!(
-            scene.try_body(player).is_none(),
-            "человек, доведённый до конца пути гибели, из реестра уходит"
+        // Запас очков хода обнулил сам путь гибели (`Self::retire_dead_body`), а не тест.
+        assert_eq!(
+            scene.body(player).current_mp,
+            Some(0),
+            "путь гибели обязан обнулить запас очков хода"
         );
+
+        // ⭐ ...и пополнение начала хода до этого трупа ДОХОДИТ: страховки по здоровью у
+        // `sub_5573C0` нет ни одной инструкции, а запись отказавшей стратегии лежит в реестре и
+        // несёт младший байт `0x04`. КРАСНЕЕТ, если вернуть в ветку игрока снятое `!is_gone()`.
         scene.begin_side_turn(turn::Side::Player);
-        assert!(
-            scene.try_body(player).is_none(),
-            "пополнение хода не воскрешает снятую запись"
+        assert_eq!(
+            scene.body(player).current_mp,
+            Some(full_turn_mp),
+            "обход `(0x700, 4, 0x3B0000)` не выдал труп, оставшийся в реестре: в ветке игрока \
+             завелась страховка по здоровью, которой у `sub_5573C0` нет"
         );
     }
 
