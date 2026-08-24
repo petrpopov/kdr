@@ -462,6 +462,94 @@ pub fn strip_on_death<T>(inventory: &mut Inventory<T>) -> Spoils<T> {
     Spoils { destroyed, dropped }
 }
 
+/// ⭐ **`R4c`: КТО решает, уходит ли запись сущности, когда тело гибнет.**
+///
+/// ⛔ Правило не «всегда удалять», а **«спросить стратегию гибели»**.
+/// `[ДИЗ 0x518C04..0x518C16]` — `sub_518BC0` («сущность выбывает») берёт объект по полю
+/// `начинка+0x2C`, зовёт его **слот 3** и кладёт ответ в `bl`:
+///
+/// ```text
+/// 0x518c04  mov  ecx, [esi + 0x2c]     ; обработчик = стратегия гибели
+/// 0x518c07  test ecx, ecx / je         ; нет обработчика -> итог остаётся ложью
+/// 0x518c0b  mov  eax, [ecx]            ; таблица методов
+/// 0x518c0e  push dword [esi + 0x1c]    ; сама сущность
+/// 0x518c11  mov  eax, [eax + 0xc]      ; +0xC = СЛОТ 3
+/// 0x518c14  call eax
+/// 0x518c16  mov  bl, al                ; итог = ответ слота 3
+/// ```
+///
+/// и `[ДИЗ 0x518C28..0x518C63]` — `test bl,bl; je выход`, а при ненулевом
+/// `mov ecx, 0x70F648; call 0x51F590`, то есть обнуление слота реестра плюс удаляющий деструктор.
+///
+/// # Четыре стратегии и их ответы
+///
+/// Слоты 3 всех четырёх таблиц прочитаны до `ret`
+/// (`docs/audit/2026-08-23-registry-04-death.md` §6.1):
+///
+/// | стратегия | слот 3 | ответ | доказательство |
+/// |---|---|---|---|
+/// | [`Self::Human`] | `sub_582180` | **1** | `[ДИЗ 0x5823BB: mov al,1]` — единственное присваивание `al` на всю функцию, единственный `ret 8` на `0x5823CE` |
+/// | [`Self::Trader`] | `sub_5823E0` | **1** | `[ДИЗ 0x5824DB: mov al,1]`, единственный `ret 8` на `0x5824EC` |
+/// | [`Self::Vehicle`] | `sub_5824F0` | **1** | `[ДИЗ 0x5826AB: mov al,1]`, единственный `ret 8` на `0x5826BE` |
+/// | [`Self::FeralCar`] | `sub_582050` | **0** | `[ДИЗ 0x582164: xor al,al]`, единственный `ret 8` на `0x582175`, `mov al` в теле НЕТ ни одного |
+///
+/// ⇒ механизм «согласия» — не декорация: в стоковом бинарнике есть ровно один обработчик, который
+/// отказывает, и такая сущность после гибели **остаётся в реестре** — с целой наглядной частью, в
+/// позе смерти.
+///
+/// # Кто какую стратегию несёт
+///
+/// `[ДИЗ 0x514EDE, 0x514F03, 0x514F08, 0x514F22]` — фабрика человека `sub_514E90` кладёт стратегию
+/// в поле сущности при СОЗДАНИИ: `push 0` (вид стратегии), `call 0x5806C0` (фабрика стратегий),
+/// `mov [esi + 0x2c], ebx`. Фабрику стратегий зовут ровно четверо `[ДАН, граф вызовов]`:
+/// `sub_514E90` (человек), `sub_5156A0` (торговец), `sub_5157D0` (техника) и `sub_596E20`.
+/// Первые три — те же три фабрики `EntityBuilder`, что раздают вид записи
+/// ([`super::spawn_runtime::entity_word_for`]), поэтому и здесь стратегия берётся от секции
+/// расстановки: [`super::spawn_runtime::death_strategy_for`].
+///
+/// ⚠️ Дизассемблером снят аргумент только у фабрики человека; у торговца и у техники
+/// соответствие взято из `[ПСК 0x5806C0]` (таблица «аргумент → класс»). **На поведение это не
+/// влияет**: все три отвечают `1`, то есть какую из трёх ни поставь, запись уходит. Различает
+/// ответы ровно четвёртая, и её ставят иначе — см. ниже.
+///
+/// # ⛔ [`Self::FeralCar`] порт никому НЕ раздаёт, и это названо, а не спрятано
+///
+/// Четвёртую стратегию **подменяют на живой сущности**: `sub_51FB70(начинка, стратегия)` —
+/// «удалить старую, записать новую» в то же поле `начинка+0x2C` `[ПСК 0x51FB70]`, и единственный,
+/// кто зовёт `sub_5806C0(3)`, — `sub_596E20` `[ДАН, граф вызовов]`, которого зовут разборщики
+/// ключевых слов поведения (`nonstop`, `a_bot`, `t_bot`, `r_bot`, `fixednpc`, …).
+///
+/// **Какому ключевому слову это соответствует, разведкой НЕ установлено** — отчёт подписывает это
+/// как `[ВЫВ]` по соседству строк и сам же оговаривает: «Соседство строк — не доказательство
+/// назначения; проверять надо по данным уровней» (§Сомнения 5). Выбрать писателя здесь значило бы
+/// решить за разведку (запрет 2 регламента), поэтому порт стратегию заводит, ответ её переносит,
+/// а раздаёт её только шов проверок. Расхождение записано в
+/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeathStrategy {
+    /// `StrategyDetail::HumanDeathStrategy`, таблица `0x694764`.
+    Human,
+    /// `StrategyDetail::TraderDeathStrategy`, таблица `0x694808`.
+    Trader,
+    /// `StrategyDetail::VehicleDeathStrategy`, таблица `0x6947AC`.
+    Vehicle,
+    /// `StrategyDetail::FeralCarDeathStrategy`, таблица `0x694858` — единственная, что отказывает.
+    FeralCar,
+}
+
+impl DeathStrategy {
+    /// Ответ слота 3: **уходит ли запись из реестра**, когда это тело гибнет.
+    ///
+    /// Таблица ответов и её доказательства — в доке [`DeathStrategy`].
+    #[must_use]
+    pub const fn erases_the_registry_entry(self) -> bool {
+        match self {
+            Self::Human | Self::Trader | Self::Vehicle => true,
+            Self::FeralCar => false,
+        }
+    }
+}
+
 /// What becomes of the body itself once its inventory is empty.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CorpseFate {
@@ -1034,6 +1122,35 @@ mod tests {
         let mut inventory: Inventory<&str> = Inventory::new();
         assert_eq!(inventory.place(FIXED_SLOTS, "nowhere"), Some("nowhere"));
         assert_eq!(inventory.slot_count(), FIXED_SLOTS);
+    }
+
+    /// ⭐ **`R4c`: ответ стратегии гибели — ЛОГИЧЕСКИЙ, а не правило.**
+    ///
+    /// Красная и на «всегда удалять» (тогда `FeralCar` отвечает `true`), и на «никогда не
+    /// удалять» (тогда три остальные отвечают `false`). Обе мутации ловятся здесь, а не только на
+    /// настоящей карте.
+    #[test]
+    fn the_death_strategy_answers_and_exactly_one_of_the_four_refuses() {
+        assert!(DeathStrategy::Human.erases_the_registry_entry());
+        assert!(DeathStrategy::Trader.erases_the_registry_entry());
+        assert!(DeathStrategy::Vehicle.erases_the_registry_entry());
+        assert!(
+            !DeathStrategy::FeralCar.erases_the_registry_entry(),
+            "sub_582050 отвечает 0 [ДИЗ 0x582164: xor al,al] -- такая сущность ОСТАЁТСЯ в реестре"
+        );
+        // Отказ ровно один: «всегда удалять» и «никогда не удалять» здесь одинаково красные.
+        let all = [
+            DeathStrategy::Human,
+            DeathStrategy::Trader,
+            DeathStrategy::Vehicle,
+            DeathStrategy::FeralCar,
+        ];
+        assert_eq!(
+            all.iter()
+                .filter(|strategy| strategy.erases_the_registry_entry())
+                .count(),
+            3
+        );
     }
 
     /// The closing branch on the entity's own bit.

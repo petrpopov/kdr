@@ -69,7 +69,7 @@ use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{
-    populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy, PlacedCharacter,
+    self, populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy, PlacedCharacter,
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
@@ -1986,13 +1986,19 @@ pub struct PopulationPlacement {
     /// body this port tracks no health for keeps forever.
     ///
     /// This is the "the body is dead and empty" state [`GameScene::retire_dead_body`]'s own doc
-    /// asks for: the entity number survives (every id in this scene is one, and renumbering would
-    /// break picking, occupancy and the AI's rosters at once), but the inventory is gone into
-    /// [`GameScene::world_drops`] and the fate says whether the original would have left a corpse
-    /// standing there at all.
+    /// asks for: the inventory is gone into [`GameScene::world_drops`] and the fate says whether
+    /// the original would have left a corpse standing there at all.
     ///
     /// It is also the idempotence guard: a body is stripped exactly once, however many times
     /// something notices it is dead.
+    ///
+    /// ⭐ **`R4c`: у тела с СОГЛАСИВШЕЙСЯ стратегией гибели этого поля больше никто не увидит** —
+    /// смерть снимает запись целиком (`[ДИЗ 0x518C28..0x518C63]`), и вместе с ней исчезает и это
+    /// поле. Прежняя оговорка «номер сущности при этом остаётся» была правдой ровно про порт до
+    /// `R4c`; у оригинала номер освобождается сразу и достаётся следующему созданному телу.
+    /// Живым сторожем поле остаётся для стратегии, которая отдавать слот ОТКАЗАЛАСЬ
+    /// ([`crate::logic::death::DeathStrategy::FeralCar`]): такая сущность после гибели лежит в
+    /// реестре дальше, и второе замечание её смерти обязано ничего не делать.
     pub corpse: Option<crate::logic::death::CorpseFate>,
     /// The body's biography — what `HeroInfoScreen`'s `content` textbox shows.
     pub description: String,
@@ -15438,6 +15444,41 @@ impl GameScene {
     /// not approximated. The earlier gate at `0x5d0172` (the killer's `sys_id` is empty) and the
     /// one at `0x5d0191` (the killer is no longer in the entity table) are the two `None`-like
     /// cases, and both fall out of the `Option` plus the lookup below.
+    ///
+    /// # ⭐ `R4c`: это `sub_518BC0`, и кончается оно СНЯТИЕМ ЗАПИСИ
+    ///
+    /// `[ДИЗ 0x518C04..0x518C63]` — «сущность выбывает» спрашивает стратегию гибели
+    /// ([`crate::logic::death::DeathStrategy`]) и при ненулевом ответе зовёт `sub_51F590`:
+    /// слот реестра обнуляется, объект уничтожается. Здесь то же самое, и снятие стоит ПОСЛЕДНИМ —
+    /// у оригинала оно идёт после обоих оповещений и после самой стратегии.
+    ///
+    /// ⛔ **Проверки «а мёртвое ли тело» тут нет, и это не упущение.** Границу «тело умерло»
+    /// проводит ТРАКТ УРОНА, а не это место: `[ДИЗ 0x584FB9..0x584FC7]` `sub_584D60` читает запас
+    /// здоровья (`call 0x516680; call 0x516340`), и только при `test eax,eax` == 0 переходит к
+    /// `call 0x518bc0`. То же у обоих вызывающих порта — [`Self::apply_bullet_arrival`] и
+    /// [`Self::throw_between`] считают `died` сами и зовут это отсюда. Больше того, один из семи
+    /// вызывающих `sub_518BC0` заходит сюда **безусловно и с полным запасом здоровья**:
+    /// `sub_631170`, скриптовое «убить сущность по системному имени»
+    /// (`docs/audit/2026-08-23-registry-04-death.md` §4). Поставь здесь гейт по здоровью — и этот
+    /// путь перестал бы работать. Оттого и [`Self::debug_kill_body`] запас здоровья не трогает:
+    /// он повторяет именно эту, скриптовую, дверь.
+    ///
+    /// # Что становится видно игроку, и чего требует оригинал
+    ///
+    /// Снятие записи — первое изменение вехи `R` с наблюдаемыми следствиями. Перепись читателей
+    /// мёртвого тела (все обходы [`Self::bodies`]/[`Self::body_numbers`]) даёт ровно три группы:
+    ///
+    /// | что | было | стало | чего требует оригинал |
+    /// |---|---|---|---|
+    /// | ход, стрельба, выделение, панель отряда, счёт живых, занятость клетки, видимость, боевой режим, `on_talk` | труп в списке был, но каждый читатель отсеивал его сам ([`Self::is_gone`]) | трупа в списке нет вовсе | то же: `[ДИЗ 0x51F5C2]` слот обнуляется, обход `sub_513AF0` пустой слот пропускает |
+    /// | выбор мышью и подсказка под курсором ([`Self::update_cursor_pick`]) | труп был кандидатом наведения и заслонял собой землю под собой | труп для курсора прозрачен | то же: трассировка `sub_5208F0` идёт ОБХОДОМ РЕЕСТРА (маска `0x10000`), а трупа в реестре нет — он только узел показа (`docs/audit/2026-08-23-registry-04-death.md` §3.2) |
+    /// | три разовых пуша пересборки ([`Self::all_body_transforms`] и двое соседей) | труп ехал в них обходом списка | труп едет в них из своего дома — [`Self::orphaned_corpses`] | у оригинала расхождения нет вовсе: модель есть часть сущности, пересобирать нечего. Дом заведён `R4b` ровно под это |
+    ///
+    /// ⚠️ **Панель отряда погибшего бойца не теряет — она его и так не показывала.**
+    /// [`Self::squad_panel_order`] отсеивает по [`Self::is_gone`] с M7.6, то есть состояние
+    /// портрета `_dead` (`off_6F2104`) в живой игре недостижимо и БЕЗ этой задачи. Как оригинал
+    /// показывает портрет погибшего бойца, разведкой не установлено; `R4c` этого не меняет ни в
+    /// какую сторону, и запись расхождения остаётся за той задачей, которая это разведает.
     fn retire_dead_body(&mut self, index: usize, torn_apart: bool, killer: Option<usize>) {
         let killed_by_player_side =
             killer
@@ -15466,6 +15507,11 @@ impl GameScene {
         // (`Self::drawn_body`, `Self::body_pools`, `Self::active_prop_kind`) держит `&self`
         // целиком, а здесь сцена разобрана на поля.
         let mut laid_to_rest: Option<(crate::logic::death::CorpseFate, [f32; 3], f32, bool)> = None;
+        // ⭐ `R4c`: ответ стратегии гибели, снятый ВНУТРИ сторожа «раздевается ровно один раз» и
+        // разобранный в самом конце — `[ДИЗ 0x518C16: mov bl, al]`, `[ДИЗ 0x518C28: test bl,bl]`.
+        // Второе замечание той же смерти сюда не доходит, и снимать нечего: у стратегии, которая
+        // соглашается, записи уже нет, а у отказавшей сторож закрыт.
+        let mut entry_erased_by_the_strategy = false;
         let Self {
             entities,
             world_drops,
@@ -15474,6 +15520,9 @@ impl GameScene {
             level_name,
             ..
         } = self;
+        // `[ДИЗ 0x518C04: mov ecx, [esi + 0x2c]]` — стратегия лежит на самой сущности, поэтому
+        // берётся из записи, а не из размещения ([`Body::death_strategy`]).
+        let strategy = entities.payload(index).map(|body| body.death_strategy);
         if let Some(placement) = Self::body_of_mut(entities, index) {
             if placement.current_mp.is_some() {
                 placement.current_mp = Some(0);
@@ -15511,6 +15560,11 @@ impl GameScene {
                     0
                 });
                 placement.corpse = Some(fate);
+                // ⭐ `R4c`: ответ слота 3 — тот самый `mov bl, al` `[ДИЗ 0x518C16]`. Снимается
+                // здесь потому, что слот 3 и есть эта работа: `sub_582180` роняет вещи, ставит
+                // трупу позу и последней инструкцией отвечает `1` `[ДИЗ 0x5823BB]`.
+                entry_erased_by_the_strategy = strategy
+                    .is_some_and(crate::logic::death::DeathStrategy::erases_the_registry_entry);
                 laid_to_rest = Some((
                     fate,
                     placement.position,
@@ -15535,6 +15589,23 @@ impl GameScene {
                 campaign.body_died(&sys_name, killed_by_player_side, died_at);
             });
         }
+        // ⭐ **`R4c`: и вот здесь запись УХОДИТ.** `[ДИЗ 0x518C28..0x518C63]`
+        // `test bl,bl; je выход`, иначе `mov ecx, 0x70F648; call 0x51F590` — обнуление слота плюс
+        // удаляющий деструктор. Стоит ПОСЛЕДНИМ, как у оригинала: и оба оповещения (коды 3 и 5), и
+        // сама стратегия отработали раньше.
+        //
+        // ⛔ Наглядная часть при этом НЕ снимается, и это отличие пути смерти от прочих удалений:
+        // `[ДИЗ 0x518C5B..0x518C63]` между `push dword [esi+0x1c]` и `call 0x51f590` нет ни одной
+        // инструкции, тогда как `sub_50B960` и `sub_5C6960` зовут там `sub_546430`. Отсюда труп и
+        // остаётся видимым — [`Self::undraw_bodies`] здесь не вызывается нарочно.
+        if entry_erased_by_the_strategy {
+            self.entities.erase(index);
+            // ⛔ Через ту же дверь, что и исчезновение: всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ,
+            // обязано сняться вместе со слотом. Номер выдаётся заново ПЕРВЫМ СВОБОДНЫМ
+            // (`[ДИЗ 0x516EB7..0x516ECC]`), и без этого мёртвый номер утащил бы новому жильцу
+            // память ИИ, бойца отряда и открытую торговлю ([`Self::forget_body_number`]).
+            self.forget_body_number(index);
+        }
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
     }
@@ -15548,6 +15619,29 @@ impl GameScene {
     /// placements with their real `team` strings, which is what this hands the real function.
     pub fn debug_kill_body(&mut self, index: usize, killer: Option<usize>) {
         self.retire_dead_body(index, false, killer);
+    }
+
+    /// ⭐ `R4c` test seam: подменить телу стратегию гибели
+    /// ([`crate::logic::death::DeathStrategy`]).
+    ///
+    /// ⛔ **Игровой двери сюда нет, и это названо в доке самой стратегии, а не спрятано здесь.**
+    /// Единственная стратегия, которая отказывается отдавать слот, у оригинала ставится ПОДМЕНОЙ
+    /// на живой сущности, по ключевым словам поведения из данных уровня, — а какому ключевому
+    /// слову она соответствует, разведкой не установлено. Выбрать писателя значило бы решить за
+    /// разведку. Пока писателя нет, проверить перенос механизма можно только отсюда: без этого шва
+    /// ветка «стратегия отказала» была бы недостижима, и обе мутации — «всегда удалять» и
+    /// «никогда не удалять» — прошли бы зелёными на настоящей карте.
+    ///
+    /// Тела с номером `number` может не быть — тогда подменять нечего.
+    #[doc(hidden)]
+    pub fn debug_set_death_strategy(
+        &mut self,
+        number: usize,
+        strategy: crate::logic::death::DeathStrategy,
+    ) {
+        if let Some(body) = self.entities.payload_mut(number) {
+            body.death_strategy = strategy;
+        }
     }
 
     /// ⭐ **`R4b`: положить труп в его дом** — второй половиной того же `sub_582180`, следом за
@@ -19195,6 +19289,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// The test that `debug_kill_body` leaves behind is why this asks for
     /// [`PopulationPlacement::corpse`] as well as [`Self::is_gone`]: the death seam lays a corpse
     /// without emptying the HP pool, and `is_gone` is the HP question.
+    ///
+    /// ⭐ `R4c`: у погибшего человека сюда доходить уже нечему — смерть снимает его запись, и
+    /// обход его не выдаёт вовсе. Проверка по `corpse` остаётся живой для сущности, чья стратегия
+    /// гибели слот отдавать ОТКАЗАЛАСЬ ([`crate::logic::death::DeathStrategy::FeralCar`]): она
+    /// после гибели лежит в реестре дальше, и `sub_5C6A50` выдал бы её.
     fn entity_position(&self, sys_id: &str) -> Option<[f32; 3]> {
         let index = self
             .bodies()
@@ -20513,6 +20612,14 @@ pub struct Body {
     stance_pools: Option<BodyPools>,
     /// M8/B3-3: что этот торговец продаёт. `None` у всех, кто не прилавок.
     stock: Option<Vec<crate::logic::trade::StockEntry>>,
+    /// ⭐ `R4c`: стратегия гибели этого тела — то самое поле `начинка+0x2C`, у которого смерть
+    /// спрашивает, уходить ли записи ([`crate::logic::death::DeathStrategy`]).
+    ///
+    /// Ставится при создании, вместе со словом вида и той же развилкой по секции
+    /// ([`crate::logic::spawn_runtime::death_strategy_for`]) — у оригинала обе записи делает одна
+    /// и та же фабрика `EntityBuilder`. Лежит на записи, а не на размещении, потому что у
+    /// оригинала это поле сущности, а не её логического состояния.
+    death_strategy: crate::logic::death::DeathStrategy,
 }
 
 impl Body {
@@ -20671,10 +20778,14 @@ fn seat_bodies(
             stance_pools.len(),
             drawn.len()
         );
+        let placement = placements[index].take().unwrap_or_else(|| {
+            panic!("тело №{index} уже забрали: реестр прохода выдал его дважды")
+        });
         let body = Body {
-            placement: placements[index].take().unwrap_or_else(|| {
-                panic!("тело №{index} уже забрали: реестр прохода выдал его дважды")
-            }),
+            // ⭐ `R4c`: стратегия гибели ставится ТУТ ЖЕ, где вид, — у оригинала обе записи делает
+            // одна фабрика (`[ДИЗ 0x514F08]` рядом с регистрацией в реестре).
+            death_strategy: spawn_runtime::death_strategy_for(placement.section),
+            placement,
             drawn: drawn[index],
             stance_pools: stance_pools[index].take(),
             stock: trader_stock.remove(&index),
@@ -31671,6 +31782,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .inventory
             .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
 
+        // ⭐ `R4c`: обоим даётся запас, которого взрыв не выберет. Меряется здесь «урон дошёл», а
+        // не «убило»; а погибшее тело смерть теперь СНИМАЕТ из общего списка
+        // (`[ДИЗ 0x518C28..0x518C63]`), и спрашивать его здоровье после броска было бы не у кого.
+        for body in [thrower, victim] {
+            scene.body_mut(body).health = Some(health::Health::full(100_000));
+        }
         let before = scene
             .body(victim)
             .health
@@ -32422,6 +32539,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .inventory
             .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
 
+        // ⭐ `R4c`: запас, которого взрыв не выберет, — иначе метатель гибнет, смерть снимает его
+        // запись (`[ДИЗ 0x518C28..0x518C63]`), и спрашивать его здоровье после броска не у кого.
+        // Меряется здесь ветка «бросок вместо выстрела», а не смертельность гранаты.
+        scene.body_mut(thrower).health = Some(health::Health::full(100_000));
         let thrower_before = scene
             .body(thrower)
             .health
@@ -33942,15 +34063,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     // proved and never called from the running game.
     // -----------------------------------------------------------------------------------------
 
-    /// F7: dying really runs `sub_582180` -- implants destroyed, everything else on the ground,
-    /// the entity number untouched.
+    /// F7: dying really runs `sub_582180` -- implants destroyed, everything else on the ground.
     ///
     /// The expected drop count comes from counting the body's own slots BEFORE the death, group by
     /// group, rather than from anything [`crate::logic::death::die_over_hex`] returns: implants sit
     /// inside `Group::Everything`, so "dropped == everything minus implants" is a statement about
     /// the shipped inventory that the code under test cannot make true by itself.
+    ///
+    /// ⭐ **`R4c`: и ЗАПИСЬ ПОСЛЕ ЭТОГО УХОДИТ.** До задачи тест утверждал обратное («номер
+    /// остаётся»), и это было правдой ровно про порт: `[ДИЗ 0x518C28..0x518C63]` у оригинала
+    /// `sub_518BC0` при согласии стратегии зовёт `sub_51F590` — слот обнуляется. Тела в общем
+    /// списке становится на одно меньше, и остальные номера при этом НЕ сдвигаются: слот
+    /// обнуляется, а не выкидывается со сдвигом (`[ДИЗ 0x51F5C2]`).
     #[test]
-    fn death_destroys_the_implants_drops_the_rest_and_keeps_the_index() {
+    fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -33984,6 +34110,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .inventory
             .iter_group(crate::logic::death::Group::Everything)
             .count();
+        // Чужие номера, снятые ДО смерти: снятие одной записи не имеет права их двигать.
+        let others_before: Vec<(usize, String)> = scene
+            .bodies()
+            .filter(|&(number, _)| number != index)
+            .map(|(number, placement)| (number, placement.sys_name.clone()))
+            .collect();
         assert_eq!(scene.debug_world_drops().len(), 0, "nothing is dropped yet");
 
         scene.retire_dead_body(index, false, None);
@@ -34000,25 +34132,40 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "an implant must be DESTROYED, not dropped -- running the passes the other way round \
              is exactly the bug `strip_on_death`'s order exists to prevent"
         );
+        // ⭐ `R4c`: склада у трупа нет не потому, что он пуст, а потому, что тела нет вовсе.
         assert!(
-            scene.body(index).inventory.is_empty_of_items(),
-            "a corpse keeps nothing at all"
+            scene.try_body(index).is_none(),
+            "стратегия человека отвечает 1 [ДИЗ 0x5823BB], значит запись обязана уйти"
         );
         assert_eq!(
-            scene.body(index).corpse,
-            Some(crate::logic::death::CorpseFate::CorpseState),
+            scene.debug_corpse_numbers(),
+            vec![index],
             "an ordinary death leaves a corpse: the tear-apart bit was clear"
         );
         assert_eq!(
             scene.bodies().count(),
-            before_count,
-            "no index may be renumbered -- every body id in this scene is one"
+            before_count - 1,
+            "из общего списка ушла ровно одна запись"
+        );
+        // ...и остальные номера при этом НЕ сдвинулись: слот обнуляется, а не выкидывается со
+        // сдвигом (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4], 0]`).
+        assert!(
+            others_before.iter().all(|&(number, ref name)| scene
+                .try_body(number)
+                .map(|body| &body.sys_name)
+                == Some(name)),
+            "снятие записи сдвинуло чужие номера"
         );
 
         // Idempotent: something noticing the death a second time must not re-drop an empty body.
         let dropped = scene.debug_world_drops().len();
         scene.retire_dead_body(index, false, None);
         assert_eq!(scene.debug_world_drops().len(), dropped);
+        assert_eq!(
+            scene.debug_corpse_numbers(),
+            vec![index],
+            "и труп не удвоен"
+        );
     }
 
     /// ⭐ **`R4b`, тест 1: смерть на настоящей карте даёт трупу дом, и в доме лежит ВСЁ, что
@@ -34099,16 +34246,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .map(|(number, _)| number)
             .expect("h_house ставит тело, несущее не только импланты");
+        // ⭐ `R4c`: снимок размещения берётся ДО смерти — после неё записи нет, и «где лежит
+        // выпавшее» спрашивают уже не у тела.
+        let placement = scene.body(index).clone();
 
         scene.retire_dead_body(index, false, None);
 
         assert!(
-            scene.body(index).inventory.is_empty_of_items(),
-            "у трупа не осталось ничего: живого склада у него быть не может"
+            scene.try_body(index).is_none(),
+            "у трупа не осталось ничего: ни склада, ни самой записи"
         );
         // Вещи лежат на земле под тем гексом, где тело упало, и достаются ОТТУДА — тем же
         // `ground_entries_under`, которым их берёт клик по слоту земли.
-        let placement = scene.body(index).clone();
         let on_the_ground = scene.ground_entries_under(&placement);
         assert!(
             !on_the_ground.is_empty(),
@@ -34141,10 +34290,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         scene.retire_dead_body(index, true, None);
 
-        assert_eq!(
-            scene.body(index).corpse,
-            Some(crate::logic::death::CorpseFate::RemovedFromScene)
-        );
+        // ⭐ `R4c`: запись ушла в обеих судьбах — бит `0x200000` решает судьбу УЗЛА ПОКАЗА, а не
+        // записи (`[ДИЗ 0x582399..0x5823B9]` внутри стратегии, `[ДИЗ 0x518C28]` снаружи неё).
+        assert!(scene.try_body(index).is_none());
         assert!(
             scene.debug_corpse_numbers().is_empty(),
             "разорванное тело дома не получает"
@@ -34155,17 +34303,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ **`R4b`: дом реально КОРМИТ пересборку, как только записи не стало.**
+    /// ⭐ **`R4c`: САМА СМЕРТЬ осиротила труп, и дом кормит пересборку с этого мгновения.**
     ///
-    /// Это тот самый шов, ради которого дом заведён ([`GameScene::orphaned_corpses`]): пока запись
-    /// жива, труп попадает в три сборщика обычным обходом и повторяться из дома не имеет права;
-    /// как только запись снята, всё то же самое приходит из дома. Здесь запись снимает
-    /// `disappear` — единственный путь порта, который сегодня до этого доводит (настоящая смерть
-    /// запись пока оставляет, её снимет `R4c`).
+    /// Это тот самый шов, ради которого дом заведён (`R4b`, [`GameScene::orphaned_corpses`]):
+    /// три сборщика пересборки ходят обходом общего списка, а `[ДИЗ 0x518C28..0x518C63]` смерть из
+    /// этого списка запись снимает — значит трупу больше неоткуда взяться, кроме как из дома. До
+    /// `R4c` довести до этого состояния мог только `disappear`, и тест ходил через него.
+    ///
+    /// ⛔ Дважды труп при этом не приезжает: живых тел с его номером в списке нет вовсе, так что
+    /// «два пуша на один номер рисуемого тела» невозможно по устройству, а не по фильтру.
     #[test]
-    fn once_the_record_is_gone_the_corpse_feeds_the_rebuild_from_its_home() {
-        use crate::logic::pol::world::ScriptWorld;
-
+    fn a_death_orphans_the_corpse_and_the_home_feeds_the_rebuild() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -34175,30 +34323,43 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 scene.drawn_body(number).is_some() && scene.body_pools(number).is_some()
             })
             .expect("h_house ставит рисуемое тело с набором клипов");
-        let sys_name = scene.body(index).sys_name.clone();
+        let drawn = scene.drawn_body(index).expect("тело рисуется");
         let position = scene.body(index).position;
         let facing = scene.body(index).facing_degrees;
+        assert_eq!(scene.orphaned_corpses().count(), 0, "до смерти трупов нет");
 
         scene.retire_dead_body(index, false, None);
-        // Пока запись на месте, дом молчит: иначе рендер получил бы ДВА пуша на один и тот же
-        // номер рисуемого тела.
-        assert_eq!(scene.orphaned_corpses().count(), 0);
 
-        let removed = scene.disappear(&sys_name);
-        assert!(removed > 0, "исчезновение сняло запись");
         assert!(scene.try_body(index).is_none(), "записи больше нет");
-
         assert_eq!(
             scene.orphaned_corpses().count(),
             1,
-            "теперь труп осиротел, и дом обязан его отдать — вот этот обход и есть шов `R4c`"
+            "труп осиротел смертью, а не чем-то ещё"
         );
-        // `disappear` у оригинала снимает и узел показа (`sub_5C6960` → `sub_546430`), поэтому
-        // рисовать этому трупу больше нечего — и дом честно отвечает «номера рисуемого тела нет».
-        // Всё остальное при этом на месте: место, поворот и строка клипов уцелели.
+        // Узел показа смерть НЕ снимает (`[ДИЗ 0x518C5B..0x518C63]` — между `push` и `call` пусто),
+        // поэтому номер рисуемого тела у трупа остаётся, и все три пуша пересборки его находят.
         assert_eq!(
             scene.debug_corpse_display(index),
-            vec![(None, position, facing, true)]
+            vec![(Some(drawn), position, facing, true)]
+        );
+        assert!(
+            scene
+                .all_body_transforms()
+                .iter()
+                .any(|&(instance, at, angle)| instance == drawn
+                    && at == position
+                    && angle == facing),
+            "пересборка обязана переустановить трансформ трупа — иначе фигура уедет туда, где \
+             тело стояло при загрузке"
+        );
+        assert_eq!(
+            scene
+                .all_body_transforms()
+                .iter()
+                .filter(|&&(instance, _, _)| instance == drawn)
+                .count(),
+            1,
+            "ровно один пуш на номер рисуемого тела"
         );
     }
 
@@ -34231,8 +34392,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         else {
             return;
         };
+        // ⭐ `R4c`: сдвиг считается по СПИСКУ, снятому до смерти, а не по записи трупа — записи
+        // после смерти нет вовсе, и без дома пересчитать её было бы негде.
+        let vanishing_below = drawn_bodies
+            .iter()
+            .filter(|&&(number, drawn)| {
+                drawn < corpse_drawn && scene.body(number).sys_name == victim_name
+            })
+            .count();
+        assert!(
+            vanishing_below > 0,
+            "исчезающее тело обязано стоять в плотном списке РАНЬШЕ трупа, иначе сдвигать нечего"
+        );
 
         scene.retire_dead_body(corpse_number, false, None);
+        assert!(
+            scene.try_body(corpse_number).is_none(),
+            "смерть снимает запись -- дом остаётся единственным, кто помнит номер рисуемого тела"
+        );
         assert_eq!(
             scene.debug_corpse_display(corpse_number)[0].0,
             Some(corpse_drawn)
@@ -34241,17 +34418,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let removed = scene.disappear(&victim_name);
         assert!(removed > 0);
 
-        let after_record = scene
-            .drawn_body(corpse_number)
-            .expect("труп всё ещё в записи: смерть её пока не снимает");
         assert_eq!(
             scene.debug_corpse_display(corpse_number)[0].0,
-            Some(after_record),
-            "дом обязан сдвинуться ровно так же, как запись"
-        );
-        assert!(
-            after_record < corpse_drawn,
-            "снятое тело стояло в списке РАНЬШЕ, значит хвост уехал вниз"
+            Some(corpse_drawn - vanishing_below),
+            "дом обязан сдвинуться ровно на число снятых, стоявших в списке раньше"
         );
     }
 
@@ -34279,9 +34449,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         scene.retire_dead_body(index, true, None);
 
-        assert_eq!(
-            scene.body(index).corpse,
-            Some(crate::logic::death::CorpseFate::RemovedFromScene)
+        // ⭐ `R4c`: судьбу больше не спрашивают у записи — записи нет. Видно её по следствию:
+        // разорванное тело дома не получает (`sub_546430` вместо позы №3), а вещи всё равно на
+        // земле, потому что оба обхода склада стоят ДО развилки по биту.
+        assert!(
+            scene.try_body(index).is_none(),
+            "стратегия человека отвечает 1 -- запись обязана уйти [ДИЗ 0x5823BB]"
+        );
+        assert!(
+            scene.debug_corpse_numbers().is_empty(),
+            "разорванное тело дома не получает"
         );
         assert!(
             !scene.debug_world_drops().is_empty(),
@@ -34324,13 +34501,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("h_house must place a SECOND person with a move-point balance");
         assert_ne!(victim, taker, "подбирает ДРУГОЕ тело, а не труп");
 
+        // ⭐ `R4c`: место падения снимается ДО смерти. После неё записи нет вовсе — спрашивать
+        // труп через общий список больше не у кого, и это ровно то, что задача меняет.
+        let where_it_fell = scene.body(victim).position;
+
         scene.retire_dead_body(victim, false, None);
         let on_the_ground = scene.debug_world_drops().iter().count();
         assert!(on_the_ground > 0, "смерть обязана что-то уронить");
 
         // Ставим подбирающего на тот же гекс: слот `S_GROUND` оригинала показывает ровно то, что
         // лежит под ногами.
-        let where_it_fell = scene.body(victim).position;
         scene.body_mut(taker).position = where_it_fell;
         scene.debug_set_current_mp(taker, 200);
         let carried_before = scene
@@ -34406,8 +34586,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .map(|(number, _)| number)
             .expect("h_house must place a SECOND person with a move-point balance");
-        scene.retire_dead_body(victim, false, None);
+        // ⭐ `R4c`: место падения снимается ДО смерти — записи после неё нет.
         let where_it_fell = scene.body(victim).position;
+        scene.retire_dead_body(victim, false, None);
         scene.body_mut(taker).position = where_it_fell;
         scene.debug_set_current_mp(taker, 0);
 
