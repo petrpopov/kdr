@@ -467,6 +467,32 @@ pub struct GameScene {
     /// `ScriptWorld::disappear` (`PoL::DisappearAct`, чей `sub_5C6960` и зовёт удаление из
     /// реестра, `sub_51F590`).
     entities: registry::Registry<Body>,
+    /// ⭐ **`R5.6`: обход реестра, ПЕРЕЖИВАЮЩИЙ КАДР** — пятёрка итератора `HumanPlayer`.
+    ///
+    /// `[ДИЗ 0x557576]` `sub_557510` (слот 1 второй таблицы `HumanPlayer`, приём «начался ход»)
+    /// копирует пятёрку `sub_5205F0(0x700, моя команда, 0x3B0000)` В ПОЛЯ ОБЪЕКТА — `lea ecx,
+    /// [edi+4]` при `edi = объект+8`, то есть по абсолютным смещениям `+0x0C … +0x1C`; а
+    /// `[ДИЗ 0x5570C9]` тик кадра `sub_557090` двигает её оттуда же: `lea ecx,[edi+0xC]; call
+    /// 0x513af0` при `edi = объект+0`, сверяясь с концом парой `[edi+0x18]`/`[edi+0x1C]`.
+    ///
+    /// ⇒ **ход игрока у движка — это обход реестра, растянутый по кадрам.** Ровно ради этого
+    /// [`registry::Cursor`] сделан значением (`Copy`), а не заимствующим `Iterator`: заимствуй он
+    /// реестр, полем он бы не стал.
+    ///
+    /// ⛔ **«Одна запись за кадр» — НЕВЕРНО, и порт, зашивший это, разошёлся бы.**
+    /// `[ДИЗ 0x5570FF]` и `[ДИЗ 0x557133]` — оба хвоста тела прыгают обратно на вершину цикла
+    /// `0x5570A0`. Кадр кончается только по одному из двух условий вершины: обход упёрся в конец
+    /// (`0x5570BE`) либо `sub_5AD010()` ответил «занято» (`0x5570C7`). То есть за кадр проходит
+    /// столько записей, сколько подряд НЕ породили длящегося действия. Разбор —
+    /// `docs/audit/2026-08-24-registry-08-state-bits-and-player-turn.md` §2.4.
+    ///
+    /// ⚠️ У порта длящихся реакций паники нет ни одной
+    /// ([`crate::logic::panic::PanicPlayer::busy`] — свой док), поэтому «занято» не отвечает
+    /// никогда и обход всякий раз укладывается в один кадр. Свойство «переживает кадр» при этом
+    /// перенесено устройством, а не обещанием: появится реакция — обход растянется сам.
+    ///
+    /// Между ходами и до первого хода здесь стоит [`registry::Cursor::end`] — «обходить нечего».
+    player_turn_walk: registry::Cursor,
     /// M5.9: `(entity number, that stance's pools)` waiting for the next [`Self::render`] to hand
     /// to [`GpuLevel::set_character_stance_pools_override`] -- the same
     /// "the scene decides, `render` is the only thing holding a `&mut GpuLevel`" shape
@@ -3632,6 +3658,8 @@ impl GameScene {
             grid_diagnostic,
             squad,
             entities,
+            // ⭐ `R5.6`: до первого хода игрока обходить нечего — пятёрка стоит на конце.
+            player_turn_walk: registry::Cursor::end(),
             pending_stance_pools: Vec::new(),
             unit_inv,
             // `PLAN.md` F8 ≙ `sub_547BB0`: the original has NO way to turn the markers off. Layer 2
@@ -12637,9 +12665,15 @@ impl GameScene {
                         // player is `sub_556CA0`/`sub_557090` calling `FormMgr::enter_game`
                         // (`sub_550490`). This port has one listener instead of one per seat, and
                         // dispatches on the side code the ring reports -- the same two cases.
-                        if started == turn::Side::Player {
-                            self.forms.enter_game(&mut self.screens);
-                        } else {
+                        //
+                        // ⭐ `R5.6`: ветка игрока отсюда УБРАНА — `sub_550490` («enter_game»)
+                        // зовётся не по событию, а КОГДА КОНЧИЛСЯ обход хода
+                        // (`[ДИЗ 0x5570F1..0x5570FA]` внутри `sub_557090`, и второй раз в
+                        // `sub_556CA0` для случая «отряда нет вовсе»). У порта обе двери ведут в
+                        // [`Self::visit_player_turn_walk`], и занавес поднимается там же. На
+                        // шипнутых данных это тот же самый кадр: реакций паники у порта нет, и
+                        // обход укладывается в один тик ([`Self::player_turn_walk`]).
+                        if started != turn::Side::Player {
                             self.forms.enter_hm(side, &mut self.screens);
                         }
                         self.last_progress_logged = -1.0;
@@ -12717,6 +12751,14 @@ impl GameScene {
         if let Some(progress) = self.turn_ring.current_progress() {
             self.forms.set_progress(progress);
         }
+        // ⭐ `R5.6` ≙ `HumanPlayer::tick` (`sub_557090`, слот 2 таблицы `0x693164`), который
+        // `sub_557150` дёргает КАЖДЫЙ кадр у каждого места кольца. Между ходами игрока пятёрка
+        // стоит на конце ([`Self::player_turn_walk`]), и тик тогда не делает ничего — ровно как у
+        // оригинала, где сравнение с концом на вершине цикла выходит сразу.
+        //
+        // Стоит прямо перед насосом форм, потому что `[ДИЗ 0x557138..0x557142]` `sub_54F6E0` —
+        // это хвост того же `sub_557090`, за выходом из цикла.
+        self.advance_player_turn_walk();
         self.forms.pump(self.clock_seconds, &mut self.screens);
         self.log_turn_progress();
     }
@@ -13260,6 +13302,117 @@ impl GameScene {
             restored.len(),
             self.combat_mode,
         );
+        if started == turn::Side::Player {
+            self.open_player_turn_walk();
+        }
+    }
+
+    /// ⭐ **`R5.6`, вторая половина `sub_557510`** — построить пятёрку итератора, положить её в
+    /// поле и сделать ПЕРВЫЙ шаг (`sub_556CA0`).
+    ///
+    /// `[ДИЗ 0x557555..0x55758E]`, порядок буквальный:
+    ///
+    /// ```text
+    /// 0x557555  push 0x3b0000      ; где -- не сужать
+    /// 0x55755a  push [edi-4]       ; чей -- МОЯ команда, поле объекта +4
+    /// 0x55755d  push 0x700         ; вид -- все три
+    /// 0x55756d  call 0x5205f0      ; begin
+    /// 0x557576  lea  ecx,[edi+4]   ; ...и пятёрка КОПИРУЕТСЯ В ПОЛЯ ОБЪЕКТА
+    /// 0x55758e  call 0x556ca0      ; первый шаг
+    /// ```
+    ///
+    /// Стоит ПОСЛЕ пересчёта очков хода, потому что `sub_557510` первым делом зовёт базовую
+    /// версию `sub_5573C0` (`[ДИЗ 0x557524]`), а это и есть [`Self::begin_side_turn`].
+    ///
+    /// ⚠️ Маска «чей» здесь `0x04` по той же причине, что и в [`Self::player_squad_people`]: поле
+    /// `объект+4` у `HumanPlayer` — команда игрока. Вид при этом `0x700`, а не `0x100`: обход хода
+    /// берёт и технику отряда тоже.
+    fn open_player_turn_walk(&mut self) {
+        self.player_turn_walk = self.entities.begin(
+            registry::ANY_KIND,
+            u32::from(registry::TEAM_PLAYER_SQUAD),
+            registry::ANY_PLACE,
+        );
+        // ⭐ `sub_556CA0` — тело ОДНОГО шага, ровно то же, что и в цикле кадра, только без
+        // продвижения курсора: `sub_5205F0` уже поставил его на первую подходящую запись.
+        self.visit_player_turn_walk();
+    }
+
+    /// ⭐ **`R5.6` ≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`).**
+    ///
+    /// `[ДИЗ 0x557090..0x55714C]` — цикл с вершиной `0x5570A0`:
+    ///
+    /// ```text
+    /// вершина:
+    ///   если (пятёрка == конец)   -> выход          ; 0x5570BE
+    ///   если (sub_5AD010() != 0)  -> выход          ; 0x5570C7 -- реакция ещё играет
+    ///   sub_513AF0(&пятёрка)                        ; 0x5570CC -- ОДИН шаг
+    ///   если (пятёрка == конец) { sub_550490(...,1); jmp вершина }   ; 0x5570FF
+    ///   иначе                    { тело шага;        jmp вершина }   ; 0x557133
+    /// ```
+    ///
+    /// ⛔ **Оба хвоста возвращаются на вершину**, поэтому «одна запись за кадр» — неверное чтение
+    /// (разбор в доке поля [`Self::player_turn_walk`]). Здесь повторена та же развилка, включая
+    /// то, что «занято» спрашивается ДО шага, а конец — дважды: на вершине и сразу после шага.
+    ///
+    /// Хвост `sub_54F6E0` (насос форм) у порта стоит отдельной строкой в
+    /// [`Self::pump_turn_ring`] — [`Self::forms`]`.pump`, — и повторять его здесь незачем: это тот
+    /// же единственный на кадр вызов.
+    fn advance_player_turn_walk(&mut self) {
+        loop {
+            if self.player_turn_walk.is_end() {
+                return;
+            }
+            // `sub_5AD010` — и вопрос, и отцепление: при отсутствии играющей реакции она
+            // отписывается от тела и обнуляет своё поле ([`panic::PanicPlayer::busy`]).
+            if self.panic_player.busy(false) {
+                return;
+            }
+            self.player_turn_walk.step(&self.entities);
+            self.visit_player_turn_walk();
+        }
+    }
+
+    /// Тело одного шага обхода хода — общее у `sub_556CA0` и у цикла `sub_557090`.
+    ///
+    /// `[ПСК 0x556CA0]`, 116 байт, и ровно эта же четвёрка строк стоит внутри `sub_557090`
+    /// (`[ДИЗ 0x5570F1..0x55712E]`):
+    ///
+    /// ```text
+    /// если (пятёрка == конец)  ->  sub_550490(FormMgr, 1)            ; «ход отдан игроку»
+    /// иначе                    ->  sub_5AD060(*текущая);             ; тело -- объекту паники
+    ///                              если sub_5ACFE0(): sub_550B40(FormMgr, слот5(текущая));
+    ///                              sub_5AD010();
+    /// ```
+    ///
+    /// ⭐ **Гейта «своё ли это тело» здесь НЕТ, и он больше не нужен.** [`Self::roll_panic`]
+    /// держит такой гейт как решение порта, с оговоркой «КОГО обходит `sub_556CA0`, разведкой не
+    /// закрыто». Задачей `R5.6` это закрыто: обход идёт маской `(0x700, моя команда, 0x3B0000)`,
+    /// то есть каждая выданная запись УЖЕ своя.
+    ///
+    /// ⚠️ Долг: `sub_5AD060` у оригинала зовётся ТОЛЬКО отсюда, а у порта ещё и из
+    /// [`Self::roll_panic`] («Блок F-b», решение порта — экран по попаданию). Пока обе двери
+    /// открыты, экран паники показывается чаще, чем у оригинала.
+    fn visit_player_turn_walk(&mut self) {
+        let Some(number) = self.player_turn_walk.slot() else {
+            // ⭐ `sub_550490(FormMgr, 1)` — обход кончился, занавес поднят, ход у игрока.
+            self.forms.enter_game(&mut self.screens);
+            return;
+        };
+        let state = self
+            .try_body(number)
+            .map_or(panic::PanicState::Normal, |placement| {
+                placement.panic.state()
+            });
+        // ⭐ `sub_5AD060(сущность)` — тело передано объекту паники, тот сам выбирает поведение по
+        // состоянию; ответ и есть `sub_5ACFE0` («поведение для этого вида существует»).
+        let started = self.panic_player.assign(number, state);
+        if started {
+            // ⭐ `sub_550B40(FormMgr, слот 5 сущности)` — игроку это показывают.
+            self.open_screen(crate::logic::screens::GameScreenState::Panic);
+        }
+        // ⭐ `sub_5AD010()` последней строкой шага — то самое отцепление.
+        self.panic_player.busy(false);
     }
 
     /// M7.8: fire the SELECTED body's weapon at whatever body the cursor is over.
@@ -33277,13 +33430,28 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "a corpse must not hold its side's turn"
         );
 
-        // And the refill skips it: the pool stays where death left it.
+        // И пополнение до трупа не доходит.
+        //
+        // ⭐ **`R5.5` переписал ЭТУ половину теста, и вот почему.** Прежде здесь стояло «запас
+        // остался нулевым», и держалось оно на страховке `!placement.is_gone()` внутри
+        // [`GameScene::begin_side_turn`]. У `sub_5573C0` такой страховки нет ни одной инструкции:
+        // между шагом итератора и `call 0x527570` не читается ни здоровья, ни чего-либо ещё. Чем
+        // до трупа не доходит пополнение у оригинала — тем, что труп НЕ ЛЕЖИТ В РЕЕСТРЕ: путь
+        // гибели `sub_518BC0` кончается `sub_51F590`, слот обнуляется (задача `R4c`).
+        //
+        // ⇒ измеряется теперь ровно это, и НАСТОЯЩИМ путём гибели, а не записью в запас здоровья
+        // мимо него. Верни кто-нибудь в ветку игрока обход по строке команды — и тело, снятое с
+        // реестра, снова стало бы попадать в пополнение через `PopulationPlacement`.
         scene.body_mut(player).current_mp = Some(0);
+        scene.debug_kill_body(player, None);
+        assert!(
+            scene.try_body(player).is_none(),
+            "человек, доведённый до конца пути гибели, из реестра уходит"
+        );
         scene.begin_side_turn(turn::Side::Player);
-        assert_eq!(
-            scene.body(player).current_mp,
-            Some(0),
-            "a corpse must not be handed a fresh turn's move points"
+        assert!(
+            scene.try_body(player).is_none(),
+            "пополнение хода не воскрешает снятую запись"
         );
     }
 
