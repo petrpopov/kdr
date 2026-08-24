@@ -103,6 +103,17 @@ pub struct ScriptMove {
     /// НОМЕР СУЩНОСТИ этого тела (`R4a1`) — индекс слота
     /// `crate::logic::registry::Registry`, он же ключ `crate::level::scene::GameScene::body`.
     pub body: usize,
+    /// ⭐ **`R4e`: КАКАЯ ИМЕННО прогулка — то, чем порт заменяет указатель `act+68`.**
+    ///
+    /// `[ДИЗ 0x633A11..0x633A19]` оригинал кладёт в `act+68` указатель на ходока и подписывает свой
+    /// `EntityObserver` на его код 6; `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя это поле
+    /// обнуляет, а `[ПСК 0x633AB0]` `update` возвращает походку только при `*(this+68) != 0`.
+    /// ⇒ погибший ходок походку никому не возвращает.
+    ///
+    /// У порта тело адресуется НОМЕРОМ СЛОТА, а номер переиспользуется `[ДИЗ 0x516EB7..0x516ECC]`,
+    /// поэтому одного `body` мало: сравнивать надо не номер, а прогулку. Номерок выдаёт
+    /// `GameScene::script_apply_gait` и держит `GameScene::script_move_tickets`.
+    pub ticket: u64,
     /// ≙ the act's `+60` — the gait the body had before the verb overwrote it.
     pub saved_gait: Gait,
     /// ≙ the act's `+52` — the tactical stance it had.

@@ -1135,7 +1135,7 @@ pub struct GameScene {
     /// the original's own "pick it up" seam; this port has no inventory screen and no ground-item
     /// model, so what a drop produces today is a registry entry and a log line.
     world_drops: crate::logic::death::WorldDrops<carried::Carried>,
-    /// ⭐ **`R4b`: дом трупа** — всё, что от погибшего тела останется, когда `R4c` снимет его
+    /// ⭐ **`R4b`: дом трупа** — всё, что от погибшего тела осталось после того, как `R4c` сняла его
     /// запись из общего списка.
     ///
     /// `[ДИЗ 0x518C5B..0x518C63]` смерть НЕ снимает узел показа со сцены (у `sub_50B960` и
@@ -1261,6 +1261,23 @@ pub struct GameScene {
     /// `MoveActivity`. У порта менеджеров-объектов нет — активность одна, [`Self::active_movement`],
     /// и она ничего за собой не тянет, — поэтому «что сделать по прибытии» хранится рядом с ней.
     pending_use: Option<PendingUse>,
+    /// ⭐ **`R4e`: чья прогулка идёт по этому номеру — то, чем порт заменяет УКАЗАТЕЛЬ `act+68`.**
+    ///
+    /// `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start` кладёт в `act+68` УКАЗАТЕЛЬ на ходока
+    /// и подписывает свой `EntityObserver` на его код 6; `[ДИЗ 0x6336A0..0x6336DE]` слот 1 этого
+    /// наблюдателя обнуляет `act+68`, а `[ПСК 0x633AB0]` `update` возвращает походку только при
+    /// `*(this+68) != 0`. ⇒ у оригинала «моя ли это ещё сущность» — сравнение указателей, и
+    /// переиспользованный номер на него не отвечает «да».
+    ///
+    /// ⛔ **У порта указателя нет** (тела живут в слотах реестра, номер переиспользуется), поэтому
+    /// каждая начатая прогулка получает свой номерок, и он же лежит в
+    /// [`crate::logic::pol::world::ScriptMove`]. Совпали — прогулка та же самая; не совпали или
+    /// записи нет вовсе — возвращать походку некому ([`Self::script_restore_gait`]). Снимает запись
+    /// [`Self::forget_body_number`], то есть та же дверь, что и всё остальное с ключом-номером.
+    script_move_tickets: BTreeMap<usize, u64>,
+    /// Откуда берутся номерки [`Self::script_move_tickets`]: просто следующий, никогда не
+    /// повторяется за запуск уровня.
+    next_script_move_ticket: u64,
 }
 
 /// ⭐ **E2** (была `PendingTrade`, только про прилавок): отложенное «использовать» — кто к кому
@@ -3745,6 +3762,8 @@ impl GameScene {
             // значение по умолчанию», а состояние «экран торговли открывать не с кем».
             trade_with: None,
             pending_use: None,
+            script_move_tickets: BTreeMap::new(),
+            next_script_move_ticket: 1,
             strings,
             phrases,
             // ⭐ E1: до первого `say` окна нет, и это не «пустое значение по умолчанию», а
@@ -4617,9 +4636,54 @@ impl GameScene {
     /// | дерево поведения ([`turn_ring::TurnRing::forget_body`]) | чужой лист ИИ либо «уже отходил» |
     /// | [`crate::logic::squad::SquadMember::body`] | поза чужого тела уехала бы на другую карту |
     /// | [`Self::trade_with`] | открытый экран торговли показал бы прилавок нового жильца |
+    /// | [`Self::active_shot`] (стрелок) | остаток очереди пуль стрелял бы из нового жильца |
+    /// | [`Self::pending_shot_action`] | разовый заказ клипа выстрела уехал бы новому жильцу |
+    /// | [`Self::active_rotation`] | новый жилец крутился бы и платил за это своими очками хода |
+    /// | [`Self::active_movement`] | новый жилец продолжал бы чужой маршрут |
+    /// | [`Self::pending_use`] (оба номера) | подход открыл бы прилавок чужого тела |
+    /// | [`Self::script_move_tickets`] | скриптовая походка прежнего жильца легла бы на нового |
+    /// | [`Self::cursor_pick_dirty`] | кэш наведения показывал бы подсказку над исчезнувшим телом |
     ///
     /// [`Self::selected`] чистится отдельно, у своего вызывающего: там не множество, а один номер,
     /// и его сброс — часть самого глагола ([`GameScene::disappear`]).
+    ///
+    /// # ⭐ `R4e`: четыре хранилища, до которых дверь не дотягивалась
+    ///
+    /// **Стрелок ([`Self::active_shot`]) — у оригинала УКАЗАТЕЛЬ, и это не перенесённый дефект, а
+    /// свой.** `[ДИЗ 0x5BA702..0x5BA712]` очередь пуль (`sub_5BA6B0`) каждый тик спрашивает
+    /// `push ebx; call 0x523a40` и при отказе делает `cmove ebx, ecx` — обнуляет исполнителя;
+    /// `[ДИЗ 0x523A90: cmp esi, [edx]]` сам `sub_523A40` ищет в реестре ИМЕННО ЭТОТ УКАЗАТЕЛЬ, так
+    /// что слот, занятый кем-то другим, честно отвечает «мёртв». ⇒ у оригинала остаток очереди на
+    /// переиспользованном номере никуда не уезжает, а у порта уехал бы: [`ActiveShot`] держит
+    /// стрелка номером. Номером у оригинала держится ТОЛЬКО цель записи очереди вида 3
+    /// (`[ДИЗ 0x5BA715: cmp [edi+0x50], 3]`, `[ДИЗ 0x5BA71B: push [edi+0x3c]]` → `sub_515C40`,
+    /// проверка лишь «слот не пуст») — вот ЭТО перенесённый дефект, и цель здесь нарочно не
+    /// трогается.
+    ///
+    /// **Скриптовое движение живёт вне сцены, и дверь до него дотянулась.** `[ДИЗ 0x633A11..0x633A19]`
+    /// `PoL::MovePersonAct::start` подписывает свою вторую базу (`EntityObserver`, `act+8`) на
+    /// САМОГО ходока с кодом **6** (`lea eax,[esi+8]; push 6; push eax; call 0x514900`), а
+    /// `[ДИЗ 0x518BD0..0x518BD8]` выбывание сущности рассылает код 6 её же подписчикам. Слот 1
+    /// этого наблюдателя `[ДИЗ 0x6336A0..0x6336DE]` отписывается и **обнуляет `act+68`/`act+72`** —
+    /// свои ссылки на ходока; а `[ПСК 0x633AB0]` `update` восстанавливает походку только внутри
+    /// `if (*(this+68) != 0)`. ⇒ у оригинала походка погибшего НЕ возвращается никому.
+    ///
+    /// ⛔ **Рассылкой это перенести нельзя, и вот почему.** Порт-сторона акта сидит в очереди
+    /// кампании ([`crate::logic::pol::runtime`]), а очередь эта — заимствование на время тика:
+    /// `disappear` вызывается ИЗ неё, и второе `runtime::with` изнутри неё роняет игру
+    /// (`with` документирован как неперевходимый). Поэтому гашение стоит на стороне сцены, в
+    /// [`Self::script_move_tickets`]: акт возвращает походку не сам, а через
+    /// [`Self::script_restore_gait`], и вот у неё-то право это сделать здесь и отбирают. Наблюдаемо
+    /// это то же самое, что обнулённый `act+68` — походку не получает никто.
+    ///
+    /// **[`Self::pending_use`] и [`Self::active_rotation`]** — порт-сторонние (у оригинала это поля
+    /// `EntityUseManager` и `RotateActivity`, и оба объекта умирают вместе с сущностью), поэтому
+    /// снимаются здесь по общему правилу двери.
+    ///
+    /// **[`Self::cursor_pick_dirty`]** — кэш, а не память: `[ДИЗ 0x5208F0]` трассировка оригинала
+    /// идёт ОБХОДОМ реестра и кэша не имеет вовсе, так что у него ответ протухнуть не может.
+    /// У порта — может, и до первого движения мыши владелец видел бы подсказку над телом, которого
+    /// в реестре уже нет.
     fn forget_body_number(&mut self, number: usize) {
         self.facing_pushes.remove(&number);
         self.refused_selection_diagnostics.remove(&number);
@@ -4642,6 +4706,56 @@ impl GameScene {
         if self.trade_with == Some(number) {
             self.trade_with = None;
         }
+        // ⭐ `R4e`, пункт 1: СТРЕЛОК. Цель записи очереди остаётся номером нарочно — см. док.
+        if self
+            .active_shot
+            .as_ref()
+            .is_some_and(|shot| shot.activity.shooter == number)
+        {
+            self.active_shot = None;
+        }
+        // Разовый пуш той же очереди ([`Self::pending_shot_action`]): он адресован НОМЕРУ, а номер
+        // сейчас уйдёт. Снимается отдельной проверкой, а не внутри ветки выше: пуш переживает свою
+        // очередь на кадр — его потребляет [`Self::render`], — и завязывать одно на другое значило
+        // бы держать в голове их порядок.
+        if self
+            .pending_shot_action
+            .is_some_and(|(index, _)| index == number)
+        {
+            self.pending_shot_action = None;
+        }
+        // ⭐ `R4e`, пункт 4: поворот. `Self::advance_active_rotation` списывает очки хода тому, чей
+        // номер здесь записан, — то есть новому жильцу слота.
+        if self
+            .active_rotation
+            .as_ref()
+            .is_some_and(|rotation| rotation.index == number)
+        {
+            self.active_rotation = None;
+        }
+        // ⭐ `R4e`: и ходьба. Смерть гасит её у себя (там же взводится разовый `Action::Stay`), а
+        // вот `disappear` до `R4e` не гасил ничем: маршрут прежнего жильца доехал бы новому.
+        if self
+            .active_movement
+            .as_ref()
+            .is_some_and(|active| active.index == number)
+        {
+            self.active_movement = None;
+        }
+        // ⭐ `R4e`, пункт 3: подход. Держит ДВА номера, и наследование любого из них открывает
+        // прилавок чужого тела.
+        if self
+            .pending_use
+            .is_some_and(|pending| pending.actor == number || pending.target == number)
+        {
+            self.pending_use = None;
+        }
+        // ⭐ `R4e`, пункт 2: скриптовое движение. Само сохранённое значение лежит в акте, ВНЕ
+        // сцены, — но возвращает его сцена, и здесь у неё отбирают право это сделать.
+        self.script_move_tickets.remove(&number);
+        // ⭐ `R4e`, пункт 5: кэш наведения. Без этого подсказка над свежим трупом висела бы до
+        // первого движения мыши.
+        self.cursor_pick_dirty = true;
     }
 
     /// ⭐ **`R4a1b`: приём в отряд игрока — ОДНА дверь, и она правит оба места разом.**
@@ -5234,10 +5348,14 @@ impl GameScene {
         let mut occupancy = vec![None; grid.hexes.len()];
         for (index, placement) in self.bodies() {
             // M7.6: a corpse does not block a route. The original walks over its dead -- and this
-            // port must not let a body killed in a doorway seal a level shut. ⚠️ It still stands
-            // where it fell: nothing here removes the body or drops its loot
-            // (`crate::logic::death::corpse_fate` is written and NOT wired), so the visible model
-            // stays upright on that hex.
+            // port must not let a body killed in a doorway seal a level shut.
+            //
+            // ⭐ `R4e`: подпись переписана, прежняя протухла. После `R4c` обычная смерть СНИМАЕТ
+            // запись, вещи роняет (`crate::logic::death::die_over_hex`), а труп переезжает в свой
+            // дом (`Self::corpses`) — то есть до этого обхода мёртвое тело обычно уже не доходит.
+            // Проверка тем не менее нужна и не является перестраховкой: `[ДИЗ 0x582164: xor al,al]`
+            // `FeralCarDeathStrategy` отвечает `0`, и ТАКАЯ сущность после гибели в реестре
+            // остаётся — вот её этот обход и обязан пропустить.
             if placement.is_gone() {
                 continue;
             }
@@ -11141,11 +11259,17 @@ impl GameScene {
         gait: crate::logic::pol::world::MoveGait,
     ) -> Option<crate::logic::pol::world::ScriptMove> {
         let placement = self.try_body(body)?;
+        // ⭐ `R4e`: номерок прогулки ≙ указатель `act+68` `[ДИЗ 0x633A11]`. См.
+        // [`Self::script_move_tickets`].
+        let ticket = self.next_script_move_ticket;
         let saved = crate::logic::pol::world::ScriptMove {
             body,
+            ticket,
             saved_gait: placement.gait,
             saved_stance: placement.stance,
         };
+        self.next_script_move_ticket += 1;
+        self.script_move_tickets.insert(body, ticket);
         let (want_gait, want_stance) = gait.parameters();
         self.write_movement_parameters(body, want_gait, want_stance);
         Some(saved)
@@ -11153,8 +11277,20 @@ impl GameScene {
 
     /// ⭐ **Task D1**: the mirror of [`Self::script_apply_gait`], run from the act's `update` in the
     /// frame the walk stops.
-    fn script_restore_gait(&mut self, body: usize, saved: crate::logic::pol::world::ScriptMove) {
-        self.write_movement_parameters(body, saved.saved_gait, saved.saved_stance);
+    ///
+    /// ⛔ **`R4e`: ходока, который выбыл из игры, здесь больше нет — и походку не получает никто.**
+    /// `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя акта обнуляет `act+68` при коде 6, а
+    /// `[ПСК 0x633AB0]` `update` восстанавливает три параметра только внутри
+    /// `if (*(this+68) != 0)`. Номерок ([`Self::script_move_tickets`]) — то же условие, выраженное
+    /// тем, что у порта есть вместо указателя: номер слота освобождается и достаётся новому телу
+    /// `[ДИЗ 0x516EB7..0x516ECC]`, и без этой проверки скриптовая походка погибшего легла бы на
+    /// нового жильца.
+    fn script_restore_gait(&mut self, saved: crate::logic::pol::world::ScriptMove) {
+        if self.script_move_tickets.get(&saved.body) != Some(&saved.ticket) {
+            return;
+        }
+        self.script_move_tickets.remove(&saved.body);
+        self.write_movement_parameters(saved.body, saved.saved_gait, saved.saved_stance);
     }
 
     /// The two raw setters, `sub_545F70` (gait, `GraphHuman+44`) and `sub_545FC0` (tactical stance,
@@ -12549,6 +12685,32 @@ impl GameScene {
     /// the original's own configurator does -- it hangs off the turn-start event.
     pub fn debug_set_hidden_movement(&mut self, checkboxes: u32) {
         self.hidden_movement_checkboxes = checkboxes;
+    }
+
+    /// ⭐ `R4e` test/capture seam: завести настоящий поворот через [`Self::queue_rotation`], тем же
+    /// путём, каким его заводит ИИ перед выстрелом, — без подбора цели и без хода стороны.
+    ///
+    /// Существует по той же причине, что [`Self::debug_fire_between`]: проверке нужна ДЛИННАЯ
+    /// деятельность на настоящих кадрах, а весь путь «сдать ход, дождаться, пока сторона ИИ
+    /// захочет повернуться именно это тело» к делу не относится и от карты к карте разный.
+    ///
+    /// ⚠️ Адресов оригинала здесь нарочно нет: они стоят у [`Self::queue_rotation`], и повтор
+    /// завёл бы вторую запись реестра соответствий без вызывающих (инвариант 4 `HANDOFF.md`).
+    pub fn debug_turn_body(&mut self, body: usize, target_facing: f32) -> bool {
+        self.queue_rotation(body, target_facing, activity::MASK_ROTATE_AIM)
+    }
+
+    /// ⭐ `R4e` test seam: КОГО крутит поворот, идущий прямо сейчас.
+    #[must_use]
+    pub fn debug_turning_body(&self) -> Option<usize> {
+        self.active_rotation.as_ref().map(|rotation| rotation.index)
+    }
+
+    /// ⭐ `R4e` test seam: кто к кому идёт прямо сейчас — оба номера [`Self::pending_use`].
+    #[must_use]
+    pub fn debug_pending_use(&self) -> Option<(usize, usize)> {
+        self.pending_use
+            .map(|pending| (pending.actor, pending.target))
     }
 
     /// M7.4: what the hidden-movement matcher sees when it looks at this body.
@@ -13999,6 +14161,17 @@ impl GameScene {
     #[must_use]
     pub fn debug_shot_target(&self) -> Option<ShootTarget> {
         self.active_shot.as_ref().map(|shot| shot.activity.target)
+    }
+
+    /// ⭐ `R4e` test seam: КТО стреляет прямо сейчас.
+    ///
+    /// Отдельно от [`Self::debug_shot_playing`] потому, что проверка про переиспользованный номер
+    /// спрашивает именно «чей это выстрел», а не «идёт ли выстрел»: пока стрелок держался номером,
+    /// остаток очереди на освободившемся слоте уезжал новому жильцу, и «выстрел идёт» было бы
+    /// зелёным и до правки. Разбор — дока [`Self::forget_body_number`].
+    #[must_use]
+    pub fn debug_shot_shooter(&self) -> Option<usize> {
+        self.active_shot.as_ref().map(|shot| shot.activity.shooter)
     }
 
     /// M11-fix wave 3: the world point a throw or a shot is aimed at when the target is a BODY --
@@ -15582,8 +15755,14 @@ impl GameScene {
     /// вызывающих `sub_518BC0` заходит сюда **безусловно и с полным запасом здоровья**:
     /// `sub_631170`, скриптовое «убить сущность по системному имени»
     /// (`docs/audit/2026-08-23-registry-04-death.md` §4). Поставь здесь гейт по здоровью — и этот
-    /// путь перестал бы работать. Оттого и [`Self::debug_kill_body`] запас здоровья не трогает:
-    /// он повторяет именно эту, скриптовую, дверь.
+    /// путь перестал бы работать.
+    ///
+    /// ⚠️ **`R4e`: у порта этой скриптовой двери НЕТ, и раньше здесь стояло обратное.**
+    /// `ActVerbKind::Kill` только разбирается (`logic::pol::parse`, `logic::pol::act::verb_keyword`)
+    /// и никем не исполняется — исполнителя `sub_631170` порт не переносил. Поэтому
+    /// [`Self::debug_kill_body`] не «повторяет скриптовую дверь», а СТОИТ ВМЕСТО неё: запас
+    /// здоровья он не трогает по той же причине, по какой его не трогает `sub_631170`, но живого
+    /// вызывающего у этого пути в порту пока ни одного.
     ///
     /// # Что становится видно игроку, и чего требует оригинал
     ///
@@ -18468,7 +18647,7 @@ impl GameScene {
         // ⭐ `R4b`: сдвиг доходит и до ТРУПОВ. Их номер рисуемого тела указывает в тот же плотный
         // список, и без этой петли фигура трупа после каждого `disappear` получала бы чужой
         // трансформ — а `Scripts/acts/_bus_turn.act` делает `disappear` каждый ход. Записи у
-        // трупа своей нет и после `R4c` не будет, так что пересчитать её негде, кроме как здесь.
+        // трупа своей нет (`R4c` её и сняла), так что пересчитать её негде, кроме как здесь.
         for corpse in self.corpses.iter_mut() {
             let display = corpse.display_mut();
             let Some(instance) = display.drawn else {
@@ -19403,7 +19582,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // movement snapshot, no measurable clip speed --- the parameters go straight back, so a
         // body that could not be walked is not left crouching for the rest of the level.
         if !self.start_move_along(body, &path, activity::MASK_MOVE_SCRIPT) {
-            self.script_restore_gait(body, saved);
+            self.script_restore_gait(saved);
             return None;
         }
         Some(saved)
@@ -19425,7 +19604,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// `sub_545F70`/`sub_545FC0`/`sub_5460C0` with the act's own saved `+52/+56/+60`, then the
     /// activity is released.
     fn script_move_finish(&mut self, handle: crate::logic::pol::world::ScriptMove) {
-        self.script_restore_gait(handle.body, handle);
+        self.script_restore_gait(handle);
         eprintln!(
             "kdr level {}: script move of body #{} finished on hex {}",
             self.level_name,
@@ -20842,7 +21021,7 @@ impl Body {
 /// | 7 | спрайты событийных эффектов | `set_event_effect_sprites` | каждый кадр | не нужно, по той же причине |
 /// | 8 | интерфейс (HUD, панель, курсор) | `set_ui` | каждый кадр | не нужно |
 /// | 9 | занавес | `set_curtain` | каждый кадр | не нужно |
-/// | 10 | скорость анимации | `set_anispeed` | ТОЛЬКО в ветке сборки | ✅ по построению |
+/// | 10 | скорость анимации | `set_anispeed` | **каждый кадр** (`R4e`) | не нужно: следующий кадр ставит заново |
 ///
 /// Что было бы, застигни пересборка каждый из них в середине: `1`–`3` до раунда 7/`L15` роняли
 /// фигуру в точку загрузки, ставили её из приседа и возвращали в руку предмет времён загрузки;
@@ -20850,11 +21029,13 @@ impl Body {
 /// ничего, потому что это не разовые пуши, а содержимое кадра. Пункт `4` терял клип: у ходока это
 /// незаметно (ходьба пушит движение каждый кадр), у выстрела, боли и смерти — заметно.
 ///
-/// ⚠️ **Пункт `10` — отдельный дефект, найденный этой переписью и НЕ чинимый здесь.** Живое
-/// изменение ползунка скорости анимации ([`GameScene::set_anispeed`]) пишет только поле сцены;
-/// единственный вызывающий `GpuLevel::set_anispeed` стоит в ветке СБОРКИ, так что до рендера новая
-/// скорость доезжает не раньше следующей пересборки уровня. Записано в
-/// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+/// ⭐ **Пункт `10` — дефект, найденный этой переписью и закрытый задачей `R4e`.** Живое изменение
+/// ползунка скорости анимации ([`GameScene::set_anispeed`]) писало только поле сцены, а
+/// единственный вызывающий `GpuLevel::set_anispeed` стоял в ветке СБОРКИ: тело шагало с новой
+/// скоростью, а ноги перебирали со старой до следующей пересборки уровня. Теперь скорость
+/// сообщается КАЖДЫЙ кадр — так же, как у оригинала её каждый раз перечитывают из глобалов
+/// `dword_70C378`/`dword_6F1EAC` (`0x441FE4`, `0x4423B0`, `0x455933`), — и пункт перешёл в ту же
+/// группу, что `6`–`9`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayingAction {
     /// Строка матрицы клипов ≙ маска `+0x158`.
@@ -24791,6 +24972,21 @@ impl GpuScene for GameScene {
                     return;
                 }
             }
+        }
+        // ⭐ **`R4e`, пункт 10: скорость анимации доезжает до рендера СРАЗУ, а не со следующей
+        // пересборкой.** До этой правки `GpuLevel::set_anispeed` звался только в ветке сборки выше,
+        // и живое движение ползунка ([`Self::set_anispeed`], [`Self::refresh_live_settings`]) меняло
+        // одну половину из двух: логика пересчитывала скорость шага сразу, рендер узнавал позже —
+        // тело шагало с новой скоростью, а ноги перебирали со старой.
+        //
+        // Чинится не разовым пушем, а сообщением КАЖДЫЙ КАДР, и это ближе к оригиналу, чем пуш:
+        // у движка `anispeed` вообще не состояние прохода, а два глобала (`dword_70C378`,
+        // `dword_6F1EAC`), которые перечитывает каждый `Person`/`Vehicle` (`0x441FE4`, `0x4423B0`) и
+        // каждая выборка клипа (`0x455933 mulss xmm0, [0x6f1eac]`). Стоит рядом с прочими
+        // «содержимое кадра, а не разовый пуш» строками таблицы [`PlayingAction`], пункты 6–9.
+        let anispeed = self.anispeed;
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_anispeed(anispeed);
         }
         // M5.4 CRITICAL FIX: the ONE authoritative refresh point -- see
         // `Self::cursor_pick_dirty`'s own doc for the full list of sites that can set it, and why

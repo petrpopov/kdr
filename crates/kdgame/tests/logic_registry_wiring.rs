@@ -978,3 +978,409 @@ fn a_number_freed_by_a_death_does_not_hand_the_squad_member_to_its_new_tenant() 
         scene.body(number).sys_name
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// ⭐ `R4e`: четыре хранилища, до которых единая дверь `GameScene::forget_body_number` не
+// дотягивалась. Класс дефекта тот же, что у `R4a2b`/`R4c`, и проверки построены так же: номер
+// освобождает НАСТОЯЩИЙ глагол `disappear` из очереди актов, а занимает его настоящий `spawnz`.
+//
+// Особый случай — стрелок. `[ДИЗ 0x5BA702..0x5BA712]` очередь пуль оригинала (`sub_5BA6B0`)
+// каждый тик спрашивает `sub_523A40` про исполнителя и обнуляет его при отказе, а
+// `[ДИЗ 0x523A90: cmp esi, [edx]]` эта проверка ищет в реестре ИМЕННО ЭТОТ УКАЗАТЕЛЬ. То есть у
+// оригинала стрелок на переиспользованном номере не находится, и наследовать нечего. Номером
+// держится только цель записи вида 3 (`[ДИЗ 0x5BA71B]`) — вот ТО перенесённый дефект, и его
+// проверки ниже нарочно не трогают.
+// ---------------------------------------------------------------------------------------------
+
+/// Тело, которое согласится выстрелить в кого-нибудь на этой карте, среди носителей `sys_id`.
+///
+/// Перебор идёт настоящей фабрикой выстрела (`GameScene::debug_fire_between`) и после каждой
+/// пробы откатывает и здоровье цели, и сам выстрел: иначе первая же проба съела бы патроны.
+fn a_shooter_named(scene: &mut GameScene, sys_id: &str) -> Option<(usize, usize)> {
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let shooters: Vec<usize> = numbers
+        .iter()
+        .copied()
+        .filter(|&number| scene.body(number).sys_name == sys_id)
+        .collect();
+    for shooter in shooters {
+        for target in numbers.iter().copied() {
+            if shooter == target || scene.body(target).health.is_none() {
+                continue;
+            }
+            let full = scene.body(target).health;
+            scene.body_mut(shooter).current_mp = Some(500);
+            let fired = scene.debug_fire_between(shooter, target);
+            scene.debug_finish_shot();
+            scene.body_mut(target).health = full;
+            if fired {
+                return Some((shooter, target));
+            }
+        }
+    }
+    None
+}
+
+/// ⭐ **Новый жилец номера НЕ получает остаток очереди выстрела прежнего.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `active_shot` держал стрелка НОМЕРОМ и в
+/// `forget_body_number` не входил, так что после `disappear` очередь пуль продолжала идти, а как
+/// только слот занимал новый жилец — шла уже от его имени, его же клипами и его же патронами.
+/// У оригинала так быть не может: `[ДИЗ 0x5BA703: call 0x523a40]` исполнитель проверяется ПО
+/// УКАЗАТЕЛЮ (`[ДИЗ 0x523A90: cmp esi, [edx]]`), и переиспользованный слот содержит другой
+/// указатель.
+///
+/// Глаголы настоящие: выстрел заводит `fire_between` (та же дверь, в которую заходят клавиша и
+/// ИИ), номер освобождает `disappear` из очереди актов, занимает — `spawnz`.
+///
+/// ⚠️ **Мгновение мерится ДВАЖДЫ, и порядок здесь — половина проверки.** Первая половина ловит
+/// кадр, на котором номер ОСВОБОДИЛСЯ, и сторожит, что до него выстрел ещё шёл: очередь пуль
+/// конечна, и проверка, дождавшаяся нового жильца, была бы зелёной просто потому, что стрелять
+/// давно перестали (так и вышло на первой редакции — мутация «не гасить стрелка» её не покраснила).
+/// Вторая половина смотрит уже на нового жильца. `sscene` идёт без `wait`: очередь актов должна
+/// успеть снять тело, пока выстрел жив.
+#[test]
+fn a_number_freed_mid_burst_does_not_hand_the_shot_to_its_new_tenant() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4e_shot = context(h_house,0) : r4e_shot_act.\n\
+         r4e_shot_act = sscene(disappear(player) & spawnz(specops)).\n",
+    ) else {
+        return;
+    };
+    let Some((shooter, target)) = a_shooter_named(&mut scene, "player") else {
+        eprintln!("skip: `player` на h_house не выстрелил ни в кого");
+        return;
+    };
+    let full = scene.body(target).health;
+    scene.body_mut(shooter).current_mp = Some(500);
+    assert!(
+        scene.debug_fire_between(shooter, target),
+        "та же пара обязана выстрелить второй раз"
+    );
+    assert_eq!(
+        scene.debug_shot_shooter(),
+        Some(shooter),
+        "выстрел не начался -- проверка мерила бы пустоту"
+    );
+
+    // Половина 1: кадр, на котором `disappear` освободил номер.
+    let mut freed = false;
+    let mut was_shooting_before_release = false;
+    for _ in 0..400 {
+        let shooting = scene.debug_shot_shooter() == Some(shooter);
+        run_frames(&mut scene, 1);
+        // Цель держится живой: её смерть освободила бы ЕЁ номер и увела бы проверку в сторону.
+        if scene.try_body(target).is_some() {
+            scene.body_mut(target).health = full;
+        }
+        if scene.try_body(shooter).is_none() {
+            freed = true;
+            was_shooting_before_release = shooting;
+            break;
+        }
+    }
+    assert!(freed, "`disappear` так и не освободил номер #{shooter}");
+    assert!(
+        was_shooting_before_release,
+        "выстрел кончился РАНЬШЕ, чем номер освободился: проверять нечего"
+    );
+    assert_eq!(
+        scene.debug_shot_shooter(),
+        None,
+        "очередь выстрела пережила снятие записи стрелка"
+    );
+
+    // Половина 2: номер занял новый жилец.
+    let mut retaken = false;
+    for _ in 0..200 {
+        run_frames(&mut scene, 1);
+        if scene.try_body(target).is_some() {
+            scene.body_mut(target).health = full;
+        }
+        if scene.try_body(shooter).is_some() {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{shooter} так и не достался новому телу: проверять нечего"
+    );
+    assert_ne!(
+        scene.debug_shot_shooter(),
+        Some(shooter),
+        "очередь выстрела осталась на номере #{shooter}, за которым теперь стоит {:?}: стрелять \
+         начнёт новый жилец слота",
+        scene.body(shooter).sys_name
+    );
+}
+
+/// ⭐ **Новый жилец номера НЕ докручивает поворот прежнего и не платит за него.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `active_rotation` не гасился ни смертью, ни
+/// исчезновением, хотя соседний `active_movement` смерть гасила. `advance_active_rotation` крутит
+/// и билит по номеру, то есть новому жильцу слота доставался чужой доворот и чужой счёт очков
+/// хода.
+///
+/// ⚠️ Мгновение мерится дважды, по той же причине и тем же порядком, что у проверки выстрела:
+/// поворот конечен, и проверка, дождавшаяся нового жильца, была бы зелёной просто оттого, что
+/// крутить давно перестали.
+#[test]
+fn a_number_freed_mid_turn_does_not_hand_the_rotation_to_its_new_tenant() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4e_turn = context(h_house,0) : r4e_turn_act.\n\
+         r4e_turn_act = sscene(disappear(player) & spawnz(specops)).\n",
+    ) else {
+        return;
+    };
+    let number = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "player")
+        .map(|(number, _)| number)
+        .expect("на `h_house` стоит тело `player`");
+    scene.body_mut(number).current_mp = Some(500);
+    let facing = scene.body(number).facing_degrees.to_radians() + std::f32::consts::PI;
+    assert!(
+        scene.debug_turn_body(number, facing),
+        "поворот не завёлся -- проверка мерила бы пустоту"
+    );
+    assert_eq!(scene.debug_turning_body(), Some(number));
+
+    // Половина 1: кадр, на котором `disappear` освободил номер.
+    let mut freed = false;
+    let mut was_turning_before_release = false;
+    for _ in 0..400 {
+        let turning = scene.debug_turning_body() == Some(number);
+        run_frames(&mut scene, 1);
+        if scene.try_body(number).is_none() {
+            freed = true;
+            was_turning_before_release = turning;
+            break;
+        }
+    }
+    assert!(freed, "`disappear` так и не освободил номер #{number}");
+    assert!(
+        was_turning_before_release,
+        "поворот кончился РАНЬШЕ, чем номер освободился: проверять нечего"
+    );
+    assert_eq!(
+        scene.debug_turning_body(),
+        None,
+        "поворот пережил снятие записи тела"
+    );
+
+    // Половина 2: номер занял новый жилец.
+    let mut retaken = false;
+    for _ in 0..200 {
+        run_frames(&mut scene, 1);
+        if scene.try_body(number).is_some() {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{number} так и не достался новому телу: проверять нечего"
+    );
+    assert_ne!(
+        scene.debug_turning_body(),
+        Some(number),
+        "поворот остался на номере #{number}, за которым теперь стоит {:?}: крутить и платить \
+         будет новый жилец слота",
+        scene.body(number).sys_name
+    );
+}
+
+/// ⭐ **Новый жилец номера НЕ наследует подход «использовать» — ни как идущий, ни как цель.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `pending_use` держит ДВА номера и в
+/// `forget_body_number` не входил вовсе (соседнее по смыслу `trade_with` входило — асимметрия без
+/// обоснования). Убитый в пути торговец освобождает номер, новый жилец его занимает, и подход по
+/// прибытии открывает прилавок ЧУЖОГО тела.
+///
+/// Карта — `h_house`: отряд игрока есть на ней при фазе `0`, а на `china_town` при той же фазе
+/// героев ноль (`entering level china_town phase 0 with 0 hero(es)`), и выделять было бы некого.
+/// Подход заводит настоящая дверь `start_use_approach` (левый клик по телу), номер освобождает
+/// настоящий `disappear`, занимает — настоящий `spawnz`.
+///
+/// ⚠️ **Разведочный проход обязателен, и вот почему.** Кампания читается на ВХОДЕ в уровень,
+/// значит имя снимаемого тела надо знать до загрузки; а к кому боец вообще может подойти, решает
+/// проходимость карты (`use_approach_goal` + волна `PassField`), то есть узнать это можно только
+/// на загруженной карте. Отсюда два прохода: первый ищет пару, второй меряет.
+#[test]
+fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
+    // --- проход 1: к кому боец `h_house` вообще может подойти -----------------------------------
+    let Some(mut probe) = h_house() else {
+        return;
+    };
+    let Some(probe_hero) = probe.squad().members.first().and_then(|member| member.body) else {
+        eprintln!("skip: на h_house отряду не выдано тело");
+        return;
+    };
+    probe.body_mut(probe_hero).current_mp = Some(500);
+    assert!(
+        probe.debug_select(probe_hero),
+        "боец обязан выделиться -- иначе клик по телу не пойдёт"
+    );
+    let candidates: Vec<(usize, String)> = probe
+        .bodies()
+        .map(|(number, placement)| (number, placement.sys_name.clone()))
+        .collect();
+    let mut victim = None;
+    for (number, sys_name) in candidates {
+        if number == probe_hero || sys_name.is_empty() {
+            continue;
+        }
+        probe.debug_use_body(number);
+        if probe
+            .debug_pending_use()
+            .is_some_and(|(_, target)| target == number)
+        {
+            victim = Some(sys_name);
+            break;
+        }
+    }
+    let Some(victim) = victim else {
+        eprintln!("skip: на h_house боец не может подойти ни к кому");
+        return;
+    };
+
+    // --- проход 2: та же карта, но кампания снимает именно это имя -------------------------------
+    // Спавнов пять — те же, что у шипнутой вступительной сцены: `disappear` может унести НЕСКОЛЬКО
+    // тел одного имени, и заполнять надо все дырки, иначе нужный номер останется свободным.
+    let source = format!(
+        "strigger r4e_use = context(h_house,0) : r4e_use_act.\n\
+         r4e_use_act = sscene(wait(1) & disappear({victim}) & spawnz(specops) & spawnz(specops_1) \
+         & spawnz(specops_2) & spawnz(specops_3) & spawnz(armored_vechicle)).\n"
+    );
+    let Some(mut scene) = level_with_campaign("h_house", &source) else {
+        return;
+    };
+    let hero = scene
+        .squad()
+        .members
+        .first()
+        .and_then(|member| member.body)
+        .expect("отряд игрока на h_house");
+    scene.body_mut(hero).current_mp = Some(500);
+    assert!(scene.debug_select(hero));
+    let target = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == victim)
+        .map(|(number, _)| number)
+        .expect("тело, найденное разведочным проходом, стоит и здесь");
+    scene.debug_use_body(target);
+    assert_eq!(
+        scene.debug_pending_use(),
+        Some((hero, target)),
+        "подход завёлся не на тех телах -- дальше мерили бы не то"
+    );
+
+    let mut retaken = false;
+    for _ in 0..300 {
+        run_frames(&mut scene, 1);
+        if scene
+            .try_body(target)
+            .is_some_and(|placement| placement.sys_name != victim)
+        {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{target} так и не достался новому телу: проверять нечего"
+    );
+    assert_eq!(
+        scene.debug_pending_use().map(|(_, target)| target),
+        None,
+        "подход остался нацелен на номер #{target}, за которым теперь стоит {:?}: по прибытии \
+         откроется прилавок нового жильца слота",
+        scene.body(target).sys_name
+    );
+}
+
+/// ⭐ **Новому жильцу номера НЕ возвращают походку и стойку прежнего.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `script_restore_gait` писала три параметра по НОМЕРУ и
+/// безусловно. Скриптовая прогулка сохраняет походку и стойку тела в самом акте, а возвращает их
+/// на первом же кадре после того, как прогулка кончилась, — и если к этому мгновению номер уже
+/// занял новый жилец, стойку прежнего надевали на него.
+///
+/// У оригинала этого быть не может: `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start`
+/// подписывает свою вторую базу (`EntityObserver`) на САМОГО ходока с кодом 6, а
+/// `[ДИЗ 0x518BD0..0x518BD8]` выбывание сущности этот код и рассылает; слот 1 наблюдателя
+/// `[ДИЗ 0x6336A0..0x6336DE]` обнуляет `act+68`, и `[ПСК 0x633AB0]` `update` восстанавливает
+/// параметры только при `*(this+68) != 0`.
+///
+/// Стойку прежнего жильца ставит НАСТОЯЩАЯ дверь приседа (`GameScene::set_stance`, `sub_545FC0`),
+/// прогулку — настоящий глагол `walk`, снятие и повторную выдачу номера — `disappear`/`spawnz`.
+#[test]
+fn a_number_freed_mid_script_walk_does_not_hand_the_gait_to_its_new_tenant() {
+    use kdgame::logic::movepoints::Stance;
+
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4e_walk = context(h_house,0) : r4e_walk_act.\n\
+         r4e_walk_act = sscene((walk(player,28,36) | (wait(1) & disappear(player) & \
+         spawnz(specops)))).\n",
+    ) else {
+        return;
+    };
+    let number = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "player")
+        .map(|(number, _)| number)
+        .expect("на `h_house` стоит тело `player`");
+    scene.body_mut(number).current_mp = Some(500);
+    if scene.set_stance(number, Stance::Crouch).is_none() {
+        eprintln!("skip: на h_house нет `unit_inv.txt`, приседать нечем");
+        return;
+    }
+    assert!(
+        scene.body(number).stance.is_crouching(),
+        "тело не присело -- сохранять акту будет нечего, и проверка станет пустой"
+    );
+
+    // Прогулка обязана НАЧАТЬСЯ: она и есть то, что кладёт присед в акт.
+    let mut walking = false;
+    for _ in 0..120 {
+        run_frames(&mut scene, 1);
+        if !scene.body(number).stance.is_crouching() {
+            walking = true;
+            break;
+        }
+    }
+    assert!(
+        walking,
+        "скриптовая прогулка так и не переписала стойку -- сохранять было нечего"
+    );
+
+    let mut retaken = false;
+    for _ in 0..400 {
+        run_frames(&mut scene, 1);
+        if scene
+            .try_body(number)
+            .is_some_and(|placement| placement.sys_name != "player")
+        {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{number} так и не достался новому телу: проверять нечего"
+    );
+    // Ещё кадры: возврат параметров идёт на первом же `update` акта после конца прогулки, а
+    // прогулка кончается ПРИБЫТИЕМ. Их много нарочно: до `R4e` мувер продолжал вести исчезнувшее
+    // тело до самой цели, и возврат приходил уже НА НОВОГО ЖИЛЬЦА — то есть именно это ожидание и
+    // есть проверка.
+    run_frames(&mut scene, 600);
+    assert!(
+        !scene.body(number).stance.is_crouching(),
+        "новому жильцу номера #{number} ({:?}) вернули присед прежнего",
+        scene.body(number).sys_name
+    );
+}

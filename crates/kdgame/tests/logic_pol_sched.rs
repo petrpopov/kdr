@@ -624,6 +624,10 @@ impl ScriptWorld for SpyWorld {
         self.calls.push("script_move");
         Some(kdgame::logic::pol::world::ScriptMove {
             body: 0,
+            // ⭐ `R4e`: номерок прогулки ≙ указатель `act+68` оригинала. Шпион держит один
+            // номерок на все свои ответы — прогулка у него ровно одна, и сверять его тут не с
+            // чем: сверяет его настоящий мир (`GameScene::script_move_tickets`).
+            ticket: 1,
             saved_gait: kdgame::logic::movepoints::Gait::Walk,
             saved_stance: kdgame::logic::movepoints::Stance::SimpleStand,
         })
