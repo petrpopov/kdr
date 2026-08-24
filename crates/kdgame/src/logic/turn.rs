@@ -306,10 +306,32 @@ pub fn begin_turn_mp_restore<'a, I>(side: Side, bodies: I) -> Vec<(usize, i32)>
 where
     I: IntoIterator<Item = (usize, &'a str, Option<i32>)>,
 {
+    mp_restore(
+        bodies
+            .into_iter()
+            .filter(|&(_, team, _)| side_of_team(team) == Some(side))
+            .map(|(index, _, turn_start_mp)| (index, turn_start_mp)),
+    )
+}
+
+/// ⭐ `R5.5`: тот же пересчёт, но по телам, которые вызывающий отобрал САМ — маской обхода
+/// реестра, а не строкой команды.
+///
+/// `[ДИЗ 0x5573E1..0x5573EF]` первый проход `sub_5573C0` берёт тройку
+/// `(0x700, сторона игрока, 0x3B0000)` и зовёт `sub_527570(e)` каждой выданной записи; никакого
+/// второго отбора внутри цикла нет. То есть «кого пополнять» решает МАСКА, а всё, что остаётся
+/// на долю этой функции, — клампинг `max(0, ...)` из `sub_51FCC0` и пропуск тела без снимка
+/// движения. Отбор и клампинг разведены нарочно: два вызывающих отбирают по-разному
+/// ([`begin_turn_mp_restore`] — строкой команды, [`level::scene::GameScene::begin_side_turn`] —
+/// маской), а присваивать обязаны одинаково.
+#[must_use]
+pub fn mp_restore<I>(bodies: I) -> Vec<(usize, i32)>
+where
+    I: IntoIterator<Item = (usize, Option<i32>)>,
+{
     bodies
         .into_iter()
-        .filter(|&(_, team, _)| side_of_team(team) == Some(side))
-        .filter_map(|(index, _, turn_start_mp)| turn_start_mp.map(|mp| (index, mp.max(0))))
+        .filter_map(|(index, turn_start_mp)| turn_start_mp.map(|mp| (index, mp.max(0))))
         .collect()
 }
 
@@ -349,10 +371,7 @@ pub fn combat_flip_mp_restore<I>(bodies: I) -> Vec<(usize, i32)>
 where
     I: IntoIterator<Item = (usize, Option<i32>)>,
 {
-    bodies
-        .into_iter()
-        .filter_map(|(index, turn_start_mp)| turn_start_mp.map(|mp| (index, mp.max(0))))
-        .collect()
+    mp_restore(bodies)
 }
 
 #[cfg(test)]

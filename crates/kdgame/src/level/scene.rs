@@ -13137,25 +13137,97 @@ impl GameScene {
     /// NOT start the next one with more than a fresh turn's worth. Unlike the deduction side, the
     /// refill has no combat gate at all (recon note `0x51FCC0`): MP are handed out even out of
     /// combat.
+    ///
+    /// # ⛔ `R5.5`: у `sub_5573C0` ДВА прохода, и второй в порту невыразим
+    ///
+    /// `[ДИЗ 0x55743E..0x55744B]` — второй проход заходит только при стороне `4` и берёт тройку
+    /// `(0x200, 0xFF, 0x3B0000)`, то есть ОДНУ ТЕХНИКУ любой стороны:
+    ///
+    /// ```text
+    /// 0x55743e  cmp  dword ptr [eax-4], 4    ; это сторона игрока?
+    /// 0x557442  jne  выход
+    /// 0x557444  push 0x3b0000 / push 0xff / push 0x200
+    /// 0x55744b  call 0x5205f0
+    /// ```
+    ///
+    /// а внутри у машины берётся ЭКИПАЖ (слот `+28` сущности) и очки хода пополняются лишь тогда,
+    /// когда `sub_516670(экипаж) != 4` и `sub_4714E0(описание экипажа)` истинно — то есть машинам
+    /// с ЧУЖИМ экипажем. **У порта экипажей нет вовсе**: [`PopulationPlacement`] не держит ни
+    /// ссылки на пассажиров, ни обратной ссылки на носитель, и бита `0x20000` («внутри носителя»)
+    /// порт никому не ставит ([`crate::logic::registry`], док модуля). Выразить второй проход
+    /// нечем, и придумывать ему замену — запрет 2. Записано долгом.
     fn begin_side_turn(&mut self, started: turn::Side) {
-        // M7.6: a dead body is not refilled. It kept getting a fresh turn's worth of move points
-        // every round before this, which is how a corpse could go on shooting.
-        // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
-        // refilled either.
-        let bodies = self
-            .bodies()
-            .filter(|(_, placement)| !placement.is_gone())
-            .map(|(index, placement)| {
-                (
-                    index,
-                    placement.team.as_str(),
-                    placement
-                        .movement
-                        .as_ref()
-                        .map(|movement| movement.turn_start_mp),
+        let restored = if started == turn::Side::Player {
+            // ⭐ `R5.5`, проход №1: обход реестра тройкой `(0x700, сторона, 0x3B0000)`.
+            //
+            // `[ДИЗ 0x5573E1..0x5573EF]` внутри `sub_5573C0`:
+            //
+            // ```text
+            // 0x5573e1  push 0x3b0000        ; где -- не сужать
+            // 0x5573e6  push [ebp-0x48]      ; чей -- СТОРОНА ЭТОГО ИГРОКА, поле *(this-4)
+            // 0x5573e9  push 0x700           ; вид -- все три, техника в том числе
+            // 0x5573ef  call 0x5205f0
+            // ```
+            //
+            // Сторона здесь — не литерал, а поле объекта стороны, и `[ДИЗ 0x55743E]` ниже её
+            // сравнивают с четвёркой (`cmp dword ptr [eax-4], 4`), чтобы решить, делать ли второй
+            // проход. У порта младший байт слова записи есть ровно у одной стороны — отряда
+            // игрока ([`registry::TEAM_PLAYER_SQUAD`]), — поэтому маской ходит только она; прочие
+            // стороны идут прежней дорогой, строкой команды. Это записанный долг, а не выбор:
+            // писатель байтов `2`/`8` в порту не заведён (см. ветку `else`).
+            //
+            // ⛔ **Проверки `!is_gone()` здесь больше нет, и это снятое условие, а не потерянное.**
+            // Она стояла с `M7.6` («труп продолжал стрелять») и с `C2` («`disappear` не пополняем»),
+            // но обе дыры закрыла задача `R4c`: и смерть человека, и `disappear` СНИМАЮТ ЗАПИСЬ
+            // (`sub_51F590`), так что обход их не выдаёт вовсе. У самого `sub_5573C0` фильтра по
+            // здоровью нет ни одного — между шагом итератора и `call 0x527570` нет ничего.
+            let bodies = self
+                .entities
+                .walk(
+                    registry::ANY_KIND,
+                    u32::from(registry::TEAM_PLAYER_SQUAD),
+                    registry::ANY_PLACE,
                 )
-            });
-        let restored = turn::begin_turn_mp_restore(started, bodies);
+                .map(|(number, entry)| {
+                    (
+                        number,
+                        entry
+                            .payload()
+                            .placement()
+                            .movement
+                            .as_ref()
+                            .map(|movement| movement.turn_start_mp),
+                    )
+                });
+            turn::mp_restore(bodies)
+        } else {
+            // ⛔ **Долг `R5.5`.** Порт байт стороны из таблицы расстановки пока не раздаёт: у тел
+            // сторон `enemy`/`civilian` в младшем байте слова стоит умолчание конструктора `0x01`,
+            // а не свои `2`/`8`, поэтому маска их не выдаёт и отбор остаётся строковым. Писатель
+            // оригинала — `sub_51FDF0` через слот 5 `EntityBuilder`, значения из колонки `team`
+            // таблицы расстановки (парсер `sub_549160`: `player|p=4`, `enemy|e=2`, `civilian|c=8`,
+            // `none|n=1`); разбор — `docs/audit/2026-08-24-registry-05-ai-team-byte.md`. Заведение
+            // писателя — отдельная задача: это правка ПИСАТЕЛЯ, а не обхода. Как только он
+            // появится, эта ветка складывается в ту же маску, что и ветка игрока, только с байтом
+            // стороны вместо `0x04`.
+            //
+            // M7.6/C2: пока отбор строковый, страховка «тела нет либо оно мертво» остаётся при
+            // нём — по тем же причинам, по каким её завели.
+            let bodies = self
+                .bodies()
+                .filter(|(_, placement)| !placement.is_gone())
+                .map(|(index, placement)| {
+                    (
+                        index,
+                        placement.team.as_str(),
+                        placement
+                            .movement
+                            .as_ref()
+                            .map(|movement| movement.turn_start_mp),
+                    )
+                });
+            turn::begin_turn_mp_restore(started, bodies)
+        };
         let restored_total: i64 = restored.iter().map(|&(_, mp)| i64::from(mp)).sum();
         // `sub_51FCC0`: an ASSIGNMENT into the live balance (this method's own doc) -- whatever the
         // body had left over is overwritten, never added to.
@@ -22056,9 +22128,11 @@ fn load_population(
     // состояния тело пока остаётся там: переселение тел внутрь реестра — задача `R4`.
     //
     // Младший байт слова: `0x01` — умолчание конструктора `sub_511710`
-    // (`[ДИЗ 0x51173C: or eax, 0x10001]`), `0x04` — отряд игрока. Байтов `0x02` и `0x08` порт не
-    // раздаёт: соответствие бита стороны строке `alignment.txt` разведкой не закрыто
-    // (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`).
+    // (`[ДИЗ 0x51173C: or eax, 0x10001]`), `0x04` — отряд игрока. Порт байт стороны из таблицы
+    // расстановки пока не раздаёт, поэтому `0x02`/`0x08` здесь не появляются; писатель оригинала —
+    // `sub_51FDF0` через слот 5 `EntityBuilder`, значения из колонки `team` (парсер `sub_549160`),
+    // разбор в `docs/audit/2026-08-24-registry-05-ai-team-byte.md`. Заведение писателя — отдельная
+    // задача (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`).
     //
     // ⭐ `[ДИЗ 0x5C6780..0x5C67D8]` **`0x04` ставится в момент ВСТУПЛЕНИЯ в отряд, а не при
     // создании тела и не по тому, откуда игрок пришёл на карту.** Приём в отряд:
