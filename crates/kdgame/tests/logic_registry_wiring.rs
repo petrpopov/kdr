@@ -978,3 +978,308 @@ fn a_number_freed_by_a_death_does_not_hand_the_squad_member_to_its_new_tenant() 
         scene.body(number).sys_name
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// ⭐ `R4e`: четыре хранилища, до которых единая дверь `GameScene::forget_body_number` не
+// дотягивалась. Класс дефекта тот же, что у `R4a2b`/`R4c`, и проверки построены так же: номер
+// освобождает НАСТОЯЩИЙ глагол `disappear` из очереди актов, а занимает его настоящий `spawnz`.
+//
+// Особый случай — стрелок. `[ДИЗ 0x5BA702..0x5BA712]` очередь пуль оригинала (`sub_5BA6B0`)
+// каждый тик спрашивает `sub_523A40` про исполнителя и обнуляет его при отказе, а
+// `[ДИЗ 0x523A90: cmp esi, [edx]]` эта проверка ищет в реестре ИМЕННО ЭТОТ УКАЗАТЕЛЬ. То есть у
+// оригинала стрелок на переиспользованном номере не находится, и наследовать нечего. Номером
+// держится только цель записи вида 3 (`[ДИЗ 0x5BA71B]`) — вот ТО перенесённый дефект, и его
+// проверки ниже нарочно не трогают.
+// ---------------------------------------------------------------------------------------------
+
+/// Тело, которое согласится выстрелить в кого-нибудь на этой карте, среди носителей `sys_id`.
+///
+/// Перебор идёт настоящей фабрикой выстрела (`GameScene::debug_fire_between`) и после каждой
+/// пробы откатывает и здоровье цели, и сам выстрел: иначе первая же проба съела бы патроны.
+fn a_shooter_named(scene: &mut GameScene, sys_id: &str) -> Option<(usize, usize)> {
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let shooters: Vec<usize> = numbers
+        .iter()
+        .copied()
+        .filter(|&number| scene.body(number).sys_name == sys_id)
+        .collect();
+    for shooter in shooters {
+        for target in numbers.iter().copied() {
+            if shooter == target || scene.body(target).health.is_none() {
+                continue;
+            }
+            let full = scene.body(target).health;
+            scene.body_mut(shooter).current_mp = Some(500);
+            let fired = scene.debug_fire_between(shooter, target);
+            scene.debug_finish_shot();
+            scene.body_mut(target).health = full;
+            if fired {
+                return Some((shooter, target));
+            }
+        }
+    }
+    None
+}
+
+/// ⭐ **Новый жилец номера НЕ получает остаток очереди выстрела прежнего.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `active_shot` держал стрелка НОМЕРОМ и в
+/// `forget_body_number` не входил, так что после `disappear` очередь пуль продолжала идти, а как
+/// только слот занимал новый жилец — шла уже от его имени, его же клипами и его же патронами.
+/// У оригинала так быть не может: `[ДИЗ 0x5BA703: call 0x523a40]` исполнитель проверяется ПО
+/// УКАЗАТЕЛЮ (`[ДИЗ 0x523A90: cmp esi, [edx]]`), и переиспользованный слот содержит другой
+/// указатель.
+///
+/// Глаголы настоящие: выстрел заводит `fire_between` (та же дверь, в которую заходят клавиша и
+/// ИИ), номер освобождает `disappear` из очереди актов, занимает — `spawnz`.
+#[test]
+fn a_number_freed_mid_burst_does_not_hand_the_shot_to_its_new_tenant() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4e_shot = context(h_house,0) : r4e_shot_act.\n\
+         r4e_shot_act = sscene(wait(1) & disappear(player) & spawnz(specops)).\n",
+    ) else {
+        return;
+    };
+    let Some((shooter, target)) = a_shooter_named(&mut scene, "player") else {
+        eprintln!("skip: `player` на h_house не выстрелил ни в кого");
+        return;
+    };
+    let full = scene.body(target).health;
+    scene.body_mut(shooter).current_mp = Some(500);
+    assert!(
+        scene.debug_fire_between(shooter, target),
+        "та же пара обязана выстрелить второй раз"
+    );
+    assert_eq!(
+        scene.debug_shot_shooter(),
+        Some(shooter),
+        "выстрел не начался -- проверка мерила бы пустоту"
+    );
+
+    // Кадры до того мгновения, когда номер стрелка занял НОВЫЙ жилец.
+    let mut retaken = false;
+    for _ in 0..200 {
+        run_frames(&mut scene, 1);
+        scene.body_mut(target).health = full;
+        if scene
+            .try_body(shooter)
+            .is_some_and(|placement| placement.sys_name != "player")
+        {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{shooter} так и не достался новому телу: проверять нечего"
+    );
+    assert_ne!(
+        scene.debug_shot_shooter(),
+        Some(shooter),
+        "очередь выстрела осталась на номере #{shooter}, за которым теперь стоит {:?}: стрелять \
+         начнёт новый жилец слота",
+        scene.body(shooter).sys_name
+    );
+}
+
+/// ⭐ **Новый жилец номера НЕ докручивает поворот прежнего и не платит за него.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `active_rotation` не гасился ни смертью, ни
+/// исчезновением, хотя соседний `active_movement` смерть гасила. `advance_active_rotation` крутит
+/// и билит по номеру, то есть новому жильцу слота доставался чужой доворот и чужой счёт очков
+/// хода.
+#[test]
+fn a_number_freed_mid_turn_does_not_hand_the_rotation_to_its_new_tenant() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4e_turn = context(h_house,0) : r4e_turn_act.\n\
+         r4e_turn_act = sscene(wait(1) & disappear(player) & spawnz(specops)).\n",
+    ) else {
+        return;
+    };
+    let number = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "player")
+        .map(|(number, _)| number)
+        .expect("на `h_house` стоит тело `player`");
+    scene.body_mut(number).current_mp = Some(500);
+    let facing = scene.body(number).facing_degrees.to_radians() + std::f32::consts::PI;
+    assert!(
+        scene.debug_turn_body(number, facing),
+        "поворот не завёлся -- проверка мерила бы пустоту"
+    );
+    assert_eq!(scene.debug_turning_body(), Some(number));
+
+    let mut retaken = false;
+    for _ in 0..200 {
+        run_frames(&mut scene, 1);
+        if scene
+            .try_body(number)
+            .is_some_and(|placement| placement.sys_name != "player")
+        {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{number} так и не достался новому телу: проверять нечего"
+    );
+    assert_ne!(
+        scene.debug_turning_body(),
+        Some(number),
+        "поворот остался на номере #{number}, за которым теперь стоит {:?}: крутить и платить \
+         будет новый жилец слота",
+        scene.body(number).sys_name
+    );
+}
+
+/// ⭐ **Новый жилец номера НЕ наследует подход «использовать» — ни как идущий, ни как цель.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `pending_use` держит ДВА номера и в
+/// `forget_body_number` не входил вовсе (соседнее по смыслу `trade_with` входило — асимметрия без
+/// обоснования). Убитый в пути торговец освобождает номер, новый жилец его занимает, и подход по
+/// прибытии открывает прилавок ЧУЖОГО тела.
+///
+/// `china_town`, потому что торговцы стоят там. Подход заводит настоящая дверь
+/// `start_use_approach` (левый клик по телу), снимает торговца настоящий `disappear`.
+#[test]
+fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
+    let Some(mut scene) = level_with_campaign(
+        "china_town",
+        "strigger r4e_use = context(china_town,0) : r4e_use_act.\n\
+         r4e_use_act = sscene(wait(1) & disappear(toru) & spawnz(city_bus_02)).\n",
+    ) else {
+        return;
+    };
+    let trader = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "toru")
+        .map(|(number, _)| number)
+        .expect("на `china_town` стоит торговец `toru`");
+    let hero = scene
+        .squad()
+        .members
+        .first()
+        .and_then(|member| member.body)
+        .expect("отряд игрока на карте");
+    scene.body_mut(hero).current_mp = Some(500);
+    assert!(
+        scene.debug_select(hero),
+        "боец обязан выделиться -- иначе клик по телу не пойдёт"
+    );
+    scene.debug_use_body(trader);
+    let Some((actor, target)) = scene.debug_pending_use() else {
+        eprintln!("skip: подход к `toru` не завёлся на этой раскладке");
+        return;
+    };
+    assert_eq!(
+        (actor, target),
+        (hero, trader),
+        "подход завёлся не на тех телах -- дальше мерили бы не то"
+    );
+
+    let mut retaken = false;
+    for _ in 0..200 {
+        run_frames(&mut scene, 1);
+        if scene
+            .try_body(trader)
+            .is_some_and(|placement| placement.sys_name != "toru")
+        {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{trader} так и не достался новому телу: проверять нечего"
+    );
+    assert_eq!(
+        scene.debug_pending_use().map(|(_, target)| target),
+        None,
+        "подход остался нацелен на номер #{trader}, за которым теперь стоит {:?}: по прибытии \
+         откроется прилавок нового жильца слота",
+        scene.body(trader).sys_name
+    );
+}
+
+/// ⭐ **Новому жильцу номера НЕ возвращают походку и стойку прежнего.**
+///
+/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `script_restore_gait` писала три параметра по НОМЕРУ и
+/// безусловно. Скриптовая прогулка сохраняет походку и стойку тела в самом акте, а возвращает их
+/// на первом же кадре после того, как прогулка кончилась, — и если к этому мгновению номер уже
+/// занял новый жилец, стойку прежнего надевали на него.
+///
+/// У оригинала этого быть не может: `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start`
+/// подписывает свою вторую базу (`EntityObserver`) на САМОГО ходока с кодом 6, а
+/// `[ДИЗ 0x518BD0..0x518BD8]` выбывание сущности этот код и рассылает; слот 1 наблюдателя
+/// `[ДИЗ 0x6336A0..0x6336DE]` обнуляет `act+68`, и `[ПСК 0x633AB0]` `update` восстанавливает
+/// параметры только при `*(this+68) != 0`.
+///
+/// Стойку прежнего жильца ставит НАСТОЯЩАЯ дверь приседа (`GameScene::set_stance`, `sub_545FC0`),
+/// прогулку — настоящий глагол `walk`, снятие и повторную выдачу номера — `disappear`/`spawnz`.
+#[test]
+fn a_number_freed_mid_script_walk_does_not_hand_the_gait_to_its_new_tenant() {
+    use kdgame::logic::movepoints::Stance;
+
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger r4e_walk = context(h_house,0) : r4e_walk_act.\n\
+         r4e_walk_act = sscene((walk(player,28,36) | (wait(1) & disappear(player) & \
+         spawnz(specops)))).\n",
+    ) else {
+        return;
+    };
+    let number = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "player")
+        .map(|(number, _)| number)
+        .expect("на `h_house` стоит тело `player`");
+    scene.body_mut(number).current_mp = Some(500);
+    if scene.set_stance(number, Stance::Crouch).is_none() {
+        eprintln!("skip: на h_house нет `unit_inv.txt`, приседать нечем");
+        return;
+    }
+    assert!(
+        scene.body(number).stance.is_crouching(),
+        "тело не присело -- сохранять акту будет нечего, и проверка станет пустой"
+    );
+
+    // Прогулка обязана НАЧАТЬСЯ: она и есть то, что кладёт присед в акт.
+    let mut walking = false;
+    for _ in 0..120 {
+        run_frames(&mut scene, 1);
+        if !scene.body(number).stance.is_crouching() {
+            walking = true;
+            break;
+        }
+    }
+    assert!(
+        walking,
+        "скриптовая прогулка так и не переписала стойку -- сохранять было нечего"
+    );
+
+    let mut retaken = false;
+    for _ in 0..400 {
+        run_frames(&mut scene, 1);
+        if scene
+            .try_body(number)
+            .is_some_and(|placement| placement.sys_name != "player")
+        {
+            retaken = true;
+            break;
+        }
+    }
+    assert!(
+        retaken,
+        "номер #{number} так и не достался новому телу: проверять нечего"
+    );
+    // Ещё кадры: возврат параметров идёт на первом же `update` акта после конца прогулки.
+    run_frames(&mut scene, 30);
+    assert!(
+        !scene.body(number).stance.is_crouching(),
+        "новому жильцу номера #{number} ({:?}) вернули присед прежнего",
+        scene.body(number).sys_name
+    );
+}

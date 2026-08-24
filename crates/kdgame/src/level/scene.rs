@@ -12767,6 +12767,29 @@ impl GameScene {
     /// here, and it is what decides whether this turn is billed at all
     /// ([`ActiveRotation::billing_enabled`]).
     ///
+    /// ⭐ `R4e` test/capture seam: завести настоящий поворот через [`Self::queue_rotation`], тем же
+    /// путём, каким его заводит ИИ перед выстрелом, — без подбора цели и без хода стороны.
+    ///
+    /// Существует по той же причине, что [`Self::debug_fire_between`]: проверке нужна ДЛИННАЯ
+    /// деятельность на настоящих кадрах, а весь путь «сдать ход, дождаться, пока сторона ИИ
+    /// захочет повернуться именно это тело» к делу не относится и от карты к карте разный.
+    pub fn debug_turn_body(&mut self, body: usize, target_facing: f32) -> bool {
+        self.queue_rotation(body, target_facing, activity::MASK_ROTATE_AIM)
+    }
+
+    /// ⭐ `R4e` test seam: КОГО крутит поворот, идущий прямо сейчас.
+    #[must_use]
+    pub fn debug_turning_body(&self) -> Option<usize> {
+        self.active_rotation.as_ref().map(|rotation| rotation.index)
+    }
+
+    /// ⭐ `R4e` test seam: кто к кому идёт прямо сейчас — оба номера [`Self::pending_use`].
+    #[must_use]
+    pub fn debug_pending_use(&self) -> Option<(usize, usize)> {
+        self.pending_use
+            .map(|pending| (pending.actor, pending.target))
+    }
+
     /// `false` when the body is gone -- there is then nothing to price and nothing to turn.
     fn queue_rotation(&mut self, body: usize, target_facing: f32, mask: u32) -> bool {
         let Some(placement) = self.try_body(body) else {
@@ -14131,6 +14154,17 @@ impl GameScene {
     #[must_use]
     pub fn debug_shot_target(&self) -> Option<ShootTarget> {
         self.active_shot.as_ref().map(|shot| shot.activity.target)
+    }
+
+    /// ⭐ `R4e` test seam: КТО стреляет прямо сейчас.
+    ///
+    /// Отдельно от [`Self::debug_shot_playing`] потому, что проверка про переиспользованный номер
+    /// спрашивает именно «чей это выстрел», а не «идёт ли выстрел»: пока стрелок держался номером,
+    /// остаток очереди на освободившемся слоте уезжал новому жильцу, и «выстрел идёт» было бы
+    /// зелёным и до правки. Разбор — дока [`Self::forget_body_number`].
+    #[must_use]
+    pub fn debug_shot_shooter(&self) -> Option<usize> {
+        self.active_shot.as_ref().map(|shot| shot.activity.shooter)
     }
 
     /// M11-fix wave 3: the world point a throw or a shot is aimed at when the target is a BODY --
