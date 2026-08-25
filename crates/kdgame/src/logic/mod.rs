@@ -62,6 +62,7 @@ pub mod movement;
 pub mod movepoints;
 pub mod movies;
 pub mod objects;
+pub mod observers;
 pub mod options;
 pub mod panic;
 pub mod params;
