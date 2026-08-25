@@ -30391,6 +30391,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// фазой, то есть попадает на карту только скриптом. Вместимость `6`, сторона `enemy`
     /// (`Scripts/Logic/tech.txt`, `Scripts/Spawn/h_house.txt`) — значит и пассажиров ему дают из
     /// врагов той же стороны, иначе слот 3 (`sub_5804D0`) откажет.
+    ///
+    /// ⛔ **`None` означает РОВНО ОДНО: файлов игры нет.** Всё остальное — паника с внятным
+    /// текстом. Это правило 9 реестра ошибок с другой стороны: стенд, который «не собрался» и
+    /// тихо вернул `None`, оставил бы проверки зелёными навсегда, ничего не измерив. Уйдёт строка
+    /// `armored_vechicle` из таблицы расстановки или сломается очередь актов — обязано упасть
+    /// здесь и назвать причину, а не позеленеть у вызывающего.
     fn r6_h_house_with_a_bus() -> Option<(GameScene, usize)> {
         crate::logic::pol::runtime::reset();
         crate::logic::campaign::reset();
@@ -30401,6 +30407,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 b"strigger r6_bus = context(h_house,0) : spawnz(armored_vechicle).\n".to_vec(),
             )],
         ));
+        // Единственный законный пропуск: файлов игры на этой машине нет.
         let mut scene = real_h_house()?;
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -30411,7 +30418,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let bus = scene
             .bodies()
             .find(|(_, placement)| placement.sys_name == "armored_vechicle")
-            .map(|(number, _)| number)?;
+            .map(|(number, _)| number)
+            .unwrap_or_else(|| {
+                panic!(
+                    "СТЕНД НЕ СОБРАЛСЯ: за 12 кадров глагол `spawnz(armored_vechicle)` не поставил \
+                     на h_house ни одного автобуса. Проверки прицела без носителя ничего не мерят. \
+                     Смотреть: строка `armored_vechicle` в Scripts/Spawn/h_house.txt (фаза обязана \
+                     быть ПУСТОЙ) и очередь актов (`strigger` с `context(h_house,0)`)"
+                )
+            });
         Some((scene, bus))
     }
 
@@ -30661,8 +30676,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// предвыстрельной проверки и узкую маску пули можно только там, где линия изменилась между
     /// ними.
     ///
-    /// Отдаёт `Some(потрачено ли хоть сколько-то патронов)`, либо `None`, если карта не дала
-    /// подходящей пары.
+    /// ⛔ **`None` означает РОВНО ОДНО: файлов игры нет** (см. док [`r6_h_house_with_a_bus`]).
+    /// Всякая другая несобравшаяся часть стенда — паника, называющая ИМЕННО свою причину; иначе
+    /// пять разных поводов свелись бы к одному сообщению, и четыре из пяти раз оно врало бы.
+    ///
+    /// Иначе отдаёт «потрачено ли хоть сколько-то патронов», то есть вылетела ли пуля.
     fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Option<bool> {
         let (mut scene, bus) = r6_h_house_with_a_bus()?;
         let enemies = r6_enemy_people(&scene);
@@ -30670,21 +30688,35 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .player_squad_people()
             .map(|(number, _)| number)
             .collect();
-        let (shooter, target) = r6_shooting_pair(&scene, &enemies, &enemies)?;
+        let (shooter, target) = r6_shooting_pair(&scene, &enemies, &enemies).unwrap_or_else(|| {
+            panic!(
+                "СТЕНД НЕ СОБРАЛСЯ: среди {} врагов h_house не нашлось ни одной пары, по которой \
+                 выстрел проходит (чистая линия, очки хода, патроны). Проверять маску не на чем",
+                enemies.len()
+            )
+        });
         // Помеха: боец отряда, если камере надо сесть ему в голову (кнопка «глаза» работает
         // только по выделенному бойцу отряда), иначе -- третий враг, которого можно посадить.
         let blocker = if attach_camera_to_blocker {
-            *squad.first()?
+            *squad
+                .first()
+                .expect("СТЕНД НЕ СОБРАЛСЯ: на h_house нет ни одного бойца отряда игрока")
         } else {
             enemies
                 .iter()
                 .copied()
-                .find(|&number| number != shooter && number != target)?
+                .find(|&number| number != shooter && number != target)
+                .expect(
+                    "СТЕНД НЕ СОБРАЛСЯ: на h_house нет ТРЕТЬЕГО врага, которого можно поставить \
+                     помехой между стрелком и целью",
+                )
         };
         const MAGAZINE: i32 = 30;
-        if !r6_load_magazine(&mut scene, shooter, MAGAZINE) {
-            return None;
-        }
+        assert!(
+            r6_load_magazine(&mut scene, shooter, MAGAZINE),
+            "СТЕНД НЕ СОБРАЛСЯ: стрелку #{shooter} не удалось зарядить магазин -- активного \
+             оружия у него нет, и «сколько патронов осталось» ничего не покажет"
+        );
         if attach_camera_to_blocker {
             assert!(scene.debug_select(blocker));
             scene.debug_toggle_person_camera();
@@ -30710,7 +30742,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         r6_block_the_line(&mut scene, shooter, target, blocker);
 
         scene.debug_finish_shot();
-        let left = r6_rounds_left(&scene, shooter)?;
+        let left = r6_rounds_left(&scene, shooter).unwrap_or_else(|| {
+            panic!(
+                "СТЕНД НЕ СОБРАЛСЯ: после выстрела у стрелка #{shooter} не читается счётчик \
+                 патронов -- мерить «вылетела ли пуля» нечем"
+            )
+        });
         Some(left < MAGAZINE)
     }
 
@@ -30724,15 +30761,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// патрон не был бы потрачен.
     #[test]
     fn a_seated_body_does_not_stop_a_bullet_but_the_same_body_on_foot_does() {
+        // `None` -- ТОЛЬКО «файлов игры нет»; всё, что могло не собраться, уже упало внутри.
         let Some(on_foot) = r6_bullet_run(false, false) else {
-            eprintln!("skip: h_house не дал пары «стрелок -- цель» с чистой линией");
             return;
         };
         assert!(
             !on_foot,
             "пеший на линии не остановил пулю: маска обхода у пули шире `0x10000`"
         );
-        let seated = r6_bullet_run(true, false).expect("вторая половина обязана собраться так же");
+        let seated = r6_bullet_run(true, false)
+            .expect("файлы игры были на месте секунду назад -- вторая половина обязана собраться");
         assert!(
             seated,
             "пассажир остановил пулю: у пули третья маска шире `0x10000`"
@@ -30750,8 +30788,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// перестало бы быть помехой, и патрон был бы потрачен.
     #[test]
     fn the_body_the_camera_looks_out_of_still_stops_a_bullet() {
+        // `None` -- ТОЛЬКО «файлов игры нет»; всё, что могло не собраться, уже упало внутри.
         let Some(spent) = r6_bullet_run(false, true) else {
-            eprintln!("skip: h_house не дал пары «стрелок -- цель» с чистой линией");
             return;
         };
         assert!(
@@ -30775,17 +30813,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let enemies = r6_enemy_people(&scene);
-        let Some((shooter, target)) = r6_shooting_pair(&scene, &enemies, &enemies) else {
-            eprintln!("skip: h_house не дал пары «стрелок -- цель» с чистой линией");
-            return;
-        };
-        let Some(blocker) = enemies
+        let (shooter, target) =
+            r6_shooting_pair(&scene, &enemies, &enemies).unwrap_or_else(|| {
+                panic!(
+                    "СТЕНД НЕ СОБРАЛСЯ: среди {} врагов h_house не нашлось ни одной пары, по                      которой выстрел проходит. Проверять маску не на чем",
+                    enemies.len()
+                )
+            });
+        let blocker = enemies
             .iter()
             .copied()
             .find(|&number| number != shooter && number != target)
-        else {
-            return;
-        };
+            .expect(
+                "СТЕНД НЕ СОБРАЛСЯ: на h_house нет ТРЕТЬЕГО врага, которого можно поставить                  помехой между стрелком и целью",
+            );
 
         r6_block_the_line(&mut scene, shooter, target, blocker);
         assert!(
