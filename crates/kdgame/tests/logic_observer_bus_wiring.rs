@@ -16,7 +16,7 @@
 //!
 //! Карта — `h_house`: её вступительная сцена вербует и увольняет по-настоящему.
 
-use kdgame::level::scene::{BusKind, GameScene};
+use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::observers::{EntityEvent, EventArg, ManagerEvent, ObserverId};
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -63,9 +63,15 @@ fn run_frames(scene: &mut GameScene, frames: usize) {
 }
 
 /// Ответить «да» окну вербовки — НАЖАТИЕМ КЛАВИШИ, тем же скан-кодом, что читает окно.
-fn run_frames_answering(scene: &mut GameScene, frames: usize) {
+///
+/// ⛔ Журнал рассылок забирается КАЖДЫЙ кадр и копится здесь. Журнал сцены — кольцо на 64 записи;
+/// читать его целиком после двух десятков кадров значило бы поставить проверку в зависимость от
+/// того, сколько всего рассылок прошло за эти кадры, — любая будущая рассылка в тике вытеснила бы
+/// искомую, и проверка покраснела бы не по своему предмету.
+fn run_frames_answering(scene: &mut GameScene, frames: usize) -> Vec<BusDispatch> {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut log = scene.debug_drain_bus_log();
     for _ in 0..frames {
         run_frames(scene, 1);
         if scene.debug_recruit_question().is_some() {
@@ -83,7 +89,19 @@ fn run_frames_answering(scene: &mut GameScene, frames: usize) {
                 &mut ctx,
             );
         }
+        log.extend(scene.debug_drain_bus_log());
     }
+    log
+}
+
+/// То же для кадров без ответов на окно: журнал копится покадрово, кольцо ни при чём.
+fn run_frames_collecting(scene: &mut GameScene, frames: usize) -> Vec<BusDispatch> {
+    let mut log = scene.debug_drain_bus_log();
+    for _ in 0..frames {
+        run_frames(scene, 1);
+        log.extend(scene.debug_drain_bus_log());
+    }
+    log
 }
 
 /// Настоящая карта с уже поставленной кампанией.
@@ -115,17 +133,15 @@ fn h_house() -> Option<GameScene> {
     GameScene::load(assets, "h_house").ok()
 }
 
-/// Рассылки одного кода из шва наблюдения: `(шина, отправитель, кому дошло)`.
+/// Рассылки одного кода из накопленного журнала: `(отправитель, кому дошло)`.
 fn dispatches_of(
-    scene: &GameScene,
+    log: &[BusDispatch],
     bus: BusKind,
     code: u16,
 ) -> Vec<(Option<usize>, Vec<ObserverId>)> {
-    scene
-        .debug_bus_log()
-        .into_iter()
+    log.iter()
         .filter(|entry| entry.bus == bus && entry.code == code)
-        .map(|entry| (entry.sender, entry.delivered))
+        .map(|entry| (entry.sender, entry.delivered.clone()))
         .collect()
 }
 
@@ -155,7 +171,7 @@ fn the_recruit_phrase_travels_as_an_event_code_on_each_bodys_own_bus() {
         "на h_house за игрока никого не стоит -- тест мерил бы пустоту"
     );
 
-    run_frames_answering(&mut scene, 20);
+    let log = run_frames_answering(&mut scene, 20);
 
     let recruit = scene
         .bodies()
@@ -168,7 +184,7 @@ fn the_recruit_phrase_travels_as_an_event_code_on_each_bodys_own_bus() {
     );
 
     // «Я в деле» — ОДНА рассылка, по шине самого новичка, и дошла она до его озвучки.
-    let come = dispatches_of(&scene, BusKind::Entity, EntityEvent::TEAMMATE_COME.raw());
+    let come = dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_COME.raw());
     assert_eq!(
         come,
         vec![(Some(recruit), vec![ObserverId::HUMAN_SOUND_STRATEGY])],
@@ -177,7 +193,7 @@ fn the_recruit_phrase_travels_as_an_event_code_on_each_bodys_own_bus() {
 
     // «Пришёл новенький» — каждому ОСТАЛЬНОМУ, по его собственной шине, и никому дважды.
     let new: Vec<Option<usize>> =
-        dispatches_of(&scene, BusKind::Entity, EntityEvent::TEAMMATE_NEW.raw())
+        dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_NEW.raw())
             .into_iter()
             .map(|(sender, delivered)| {
                 assert_eq!(
@@ -232,19 +248,19 @@ fn dismissing_a_hero_sends_him_2c_by_name_and_the_rest_2d_by_the_mask() {
         .map(|(number, _)| number)
         .expect("`player` стоит на h_house при фазе 0");
 
-    run_frames(&mut scene, 20);
+    let log = run_frames_collecting(&mut scene, 20);
 
     assert!(
         !scene.squad().members.iter().any(|m| m.person == "player"),
         "глагол не довёл увольнение до отряда -- дальше мерили бы не то"
     );
     assert_eq!(
-        dispatches_of(&scene, BusKind::Entity, EntityEvent::TEAMMATE_DISMISS.raw()),
+        dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_DISMISS.raw()),
         vec![(Some(leaver), vec![ObserverId::HUMAN_SOUND_STRATEGY])],
         "уходящий не получил 0x2C по своей шине: его шлют обходом, а он из выдачи уже вышел"
     );
     for (sender, delivered) in
-        dispatches_of(&scene, BusKind::Entity, EntityEvent::TEAMMATE_LEAVE.raw())
+        dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_LEAVE.raw())
     {
         assert_ne!(sender, Some(leaver), "уходящий получил и 0x2C, и 0x2D");
         assert_eq!(delivered, vec![ObserverId::HUMAN_SOUND_STRATEGY]);
@@ -278,11 +294,11 @@ fn a_death_sends_six_then_three_then_five_and_the_three_comes_from_the_manager_b
         })
         .map(|(number, _)| number)
         .expect("на h_house стоят люди");
-    let before = scene.debug_bus_log().len();
+    scene.debug_drain_bus_log();
 
     scene.debug_kill_body(victim, None);
 
-    let after: Vec<_> = scene.debug_bus_log().into_iter().skip(before).collect();
+    let after = scene.debug_drain_bus_log();
     let order: Vec<(BusKind, Option<usize>, u16)> = after
         .iter()
         .filter(|entry| {
@@ -361,15 +377,14 @@ fn the_campaign_hears_one_death_per_body_however_many_times_the_port_notices() {
         .map(|(number, _)| number)
         .expect("на h_house стоят люди");
     scene.debug_set_death_strategy(victim, kdgame::logic::death::DeathStrategy::FeralCar);
-    let before = scene.debug_bus_log().len();
+    scene.debug_drain_bus_log();
 
     scene.debug_kill_body(victim, None);
     scene.debug_kill_body(victim, None);
 
     let notices = scene
-        .debug_bus_log()
+        .debug_drain_bus_log()
         .into_iter()
-        .skip(before)
         .filter(|entry| entry.bus == BusKind::Manager)
         .count();
     assert_eq!(
@@ -446,9 +461,9 @@ fn no_living_body_is_left_mid_dispatch_after_real_dispatches() {
     ) else {
         return;
     };
-    run_frames_answering(&mut scene, 20);
+    let log = run_frames_answering(&mut scene, 20);
     assert!(
-        !dispatches_of(&scene, BusKind::Entity, EntityEvent::TEAMMATE_NEW.raw()).is_empty(),
+        !dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_NEW.raw()).is_empty(),
         "по шинам живых тел не прошло ни одной рассылки -- тест мерил бы пустоту"
     );
 
