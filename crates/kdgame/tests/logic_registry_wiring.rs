@@ -2217,3 +2217,40 @@ fn the_guard_stance_asks_who_i_see_not_who_sees_me() {
          «кто видит меня», то есть перевёрнутое направление"
     );
 }
+
+/// ⭐ `R7`, узел `sub_50DBC0`: **очки хода раздаются ВСЕМ записям на загрузке**, а не только той
+/// стороне, чей ход начинается первым.
+///
+/// Обход широкий — `(0x700, 0xFF, 0x3B0000)`, — поэтому проверка требует полного запаса и у врагов,
+/// и у гражданских, и у всего прочего, у чего вообще есть снимок движения.
+///
+/// ⚠️ **Снятие вызова этот тест НЕ красит, и это сказано вслух.** Полные очки телу выдаёт уже
+/// расстановка (`[ДИЗ 0x54CFC8..0x54CFD7]` внутри `sub_54C000`), у оригинала так же; узел
+/// `sub_50DBC0` на шипнутых картах лишь повторяет её результат. Проверка стоит сторожем: она
+/// покраснеет, как только между расстановкой и концом загрузки появится что-то тратящее очки.
+#[test]
+fn loading_a_level_hands_a_full_turns_worth_to_every_body_not_just_the_first_side() {
+    for level in ["redhot", "h_house"] {
+        let Some(scene) = map(level) else {
+            return;
+        };
+        let mut checked = 0usize;
+        for (number, placement) in scene.bodies() {
+            let Some(movement) = placement.movement.as_ref() else {
+                continue;
+            };
+            checked += 1;
+            assert_eq!(
+                placement.current_mp,
+                Some(movement.turn_start_mp.max(0)),
+                "{level}: тело {number} ({}, команда {:?}) вошло в уровень с неполными очками хода",
+                placement.sys_name,
+                placement.team
+            );
+        }
+        assert!(
+            checked > 4,
+            "{level}: тел со снимком движения всего {checked} -- мерить нечего"
+        );
+    }
+}

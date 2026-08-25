@@ -77,7 +77,7 @@
 //!
 //! 1. **restore movement points** -- `sub_51FCC0`: `stats[+12] = max(0, turn_start_mp)`, an
 //!    ASSIGNMENT, so the previous turn's leftover MP is NOT carried over.
-//!    [`begin_turn_mp_restore`] is this step, and the ONLY one this module implements; the caller
+//!    [`mp_restore`] is this step, and the ONLY one this module implements; the caller
 //!    (`level::scene::GameScene::begin_next_turn`) stores what it returns into each body's own live
 //!    balance (`PopulationPlacement::current_mp`). The `max(0, ...)` clamp is applied here as well
 //!    as at snapshot time ([`super::movepoints::turn_start_mp`] already clamps its own result), so
@@ -275,54 +275,35 @@ impl TurnManager {
     }
 }
 
-/// `sub_530710`'s step 1, and the only one this module implements -- see the module doc. `bodies`
-/// is `(index, team, turn_start_mp)` triples; a caller (`level::scene::GameScene`) supplies its own
-/// per-body identifier as `index` (an opaque key from this module's own point of view -- typically
-/// an index into `PopulationPlacement`) and `turn_start_mp` as `None` for a body this port has no
-/// movement snapshot for at all ([`super::movepoints::character_movement`]'s own `None` cases:
-/// [`super::spawn::Section::Vehicles`]/[`super::spawn::Section::Traders`], or `unit_inv.txt` failing
-/// to load). Returns `(index, restored_mp)` for exactly the bodies whose [`side_of_team`] equals
-/// `side` and that DO carry a movement snapshot -- in `bodies`' own iteration order.
+/// ⭐ `R5.5`/`R7`: пересчёт очков хода по телам, которые вызывающий отобрал САМ — **маской обхода
+/// реестра**; отбора по строке команды у этого модуля больше нет вовсе.
 ///
-/// # The caller ASSIGNS this, it never adds it (`sub_51FCC0`)
+/// # Вызывающий ПРИСВАИВАЕТ это значение, а не прибавляет (`sub_51FCC0`)
 ///
 /// ```text
 /// sub_51FCC0(stats, value):  v5 = 0; if (value > 0) v5 = value;
-///                            *(this + 3) = v5;          // an outright STORE
-///                            sub_50F660(..., 0xA, 0);   // "MP changed" event
+///                            *(this + 3) = v5;          // именно СТОРА, не сложение
+///                            sub_50F660(..., 0xA, 0);   // событие «очки хода изменились»
 /// ```
 ///
-/// So **the previous turn's leftover MP is not carried over**: a body that ended its turn holding
-/// `2` MP starts the next one on exactly `turn_start_mp`, not `turn_start_mp + 2`. The `max(0, ...)`
-/// clamp is applied here as well as at snapshot time
-/// ([`super::movepoints::turn_start_mp`] already clamps its own result) -- cheap, and it keeps this
-/// function's contract true no matter what a future caller feeds it.
+/// То есть остаток прошлого хода не переносится: тело, закончившее ход с `2` очками, начинает
+/// следующий ровно с `turn_start_mp`. Зажим `max(0, …)` стоит и здесь, и на снятии снимка
+/// ([`super::movepoints::turn_start_mp`]) — дёшево, и держит договор функции при любом вызывающем.
 ///
-/// **The refill has no combat gate**, unlike the deduction side ([`super::movepoints::spend_mp`]'s
-/// own `sub_5C3800` early-out): recon note `0x51FCC0` records the absence explicitly, so MP are
-/// handed out at the start of a turn even with no enemy in sight.
-#[must_use]
-pub fn begin_turn_mp_restore<'a, I>(side: Side, bodies: I) -> Vec<(usize, i32)>
-where
-    I: IntoIterator<Item = (usize, &'a str, Option<i32>)>,
-{
-    mp_restore(
-        bodies
-            .into_iter()
-            .filter(|&(_, team, _)| side_of_team(team) == Some(side))
-            .map(|(index, _, turn_start_mp)| (index, turn_start_mp)),
-    )
-}
-
-/// ⭐ `R5.5`: тот же пересчёт, но по телам, которые вызывающий отобрал САМ — маской обхода
-/// реестра, а не строкой команды.
+/// **Боевого сторожа у пополнения нет**, в отличие от списания
+/// ([`super::movepoints::spend_mp`] с её досрочным выходом по `sub_5C3800`): заметка корпуса
+/// `0x51FCC0` фиксирует отсутствие прямо.
+///
+/// `turn_start_mp` приходит как `None` для тела, у которого снимка движения нет вовсе
+/// ([`super::movepoints::character_movement`]: техника, торговцы, неудачная загрузка
+/// `unit_inv.txt`), — такое тело пропускается.
 ///
 /// `[ДИЗ 0x5573E1..0x5573EF]` первый проход `sub_5573C0` берёт тройку
 /// `(0x700, сторона игрока, 0x3B0000)` и зовёт `sub_527570(e)` каждой выданной записи; никакого
 /// второго отбора внутри цикла нет. То есть «кого пополнять» решает МАСКА, а всё, что остаётся
 /// на долю этой функции, — клампинг `max(0, ...)` из `sub_51FCC0` и пропуск тела без снимка
 /// движения. Отбор и клампинг разведены нарочно: вызывающие отбирают по-разному
-/// ([`begin_turn_mp_restore`] — строкой команды, [`level::scene::GameScene::begin_side_turn`] и
+/// ([`level::scene::GameScene::begin_side_turn`] — маской стороны и
 /// `GameScene::restore_mp_on_combat_flip` — маской), а присваивать обязаны одинаково.
 ///
 /// ⛔ **`R5f`: второго имени у этой функции больше нет.** До правки рядом стояла
@@ -435,66 +416,14 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------------------------
-    // begin_turn_mp_restore
-    // -----------------------------------------------------------------------------------------
-
-    #[test]
-    fn restores_mp_only_for_bodies_of_the_given_side() {
-        let bodies = vec![
-            (0usize, "player", Some(60)),
-            (1, "enemy", Some(40)),
-            (2, "player", Some(10)),
-            (3, "civilian", Some(5)),
-            (4, "none", Some(999)), // an unteamed tech.txt body -- no registered side at all
-        ];
-        assert_eq!(
-            begin_turn_mp_restore(Side::Player, bodies),
-            vec![(0, 60), (2, 10)]
-        );
-    }
-
-    #[test]
-    fn bodies_of_a_different_side_are_left_alone() {
-        let bodies = vec![(0usize, "player", Some(60)), (1, "enemy", Some(40))];
-        assert_eq!(begin_turn_mp_restore(Side::Civilian, bodies), Vec::new());
-    }
-
-    #[test]
-    fn bodies_without_a_movement_snapshot_are_skipped_not_defaulted_to_zero() {
-        let bodies = vec![(0usize, "player", None), (1, "player", Some(30))];
-        assert_eq!(begin_turn_mp_restore(Side::Player, bodies), vec![(1, 30)]);
-    }
-
-    #[test]
-    fn a_negative_snapshot_is_clamped_to_zero_not_handed_through() {
-        // `sub_51FCC0`'s own `v5 = 0; if (value > 0) v5 = value;` -- a caller that ever computes a
-        // negative turn-start value (an overloaded body under some future formula) must not be able
-        // to ASSIGN a negative live balance through this.
-        let bodies = vec![(0usize, "player", Some(-30))];
-        assert_eq!(begin_turn_mp_restore(Side::Player, bodies), vec![(0, 0)]);
-    }
-
-    #[test]
-    fn iteration_order_is_preserved_in_the_returned_list() {
-        let bodies = vec![
-            (5usize, "player", Some(1)),
-            (2, "player", Some(2)),
-            (9, "player", Some(3)),
-        ];
-        assert_eq!(
-            begin_turn_mp_restore(Side::Player, bodies),
-            vec![(5, 1), (2, 2), (9, 3)]
-        );
-    }
-
-    // -----------------------------------------------------------------------------------------
     // mp_restore на смене боевого режима -- sub_5C39D0, вызывающий GameScene::restore_mp_on_combat_flip
     // -----------------------------------------------------------------------------------------
 
     #[test]
     fn a_combat_flip_refills_every_side_not_just_the_one_whose_turn_it_is() {
-        // `sub_5205F0(..., 1792, 255, ...)`: side `255` is "any", so the enemy and the civilian are
-        // refilled by the same pass that refills the player -- unlike `begin_turn_mp_restore`.
+        // `sub_5205F0(..., 1792, 255, ...)`: сторона `255` -- «любая», поэтому враг и гражданский
+        // пополняются тем же проходом, что и игрок, в отличие от хода одной стороны
+        // (`sub_5573C0`, маска -- код стороны).
         let bodies = vec![
             (0usize, Some(59)),
             (1, Some(40)),
@@ -506,17 +435,16 @@ mod tests {
 
     #[test]
     fn a_body_with_no_movement_snapshot_gets_no_balance_out_of_a_combat_flip() {
-        // A vehicle/trader carries `None`, exactly as in `begin_turn_mp_restore`: `sub_51FCC0` is
-        // only reached through `sub_516680(person)`, and a body that has no stats pool has nothing
-        // to assign into.
+        // У техники и торговца снимка нет: `sub_51FCC0` достижима только через
+        // `sub_516680(person)`, а телу без пула характеристик присваивать нечего.
         let bodies = vec![(0usize, None), (1, Some(59)), (2, None)];
         assert_eq!(mp_restore(bodies), vec![(1, 59)]);
     }
 
     #[test]
     fn the_combat_flip_refill_is_an_assignment_clamped_at_zero_not_an_addition() {
-        // `sub_51FCC0` stores `max(0, sub_5165F0(person))` outright -- the same clamp
-        // `begin_turn_mp_restore` carries, for the same reason.
+        // `sub_51FCC0` кладёт `max(0, sub_5165F0(person))` напрямую -- тот же зажим, что и на
+        // снятии снимка, по той же причине.
         let bodies = vec![(0usize, Some(-30))];
         assert_eq!(mp_restore(bodies), vec![(0, 0)]);
     }

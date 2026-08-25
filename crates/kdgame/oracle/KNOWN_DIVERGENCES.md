@@ -2656,7 +2656,7 @@ in `recon/annotations/kdgame.jsonl`.
   6 for a scuba suit).
 - **Gait survives the end of a turn and is never billed.** `sub_545F70` touches no MP (unlike
   `sub_545FC0`, the stance setter, which bills `mps_for_pose_change` = 7), and
-  `turn::begin_turn_mp_restore` does not reset the field — matching the original, which keeps it
+  `turn::mp_restore` does not reset the field — matching the original, which keeps it
   across turns and writes it to the save.
 - **Only the PLAYER's own selected body can be put into `Gait::Run` in practice.** The original also
   lets scripts (`sub_5B6C50`/`sub_5B6DD0` = `SetRun`/`SetWalk`) and panic (`sub_598AB0`, a 10-tick

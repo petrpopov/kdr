@@ -1743,7 +1743,7 @@ pub struct PopulationPlacement {
     /// `stats[+0x0C]` (recon note `0x518DF0`), the one number every MP consumer in this port now
     /// reads. It falls as the body walks (`crate::logic::movepoints::spend_mp`, once per hex
     /// entered) and is ASSIGNED -- never added to -- at the start of its side's turn
-    /// (`crate::logic::turn::begin_turn_mp_restore`, `sub_51FCC0`: the previous turn's remainder is
+    /// (`crate::logic::turn::mp_restore`, `sub_51FCC0`: the previous turn's remainder is
     /// NOT carried over).
     ///
     /// `None` exactly when [`Self::movement`] is `None` (a `tech.txt` vehicle -- which has its own
@@ -1783,7 +1783,7 @@ pub struct PopulationPlacement {
     /// `sub_545F70`'s veto; [`crate::logic::movepoints::Gait::Walk`] at load, exactly as the
     /// original starts.
     ///
-    /// It survives the end of a turn on purpose ([`crate::logic::turn::begin_turn_mp_restore`] does
+    /// It survives the end of a turn on purpose ([`crate::logic::turn::mp_restore`] does
     /// not touch it): the original keeps the flag across turns and even across a save/load, where it
     /// is re-validated through `canRun` on the way back in (`0x545F70`'s note).
     pub gait: crate::logic::movepoints::Gait,
@@ -1797,7 +1797,7 @@ pub struct PopulationPlacement {
     /// equivalent to a `2`).
     ///
     /// Like [`Self::gait`], it survives the end of a turn
-    /// ([`crate::logic::turn::begin_turn_mp_restore`] does not touch it) -- the original keeps both
+    /// ([`crate::logic::turn::mp_restore`] does not touch it) -- the original keeps both
     /// fields across turns and writes them to the save.
     ///
     /// ⭐ **`R7`: `GuardStand` больше НЕ недостижим** — его производитель есть, это
@@ -3975,8 +3975,9 @@ impl GameScene {
         // 0x50c8b6  mov dword [esp], 0x3f800000       ; полоса = 100 %
         // ```
         //
-        // Порядок здесь тот же; соседние два узла — задачи того же `R7`, они встанут следом.
+        // Порядок здесь тот же; последний узел — рассылка события `3` — встанет следом.
         scene.recompute_alert_stances();
+        scene.refill_every_bodys_move_points();
         // ⭐ **U8** ≙ шаг 4 «Старта уровня» `sub_402990`: слот 8 мира -> `PoLGameLevel` слот 4 =
         // `sub_420A50`. Он стоит ПОСЛЕ всей загрузки, и здесь тоже: активация тратит жребии
         // общего `rand()` (выбор имени зацикленному, разброс старта каждому), а до неё их тратит
@@ -12867,6 +12868,58 @@ impl GameScene {
         }
     }
 
+    /// ⭐ **`R7`: `sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки уровня.**
+    ///
+    /// `[ДИЗ 0x50DBC9..0x50DC0C]`:
+    ///
+    /// ```text
+    /// 0x50dbc9  push 0x3b0000 / push 0xff / push 0x700   ; все виды, все стороны, где угодно
+    /// 0x50dc05  push dword ptr [edx]                     ; ОДИН аргумент -- сама запись
+    /// 0x50dc07  call 0x527570
+    /// 0x50dc0c  add esp, 4                               ; ⇒ cdecl, ровно один аргумент
+    /// ```
+    ///
+    /// ⚠️ **Псевдокод печатает у `sub_527570` два аргумента** (`sub_527570(*v3, v1[0])`) — их
+    /// один, и `add esp, 4` это доказывает. Внутри на стеке собирается
+    /// `AIUtilsDetail::EntityTurnCalcer` и зовётся слот `4` записи; для человека это то же
+    /// присваивание `sub_51FCC0`, что и на начале хода ([`turn::mp_restore`]).
+    ///
+    /// Отсюда и берётся «у всех существ полные очки хода ДО первого хода»: без этого шага очки
+    /// получала бы только сторона, чей ход начинается первым.
+    ///
+    /// ⚠️ **На шипнутых данных этот шаг ничего не меняет, и это замер, а не догадка.** Раздача
+    /// уже произошла при расстановке: `[ДИЗ 0x54CFC8..0x54CFD7]` внутри `sub_54C000` —
+    /// `call 0x5165F0` (полный запас хода из характеристик), сразу за ним `call 0x51FCC0`
+    /// (присваивание в живой баланс). Порт делает то же самое (`current_mp` берётся из
+    /// `movement.turn_start_mp` при расстановке), поэтому проверка
+    /// `loading_a_level_hands_a_full_turns_worth_to_every_body_not_just_the_first_side` зелена и
+    /// БЕЗ этого вызова — проверено мутацией. Узел перенесён потому, что он есть у оригинала, а
+    /// его ненаблюдаемость названа вслух, а не спрятана: как только между расстановкой и концом
+    /// загрузки появится что-то тратящее очки (скриптовый акт первой сцены), разница станет
+    /// видимой, и проверка её поймает.
+    fn refill_every_bodys_move_points(&mut self) {
+        let bodies: Vec<(usize, Option<i32>)> = self
+            .entities
+            .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+            .map(|(number, entry)| {
+                (
+                    number,
+                    entry
+                        .payload()
+                        .placement()
+                        .movement
+                        .as_ref()
+                        .map(|movement| movement.turn_start_mp),
+                )
+            })
+            .collect();
+        for (number, mp) in turn::mp_restore(bodies) {
+            if let Some(placement) = self.try_body_mut(number) {
+                placement.current_mp = Some(mp);
+            }
+        }
+    }
+
     /// Записать подрежим одному телу и, если оно стоит, привести стойку в согласие с ним —
     /// `[ДИЗ 0x5460C0]`: `mov [ecx+0x34], eax`, следом `sub_545FC0(this, [ecx+0x30])`, то есть
     /// стойка переустанавливается ПРЕЖНИМ значением, а меняет её именно подрежим.
@@ -13775,7 +13828,7 @@ impl GameScene {
     }
 
     /// M5.6/M5.7, now driven by a [`TurnEvent::Started`]: restores the movement points of every body
-    /// on the side whose turn just began ([`turn::begin_turn_mp_restore`] -- `sub_530710`'s ONLY
+    /// on the side whose turn just began ([`turn::mp_restore`] -- `sub_530710`'s ONLY
     /// implemented step, `crate::logic::turn`'s own module doc lists the rest as TODO).
     ///
     /// The restore is a real write into a real live balance ([`PopulationPlacement::current_mp`]),
@@ -13813,7 +13866,7 @@ impl GameScene {
     /// порт никому не ставит ([`crate::logic::registry`], док модуля). Выразить второй проход
     /// нечем, и придумывать ему замену — запрет 2. Записано долгом.
     fn begin_side_turn(&mut self, started: turn::Side) {
-        let restored = if started == turn::Side::Player {
+        let restored = {
             // ⭐ `R5.5`, проход №1: обход реестра тройкой `(0x700, сторона, 0x3B0000)`.
             //
             // `[ДИЗ 0x5573E1..0x5573EF]` внутри `sub_5573C0`:
@@ -13830,13 +13883,12 @@ impl GameScene {
             // проход. Маской ходит пока только сторона игрока; прочие идут прежней дорогой,
             // строкой команды (ветка `else`).
             //
-            // ⚠️ **`R5b`: прежняя причина этой развилки СНЯТА, а развилка осталась.** Она гласила
-            // «писатель байтов `2`/`8` в порту не заведён» — заведён
-            // (`spawn_runtime::team_byte_for`), и все три стороны теперь несут свой байт. Сложить
-            // обе ветки в одну маску `(0x700, сторона, 0x3B0000)` стало ВЫРАЗИМО, но это правка
-            // ОТБОРА у компьютерных сторон, а не раздачи байта, и она снимет им заодно страховку
-            // `!is_gone()`. Её место — задача `R7` («жизнь уровня», `sub_50DBC0`), там же, где
-            // разбирается второй проход `sub_5573C0`.
+            // ⭐ **`R7`: развилка сложена, обе стороны ходят МАСКОЙ.** До этой задачи маской
+            // отбирался только отряд игрока, а компьютерные стороны — строкой команды
+            // `PopulationPlacement::team` со страховкой `!is_gone()`. Оба отличия от оригинала были
+            // записаны и оба сняты здесь: сторона в маске — не литерал, а поле объекта стороны
+            // (`[ДИЗ 0x5573E6: push [ebp-0x48]]`), то есть один и тот же проход обслуживает все
+            // стороны, а страховки по здоровью у `sub_5573C0` нет ни одной инструкцией.
             //
             // ⛔ **Проверки `!is_gone()` здесь больше нет, и это снятое условие, а не потерянное.**
             // У самого `sub_5573C0` фильтра по здоровью нет ни одного: `[ДИЗ 0x5573EF..]` между
@@ -13852,11 +13904,7 @@ impl GameScene {
             // нет вовсе (`sub_51F590`, задача `R4c`), а не по здоровью.
             let bodies = self
                 .entities
-                .walk(
-                    registry::ANY_KIND,
-                    u32::from(registry::TEAM_PLAYER_SQUAD),
-                    registry::ANY_PLACE,
-                )
+                .walk(registry::ANY_KIND, started.code(), registry::ANY_PLACE)
                 .map(|(number, entry)| {
                     (
                         number,
@@ -13869,30 +13917,6 @@ impl GameScene {
                     )
                 });
             turn::mp_restore(bodies)
-        } else {
-            // ⛔ **Долг `R5.5`, переписанный после `R5b`.** Байт стороны теперь роздан
-            // (`spawn_runtime::team_byte_for`: `enemy=2`, `civilian=8`, `none`/пусто=1, торговцам
-            // литеральная `8`), то есть маска `(0x700, сторона, 0x3B0000)` выдала бы здесь ровно
-            // то же, что и строка, — но менять ОТБОР у компьютерных сторон эта задача не бралась,
-            // и заодно это сняло бы им страховку `!is_gone()`. Складывание обеих веток в одну
-            // маску — задача `R7`.
-            //
-            // M7.6/C2: пока отбор строковый, страховка «тела нет либо оно мертво» остаётся при
-            // нём — по тем же причинам, по каким её завели.
-            let bodies = self
-                .bodies()
-                .filter(|(_, placement)| !placement.is_gone())
-                .map(|(index, placement)| {
-                    (
-                        index,
-                        placement.team.as_str(),
-                        placement
-                            .movement
-                            .as_ref()
-                            .map(|movement| movement.turn_start_mp),
-                    )
-                });
-            turn::begin_turn_mp_restore(started, bodies)
         };
         let restored_total: i64 = restored.iter().map(|&(_, mp)| i64::from(mp)).sum();
         // `sub_51FCC0`: an ASSIGNMENT into the live balance (this method's own doc) -- whatever the

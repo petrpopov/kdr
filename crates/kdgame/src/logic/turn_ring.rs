@@ -52,7 +52,7 @@
 //! It does not decide anything about AI BEHAVIOUR: a computer side's seat holds a
 //! [`super::ai_turn::AiSide`] and hands it the world once per frame, which is exactly what
 //! `sub_557040` does with the tree root. [`super::turn`] keeps [`super::turn::Side`] and
-//! [`super::turn::begin_turn_mp_restore`]; this ring calls them through the scene's own listener.
+//! [`super::turn::mp_restore`]; this ring calls them through the scene's own listener.
 
 use super::ai_turn::{AiSide, AiWorld};
 

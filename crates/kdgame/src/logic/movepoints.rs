@@ -25,7 +25,7 @@
 //! # The MP lifecycle this module's pieces add up to
 //!
 //! 1. **Start of a side's turn**: [`turn_start_mp`] is ASSIGNED to every one of that side's bodies
-//!    (`sub_51FCC0` via [`super::turn::begin_turn_mp_restore`]) — the previous turn's remainder is
+//!    (`sub_51FCC0` via [`super::turn::mp_restore`]) — the previous turn's remainder is
 //!    NOT carried over, and the refill is not gated on combat.
 //! 2. **Before the FIRST step of a route**: [`hex_budget`] is asked whether the body can afford a
 //!    hex at all, and a body that cannot does not move one inch — `sub_5BB8B0`'s one-shot first-step

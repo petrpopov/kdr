@@ -2506,7 +2506,7 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
 /// телу полный запас хода (`sub_51FCC0(stats, sub_5165F0(person))`).
 ///
 /// Порт этого не делал, и потому: вне боя `spend_mp` не списывает, ход у игрока не меняется, значит
-/// `begin_turn_mp_restore` не срабатывает НИ РАЗУ — боец выходил из боя с остатком (замер: `2` MP
+/// пополнение очков хода не срабатывает НИ РАЗУ — боец выходил из боя с остатком (замер: `2` MP
 /// из `59`), бегал с ним по всей карте и в следующем бою не мог сделать ни шага.
 #[test]
 fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
