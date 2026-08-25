@@ -4721,6 +4721,64 @@ impl GameScene {
             .map(|(number, entry)| (number, entry.payload().placement()))
     }
 
+    /// ⭐ **`R6`: обход ПРИЦЕЛА и ПУЛИ — узкая маска `(0x700, 0xFF, 0x10000)`**, единственная во
+    /// всём корпусе третья маска ровно `0x10000` ≙ `sub_5208F0`.
+    ///
+    /// ```text
+    /// 0x520cd2  push 0x10000        ; третья маска -- ТОЛЬКО «сама на карте»
+    /// 0x520cd7  push 0xff           ; сторону не сужать
+    /// 0x520ce2  push 0x700          ; вид не сужать
+    /// 0x520ce8  call 0x516550       ; сам реестр
+    /// 0x520cef  call 0x5205f0       ; begin(...)
+    /// ```
+    ///
+    /// ⇒ **тело, севшее в носителя, этим обходом не выдаётся**: посадка переключает пару битов
+    /// места (`0x10000` ⇄ `0x20000`, [`registry::EntityWord::with_place_in_carrier`]), и запись с
+    /// битом `0x20000` пересечения с маской `0x10000` не даёт
+    /// ([`registry::selects`], `[ДИЗ 0x513B1C: and eax,ebx; 0x513B1E: test eax,0x3B0000]`).
+    /// Оттого у оригинала прицел не наводится на пассажира сквозь корпус, и пуля в него не летит.
+    ///
+    /// # Четыре отбора внутри цикла — что из них у порта есть, а чего нет
+    ///
+    /// | # | отбор оригинала | у порта |
+    /// |---|---|---|
+    /// | ① | `[ДИЗ 0x520D32 call 0x59C750; 0x520D3A cmp [esi+4],eax; je]` — пропустить ИСКЛЮЧЁННЫЙ номер | у вызывающего, `filter` по номеру стрелка |
+    /// | ② | `[ДИЗ 0x520D49 push 0x20000; 0x520D50 call 0x5172E0; 0x520D57 jne]` — пропустить бит 17 | **НЕ переносится: ветка мертва**, см. ниже |
+    /// | ③ | `[ДИЗ 0x520D5D cmp byte [esi+0x61], al]` — при взведённом бите `0x02` пропустить тело, чья ФИГУРА не показана в мире (адреса второй половины нарочно не цитируются: у порта нет ни поля, ни его писателя) | **подключить нечем**, долг ([`shot::TracerMask::only_visible_bodies`]) |
+    /// | ④ | `[ДИЗ 0x520D79 cmp byte [esi+0x65], 0]` — при взведённом бите `0x20` пропустить тело, из глаз которого смотрит камера | у вызывающего: [`Self::update_cursor_pick`], там же адреса самого предиката |
+    ///
+    /// ⛔ **Сторож ② недостижим, и это доказано, а не предположено.** Единственный писатель обоих
+    /// битов места — `sub_51FAD0`, и обе его ветки ставят один бит и тут же снимают другой
+    /// (`[ДИЗ 0x51FAEA: or [edx+8],0x20000]` + `[ДИЗ 0x51FAF7: and [eax+8],0xfffeffff]`;
+    /// `[ДИЗ 0x51FB00: or [edx+8],0x10000]` + `[ДИЗ 0x51FB0D: and [eax+8],0xfffdffff]`), а
+    /// конструктор сущности рождает запись с битом 16 (`[ДИЗ 0x51173C: or eax, 0x10001]`). Скан
+    /// всех 10041 функции пакета других писателей битов 16/17 не нашёл
+    /// (`docs/audit/2026-08-25-registry-09-aim-trace.md` §В4). ⇒ запись, прошедшая маску `0x10000`,
+    /// бита 17 не несёт НИКОГДА, и переход `0x520D57` не берётся ни разу. Переносить недостижимую
+    /// ветку значило бы завести код, которого игра не зовёт.
+    ///
+    /// ⇒ вместо кода — проверка инварианта:
+    /// `logic::registry`, `the_two_place_bits_are_mutually_exclusive_so_the_two_walks_never_overlap`.
+    /// Она краснеет ровно на реализации, где биты сделали независимыми, — то есть на той
+    /// единственной, при которой сторож ② ожил бы.
+    ///
+    /// # Кто ходит ЧЕРЕЗ эту дверь, а кто нет
+    ///
+    /// Узкие (`sub_5208F0`): [`Self::update_cursor_pick`] (`sub_55D980` → `sub_4993C0(103)`) и
+    /// [`Self::fire_one_bullet`] (`sub_5BDE90` → `sub_4993C0(128)`, `[ДИЗ 0x5BDEC6: push 0x80]`).
+    /// Все остальные пятнадцать вызывающих [`Self::bodies`] остаются на широкой маске, и три из
+    /// них — предвыстрельные проверки оригинала, у которых маска широкая ПО УСТРОЙСТВУ; у каждой
+    /// об этом сказано в её собственном доке.
+    pub fn bodies_on_map(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {
+        self.entities
+            .walk(
+                registry::ANY_KIND,
+                registry::ANY_TEAM,
+                registry::PLACE_ON_MAP,
+            )
+            .map(|(number, entry)| (number, entry.payload().placement()))
+    }
+
     /// ⭐ **`R5`: отряд игрока — это УЗКАЯ маска обхода `(0x100, 4, 0x3B0000)`, а не сравнение
     /// строки команды.**
     ///
@@ -6096,6 +6154,42 @@ impl GameScene {
     /// anything the level actually draws. See [`pick::MISS_DISTANCE`]'s own doc for why the miss
     /// FALLBACK POINT stays `50.0` regardless -- that literal's role never changed, only the
     /// search cutoff's source did.
+    ///
+    /// # ⭐ `R6`: тела берутся УЗКОЙ дверью, и одно из них выбрасывается предикатом маски
+    ///
+    /// Курсор оригинала — это `sub_55D980` → `sub_4993C0(…, 103)`, а конструктор трассировщика
+    /// СРАЗУ трассирует: `sub_5208F0`, третья маска обхода `0x10000`. ⇒ здесь
+    /// [`Self::bodies_on_map`], а не [`Self::bodies`]: **сидящий в машине под курсор не
+    /// попадает**, и наводиться на него сквозь корпус нельзя (разбор и адреса — док двери).
+    ///
+    /// ⭐ **Предикат ④ ≙ `sub_546BC0`: тело, из глаз которого смотрит камера, из кандидатов
+    /// выпадает.** Функция берёт у наглядного двойника номер объекта сцены, достаёт объект из
+    /// массива мира и хвостом уходит в `sub_445B70` (`[ДИЗ 0x546BD8: jmp 0x445b70]`):
+    ///
+    /// ```text
+    /// 0x445b7c  call dword ptr [edx + 0x1c]   ; слот 7 мира
+    /// 0x445b7f  mov  eax, [eax + 0x4c]
+    /// 0x445b82  cmp  dword ptr [eax - 4], 2   ; режим камеры РОВНО 2 -- вид из глаз бойца
+    /// 0x445b86  jne  0x445b94                 ; ...иначе 0
+    /// 0x445b88  cmp  dword ptr [0x70e844], esi ; ...и это ИМЕННО ЭТОТ объект
+    /// 0x445b8e  jne  0x445b94
+    /// 0x445b90  mov  al, 1
+    /// ```
+    ///
+    /// `dword_70E844` пишет `sub_4B7C10` (меш, к кости которого привязана камера) и обнуляют
+    /// `sub_4B7DD0`/`sub_4B84B0` ⇒ это номер тела, из глаз которого смотрят. У порта оба условия
+    /// выражены одним полем — [`Camera::attached_body`], и то же самое чтение уже стоит у
+    /// [`crate::level::gpu::GpuLevel::set_hidden_character`]: оригинал такое тело не рисует.
+    /// Теперь он его ещё и не трассирует.
+    ///
+    /// ⛔ **Спрашивается МАСКА, а не «у камеры кто-то есть».** Бит `0x20` взведён у курсора
+    /// (`103`) и снят у пули (`128`), поэтому [`Self::fire_one_bullet`] этот предикат НЕ применяет
+    /// — пуля бьёт и по телу, из глаз которого смотрят. Условие, написанное здесь литералом,
+    /// пришлось бы копировать во второе место с обратным знаком; условие, спрошенное у
+    /// [`shot::TracerMask`], копировать не надо.
+    ///
+    /// ⚠️ Предикат ③ (бит `0x02`, «фигура показана в мире») тут НЕ применяется, и это долг, а не
+    /// пропуск: у порта нет поля, которое он читает — см. [`shot::TracerMask::only_visible_bodies`].
     fn update_cursor_pick(&mut self) {
         let (Some(grid), Some((screen_x, screen_y))) = (self.grid.as_ref(), self.cursor_screen)
         else {
@@ -6123,10 +6217,19 @@ impl GameScene {
         // и выделения памяти на кадр по-прежнему нет (ради чего поле и заведено).
         let mut scratch = std::mem::take(&mut self.pick_body_scratch);
         scratch.clear();
-        scratch.extend(self.bodies().map(|(number, placement)| BodyCandidate {
-            id: number as u32,
-            base: placement.position,
-        }));
+        // ⭐ `R6`, предикат ④: спрашиваем МАСКУ курсора, а не «привязана ли камера».
+        let camera_body = shot::TracerMask(shot::CURSOR_MASK)
+            .skips_camera_body()
+            .then(|| self.camera.attached_body())
+            .flatten();
+        scratch.extend(
+            self.bodies_on_map()
+                .filter(|&(number, _)| Some(number) != camera_body)
+                .map(|(number, placement)| BodyCandidate {
+                    id: number as u32,
+                    base: placement.position,
+                }),
+        );
         self.pick_body_scratch = scratch;
         self.cursor_pick = Some(pick::pick_ray_world(
             origin,
@@ -13943,6 +14046,12 @@ impl GameScene {
         };
         // Every OTHER body is a potential blocker on the line -- the shooter and the target
         // themselves must be excluded, which is `shot::line_of_fire`'s own contract.
+        // ⭐ `R6`: маска здесь ШИРОКАЯ НАРОЧНО, и молчать об этом нельзя. Это ПРЕДВЫСТРЕЛЬНАЯ
+        // проверка линии, у оригинала — `sub_5B9540`, и она ходит вторым лучом `sub_51FFD0`, чья
+        // третья маска `[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`, то есть «где не
+        // сужать». Пассажиров носителя эта проверка ВИДИТ, в отличие от самой пули
+        // ([`Self::fire_one_bullet`], `sub_5208F0`, `0x10000`). Сузить её здесь значило бы
+        // разрешить очередь, которую оригинал не разрешает.
         let bystanders: Vec<BodyCandidate> = self
             .bodies()
             .filter(|&(index, _)| index != shooter_index && index != target_index)
@@ -14130,6 +14239,10 @@ impl GameScene {
         // `sub_5B5D60(shooter, nullptr, point)` -- "not safe shoot" (`0x697BB8`). The shooter is the
         // only body excluded, because unlike `Self::fire_between` there is no target to exclude as
         // well: any body on the line really would be shot at.
+        // ⭐ `R6`: и здесь маска ШИРОКАЯ нарочно — это тот же предвыстрельный вопрос «дойдёт ли
+        // пуля до точки», что у [`Self::fire_between`], то есть `sub_5B9540` → `sub_51FFD0` с
+        // третьей маской `0x3B0000` (`[ДИЗ 0x52008B]`). Узкая маска `0x10000` начинается только у
+        // самой пули, [`Self::fire_one_bullet`].
         let bystanders: Vec<BodyCandidate> = self
             .bodies()
             .filter(|&(index, _)| index != shooter_index)
@@ -14382,8 +14495,15 @@ impl GameScene {
             resistances: target_body.resistances,
             health,
         };
+        // ⭐ `R6`: САМА ПУЛЯ — узкая маска. `sub_5BDE90` строит трассировщик
+        // (`[ДИЗ 0x5BDEC6: push 0x80]`, то есть маска `128`), а конструктор `sub_4993C0` сразу
+        // идёт в `sub_5208F0` с третьей маской `0x10000` — [`Self::bodies_on_map`], там разбор.
+        // ⇒ сидящий в машине пулю НЕ перехватывает: у оригинала он этому обходу не выдаётся.
+        // ⛔ Предикат ④ здесь НЕ применяется, и это не забывчивость: бит `0x20` у маски `128`
+        // СНЯТ, то есть пуля бьёт и по телу, из глаз которого смотрит камера
+        // ([`shot::TracerMask::skips_camera_body`]).
         let bystanders: Vec<BodyCandidate> = self
-            .bodies()
+            .bodies_on_map()
             .filter(|&(index, _)| index != shooter_index && index != target_index)
             .map(|(index, placement)| BodyCandidate {
                 id: index as u32,
@@ -17724,6 +17844,15 @@ impl GameScene {
                 victim.stance == movepoints::Stance::Crouch,
             ),
         );
+        // ⭐ `R6`: маска ШИРОКАЯ нарочно. Это шаг 2 `sub_5B9540` — «есть ли право стрелять по этой
+        // линии», и ходит он вторым лучом `sub_51FFD0`, третья маска
+        // `[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`. ⇒ ИИ обязан ВИДЕТЬ сидящих в
+        // технике, когда решает, стрелять ли: узкая маска начинается только у самой пули
+        // ([`Self::fire_one_bullet`], `sub_5208F0`, `0x10000`).
+        //
+        // ⚠️ Само правило «сквозь кого можно стрелять» (при стороне стрелка `4` проверка тел
+        // пропускается целиком, иначе ответ = «враждебен ли задетый») задачей `R6` НЕ переносится
+        // — долг записан в `docs/backlog.md`, «Долги, оставленные задачей `R6`».
         let bystanders: Vec<BodyCandidate> = self
             .bodies()
             .filter(|&(index, _)| index != body && index != target)
