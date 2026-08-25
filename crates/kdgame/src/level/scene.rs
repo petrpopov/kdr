@@ -16887,25 +16887,24 @@ impl GameScene {
 
     /// ⛔ **`N2` seam ВМЕСТО живой двери: у порта нет активности перевозки.**
     ///
-    /// Единственный вызывающий посадки у оригинала — `ShipmentActivity` слот 1 (`sub_5BD230`) →
-    /// `sub_516E60` → слот 4, и срабатывает он по порогу `[ДИЗ 0x5BD246: movss xmm0, [0x70D960];
-    /// comiss xmm0, [esi+0x14]; jbe]`. **`[0x70D960]` в файле не инициализирован** — в секции
-    /// данных его нет, значит величина считается в рантайме, и её писателя разведка НЕ нашла.
-    /// Подобрать сюда число — нарушить запрет 1; ⚠️ на выходе из активности та же величина
-    /// сравнивается ЗЕРКАЛЬНО (`comiss [esi+0x14], [0x70D960]; seta`), так что буквальный перенос
-    /// из псевдокода дал бы инверсию в одном из двух мест.
+    /// Само поведение и его адреса — в доке [`Self::board_carrier`]; чем именно порт не располагает
+    /// (активность перевозки и её невычитанный порог), разобрано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, раздел «Носитель и пассажиры», и в
+    /// `docs/backlog.md`, долги `N2`. **Адреса здесь нарочно не повторены**: цитата в шве заводит в
+    /// реестре соответствий запись без вызывающих (`HANDOFF.md`, инвариант 4), а у самой посадки
+    /// вызывающий — вот этот шов, и её запись честная.
     ///
-    /// ⇒ активность перевозки не переносится этой задачей, а посадка отдаётся сюда — ровно тем же
-    /// приёмом и по той же причине, что [`Self::debug_kill_body`] стоит вместо `sub_631170`.
-    /// Вопрос вынесен координатору; долг — `docs/backlog.md`, раздел `N2`.
+    /// ⇒ посадка отдаётся сюда тем же приёмом и по той же причине, что [`Self::debug_kill_body`]
+    /// стоит вместо скриптового «убить сущность по системному имени». Вопрос вынесен координатору.
     #[doc(hidden)]
     pub fn debug_board_carrier(&mut self, carrier: usize, passenger: usize) -> bool {
         self.board_carrier(carrier, passenger)
     }
 
-    /// ⭐ `N2` test seam: высадить всех ≙ `sub_598770`. Живой вызывающий — шов автобуса
-    /// ([`AiWorld::bus_drop_passengers`]), недостижимый без маршрута; здесь та же функция без
-    /// автобуса.
+    /// ⭐ `N2` test seam: высадить всех — см. док [`Self::drop_all_passengers`], там же адреса.
+    ///
+    /// Живой вызывающий у той функции есть ([`AiWorld::bus_drop_passengers`]), но недостижим без
+    /// маршрута; здесь та же функция без автобуса. Адрес не повторён — см. док соседнего шва.
     #[doc(hidden)]
     pub fn debug_drop_all_passengers(&mut self, carrier: usize) -> bool {
         self.drop_all_passengers(carrier)
@@ -16920,21 +16919,22 @@ impl GameScene {
             .map_or(0, |body| body.player_aboard)
     }
 
-    /// ⭐ `N2` test seam: в ком сидит это тело ≙ `sub_515EE0`.
+    /// ⭐ `N2` test seam: в ком сидит это тело — см. док [`Body::carrier`], там же адрес.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_body_carrier(&self, number: usize) -> Option<usize> {
         self.entities.payload(number).and_then(Body::carrier)
     }
 
-    /// ⭐ `N2` test seam: сколько сейчас в экипаже этого носителя ≙ `sub_515EF0`.
+    /// ⭐ `N2` test seam: сколько сейчас в экипаже — см. док [`Body::crew_count`].
     #[doc(hidden)]
     #[must_use]
     pub fn debug_crew_count(&self, number: usize) -> u32 {
         self.entities.payload(number).map_or(0, Body::crew_count)
     }
 
-    /// ⭐ `N2` test seam: кто за рулём ≙ слот 8 `sub_5816E0`.
+    /// ⭐ `N2` test seam: кто за рулём — см. док [`Body::driver`] и
+    /// [`crate::logic::carrier::CrewStrategy::driver`], там же адрес слота.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_driver_of(&self, number: usize) -> Option<usize> {
