@@ -237,19 +237,37 @@ impl fmt::Display for ManagerEvent {
     }
 }
 
-/// На что подписывается озвучка тела — `sub_57FC30`, пятнадцать подписок подряд.
+/// На что подписывается озвучка тела — `sub_57FC30`, **шестнадцать** подписок подряд.
 ///
-/// `[ПСК]` список снят разведкой с `sub_57FC30`
-/// (`docs/audit/2026-08-24-registry-06-observer-bus.md` §2.3): коды `19`, `36` и `38..=51`.
+/// ⛔ Список СНЯТ С ФУНКЦИИ ПОДПИСКИ, а не выведен из удобного диапазона. Каждая подписка — пара
+/// `push <код>; call 0x514900`, и вот все шестнадцать, по адресу `push`:
+///
+/// ```text
+/// [ДИЗ 0x57FC42 push 0x13]  19   [ДИЗ 0x57FC4D push 0x28]  40
+/// [ДИЗ 0x57FC5B push 0x26]  38   [ДИЗ 0x57FC66 push 0x24]  36
+/// [ДИЗ 0x57FC71 push 0x27]  39   [ДИЗ 0x57FC7C push 0x2E]  46
+/// [ДИЗ 0x57FC87 push 0x2F]  47   [ДИЗ 0x57FC92 push 0x2A]  42
+/// [ДИЗ 0x57FC9D push 0x29]  41   [ДИЗ 0x57FCA8 push 0x2D]  45
+/// [ДИЗ 0x57FCB3 push 0x2C]  44   [ДИЗ 0x57FCBE push 0x32]  50
+/// [ДИЗ 0x57FCC9 push 0x30]  48   [ДИЗ 0x57FCD4 push 0x31]  49
+/// [ДИЗ 0x57FCDF push 0x33]  51   [ДИЗ 0x57FCEA push 0x34]  52
+/// ```
+///
+/// ⚠️ **Кода `43` среди них НЕТ, а код `52` ЕСТЬ** — шестнадцатой подпиской. Прежняя запись порта
+/// («`19`, `36` и `38..=51`») была сплошным диапазоном, придуманным ради красоты строки: он
+/// вписывал `43` и терял `52`. То же расхождение было и в отчёте разведки
+/// (`docs/audit/2026-08-24-registry-06-observer-bus.md` §2.3, §3) — исправлено там же 2026-08-25.
+/// Код `43` слушают ДРУГИЕ наблюдатели (`sub_56CA00`, `sub_56D830`, `sub_57FD00`), и то, что у
+/// `sub_583800` на него нет ветки, к подписке отношения не имеет.
+///
 /// Переносится ЦЕЛИКОМ, а не «сколько порт умеет играть»: подписка — часть устройства, а какие
-/// ветки `switch`-обработчика у порта есть, решает сам обработчик (`sub_583800` у оригинала тоже
-/// имеет не все — на `43` ветки нет вовсе).
+/// ветки `switch`-обработчика у порта есть, решает сам обработчик.
 ///
 /// Разведанный смысл каждого числа (имён им здесь не заведено, потому что порт их не шлёт):
 /// `19` видел взрыв термоплазмы, `36` оружие в руках сменилось, `38` удачное попадание,
 /// `39` по мне попали тяжело, `40` принял приказ идти, `41` меня выбрали, `42` принял приказ
-/// атаковать, `43` ветки у оригинала нет, `44`–`47` реплики о составе отряда,
-/// `48`/`49` враг взорван, `50` открыть удалось, `51` попасть внутрь не удалось.
+/// атаковать, `44`–`47` реплики о составе отряда, `48`/`49` враг взорван, `50` открыть удалось,
+/// `51` попасть внутрь не удалось, `52` получил дробовик.
 pub const HUMAN_SOUND_STRATEGY_CODES: [EntityEvent; 16] = [
     EntityEvent::from_raw(19),
     EntityEvent::from_raw(36),
@@ -258,7 +276,6 @@ pub const HUMAN_SOUND_STRATEGY_CODES: [EntityEvent; 16] = [
     EntityEvent::from_raw(40),
     EntityEvent::from_raw(41),
     EntityEvent::from_raw(42),
-    EntityEvent::from_raw(43),
     EntityEvent::TEAMMATE_DISMISS,
     EntityEvent::TEAMMATE_LEAVE,
     EntityEvent::TEAMMATE_COME,
@@ -267,6 +284,7 @@ pub const HUMAN_SOUND_STRATEGY_CODES: [EntityEvent; 16] = [
     EntityEvent::from_raw(49),
     EntityEvent::from_raw(50),
     EntityEvent::from_raw(51),
+    EntityEvent::from_raw(52),
 ];
 
 /// Четвёртый аргумент рассылки — тот самый `void *`, который `sub_50F660` кладёт последним
@@ -905,33 +923,38 @@ mod tests {
         assert_eq!(deliver(&mut bus, code(20)), vec![B]);
     }
 
-    /// Озвучка тела подписывается на пятнадцать кодов сразу, и все они разные.
+    /// ⭐ **Озвучка подписана ровно на те шестнадцать кодов, что перечисляет `sub_57FC30`** — и
+    /// на `43` она НЕ подписана, а на `52` подписана.
+    ///
+    /// ⛔ КРАСНЕЕТ на записи диапазоном («`19`, `36`, `38..=51`»), которая и стояла здесь до
+    /// `N1f`: диапазон вписывает `43`, которого в функции нет
+    /// (`[ДИЗ 0x57FC42..0x57FCEA]` — шестнадцать `push`, ни одного `push 0x2B`), и теряет `52`
+    /// (`[ДИЗ 0x57FCEA: push 0x34]`).
     #[test]
     fn the_sound_strategy_subscribes_to_its_whole_list() {
         let mut bus: ObserverBus<EntityEvent> = ObserverBus::new();
         for event in HUMAN_SOUND_STRATEGY_CODES {
             bus.subscribe(ObserverId::HUMAN_SOUND_STRATEGY, event);
         }
-        assert_eq!(bus.len(), HUMAN_SOUND_STRATEGY_CODES.len());
-        let mut want: Vec<u16> = HUMAN_SOUND_STRATEGY_CODES
-            .iter()
-            .map(|event| event.raw())
+        assert_eq!(bus.len(), 16);
+        let ordered: Vec<u16> = bus
+            .codes_of(ObserverId::HUMAN_SOUND_STRATEGY)
+            .into_iter()
+            .map(EntityEvent::raw)
             .collect();
-        want.sort_unstable();
+        // Ровно шестнадцать чисел `sub_57FC30`, по возрастанию (список шины отсортирован).
         assert_eq!(
-            bus.codes_of(ObserverId::HUMAN_SOUND_STRATEGY)
-                .into_iter()
-                .map(EntityEvent::raw)
-                .collect::<Vec<_>>(),
-            want
+            ordered,
+            vec![19, 36, 38, 39, 40, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52],
+            "набор подписок озвучки разошёлся с sub_57FC30"
         );
-        // Четыре реплики о составе отряда доходят, а сосед 43, у которого ветки нет, тоже подписан.
+
+        // Четыре реплики о составе отряда доходят.
         for event in [
             EntityEvent::TEAMMATE_DISMISS,
             EntityEvent::TEAMMATE_LEAVE,
             EntityEvent::TEAMMATE_COME,
             EntityEvent::TEAMMATE_NEW,
-            code(43),
         ] {
             assert_eq!(
                 deliver(&mut bus, event),
@@ -939,6 +962,18 @@ mod tests {
                 "код {event} не дошёл до озвучки"
             );
         }
+        // ⛔ А `43` до озвучки НЕ доходит: подписки на него у `sub_57FC30` нет вовсе, и запись
+        // диапазоном была бы здесь видна.
+        assert!(
+            deliver(&mut bus, code(43)).is_empty(),
+            "код 43 дошёл до озвучки: набор подписок записан диапазоном, а не снят с функции"
+        );
+        // …а `52` доходит — шестнадцатая подписка `[ДИЗ 0x57FCEA: push 0x34]`.
+        assert_eq!(
+            deliver(&mut bus, code(52)),
+            vec![ObserverId::HUMAN_SOUND_STRATEGY],
+            "код 52 до озвучки не дошёл: потеряна шестнадцатая подписка"
+        );
         // А на смерть озвучка НЕ подписана: код 6 слушают другие наблюдатели.
         assert!(deliver(&mut bus, EntityEvent::DYING).is_empty());
     }
