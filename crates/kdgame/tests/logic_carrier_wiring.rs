@@ -1,0 +1,356 @@
+//! ⭐ **Задача `N2`: носителя и пассажиров гоняет НАСТОЯЩАЯ игра.**
+//!
+//! `docs/REGLAMENT.md` §6, дефект №1 — «написано, доказано, не вызывается». Устройство самой
+//! стратегии экипажа доказано проверками модуля [`kdgame::logic::carrier`] (там же мутации, на
+//! которых они краснеют); здесь каждая проверка грузит настоящую карту, ставит машину настоящим
+//! глаголом `spawnz` из очереди актов и дальше ходит по настоящим дверям сцены.
+//!
+//! | путь | у оригинала |
+//! |---|---|
+//! | посадка + пара битов места | `sub_581EC0` → `sub_51FAD0` |
+//! | «нельзя сесть в чужую машину» | слот 3 `sub_5804D0` |
+//! | высадка всех на свободные клетки | `sub_598770` → `sub_515920` → слот 5 `sub_5814D0` |
+//! | гибель машины уносит экипаж | `sub_5824F0` → `sub_518BC0` |
+//! | номер носителя ушёл — пассажиры на карте | `sub_51F590` + `sub_51FAD0(…, 0)` |
+//!
+//! Карта — `h_house`: в её таблице расстановки строка `armored_vechicle` стоит с ПУСТОЙ фазой,
+//! то есть ставится только скриптом (`spawnz`), ровно как это делает вступительная сцена
+//! `first_scene_act`. Её сторона в данных — `enemy`, поэтому пассажиров ей дают из врагов той же
+//! стороны: слот 3 у оригинала пускает либо в ничейный носитель, либо в носитель СВОЕЙ стороны.
+
+use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
+use kdgame::logic::campaign;
+use kdgame::logic::observers::EntityEvent;
+use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::logic::registry::{
+    ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, PLACE_IN_CARRIER, PLACE_ON_MAP, TEAM_ENEMY,
+};
+use kdgame::logic::spawn::Section;
+use kdgame::shell::Assets;
+use skin_ui::audio::SilentPlayer;
+use skin_ui::scene::{GpuScene, SceneCtx};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+}
+
+fn corpus_available(base: &Path) -> bool {
+    let there = base
+        .join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
+        .is_file();
+    assert!(
+        there || std::env::var_os("KDR_GAME_DIR").is_none(),
+        "KDR_GAME_DIR указывает на {base:?}, а там нет Scripts/acts"
+    );
+    there
+}
+
+/// Настоящие кадры уровня: тот же вызов, что делает оконный цикл.
+fn run_frames(scene: &mut GameScene, frames: usize) -> Vec<BusDispatch> {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut log = scene.debug_drain_bus_log();
+    for _ in 0..frames {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.tick(Duration::from_millis(50), &mut ctx);
+        log.extend(scene.debug_drain_bus_log());
+    }
+    log
+}
+
+/// `h_house` с очередью актов, поставившей на карту бронированный автобус — тот же глагол
+/// `spawnz`, которым это делает вступительная сцена игры.
+fn h_house_with_a_bus() -> Option<(GameScene, usize)> {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return None;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    runtime::install(PolRuntime::from_sources(vec![(
+        "n2.act".to_owned(),
+        b"strigger n2_bus = context(h_house,0) : spawnz(armored_vechicle).\n".to_vec(),
+    )]));
+    let assets = Rc::new(Assets::new(base));
+    let mut scene = GameScene::load(assets, "h_house").ok()?;
+    run_frames(&mut scene, 12);
+    let bus = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "armored_vechicle")
+        .map(|(number, _)| number)?;
+    Some((scene, bus))
+}
+
+/// Номера врагов-людей, которых можно сажать в машину стороны `enemy`.
+fn enemy_people(scene: &GameScene) -> Vec<usize> {
+    scene
+        .entities()
+        .walk(KIND_PEOPLE, u32::from(TEAM_ENEMY), ANY_PLACE)
+        .map(|(number, _)| number)
+        .collect()
+}
+
+fn walked(scene: &GameScene, place: u32) -> Vec<usize> {
+    scene
+        .entities()
+        .walk(ANY_KIND, ANY_TEAM, place)
+        .map(|(number, _)| number)
+        .collect()
+}
+
+/// ⭐ **Посадка переводит тело из обхода «на карте» в обход «внутри носителя», и ровно один раз
+/// шлёт по его шине код `7`.**
+///
+/// `[ДИЗ 0x51FAEA/0x51FB00]` — пара битов взаимоисключающая; `[ДИЗ 0x51FB1A: cmp esi, [ecx+8]]` —
+/// оповещение уходит, только если слово изменилось.
+///
+/// ⛔ КРАСНЕЕТ на реализации, где `0x10000` и `0x20000` не взаимоисключающие: пассажир остался бы
+/// в обеих выдачах разом.
+#[test]
+fn boarding_moves_the_passenger_from_the_on_map_walk_into_the_in_carrier_walk() {
+    let Some((mut scene, bus)) = h_house_with_a_bus() else {
+        return;
+    };
+    let passenger = *enemy_people(&scene)
+        .first()
+        .expect("на h_house при фазе 0 стоят враги");
+    assert!(walked(&scene, PLACE_ON_MAP).contains(&passenger));
+    assert!(!walked(&scene, PLACE_IN_CARRIER).contains(&passenger));
+
+    let _ = scene.debug_drain_bus_log();
+    assert!(
+        scene.debug_board_carrier(bus, passenger),
+        "слот 3 отказал: сторона автобуса и сторона врага обязаны совпасть (обе `enemy`)"
+    );
+
+    assert_eq!(scene.debug_body_carrier(passenger), Some(bus));
+    assert_eq!(scene.debug_crew_count(bus), 1);
+    assert!(
+        !walked(&scene, PLACE_ON_MAP).contains(&passenger),
+        "пассажир всё ещё выдаётся обходом «сама на карте»: биты не взаимоисключающие"
+    );
+    assert!(walked(&scene, PLACE_IN_CARRIER).contains(&passenger));
+
+    // Оповещение `7` — по шине САМОГО пассажира, и ровно одно.
+    let sevens: Vec<Option<usize>> = scene
+        .debug_drain_bus_log()
+        .into_iter()
+        .filter(|entry| {
+            entry.bus == BusKind::Entity && entry.code == EntityEvent::PLACE_CHANGED.raw()
+        })
+        .map(|entry| entry.sender)
+        .collect();
+    assert_eq!(
+        sevens,
+        vec![Some(passenger)],
+        "код 7 ушёл не по шине пассажира либо ушёл дважды"
+    );
+
+    // ⭐ Вместимость проверяет ОТДЕЛЬНАЯ дверь, и она же не пускает вторую посадку того же тела.
+    assert!(
+        !scene.debug_board_carrier(bus, passenger),
+        "тот же боец сел дважды: слот 3 не спросил «уже сидит?»"
+    );
+    assert_eq!(scene.debug_crew_count(bus), 1);
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ **В чужую машину сесть нельзя** — второе условие слота 3 `sub_5804D0`
+/// (`[ДИЗ 0x580503..0x58050A]`): сторона носителя равна `1` либо совпадает со стороной пассажира.
+///
+/// ⛔ КРАСНЕЕТ на реализации без сверки сторон: боец отряда уехал бы во вражеском автобусе.
+#[test]
+fn a_player_body_cannot_board_an_enemy_carrier() {
+    let Some((mut scene, bus)) = h_house_with_a_bus() else {
+        return;
+    };
+    let ours = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на h_house за игрока стоит Хакер");
+    assert_eq!(
+        scene
+            .entities()
+            .entry(bus)
+            .expect("автобус в реестре")
+            .word()
+            .team(),
+        TEAM_ENEMY,
+        "строка `armored_vechicle` в h_house.txt несёт team = enemy"
+    );
+    assert!(
+        !scene.debug_board_carrier(bus, ours),
+        "наш боец сел во вражескую машину: сверки сторон нет"
+    );
+    assert_eq!(scene.debug_body_carrier(ours), None);
+    assert_eq!(scene.debug_crew_count(bus), 0);
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ **Высадка всех ставит каждого пассажира на СВОЮ свободную клетку вокруг габарита и опустошает
+/// экипаж** ≙ `sub_598770`.
+///
+/// ⛔ КРАСНЕЕТ на обходе маской `0x3B0000` вместо `0x20000`: в отбор попали бы пешие, и первый же
+/// найденный «пассажир» оказался бы телом, которое никуда не садилось.
+#[test]
+fn dropping_every_passenger_empties_the_crew_and_puts_them_on_free_cells() {
+    let Some((mut scene, bus)) = h_house_with_a_bus() else {
+        return;
+    };
+    let enemies = enemy_people(&scene);
+    let aboard: Vec<usize> = enemies.into_iter().take(3).collect();
+    assert!(aboard.len() >= 2, "нужны хотя бы двое пассажиров");
+    for &passenger in &aboard {
+        assert!(scene.debug_board_carrier(bus, passenger));
+    }
+    assert_eq!(scene.debug_crew_count(bus), aboard.len() as u32);
+    let bus_hex = scene.body(bus).hex;
+
+    assert!(
+        scene.debug_drop_all_passengers(bus),
+        "высадка не состоялась"
+    );
+
+    assert_eq!(scene.debug_crew_count(bus), 0, "экипаж не опустел");
+    assert!(
+        walked(&scene, PLACE_IN_CARRIER).is_empty(),
+        "кто-то остался под маской «внутри носителя»"
+    );
+    let mut cells = Vec::new();
+    for &passenger in &aboard {
+        assert_eq!(scene.debug_body_carrier(passenger), None);
+        assert!(walked(&scene, PLACE_ON_MAP).contains(&passenger));
+        let hex = scene.body(passenger).hex;
+        assert_ne!(hex, bus_hex, "пассажира поставили в саму машину");
+        cells.push(hex);
+    }
+    // ⚠️ Совпасть две клетки МОГУТ, и это верность, а не дефект: `sub_55C560` пишет пометку `-2`,
+    // но не читает её ни одной инструкцией, а стоимость берёт у клетки-источника — значит клетка,
+    // соседняя сразу с двумя клетками габарита, лежит в списке ДВАЖДЫ, и жребий способен вынуть её
+    // оба раза. Проверять здесь уникальность значило бы требовать от порта поведения, которого у
+    // оригинала нет.
+    assert_eq!(cells.len(), aboard.len());
+    // А вот повторная высадка уже пустой машины не делает НИЧЕГО — условие цикла `sub_598770` это
+    // «пока в носителе кто-то есть» (`[ДИЗ 0x598830]`, `[ДИЗ 0x598953]`).
+    assert!(
+        !scene.debug_drop_all_passengers(bus),
+        "высадка пустой машины отчиталась о работе: цикл крутится не по числу экипажа"
+    );
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ **Погибла машина — выбывает и экипаж** ≙ `sub_5824F0` внутри стратегии гибели техники.
+///
+/// Ввод настоящий: тот же [`GameScene::debug_kill_body`], которым кончают выстрел и взрыв.
+///
+/// ⛔ КРАСНЕЕТ на реализации, где обход гибели идёт маской `0x3B0000`: под неё попали бы все
+/// люди карты, и смерть автобуса унесла бы половину уровня.
+#[test]
+fn killing_the_carrier_retires_its_whole_crew() {
+    let Some((mut scene, bus)) = h_house_with_a_bus() else {
+        return;
+    };
+    let aboard: Vec<usize> = enemy_people(&scene).into_iter().take(2).collect();
+    for &passenger in &aboard {
+        assert!(scene.debug_board_carrier(bus, passenger));
+    }
+    let outside: Vec<usize> = enemy_people(&scene)
+        .into_iter()
+        .filter(|number| !aboard.contains(number))
+        .collect();
+    assert!(!outside.is_empty(), "нужен хоть кто-то СНАРУЖИ машины");
+
+    scene.debug_kill_body(bus, None);
+
+    for &passenger in &aboard {
+        assert!(
+            scene.entities().payload(passenger).is_none(),
+            "пассажир {passenger} пережил гибель машины"
+        );
+    }
+    for number in outside {
+        assert!(
+            scene.entities().payload(number).is_some(),
+            "тело {number} снаружи машины унесло вместе с экипажем: маска обхода шире 0x20000"
+        );
+    }
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ **Номер носителя освободился — пассажиры возвращаются на карту, а не «сидят» в новом
+/// жильце слота.**
+///
+/// У оригинала поле «носитель» — указатель (`sub_515EE0`), и удалённая сущность не равна никому;
+/// у порта там НОМЕР, а номера переиспользуются (`[ДИЗ 0x516EB7]` — первый свободный слот). Дверь
+/// [`GameScene::debug_kill_body`] уходит через тот же `forget_body_number`, что и `disappear`.
+///
+/// Ввод настоящий: гибель ТЕХНИКИ-РОБОТА, чей экипаж сносить нечем (у `patrol_drone` вместимость
+/// `0`), — сюда сажать некого, поэтому проверка идёт на автобусе, но через тот же путь: после
+/// смерти машины ни одно тело не должно ссылаться на её номер.
+#[test]
+fn a_freed_carrier_number_leaves_nobody_pointing_at_it() {
+    let Some((mut scene, bus)) = h_house_with_a_bus() else {
+        return;
+    };
+    let passenger = *enemy_people(&scene).first().expect("враги есть");
+    assert!(scene.debug_board_carrier(bus, passenger));
+    assert_eq!(scene.debug_body_carrier(passenger), Some(bus));
+
+    scene.debug_kill_body(bus, None);
+
+    // Экипаж ушёл вместе с машиной (`sub_5824F0`), поэтому ссылок на её номер не осталось ни у
+    // кого — ни у живых, ни у только что созданных.
+    for (number, _) in scene
+        .entities()
+        .walk(ANY_KIND, ANY_TEAM, ANY_PLACE)
+        .map(|(number, entry)| (number, entry))
+    {
+        assert_ne!(
+            scene.debug_body_carrier(number),
+            Some(bus),
+            "тело {number} всё ещё ссылается на снятый номер {bus}"
+        );
+    }
+    assert!(
+        scene
+            .entities()
+            .walk(ANY_KIND, ANY_TEAM, PLACE_IN_CARRIER)
+            .next()
+            .is_none(),
+        "кто-то остался под маской «внутри носителя» без носителя"
+    );
+    kdgame::logic::squad::roster::reset();
+}
+
+/// Спутник: на карте, где ни один носитель никого не везёт, обход `0x20000` пуст, а обход
+/// `0x10000` выдаёт всех. Без этого «пусто» выше объяснялось бы немотой обхода.
+#[test]
+fn with_nobody_aboard_the_in_carrier_walk_is_empty_and_the_on_map_walk_is_everybody() {
+    let Some((scene, _bus)) = h_house_with_a_bus() else {
+        return;
+    };
+    let everybody: Vec<usize> = scene
+        .entities()
+        .walk(ANY_KIND, ANY_TEAM, ANY_PLACE)
+        .map(|(number, _)| number)
+        .collect();
+    assert!(!everybody.is_empty());
+    assert_eq!(walked(&scene, PLACE_ON_MAP), everybody);
+    assert!(walked(&scene, PLACE_IN_CARRIER).is_empty());
+    assert!(scene
+        .bodies()
+        .any(|(_, placement)| placement.section == Section::Vehicles));
+    kdgame::logic::squad::roster::reset();
+}

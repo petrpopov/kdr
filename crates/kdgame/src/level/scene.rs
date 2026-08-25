@@ -28157,6 +28157,334 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    // -- `N2.5`: четыре прохода `sub_566740` -------------------------------------------------
+
+    /// Первая техника карты, которую можно записать в отряд, — на `h_house` это `patrol_drone`.
+    fn a_vehicle_of(scene: &GameScene) -> Option<usize> {
+        scene
+            .entities
+            .walk(
+                registry::KIND_VEHICLE,
+                registry::ANY_TEAM,
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+    }
+
+    /// ⭐ **`N2.5`, проход ①: пустой отряд не уходит с уровня** — `[ДИЗ 0x566746: push 0x3b0000;
+    /// push 4; push 0x700]`, и всё, что с этим обходом делают, — сравнивают начало с концом.
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации без первого прохода: накопитель `-1` при пустом отряде так и
+    /// остаётся `-1`, [`transitions::shared_joint_mask`] отвечает `None` — и разницы не видно. А
+    /// вот когда на стыке остаётся ТЕХНИКА отряда (проход ④ маску даёт), первый проход становится
+    /// единственным, что отличает «уйти некому» от «уйти можно».
+    #[test]
+    fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        };
+        assert_ne!(mask, 0, "боец обязан стоять на стыке");
+        assert!(
+            scene.party_exit().is_some(),
+            "пока отряд есть -- выйти можно"
+        );
+
+        // Машину ставим на тот же стык и записываем её в отряд — маска перехода у прохода ④ теперь
+        // есть. Столбец `type` подменяем нарочно: `patrol_drone` это `robot`, а проход ④ пускает
+        // только `tech` (`sub_517340`).
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        scene.body_mut(vehicle).hex = hex;
+        scene.body_mut(vehicle).is_tech = true;
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
+        assert!(scene.party_is_not_empty());
+        assert!(scene.party_exit().is_some());
+
+        // А теперь распускаем отряд ЛЮДЕЙ — тем же переходом `4 -> 8`, что делает `sub_589E10`.
+        let people: Vec<usize> = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .collect();
+        for number in people {
+            scene.entities.set_team(number, registry::TEAM_CIVILIAN);
+        }
+        // ⚠️ Маска вида прохода ① — `0x700`, а не `0x100`: техника отряда сама по себе «отряд не
+        // пуст». Поэтому машину тоже отпускаем.
+        scene.entities.set_team(vehicle, registry::TEAM_CIVILIAN);
+        assert!(!scene.party_is_not_empty());
+        assert_eq!(
+            scene.party_exit(),
+            None,
+            "пустой отряд ушёл с уровня: первого прохода нет"
+        );
+    }
+
+    /// ⭐ **`N2.5`, проход ②: боец, сидящий в ЧУЖОЙ машине, запирает отряд на карте** —
+    /// `[ДИЗ 0x566786]` третья маска `0x20000`, `[ДИЗ 0x566803: jne 0x5669aa]` отказ.
+    ///
+    /// ⛔ КРАСНЕЕТ, если второй проход выкинуть: пассажир под маской `0x10000` не выдаётся вовсе
+    /// (третий проход его не видит), и отряд ушёл бы, оставив бойца во вражеской машине.
+    #[test]
+    fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((_hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        };
+        assert_ne!(mask, 0);
+        assert!(scene.party_exit().is_some());
+
+        // Второй боец отряда — врагом, которого приняли (`sub_5287F0(e, 4)`), и посадили в машину,
+        // ОСТАВШУЮСЯ вражеской.
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        let recruit = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_ENEMY),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house стоят враги");
+        scene
+            .entities
+            .set_team(recruit, registry::TEAM_PLAYER_SQUAD);
+        scene.seat_passenger(recruit, Some(vehicle));
+        assert_eq!(
+            scene
+                .entities
+                .entry(vehicle)
+                .expect("машина в реестре")
+                .word()
+                .team(),
+            registry::TEAM_ENEMY,
+            "машина обязана остаться чужой -- в этом весь предмет проверки"
+        );
+
+        assert!(!scene.party_carriers_are_ours());
+        assert_eq!(
+            scene.party_exit(),
+            None,
+            "отряд ушёл, бросив бойца в чужой машине: второго прохода нет"
+        );
+
+        // А стоит машине стать нашей — и выход снова открыт. Это тот же проход, другая сторона.
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
+        scene.body_mut(vehicle).is_tech = false;
+        assert!(scene.party_carriers_are_ours());
+        assert!(
+            scene.party_exit().is_some(),
+            "свой носитель выход не запирает"
+        );
+    }
+
+    /// ⭐ **`N2.5`, проходы ② и ③ различаются ТОЛЬКО третьей маской, и слить их нельзя.**
+    ///
+    /// `[ДИЗ 0x566786]` `(0x100, 4, 0x20000)` против `[ДИЗ 0x566814]` `(0x100, 4, 0x10000)`.
+    /// Сидящий в машине боец в проход ③ НЕ попадает, поэтому клетка, на которой он числится,
+    /// в накопитель маски не входит.
+    ///
+    /// ⛔ КРАСНЕЕТ на слитой реализации: та взяла бы у пассажира маску клетки под ним (а он
+    /// числится далеко от стыка, маска `0`), накопитель обнулился бы, и выход закрылся.
+    #[test]
+    fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        };
+        assert_ne!(mask, 0);
+
+        // Носитель — НАШ (проход ② доволен) и НЕ «техника» (проход ④ его не берёт), стоит далеко
+        // от стыка; пассажир — второй боец отряда, числящийся на клетке без маски перехода.
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
+        scene.body_mut(vehicle).is_tech = false;
+        let recruit = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_ENEMY),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house стоят враги");
+        assert_ne!(scene.body(recruit).hex, hex, "враг стоит не на стыке");
+        scene
+            .entities
+            .set_team(recruit, registry::TEAM_PLAYER_SQUAD);
+        scene.seat_passenger(recruit, Some(vehicle));
+
+        let masks = scene.party_joint_masks();
+        assert!(
+            masks.iter().all(|&(number, _, _)| number != recruit),
+            "пассажир попал в проход ③: маски различаются не только третьей маской -- {masks:?}"
+        );
+        assert_eq!(
+            scene.party_exit().map(|(slot, _)| slot),
+            transitions::slots_of_mask(mask).next(),
+            "накопитель маски испортился: в него вошла клетка сидящего"
+        );
+    }
+
+    /// ⭐ **`N2.5`, проход ④: техника отряда СЧИТАЕТСЯ, и решает это `sub_517340`.**
+    ///
+    /// `[ДИЗ 0x5668B7]` `(0x200, 4, 0x3B0000)`, `[ДИЗ 0x566920: call 0x517340]`. До задачи порт
+    /// исключал технику ссылкой на «нерасшифрованный предикат»; он разобран
+    /// ([`crate::logic::hack::is_tech`]), и машина отряда, стоящая не на стыке, теперь запирает
+    /// отряд — ровно как у оригинала.
+    ///
+    /// ⛔ КРАСНЕЕТ на прежней реализации (`!placement.is_vehicle`), где машина отряда в накопитель
+    /// не входила вовсе.
+    #[test]
+    fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
+            eprintln!("skip: h_house offered no reachable crossing hex");
+            return;
+        };
+        assert_ne!(mask, 0);
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        assert_ne!(scene.body(vehicle).hex, hex, "машина стоит не на стыке");
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
+
+        // `patrol_drone` — это `robot`, и проход ④ его не берёт: выход открыт.
+        assert!(!scene.body(vehicle).is_tech);
+        assert!(
+            scene.party_exit().is_some(),
+            "робот отряда запер выход: предикат sub_517340 читается наоборот"
+        );
+
+        // А «техника» — берёт, и её нулевая маска гасит накопитель.
+        scene.body_mut(vehicle).is_tech = true;
+        assert!(
+            scene
+                .party_joint_masks()
+                .iter()
+                .any(|&(number, _, _)| number == vehicle),
+            "техника отряда не попала в проход ④"
+        );
+        assert_eq!(
+            scene.party_exit(),
+            None,
+            "машина отряда, стоящая вне стыка, выход не закрыла"
+        );
+    }
+
+    /// ⭐ **`N2.6`: щелчок по машине шлёт сидящему в ней код `0x33` и показывает `gf_no_driver`.**
+    ///
+    /// `[ДИЗ 0x56BC72: push 0x33; call 0x518ba0]`, затем `[ДИЗ 0x56BC83: push 0x693cbc]` — строка
+    /// `gf_no_driver`. Ввод настоящий: [`GameScene::handle_tactical_click`] с уже выбранным
+    /// менеджером [`CursorManager::Use`], тот же путь, которым открывают дверь и торговца.
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации, где сообщение показывают ТОЛЬКО когда никого не нашли: у
+    /// оригинала ветка «нашёл» не выходит из функции, а падает на общий хвост.
+    #[test]
+    fn clicking_a_vehicle_tells_its_passenger_0x33_and_still_names_gf_no_driver() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        scene.body_mut(vehicle).is_tech = true;
+        let ours = scene
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house за игрока стоит Хакер");
+        scene.seat_passenger(ours, Some(vehicle));
+
+        scene.debug_pin_combat_mode(Some(false));
+        assert!(scene.debug_select(ours));
+        scene.cursor_pick = Some(Pick::Body {
+            id: vehicle as u32,
+            point: scene.body(vehicle).position,
+            distance: 1.0,
+        });
+        scene.cursor_pick_dirty = false;
+        scene.cursor_manager = CursorManager::Use;
+        let _ = scene.debug_drain_bus_log();
+
+        scene.handle_tactical_click();
+
+        let sent: Vec<(Option<usize>, u16)> = scene
+            .debug_drain_bus_log()
+            .into_iter()
+            .filter(|entry| entry.bus == BusKind::Entity)
+            .map(|entry| (entry.sender, entry.code))
+            .collect();
+        assert!(
+            sent.contains(&(Some(ours), EntityEvent::ENTRY_FAILED.raw())),
+            "сидящий не получил код 0x33 по своей шине: {sent:?}"
+        );
+        let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+        assert!(
+            scene.messages.iter().any(|line| *line == want),
+            "сообщение gf_no_driver не показано, хотя пассажира нашли"
+        );
+    }
+
+    /// Обратная сторона того же: пассажира нет — сообщение всё равно показывают, а кода `0x33` нет.
+    #[test]
+    fn clicking_an_empty_vehicle_names_gf_no_driver_and_sends_no_event() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        scene.body_mut(vehicle).is_tech = true;
+        let ours = scene
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house за игрока стоит Хакер");
+        scene.debug_pin_combat_mode(Some(false));
+        assert!(scene.debug_select(ours));
+        scene.cursor_pick = Some(Pick::Body {
+            id: vehicle as u32,
+            point: scene.body(vehicle).position,
+            distance: 1.0,
+        });
+        scene.cursor_pick_dirty = false;
+        scene.cursor_manager = CursorManager::Use;
+        let _ = scene.debug_drain_bus_log();
+
+        scene.handle_tactical_click();
+
+        assert!(
+            !scene
+                .debug_drain_bus_log()
+                .into_iter()
+                .any(|entry| entry.code == EntityEvent::ENTRY_FAILED.raw()),
+            "код 0x33 ушёл, хотя в машине никого нет"
+        );
+        let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+        assert!(scene.messages.iter().any(|line| *line == want));
+    }
+
     /// «нет» ≙ `sub_569F30` оставляет уже записанное состояние `4`: карта не меняется, а ход всё
     /// равно передаётся. «да» ≙ состояние `2`: сцена подменяется.
     #[test]
