@@ -16736,6 +16736,22 @@ impl GameScene {
         true
     }
 
+    /// ⭐ **`N2`: вторая половина переиспользования номера — уходящий ПАССАЖИР.**
+    ///
+    /// [`Self::forget_body_number`] закрывает случай «ушёл НОСИТЕЛЬ»: его пассажиры возвращаются на
+    /// карту. Обратного у порта не было, и это дефект той же природы: у носителя оставались
+    /// `driver == Some(мёртвый номер)`, завышенный счётчик экипажа ([`Body::crew_count`]) и
+    /// завышенный [`Body::player_aboard`]. У оригинала такого не бывает вовсе — поле «носитель»
+    /// там указатель, а слот 5 отрабатывает на всяком выбывании через `sub_515920`.
+    ///
+    /// Зовётся ПЕРЕД снятием записи, иначе читать сторону уходящего было бы уже не у кого.
+    fn leave_any_carrier(&mut self, number: usize) {
+        let Some(carrier) = self.carrier_of(number) else {
+            return;
+        };
+        self.unboard_passenger(carrier, number);
+    }
+
     /// ⭐ **`N2.3` ≙ `sub_515920`: высадить одного пассажира из `carrier`.**
     ///
     /// ```text
@@ -17234,6 +17250,9 @@ impl GameScene {
         // инструкции, тогда как `sub_50B960` и `sub_5C6960` зовут там `sub_546430`. Отсюда труп и
         // остаётся видимым — [`Self::undraw_bodies`] здесь не вызывается нарочно.
         if entry_erased_by_the_strategy {
+            // ⭐ `N2`: сначала слезть с носителя — после `erase` спрашивать сторону уходящего уже
+            // не у кого, а носитель остался бы с мёртвым водителем и завышенным экипажем.
+            self.leave_any_carrier(index);
             self.entities.erase(index);
             // ⛔ Через ту же дверь, что и исчезновение: всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ,
             // обязано сняться вместе со слотом. Номер выдаётся заново ПЕРВЫМ СВОБОДНЫМ
@@ -19118,11 +19137,20 @@ impl GameScene {
                 registry::PLACE_IN_CARRIER,
             )
             .all(|(_, entry)| {
-                entry.payload().carrier().is_some_and(|carrier| {
-                    self.entities
-                        .entry(carrier)
-                        .is_some_and(|owner| owner.word().team() == registry::TEAM_PLAYER_SQUAD)
-                })
+                // ⚠️ **Протухшая ссылка не запирает уровень.** У оригинала `sub_515EE0` отдаёт
+                // УКАЗАТЕЛЬ, и «носителя нет» невыразимо; у порта там номер, и слот носителя мог
+                // освободиться. Такой пассажир считается пешим (проход ② его пропускает), а не
+                // поводом к вечному отказу без единого слова игроку. Достижимо это состояние
+                // не должно быть вовсе — [`Self::leave_any_carrier`] и
+                // [`Self::forget_body_number`] закрывают обе стороны, — но цена ошибки здесь
+                // «отряд заперт на карте навсегда», и страховка дешевле.
+                match entry.payload().carrier() {
+                    None => true,
+                    Some(carrier) => match self.entities.entry(carrier) {
+                        None => true,
+                        Some(owner) => owner.word().team() == registry::TEAM_PLAYER_SQUAD,
+                    },
+                }
             })
     }
 
@@ -20383,6 +20411,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // (`sub_50B960`): шаг делается ПОСЛЕ того, как текущий слот обнулён. Реестр между шагами
         // никем не занят — это и есть то свойство, ради которого курсор сделан значением, и
         // второго прохода со списком приговорённых оно не требует.
+        // ⭐ `N2`: уходящие пассажиры слезают с носителей ДО удаления — [`Self::leave_any_carrier`].
+        for &number in &bodies {
+            self.leave_any_carrier(number);
+        }
         let mut cursor =
             self.entities
                 .begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
@@ -25553,23 +25585,25 @@ impl AiWorld for GameScene {
         )
     }
 
+    /// ⭐ **`N2.3`: шов автобуса заполнен настоящей высадкой** — [`Self::drop_all_passengers`],
+    /// то есть `sub_598770` целиком.
+    ///
+    /// ⛔ **Боевого вызывающего у высадки НЕТ, и говорить обратное нельзя.** Состояние `2`
+    /// (`BusState::DropPassengers`) достижимо только через маршрут, а маршрутов в 1.64 нет —
+    /// `crate::logic::ai_bus`, док модуля: резолв имени маршрута `0x41E330` это
+    /// `xor eax,eax; ret 4` целиком. ⇒ шов заполнен верно, но остановка автобуса недостижима — и
+    /// у оригинала тоже. Прежняя запись здесь называла живыми вызывающими
+    /// [`Self::retire_crew_of`] и [`Self::forget_body_number`]; **ни один из них высадку не
+    /// зовёт** — они делают своё, а фраза прятала как раз то, что вызывающего нет.
+    fn bus_drop_passengers(&mut self, body: usize) -> bool {
+        self.drop_all_passengers(body)
+    }
+
     /// `sub_598390`'s home cell: where the trading bot was placed.
     ///
     /// The engine reads it out of the save stream; this port has none, so the placement's own hex
     /// is used. They are the same cell on a level that has just been loaded, which is every level
     /// this port can produce.
-    /// ⭐ **`N2.3`: шов автобуса заполнен настоящей высадкой** — [`Self::drop_all_passengers`],
-    /// то есть `sub_598770` целиком.
-    ///
-    /// ⚠️ **Состояние `2` (`BusState::DropPassengers`) достижимо только через маршрут, а маршрутов
-    /// в 1.64 нет** — `crate::logic::ai_bus`, док модуля: резолв имени маршрута `0x41E330` это
-    /// `xor eax,eax; ret 4` целиком. То есть шов заполнен верно, а сама остановка автобуса
-    /// недостижима — ровно как у оригинала. Живые вызывающие высадки у порта другие: гибель
-    /// техники ([`Self::retire_crew_of`]) и уход номера ([`Self::forget_body_number`]).
-    fn bus_drop_passengers(&mut self, body: usize) -> bool {
-        self.drop_all_passengers(body)
-    }
-
     fn bot_home_cell(&self, body: usize) -> Option<usize> {
         self.try_body(body).map(|placement| placement.hex)
     }

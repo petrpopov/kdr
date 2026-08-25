@@ -22,6 +22,7 @@ use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::observers::EntityEvent;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::logic::pol::world::ScriptWorld;
 use kdgame::logic::registry::{
     ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, PLACE_IN_CARRIER, PLACE_ON_MAP, TEAM_ENEMY,
 };
@@ -300,43 +301,107 @@ fn killing_the_carrier_retires_its_whole_crew() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// ⭐ **Номер носителя освободился — пассажиры возвращаются на карту, а не «сидят» в новом
+/// ⭐ **Номер НОСИТЕЛЯ освободился — пассажиры возвращаются на карту, а не «сидят» в новом
 /// жильце слота.**
 ///
 /// У оригинала поле «носитель» — указатель (`sub_515EE0`), и удалённая сущность не равна никому;
-/// у порта там НОМЕР, а номера переиспользуются (`[ДИЗ 0x516EB7]` — первый свободный слот). Дверь
-/// [`GameScene::debug_kill_body`] уходит через тот же `forget_body_number`, что и `disappear`.
+/// у порта там НОМЕР, а номера переиспользуются (`[ДИЗ 0x516EB7]` — первый свободный слот).
 ///
-/// Ввод настоящий: гибель ТЕХНИКИ-РОБОТА, чей экипаж сносить нечем (у `patrol_drone` вместимость
-/// `0`), — сюда сажать некого, поэтому проверка идёт на автобусе, но через тот же путь: после
-/// смерти машины ни одно тело не должно ссылаться на её номер.
+/// Ввод настоящий — глагол `disappear(X)` очереди актов, тот самый, которым `_bus_turn.act` каждый
+/// ход снимает автобусы. ⛔ Через гибель это НЕ проверить: стратегия гибели техники уносит весь
+/// экипаж (`sub_5824F0`), и цикл-сирота не отработал бы ни разу — прежняя редакция этой проверки
+/// была зелена при любой реализации.
 #[test]
-fn a_freed_carrier_number_leaves_nobody_pointing_at_it() {
+fn a_disappearing_carrier_puts_its_passengers_back_on_the_map() {
     let Some((mut scene, bus)) = h_house_with_a_bus() else {
         return;
     };
-    let passenger = *enemy_people(&scene).first().expect("враги есть");
-    assert!(scene.debug_board_carrier(bus, passenger));
-    assert_eq!(scene.debug_body_carrier(passenger), Some(bus));
+    let aboard: Vec<usize> = enemy_people(&scene).into_iter().take(2).collect();
+    assert!(aboard.len() >= 2, "нужны хотя бы двое пассажиров");
+    for &passenger in &aboard {
+        assert!(scene.debug_board_carrier(bus, passenger));
+    }
+    assert_eq!(scene.debug_crew_count(bus), aboard.len() as u32);
+    assert!(!walked(&scene, PLACE_IN_CARRIER).is_empty());
 
-    scene.debug_kill_body(bus, None);
+    let taken = scene.disappear("armored_vechicle");
+    assert!(taken > 0, "глагол не унёс с карты ни одного автобуса");
+    assert!(
+        scene.entities().payload(bus).is_none(),
+        "автобус остался в реестре -- дальше мерили бы не то"
+    );
 
-    // Экипаж ушёл вместе с машиной (`sub_5824F0`), поэтому ссылок на её номер не осталось ни у
-    // кого — ни у живых, ни у только что созданных.
-    for (number, _) in scene.entities().walk(ANY_KIND, ANY_TEAM, ANY_PLACE) {
-        assert_ne!(
-            scene.debug_body_carrier(number),
-            Some(bus),
-            "тело {number} всё ещё ссылается на снятый номер {bus}"
+    for &passenger in &aboard {
+        assert!(
+            scene.entities().payload(passenger).is_some(),
+            "пассажир {passenger} исчез вместе с носителем: disappear -- не гибель"
+        );
+        assert_eq!(
+            scene.debug_body_carrier(passenger),
+            None,
+            "тело {passenger} всё ещё ссылается на снятый номер {bus}"
+        );
+        assert!(
+            walked(&scene, PLACE_ON_MAP).contains(&passenger),
+            "тело {passenger} не вернулось под маску «сама на карте»"
         );
     }
     assert!(
-        scene
-            .entities()
-            .walk(ANY_KIND, ANY_TEAM, PLACE_IN_CARRIER)
-            .next()
-            .is_none(),
+        walked(&scene, PLACE_IN_CARRIER).is_empty(),
         "кто-то остался под маской «внутри носителя» без носителя"
+    );
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ **Вторая сторона: ушёл ПАССАЖИР — носитель не остаётся с мёртвым водителем и завышенным
+/// экипажем.**
+///
+/// У оригинала это невыразимо: слот 5 (`sub_5814D0`) отрабатывает на всяком выбывании через
+/// `sub_515920`, а поле «носитель» там указатель. У порта дверь одна —
+/// `GameScene::leave_any_carrier`, и зовётся она перед снятием записи обоими путями.
+///
+/// ⛔ КРАСНЕЕТ на реализации, где эту сторону не закрыли: счётчик экипажа остался бы `2`, а место
+/// водителя — занятым номером, который вот-вот достанется новому телу.
+#[test]
+fn a_disappearing_passenger_leaves_the_carrier_a_seat_lighter() {
+    let Some((mut scene, bus)) = h_house_with_a_bus() else {
+        return;
+    };
+    // Сажаем ОБОИХ контролёров: `disappear` унесёт их разом, а третьего оставит.
+    let aboard: Vec<usize> = scene
+        .bodies()
+        .filter(|(_, placement)| placement.sys_name == "controller")
+        .map(|(number, _)| number)
+        .collect();
+    assert!(!aboard.is_empty(), "на h_house при фазе 0 стоят controller");
+    let extra = *enemy_people(&scene)
+        .iter()
+        .find(|number| !aboard.contains(number))
+        .expect("нужен ещё один враг, который останется");
+    for &passenger in aboard.iter().chain(std::iter::once(&extra)) {
+        assert!(scene.debug_board_carrier(bus, passenger));
+    }
+    let before = scene.debug_crew_count(bus);
+    assert_eq!(before as usize, aboard.len() + 1);
+
+    let taken = scene.disappear("controller");
+    assert_eq!(taken, aboard.len(), "глагол унёс не тех");
+
+    assert_eq!(
+        scene.debug_crew_count(bus),
+        before - aboard.len() as u32,
+        "счётчик экипажа не уменьшился: ушедший пассажир не слез с носителя"
+    );
+    assert_eq!(
+        scene.debug_body_carrier(extra),
+        Some(bus),
+        "оставшийся пассажир слез вместе с чужими"
+    );
+    assert!(
+        scene
+            .debug_driver_of(bus)
+            .is_none_or(|driver| driver != aboard[0]),
+        "за рулём остался снятый номер"
     );
     kdgame::logic::squad::roster::reset();
 }
