@@ -142,7 +142,11 @@ fn boarding_moves_the_passenger_from_the_on_map_walk_into_the_in_carrier_walk() 
     );
     assert!(walked(&scene, PLACE_IN_CARRIER).contains(&passenger));
 
-    // Оповещение `7` — по шине САМОГО пассажира, и ровно одно.
+    // ⭐ Оповещений `7` на посадку РОВНО ДВА, и порядок их несущий: сперва по шине ПАССАЖИРА
+    // (изнутри `sub_51FAD0`, слот 4), потом по шине НОСИТЕЛЯ (хвост `sub_516E60`, безусловный).
+    //
+    // ⛔ КРАСНЕЕТ на реализации без хвоста `sub_516E60` — том виде, в каком посадка и была
+    // написана: ушло бы одно оповещение, по шине пассажира.
     let sevens: Vec<Option<usize>> = scene
         .debug_drain_bus_log()
         .into_iter()
@@ -153,8 +157,8 @@ fn boarding_moves_the_passenger_from_the_on_map_walk_into_the_in_carrier_walk() 
         .collect();
     assert_eq!(
         sevens,
-        vec![Some(passenger)],
-        "код 7 ушёл не по шине пассажира либо ушёл дважды"
+        vec![Some(passenger), Some(bus)],
+        "код 7 ушёл не тем шинам либо не в том порядке"
     );
 
     // ⭐ Вместимость проверяет ОТДЕЛЬНАЯ дверь, и она же не пускает вторую посадку того же тела.
