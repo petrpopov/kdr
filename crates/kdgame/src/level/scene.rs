@@ -4866,6 +4866,7 @@ impl GameScene {
     /// | [`Self::pending_use`] (оба номера) | подход открыл бы прилавок чужого тела |
     /// | [`Self::script_move_tickets`] | скриптовая походка прежнего жильца легла бы на нового |
     /// | [`Self::cursor_pick_dirty`] | кэш наведения показывал бы подсказку над исчезнувшим телом |
+    /// | [`Camera::attached_body`] | камера смотрела бы из глаз НОВОГО жильца слота, а курсор молча перестал бы его ловить |
     ///
     /// [`Self::selected`] чистится отдельно, у своего вызывающего: там не множество, а один номер,
     /// и его сброс — часть самого глагола ([`GameScene::disappear`]).
@@ -4907,6 +4908,19 @@ impl GameScene {
     /// идёт ОБХОДОМ реестра и кэша не имеет вовсе, так что у него ответ протухнуть не может.
     /// У порта — может, и до первого движения мыши владелец видел бы подсказку над телом, которого
     /// в реестре уже нет.
+    ///
+    /// # ⭐ `R6`: камера вида из глаз держит НОМЕР и до этой двери не дотягивалась
+    ///
+    /// [`Camera::attached_body`] — это номер тела, и [`Self::drive_person_camera`] сама объявляет
+    /// единственной причиной выхода из режима «тело покинуло население». Но проверяет она это на
+    /// КАЖДОМ кадре запросом по НОМЕРУ: слот, который успел занять новый жилец с непустой костью
+    /// `view_bone`, отвечает «тело есть», и камера остаётся прикреплённой к ЧУЖОМУ телу. Задача
+    /// `R6` цену этой гонки подняла — теперь тот же номер выбрасывает тело из кандидатов курсора
+    /// ([`Self::update_cursor_pick`], предикат ④), так что новый жилец слота ещё и молча перестал
+    /// бы ловиться наведением.
+    ///
+    /// ⇒ гасится здесь, тем же вызовом, что и кнопка «глаза» ([`Camera::detach_from_person`]).
+    /// ⚡ Достижимо КАЖДЫЙ ХОД: на `china_town` `_bus_turn.act` снимает и ставит тела каждый ход.
     fn forget_body_number(&mut self, number: usize) {
         self.facing_pushes.remove(&number);
         self.refused_selection_diagnostics.remove(&number);
@@ -4979,6 +4993,14 @@ impl GameScene {
         // ⭐ `R4e`, пункт 5: кэш наведения. Без этого подсказка над свежим трупом висела бы до
         // первого движения мыши.
         self.cursor_pick_dirty = true;
+        // ⭐ `R6`: камера вида из глаз — разбор в доке двери, раздел про `Camera::attached_body`.
+        if self.camera.attached_body() == Some(number) {
+            let destination = self
+                .person_camera_return
+                .take()
+                .unwrap_or_else(|| self.camera.pose());
+            self.camera.detach_from_person(destination);
+        }
         // ⭐ `N2`: и ПАССАЖИРЫ. Поле «носитель» у оригинала — указатель (`sub_515EE0`), у порта
         // номер, и вот здесь эти два способа расходятся: слот носителя сейчас освободится, и
         // первый же созданный получит тот же номер — а пассажир по номеру «сидел» бы уже в нём.
@@ -27122,6 +27144,7 @@ mod tests {
     use crate::level::gpu::StageSource;
     use crate::level::shader::{BlendFactor, BlendMode};
     use crate::logic::grid::{Hex, HexProperty};
+    use crate::logic::pol::world::ScriptWorld;
     use skin_ui::audio::SilentPlayer;
     use skin_ui::text::{TextRenderer, BUNDLED_FONT};
     use std::path::PathBuf;
@@ -30519,6 +30542,50 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             after,
             Some(hero),
             "курсор поймал собственное тело, из глаз которого смотрит камера: предикат ④ не применён"
+        );
+    }
+
+    /// ⭐⭐ **Номер, из глаз которого смотрела камера, уходит с карты — камера отцепляется ТУТ ЖЕ,
+    /// не дожидаясь кадра.**
+    ///
+    /// До `R6` это держалось на покадровой проверке `drive_person_camera`, а она спрашивает по
+    /// НОМЕРУ; слот, который успел занять новый жилец с непустой костью `view_bone`, отвечал «тело
+    /// есть», и камера оставалась в чужой голове. `R6` цену гонки поднял: тот же номер теперь
+    /// выбрасывает тело из кандидатов курсора, так что новый жилец ещё и перестал бы ловиться
+    /// наведением.
+    ///
+    /// ⛔ **КРАСНЕЕТ на прежнем поведении**: до правки [`GameScene::forget_body_number`] камеры не
+    /// касался вовсе, и сразу после `disappear` она всё ещё числилась привязанной к снятому номеру.
+    ///
+    /// Ввод настоящий: глагол `disappear(X)` очереди актов — тот самый, которым `_bus_turn.act`
+    /// каждый ход снимает автобусы.
+    #[test]
+    fn a_body_that_disappears_takes_the_person_camera_out_of_its_head() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let hero = scene
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house за игрока стоит Хакер");
+        assert!(scene.debug_select(hero), "боец отряда обязан выделяться");
+        scene.debug_toggle_person_camera();
+        assert_eq!(
+            scene.debug_person_camera_body(),
+            Some(hero),
+            "кнопка «глаза» не вошла в режим -- проверять было бы нечего"
+        );
+
+        let taken = scene.disappear("player");
+        assert_eq!(taken, 1, "глагол не снял бойца с карты");
+        assert!(scene.try_body(hero).is_none(), "номер не освободился");
+
+        assert_eq!(
+            scene.debug_person_camera_body(),
+            None,
+            "камера осталась привязана к снятому номеру #{hero}: первый же новый жилец слота \
+             получит чужой вид из глаз и молча выпадет из наведения"
         );
     }
 
