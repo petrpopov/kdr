@@ -7850,7 +7850,7 @@ impl GameScene {
                 .is_none_or(|entry| entry.word().kind() == registry::KIND_PEOPLE),
             // ⭐ `N2.6` ≙ `sub_515EE0`: сидит ли выделенный в носителе. До `N2` здесь стоял
             // литеральный `false` и ветка `Landing`/`Shipment` была недостижима.
-            in_vehicle: self.debug_body_carrier(index).is_some(),
+            in_vehicle: self.carrier_of(index).is_some(),
             // ⛔ `sub_516A10(info, 32)` спрашивает про предмет В РУКЕ, а не про инвентарь целиком.
             // До 2026-08-13 здесь стоял `medikit_slot(&placement.inventory)`, то есть «есть ли
             // аптечка ГДЕ-НИБУДЬ», и живой тест это поймал: боец `player` носит
@@ -10119,10 +10119,7 @@ impl GameScene {
                 // Порядок именно такой, а не наоборот: клетка торговца может нести и `use`-объект,
                 // а `sub_5AFC70` (слот 2 у `TraderEntity`) отвечает за ТЕЛО, до которого объектный
                 // менеджер вообще не доходит.
-                // ⭐ `N2.6`: у машины своя ветка, и она стоит ПЕРЕД подходом — `sub_56BB00`
-                // отвечает на щелчок по технике сам, не заводя `EntityUseManager`.
-                if !self.click_a_vehicle_without_a_driver() && !self.start_use_approach_at_cursor()
-                {
+                if !self.start_use_approach_at_cursor() {
                     self.use_object_at_cursor();
                 }
             }
@@ -10147,6 +10144,9 @@ impl GameScene {
                 }
             }
             CursorManager::Move => {
+                // ⭐ `N2.6`: приказ идти наполняет `EntityMoveManager` (`sub_56BB00`), и ТАМ же
+                // живёт «нет водителя» — до самого хода и не отменяя его.
+                self.warn_if_the_move_order_has_no_driver();
                 self.start_move_to_cursor();
             }
             // The remaining five resolve correctly and have nothing to run yet. Each is a named
@@ -10309,11 +10309,28 @@ impl GameScene {
     ///
     /// Возвращает `true`, если клик СЪЕДЕН этой веткой (включая отказ гейта 3: у оригинала он тоже
     /// съеден — «клик не проходит», а не «падает дальше в объектный менеджер»).
-    /// ⭐ **`N2.6` ≙ `sub_56BB00`: щёлкнули по машине, в которой некому сидеть за рулём.**
+    fn start_use_approach_at_cursor(&mut self) -> bool {
+        self.refresh_cursor_pick_if_dirty();
+        let Some(target) = self.body_at_cursor() else {
+            return false;
+        };
+        self.start_use_approach(target)
+    }
+
+    /// ⭐ **`N2.6` ≙ «нет водителя» внутри `sub_56BB00`** — наполнения `EntityMoveManager`.
+    ///
+    /// ⛔ **Это НЕ обработчик щелчка по машине, и первое чтение было неверным.** Оба вызывающих
+    /// кладут в `ecx` именно менеджер хода: `[ДИЗ 0x569139: mov dword ptr [0x710d8c], 0x693ca0]`
+    /// (таблица методов `EntityMoveManager`), `[ДИЗ 0x569166: mov ecx, 0x710d8c;
+    /// 0x56916B: call 0x56bb00]`. А первый аргумент — **ВЫДЕЛЕННАЯ** сущность, а не та, что под
+    /// курсором: `[ДИЗ 0x569120: mov edi, [eax + 0x30]]`, то есть `GameForm+0x30`. Оттого ветка и
+    /// висит на менеджере хода — на том же, что у порта ведёт в [`Self::start_move_to_cursor`].
     ///
     /// ```text
+    /// 0x56bb6d  call [eax+0x1c]                ; слот 7 -- привести к МАШИНЕ; ноль -> ветки нет
     /// 0x56bb83  call 0x517300 / jne 0x56bd21   ; РОБОТ -- эта ветка не его
-    /// 0x56bbd5  call 0x517340 / je  0x56bd21   ; ...и наоборот, только «это техника»
+    /// 0x56bbd5  call 0x517340 / je  0x56bd21   ; ...только «это техника»
+    /// 0x56bbeb  call 0x516360 / jne 0x56bd21   ; ...и только когда за рулём НИКОГО
     /// 0x56bbf8  push 0x3b0000 / push 4 / push 0x100   ; обход отряда, любое положение
     /// 0x56bc44  call 0x515ee0 / test eax,eax / je     ; чей носитель...
     /// 0x56bc4f  call 0x59c750  (дважды) / cmp esi,eax ; ...по НОМЕРУ равен этой машине
@@ -10321,27 +10338,48 @@ impl GameScene {
     /// 0x56bc79  ... push 0x693cbc ...                 ; и сообщение по ключу gf_no_driver
     /// ```
     ///
-    /// ⛔ **Сообщение показывается В ОБОИХ случаях.** Ветка «нашёл» не выходит из функции: после
-    /// `call 0x518ba0` управление ПАДАЕТ на `0x56BC79`, туда же, куда прыгает `je` исчерпанного
-    /// обхода. Прежнее чтение («нашёл — шлёт и выходит») сняло бы сообщение у той половины случаев,
-    /// где оно как раз и осмысленно.
+    /// ⭐ **`sub_516360` — это слот 8 «кто за рулём», а не нерасшифрованный гейт**, и прежняя
+    /// запись «что она читает, не установлено» была ложной. Точная копия `sub_515EF0` со сдвигом
+    /// на слот: `[ДИЗ 0x516362: mov ecx, [edx+0x48]]` (стратегия экипажа), `[ДИЗ 0x51636E:
+    /// call dword ptr [eax + 0x20]]` — а `+0x20` это слот 8, у `UsualCrewStrategy` `sub_5816E0`
+    /// (`mov eax, [ecx+4]`, водитель). ⇒ сообщение показывают ИМЕННО когда водителя нет, и это и
+    /// есть смысл всей ветки. Порт спрашивает то же самое — [`Body::driver`].
     ///
-    /// ⚠️ **Один гейт оригинала НЕ перенесён и назван вслух**: `[ДИЗ 0x56BBAB: call 0x516360]` —
-    /// у «техники» ветка отменяется, когда эта функция начинки отвечает не нулём. Что она читает,
-    /// разведка не установила (это не запас здоровья: тот читает `sub_516340`). Перенос без
-    /// прочтения был бы выдумкой; долг — `docs/backlog.md`, раздел `N2`.
+    /// ⛔ **Сообщение показывается В ОБОИХ случаях** — и когда сидящий нашёлся, и когда обход
+    /// пуст. Ветка «нашёл» не выходит из функции: после `call 0x518ba0` управление ПАДАЕТ на
+    /// `0x56BC79`, туда же, куда прыгает `je` исчерпанного обхода.
     ///
-    /// Отвечает, взяла ли ветка щелчок на себя.
-    fn click_a_vehicle_without_a_driver(&mut self) -> bool {
-        self.refresh_cursor_pick_if_dirty();
-        let Some(vehicle) = self.body_at_cursor() else {
-            return false;
+    /// ⛔ **Ход это НЕ отменяет.** Все ранние отказы и хвост сообщения сходятся на `0x56BD21`, где
+    /// функция продолжает работу (слот 5, затем оповещение `0x28` «принял приказ идти»), а сам
+    /// маршрут строится дальше в вызывающем. Поэтому здесь ничего не возвращается: приказ идти
+    /// уходит в любом случае.
+    fn warn_if_the_move_order_has_no_driver(&mut self) {
+        // `[ДИЗ 0x569120]` — ВЫДЕЛЕННАЯ сущность, а не цель курсора.
+        let Some(selected) = self.selected else {
+            return;
         };
-        let is_tech = self
-            .try_body(vehicle)
-            .is_some_and(|placement| placement.is_tech);
-        if !is_tech {
-            return false;
+        // `[ДИЗ 0x56BB6D: call dword ptr [eax + 0x1c]]` — слот 7 «привести к машине»: у человека и
+        // у торговца он отвечает нулём, и вся ветка отпадает.
+        let is_vehicle = self
+            .entities
+            .entry(selected)
+            .is_some_and(|entry| entry.word().kind() == registry::KIND_VEHICLE);
+        if !is_vehicle {
+            return;
+        }
+        let Some(placement) = self.try_body(selected) else {
+            return;
+        };
+        // `sub_517300` робот -> не сюда; `sub_517340` только «это техника».
+        // ⚠️ Оба предиката читают ОДНО поле `прототип+0x34` (`== 1` и `== 0`), то есть исключают
+        // друг друга по построению, и первый у оригинала избыточен. Перенесён буквально, но
+        // мутацией не проверяем: снять его нельзя так, чтобы поведение изменилось.
+        if placement.is_robot || !placement.is_tech {
+            return;
+        }
+        // `sub_516360` = слот 8: за рулём кто-то есть -> молчим.
+        if self.driver_of(selected).is_some() {
+            return;
         }
         // `[ДИЗ 0x56BBF8]` — обход отряда ЛЮБОГО положения: сидящий в машине боец лежит под
         // третьей маской `0x20000`, а стоящий рядом — под `0x10000`, и оба сюда попадают.
@@ -10352,22 +10390,13 @@ impl GameScene {
                 u32::from(registry::TEAM_PLAYER_SQUAD),
                 registry::ANY_PLACE,
             )
-            .find(|(_, entry)| entry.payload().carrier() == Some(vehicle))
+            .find(|(_, entry)| entry.payload().carrier() == Some(selected))
             .map(|(number, _)| number);
         if let Some(passenger) = aboard {
             self.dispatch_entity_event(passenger, EntityEvent::ENTRY_FAILED, EventArg::None);
         }
         let line = self.strings.get(carrier::NO_DRIVER_KEY).to_owned();
         self.post_message(line);
-        true
-    }
-
-    fn start_use_approach_at_cursor(&mut self) -> bool {
-        self.refresh_cursor_pick_if_dirty();
-        let Some(target) = self.body_at_cursor() else {
-            return false;
-        };
-        self.start_use_approach(target)
     }
 
     /// ⭐ **E2:** [`Self::start_use_approach_at_cursor`] против названной цели, без камеры и луча
@@ -16650,13 +16679,13 @@ impl GameScene {
         let threshold = self
             .try_body(carrier)
             .map_or(0, |placement| placement.driver_skill_required);
-        let already_seated = self.debug_body_carrier(passenger).is_some();
+        let already_seated = self.carrier_of(passenger).is_some();
         if !carrier::can_board(
             already_seated,
             carrier_word.team(),
             passenger_word.team(),
             capacity,
-            self.debug_crew_count(carrier),
+            self.crew_count_of(carrier),
         ) {
             return false;
         }
@@ -16834,7 +16863,7 @@ impl GameScene {
         // обхода, а здесь обход строится заново каждый раз (реестр меняется под ним), и без
         // границы ошибка в отборе дала бы вечный цикл вместо красного теста.
         for _ in 0..registry::SLOTS {
-            if self.debug_crew_count(carrier) == 0 || cells.is_empty() {
+            if self.crew_count_of(carrier) == 0 || cells.is_empty() {
                 break;
             }
             let Some(passenger) = self
@@ -16937,26 +16966,41 @@ impl GameScene {
             .map_or(0, |body| body.player_aboard)
     }
 
-    /// ⭐ `N2` test seam: в ком сидит это тело — см. док [`Body::carrier`], там же адрес.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn debug_body_carrier(&self, number: usize) -> Option<usize> {
+    /// В ком сидит это тело — см. док [`Body::carrier`], там же адрес.
+    fn carrier_of(&self, number: usize) -> Option<usize> {
         self.entities.payload(number).and_then(Body::carrier)
     }
 
-    /// ⭐ `N2` test seam: сколько сейчас в экипаже — см. док [`Body::crew_count`].
-    #[doc(hidden)]
-    #[must_use]
-    pub fn debug_crew_count(&self, number: usize) -> u32 {
+    /// Сколько сейчас в экипаже — см. док [`Body::crew_count`].
+    fn crew_count_of(&self, number: usize) -> u32 {
         self.entities.payload(number).map_or(0, Body::crew_count)
     }
 
-    /// ⭐ `N2` test seam: кто за рулём — см. док [`Body::driver`] и
+    /// Кто за рулём — см. док [`Body::driver`] и
     /// [`crate::logic::carrier::CrewStrategy::driver`], там же адрес слота.
+    fn driver_of(&self, number: usize) -> Option<usize> {
+        self.entities.payload(number).and_then(Body::driver)
+    }
+
+    /// ⭐ `N2` test seam: [`Self::carrier_of`].
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_body_carrier(&self, number: usize) -> Option<usize> {
+        self.carrier_of(number)
+    }
+
+    /// ⭐ `N2` test seam: [`Self::crew_count_of`].
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_crew_count(&self, number: usize) -> u32 {
+        self.crew_count_of(number)
+    }
+
+    /// ⭐ `N2` test seam: [`Self::driver_of`].
     #[doc(hidden)]
     #[must_use]
     pub fn debug_driver_of(&self, number: usize) -> Option<usize> {
-        self.entities.payload(number).and_then(Body::driver)
+        self.driver_of(number)
     }
 
     /// `killer` is the entity number of whoever landed the killing damage, and `None` for a
@@ -28499,37 +28543,47 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ **`N2.6`: щелчок по машине шлёт сидящему в ней код `0x33` и показывает `gf_no_driver`.**
+    /// ⭐ **`N2.6`: приказ идти ВЫДЕЛЕННОЙ машиной без водителя говорит `gf_no_driver`, а
+    /// сидящему в ней бойцу шлёт код `0x33`.**
     ///
-    /// `[ДИЗ 0x56BC72: push 0x33; call 0x518ba0]`, затем `[ДИЗ 0x56BC83: push 0x693cbc]` — строка
-    /// `gf_no_driver`. Ввод настоящий: [`GameScene::handle_tactical_click`] с уже выбранным
-    /// менеджером [`CursorManager::Use`], тот же путь, которым открывают дверь и торговца.
+    /// Ввод настоящий: [`GameScene::handle_tactical_click`] при менеджере
+    /// [`CursorManager::Move`] — том самом, слот 1 которого (`sub_569110`) и наполняет
+    /// `EntityMoveManager` (`sub_56BB00`). Разбор и адреса —
+    /// [`GameScene::warn_if_the_move_order_has_no_driver`].
     ///
     /// ⛔ КРАСНЕЕТ на реализации, где сообщение показывают ТОЛЬКО когда никого не нашли: у
     /// оригинала ветка «нашёл» не выходит из функции, а падает на общий хвост.
+    /// ⛔ КРАСНЕЕТ и на прежней проводке этой ветки в [`CursorManager::Use`]: менеджера `Use` над
+    /// техникой отбор порта не выдаёт вовсе, и приказ идти сюда бы не дошёл.
     #[test]
-    fn clicking_a_vehicle_tells_its_passenger_0x33_and_still_names_gf_no_driver() {
+    fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passenger() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
+        // Машину делаем «техникой» и своей: приказ идти отдают ВЫДЕЛЕННОЙ сущности, а выделяется
+        // только своё. `patrol_drone` — робот, и колонку `type` подменяем фикстурой нарочно.
         let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
         scene.body_mut(vehicle).is_tech = true;
+        scene.body_mut(vehicle).is_robot = false;
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
         let ours = scene
-            .player_squad_people()
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
             .map(|(number, _)| number)
             .next()
             .expect("на h_house за игрока стоит Хакер");
         scene.seat_passenger(ours, Some(vehicle));
 
         scene.debug_pin_combat_mode(Some(false));
-        assert!(scene.debug_select(ours));
-        scene.cursor_pick = Some(Pick::Body {
-            id: vehicle as u32,
-            point: scene.body(vehicle).position,
-            distance: 1.0,
-        });
+        scene.selected = Some(vehicle);
+        scene.cursor_manager = CursorManager::Move;
         scene.cursor_pick_dirty = false;
-        scene.cursor_manager = CursorManager::Use;
         let _ = scene.debug_drain_bus_log();
 
         scene.handle_tactical_click();
@@ -28551,32 +28605,107 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// Обратная сторона того же: пассажира нет — сообщение всё равно показывают, а кода `0x33` нет.
+    /// ⭐ **Ветка молчит, когда за рулём КТО-ТО ЕСТЬ** — `sub_516360` это слот 8, а не
+    /// нерасшифрованный гейт.
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации, где гейт записан в долг и пропущен: «нет водителя» показывалось
+    /// бы и на машине с водителем.
     #[test]
-    fn clicking_an_empty_vehicle_names_gf_no_driver_and_sends_no_event() {
+    fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
         let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
         scene.body_mut(vehicle).is_tech = true;
+        scene.body_mut(vehicle).is_robot = false;
+        scene.body_mut(vehicle).carrier_capacity = 6;
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
         let ours = scene
-            .player_squad_people()
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
             .map(|(number, _)| number)
             .next()
             .expect("на h_house за игрока стоит Хакер");
+        assert!(scene.board_carrier(vehicle, ours));
+        // Навык вождения порту неизвестен ([`GameScene::driver_skill_of`], долг `N2`), поэтому за
+        // руль сажаем хвостом слота 5 — той же дверью, которой это делает поиск замены.
+        scene
+            .entities
+            .payload_mut(vehicle)
+            .expect("носитель в реестре")
+            .crew
+            .as_mut()
+            .expect("стратегия экипажа заведена посадкой")
+            .seat_driver(ours);
+        assert_eq!(scene.driver_of(vehicle), Some(ours));
+
         scene.debug_pin_combat_mode(Some(false));
-        assert!(scene.debug_select(ours));
-        scene.cursor_pick = Some(Pick::Body {
-            id: vehicle as u32,
-            point: scene.body(vehicle).position,
-            distance: 1.0,
-        });
+        scene.selected = Some(vehicle);
+        scene.cursor_manager = CursorManager::Move;
         scene.cursor_pick_dirty = false;
-        scene.cursor_manager = CursorManager::Use;
+        let before = scene.messages.len();
         let _ = scene.debug_drain_bus_log();
 
         scene.handle_tactical_click();
 
+        let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+        assert!(
+            !scene.messages[before..].contains(&want),
+            "машина с водителем всё равно сказала «нет водителя»: гейт sub_516360 пропущен"
+        );
+        assert!(
+            !scene
+                .debug_drain_bus_log()
+                .into_iter()
+                .any(|entry| entry.code == EntityEvent::ENTRY_FAILED.raw()),
+            "код 0x33 ушёл при живом водителе"
+        );
+    }
+
+    /// Обратная сторона: пассажира нет — сообщение всё равно показывают, а кода `0x33` нет.
+    /// И РОБОТ (`sub_517300`) этой ветки не получает вовсе.
+    ///
+    /// ⚠️ Про робота проверка НЕ заявляет «краснеет»: `sub_517300` и `sub_517340` читают одно поле
+    /// `прототип+0x34` (`== 1` против `== 0`) и исключают друг друга по построению — снять первый
+    /// так, чтобы поведение изменилось, невозможно. Здесь он записан как факт, а не как
+    /// доказательство.
+    #[test]
+    fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
+        scene.debug_pin_combat_mode(Some(false));
+        scene.selected = Some(vehicle);
+        scene.cursor_manager = CursorManager::Move;
+        scene.cursor_pick_dirty = false;
+        let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+
+        // `patrol_drone` как есть — РОБОТ: `[ДИЗ 0x56BB83]` отсекает его первым.
+        assert!(scene.body(vehicle).is_robot && !scene.body(vehicle).is_tech);
+        let before = scene.messages.len();
+        scene.handle_tactical_click();
+        assert!(
+            !scene.messages[before..].contains(&want),
+            "робот сказал «нет водителя»: предикат sub_517300 не спрошен"
+        );
+
+        // А «техника» без экипажа — говорит, и никакого оповещения при этом не шлёт.
+        scene.body_mut(vehicle).is_tech = true;
+        scene.body_mut(vehicle).is_robot = false;
+        let _ = scene.debug_drain_bus_log();
+        let before = scene.messages.len();
+        scene.handle_tactical_click();
+        assert!(scene.messages[before..].contains(&want));
         assert!(
             !scene
                 .debug_drain_bus_log()
@@ -28584,8 +28713,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .any(|entry| entry.code == EntityEvent::ENTRY_FAILED.raw()),
             "код 0x33 ушёл, хотя в машине никого нет"
         );
-        let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
-        assert!(scene.messages.contains(&want));
     }
 
     /// «нет» ≙ `sub_569F30` оставляет уже записанное состояние `4`: карта не меняется, а ход всё
