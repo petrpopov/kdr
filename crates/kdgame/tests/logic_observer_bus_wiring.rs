@@ -413,6 +413,59 @@ fn every_placed_human_carries_the_sound_strategy_on_its_own_bus() {
     );
 }
 
+/// ⭐ **После настоящей рассылки счётчик вложенности возвращается к нулю на КАЖДОЙ живой шине.**
+///
+/// `[ДИЗ 0x50F6B5: inc dword ptr [ebx]]` на входе и `[ДИЗ 0x50F6FA: dec dword ptr [ebx]]` на
+/// выходе `sub_50F660` — у оригинала обе половины стоят в ОДНОЙ функции и разорваться не могут.
+/// У порта их две: рассылка ищет тело по номеру на каждом шаге, и всякий выход из цикла, не
+/// дошедший до конца, оставил бы счётчик взведённым.
+///
+/// ⛔ **КРАСНЕЕТ, если конец рассылки пропущен** (проверено мутацией: сторож у `finish_dispatch`
+/// заменён на заведомо ложный — счётчик у выживших тел остаётся `1`). Взведённый навсегда счётчик
+/// виден только так: рассылки продолжают ходить, а уборка занулённых узлов не срабатывает больше
+/// НИКОГДА, и всякая отписка становится «занулить, но не снять».
+///
+/// Путь настоящий: вступление в отряд гоняет `0x2E` по шине новичка и `0x2F` по шине КАЖДОГО
+/// оставшегося, и все эти тела остаются живы — на них счётчик и меряется. Гибель добавлена вторым
+/// шагом: она гоняет по шинам ещё три рассылки подряд (`6` → `3` → `5`).
+#[test]
+fn no_living_body_is_left_mid_dispatch_after_real_dispatches() {
+    let Some(mut scene) = level_with_campaign(
+        "h_house",
+        "strigger n1f_depth = context(h_house,0) : add_hero(bartolomiu).\n",
+    ) else {
+        return;
+    };
+    run_frames_answering(&mut scene, 20);
+    assert!(
+        !dispatches_of(&scene, BusKind::Entity, EntityEvent::TEAMMATE_NEW.raw()).is_empty(),
+        "по шинам живых тел не прошло ни одной рассылки -- тест мерил бы пустоту"
+    );
+
+    let victim = scene
+        .bodies()
+        .find(|(_, placement)| placement.section == Section::People)
+        .map(|(number, _)| number)
+        .expect("на h_house стоят люди");
+    scene.debug_kill_body(victim, None);
+
+    let mut checked = 0;
+    for (number, placement) in scene.bodies() {
+        let Some(depth) = scene.debug_entity_bus_depth(number) else {
+            continue;
+        };
+        checked += 1;
+        assert_eq!(
+            depth, 0,
+            "тело #{number} ({}) осталось посреди рассылки: счётчик вложенности {depth}",
+            placement.sys_name
+        );
+    }
+    assert!(checked > 0, "на h_house не осталось ни одной живой шины");
+
+    kdgame::logic::squad::roster::reset();
+}
+
 /// ⭐ **Запись ушла из реестра — ушла и её шина.**
 ///
 /// `[ДИЗ 0x51F5C2..0x51F5CD]` слот обнуляется и тут же зовётся удаляющий деструктор: у движка

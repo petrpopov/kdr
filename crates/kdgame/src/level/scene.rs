@@ -16225,6 +16225,18 @@ impl GameScene {
     /// Обход идёт ЖИВЬЁМ, а не по снимку: между наблюдателями шина никем не занята, и обработчик
     /// волен подписать или отписать кого угодно — устройство защиты разобрано в
     /// [`crate::logic::observers`], свойство 2.
+    ///
+    /// ⛔ **Край, которого у оригинала нет: обработчик снял запись реестра прямо во время рассылки
+    /// по её же шине.** У движка это невыразимо — `sub_50F660` держит АДРЕС шины (`ebx`), а шина
+    /// живёт в самой сущности, и снятие записи (`[ДИЗ 0x51F5C2, 0x51F5CD]`) уничтожает объект
+    /// вместе со счётчиком. У порта же шина берётся по НОМЕРУ на каждом шаге, а `Registry::add`
+    /// отдаёт ПЕРВЫЙ свободный слот — то есть тот же самый номер. Без сторожа было бы два дефекта
+    /// сразу: курсор старой шины пошёл бы по узлам новой (паника по индексу в игровом цикле), а
+    /// счётчик новой ушёл бы в минус на `finish_dispatch`.
+    ///
+    /// Различает «та же шина» / «уже другая» **счётчик вложенности**, то есть само
+    /// `сущность+0x1C`: у идущей рассылки он взведён (`[ДИЗ 0x50F6B5: inc dword ptr [ebx]]`), у
+    /// свежей шины нового жильца он ноль. Ничего порт-стороннего для этого заводить не пришлось.
     fn dispatch_entity_event(&mut self, entity: usize, code: EntityEvent, arg: EventArg) {
         let Some(body) = self.entities.payload_mut(entity) else {
             // Записи нет — нет и шины. У оригинала это невыразимо (шина лежит В сущности), у порта
@@ -16233,15 +16245,26 @@ impl GameScene {
         };
         let mut run = body.bus.begin_dispatch(code);
         let mut delivered = Vec::new();
-        while let Some(observer) = self
-            .entities
-            .payload(entity)
-            .and_then(|body| body.bus.next(&mut run))
-        {
+        loop {
+            // `depth() > 0` — «шина всё ещё та, на которой началась рассылка». Запись сняли —
+            // ушла и шина вместе со счётчиком, ровно как у оригинала; слот занял новый жилец —
+            // его шина нетронута (счётчик `0`), и мы к ней не прикасаемся.
+            let Some(observer) = self
+                .entities
+                .payload(entity)
+                .filter(|body| body.bus.depth() > 0)
+                .and_then(|body| body.bus.next(&mut run))
+            else {
+                break;
+            };
             delivered.push(observer);
-            self.deliver_entity_event(observer, entity, code);
+            self.deliver_entity_event(observer, entity, code, arg);
         }
-        if let Some(body) = self.entities.payload_mut(entity) {
+        if let Some(body) = self
+            .entities
+            .payload_mut(entity)
+            .filter(|body| body.bus.depth() > 0)
+        {
             body.bus.finish_dispatch(run);
         }
         self.note_bus_dispatch(BusDispatch {
@@ -16278,11 +16301,21 @@ impl GameScene {
     /// Обработчик наблюдателя шины сущности ≙ слот 1 его таблицы методов
     /// (`[ДИЗ 0x50F6F2: call dword ptr [eax + 4]]`), сигнатура
     /// `(наблюдатель, сущность-отправитель, код, аргумент)`.
-    fn deliver_entity_event(&mut self, observer: ObserverId, sender: usize, code: EntityEvent) {
+    ///
+    /// ⭐ `N1f`: **груз доходит СЮДА**, а не теряется по дороге. До правки четвёртый аргумент
+    /// (`[ДИЗ 0x50F6E7: push dword ptr [ebp + 0x10]]`) в подписи стоял, в журнале выглядел
+    /// доставленным, а в обработчик не передавался вовсе.
+    fn deliver_entity_event(
+        &mut self,
+        observer: ObserverId,
+        sender: usize,
+        code: EntityEvent,
+        arg: EventArg,
+    ) {
         // Ролей у порта пока две, и вторая сидит на другой шине. Наблюдатель, которому здесь ветки
         // нет, молча пропускается — ровно как `switch` без нужной ветки у `sub_583800`.
         if observer == ObserverId::HUMAN_SOUND_STRATEGY {
-            self.human_sound_strategy(sender, code);
+            self.human_sound_strategy(sender, code, arg);
         }
     }
 
@@ -16311,7 +16344,7 @@ impl GameScene {
     /// цели), но `38` порт не шлёт ниоткуда, и груза у его рассылок по шине сущности пока нет
     /// вовсе. Параметр здесь стоит потому, что он есть в подписи слота 1
     /// (`[ДИЗ 0x50F6E7: push dword ptr [ebp + 0x10]]`), а не потому, что его кто-то читает.
-    fn human_sound_strategy(&mut self, body: usize, code: EntityEvent) {
+    fn human_sound_strategy(&mut self, body: usize, code: EntityEvent, _arg: EventArg) {
         let key = match code {
             EntityEvent::TEAMMATE_DISMISS => sound::TEAMMATE_DISMISS,
             EntityEvent::TEAMMATE_LEAVE => sound::TEAMMATE_LEAVE,
@@ -16389,6 +16422,17 @@ impl GameScene {
     #[must_use]
     pub fn debug_bus_log(&self) -> Vec<BusDispatch> {
         self.bus_log.iter().cloned().collect()
+    }
+
+    /// ⭐ `N1f` test seam: счётчик вложенности рассылки на шине тела (`сущность+0x1C`).
+    ///
+    /// Вне рассылки он обязан быть `0`. Взведённый счётчик у живого тела значит, что рассылка
+    /// началась и не кончилась, — а тогда уборка занулённых узлов не сработает больше никогда
+    /// ([`crate::logic::observers::ObserverBus::finish_dispatch`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_entity_bus_depth(&self, number: usize) -> Option<i32> {
+        self.entities.payload(number).map(|body| body.bus.depth())
     }
 
     /// ⭐ `N1` test seam: коды, на которые подписан наблюдатель на шине тела.
