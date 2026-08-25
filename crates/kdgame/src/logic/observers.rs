@@ -705,7 +705,11 @@ mod tests {
             }
             length_during.push(bus.len());
         }
-        assert_eq!(bus.depth(), 1, "счётчик вложенности не взведён на время рассылки");
+        assert_eq!(
+            bus.depth(),
+            1,
+            "счётчик вложенности не взведён на время рассылки"
+        );
         bus.finish_dispatch(run);
 
         assert_eq!(
@@ -880,7 +884,10 @@ mod tests {
             bus.subscribe(B, code(raw));
         }
         assert_eq!(
-            bus.codes().into_iter().map(EntityEvent::raw).collect::<Vec<_>>(),
+            bus.codes()
+                .into_iter()
+                .map(EntityEvent::raw)
+                .collect::<Vec<_>>(),
             vec![10, 20, 30]
         );
         assert_eq!(deliver(&mut bus, code(20)), vec![B]);
