@@ -101,6 +101,25 @@ pub fn is_robot(kind: TechKind) -> bool {
     kind == TechKind::Robot
 }
 
+/// ⭐ **`N2.5`: `sub_517340` — «это ТЕХНИКА», парная к [`is_robot`] по тому же полю.**
+///
+/// ```text
+/// 0x517300  xor eax, eax; cmp dword ptr [ecx + 0x34], 1;   sete al; ret   ; sub_517300 «робот»
+/// 0x517340  xor eax, eax; cmp dword ptr [ecx + 0x34], eax; sete al; ret   ; sub_517340 «техника»
+/// ```
+///
+/// Один и тот же `прототип+0x34` — код колонки `type`, — сравниваемый с `1` и с `0`.
+/// ⇒ `robot` даёт код `1`, `tech` — код `0`.
+///
+/// Читают её три места, и все три этой вехи: четвёртый проход выхода с уровня
+/// (`[ДИЗ 0x566920]`), щелчок по машине без водителя (`[ДИЗ 0x56BB99]`, `[ДИЗ 0x56BBD5]`) и
+/// курсор (`CarrierTarget::is_shipment`). До `N2` порт называл предикат нерасшифрованным и по этой
+/// ссылке исключал технику отряда из проверки выхода.
+#[must_use]
+pub fn is_tech(kind: TechKind) -> bool {
+    kind == TechKind::Tech
+}
+
 /// `0x562769` (`cmp esi, eax; jge 0x5628A3`): gate 6 of [`test`] — may this actor attempt this
 /// robot at all? **Not strict**, unlike [`super::doors::use_permission`]'s wisdom test.
 #[must_use]

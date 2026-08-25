@@ -1690,6 +1690,10 @@ pub struct PopulationPlacement {
     /// can be HACKED (gate 2 of [`crate::logic::hack::test`]). `false` for every person and for
     /// the 37 `type = tech` rows (cars, buses, gates), which the original refuses outright.
     pub is_robot: bool,
+    /// ⭐ **`N2.5`: `sub_517340` — колонка `type` этой строки `tech.txt` читается `tech`.**
+    /// Разбор и адреса — [`crate::logic::hack::is_tech`]. `false` у человека, у торговца и у всех
+    /// 22 роботов; `true` ровно у 37 строк техники.
+    pub is_tech: bool,
     /// M8 block 8: `tech.txt::intelligence` (`sub_516C60` = `[data+0x44]`) -- how hard this robot
     /// is to hack. `0` for a person, which is also what the shipped `type = tech` rows carry.
     pub intelligence: i32,
@@ -6158,9 +6162,24 @@ impl GameScene {
                     // this one; this port has no such table and approximates it by the target's
                     // own side, exactly as `EntityTarget::hostile`'s own doc says it does.
                     hostile: side == TargetSide::Enemy,
-                    // `e->vtable[7]` -- who is riding the entity under the cursor. This port's
-                    // pick carries no rider, so the branch is unreachable rather than guessed.
-                    carrier: None,
+                    // ⭐ `N2.6`: `e->vtable[7]` — «во что можно сесть». Раньше здесь стоял
+                    // литеральный `None` («у порта нет носителей»), и обе ветки посадки были
+                    // недостижимы; теперь оба предиката сняты с прототипа: `sub_517300`
+                    // ([`PopulationPlacement::is_robot`]) и `sub_517340`
+                    // ([`PopulationPlacement::is_tech`], разбор — [`hack::is_tech`]).
+                    carrier: self.try_body(index).map(|placement| {
+                        cursor_manager::CarrierTarget {
+                            is_robot: placement.is_robot,
+                            is_shipment: placement.is_tech,
+                            side,
+                            // `sub_516670(v)` сырым числом — маска `test al, 0xD` у `0x573542`
+                            // применяется к нему, а не к [`TargetSide`].
+                            side_code: self
+                                .entities
+                                .entry(index)
+                                .map_or(0, |entry| i32::from(entry.word().team())),
+                        }
+                    }),
                 })
             }
             // ⭐ V2: kind 2 (geometry) and kind 4 (NAMED OBJECT) are separate outcomes of the
@@ -7822,10 +7841,16 @@ impl GameScene {
             // Every placement this port puts on a map is a person; the vehicle visitor
             // (`sub_573620`) is reachable only once a vehicle can be the SELECTED unit, which
             // needs the boarding branch this port has not ported.
-            is_human: true,
-            // `sub_515EE0` -- no body in this port is ever seated in a vehicle yet, so this is a
-            // literal rather than a recovered fact, and it is flagged as such here.
-            in_vehicle: false,
+            // ⭐ `N2.6`: вид сущности берётся из СЛОВА записи (`sub_516AC0`, группа `0x700`), а не
+            // из «у порта все тела люди». Выделить технику порт уже умеет
+            // ([`Self::try_select`]), и визитор машины (`sub_573620`) стал достижим.
+            is_human: self
+                .entities
+                .entry(index)
+                .is_none_or(|entry| entry.word().kind() == registry::KIND_PEOPLE),
+            // ⭐ `N2.6` ≙ `sub_515EE0`: сидит ли выделенный в носителе. До `N2` здесь стоял
+            // литеральный `false` и ветка `Landing`/`Shipment` была недостижима.
+            in_vehicle: self.debug_body_carrier(index).is_some(),
             // ⛔ `sub_516A10(info, 32)` спрашивает про предмет В РУКЕ, а не про инвентарь целиком.
             // До 2026-08-13 здесь стоял `medikit_slot(&placement.inventory)`, то есть «есть ли
             // аптечка ГДЕ-НИБУДЬ», и живой тест это поймал: боец `player` носит
@@ -10094,7 +10119,10 @@ impl GameScene {
                 // Порядок именно такой, а не наоборот: клетка торговца может нести и `use`-объект,
                 // а `sub_5AFC70` (слот 2 у `TraderEntity`) отвечает за ТЕЛО, до которого объектный
                 // менеджер вообще не доходит.
-                if !self.start_use_approach_at_cursor() {
+                // ⭐ `N2.6`: у машины своя ветка, и она стоит ПЕРЕД подходом — `sub_56BB00`
+                // отвечает на щелчок по технике сам, не заводя `EntityUseManager`.
+                if !self.click_a_vehicle_without_a_driver() && !self.start_use_approach_at_cursor()
+                {
                     self.use_object_at_cursor();
                 }
             }
@@ -10281,6 +10309,59 @@ impl GameScene {
     ///
     /// Возвращает `true`, если клик СЪЕДЕН этой веткой (включая отказ гейта 3: у оригинала он тоже
     /// съеден — «клик не проходит», а не «падает дальше в объектный менеджер»).
+    /// ⭐ **`N2.6` ≙ `sub_56BB00`: щёлкнули по машине, в которой некому сидеть за рулём.**
+    ///
+    /// ```text
+    /// 0x56bb83  call 0x517300 / jne 0x56bd21   ; РОБОТ -- эта ветка не его
+    /// 0x56bbd5  call 0x517340 / je  0x56bd21   ; ...и наоборот, только «это техника»
+    /// 0x56bbf8  push 0x3b0000 / push 4 / push 0x100   ; обход отряда, любое положение
+    /// 0x56bc44  call 0x515ee0 / test eax,eax / je     ; чей носитель...
+    /// 0x56bc4f  call 0x59c750  (дважды) / cmp esi,eax ; ...по НОМЕРУ равен этой машине
+    /// 0x56bc72  push 0x33 / call 0x518ba0             ; ему -- оповещение 0x33
+    /// 0x56bc79  ... push 0x693cbc ...                 ; и сообщение по ключу gf_no_driver
+    /// ```
+    ///
+    /// ⛔ **Сообщение показывается В ОБОИХ случаях.** Ветка «нашёл» не выходит из функции: после
+    /// `call 0x518ba0` управление ПАДАЕТ на `0x56BC79`, туда же, куда прыгает `je` исчерпанного
+    /// обхода. Прежнее чтение («нашёл — шлёт и выходит») сняло бы сообщение у той половины случаев,
+    /// где оно как раз и осмысленно.
+    ///
+    /// ⚠️ **Один гейт оригинала НЕ перенесён и назван вслух**: `[ДИЗ 0x56BBAB: call 0x516360]` —
+    /// у «техники» ветка отменяется, когда эта функция начинки отвечает не нулём. Что она читает,
+    /// разведка не установила (это не запас здоровья: тот читает `sub_516340`). Перенос без
+    /// прочтения был бы выдумкой; долг — `docs/backlog.md`, раздел `N2`.
+    ///
+    /// Отвечает, взяла ли ветка щелчок на себя.
+    fn click_a_vehicle_without_a_driver(&mut self) -> bool {
+        self.refresh_cursor_pick_if_dirty();
+        let Some(vehicle) = self.body_at_cursor() else {
+            return false;
+        };
+        let is_tech = self
+            .try_body(vehicle)
+            .is_some_and(|placement| placement.is_tech);
+        if !is_tech {
+            return false;
+        }
+        // `[ДИЗ 0x56BBF8]` — обход отряда ЛЮБОГО положения: сидящий в машине боец лежит под
+        // третьей маской `0x20000`, а стоящий рядом — под `0x10000`, и оба сюда попадают.
+        let aboard = self
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .find(|(_, entry)| entry.payload().carrier() == Some(vehicle))
+            .map(|(number, _)| number);
+        if let Some(passenger) = aboard {
+            self.dispatch_entity_event(passenger, EntityEvent::ENTRY_FAILED, EventArg::None);
+        }
+        let line = self.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+        self.post_message(line);
+        true
+    }
+
     fn start_use_approach_at_cursor(&mut self) -> bool {
         self.refresh_cursor_pick_if_dirty();
         let Some(target) = self.body_at_cursor() else {
@@ -18851,41 +18932,117 @@ impl GameScene {
             .map(|hit| hit.distance)
     }
 
-    /// The `Joint` mask of every party body that counts toward the exit test, with the body index
-    /// and the hex it is standing on — the raw material of [`Self::party_exit`], split out so a
-    /// test (and the `kdr level …: end turn:` line below) can see the numbers rather than the
-    /// verdict.
+    /// ⭐ **`N2.5`: третий и четвёртый проходы `sub_566740`** — маски перехода тех, кто СТОИТ на
+    /// клетке. Номер тела и её гекс отдаются вместе с маской, чтобы проверка (и строка
+    /// `kdr level …: end turn:` ниже) видела числа, а не приговор.
     ///
-    /// **Who counts.** The original walks three filtered sets of `sub_516550`'s world
-    /// (`sub_566740`: kinds `0x700`, then `0x100`, then `0x200`); this port's equivalent of "the
-    /// player's units" is `team == `[`squad::PLAYER_TEAM`], and vehicles are excluded because the
-    /// third set is gated on a per-object predicate (`sub_517340`: `*(this+52) == 0`) nobody has
-    /// decoded — **UNRESOLVED**, and recorded as such rather than guessed at.
+    /// ```text
+    /// 0x566814  push 0x10000 / push 4 / push 0x100   ; ③ пешие отряда
+    /// 0x566824  or   edi, 0xffffffff                 ; ...накопитель = -1
+    /// 0x5668a9  and  edi, [eax + ecx*8 + 0xc]        ; ...&= маска клетки под ним
+    /// 0x5668b7  push 0x3b0000 / push 4 / push 0x200  ; ④ ТЕХНИКА отряда, любое положение
+    /// 0x566920  call 0x517340 / je                   ; ...только «это техника»
+    /// 0x566959  and  edi, ...                        ; ...то же &=
+    /// ```
     ///
-    /// **Corpses do not count.** Also a port decision: the original's set filters are numeric masks
-    /// this corpus cannot name, and a squad member who died on the far side of the map would
-    /// otherwise lock the party on the level forever.
+    /// ⛔ **Проход ③ отличается от прохода ② ТОЛЬКО третьей маской** — `0x10000` против `0x20000`.
+    /// Слить их в один значит проверить у пассажира клетку под ним, которой у него нет, и потерять
+    /// проверку «мой носитель тоже наш» ([`Self::party_carriers_are_ours`]).
+    ///
+    /// ⭐ **Предикат прохода ④ РАЗВЕДАН и больше не UNRESOLVED.** `[ДИЗ 0x517340: xor eax,eax;
+    /// cmp dword ptr [ecx+0x34], eax; sete al]` — это `прототип+0x34 == 0`, парный к
+    /// `sub_517300` (`== 1`, «робот», [`crate::logic::hack::is_robot`]). У порта это
+    /// [`PopulationPlacement::is_tech`], и техника отряда наконец считается: до `N2` она
+    /// исключалась именно ссылкой на нерасшифрованный предикат.
+    ///
+    /// ⚠️ **`is_gone` — решение порта, и оно остаётся.** У оригинала обычная смерть снимает запись
+    /// (`R4c`), а `FeralCarDeathStrategy` отвечает `0` и оставляет её; погибшая машина иначе
+    /// заперла бы отряд на карте навсегда.
     #[must_use]
     fn party_joint_masks(&self) -> Vec<(usize, usize, u32)> {
         let Some(grid) = self.grid.as_ref() else {
             return Vec::new();
         };
-        self.bodies()
-            .filter(|(_, placement)| {
-                placement.team == squad::PLAYER_TEAM
-                    && placement.section == Section::People
-                    && !placement.is_vehicle
-                    && !placement.is_gone()
-            })
-            .map(|(index, placement)| {
-                let mask = grid
-                    .hexes
-                    .get(placement.hex)
-                    .and_then(|hex| grid.property_of(hex))
-                    .map_or(0, |property| property.joint);
-                (index, placement.hex, mask)
-            })
+        let joint_of = |hex: usize| {
+            grid.hexes
+                .get(hex)
+                .and_then(|cell| grid.property_of(cell))
+                .map_or(0, |property| property.joint)
+        };
+        // ③ `(0x100, 4, 0x10000)` — пешие отряда, каждый по клетке под ногами.
+        let on_foot = self
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::PLACE_ON_MAP,
+            )
+            .map(|(number, entry)| (number, entry.payload().placement()));
+        // ④ `(0x200, 4, 0x3B0000)` — техника отряда ЛЮБОГО положения, но только «это техника».
+        let vehicles = self
+            .entities
+            .walk(
+                registry::KIND_VEHICLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, entry)| (number, entry.payload().placement()))
+            .filter(|(_, placement)| placement.is_tech);
+        on_foot
+            .chain(vehicles)
+            .filter(|(_, placement)| !placement.is_gone())
+            .map(|(number, placement)| (number, placement.hex, joint_of(placement.hex)))
             .collect()
+    }
+
+    /// ⭐ **`N2.5`: первый проход `sub_566740`** — «отряд вообще не пуст».
+    ///
+    /// `[ДИЗ 0x566746: push 0x3b0000; push 4; push 0x700]`, и всё, что с ним делают, — сравнивают
+    /// начало с концом (`[ДИЗ 0x566775]`, `[ДИЗ 0x56677D]`): пусто → `[ДИЗ 0x5669AA: xor al,al]`.
+    ///
+    /// ⚠️ Маска вида здесь `0x700`, а не `0x100`: техника и торговцы отряда тоже считаются «отряд
+    /// не пуст». Это единственный из четырёх проходов с широкой маской вида.
+    #[must_use]
+    fn party_is_not_empty(&self) -> bool {
+        self.entities
+            .walk(
+                registry::ANY_KIND,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .next()
+            .is_some()
+    }
+
+    /// ⭐ **`N2.5`: второй проход `sub_566740`** — «у каждого нашего пассажира носитель тоже наш».
+    ///
+    /// ```text
+    /// 0x566786  push 0x20000 / push 4 / push 0x100   ; ⚠️ третья маска ровно 0x20000
+    /// 0x5667e4  call [eax+0x14]                      ; слот 5 -- привести к человеку
+    /// 0x5667e9  je 0x566809                          ; ...не человек -- пропустить
+    /// 0x5667f4  call 0x515ee0                        ; его носитель
+    /// 0x5667fb  call 0x516670 / cmp eax, 4
+    /// 0x566803  jne 0x5669aa                         ; ...сторона носителя не 4 -> НЕЛЬЗЯ
+    /// ```
+    ///
+    /// ⛔ Отличается от прохода ③ ТОЛЬКО третьей маской, и в этом весь его смысл: у пассажира
+    /// клетки под ногами нет, зато есть носитель, который обязан быть в отряде — иначе отряд ушёл
+    /// бы с уровня, оставив бойца во вражеской машине.
+    #[must_use]
+    fn party_carriers_are_ours(&self) -> bool {
+        self.entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::PLACE_IN_CARRIER,
+            )
+            .all(|(_, entry)| {
+                entry.payload().carrier().is_some_and(|carrier| {
+                    self.entities
+                        .entry(carrier)
+                        .is_some_and(|owner| owner.word().team() == registry::TEAM_PLAYER_SQUAD)
+                })
+            })
     }
 
     /// «Может ли отряд уйти с карты прямо сейчас» — the slot he would leave through, and the
@@ -18903,8 +19060,17 @@ impl GameScene {
     /// carries the script-driven `enable_level`/`disable_level` state, and this port has no script
     /// runtime, so every exit `levels.txt` declares is treated as OPEN". The runtime exists now, and
     /// [`Self::exit_destination`] asks it.
+    ///
+    /// ⭐ **`N2.5`: проходов у `sub_566740` ЧЕТЫРЕ, и порядок между ними несущий.** Первые два —
+    /// отказы, а не слагаемые накопителя: пустой отряд и пассажир в чужой машине отвечают
+    /// `[ДИЗ 0x5669AA: xor al,al]` сразу, не доходя до маски перехода. Третий и четвёртый копят
+    /// маску и приходят сюда через [`Self::party_joint_masks`].
     #[must_use]
     fn party_exit(&self) -> Option<(u8, String)> {
+        // ① `[ДИЗ 0x566746]` и ② `[ДИЗ 0x566786]` — оба отказывают раньше всякой маски.
+        if !self.party_is_not_empty() || !self.party_carriers_are_ours() {
+            return None;
+        }
         let masks = self.party_joint_masks();
         let mask = transitions::shared_joint_mask(masks.iter().map(|&(_, _, mask)| mask))?;
         let table = LevelTable::load(&self.assets).ok()?;
@@ -23587,6 +23753,11 @@ fn load_population(
                     .tech
                     .get(&body.person)
                     .is_some_and(|tech| hack::is_robot(tech.kind)),
+                // ⭐ `N2.5`: та же колонка, второе её значение — `sub_517340`.
+                is_tech: people
+                    .tech
+                    .get(&body.person)
+                    .is_some_and(|tech| hack::is_tech(tech.kind)),
                 intelligence: people
                     .tech
                     .get(&body.person)
