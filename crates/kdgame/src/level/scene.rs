@@ -58,6 +58,7 @@ use crate::logic::loadout;
 use crate::logic::movement;
 use crate::logic::movepoints;
 use crate::logic::objects;
+use crate::logic::observers::{self, EntityEvent, EventArg, ManagerEvent, ObserverId};
 use crate::logic::panic;
 use crate::logic::path::PassField;
 use crate::logic::people::{PeopleTables, TechInfo};
@@ -752,6 +753,24 @@ pub struct GameScene {
     /// незамеченным. Список пишется ровно в момент рассылки и живёт до следующей; ключом-номером
     /// он ничего не держит, поэтому в [`Self::forget_body_number`] ему делать нечего.
     teammate_broadcast: Vec<usize>,
+    /// ⭐ **`N1`: шина оповещений МЕНЕДЖЕРА сущностей** — вторая из трёх шин оригинала.
+    ///
+    /// `[ДИЗ 0x518BF0: call 0x52b9d0]` — у движка это синглтон, отдельный от сущностей объект, и
+    /// рассылка по нему идёт с отправителем `0` (`[ДИЗ 0x518BFB: push 0]`). Здесь он полем сцены,
+    /// потому что менеджер сущностей у порта и есть сцена.
+    ///
+    /// ⛔ **Со словарём шины сущности не пересекается**: число `4` там «параметры обзора
+    /// изменились», а здесь «тело снято с уровня». Типы кодов разные нарочно
+    /// ([`observers::ManagerEvent`] против [`observers::EntityEvent`]).
+    manager_bus: observers::ObserverBus<observers::ManagerEvent>,
+    /// ⭐ `N1` test seam: последние оповещения, дошедшие до наблюдателей, — обеих шин сразу.
+    ///
+    /// Пишется в момент доставки ([`Self::dispatch_entity_event`],
+    /// [`Self::dispatch_manager_event`]); длина ограничена, потому что рассылка идёт всю игру.
+    /// Наблюдение нужно ровно затем, что иначе неразличимы две реализации: «код 3 ушёл по шине
+    /// МЕНЕДЖЕРА с отправителем `0`» и «код 3 ушёл по шине сущности с отправителем-жертвой», —
+    /// а вторая и есть та самая склейка двух словарей, которую запрещает разведка.
+    bus_log: std::collections::VecDeque<BusDelivery>,
     /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
     /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
     /// is most of the time: this is populated only by [`Self::start_move_to_cursor`] (a
@@ -3732,6 +3751,18 @@ impl GameScene {
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
             teammate_broadcast: Vec::new(),
+            // ⭐ `N1`: единственная подписка на шину менеджера — кампания слушает «кто-то погиб».
+            // Заводится здесь, а не в пути гибели: у оригинала наблюдатель подписывается один раз,
+            // при рождении, а не при каждом событии.
+            manager_bus: {
+                let mut bus = observers::ObserverBus::new();
+                bus.subscribe(
+                    observers::ObserverId::CAMPAIGN_DEATHS,
+                    observers::ManagerEvent::SOMEBODY_DIED,
+                );
+                bus
+            },
+            bus_log: std::collections::VecDeque::new(),
             active_movement: None,
             active_rotation: None,
             active_shot: None,
@@ -16143,8 +16174,20 @@ impl GameScene {
     ///
     /// Разбор трёх снятых предикатов порта — [`Self::player_squad_people`]. Слышимое следствие
     /// ровно одно: реплику пополнения перестаёт получать машина или торговец с командой `player`.
-    fn broadcast_teammate_voices(&mut self, subject: usize, key_self: &str, key_others: &str) {
-        self.play_teammate_voice(subject, key_self);
+    ///
+    /// # ⭐ `N1`: реплика не играется отсюда, а РАССЫЛАЕТСЯ по шине сущности
+    ///
+    /// `[ДИЗ 0x528BF4: call 0x518ba0]` и `[ДИЗ 0x528C60: call 0x518ba0]` — `sub_5287F0` не знает
+    /// ни про звук, ни про подключи `sounds.txt`: он шлёт КОД, а переводит код в реплику
+    /// наблюдатель `HumanSoundStrategy` каждого тела (`sub_583800`, слот 1 таблицы `0x694A38`).
+    /// До этой задачи порт звал получателей напрямую, то есть держал у себя чужую развилку.
+    fn broadcast_teammate_voices(
+        &mut self,
+        subject: usize,
+        code_self: EntityEvent,
+        code_others: EntityEvent,
+    ) {
+        self.dispatch_entity_event(subject, code_self, EventArg::None);
         let others: Vec<usize> = self
             .player_squad_people()
             .map(|(number, _)| number)
@@ -16155,7 +16198,7 @@ impl GameScene {
         self.teammate_broadcast.clear();
         self.teammate_broadcast.extend(others.iter().copied());
         for other in others {
-            self.play_teammate_voice(other, key_others);
+            self.dispatch_entity_event(other, code_others, EventArg::None);
         }
     }
 
@@ -16165,6 +16208,168 @@ impl GameScene {
     #[must_use]
     pub fn debug_teammate_broadcast(&self) -> &[usize] {
         &self.teammate_broadcast
+    }
+
+    /// ⭐ **`N1`: рассылка по шине СУЩНОСТИ** ≙ `sub_518BA0` → `sub_50F660(сущность + 0x1C,
+    /// сущность, код, аргумент)`.
+    ///
+    /// `[ПСК 0x518BA0]` `return sub_50F660(this + 7, this, a2, a3)` — двадцать два байта, и вся
+    /// работа в том, что **отправитель — сама сущность**, а шина берётся у неё же.
+    ///
+    /// Обход идёт ЖИВЬЁМ, а не по снимку: между наблюдателями шина никем не занята, и обработчик
+    /// волен подписать или отписать кого угодно — устройство защиты разобрано в
+    /// [`crate::logic::observers`], свойство 2.
+    fn dispatch_entity_event(&mut self, entity: usize, code: EntityEvent, arg: EventArg) {
+        let Some(body) = self.entities.payload_mut(entity) else {
+            // Записи нет — нет и шины. У оригинала это невыразимо (шина лежит В сущности), у порта
+            // номер могли освободить раньше; тихий выход, а не паника.
+            return;
+        };
+        let mut run = body.bus.begin_dispatch(code);
+        loop {
+            let Some(observer) = self
+                .entities
+                .payload(entity)
+                .and_then(|body| body.bus.next(&mut run))
+            else {
+                break;
+            };
+            self.note_bus_delivery(BusDelivery {
+                bus: BusKind::Entity,
+                sender: Some(entity),
+                code: code.raw(),
+                observer,
+                arg,
+            });
+            self.deliver_entity_event(observer, entity, code);
+        }
+        if let Some(body) = self.entities.payload_mut(entity) {
+            body.bus.finish_dispatch(run);
+        }
+    }
+
+    /// ⭐ **`N1`: рассылка по шине МЕНЕДЖЕРА сущностей**, `[ДИЗ 0x518BF0: call 0x52b9d0]`.
+    ///
+    /// ⛔ **Отправитель — `0`, а не сущность** `[ДИЗ 0x518BFB: push 0]`, и словарь кодов у этой
+    /// шины СВОЙ ([`ManagerEvent`]). Сложить её с шиной сущности — значит начать доставлять код `4`
+    /// («тело снято с уровня») подписчикам кода `4` шины сущности («обзор изменился»).
+    fn dispatch_manager_event(&mut self, code: ManagerEvent, arg: EventArg) {
+        let mut run = self.manager_bus.begin_dispatch(code);
+        while let Some(observer) = self.manager_bus.next(&mut run) {
+            self.note_bus_delivery(BusDelivery {
+                bus: BusKind::Manager,
+                sender: None,
+                code: code.raw(),
+                observer,
+                arg,
+            });
+            self.deliver_manager_event(observer, code, arg);
+        }
+        self.manager_bus.finish_dispatch(run);
+    }
+
+    /// Обработчик наблюдателя шины сущности ≙ слот 1 его таблицы методов
+    /// (`[ДИЗ 0x50F6F2: call dword ptr [eax + 4]]`), сигнатура
+    /// `(наблюдатель, сущность-отправитель, код, аргумент)`.
+    fn deliver_entity_event(&mut self, observer: ObserverId, sender: usize, code: EntityEvent) {
+        match observer {
+            ObserverId::HUMAN_SOUND_STRATEGY => self.human_sound_strategy(sender, code),
+            // Ролей у порта пока две, и вторая сидит на другой шине. Молчаливый пропуск —
+            // то же, что делает `switch` без нужной ветки у `sub_583800`.
+            _ => {}
+        }
+    }
+
+    /// Обработчик наблюдателя шины менеджера.
+    fn deliver_manager_event(&mut self, observer: ObserverId, code: ManagerEvent, arg: EventArg) {
+        if observer == ObserverId::CAMPAIGN_DEATHS && code == ManagerEvent::SOMEBODY_DIED {
+            self.campaign_hears_a_death(arg);
+        }
+    }
+
+    /// ⭐ `StrategyDetail::HumanSoundStrategy` ≙ `sub_583800` — `switch` по коду события, каждая
+    /// ветка переводит код в НОМЕР РЕПЛИКИ таблицы `sounds.txt`.
+    ///
+    /// `[ПСК]` разбор ветвей — `docs/audit/2026-08-24-registry-06-observer-bus.md` §2.1: коды
+    /// `0x2C`/`0x2D`/`0x2E`/`0x2F` дают подключи `dismiss:`/`leave:`/`come:`/`new:` строки
+    /// `teammate`, и это привязано независимо `[ДИЗ 0x528BF0…0x528C65]`
+    /// (`docs/audit/recon-recruit-phrases.md:96-99`).
+    ///
+    /// ⛔ Веток здесь ровно четыре, хотя подписок пятнадцать: остальные одиннадцать кодов порт не
+    /// шлёт ниоткуда, и заводить им реплику значило бы додумать таблицу. У оригинала `switch` тоже
+    /// не полон — на код `43` ветки нет вовсе.
+    fn human_sound_strategy(&mut self, body: usize, code: EntityEvent) {
+        let key = match code {
+            EntityEvent::TEAMMATE_DISMISS => sound::TEAMMATE_DISMISS,
+            EntityEvent::TEAMMATE_LEAVE => sound::TEAMMATE_LEAVE,
+            EntityEvent::TEAMMATE_COME => sound::TEAMMATE_COME,
+            EntityEvent::TEAMMATE_NEW => sound::TEAMMATE_NEW,
+            _ => return,
+        };
+        self.play_teammate_voice(body, key);
+    }
+
+    /// ⭐ Наблюдатель `ObserverId::CAMPAIGN_DEATHS` — кампании сообщают о смерти ПО ШИНЕ, и в тот
+    /// же момент, что и оригинал.
+    ///
+    /// `[ДИЗ 0x518BF9: push 3]` стоит МЕЖДУ оповещением `6` и вызовом стратегии гибели
+    /// (`[ДИЗ 0x518C14: call eax]`), то есть до того, как с тела снимут вещи. До этой задачи порт
+    /// звал кампанию ПОСЛЕ раздевания — долг, отданный задачей `R4c`, и он этим закрыт.
+    ///
+    /// `killer` есть только у смерти, у которой есть хозяин: `on_kill` — не «кого-то убили», а
+    /// «убила СТОРОНА ИГРОКА» `[ДИЗ 0x5D0197: call 0x516670; 0x5D019C: cmp eax, 4]`. Оба
+    /// «`None`-подобных» сторожа оригинала (`0x5D0172` пустое системное имя убийцы, `0x5D0191`
+    /// убийцы уже нет в реестре) выпадают из поиска ниже сами.
+    fn campaign_hears_a_death(&mut self, arg: EventArg) {
+        let EventArg::Death { victim, killer } = arg else {
+            return;
+        };
+        let killed_by_player_side =
+            killer
+                .and_then(|killer| self.try_body(killer))
+                .is_some_and(|killer| {
+                    !killer.sys_name.is_empty()
+                        && turn::side_of_team(&killer.team) == Some(turn::Side::Player)
+                });
+        // ⭐ D2: кампании нужно ещё и ГДЕ он упал — `sub_5D0020` берёт место самой жертвы
+        // (`sub_546990`), а не центр её клетки: погибший на ходу стоит между клетками.
+        let Some((sys_name, died_at)) = self
+            .try_body(victim)
+            .map(|placement| (placement.sys_name.clone(), placement.position))
+        else {
+            return;
+        };
+        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+            campaign.body_died(&sys_name, killed_by_player_side, died_at);
+        });
+    }
+
+    /// Записать доставку в шов наблюдения ([`Self::bus_log`]), не давая ему расти без предела.
+    fn note_bus_delivery(&mut self, delivery: BusDelivery) {
+        if self.bus_log.len() == BUS_LOG_DEPTH {
+            self.bus_log.pop_front();
+        }
+        self.bus_log.push_back(delivery);
+    }
+
+    /// ⭐ `N1` test seam: последние доставленные оповещения обеих шин, старейшее первым.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_bus_log(&self) -> Vec<BusDelivery> {
+        self.bus_log.iter().copied().collect()
+    }
+
+    /// ⭐ `N1` test seam: коды, на которые подписан наблюдатель на шине тела.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_entity_bus_codes(&self, number: usize, observer: ObserverId) -> Vec<u16> {
+        self.entities.payload(number).map_or_else(Vec::new, |body| {
+            body.bus
+                .codes_of(observer)
+                .into_iter()
+                .map(EntityEvent::raw)
+                .collect()
+        })
     }
 
     /// `killer` is the entity number of whoever landed the killing damage, and `None` for a
@@ -16219,14 +16424,39 @@ impl GameScene {
     /// показывает портрет погибшего бойца, разведкой не установлено; `R4c` этого не меняет ни в
     /// какую сторону, и запись расхождения остаётся за той задачей, которая это разведает.
     fn retire_dead_body(&mut self, index: usize, torn_apart: bool, killer: Option<usize>) {
-        let killed_by_player_side =
-            killer
-                .and_then(|killer| self.try_body(killer))
-                .is_some_and(|killer| {
-                    !killer.sys_name.is_empty()
-                        && turn::side_of_team(&killer.team) == Some(turn::Side::Player)
-                });
+        // ⭐ **`N1`: три оповещения в том порядке, в каком их шлёт `sub_518BC0`** — `6` по шине
+        // СУЩНОСТИ, `3` по шине МЕНЕДЖЕРА, стратегия гибели, `5` по шине сущности, снятие записи:
+        //
+        // ```text
+        // 0x518bd0  push 6                  ; шина сущности, отправитель -- она сама
+        // 0x518bf0  call 0x52b9d0           ; синглтон менеджера сущностей
+        // 0x518bf9  push 3 / push 0         ; шина менеджера, отправитель 0, груз {жертва,убийца,0}
+        // 0x518c14  call eax                ; слот 3 стратегии гибели
+        // 0x518c1d  push 5                  ; шина сущности
+        // 0x518c2a  test bl,bl -> 0x51f590  ; снятие записи, если стратегия согласилась
+        // ```
+        self.dispatch_entity_event(index, EntityEvent::DYING, EventArg::None);
+        // ⚠️ Реплика смерти играется ЗДЕСЬ, а не из наблюдателя, и это названо вслух: какой код
+        // событий несёт «death» строки `sounds.txt`, разведка НЕ установила — `HumanSoundStrategy`
+        // (`sub_57FC30`) на код `6` не подписан вовсе. Придумать ему код значило бы выдумать
+        // устройство; подписка появится тогда, когда разведка назовёт наблюдателя.
         self.play_voice(index, sound::EVENT_DEATH);
+        // ⭐ Оповещение `3` — ДО стратегии, и в этом весь долг, отданный задачей `R4c`: у порта
+        // кампания узнавала о смерти после раздевания тела. Сторож «ровно один раз» тот же самый,
+        // что у раздевания ниже (`corpse.is_none()`), и снят он ДО блока, потому что блок его и
+        // взводит.
+        if self
+            .try_body(index)
+            .is_some_and(|placement| placement.corpse.is_none())
+        {
+            self.dispatch_manager_event(
+                ManagerEvent::SOMEBODY_DIED,
+                EventArg::Death {
+                    victim: index,
+                    killer,
+                },
+            );
+        }
         if self.selected == Some(index) {
             self.selected = None;
         }
@@ -16240,8 +16470,8 @@ impl GameScene {
         }
         // Split borrows: `die_over_hex` needs the body's own inventory, the scene's registry and
         // the scene's generator at once, and a whole-`self` method borrow cannot give all three.
-        // The campaign is told AFTER the block, for the same reason -- it needs `self.assets`.
-        let mut died_sys_name: Option<(String, [f32; 3])> = None;
+        // ⭐ `N1`: кампания к этому блоку отношения больше не имеет — ей сказали ВЫШЕ, оповещением
+        // `3` шины менеджера, ровно там, где его шлёт `sub_518BC0` (`[ДИЗ 0x518BF9]`).
         // ⭐ `R4b`: судьба трупа, снятая внутри блока и разобранная СНАРУЖИ него — сборка показа
         // (`Self::drawn_body`, `Self::body_pools`, `Self::active_prop_kind`) держит `&self`
         // целиком, а здесь сцена разобрана на поля.
@@ -16267,18 +16497,12 @@ impl GameScene {
                 placement.current_mp = Some(0);
             }
             // Stripped exactly once, however many times something notices the death.
+            //
+            // ⛔ **Тот же сторож взвешивает и оповещение `3` выше**, и это не дубликат условия, а
+            // одно условие, прочитанное дважды: A5 (`on_kill`/`on_dead` и `dead(X)`) обязано
+            // случиться ровно раз на тело, иначе `strigger` просыпается дважды на всякой карте,
+            // где тракт выстрела замечает смерть повторно.
             if placement.corpse.is_none() {
-                // ⭐ A5: `on_kill` / `on_dead`, and `dead(X)` going true. Inside the
-                // "stripped exactly once" gate on purpose -- this is the port's only place that is
-                // guaranteed to run once per body, and a `strigger` woken twice would be a
-                // different bug on every level with a body the shot pipeline notices twice.
-                // WHICH of the two signals goes out is `killed_by_player_side` above.
-                // ⭐ D2: the emitter also files WHERE he fell — `sub_5D0020` takes the victim's own
-                // position (`sub_546990`) and puts it in the bus's fourth map, which is the map
-                // `camfocus` falls back to once the body is off the entity registry. The body's
-                // `position`, not `hex_centre` below: the original asks the entity, and a body that
-                // died mid-walk is between hexes.
-                died_sys_name = Some((placement.sys_name.clone(), placement.position));
                 // Where the loot lands: the CENTRE of the hex the body fell on, which is what
                 // `sub_546900`/`sub_546160` look up before scattering. The body's own `position` is
                 // that same centre for a body that has not moved, but a walker's is wherever it
@@ -16330,11 +16554,9 @@ impl GameScene {
                 entry_erased_by_the_strategy,
             );
         }
-        if let Some((sys_name, died_at)) = died_sys_name {
-            crate::logic::pol::runtime::with(&self.assets, |campaign| {
-                campaign.body_died(&sys_name, killed_by_player_side, died_at);
-            });
-        }
+        // ⭐ **`N1`: оповещение `5` — «выбывание завершено»**, `[ДИЗ 0x518C1D: push 5]`. ПОСЛЕ
+        // стратегии и ПЕРЕД снятием записи: у оригинала между ними ровно `test bl,bl`.
+        self.dispatch_entity_event(index, EntityEvent::RETIRED, EventArg::None);
         // ⭐ **`R4c`: и вот здесь запись УХОДИТ.** `[ДИЗ 0x518C28..0x518C63]`
         // `test bl,bl; je выход`, иначе `mov ecx, 0x70F648; call 0x51F590` — обнуление слота плюс
         // удаляющий деструктор. Стоит ПОСЛЕДНИМ, как у оригинала: и оба оповещения (коды 3 и 5), и
@@ -19698,7 +19920,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // ([`Self::broadcast_teammate_voices`]). ПОСЛЕ смены команды и после того, как новичок уже
         // в отряде: обход у оригинала идёт по команде 4, и новичок в ней уже состоит (его
         // пропускают сравнением с самим собой, а не отсутствием в списке).
-        self.broadcast_teammate_voices(index, sound::TEAMMATE_COME, sound::TEAMMATE_NEW);
+        self.broadcast_teammate_voices(
+            index,
+            EntityEvent::TEAMMATE_COME,
+            EntityEvent::TEAMMATE_NEW,
+        );
         // ⭐ [ДАН] Единственный ТЕКСТ у этого события — уведомление `aiu_join` «`%s` в команде.».
         // Субтитров у самих реплик нет вовсе: в `sounds.txt` лежат только имена `.wav`, ни ключа
         // локализации, ни строки. Имя — ОТОБРАЖАЕМОЕ, как и в вопросе о вербовке.
@@ -19865,7 +20091,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // команды 4 уже вышел, поэтому обход `broadcast_teammate_voices` его и не найдёт, а
         // `dismiss` он получает первым аргументом. Разбор — `recon-recruit-phrases.md` §4, пункт 3
         // («уже после снятия его из отряда»).
-        self.broadcast_teammate_voices(index, sound::TEAMMATE_DISMISS, sound::TEAMMATE_LEAVE);
+        self.broadcast_teammate_voices(
+            index,
+            EntityEvent::TEAMMATE_DISMISS,
+            EntityEvent::TEAMMATE_LEAVE,
+        );
         // Зеркало `aiu_join` — [ДАН] `aiu_leave` «`%s` покинул(а) команду».
         let shown = self
             .try_body(index)
@@ -21429,6 +21659,37 @@ struct CharacterPushes {
 /// у движка наглядная часть висит на самой сущности (`+0x10`), наборы клипов живут в её
 /// `GraphHuman`, а товара у сущности нет вовсе (торговец — это вид `0x400`, а его прилавок
 /// собирает `sub_53F8A0` по запросу).
+/// Сколько последних доставок держит шов наблюдения [`GameScene::bus_log`].
+///
+/// Ограничение — не устройство оригинала, а гигиена порта: рассылка идёт всю игру, и неограниченный
+/// список стал бы утечкой. Глубины хватает на весь путь гибели (`6` → `3` → `5`) и на рассылку
+/// реплик отряду из шести.
+const BUS_LOG_DEPTH: usize = 64;
+
+/// На какой из шин случилась доставка — `N1`, свойство 4 в доке [`crate::logic::observers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BusKind {
+    /// Шина сущности (`сущность+0x1C`), отправитель — она сама.
+    Entity,
+    /// Шина менеджера сущностей (`sub_52B9D0()`), отправитель — `0`.
+    Manager,
+}
+
+/// Одно доставленное оповещение — шов наблюдения задачи `N1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusDelivery {
+    /// Чья шина.
+    pub bus: BusKind,
+    /// Отправитель: сущность у шины сущности, `None` (`0`) у шины менеджера.
+    pub sender: Option<usize>,
+    /// Код события — числом, потому что словари у двух шин разные и общего типа у них нет.
+    pub code: u16,
+    /// Кому доставлено.
+    pub observer: ObserverId,
+    /// Четвёртый аргумент рассылки.
+    pub arg: EventArg,
+}
+
 pub struct Body {
     /// Всё логическое состояние тела — гекс, сторона, очки хода, карманы, здоровье, поза.
     placement: PopulationPlacement,
@@ -21456,6 +21717,14 @@ pub struct Body {
     /// Пишет [`GameScene::note_action_played`] — там же, где делается разовый пуш
     /// (`set_character_action_override`); читает [`GameScene::all_body_actions`] при пересборке.
     playing: Option<PlayingAction>,
+    /// ⭐ **`N1`: шина оповещений ЭТОЙ сущности** — те самые два слова по `сущность+0x1C`
+    /// (`[ДИЗ 0x515A23: add ecx, 0x1c]`).
+    ///
+    /// ⛔ Шина у каждой сущности СВОЯ, глобального диспетчера в движке нет — поэтому она лежит
+    /// полем записи, а не полем сцены. Заполняется там же, где тело садится в реестр
+    /// ([`seat_bodies`]): у оригинала подписчиков заводит конструктор сущности и конструкторы её
+    /// стратегий.
+    bus: observers::ObserverBus<EntityEvent>,
 }
 
 impl Body {
@@ -21721,7 +21990,7 @@ fn seat_bodies(
         let placement = placements[index].take().unwrap_or_else(|| {
             panic!("тело №{index} уже забрали: реестр прохода выдал его дважды")
         });
-        let body = Body {
+        let mut body = Body {
             // ⭐ `R4c`: стратегия гибели ставится ТУТ ЖЕ, где вид, — у оригинала обе записи делает
             // одна фабрика (`[ДИЗ 0x514F08]` рядом с регистрацией в реестре).
             death_strategy: spawn_runtime::death_strategy_for(placement.section),
@@ -21732,7 +22001,22 @@ fn seat_bodies(
             // ⭐ `R4d`: свежепосаженное тело ещё ничего не играет по заказу — его инстанс стоит на
             // строке слепка ([`SNAPSHOT_ACTION`]), и это ровно то, что значит `None`.
             playing: None,
+            bus: observers::ObserverBus::new(),
         };
+        // ⭐ **`N1`: озвучка тела подписывается на шину СВОЕЙ сущности** — `sub_57FC30`, коды
+        // `19`, `36` и `38..=51` ([`observers::HUMAN_SOUND_STRATEGY_CODES`]). Здесь, а не в
+        // рассылке: у оригинала это конструктор `StrategyDetail::HumanSoundStrategy`, и подписка
+        // случается один раз за жизнь сущности.
+        //
+        // ⚠️ Только ЛЮДИ. У техники и торговцев этой стратегии нет: `sub_57FC30` заводится в
+        // ветке человека, а торговцу разведка нашла отдельный `TraderSoundStrategy`
+        // (`docs/audit/2026-08-24-registry-06-observer-bus.md` §3) — его подписки не разобраны, и
+        // придумывать их здесь нельзя.
+        if entry.word().kind() == registry::KIND_PEOPLE {
+            for event in observers::HUMAN_SOUND_STRATEGY_CODES {
+                body.bus.subscribe(ObserverId::HUMAN_SOUND_STRATEGY, event);
+            }
+        }
         let number = entities.add(entry.word(), body);
         debug_assert!(
             !onto_empty_scene || number == slot,
