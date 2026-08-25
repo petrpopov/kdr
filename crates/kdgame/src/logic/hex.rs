@@ -241,6 +241,40 @@ pub fn footprint(x: usize, y: usize, rings: usize) -> Vec<(usize, usize)> {
     cells
 }
 
+/// ⭐ **`N2`: НЕ то же самое, что [`footprint`]** — оболочка, которую перебирает `sub_55C0D0`,
+/// собирая свободные клетки вокруг тела.
+///
+/// `[ДИЗ 0x55C130..0x55C1AB]` развилка там своя, по тому же полю прототипа `+0x30`, но ветки
+/// собирают РАЗНЫЕ наборы:
+///
+/// ```text
+/// 0x55c139  call 0x517350        ; [прототип+0x30] == 0 -- человек
+/// 0x55c168    call 0x55c560(&cell,  &cell+1 )   ; ...ОДНА пара: сама клетка
+/// 0x55c187  call 0x517310        ; [прототип+0x30] == 2 -- средний
+/// 0x55c1ab    call 0x55c680(x, y, &out)         ; ...ШЕСТЬ пар первого кольца
+///             (иначе)  call 0x55c730            ; ...ДВЕНАДЦАТЬ пар второго кольца
+/// ```
+///
+/// ⇒ у среднего своя клетка в набор НЕ входит, у крупного не входит ни своя, ни первое кольцо.
+/// [`footprint`] (занятость, `sub_55B580`) наоборот накапливает: `1` / `7` / `19` клеток.
+/// Здесь — `1` / `6` / `12`.
+#[must_use]
+pub fn size_shell(x: usize, y: usize, rings: usize) -> Vec<(usize, usize)> {
+    let offsets: &[(i32, i32)] = match rings {
+        0 => return vec![(x, y)],
+        1 => &NEIGHBOUR_OFFSETS[y & 1],
+        _ => &SECOND_RING_OFFSETS[y & 1],
+    };
+    offsets
+        .iter()
+        .filter_map(|&(dx, dy)| {
+            let nx = x as i64 + i64::from(dx);
+            let ny = y as i64 + i64::from(dy);
+            (nx >= 0 && ny >= 0).then_some((nx as usize, ny as usize))
+        })
+        .collect()
+}
+
 /// Whether `hex` can be LEFT across edge `dir` right now — [`MOVE_BLOCK_THRESHOLD`], the runtime
 /// rule. `dir % 6` so an out-of-range direction wraps rather than panics, matching [`neighbour`].
 /// Reads only `hex`'s own side of the edge — see the module doc's note on one-way edges.

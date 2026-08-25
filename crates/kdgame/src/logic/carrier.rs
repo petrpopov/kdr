@@ -91,6 +91,68 @@
 //! подаёт `None` («порт навыка не знает»), от которого никто за руль не садится. Подобрать сюда
 //! число значило бы нарушить запрет 1; долг назван вслух в `docs/backlog.md`.
 
+/// ⭐ **`N2.3` ≙ `sub_55C0D0`: свободные клетки вокруг габарита — места высадки.**
+///
+/// Оболочка габарита — [`super::hex::size_shell`] (там же развилка по `прототип+0x30`); для каждой
+/// её клетки перебираются шесть соседей, `[ДИЗ 0x55C583..0x55C657]`:
+///
+/// ```text
+/// 0x55c594  mov edx, [eax*8 + 0x703fb0]   ; та же таблица смещений, что у хождения
+/// 0x55c5d2  test eax,eax / js             ; nx >= 0
+/// 0x55c5d9  cmp eax, [ebx+4] / jge        ; nx <  ширина
+/// 0x55c5dd  test edx,edx / js             ; ny >= 0
+/// 0x55c5e1  cmp edx, [ebx+8] / jge        ; ny <  высота
+/// 0x55c5e9  cmp dword [eax+0x30], 0 / jne ; клетка-СОСЕД ничем не занята
+/// 0x55c607  cmp dword [ecx+eax*4+0x14], 0x50 / jge ; стоимость выхода < 80
+/// 0x55c621  mov [eax], ecx / mov [eax+4], edx      ; ...и пара дописывается в вектор
+/// 0x55c643  mov dword [eax+0xc], 0xfffffffe        ; пометка -2
+/// ```
+///
+/// ⛔ **Повторы НЕ отсеиваются, и это проверено, а не предположено.** Пометка `-2` в теле
+/// `sub_55C560` только ПИШЕТСЯ (`0x55C643`) и не читается ни одной инструкцией, а стоимость
+/// (`+0x14 + 4*i`) берётся у клетки-ИСТОЧНИКА, не у соседа. ⇒ клетка, соседняя сразу с двумя
+/// клетками габарита, попадает в список ДВАЖДЫ и вдвое вероятнее достаётся высаживаемому
+/// (`sub_598770` тянет из списка равномерным `sub_510C20`). Реализация с «уникальными» клетками
+/// поменяла бы распределение молча.
+///
+/// `occupied` — «занята ли клетка кем-то» по номеру гекса, ровно поле `запись+48`.
+#[must_use]
+pub fn drop_cells(
+    grid: &super::grid::Grid,
+    occupied: &[bool],
+    hex: usize,
+    rings: usize,
+) -> Vec<usize> {
+    let Some((x, y)) = grid.coords(hex) else {
+        return Vec::new();
+    };
+    let mut cells = Vec::new();
+    for (sx, sy) in super::hex::size_shell(x, y, rings) {
+        let Some(source) = grid.index(sx, sy) else {
+            continue;
+        };
+        let Some(source_hex) = grid.hexes.get(source) else {
+            continue;
+        };
+        for dir in 0..super::grid::EDGES {
+            let Some((nx, ny)) = super::hex::neighbour(sx, sy, dir) else {
+                continue;
+            };
+            let Some(neighbour) = grid.index(nx, ny) else {
+                continue;
+            };
+            if occupied.get(neighbour).copied().unwrap_or(true) {
+                continue;
+            }
+            if !super::hex::edge_passable(source_hex, dir) {
+                continue;
+            }
+            cells.push(neighbour);
+        }
+    }
+    cells
+}
+
 /// ⭐ Слот 3 `sub_5804D0` — «можно ли посадить `passenger` в `carrier`».
 ///
 /// Три условия подряд, в порядке инструкций `[ДИЗ 0x5804D0..0x58052C]`:

@@ -37,6 +37,7 @@ use crate::logic::camera_focus;
 use crate::logic::camera_input::{self, CameraCommand, RotationKind};
 use crate::logic::camera_take::EntityTake;
 use crate::logic::carried;
+use crate::logic::carrier;
 use crate::logic::cursor_manager;
 use crate::logic::cursor_manager::{CursorManager, CursorTarget, EntityTarget, TargetSide};
 use crate::logic::cursors::CursorKind;
@@ -4916,6 +4917,23 @@ impl GameScene {
         // ⭐ `R4e`, пункт 5: кэш наведения. Без этого подсказка над свежим трупом висела бы до
         // первого движения мыши.
         self.cursor_pick_dirty = true;
+        // ⭐ `N2`: и ПАССАЖИРЫ. Поле «носитель» у оригинала — указатель (`sub_515EE0`), у порта
+        // номер, и вот здесь эти два способа расходятся: слот носителя сейчас освободится, и
+        // первый же созданный получит тот же номер — а пассажир по номеру «сидел» бы уже в нём.
+        // Высадка ставит им обратно бит `0x10000`, то есть возвращает их обходам «на карте».
+        let orphans: Vec<usize> = self
+            .entities
+            .walk(
+                registry::ANY_KIND,
+                registry::ANY_TEAM,
+                registry::PLACE_IN_CARRIER,
+            )
+            .filter(|(_, entry)| entry.payload().carrier() == Some(number))
+            .map(|(passenger, _)| passenger)
+            .collect();
+        for passenger in orphans {
+            self.seat_passenger(passenger, None);
+        }
     }
 
     /// ⭐ **`R4a1b`: приём в отряд игрока — ОДНА дверь, и она правит оба места разом.**
@@ -16522,6 +16540,305 @@ impl GameScene {
         }
     }
 
+    /// ⭐ **`N2.2` ≙ `sub_516E60` + слот 3 + слот 4: посадить `passenger` в `carrier`.**
+    ///
+    /// Отвечает, состоялась ли посадка. Порядок и развилки — `logic::carrier`, свойства 1–4; здесь
+    /// живёт ровно то, что у оригинала лежит вне полей стратегии: сторона носителя, поле
+    /// «носитель» у пассажира и счётчик бойцов игрока на узле сцены.
+    ///
+    /// ⛔ **Дверь «можно ли» отдельная, и зовётся она ЗДЕСЬ, а не внутри посадки.** У оригинала
+    /// слот 3 (`sub_5804D0`) спрашивает вызывающий, а слот 4 сажает без единой проверки; два
+    /// вызывающих слота 5 (`sub_598770`, `sub_5824F0`) слот 3 не спрашивают вовсе.
+    ///
+    /// ⚠️ **Сторона правится СЛОВОМ записи, строка [`PopulationPlacement::team`] остаётся
+    /// прежней.** У оригинала другого хозяина стороны нет вовсе (`sub_515A30`/`sub_518F80` правят
+    /// слово и больше ничего), а строка — второй хозяин порта, и `R5b` его нарочно не сносил.
+    /// Наблюдаемое следствие названо: обходы по маске (эта задача, `R9`) увидят у ничейного
+    /// носителя новую сторону сразу, а читатели строки (`AiWorld::side_bodies`,
+    /// [`Self::party_joint_masks`]) — нет.
+    fn board_carrier(&mut self, carrier: usize, passenger: usize) -> bool {
+        let (Some(carrier_word), Some(passenger_word)) = (
+            self.entities.entry(carrier).map(|entry| entry.word()),
+            self.entities.entry(passenger).map(|entry| entry.word()),
+        ) else {
+            return false;
+        };
+        let capacity = self
+            .try_body(carrier)
+            .map_or(0, |placement| placement.carrier_capacity);
+        let threshold = self
+            .try_body(carrier)
+            .map_or(0, |placement| placement.driver_skill_required);
+        let already_seated = self.debug_body_carrier(passenger).is_some();
+        if !carrier::can_board(
+            already_seated,
+            carrier_word.team(),
+            passenger_word.team(),
+            capacity,
+            self.debug_crew_count(carrier),
+        ) {
+            return false;
+        }
+        // Свойство 2: ничейный носитель принимает сторону севшего, ПАРОЙ вызовов, как у оригинала.
+        let unowned = carrier_word.team() == registry::TEAM_CREATED;
+        if unowned {
+            self.entities
+                .clear_word_bits(carrier, u32::from(registry::TEAM_CREATED));
+            self.entities
+                .set_word_bits(carrier, u32::from(passenger_word.team()));
+        }
+        // Свойства 3 и 4 — внутри стратегии; она же и заводится здесь, первой посадкой.
+        let skill = Self::driver_skill_of(self.try_body(passenger));
+        let crew = self.entities.payload_mut(carrier).map(|body| {
+            body.crew
+                .get_or_insert_with(carrier::CrewStrategy::new)
+                .board(passenger, unowned, threshold, skill)
+        });
+        if crew.is_none() {
+            return false;
+        }
+        // `[ДИЗ 0x581F38]` (и повторно `0x581F7F`) — поле «носитель» плюс пара битов места.
+        self.seat_passenger(passenger, Some(carrier));
+        // `[ДИЗ 0x581F4F..0x581F70]` — счётчик бойцов игрока на узле носителя.
+        if passenger_word.team() == registry::TEAM_PLAYER_SQUAD {
+            if let Some(body) = self.entities.payload_mut(carrier) {
+                body.player_aboard += 1;
+            }
+        }
+        true
+    }
+
+    /// ⭐ **`N2.3` ≙ `sub_515920`: высадить одного пассажира из `carrier`.**
+    ///
+    /// ```text
+    /// 0x515926  mov  ecx, [esi+0x48] ; стратегия экипажа
+    /// 0x51592b  je   0x515938        ; её нет -- слот 5 ПРОПУСКАЕТСЯ...
+    /// 0x515935  call [eax+0x14]      ; ...иначе слот 5
+    /// 0x515938  mov  ecx, [esi+0x4c] ; ...а дальше -- НОСИТЕЛЬ
+    /// 0x51593d  push 7 / call 0x50f660 ; и оповещение 7 по ЕГО шине, БЕЗУСЛОВНО
+    /// ```
+    ///
+    /// ⚠️ Прежняя запись разведки («при отсутствии стратегии молча выходит») читала `je` как выход
+    /// из функции. Он перепрыгивает только вызов слота: рассылка стоит за меткой перехода.
+    fn unboard_passenger(&mut self, carrier: usize, passenger: usize) {
+        if self
+            .entities
+            .payload(carrier)
+            .is_some_and(|body| body.crew.is_some())
+        {
+            self.unboard_slot5(carrier, passenger);
+        }
+        self.dispatch_entity_event(carrier, EntityEvent::PLACE_CHANGED, EventArg::None);
+    }
+
+    /// ⭐ **`N2.3` ≙ слот 5 `sub_5814D0`** — вычесть из экипажа, вернуть носителю «ничьё», если он
+    /// опустел, освободить руль и, если надо, найти нового водителя ОБХОДОМ реестра.
+    ///
+    /// ```text
+    /// 0x581545  push 0x3b0000 / push 0xff / push 0x100 ; обход по ВСЕМ людям любой стороны
+    /// 0x58159f  cmp  eax, ebx            ; его носитель -- этот самый
+    /// 0x5815c8  cmp  eax, esi / jle      ; порог <= навыка -> за руль
+    /// 0x5815d9  mov  [eax+4], edi        ; ...и обход обрывается
+    /// ```
+    fn unboard_slot5(&mut self, carrier: usize, passenger: usize) {
+        let passenger_team = self
+            .entities
+            .entry(passenger)
+            .map_or(0, |entry| entry.word().team());
+        let Some(done) = self
+            .entities
+            .payload_mut(carrier)
+            .and_then(|body| body.crew.as_mut())
+            .map(|crew| crew.unboard(passenger))
+        else {
+            return;
+        };
+        // `[ДИЗ 0x5814E6..0x5814FA]` — зеркало наследования стороны, и оно под условием «экипаж
+        // опустел», а не безусловное.
+        if done.carrier_loses_side {
+            self.entities
+                .clear_word_bits(carrier, u32::from(passenger_team));
+            self.entities
+                .set_word_bits(carrier, u32::from(registry::TEAM_CREATED));
+        }
+        // `[ДИЗ 0x581520..0x58152C]` — пассажир возвращается на карту, поле «носитель» гаснет.
+        self.seat_passenger(passenger, None);
+        // `[ДИЗ 0x581531..0x58153F]` — оба условия, и только потом обход.
+        let needs_driver = self
+            .entities
+            .payload(carrier)
+            .and_then(|body| body.crew.as_ref())
+            .is_some_and(carrier::CrewStrategy::needs_a_new_driver);
+        if needs_driver {
+            let threshold = self
+                .try_body(carrier)
+                .map_or(0, |placement| placement.driver_skill_required);
+            let replacement = self
+                .entities
+                .walk(
+                    registry::KIND_PEOPLE,
+                    registry::ANY_TEAM,
+                    registry::ANY_PLACE,
+                )
+                .find(|(_, entry)| {
+                    entry.payload().carrier() == Some(carrier)
+                        && carrier::takes_the_wheel(
+                            threshold,
+                            Self::driver_skill_of(Some(entry.payload().placement())),
+                        )
+                })
+                .map(|(number, _)| number);
+            if let Some(number) = replacement {
+                if let Some(crew) = self
+                    .entities
+                    .payload_mut(carrier)
+                    .and_then(|body| body.crew.as_mut())
+                {
+                    crew.seat_driver(number);
+                }
+            }
+        }
+        // `[ДИЗ 0x5815DC..0x58160D]` — счётчик бойцов игрока на узле носителя, зеркально посадке.
+        if passenger_team == registry::TEAM_PLAYER_SQUAD {
+            if let Some(body) = self.entities.payload_mut(carrier) {
+                body.player_aboard = body.player_aboard.saturating_sub(1);
+            }
+        }
+    }
+
+    /// ⭐ **`N2.3` ≙ `sub_598770`: высадить ВСЕХ пассажиров носителя на свободные клетки.**
+    ///
+    /// ```text
+    /// 0x598800  call 0x55c0d0            ; свободные клетки вокруг габарита
+    /// 0x59880b  push 0x20000 / push 0xff / push 0x100  ; ⚠️ третья маска РОВНО 0x20000
+    /// 0x598830  call 0x515ef0 / je       ; пока в носителе кто-то есть
+    /// 0x598876  call 0x515ee0            ; чей носитель...
+    /// 0x598898  cmp  eax, [edi+0x14]     ; ...по НОМЕРУ равен этой машине
+    /// 0x5988ab  call 0x515920            ; отцепить
+    /// 0x5988c4  call 0x510c20            ; равномерный выбор клетки из оставшихся
+    /// 0x5988f0  call 0x547930 / 0x55cd10 ; поставить туда и занять клетку
+    /// 0x598920  ...                      ; и ВЫЧЕРКНУТЬ клетку из списка
+    /// 0x598953  call 0x515ef0 / jne      ; условие цикла -- экипаж не пуст
+    /// ```
+    ///
+    /// ⛔ **Третья маска именно `0x20000`.** Возьми здесь `0x3B0000`, и в высадку попали бы пешие:
+    /// у них поле «носитель» пусто, отбор по нему их отсеет, но обход стал бы линейным по всей
+    /// карте, а главное — эта же маска отличает второй проход выхода с уровня от третьего.
+    ///
+    /// ⚠️ **Пустой список клеток у оригинала — `CasusImprovisus`** (строка `0x6954D0`,
+    /// `[ДИЗ 0x59899C]`), то есть отказ уровня. Порт вместо этого прекращает высадку и отвечает
+    /// `false` — смягчение, записанное в `oracle/KNOWN_DIVERGENCES.md` ещё описанием шва
+    /// [`crate::logic::ai_bus::BusWorld::drop_passengers`].
+    fn drop_all_passengers(&mut self, carrier: usize) -> bool {
+        let Some(grid) = self.grid.as_ref() else {
+            return false;
+        };
+        let Some(placement) = self.try_body(carrier) else {
+            return false;
+        };
+        let (hex, rings) = (placement.hex, placement.footprint_rings);
+        let occupancy = self.occupancy_by_hex();
+        let free: Vec<bool> = occupancy.iter().map(Option::is_none).collect();
+        let mut cells = carrier::drop_cells(grid, &free, hex, rings);
+        let mut dropped = false;
+        // ⚠️ Верхняя граница — своя, порт-сторонняя: у оригинала цикл кончается по исчерпанию
+        // обхода, а здесь обход строится заново каждый раз (реестр меняется под ним), и без
+        // границы ошибка в отборе дала бы вечный цикл вместо красного теста.
+        for _ in 0..registry::SLOTS {
+            if self.debug_crew_count(carrier) == 0 || cells.is_empty() {
+                break;
+            }
+            let Some(passenger) = self
+                .entities
+                .walk(
+                    registry::KIND_PEOPLE,
+                    registry::ANY_TEAM,
+                    registry::PLACE_IN_CARRIER,
+                )
+                .find(|(_, entry)| entry.payload().carrier() == Some(carrier))
+                .map(|(number, _)| number)
+            else {
+                break;
+            };
+            self.unboard_passenger(carrier, passenger);
+            let pick = self.rng.next_below(u32::try_from(cells.len()).unwrap_or(1)) as usize;
+            let cell = cells.remove(pick.min(cells.len() - 1));
+            self.place_body_on_hex(passenger, cell);
+            dropped = true;
+        }
+        dropped
+    }
+
+    /// `sub_547930` + `sub_55CD10`: переставить тело на клетку `hex` и занять её.
+    ///
+    /// Место и гекс правятся вместе — [`PopulationPlacement::position`] у порта это копия центра
+    /// гекса ([`PopulationPlacement::position`]'s own doc), и разъехавшись они дают фигуру, стоящую
+    /// не на своей клетке.
+    fn place_body_on_hex(&mut self, body: usize, hex: usize) {
+        let centre = self
+            .grid
+            .as_ref()
+            .and_then(|grid| grid.hexes.get(hex))
+            .map(|cell| cell.center);
+        if let Some(placement) = self.try_body_mut(body) {
+            placement.hex = hex;
+            if let Some(centre) = centre {
+                placement.position = centre;
+            }
+        }
+        self.grid_overlay_dirty = true;
+    }
+
+    /// ⛔ **Навык вождения пассажира — НЕПРОЧИТАННОЕ, и здесь это сказано вслух.**
+    ///
+    /// `sub_5165A0` читает `+0x38` объекта `[[пассажир+0x18]+0x4C]`. Какой колонкой это поле
+    /// заполняется, разведка не установила: в `people.txt` колонки про вождение нет вовсе
+    /// (измерено по шапке — 36 колонок), а порог у носителя в `tech.txt` называется `drive`
+    /// и доходит до `800`. Подобрать сюда стат «похожего смысла» значило бы нарушить запрет 1 —
+    /// поведение совпало бы, обоснование было бы выдумано.
+    ///
+    /// ⇒ пока порт отвечает «навыка не знаю», и за руль не садится никто. Наблюдаемое следствие
+    /// названо: [`Body::driver`] всегда пуст, и хвост слота 5 («найти нового водителя») отрабатывает
+    /// вхолостую. Долг — `docs/backlog.md`, раздел `N2`.
+    fn driver_skill_of(_placement: Option<&PopulationPlacement>) -> Option<i32> {
+        None
+    }
+
+    /// ⛔ **`N2` seam ВМЕСТО живой двери: у порта нет активности перевозки.**
+    ///
+    /// Единственный вызывающий посадки у оригинала — `ShipmentActivity` слот 1 (`sub_5BD230`) →
+    /// `sub_516E60` → слот 4, и срабатывает он по порогу `[ДИЗ 0x5BD246: movss xmm0, [0x70D960];
+    /// comiss xmm0, [esi+0x14]; jbe]`. **`[0x70D960]` в файле не инициализирован** — в секции
+    /// данных его нет, значит величина считается в рантайме, и её писателя разведка НЕ нашла.
+    /// Подобрать сюда число — нарушить запрет 1; ⚠️ на выходе из активности та же величина
+    /// сравнивается ЗЕРКАЛЬНО (`comiss [esi+0x14], [0x70D960]; seta`), так что буквальный перенос
+    /// из псевдокода дал бы инверсию в одном из двух мест.
+    ///
+    /// ⇒ активность перевозки не переносится этой задачей, а посадка отдаётся сюда — ровно тем же
+    /// приёмом и по той же причине, что [`Self::debug_kill_body`] стоит вместо `sub_631170`.
+    /// Вопрос вынесен координатору; долг — `docs/backlog.md`, раздел `N2`.
+    #[doc(hidden)]
+    pub fn debug_board_carrier(&mut self, carrier: usize, passenger: usize) -> bool {
+        self.board_carrier(carrier, passenger)
+    }
+
+    /// ⭐ `N2` test seam: высадить всех ≙ `sub_598770`. Живой вызывающий — шов автобуса
+    /// ([`AiWorld::bus_drop_passengers`]), недостижимый без маршрута; здесь та же функция без
+    /// автобуса.
+    #[doc(hidden)]
+    pub fn debug_drop_all_passengers(&mut self, carrier: usize) -> bool {
+        self.drop_all_passengers(carrier)
+    }
+
+    /// ⭐ `N2` test seam: сколько бойцов отряда игрока сидит в носителе ≙ `узел сцены+0x38`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_player_aboard(&self, number: usize) -> u32 {
+        self.entities
+            .payload(number)
+            .map_or(0, |body| body.player_aboard)
+    }
+
     /// ⭐ `N2` test seam: в ком сидит это тело ≙ `sub_515EE0`.
     #[doc(hidden)]
     #[must_use]
@@ -16652,6 +16969,8 @@ impl GameScene {
         // Второе замечание той же смерти сюда не доходит, и снимать нечего: у стратегии, которая
         // соглашается, записи уже нет, а у отказавшей сторож закрыт.
         let mut entry_erased_by_the_strategy = false;
+        // ⭐ `N2.4`: отработала ли стратегия гибели ТЕХНИКИ — см. её обход ниже.
+        let mut ran_vehicle_strategy = false;
         let Self {
             entities,
             world_drops,
@@ -16700,6 +17019,12 @@ impl GameScene {
                 // Считается ЗДЕСЬ, а не у сторожа рассылки, нарочно: у сторожа выражение то же
                 // самое, и отметка на нём была бы тавтологией.
                 *death_strategies_run += 1;
+                // ⭐ `N2.4`: слот 3 `VehicleDeathStrategy` — это не только раздевание, но и
+                // выбывание ЭКИПАЖА (`sub_5824F0`). Отметка снимается здесь, внутри сторожа
+                // «раздевается ровно один раз», а сам обход идёт ниже: он зовёт
+                // `Self::retire_dead_body` рекурсивно, а сцена сейчас разобрана на поля.
+                ran_vehicle_strategy =
+                    strategy == Some(crate::logic::death::DeathStrategy::Vehicle);
                 // ⭐ `R4c`: ответ слота 3 — тот самый `mov bl, al` `[ДИЗ 0x518C16]`. Снимается
                 // здесь потому, что слот 3 и есть эта работа: `sub_582180` роняет вещи, ставит
                 // трупу позу и последней инструкцией отвечает `1` `[ДИЗ 0x5823BB]`.
@@ -16731,6 +17056,9 @@ impl GameScene {
                 entry_erased_by_the_strategy,
             );
         }
+        if ran_vehicle_strategy {
+            self.retire_crew_of(index, killer);
+        }
         // ⭐ **`N1`: оповещение `5` — «выбывание завершено»**, `[ДИЗ 0x518C1D: push 5]`. ПОСЛЕ
         // стратегии и ПЕРЕД снятием записи: у оригинала между ними ровно `test bl,bl`.
         self.dispatch_entity_event(index, EntityEvent::RETIRED, EventArg::None);
@@ -16753,6 +17081,41 @@ impl GameScene {
         }
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
+    }
+
+    /// ⭐ **`N2.4` ≙ `sub_5824F0`: погибла машина — выбывает и весь экипаж.**
+    ///
+    /// ```text
+    /// 0x5825c3  push 0x20000 / push 0xff / push 0x100  ; ⚠️ третья маска РОВНО 0x20000
+    /// 0x582614  call 0x515ee0            ; чей носитель...
+    /// 0x58262d  call 0x59c750            ; ...по НОМЕРУ (с обеих сторон)
+    /// 0x58263b  cmp  esi, eax / jne
+    /// 0x58264c  call 0x518bc0            ; ...тот и уходит путём выбывания
+    /// ```
+    ///
+    /// ⛔ **`sub_518BC0` — это [`Self::retire_dead_body`] целиком**, тот же путь, которым кончают
+    /// выстрел и взрыв: оповещение `6`, оповещение `3` шины менеджера, стратегия гибели,
+    /// оповещение `5`, снятие записи. Пассажир — человек, его стратегия соглашается всегда, так что
+    /// экипаж действительно уходит из реестра.
+    ///
+    /// ⚠️ Список собирается ДО обхода нарочно: `retire_dead_body` снимает записи, а обход
+    /// оригинала переживает это только потому, что итератор держит указатель в массив с дырами
+    /// ([`registry::Registry`], док модуля) — у порта записи выдаёт заимствующий адаптер, и снятие
+    /// из-под него не выразить. Отбор при этом тот же и в том же порядке.
+    fn retire_crew_of(&mut self, carrier: usize, killer: Option<usize>) {
+        let crew: Vec<usize> = self
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                registry::ANY_TEAM,
+                registry::PLACE_IN_CARRIER,
+            )
+            .filter(|(_, entry)| entry.payload().carrier() == Some(carrier))
+            .map(|(number, _)| number)
+            .collect();
+        for passenger in crew {
+            self.retire_dead_body(passenger, false, killer);
+        }
     }
 
     /// Test seam: the death path with a chosen killer — [`Self::retire_dead_body`] without a
@@ -21952,6 +22315,26 @@ pub struct Body {
     /// ([`GameScene::board_carrier`]). Наблюдаемо это то же самое (пустая стратегия и её отсутствие
     /// отвечают одинаково на оба вопроса оригинала), а выдумывать фабрику не приходится.
     crew: Option<crate::logic::carrier::CrewStrategy>,
+    /// ⭐ **`N2`: сколько бойцов ОТРЯДА ИГРОКА сидит в этом носителе** — поле `узел сцены+0x38`,
+    /// где узел это `контекст+0x24` (`sub_516740`).
+    ///
+    /// ```text
+    /// 0x581f4f  call 0x516670        ; младший байт ПАССАЖИРА
+    /// 0x581f54  cmp  eax, 4          ; ...отряд игрока?
+    /// 0x581f59  mov  edx, [esi+0x38] / lea ecx,[edx+1] / mov [esi+0x38], ecx
+    /// 0x581f62  test edx, edx / jne  ; ...и ТОЛЬКО если было НОЛЬ
+    /// 0x581f66  push 2 / call 0x5557c0   ; оповещение подписчикам узла кодом 2
+    /// ```
+    ///
+    /// Зеркало в слоте 5 `[ДИЗ 0x5815F9: dec dword ptr [esi + 0x38]; 0x5815FC: jne]` — оповещение
+    /// уходит, когда вышел ПОСЛЕДНИЙ.
+    ///
+    /// ⛔ **Само оповещение порт НЕ шлёт, и это названо, а не спрятано.** Подписчики сидят на
+    /// ТРЕТЬЕЙ шине — шине узлов сцены (`sub_554EF0()` + `sub_5557C0`), а у порта заведены две
+    /// (сущности и менеджера), и заводить третью без единого подписчика значило бы завести код,
+    /// которого игра не зовёт (`logic::observers`, свойство 4). Счётчик при этом ведётся: он и есть
+    /// то состояние, ради которого оповещение существует. Долг — `docs/backlog.md`, раздел `N2`.
+    player_aboard: u32,
 }
 
 impl Body {
@@ -22256,6 +22639,7 @@ fn seat_bodies(
             carrier: None,
             // ⭐ `N2`: стратегия экипажа заводится ЛЕНИВО, первой посадкой — [`Body::crew`].
             crew: None,
+            player_aboard: 0,
         };
         // ⭐ **`N1`: озвучка тела подписывается на шину СВОЕЙ сущности** — `sub_57FC30`,
         // шестнадцать кодов ([`observers::HUMAN_SOUND_STRATEGY_CODES`], там же адрес каждой
@@ -24922,6 +25306,18 @@ impl AiWorld for GameScene {
     /// The engine reads it out of the save stream; this port has none, so the placement's own hex
     /// is used. They are the same cell on a level that has just been loaded, which is every level
     /// this port can produce.
+    /// ⭐ **`N2.3`: шов автобуса заполнен настоящей высадкой** — [`Self::drop_all_passengers`],
+    /// то есть `sub_598770` целиком.
+    ///
+    /// ⚠️ **Состояние `2` (`BusState::DropPassengers`) достижимо только через маршрут, а маршрутов
+    /// в 1.64 нет** — `crate::logic::ai_bus`, док модуля: резолв имени маршрута `0x41E330` это
+    /// `xor eax,eax; ret 4` целиком. То есть шов заполнен верно, а сама остановка автобуса
+    /// недостижима — ровно как у оригинала. Живые вызывающие высадки у порта другие: гибель
+    /// техники ([`Self::retire_crew_of`]) и уход номера ([`Self::forget_body_number`]).
+    fn bus_drop_passengers(&mut self, body: usize) -> bool {
+        self.drop_all_passengers(body)
+    }
+
     fn bot_home_cell(&self, body: usize) -> Option<usize> {
         self.try_body(body).map(|placement| placement.hex)
     }
