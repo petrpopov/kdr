@@ -329,7 +329,171 @@ impl CrewStrategy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logic::grid::{Grid, Hex};
     use crate::logic::registry::{TEAM_CREATED, TEAM_ENEMY, TEAM_PLAYER_SQUAD};
+
+    // -- `sub_55C0D0` / `sub_55C560`: клетки высадки ------------------------------------------
+
+    /// Ровное поле `w × h`, все шесть рёбер каждой клетки проходимы (стоимость `0`).
+    fn field(width: usize, height: usize) -> Grid {
+        Grid {
+            level: "test".to_owned(),
+            width,
+            height,
+            hex_size: 1.0,
+            hexes: (0..width * height)
+                .map(|_| Hex {
+                    center: [0.0, 0.0, 0.0],
+                    costs: [0; 6],
+                    property: None,
+                })
+                .collect(),
+            properties: Vec::new(),
+        }
+    }
+
+    /// ⭐ **Человек (габарит `0`): кандидаты — шесть соседей ЕГО СОБСТВЕННОЙ клетки, и занятые
+    /// среди них отброшены.**
+    ///
+    /// ⛔ КРАСНЕЕТ на перевёрнутом смысле массива занятости — ровно на том дефекте, что был здесь
+    /// до правки (`scene.rs` подавал «пуста ли клетка» вместо «занята ли»): выдача стала бы
+    /// дополнением этой, то есть высадка ставила бы людей на занятые клетки и в габарит носителя.
+    #[test]
+    fn the_occupancy_flag_means_occupied_and_such_cells_are_dropped() {
+        let grid = field(5, 5);
+        let here = grid.index(2, 2).expect("клетка есть");
+        let mut occupied = vec![false; grid.hexes.len()];
+        let all = drop_cells(&grid, &occupied, here, 0);
+        assert_eq!(
+            all.len(),
+            6,
+            "у клетки в середине поля шесть соседей: {all:?}"
+        );
+        assert!(
+            !all.contains(&here),
+            "своя клетка соседом себе не бывает: {all:?}"
+        );
+
+        // Занимаем ровно двоих соседей — они обязаны исчезнуть, остальные остаться.
+        occupied[all[0]] = true;
+        occupied[all[3]] = true;
+        let left = drop_cells(&grid, &occupied, here, 0);
+        assert_eq!(left.len(), 4, "занятые клетки не отброшены: {left:?}");
+        assert!(!left.contains(&all[0]) && !left.contains(&all[3]));
+        // ...и это НЕ дополнение: оставшиеся четыре — те же, что были свободны.
+        for cell in &left {
+            assert!(all.contains(cell), "в выдачу попала клетка не из соседей");
+        }
+    }
+
+    /// ⭐ **Стоимость выхода `>= 80` отбрасывает соседа, и берётся она у клетки-ИСТОЧНИКА**
+    /// (`[ДИЗ 0x55C607: cmp dword ptr [ecx + eax*4 + 0x14], 0x50; jge]`).
+    ///
+    /// ⛔ КРАСНЕЕТ и на «`> 80`» (тогда стена ровно в `80` пропускалась бы), и на чтении стоимости
+    /// у СОСЕДА вместо источника.
+    #[test]
+    fn an_edge_that_costs_eighty_or_more_drops_that_neighbour() {
+        let mut grid = field(5, 5);
+        let here = grid.index(2, 2).expect("клетка есть");
+        let occupied = vec![false; grid.hexes.len()];
+        assert_eq!(drop_cells(&grid, &occupied, here, 0).len(), 6);
+
+        // Ровно порог: 80 уже стена.
+        grid.hexes[here].costs[0] = 80;
+        assert_eq!(
+            drop_cells(&grid, &occupied, here, 0).len(),
+            5,
+            "стоимость ровно 80 пропущена: сравнение не `>=`"
+        );
+        // На единицу меньше — проходимо.
+        grid.hexes[here].costs[0] = 79;
+        assert_eq!(drop_cells(&grid, &occupied, here, 0).len(), 6);
+        // Стоимость у СОСЕДА на выдачу не влияет: она читается у источника.
+        let neighbour = drop_cells(&grid, &occupied, here, 0)[0];
+        grid.hexes[neighbour].costs = [100; 6];
+        assert_eq!(
+            drop_cells(&grid, &occupied, here, 0).len(),
+            6,
+            "стоимость прочитана у соседа, а не у клетки-источника"
+        );
+    }
+
+    /// ⭐ Край поля: соседи за границей просто выпадают (`[ДИЗ 0x55C5D2..0x55C5E4]` — четыре
+    /// сравнения с шириной и высотой), функция не паникует и не заворачивает координаты.
+    #[test]
+    fn neighbours_outside_the_field_are_dropped_not_wrapped() {
+        let grid = field(4, 4);
+        let occupied = vec![false; grid.hexes.len()];
+        let corner = grid.index(0, 0).expect("угол есть");
+        let cells = drop_cells(&grid, &occupied, corner, 0);
+        assert!(cells.len() < 6, "у угла шесть соседей: границы потеряны");
+        assert!(!cells.is_empty(), "у угла не осталось ни одного соседа");
+        for cell in cells {
+            let (x, y) = grid.coords(cell).expect("клетка внутри поля");
+            assert!(x < grid.width && y < grid.height);
+        }
+        // Номер клетки вне сетки — пустая выдача, а не паника.
+        assert!(drop_cells(&grid, &occupied, grid.hexes.len(), 0).is_empty());
+    }
+
+    /// ⭐ **Повторы НЕ отсеиваются, и это верность.** Пометка `-2` в `sub_55C560` пишется
+    /// (`[ДИЗ 0x55C643]`) и не читается ни одной инструкцией ⇒ клетка, соседняя сразу с двумя
+    /// клетками габарита, лежит в списке дважды и вдвое вероятнее достаётся высаживаемому.
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации с `dedup`/`HashSet`: длина выдачи упала бы, а распределение
+    /// жребия в `sub_598770` изменилось бы молча.
+    #[test]
+    fn a_cell_next_to_two_footprint_cells_is_listed_twice() {
+        let grid = field(9, 9);
+        let here = grid.index(4, 4).expect("клетка есть");
+        let occupied = vec![false; grid.hexes.len()];
+        // Средний габарит: шесть клеток первого кольца, у каждой по шесть соседей.
+        let cells = drop_cells(&grid, &occupied, here, 1);
+        assert_eq!(cells.len(), 36, "шесть клеток кольца по шесть соседей");
+        let mut unique = cells.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert!(
+            unique.len() < cells.len(),
+            "повторов нет вовсе: клетки отсеиваются, чего оригинал не делает"
+        );
+        // Центр габарита — сосед всех шести клеток кольца, поэтому лежит в списке шесть раз...
+        assert_eq!(cells.iter().filter(|&&c| c == here).count(), 6);
+        // ...и исчезает целиком, стоит носителю занять свою клетку.
+        let mut occupied = occupied;
+        occupied[here] = true;
+        assert!(!drop_cells(&grid, &occupied, here, 1).contains(&here));
+    }
+
+    /// ⭐ **Оболочка габарита у `sub_55C0D0` — `1 / 6 / 12`, а не `1 / 7 / 19`.**
+    ///
+    /// `[ДИЗ 0x55C139/0x55C187]` развилка по `прототип+0x30` собирает РАЗНЫЕ наборы: у среднего
+    /// своя клетка не входит, у крупного не входят ни своя, ни первое кольцо. Занятость
+    /// ([`crate::logic::hex::footprint`], `sub_55B580`) наоборот накапливает.
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации, которая берёт здесь `hex::footprint`: у среднего вышло бы `7`
+    /// клеток оболочки вместо `6`, у крупного `19` вместо `12`.
+    #[test]
+    fn the_drop_shell_is_one_six_twelve_and_not_the_occupancy_footprint() {
+        use crate::logic::hex::{footprint, size_shell};
+        for parity in [4usize, 5] {
+            assert_eq!(size_shell(4, parity, 0), vec![(4, parity)]);
+            assert_eq!(size_shell(4, parity, 1).len(), 6);
+            assert_eq!(size_shell(4, parity, 2).len(), 12);
+            // Своей клетки нет ни у одной оболочки крупнее человека.
+            assert!(!size_shell(4, parity, 1).contains(&(4, parity)));
+            assert!(!size_shell(4, parity, 2).contains(&(4, parity)));
+            // А у занятости — ровно наоборот: 1 / 7 / 19, и своя клетка первая.
+            assert_eq!(footprint(4, parity, 0).len(), 1);
+            assert_eq!(footprint(4, parity, 1).len(), 7);
+            assert_eq!(footprint(4, parity, 2).len(), 19);
+            assert_eq!(footprint(4, parity, 2)[0], (4, parity));
+            // Пересечения второй оболочки с первым кольцом нет.
+            for cell in size_shell(4, parity, 2) {
+                assert!(!size_shell(4, parity, 1).contains(&cell));
+            }
+        }
+    }
 
     // -- мутация 1: вместимость проверяется ВНУТРИ посадки ------------------------------------
 

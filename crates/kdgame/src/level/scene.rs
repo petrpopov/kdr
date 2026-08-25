@@ -16818,9 +16818,17 @@ impl GameScene {
             return false;
         };
         let (hex, rings) = (placement.hex, placement.footprint_rings);
-        let occupancy = self.occupancy_by_hex();
-        let free: Vec<bool> = occupancy.iter().map(Option::is_none).collect();
-        let mut cells = carrier::drop_cells(grid, &free, hex, rings);
+        // ⛔ **`occupied`, а НЕ `free`.** `[ДИЗ 0x55C5E9: cmp dword ptr [eax + 0x30], 0; jne]` —
+        // клетка годится, когда поле занятости РАВНО нулю. Здесь стояло `Option::is_none`, то есть
+        // массив «пуста ли клетка», и отбор работал наизнанку: свободные отбрасывались, а занятые
+        // — включая габарит самого носителя — оставались. Держит правку
+        // `a_dropped_passenger_never_lands_on_an_occupied_cell`.
+        let occupied: Vec<bool> = self
+            .occupancy_by_hex()
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        let mut cells = carrier::drop_cells(grid, &occupied, hex, rings);
         let mut dropped = false;
         // ⚠️ Верхняя граница — своя, порт-сторонняя: у оригинала цикл кончается по исчерпанию
         // обхода, а здесь обход строится заново каждый раз (реестр меняется под ним), и без
@@ -16850,11 +16858,21 @@ impl GameScene {
         dropped
     }
 
-    /// `sub_547930` + `sub_55CD10`: переставить тело на клетку `hex` и занять её.
+    /// `sub_547930`: переставить тело на клетку `hex`.
     ///
     /// Место и гекс правятся вместе — [`PopulationPlacement::position`] у порта это копия центра
     /// гекса ([`PopulationPlacement::position`]'s own doc), и разъехавшись они дают фигуру, стоящую
     /// не на своей клетке.
+    ///
+    /// ⚠️ **Отдельного «занять клетку» (`sub_55CD10`) здесь нет и быть не может**: занятость у порта
+    /// не хранится, а ВЫВОДИТСЯ из размещений ([`Self::occupancy_by_hex`]), так что перестановка
+    /// тела и есть занятие клетки. Прежняя подпись обещала второе действие, которого в теле нет.
+    ///
+    /// ⛔ **Из этого НЕ следует, что двое не встанут на одну клетку.** Список мест высадки
+    /// снимается ОДИН раз, до цикла (`[ДИЗ 0x598800]`), и повторы в нём законны
+    /// ([`carrier::drop_cells`]) — так что жребий способен вынуть одну и ту же клетку дважды. У
+    /// оригинала ровно то же: `sub_55CD10` метит клетку занятой, но уже снятый список от этого не
+    /// перебирается. Пересчитывать занятость на каждом шаге значило бы чинить оригинал.
     fn place_body_on_hex(&mut self, body: usize, hex: usize) {
         let centre = self
             .grid
@@ -28170,6 +28188,91 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             )
             .map(|(number, _)| number)
             .next()
+    }
+
+    /// ⭐ **`N2.3`: высаженный встаёт на клетку, которая была СВОБОДНА**, и никогда — в габарит
+    /// носителя.
+    ///
+    /// `[ДИЗ 0x55C5E9: cmp dword ptr [eax + 0x30], 0; jne]` — сосед годится, когда поле занятости
+    /// РАВНО нулю.
+    ///
+    /// ⛔ **КРАСНЕЕТ на перевёрнутом массиве занятости** — ровно на том дефекте, что здесь и был:
+    /// `drop_all_passengers` подавал `Option::is_none` («клетка пуста») туда, где ждут «клетка
+    /// занята», и высадка ставила людей исключительно на занятые клетки, начиная с габарита самого
+    /// носителя. Интеграционная проверка этого не видела: она сверяла только «гекс ≠ гекс
+    /// носителя», а центр габарита при `rings >= 1` в набор и так не попадает.
+    #[test]
+    fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // `patrol_drone` — единственная техника при фазе 0; вместимость ей даётся фикстурой (в
+        // `tech.txt` у роботов колонка `capacity` нулевая), сторона у неё уже `enemy`.
+        let carrier = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        scene.body_mut(carrier).carrier_capacity = 6;
+        let crew: Vec<usize> = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_ENEMY),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .take(3)
+            .collect();
+        assert!(crew.len() >= 2, "на h_house при фазе 0 стоят враги");
+        for &passenger in &crew {
+            assert!(
+                scene.board_carrier(carrier, passenger),
+                "слот 3 отказал: стороны врага и дрона обязаны совпасть"
+            );
+        }
+
+        // Снимок занятости и список законных мест — ДО высадки, теми же дверями, что и сама
+        // высадка.
+        let grid = scene.grid.clone().expect("h_house несёт сетку");
+        let occupied: Vec<bool> = scene
+            .occupancy_by_hex()
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        let (hex, rings) = {
+            let placement = scene.body(carrier);
+            (placement.hex, placement.footprint_rings)
+        };
+        let legal = carrier::drop_cells(&grid, &occupied, hex, rings);
+        assert!(
+            !legal.is_empty(),
+            "вокруг дрона нет ни одной свободной клетки"
+        );
+        let footprint: Vec<usize> = grid
+            .coords(hex)
+            .map(|(x, y)| {
+                hex::footprint(x, y, rings)
+                    .into_iter()
+                    .filter_map(|(cx, cy)| grid.index(cx, cy))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        assert!(scene.drop_all_passengers(carrier));
+
+        for &passenger in &crew {
+            let landed = scene.body(passenger).hex;
+            assert!(
+                !occupied[landed],
+                "тело {passenger} высажено на ЗАНЯТУЮ клетку {landed}: массив занятости подан \
+                 наизнанку"
+            );
+            assert!(
+                !footprint.contains(&landed),
+                "тело {passenger} высажено внутрь габарита носителя (клетка {landed})"
+            );
+            assert!(
+                legal.contains(&landed),
+                "клетка {landed} не из тех, что отдаёт sub_55C0D0"
+            );
+        }
     }
 
     /// ⭐ **`N2.5`, проход ①: пустой отряд не уходит с уровня** — `[ДИЗ 0x566746: push 0x3b0000;
