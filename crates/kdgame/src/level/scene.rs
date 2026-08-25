@@ -742,6 +742,16 @@ pub struct GameScene {
     /// команда фиксируется на загрузке, а `possess_any` заставил бы клик пройти, а не отказать
     /// заново.
     refused_selection_diagnostics: BTreeSet<usize>,
+    /// ⭐ **`R5f`: кому ушла последняя рассылка реплик отряда** — шов НАБЛЮДЕНИЯ, а не второе
+    /// хранилище состояния.
+    ///
+    /// Сама рассылка ([`Self::broadcast_teammate_voices`]) слышна только кубиком: `sub_445AD0`
+    /// сперва бросает «звучать ли» (у `new:` это `70 %` почти у всех), и генератор у него общий на
+    /// весь процесс. То есть кто получил сигнал, из очереди звука не восстановить, и точечный
+    /// откат — «вернуть в рассылку строковый фильтр, оставив общую дверь на месте» — остался бы
+    /// незамеченным. Список пишется ровно в момент рассылки и живёт до следующей; ключом-номером
+    /// он ничего не держит, поэтому в [`Self::forget_body_number`] ему делать нечего.
+    teammate_broadcast: Vec<usize>,
     /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
     /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
     /// is most of the time: this is populated only by [`Self::start_move_to_cursor`] (a
@@ -3721,6 +3731,7 @@ impl GameScene {
             squad_introduced: false,
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
+            teammate_broadcast: Vec::new(),
             active_movement: None,
             active_rotation: None,
             active_shot: None,
@@ -16136,9 +16147,21 @@ impl GameScene {
             .map(|(number, _)| number)
             .filter(|&number| number != subject)
             .collect();
+        // ⭐ `R5f`: снимок получателей для наблюдения — [`Self::teammate_broadcast`], там же и
+        // причина, по которой без него точечный откат этого обхода был бы невидим.
+        self.teammate_broadcast.clear();
+        self.teammate_broadcast.extend(others.iter().copied());
         for other in others {
             self.play_teammate_voice(other, key_others);
         }
+    }
+
+    /// ⭐ `R5f` test seam: кому ушла последняя рассылка реплик отряда
+    /// ([`Self::teammate_broadcast`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_teammate_broadcast(&self) -> &[usize] {
+        &self.teammate_broadcast
     }
 
     /// `killer` is the entity number of whoever landed the killing damage, and `None` for a

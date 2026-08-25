@@ -1595,6 +1595,142 @@ fn joining_an_empty_squad_selects_the_newcomer_and_joining_a_full_one_does_not()
     kdgame::logic::squad::roster::reset();
 }
 
+/// ⭐ **`R5f`: РАССЫЛКА реплик слушает маску на СВОЁМ пути, а не только у общей двери.**
+///
+/// ⛔ **КРАСНЕЕТ на ТОЧЕЧНОМ откате.** Соседние проверки этого файла меряют саму
+/// `GameScene::player_squad_people`; верни кто-нибудь строковый фильтр внутрь
+/// `broadcast_teammate_voices`, оставив общую дверь на месте, — они останутся зелёными. Здесь
+/// проверяется путь: два хозяина стороны разведены (у бойца отряда стёрта СТРОКА, машине она
+/// приписана), и рассылка обязана ответить как маска `(0x100, 4, 0x3B0000)`
+/// (`[ДИЗ 0x528BF9..0x528C08]`), а не как строка.
+///
+/// Виновник события пропускается СРАВНЕНИЕМ НОМЕРОВ, а не отсутствием в выдаче
+/// (`[ДИЗ 0x528C45: mov eax,[edi+4]; 0x528C4E: cmp eax,[esi+4]]`) — третья проверка держит это.
+///
+/// ⚠️ Наблюдение идёт швом `debug_teammate_broadcast`, а не очередью звука: `sub_445AD0` бросает
+/// «звучать ли» (`70 %`) на генераторе, общем для всего процесса, так что по очереди получателей
+/// не восстановить. Ввод при этом настоящий — кампания, кадры и ответ клавишей на окно вербовки.
+#[test]
+fn the_recruit_broadcast_follows_the_mask_and_not_the_team_string() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign("strigger r5f_voice = context(h_house,0) : add_hero(bartolomiu).\n");
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        return;
+    };
+    let member = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на `h_house` за игрока стоит одно тело");
+    let vehicle = scene
+        .bodies()
+        .find(|(_, placement)| placement.is_vehicle)
+        .map(|(number, _)| number)
+        .expect("на `h_house` стоят патрульные дроны");
+    // Два хозяина стороны разводятся: боец теряет строку, машина её получает.
+    scene.body_mut(member).team = String::new();
+    scene.body_mut(vehicle).team = PLAYER_TEAM.to_owned();
+
+    run_frames_answering(&mut scene, 20);
+
+    let recruit = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "bartolomiu")
+        .map(|(number, _)| number)
+        .expect("`bartolomiu` стоит на h_house при фазе 0");
+    assert_eq!(
+        scene.body(recruit).team,
+        PLAYER_TEAM,
+        "вербовка не довела тело до отряда -- рассылки не было, тест мерил бы пустоту"
+    );
+
+    let told = scene.debug_teammate_broadcast().to_vec();
+    assert!(
+        told.contains(&member),
+        "боец #{member} с ПУСТОЙ строкой команды реплики не получил: рассылка отбирает строкой, \
+         {told:?}"
+    );
+    assert!(
+        !told.contains(&vehicle),
+        "машина #{vehicle} со строкой `player` получила реплику: рассылка отбирает строкой, \
+         {told:?}"
+    );
+    assert!(
+        !told.contains(&recruit),
+        "новичок #{recruit} попал в число ОСТАЛЬНЫХ: сравнение номеров потеряно, {told:?}"
+    );
+
+    kdgame::logic::squad::roster::reset();
+}
+
+/// ⭐ **`R5f`: ЦИФРОВАЯ КЛАВИША ведёт к той же маске — путь до `squad_panel_order`.**
+///
+/// `[ДИЗ 0x570C9E]` панель отряда спрашивает `AsHuman()` (вид `0x100`) ДО команды (`4`), то есть у
+/// её порядка та же пара масок, что у остальных узлов задачи `R5`. Клавиша `1` индексирует ровно
+/// этот порядок (`sub_569D80` читает `byte_70DB8A`…`byte_70DB93`).
+///
+/// ⛔ **КРАСНЕЕТ на точечном откате**: верни в `squad_panel_order` прежнюю пару «строка `player`
+/// плюс `!is_vehicle`» — боец с пустой строкой из порядка выпадет, клавиша попадёт в пустоту либо
+/// в машину, которой строку приписали.
+///
+/// Ввод настоящий: [`GameScene::on_event`] с тем же кодом клавиши, что приходит из окна.
+#[test]
+fn the_squad_number_key_follows_the_mask_and_not_the_team_string() {
+    let Some(mut scene) = h_house() else {
+        return;
+    };
+    let member = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на `h_house` за игрока стоит одно тело");
+    let vehicle = scene
+        .bodies()
+        .find(|(_, placement)| placement.is_vehicle)
+        .map(|(number, _)| number)
+        .expect("на `h_house` стоят патрульные дроны");
+    scene.body_mut(member).team = String::new();
+    scene.body_mut(vehicle).team = PLAYER_TEAM.to_owned();
+    // Выделение уводится НА МАШИНУ (строку она получила, а `try_select` смотрит именно строку),
+    // чтобы клавиша меряла ПЕРЕХОД, а не совпадение с тем, что и так было выделено.
+    assert!(
+        scene.debug_select(vehicle),
+        "машина со строкой `player` обязана выделяться -- иначе тест не отличит переход от \
+         бездействия"
+    );
+    assert_eq!(scene.selected(), Some(vehicle));
+
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::Key {
+            code: KeyCode::Digit1,
+            state: UiElementState::Pressed,
+            repeat: false,
+        },
+        &mut ctx,
+    );
+
+    assert_eq!(
+        scene.selected(),
+        Some(member),
+        "клавиша `1` не встала на бойца #{member} с пустой строкой команды: порядок панели \
+         отбирает строкой, а не маской"
+    );
+}
+
 /// ⭐ **`R5.6` ≙ `sub_557510` + `sub_557090`: ход игрока — это ОБХОД РЕЕСТРА, и форму игроку
 /// отдаёт его КОНЕЦ.**
 ///
@@ -1603,9 +1739,15 @@ fn joining_an_empty_squad_selects_the_newcomer_and_joining_a_full_one_does_not()
 /// кадра, добравшись до конца обхода, зовёт `sub_550490(FormMgr, 1)` — то самое «ход у игрока»,
 /// которое опускает занавес скрытого движения.
 ///
-/// ⛔ **КРАСНЕЕТ, если `enter_game` вернуть на событие «начался ход»**, откуда `R5.6` его убрал:
-/// тогда конец обхода перестаёт что-либо значить, и мутация «не звать `enter_game` в ветке конца»
-/// оставляет занавес поднятым навсегда.
+/// ⛔ **КРАСНЕЕТ на мутации «не звать `enter_game` в ветке конца обхода»**: занавес остаётся
+/// поднятым навсегда, и цикл ниже упирается в сторож.
+///
+/// ⚠️ **Чего эта проверка НЕ ловит, и это названо, а не подразумевается.** Верни кто-нибудь
+/// `enter_game` на событие «начался ход» В ДОПОЛНЕНИЕ к концу обхода — она останется зелёной:
+/// форма игроку всё равно вернётся, просто раньше. Красной она станет только на ЗАМЕНЕ, то есть
+/// когда ветку конца обхода уберут. Отличить «дополнительно» от «вместо» здесь нечем: на шипнутых
+/// данных реакций паники у порта нет, обход укладывается в один тик, и оба места приходятся на
+/// один и тот же кадр.
 ///
 /// ⚠️ Ветка ОДНОЙ ЗАПИСИ (передача тела объекту паники) здесь не измеряется: у порта нет
 /// длящихся реакций, объект паники отцепляет тело в том же шаге, и наблюдать в нём между шагами
@@ -1646,15 +1788,20 @@ fn the_players_turn_is_a_registry_walk_and_its_end_hands_the_form_back() {
     );
 
     // ...и ход, вернувшийся к игроку, опускает занавес КОНЦОМ ОБХОДА, а не событием.
+    //
+    // ⭐ `R5f`: условие цикла — ФОРМА, а счётчик кадров только сторож. Прежняя редакция ставила
+    // `frames < 8000` вторым условием цикла и проверяла его отдельным `assert!` ПОСЛЕ: вернись
+    // форма ровно на восьмитысячном кадре, цикл вышел бы по счётчику, а проверка упала бы при
+    // верном поведении.
     let mut frames = 0usize;
-    while scene.forms().current() == Form::HiddenMovement && frames < 8000 {
+    while scene.forms().current() == Form::HiddenMovement {
+        assert!(
+            frames < 8000,
+            "форма так и не вернулась игроку за {frames} кадров: конец обхода не зовёт `enter_game`"
+        );
         run_frames(&mut scene, 1);
         frames += 1;
     }
-    assert!(
-        frames < 8000,
-        "форма так и не вернулась игроку за {frames} кадров: конец обхода не зовёт `enter_game`"
-    );
     assert_eq!(scene.forms().current(), Form::Game);
     assert!(!scene.hidden_movement_curtain_up());
     assert_eq!(
