@@ -2487,9 +2487,14 @@ is in `recon/annotations/kdgame.jsonl`.
   the combat flag the original walks every entity and assigns each a full turn's worth of MP
   (`sub_51FCC0(stats, sub_5165F0(person))`) — and aborts the WHOLE walk at the first body with zero
   HP (`0x5C3A3B call 0x516340` / `test eax,eax` / `je 0x5C3A6B`, a jump to `pop esi/pop edi/ret`,
-  disassembled). This port's `population_placements` order is not the original's entity-walk order,
-  so an abort here would reproduce randomness rather than behaviour; dead bodies are skipped
-  instead, the same M7.6 rule `GameScene::begin_side_turn` already applies. The rest of `sub_5C3AE0`
+  disassembled). ⚠️ **`R5f`, 2026-08-25: обоснование пропуска потеряло силу, а сам пропуск
+  остался.** Оно гласило «порядок обхода у порта (`population_placements`) не тот же, значит обрыв
+  дал бы случайность»; после `R4a1`/`R4a2` порядок стал ТОТ ЖЕ — обход реестра по возрастанию
+  номера слота (`GameScene::bodies`). ⇒ досрочный возврат теперь воспроизводим и держится долгом
+  задачи `R9` (`docs/superpowers/specs/2026-08-24-registry-missing-subsystems.md`, «досрочный
+  `return`, а не `break`»), а не решением. Сегодня мёртвые просто пропускаются
+  (`GameScene::restore_mp_on_combat_flip` — единственное место, где такое правило ещё живо: у
+  `GameScene::begin_side_turn` оно осталось только в ветке `else`). The rest of `sub_5C3AE0`
   (the leaving-combat branch) — HP/stamina restore, slot reset, `sub_5C3770` — is likewise not
   ported; only its MP assignment is.
 - **MP is still spent on nothing but movement.** A turn (`movepoints::turn_cost`, 1 MP per 45° on
@@ -4597,11 +4602,23 @@ Divergences:
   `biggest`, белый, по центру), и порт грузит его как один из девяти внутриигровых экранов
   наравне с остальными; проверено `in_game_screens.contains_key("PanicScreen")` на настоящем
   `h_house`. (2) «У порта нет паники на уровне формы, откуда её поднять» — поднимает её
-  `GameScene::roll_panic`, ровно как обход реестра оригинала (`sub_556CA0`/`sub_557090`): сперва
-  `PanicPlayer::assign` (`sub_5AD060`), и если у состояния есть поведение — `sub_550B40`.
-  Расхождение осталось одно, и оно новое: **экран открывается только за тело
-  `squad::PLAYER_TEAM`**. Кого обходит `sub_556CA0`, разведкой не закрыто; без гейта экран вылезал
-  бы на каждого запаниковавшего врага.
+  `GameScene::roll_panic`: сперва `PanicPlayer::assign` (`sub_5AD060`), и если у состояния есть
+  поведение — `sub_550B40`.
+* ⛔ **У экрана паники в порту ДВЕ двери, а у оригинала одна (задача `R5.6`, запись `R5f`).**
+  `sub_5AD060`/`sub_550B40` у оригинала зовутся **только** из обхода хода `sub_556CA0`/`sub_557090`
+  — порт этого обхода не имел, и «Блок F-b» повесил тот же показ на ПОПАДАНИЕ
+  (`GameScene::roll_panic`), потому что КОГДА оригинал оценивает панику, разведкой не установлено
+  (единственный вызывающий разборщика `sub_581930` не прослежен до места вызова). `R5.6` завела
+  вторую, настоящую дверь — `GameScene::visit_player_turn_walk`, — и **прежнюю не сняла**. Пока обе
+  открыты, экран паники показывается чаще, чем у оригинала. Прежняя редакция этой записи называла
+  `roll_panic` портом обхода реестра и объясняла его гейт тем, что «кого обходит `sub_556CA0`, не
+  закрыто»: `R5.6` это закрыла (`[ДИЗ 0x557555..0x55758E]` — тройка `(0x700, моя команда,
+  0x3B0000)`), так что за «своих» у оригинала отбирает МАСКА, а не гейт по строке.
+  Гейт `team == squad::PLAYER_TEAM` у `roll_panic` при этом остаётся — он и есть то, чем порт
+  подменяет маску на своей, лишней двери.
+* ⚠️ **Побочное: `GameScene::open_screen` при незагруженном экране печатает игроку строку.** Из
+  обхода хода она может пойти каждый ход, а не раз на попадание. На шипнутой поставке путь
+  недостижим (`PanicScreen.txt` есть и грузится), у модификации без этого файла — поток строк.
 * ⭐ **У оригинала `PanicPlayerImp` ОДИН на всю игру, у порта их `N + 1`.** Одна копия на каждый
   `AiSide` (вызывающие первого рода — узлы ИИ, `sub_5AD060` как гейт хода) плюс одна на
   `GameScene` (вызывающий второго рода — обход реестра сеанса, который и показывает экран). Причина

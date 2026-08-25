@@ -4863,12 +4863,17 @@ impl GameScene {
     /// Тело, которого нет в хранилище, не вербуется и не считается ошибкой: оба вызывающих уже
     /// отказали бы такому раньше. Запись реестра при этом обязана быть — обе двери пропускают
     /// только тело, которое выдал обход ([`Self::body_by_sys_name`], гейт 2 `hack_attempt`).
-    fn recruit_into_player_squad(&mut self, number: usize) {
+    ///
+    /// ⭐ **`R5f`: отвечает, состоялась ли вербовка.** У оригинала `sub_5287F0` получает сущность
+    /// из реестра и отказать не может; у порта тела по номеру может не быть, и тихий выход раньше
+    /// был неотличим от успеха — [`Self::admit_into_player_squad`] выделял пустой слот.
+    fn recruit_into_player_squad(&mut self, number: usize) -> bool {
         let Some(placement) = self.try_body_mut(number) else {
-            return;
+            return false;
         };
         placement.team = squad::PLAYER_TEAM.to_owned();
         self.entities.set_team(number, registry::TEAM_PLAYER_SQUAD);
+        true
     }
 
     /// ⭐ **`R5.4` ≙ `sub_5C6780`** — приём в отряд ЦЕЛИКОМ: сначала «а был ли отряд пуст», потом
@@ -4900,9 +4905,15 @@ impl GameScene {
     /// звать [`Self::recruit_into_player_squad`].
     ///
     /// Выделение идёт через [`Self::select`] — порт `sub_56B0E0`, разбор в его собственном доке.
+    /// ⭐ **`R5f`: выделение идёт ТОЛЬКО за состоявшейся вербовкой.** У оригинала между
+    /// `call 0x5287f0` и `call 0x56b0e0` отказа быть не может — сущность пришла из реестра; у
+    /// порта [`Self::recruit_into_player_squad`] по несуществующему номеру тихо выходит, и тогда
+    /// `sub_56B0E0` ставил бы выделение на пустой слот.
     fn admit_into_player_squad(&mut self, number: usize) {
         let squad_was_empty = self.player_squad_people().next().is_none();
-        self.recruit_into_player_squad(number);
+        if !self.recruit_into_player_squad(number) {
+            return;
+        }
         if squad_was_empty {
             self.select(number);
         }
@@ -12487,7 +12498,35 @@ impl GameScene {
     /// `sub_5C39D0` (and the MP half of `sub_5C3AE0`): on EVERY change of the combat flag, every
     /// body on the level gets its move points assigned back to a full turn's worth
     /// ([`crate::logic::movepoints::CharacterMovement::turn_start_mp`], `sub_5165F0`) through
-    /// `sub_51FCC0` -- [`turn::combat_flip_mp_restore`], whose own doc carries the recon.
+    /// `sub_51FCC0` -- the assignment itself is [`turn::mp_restore`].
+    ///
+    /// # ⭐ `R5f`: разбор `sub_5C39D0` переехал сюда, к отбору
+    ///
+    /// `sub_5C3A80` (наблюдатель видимости) сравнивает свежий `sub_5C38F0()` с сохранённым байтом
+    /// `+16` и, если тот изменился, зовёт `sub_5C39D0` (бой ВКЛючился) либо `sub_5C3AE0` (бой
+    /// ВЫКлючился). Обе ветки обходят все тела (`sub_5205F0(entities, 0x700, 0xFF, 0x3B0000)`) и
+    /// делают одно и то же с очками хода:
+    ///
+    /// ```text
+    /// sub_51FCC0(stats, sub_5165F0(person))     // stats[+12] = max(0, полный запас на ход)
+    /// ```
+    ///
+    /// — то есть ПРИСВАИВАНИЕ полного запаса, ровно то же, что [`Self::begin_side_turn`] делает на
+    /// старте хода, только без сужения по стороне: пополняются ВСЕ тела сразу. `sub_5C3AE0` вдобавок
+    /// восстанавливает здоровье/выносливость и чистит слоты — это не очки хода, и сюда не входит.
+    ///
+    /// **Зачем это существенно.** Вне боя `sub_518DF0` не списывает ничего
+    /// ([`movepoints::spend_mp`]), а ход у игрока не меняется (`sub_557150` отдаёт ход обратно),
+    /// значит пополнение начала хода вне боя не срабатывает НИ РАЗУ. Единственное, что возвращает
+    /// бойцу очки после боя, — этот вызов; числа замера — ниже.
+    ///
+    /// **Стоп на мёртвом теле не воспроизведён.** В оригинале обход прерывается целиком на первом
+    /// же теле с нулевым HP (`0x5C3A3B call 0x516340` / `test eax,eax` / `je 0x5C3A6B` — прыжок на
+    /// `pop esi/pop edi/ret`, а не на следующую итерацию). ⚠️ **Прежнее обоснование пропуска
+    /// («порядок обхода у порта не тот же самый») потеряло силу после `R4a1`**: порядок стал тот
+    /// же, по возрастанию номера слота. Досрочный возврат остаётся невоспроизведённым как долг
+    /// задачи `R9` (`docs/superpowers/specs/2026-08-24-registry-missing-subsystems.md`, `R9`), а не
+    /// как решение; запись — в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     ///
     /// # Why this is what the live run was reporting, in numbers
     ///
@@ -12512,10 +12551,11 @@ impl GameScene {
     /// One missing call, both halves. With it, the body leaves combat on a full `59` (which is what
     /// the player sees while running around out of combat) and enters the next fight on a full `59`.
     ///
-    /// **Dead bodies are skipped**, the same M7.6 rule [`Self::begin_side_turn`] applies -- and NOT
-    /// the original's own "abort the whole walk at the first corpse"; see
-    /// [`turn::combat_flip_mp_restore`]'s doc for the disassembly and why reproducing it here would
-    /// be noise rather than fidelity.
+    /// ⚠️ **Мёртвые пропускаются, и после `R5.5` это единственное место, где такое правило ещё
+    /// живо.** У [`Self::begin_side_turn`] оно осталось только в ветке `else`, а в ветке игрока
+    /// снято совсем (разбор — в доке того метода). Здесь оно держится тем, что и отбор здесь
+    /// остался строковым: обход идёт [`Self::bodies`], а не маской. Прежняя формулировка ссылалась
+    /// на `begin_side_turn` как на общее правило — это перестало быть правдой.
     fn restore_mp_on_combat_flip(&mut self) {
         // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
         // refilled either.
@@ -12531,7 +12571,7 @@ impl GameScene {
                         .map(|movement| movement.turn_start_mp),
                 )
             });
-        let restored = turn::combat_flip_mp_restore(bodies);
+        let restored = turn::mp_restore(bodies);
         let mut changed = 0usize;
         for &(index, mp) in &restored {
             if let Some(placement) = self.try_body_mut(index) {
@@ -13435,7 +13475,14 @@ impl GameScene {
     ///
     /// ⚠️ Долг: `sub_5AD060` у оригинала зовётся ТОЛЬКО отсюда, а у порта ещё и из
     /// [`Self::roll_panic`] («Блок F-b», решение порта — экран по попаданию). Пока обе двери
-    /// открыты, экран паники показывается чаще, чем у оригинала.
+    /// открыты, экран паники показывается чаще, чем у оригинала. Записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// ⚠️ Побочное следствие второй двери: [`Self::open_screen`] при незагруженном экране печатает
+    /// игроку строку, и отсюда она может пойти на каждом ходу, а не раз на попадание. На шипнутой
+    /// поставке путь недостижим — `datavz/Scripts/Interface/PanicScreen.txt` в ней есть и грузится
+    /// (проверено `in_game_screens.contains_key("PanicScreen")` на настоящем `h_house`), — но у
+    /// модификации без этого файла строка пойдёт потоком.
     fn visit_player_turn_walk(&mut self) {
         let Some(number) = self.player_turn_walk.slot() else {
             // ⭐ `sub_550490(FormMgr, 1)` — обход кончился, занавес поднят, ход у игрока.
@@ -16492,10 +16539,21 @@ impl GameScene {
     /// `PanicPlayer::assign` (`sub_5AD060`), а если поведение для этого состояния существует —
     /// `sub_550B40(session, имя тела)`, то есть ПОКАЗ экрана паники. Оба шага теперь здесь.
     ///
-    /// ⚠️ **Экран открывается только за тело игрока** ([`squad::PLAYER_TEAM`]) — и это решение
-    /// порта, а не прочитанный факт: КОГО обходит `sub_556CA0`, разведкой не закрыто. Без гейта
-    /// экран паники вылезал бы на каждого запаниковавшего врага, чего в игре заведомо не бывает.
+    /// ⚠️ **Экран открывается только за тело игрока** ([`squad::PLAYER_TEAM`]) — решение порта.
     /// Само назначение (`assign`) гейта не имеет: оно у оригинала на всех телах.
+    ///
+    /// ⛔ **`R5f`: прежнее обоснование гейта протухло.** Оно гласило «КОГО обходит `sub_556CA0`,
+    /// разведкой не закрыто» — задача `R5.6` это закрыла: обход берёт тройку
+    /// `(0x700, моя команда, 0x3B0000)` (`[ДИЗ 0x557555..0x55758E]`), то есть у оригинала экран
+    /// паники поднимается ровно за СВОИ тела, и никакого гейта ему не нужно — за него отбирает
+    /// маска. Порт этот узел завёл отдельно ([`Self::visit_player_turn_walk`]).
+    ///
+    /// ⚠️ **Долг: у экрана паники в порту ДВЕ двери, а у оригинала одна.** `sub_5AD060`/
+    /// `sub_550B40` зовутся только из обхода хода; здесь тот же показ висит на попадании («Блок
+    /// F-b», решение порта: КОГДА оригинал оценивает панику, не установлено — единственный
+    /// вызывающий разборщика `sub_581930` не прослежен до места вызова). Пока обе двери открыты,
+    /// экран паники показывается чаще, чем у оригинала. Записано в
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     fn roll_panic(&mut self, body: usize) {
         let Some(morale) = self.try_body(body).and_then(|placement| placement.morale) else {
             return;
@@ -17490,13 +17548,22 @@ impl GameScene {
     /// после `disappear` + `spawnz` эти два порядка расходятся — новый боец встаёт в панели на
     /// место, чей номер освободился. У оригинала `PersonIconMgr` кормится тем же обходом, так что
     /// это шаг К нему; расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// ⭐ **`R5f`: отбор «свой человек» идёт общей дверью [`Self::player_squad_people`]**, то есть
+    /// маской `(0x100, 4, 0x3B0000)`. Это ровно та пара, которую называет док выше: `[ДИЗ
+    /// 0x570C9E]` спрашивает `AsHuman()` (вид `0x100`) ДО команды (`4`). До правки здесь стоял
+    /// широкий обход со строковым фильтром `team == "player"` плюс отдельное `!is_vehicle` —
+    /// второе теперь снимает сама маска вида.
+    ///
+    /// ⚠️ **`is_gone` при этом остаётся, и это НЕ то же условие, что снято у
+    /// [`Self::player_squad_people`].** Там его сняли потому, что у четырёх узлов оригинала
+    /// (`sub_5287F0`, `sub_589E10`, `sub_5C64B0`, `sub_5C6780`) его нет ни одного; здесь узел
+    /// другой — `PersonIconMgr`, — и про его отбор по здоровью разведка не говорит ничего.
+    /// Условие стоит с `M7.6` и снимается только той задачей, которая разведает, как оригинал
+    /// показывает портрет погибшего бойца (состояние `_dead`, `off_6F2104`).
     fn squad_panel_order(&self) -> Vec<usize> {
-        self.bodies()
-            .filter(|&(index, placement)| {
-                placement.team == squad::PLAYER_TEAM
-                    && !placement.is_vehicle
-                    && !self.is_gone(index)
-            })
+        self.player_squad_people()
+            .filter(|&(index, _)| !self.is_gone(index))
             .fold(Vec::new(), |mut rows, (index, placement)| {
                 if placement.sys_name == squad::PLAYER_TEAM {
                     rows.insert(0, index);
@@ -21545,16 +21612,23 @@ pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool);
 ///
 /// Прежние номера снимаются со ВСЕХ: приехавший отряд несёт номера предыдущей карты, а там за
 /// ними стоят чужие тела.
+///
+/// ⭐ **`R5f`: отбор идёт ТОЙ ЖЕ узкой маской `(0x100, 4, 0x3B0000)`, что и
+/// [`GameScene::player_squad_people`]** — разбор адресов и инструкций там же. До этой правки здесь
+/// стоял обход самой широкой маской со строковым фильтром `section == People && team == "player"`,
+/// то есть ровно те «свои руки», ради снятия которых общая дверь и заводилась: два места
+/// отвечали на один вопрос по-разному. Свободной функцией это осталось потому, что зовётся оно из
+/// конструктора, где `GameScene` ещё не собран.
 fn bind_squad_bodies(squad: &mut Squad, entities: &registry::Registry<Body>) {
     for member in &mut squad.members {
         member.body = None;
     }
     let numbers = entities
-        .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
-        .filter(|(_, entry)| {
-            let placement = entry.payload().placement();
-            placement.section == Section::People && placement.team == squad::PLAYER_TEAM
-        })
+        .walk(
+            registry::KIND_PEOPLE,
+            u32::from(registry::TEAM_PLAYER_SQUAD),
+            registry::ANY_PLACE,
+        )
         .map(|(number, _)| number);
     for (member, number) in squad.members.iter_mut().zip(numbers) {
         member.body = Some(number);
