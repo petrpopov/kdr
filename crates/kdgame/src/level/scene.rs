@@ -28443,7 +28443,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
         assert!(
-            scene.messages.iter().any(|line| *line == want),
+            scene.messages.contains(&want),
             "сообщение gf_no_driver не показано, хотя пассажира нашли"
         );
     }
@@ -28482,7 +28482,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "код 0x33 ушёл, хотя в машине никого нет"
         );
         let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
-        assert!(scene.messages.iter().any(|line| *line == want));
+        assert!(scene.messages.contains(&want));
     }
 
     /// «нет» ≙ `sub_569F30` оставляет уже записанное состояние `4`: карта не меняется, а ход всё

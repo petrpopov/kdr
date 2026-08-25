@@ -312,11 +312,7 @@ fn a_freed_carrier_number_leaves_nobody_pointing_at_it() {
 
     // Экипаж ушёл вместе с машиной (`sub_5824F0`), поэтому ссылок на её номер не осталось ни у
     // кого — ни у живых, ни у только что созданных.
-    for (number, _) in scene
-        .entities()
-        .walk(ANY_KIND, ANY_TEAM, ANY_PLACE)
-        .map(|(number, entry)| (number, entry))
-    {
+    for (number, _) in scene.entities().walk(ANY_KIND, ANY_TEAM, ANY_PLACE) {
         assert_ne!(
             scene.debug_body_carrier(number),
             Some(bus),
