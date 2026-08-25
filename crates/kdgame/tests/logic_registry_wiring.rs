@@ -14,7 +14,7 @@
 //! Каждый тест молча пропускается, когда файлы игры не подключены, — как и всякий тест этого
 //! пакета, читающий поставку.
 
-use kdgame::level::scene::{Body, GameScene};
+use kdgame::level::scene::{Body, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::death::DeathStrategy;
 use kdgame::logic::hidden_movement_screen::Form;
@@ -2253,4 +2253,52 @@ fn loading_a_level_hands_a_full_turns_worth_to_every_body_not_just_the_first_sid
             "{level}: тел со снимком движения всего {checked} -- мерить нечего"
         );
     }
+}
+
+/// ⭐ `R7`, узел `sub_50F780(3, 0)`: **на загрузке уровня событие `3` уходит КАЖДОЙ записи по её
+/// собственной шине**, а следом `0xF` — на шину менеджера.
+///
+/// Получатель здесь и есть предмет проверки: `[ДИЗ 0x50F7D0: mov ecx, [ecx]]` берёт шину той
+/// записи, до которой дошёл обход, а псевдокод этот `this` теряет. Проверка требует ровно по одной
+/// рассылке на тело и сверяет отправителей поимённо.
+#[test]
+fn loading_a_level_sends_event_three_to_every_entity_and_then_fifteen_to_the_manager() {
+    let Some(mut scene) = map("redhot") else {
+        return;
+    };
+    let expected: Vec<usize> = scene.body_numbers().collect();
+    assert!(
+        expected.len() > 4,
+        "на redhot в реестре {} тел -- мерить нечего",
+        expected.len()
+    );
+
+    let log = scene.debug_drain_bus_log();
+    let senders: Vec<Option<usize>> = log
+        .iter()
+        .filter(|entry| entry.bus == BusKind::Entity && entry.code == 3)
+        .map(|entry| entry.sender)
+        .collect();
+    assert_eq!(
+        senders,
+        expected.iter().copied().map(Some).collect::<Vec<_>>(),
+        "событие 3 ушло не тем записям либо не в порядке обхода реестра"
+    );
+
+    let manager: Vec<u16> = log
+        .iter()
+        .filter(|entry| entry.bus == BusKind::Manager)
+        .map(|entry| entry.code)
+        .collect();
+    assert_eq!(
+        manager,
+        vec![0x0F],
+        "на шину менеджера ушло не то, что шлёт хвост загрузки"
+    );
+    let last = log.last().expect("журнал не пуст");
+    assert_eq!(
+        (last.bus, last.code),
+        (BusKind::Manager, 0x0F),
+        "событие менеджера обязано быть ПОСЛЕ рассылки записям"
+    );
 }
