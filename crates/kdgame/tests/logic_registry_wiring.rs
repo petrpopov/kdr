@@ -21,7 +21,7 @@ use kdgame::logic::hidden_movement_screen::Form;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::logic::registry::{
     Registry, ANY_KIND, ANY_PLACE, ANY_TEAM, KIND_PEOPLE, KIND_TRADER, KIND_VEHICLE, PLACE_ON_MAP,
-    SLOTS, TEAM_CREATED, TEAM_DISMISSED, TEAM_PLAYER_SQUAD,
+    SLOTS, TEAM_CIVILIAN, TEAM_CREATED, TEAM_ENEMY, TEAM_PLAYER_SQUAD,
 };
 use kdgame::logic::spawn::Section;
 use kdgame::logic::squad::PLAYER_TEAM;
@@ -133,6 +133,15 @@ fn player_squad_slots(registry: &Registry<Body>) -> Vec<usize> {
         .collect()
 }
 
+/// ⭐ `R5b`: слоты стороны CIVILIAN (`0x08`) — с раздачей байта их на карте много и без
+/// увольнений, поэтому увольнение сверяется приращением этого списка.
+fn civilian_slots(registry: &Registry<Body>) -> Vec<usize> {
+    registry
+        .walk(ANY_KIND, u32::from(TEAM_CIVILIAN), ANY_PLACE)
+        .map(|(slot, _)| slot)
+        .collect()
+}
+
 /// ⭐ **`R4a2`: сверять два хранилища больше нечего — за каждым занятым слотом СТОИТ тело.**
 ///
 /// До этой задачи здесь стоял перебор всех номеров через [`GameScene::try_body`] — единственный
@@ -205,16 +214,19 @@ fn loading_a_level_registers_every_body_it_seated() {
         "обход выдал не те слоты, что заняты в массиве"
     );
 
-    // Слово вида: вид по секции тела, «на карте» у всех, а младший байт — по тому, вступило ли
-    // тело в отряд.
+    // Слово вида: вид по секции тела, «на карте» у всех, а младший байт — СТОРОНА.
+    //
+    // ⭐ `R5b`: сторона приходит ИЗ ДАННЫХ — из колонки `team` таблицы расстановки
+    // (`player=4`, `enemy=2`, `civilian=8`, `none`/пусто=1), а торговцам подаётся литеральная `8`
+    // (`[ДИЗ 0x54DAE1: push 8]`). Ожидание здесь выписано ТАБЛИЦЕЙ, а не вызовом
+    // `spawn_runtime::team_byte_for`: иначе проверка сравнивала бы функцию саму с собой.
     //
     // ⭐ `0x04` получает СТАРТОВЫЙ отряд, а не только приехавший: у оригинала байт переписывает
     // приём в отряд (`sub_5C6780` → `sub_5287F0`, разбор с адресами — у самой регистрации в
-    // `scene.rs`), а у порта момент приёма на своей карте — `Squad::form`. Умолчание `0x01`
-    // здесь было дефектом: снос на заходе `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` вынес бы
-    // стартовый отряд, и одно и то же тело несло бы разное слово в зависимости от того, как
-    // игрок попал на карту.
+    // `scene.rs`), а у порта момент приёма на своей карте — `Squad::form`. Строка `player` в
+    // колонке даёт ту же четвёрку, так что оба писателя сходятся.
     let mut squad_bodies = 0;
+    let mut by_side: std::collections::BTreeMap<u8, usize> = std::collections::BTreeMap::new();
     for (slot, word) in &entries {
         let placement = scene.body(*slot);
         assert_eq!(
@@ -222,13 +234,16 @@ fn loading_a_level_registers_every_body_it_seated() {
             kind_of(placement.section),
             "слот {slot}: вид записи не отвечает секции тела"
         );
-        let joins_squad = placement.section == Section::People && placement.team == PLAYER_TEAM;
-        let expected = if joins_squad {
-            squad_bodies += 1;
-            TEAM_PLAYER_SQUAD
-        } else {
-            TEAM_CREATED
+        let expected = match (placement.section, placement.team.as_str()) {
+            (Section::Traders, _) => TEAM_CIVILIAN,
+            (_, "player") => TEAM_PLAYER_SQUAD,
+            (_, "enemy") => TEAM_ENEMY,
+            (_, "civilian") => TEAM_CIVILIAN,
+            _ => TEAM_CREATED,
         };
+        if placement.section == Section::People && placement.team == PLAYER_TEAM {
+            squad_bodies += 1;
+        }
         assert_eq!(
             (*word & 0xFF) as u8,
             expected,
@@ -236,8 +251,20 @@ fn loading_a_level_registers_every_body_it_seated() {
             placement.section,
             placement.team
         );
+        *by_side.entry((*word & 0xFF) as u8).or_default() += 1;
         assert_eq!(word & 0x3B_0000, 0x1_0000, "слот {slot}: «сама на карте»");
     }
+    // ⛔ **Проверка выше была бы вакуумной на одной стороне.** `h_house` обязана нести и `2`, и
+    // `4`: без второго младшего байта мутация «всем ставим 1» и мутация «всем, кроме отряда,
+    // ставим 2» прошли бы зелёными.
+    assert!(
+        by_side.get(&TEAM_ENEMY).copied().unwrap_or(0) > 0,
+        "на `h_house` обязаны быть тела стороны ENEMY: {by_side:?}"
+    );
+    assert!(
+        by_side.get(&TEAM_PLAYER_SQUAD).copied().unwrap_or(0) > 0,
+        "на `h_house` обязано быть тело стороны PLAYER: {by_side:?}"
+    );
     // `logic_squad.rs` держит, что `h_house` формирует отряд ровно из одного бойца: без этой
     // строки проверка выше прошла бы и на карте, где отрядных тел нет вовсе.
     assert_eq!(
@@ -722,6 +749,13 @@ fn dismissing_a_hero_through_real_frames_rewrites_the_entrys_own_word() {
         player_squad_slots(scene.entities()).contains(&number),
         "узкая маска 0x04 не выдала тело отряда -- тест мерил бы пустоту"
     );
+    // ⭐ `R5b`: гражданские на карте теперь есть и без увольнения (сторону раздаёт колонка
+    // `team`), поэтому маска `0x08` сверяется ПРИРАЩЕНИЕМ, а не равенством одному номеру.
+    let civilians_before = civilian_slots(scene.entities());
+    assert!(
+        !civilians_before.contains(&number),
+        "тело отряда уже числится гражданским до увольнения"
+    );
 
     run_frames(&mut scene, 20);
 
@@ -736,7 +770,7 @@ fn dismissing_a_hero_through_real_frames_rewrites_the_entrys_own_word() {
         .word();
     assert_eq!(
         word.team(),
-        TEAM_DISMISSED,
+        TEAM_CIVILIAN,
         "младший байт после увольнения остался {:#04x}: слово живой записи не переписано",
         word.team()
     );
@@ -744,15 +778,17 @@ fn dismissing_a_hero_through_real_frames_rewrites_the_entrys_own_word() {
         !player_squad_slots(scene.entities()).contains(&number),
         "узкая маска 0x04 всё ещё выдаёт уволенного #{number}"
     );
-    let dismissed: Vec<usize> = scene
-        .entities()
-        .walk(ANY_KIND, u32::from(TEAM_DISMISSED), ANY_PLACE)
-        .map(|(slot, _)| slot)
+    let civilians_after = civilian_slots(scene.entities());
+    let joined: Vec<usize> = civilians_after
+        .iter()
+        .copied()
+        .filter(|slot| !civilians_before.contains(slot))
         .collect();
     assert_eq!(
-        dismissed,
+        joined,
         vec![number],
-        "узкая маска 0x08 обязана выдать ровно уволенного"
+        "маска 0x08 обязана прибавиться РОВНО на уволенного: было {civilians_before:?}, стало \
+         {civilians_after:?}"
     );
     // Переписан РОВНО младший байт: вид и место у записи прежние.
     assert_eq!(word.kind(), KIND_PEOPLE, "вид записи не трогается");
@@ -1593,6 +1629,129 @@ fn joining_an_empty_squad_selects_the_newcomer_and_joining_a_full_one_does_not()
     assert_eq!(scene.selected(), selected_before);
 
     kdgame::logic::squad::roster::reset();
+}
+
+// ---------------------------------------------------------------------------------------------
+// ⭐ `R5b`: СТОРОНА ПРИХОДИТ ИЗ ДАННЫХ — младший байт слова раздаёт расстановка.
+//
+// `[ДИЗ]` единственный писатель — `sub_51FDF0`, прямых вызовов ноль; его зовёт слот 5 таблицы
+// `EntityBuilder` из трёх мест: `0x54C8AD` люди, `0x54ECF3` техника, `0x54DAE6` торговцы. Первые
+// два берут значение у парсера колонки `team` (`sub_549160`: `player|p=4`, `enemy|e=2`,
+// `civilian|c=8`, `none|n=1`), третье подаёт литеральную `8` (`[ДИЗ 0x54DAE1: push 8]`).
+// Литералом `2` не подаёт ни одно место в бинарнике.
+//
+// `[ДАН]` замер по всем файлам расстановки игры: `enemy` 438, `civilian` 240, `none` 35,
+// `player` 8; других значений в колонке нет.
+// ---------------------------------------------------------------------------------------------
+
+/// ⭐ **`R5b`: узкие маски сторон отбирают ровно тех, кого называет колонка `team`.**
+///
+/// ⛔ **КРАСНЕЕТ на «всем ставим `1`»** (байт не роздан вовсе): маски `0x02` и `0x08` не выдадут
+/// никого, а `0xFF`-обход выдаст всех.
+/// ⛔ **КРАСНЕЕТ на «всем, кроме отряда, ставим `2`»**: гражданские попадут под маску `0x02`, и
+/// два множества перестанут быть непересекающимися. Проверка нарочно берёт карту, где есть и
+/// враги, и гражданские: `[ДАН]` в поставке `civilian` 240 строк против `enemy` 438, и различить
+/// их — половина задачи.
+///
+/// Ни один вызов реестра руками: карта просто загружена настоящим [`GameScene::load`], и стороны
+/// сверяются с тем, что стоит в колонке `team` у каждого тела.
+#[test]
+fn the_side_masks_yield_exactly_what_the_spawn_tables_team_column_says() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    // Карты берутся такие, где в колонке есть обе стороны: `h_house` несёт врагов и технику,
+    // `china_town` вдобавок гражданских и торговцев.
+    for level in ["h_house", "china_town"] {
+        runtime::reset();
+        campaign::reset();
+        let assets = Rc::new(Assets::new(base.clone()));
+        let Ok(scene) = GameScene::load(assets, level) else {
+            continue;
+        };
+
+        // Что говорит КОЛОНКА -- собирается из тел, а не из слова записи.
+        let mut want_enemy: Vec<usize> = Vec::new();
+        let mut want_civilian: Vec<usize> = Vec::new();
+        let mut want_player: Vec<usize> = Vec::new();
+        for (number, placement) in scene.bodies() {
+            if placement.section == Section::Traders {
+                // `[ДИЗ 0x54DAE1: push 8]` -- литерал, колонка у торговцев пуста.
+                want_civilian.push(number);
+                continue;
+            }
+            match placement.team.as_str() {
+                "enemy" => want_enemy.push(number),
+                "civilian" => want_civilian.push(number),
+                "player" => want_player.push(number),
+                _ => {}
+            }
+        }
+        assert!(
+            !want_enemy.is_empty(),
+            "{level}: врагов в колонке нет -- маска 0x02 мерила бы пустоту"
+        );
+        assert!(
+            !want_civilian.is_empty(),
+            "{level}: гражданских и торговцев нет -- мутация «всем ставим 2» не различалась бы"
+        );
+
+        let walked = |mask: u8| -> Vec<usize> {
+            scene
+                .entities()
+                .walk(ANY_KIND, u32::from(mask), ANY_PLACE)
+                .map(|(slot, _)| slot)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            walked(TEAM_ENEMY),
+            want_enemy,
+            "{level}: маска 0x02 выдала не ровно тех, у кого в колонке `enemy`"
+        );
+        assert_eq!(
+            walked(TEAM_CIVILIAN),
+            want_civilian,
+            "{level}: маска 0x08 выдала не ровно гражданских и торговцев"
+        );
+        if !want_player.is_empty() {
+            assert_eq!(
+                walked(TEAM_PLAYER_SQUAD),
+                want_player,
+                "{level}: маска 0x04 выдала не ровно тела со стороной `player`"
+            );
+        }
+
+        // ⭐ Маска `0x0A` -- «стороны 2 И 8» разом: ровно те две, у кого у оригинала бывает
+        // подкоманда (три обхода задачи `N3`). Проверяется отдельно, потому что байтовое
+        // пересечение `test [ecx+4],bl` -- ровно то место, где «маска по полному слову» дала бы
+        // другой ответ.
+        let mut both = want_enemy.clone();
+        both.extend(want_civilian.iter().copied());
+        both.sort_unstable();
+        assert_eq!(
+            walked(TEAM_ENEMY | TEAM_CIVILIAN),
+            both,
+            "{level}: маска 0x0A выдала не объединение сторон 2 и 8"
+        );
+
+        // ...и ни одна сторона не пересекается с другой: младший байт переписывается ЦЕЛИКОМ
+        // (`[ДИЗ 0x51FDFD: not eax; 0x51FDFF: and eax,ecx]`), а не дополняется битом.
+        for (left, right) in [
+            (TEAM_ENEMY, TEAM_CIVILIAN),
+            (TEAM_ENEMY, TEAM_PLAYER_SQUAD),
+            (TEAM_CIVILIAN, TEAM_PLAYER_SQUAD),
+            (TEAM_CREATED, TEAM_ENEMY),
+        ] {
+            let a = walked(left);
+            let b = walked(right);
+            assert!(
+                !a.iter().any(|slot| b.contains(slot)),
+                "{level}: тело попало под обе маски {left:#04x} и {right:#04x} разом"
+            );
+        }
+    }
 }
 
 /// ⭐ **`R5f`: РАССЫЛКА реплик слушает маску на СВОЁМ пути, а не только у общей двери.**
