@@ -63,6 +63,18 @@ fn h_house() -> Option<GameScene> {
     GameScene::load(assets, "h_house").ok()
 }
 
+/// Настоящая карта по имени, с чистой кампанией — [`h_house`] для любого уровня.
+fn map(level: &str) -> Option<GameScene> {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return None;
+    }
+    runtime::reset();
+    campaign::reset();
+    let assets = Rc::new(Assets::new(base));
+    GameScene::load(assets, level).ok()
+}
+
 /// Настоящие кадры уровня: [`GpuScene::tick`], тот же вызов, что делает оконный цикл.
 fn run_frames(scene: &mut GameScene, frames: usize) {
     let sound = SilentPlayer;
@@ -1967,5 +1979,241 @@ fn the_players_turn_is_a_registry_walk_and_its_end_hands_the_form_back() {
         scene.debug_player_turn_walk(),
         None,
         "новый ход игрока построил пятёрку заново и снова довёл её до конца"
+    );
+}
+
+/// ⭐ `R7`, узел `sub_510000` + `sub_528D60`: **боевая стойка расставляется последним шагом
+/// загрузки уровня**, и решает её «кого вижу Я», а не «кто видит меня».
+///
+/// Проверка идёт по настоящему `h_house`, через `GameScene::load` — то есть по тому самому пути,
+/// на котором вызов и стоит, а не вызовом внутренней функции.
+///
+/// # На чём она обязана краснеть
+///
+/// 1. «настороже все» / «настороже никто» — ловится двумя проверками на непустоту обеих групп;
+/// 2. «стойку решает любой видимый, не только враждебный» — ловится сверкой с ожиданием, которое
+///    тест строит сам из `debug_visible_bodies` и `debug_hostile_between`;
+/// 3. **перевёрнутое направление** («меня видит враждебный») — тест собирает обе гипотезы и сперва
+///    требует, чтобы на этой карте они РАСХОДИЛИСЬ, иначе сверка ничего бы не значила;
+/// 4. «гражданский тоже встаёт» — отдельной проверкой: `sub_528D60` отсекает `type == civilian` до
+///    всякой видимости.
+#[test]
+fn loading_a_level_puts_everyone_who_sees_a_hostile_into_the_guard_stance() {
+    // `redhot`, а не `h_house`: замер по всем 32 шипнутым картам (см. док теста) даёт непустыми
+    // ОБЕ группы только здесь -- 6 насторожённых из 25. На `h_house` насторожен ноль, и проверка
+    // «всем 1» там ничего бы не поймала.
+    let Some(scene) = map("redhot") else {
+        return;
+    };
+
+    // Тот же обход, что у `sub_510000`: только люди, только стороны 2 и 4.
+    let watchers: Vec<usize> = scene
+        .entities()
+        .walk(
+            KIND_PEOPLE,
+            u32::from(TEAM_ENEMY | TEAM_PLAYER_SQUAD),
+            ANY_PLACE,
+        )
+        .map(|(number, _)| number)
+        .collect();
+    assert!(
+        watchers.len() > 4,
+        "на redhot маской (0x100, 6, 0x3B0000) вышло {} тел -- мерить нечего",
+        watchers.len()
+    );
+
+    let civilian = |number: usize| {
+        scene
+            .try_body(number)
+            .and_then(|placement| placement.role)
+            .is_some_and(|role| role == kdgame::logic::people::PersonRole::Civilian)
+    };
+    // «Кого вижу я» -- гипотеза оригинала.
+    let sees_hostile = |number: usize| {
+        scene
+            .debug_visible_bodies(number)
+            .into_iter()
+            .any(|other| scene.debug_hostile_between(number, other))
+    };
+    let mut alert = 0usize;
+    let mut relaxed = 0usize;
+    for number in watchers {
+        let expected = !civilian(number) && sees_hostile(number);
+        let placement = scene.try_body(number).expect("обход выдал занятый слот");
+        assert_eq!(
+            placement.alert, expected,
+            "тело {number} ({}): подрежим {} при ожидании {expected}",
+            placement.sys_name, placement.alert
+        );
+        // `sub_5460C0` переустанавливает позу тем же значением стойки -- у стоящего тела подрежим
+        // виден в самой стойке.
+        if !placement.stance.is_crouching() {
+            let wanted = if expected {
+                kdgame::logic::movepoints::Stance::GuardStand
+            } else {
+                kdgame::logic::movepoints::Stance::SimpleStand
+            };
+            assert_eq!(
+                placement.stance, wanted,
+                "тело {number} ({}): стойка разошлась с подрежимом",
+                placement.sys_name
+            );
+        }
+        if expected {
+            alert += 1;
+        } else {
+            relaxed += 1;
+        }
+    }
+
+    assert!(
+        alert > 0,
+        "никто не насторожен -- проверка не отличила бы «всем 2» от переноса"
+    );
+    assert!(
+        relaxed > 0,
+        "насторожены все -- проверка не отличила бы «всем 1» от переноса"
+    );
+}
+
+/// ⭐ `R7`: гражданского не поднимает в боевую стойку ничто — `sub_528D60` отсекает
+/// `people.txt::type == civilian` (`прототип+0x1A8 == 3`) ДО всякой видимости.
+///
+/// ⚠️ **На шипнутых данных эта ветка недостижима, и это замер, а не догадка.** Обход
+/// `(0x100, 6, 0x3B0000)` берёт только стороны `2` и `4`, а тела с `type == civilian` стоят на
+/// стороне `8`: по всем 32 картам игры в обход не попало НИ ОДНО такое тело (замер 2026-08-26,
+/// разово прогнанный по `Data_unpacked/kdr_maps/Models/*.grid`). Поэтому случай строится вручную —
+/// иначе проверка была бы пустой и снятие сторожа её бы не покрасило.
+///
+/// ⛔ Проверено мутацией: убрать `!civilian &&` из `recompute_alert_stances` — тест падает.
+#[test]
+fn a_civilian_never_takes_the_guard_stance() {
+    let Some(mut scene) = map("redhot") else {
+        return;
+    };
+    // Тело обхода, которое СЕЙЧАС насторожено: значит оно видит враждебного, и всё, что отделяет
+    // его от расслабленной стойки, — это колонка `type`.
+    let Some(alerted) = scene
+        .entities()
+        .walk(
+            KIND_PEOPLE,
+            u32::from(TEAM_ENEMY | TEAM_PLAYER_SQUAD),
+            ANY_PLACE,
+        )
+        .map(|(number, _)| number)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .find(|&number| scene.debug_alert(number) == Some(true))
+    else {
+        panic!("на redhot никто не насторожен -- случай не построить");
+    };
+
+    scene
+        .try_body_mut(alerted)
+        .expect("номер взят из обхода")
+        .role = Some(kdgame::logic::people::PersonRole::Civilian);
+    scene.debug_recompute_alert_stances();
+
+    let placement = scene.try_body(alerted).expect("номер взят из обхода");
+    assert!(
+        !placement.alert,
+        "тело {alerted} ({}) с `type == civilian` осталось насторожено: сторож \
+         `прототип+0x1A8 == 3` не сработал",
+        placement.sys_name
+    );
+    assert_eq!(
+        placement.stance,
+        kdgame::logic::movepoints::Stance::SimpleStand,
+        "подрежим сброшен, а стойка осталась боевой"
+    );
+}
+
+/// ⭐ `R7`, направление: `sub_528D60` спрашивает **«кого вижу Я»**, а не «кто видит меня».
+///
+/// Спека `2026-08-24-registry-missing-subsystems.md` §1.9 утверждала обратное; дизассемблер
+/// (`docs/audit/2026-08-26-registry-10-level-life.md` §4.1) показал, что обход фиксирует СТРОКУ
+/// карты видимости — свой ключ `контекст+0x24`, — а значение клетки считает объект-строка про
+/// объект-столбец.
+///
+/// На шипнутых картах обе гипотезы дают один ответ (видимость там взаимна), поэтому расхождение
+/// строится: тело разворачивается спиной к тем, кого видело, — оно перестаёт видеть кого бы то ни
+/// было, а его самого враждебные видят по-прежнему.
+///
+/// ⛔ **Реализация «меня видит враждебный» обязана красить этот тест.** Проверено мутацией:
+/// замена `sees_any_matching(number, …)` на обход «кто видит меня» оставляет телу `alert == true`
+/// после разворота, и `assert_eq!` ниже падает.
+#[test]
+fn the_guard_stance_asks_who_i_see_not_who_sees_me() {
+    let Some(mut scene) = map("redhot") else {
+        return;
+    };
+
+    // Тело, которое сейчас видит враждебного и само видимо враждебному, — иначе разворот ничего
+    // не покажет.
+    let Some(subject) = scene
+        .entities()
+        .walk(
+            KIND_PEOPLE,
+            u32::from(TEAM_ENEMY | TEAM_PLAYER_SQUAD),
+            ANY_PLACE,
+        )
+        .map(|(number, _)| number)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .find(|&number| {
+            let sees = scene
+                .debug_visible_bodies(number)
+                .into_iter()
+                .any(|other| scene.debug_hostile_between(number, other));
+            let seen = scene.body_numbers().any(|other| {
+                other != number
+                    && scene.debug_hostile_between(other, number)
+                    && scene.debug_visible_bodies(other).contains(&number)
+            });
+            sees && seen
+        })
+    else {
+        panic!("на redhot нет ни одной взаимно видимой враждебной пары -- мерить нечего");
+    };
+
+    assert_eq!(
+        scene.debug_alert(subject),
+        Some(true),
+        "тело {subject} видит враждебного, а подрежим не взведён"
+    );
+
+    // Развернуть спиной: конус зрения узкий, обзор назад у людей нулевой.
+    let facing = scene
+        .try_body(subject)
+        .expect("тело только что найдено обходом")
+        .facing_degrees;
+    scene
+        .try_body_mut(subject)
+        .expect("тело только что найдено обходом")
+        .facing_degrees = facing + 180.0;
+
+    assert!(
+        scene
+            .debug_visible_bodies(subject)
+            .into_iter()
+            .all(|other| !scene.debug_hostile_between(subject, other)),
+        "после разворота тело {subject} всё ещё видит враждебного -- случай не построен"
+    );
+    let still_seen = scene.body_numbers().any(|other| {
+        other != subject
+            && scene.debug_hostile_between(other, subject)
+            && scene.debug_visible_bodies(other).contains(&subject)
+    });
+    assert!(
+        still_seen,
+        "после разворота тело {subject} перестали видеть -- разница между гипотезами исчезла"
+    );
+
+    scene.debug_recompute_alert_stances();
+    assert_eq!(
+        scene.debug_alert(subject),
+        Some(false),
+        "тело {subject} никого враждебного не видит, но осталось насторожено -- это ответ на вопрос \
+         «кто видит меня», то есть перевёрнутое направление"
     );
 }

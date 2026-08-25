@@ -122,10 +122,10 @@
 //! [`mp_per_hex`] and `level::scene` of [`route_cost`]/[`set_gait`]/[`set_stance`]; the rest waits
 //! for whichever milestone adds live facing state. [`Gait::Run`] LEFT this list in M5.8 (see
 //! [`set_gait`]) and [`Stance::Crouch`]/[`stance_change_cost`]/[`can_crouch`] in M5.9 (see
-//! [`set_stance`]). [`Stance::GuardStand`] is the one posture left with no live producer: the
-//! original reaches it through `sub_545FC0`'s `(*(this+13) != 2) + 1` sub-mode, and this port has
-//! no live `GraphHuman+52` "alertness" field to make that expression ever pick `2` (`set_stance`'s
-//! own doc).
+//! [`set_stance`]). ⭐ [`Stance::GuardStand`] LEFT it in `R7`: живое поле `GraphHuman+52` у порта
+//! теперь есть (`crate::level::scene::PopulationPlacement::alert`), а пишет его пересчёт боевой
+//! стойки последним шагом загрузки уровня
+//! (`crate::level::scene::GameScene::recompute_alert_stances`).
 
 use super::inventory::{self, ContainerContents, ItemInstance};
 use super::item_sets::ItemSets;
@@ -321,8 +321,9 @@ fn worn_armor_suit<'a>(name: &str, items: &'a ItemTables, sets: &ItemSets) -> Op
 ///   clip-count term alone would let it run, and the class term is what keeps this port and
 ///   `sub_514A70` agreeing. `police_dept` record 42 (`bik14`, `white_wolf_normal`) is a real
 ///   shipped body that exercises exactly this.
-/// * `big_rat.txt`'s `Guard Stand` block blanks only `Rocket`, for the same reason — unreachable
-///   until a live `GuardStand` posture exists.
+/// * `big_rat.txt`'s `Guard Stand` block blanks only `Rocket`, for the same reason. ⭐ `R7`: живая
+///   поза `GuardStand` появилась (`crate::level::scene::GameScene::recompute_alert_stances`), так
+///   что этот случай перестал быть недостижимым.
 /// * `mortimer.txt`'s `Sit` block, whose `Run` row is filled ONLY under `Grenade` — live since
 ///   M5.9, and the corpus test `mortimer_can_only_run_crouched_with_a_grenade` is what pins it.
 ///

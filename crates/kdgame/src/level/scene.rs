@@ -1800,12 +1800,29 @@ pub struct PopulationPlacement {
     /// ([`crate::logic::turn::begin_turn_mp_restore`] does not touch it) -- the original keeps both
     /// fields across turns and writes them to the save.
     ///
-    /// **`GuardStand` is unreachable in this port.** The original picks between the two standing
-    /// sub-modes with `sub_545FC0`'s `(*(this+13) != 2) + 1`, reading `GraphHuman+52` (alertness),
-    /// which nothing here models; every stand-up therefore lands on `SimpleStand`, the value that
-    /// expression yields for the constructor's own default. Recorded in
+    /// ⭐ **`R7`: `GuardStand` больше НЕ недостижим** — его производитель есть, это
+    /// [`Self::alert`] (`GraphHuman+52`), а решает его `sub_528D60`. Прежняя запись здесь гласила
+    /// «`GuardStand` unreachable in this port»; она снята вместе с записью в
     /// `oracle/KNOWN_DIVERGENCES.md`.
     pub stance: crate::logic::movepoints::Stance,
+    /// ⭐ **`R7`: `GraphHuman+52`, «подрежим стояния»** — `true` ≙ `1` («вижу враждебного»),
+    /// `false` ≙ `2` («никого не вижу»).
+    ///
+    /// `[ДИЗ 0x5460C0]` — единственный писатель поля, семь инструкций: `mov [ecx+0x34], eax`,
+    /// затем переустановка стойки старым значением `[ecx+0x30]`. `[ДИЗ 0x546024..0x546032]` —
+    /// единственный читатель: `cmp [edi+0x34], 2; setne al; inc eax`, то есть поза `2`
+    /// ([`crate::logic::movepoints::Stance::GuardStand`]) при подрежиме `1` и поза `1`
+    /// ([`crate::logic::movepoints::Stance::SimpleStand`]) при `2`.
+    ///
+    /// ⛔ **Отдельным полем — потому что у оригинала это отдельное поле.** У движка присед лежит
+    /// в `GraphHuman+48`, а подрежим в `+52`, и присевшему телу подрежим всё равно пишут: он
+    /// проявится, когда тело встанет. У порта [`Self::stance`] слил оба в один перечислимый тип,
+    /// поэтому подрежим и хранится рядом, а не выводится из стойки.
+    ///
+    /// Кто пишет: [`GameScene::recompute_alert_stances`] ≙ `sub_510000` + `sub_528D60`.
+    /// `false` при расстановке — так ведёт себя свежий `GraphHuman` (`sub_545720` кладёт в `+52`
+    /// литеральную `2`).
+    pub alert: bool,
     /// M5.9: `sub_514AF0`'s (`canCrouch`) only input -- whether this body's `body` slot holds an
     /// armour whose `armors.txt` `suit` column reads `scuba`
     /// ([`crate::logic::movepoints::wears_scuba`]). Kept as its own field, rather than recomputed,
@@ -2013,6 +2030,18 @@ pub struct PopulationPlacement {
     /// Empty for a body with no faction at all -- civilians, whose `ai.txt` rows say `none` and
     /// whom `alignment.txt` never mentions. An empty subteam is nobody's enemy.
     pub subteam: String,
+    /// ⭐ **`R7`: колонка `type` файла `people.txt`** — снимок строки тела, `None` для техники и
+    /// торговцев (их в `people.txt` нет вовсе).
+    ///
+    /// Читает её ровно одно место — [`GameScene::recompute_alert_stances`]: `sub_528D60` начинается
+    /// со сторожа `прототип+0x1A8 == 3`, а тройка — это `civilian`
+    /// (`[ПСК 0x5134B0]`: `none 0`, `hero 1`, `enemy 2`, `civilian 3`, `antihero 4`,
+    /// `questholder 5`).
+    ///
+    /// ⚠️ У [`crate::logic::people::PersonRole`] шестого значения (`questholder`) нет — в 166
+    /// шипнутых строках оно не встречается и уходит в `Unknown`. Здесь это ненаблюдаемо: сторож
+    /// сравнивает ровно с тройкой.
+    pub role: Option<crate::logic::people::PersonRole>,
     /// M7.2: the behaviour its `ai.txt` row names (`patrol`, `fixed`, `randomNPC(4)`, ...).
     ///
     /// ⚠️ Carried, logged and NOT yet acted on: [`crate::logic::ai_turn`] runs ONE leaf shape for
@@ -3936,6 +3965,18 @@ impl GameScene {
         scene.resync_combat_mode_silently();
         scene.pump_turn_ring();
         scene.select_on_level_entry();
+        // ⭐ `R7`, узел 1 из шести: `[ДИЗ 0x50C87C]` — ПОСЛЕДНИЙ содержательный шаг загрузки
+        // уровня, прямо перед установкой полосы в 100 %:
+        //
+        // ```text
+        // 0x50c87c  call 0x510000    ; боевая стойка всем людям сторон 2 и 4
+        // 0x50c881  call 0x50dbc0    ; очки хода всем записям
+        // 0x50c886  push 0 / push 3 / call 0x50f780   ; событие 3 каждой записи
+        // 0x50c8b6  mov dword [esp], 0x3f800000       ; полоса = 100 %
+        // ```
+        //
+        // Порядок здесь тот же; соседние два узла — задачи того же `R7`, они встанут следом.
+        scene.recompute_alert_stances();
         // ⭐ **U8** ≙ шаг 4 «Старта уровня» `sub_402990`: слот 8 мира -> `PoLGameLevel` слот 4 =
         // `sub_420A50`. Он стоит ПОСЛЕ всей загрузки, и здесь тоже: активация тратит жребии
         // общего `rand()` (выбор имени зацикленному, разброс старта каждому), а до неё их тратит
@@ -12731,6 +12772,128 @@ impl GameScene {
             .is_enemy(alignment::PLAYER_FACTION, &placement.subteam)
     }
 
+    /// ⭐ **`R7`: `sub_5767A0` — враждебны ли ДВОЕ**, а не «враждебен ли игроку»
+    /// ([`Self::is_hostile_to_player`] — тот же вопрос с зашитой стороной `4`).
+    ///
+    /// `[ПСК 0x5767A0]` ключ каждой из двух сторон выбирается по её младшему байту
+    /// (`sub_516670`), одинаково для обеих:
+    ///
+    /// * сторона `4` — литеральная строка `"player"` (`0x5767A0` строит её на стеке дважды, по
+    ///   разу на аргумент);
+    /// * сторона `2` — имя подкоманды; **подкоманды нет — сразу `false`**, ветка `return false`
+    ///   стоит прямо в разборе аргумента;
+    /// * сторона `8` — имя подкоманды, а при её отсутствии сущность уходит в персональную карту
+    ///   обид (`EnemyDetector+0x44`);
+    /// * всё прочее (техника с `team none`, торговцы) ключа не получает вовсе.
+    ///
+    /// ⛔ **Три из четырёх карт отношений порт не держит, и это названо, а не спрятано.** У
+    /// `EnemyDetector` их четыре: фракция↔фракция (`this+10`), фракция↔сущность (`this+17`),
+    /// сущность↔фракция (`this+20`), сущность↔сущность (`this+23`). Порт разбирает только первую
+    /// (`alignment.txt`, [`crate::logic::alignment`]), а персональные обиды на свежей карте пусты
+    /// — ровно то же основание уже записано у [`Self::is_hostile_to_player`]. Здесь вызов идёт
+    /// СРАЗУ ПОСЛЕ расстановки, где обидам взяться неоткуда.
+    ///
+    /// Направление одностороннее и не симметризуется — так же, как у
+    /// [`crate::logic::alignment::Alignment::is_enemy`].
+    #[must_use]
+    fn hostile_between(&self, subject: usize, other: usize) -> bool {
+        let (Some(subject), Some(other)) = (self.try_body(subject), self.try_body(other)) else {
+            return false;
+        };
+        if subject.is_gone() || other.is_gone() {
+            return false;
+        }
+        let key = |placement: &PopulationPlacement| match turn::side_of_team(&placement.team) {
+            Some(turn::Side::Player) => Some(alignment::PLAYER_FACTION.to_owned()),
+            Some(turn::Side::Enemy | turn::Side::Civilian) => {
+                (!placement.subteam.is_empty()).then(|| placement.subteam.clone())
+            }
+            _ => None,
+        };
+        let (Some(subject), Some(other)) = (key(subject), key(other)) else {
+            return false;
+        };
+        self.alignment.is_enemy(&subject, &other)
+    }
+
+    /// ⭐ **`R7`: `sub_510000` + `sub_528D60` — боевая стойка последним шагом загрузки.**
+    ///
+    /// `[ДИЗ 0x510009..0x51004C]` обход `(0x100, 6, 0x3B0000)`: **только люди** и **только стороны
+    /// `2` и `4`** (маска `6` побитовая — «обе действующие»), у каждого слот `5` («привести к
+    /// человеку»), затем `sub_528D60(человек, 0)`; ноль второго аргумента значит «никого из
+    /// наблюдателей не исключать».
+    ///
+    /// `sub_528D60` (`[ДИЗ 0x528D60..0x528E63]`) решает так:
+    ///
+    /// 1. `people.txt::type == civilian` (прототип `+0x1A8 == 3`, нумерация снята с парсера
+    ///    `0x5134B0`: `none 0`, `hero 1`, `enemy 2`, `civilian 3`, `antihero 4`, `questholder 5`)
+    ///    — подрежим `2` сразу, никакой видимости не спрашивая;
+    /// 2. иначе обход СВОЕЙ СТРОКИ карты видимости с фильтром «значение `1`», то есть всех,
+    ///    **кого этот человек видит**; для каждого — `sub_5767A0`, «враждебны ли»
+    ///    ([`Self::hostile_between`]); первое совпадение даёт подрежим `1` и обрывает обход;
+    /// 3. обход исчерпан — подрежим `2`.
+    ///
+    /// ⛔ **Направление обхода перевёрнуто в спеке** `2026-08-24-registry-missing-subsystems.md`
+    /// §1.9 («видит ли эту сущность хоть кто-то»). Ключи таблицы: `контекст+0x24` — строка,
+    /// `контекст+0x20` — столбец, значение клетки считает объект-строка про объект-столбец
+    /// (`[ДИЗ 0x554F60]`), а обход фиксирует строку. Разбор —
+    /// `docs/audit/2026-08-26-registry-10-level-life.md` §4.1.
+    ///
+    /// ⚠️ **Карта видимости `dword_70FE60` — это КЭШ, и порт его не заводит.** Её клетки считают
+    /// `sub_5800B0`/`sub_5801B0`, которые порт уже перенёс ([`crate::logic::vision`]), поэтому
+    /// здесь тот же вопрос задаётся живьём через [`Self::sees_any_matching`]. Наблюдаемая разница
+    /// одна: у оригинала стойка считается по снимку карты на момент вызова, у порта — по
+    /// состоянию мира. Записано в `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// Присед не трогается: у движка присед живёт в `GraphHuman+48`, а подрежим в `+52`
+    /// ([`PopulationPlacement::alert`]), и присевшему подрежим пишут точно так же.
+    fn recompute_alert_stances(&mut self) {
+        let watchers: Vec<usize> = self
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_ENEMY | registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .collect();
+        for number in watchers {
+            let civilian = self.try_body(number).is_some_and(|placement| {
+                placement.role == Some(crate::logic::people::PersonRole::Civilian)
+            });
+            let alert = !civilian
+                && self.sees_any_matching(number, |other| self.hostile_between(number, other));
+            self.set_alert(number, alert);
+        }
+    }
+
+    /// Записать подрежим одному телу и, если оно стоит, привести стойку в согласие с ним —
+    /// `[ДИЗ 0x5460C0]`: `mov [ecx+0x34], eax`, следом `sub_545FC0(this, [ecx+0x30])`, то есть
+    /// стойка переустанавливается ПРЕЖНИМ значением, а меняет её именно подрежим.
+    ///
+    /// `[ДИЗ 0x546024..0x546032]` — та самая переустановка: `cmp [edi+0x34], 2; setne al; inc eax`.
+    /// Подрежим `1` даёт позу `2` ([`movepoints::Stance::GuardStand`]), `2` — позу `1`
+    /// ([`movepoints::Stance::SimpleStand`]); у присевшего (`+0x30 == 1`) ветка стойки другая, и
+    /// поза не пересобирается вовсе.
+    fn set_alert(&mut self, index: usize, alert: bool) {
+        let Some(placement) = self.try_body_mut(index) else {
+            return;
+        };
+        placement.alert = alert;
+        if placement.stance.is_crouching() {
+            return;
+        }
+        let stance = if alert {
+            movepoints::Stance::GuardStand
+        } else {
+            movepoints::Stance::SimpleStand
+        };
+        if placement.stance == stance {
+            return;
+        }
+        placement.stance = stance;
+    }
+
     /// `sub_5C38F0` -- **does a body hostile to the player's faction exist on this level**, i.e.
     /// is combat mode on ([`Self::combat_mode`]'s own doc for what that gates).
     ///
@@ -12768,6 +12931,40 @@ impl GameScene {
     #[must_use]
     pub fn combat_mode(&self) -> bool {
         self.combat_mode
+    }
+
+    /// ⭐ `R7` тестовый шов: прогнать пересчёт боевых стоек ещё раз
+    /// ([`Self::recompute_alert_stances`]).
+    ///
+    /// У оригинала пересчёт стоит один раз, на загрузке, поэтому живого второго вызывающего у него
+    /// нет и выдумывать его нельзя. Шов нужен проверке направления: она разворачивает тело и
+    /// спрашивает, что изменилось.
+    pub fn debug_recompute_alert_stances(&mut self) {
+        self.recompute_alert_stances();
+    }
+
+    /// ⭐ `R7` тестовый шов: подрежим тела ([`PopulationPlacement::alert`], `GraphHuman+52`).
+    #[must_use]
+    pub fn debug_alert(&self, index: usize) -> Option<bool> {
+        self.try_body(index).map(|placement| placement.alert)
+    }
+
+    /// ⭐ `R7` тестовый шов: кого тело видит СЕЙЧАС ([`Self::visible_bodies`]).
+    ///
+    /// Нужен проверке направления: пересчёт стойки спрашивает «кого вижу я», и отличить это от
+    /// «кто видит меня» можно только собрав обе стороны отношения снаружи. Адреса оригинала здесь
+    /// нарочно не цитируются — они стоят у [`Self::recompute_alert_stances`], а повтор завёл бы
+    /// вторую запись реестра соответствий без вызывающих (инвариант 4 `HANDOFF.md`).
+    #[must_use]
+    pub fn debug_visible_bodies(&self, index: usize) -> Vec<usize> {
+        self.visible_bodies(index).unwrap_or_default()
+    }
+
+    /// ⭐ `R7` тестовый шов: враждебен ли `subject` к `other` ([`Self::hostile_between`] — там же
+    /// адреса и разбор).
+    #[must_use]
+    pub fn debug_hostile_between(&self, subject: usize, other: usize) -> bool {
+        self.hostile_between(subject, other)
     }
 
     /// M5.7 test/capture seam: PINS [`Self::combat_mode`] to a chosen value, the same "supply the
@@ -24058,6 +24255,10 @@ fn load_population(
                     .people
                     .get(&body.person)
                     .map_or(0, |person| person.rank),
+                // ⭐ `R7`: колонка `type` — снимок по той же причине, что `sight`/`movement`:
+                // таблицы закрываются, когда `load_population` возвращает управление, а
+                // `recompute_alert_stances` спрашивает роль на каждом пересчёте.
+                role: people.people.get(&body.person).map(|person| person.role),
                 // ⭐ V1c: см. `PopulationPlacement::cannot_dismiss`. Тело не из `people.txt`
                 // (техника, торговец) остаётся `false`, то есть «выгнать можно» — и попадает в ту
                 // же категорию, что герои. В отряд оно всё равно не вступает.
@@ -24122,6 +24323,10 @@ fn load_population(
                 // M5.9: how a freshly constructed `GraphHuman` behaves -- walk / stand / Simple
                 // (`movepoints::Stance`'s doc: `sub_545720` writes 0/0/2, readers test `== 1`).
                 stance: movepoints::Stance::SimpleStand,
+                // ⭐ `R7`: подрежим свежего `GraphHuman` -- литеральная `2` из `sub_545720`,
+                // то есть «никого не вижу». Настоящее значение придёт последним шагом загрузки,
+                // из `GameScene::recompute_alert_stances`.
+                alert: false,
                 // M5.9: read here, from the tables this function still has open, because
                 // `can_crouch`/`can_run` both need it long after they are dropped
                 // (`PopulationPlacement::wears_scuba`'s own doc). A vehicle/trader wears no armour

@@ -2691,13 +2691,23 @@ stance-dependent `can_run` verdict**.
   (`game.button.run`/`game.button.sit`, `Scripts/Interface/Game.txt`) and recon found nothing in
   `Scripts/Interface/*.txt` binding a key to either. `KeyC` was left deliberately unbound by M5.8
   for exactly this. It acts on the SELECTED body, which is what the original's button does.
-- **`GuardStand` is unreachable, on purpose and with a stated reason.** `sub_545FC0` picks between
-  the two standing sub-modes with `(*(this+13) != 2) + 1`, i.e. off `GraphHuman+52` ("alertness"),
-  which this port models nowhere — so every stand-up in this port lands on `SimpleStand`, the value
-  that expression yields for a freshly constructed body. Both standing sub-modes cost the same (`0`
-  to cross between them) and price the same hex, so the only thing missing is which animation block
-  a standing body idles in. `movepoints::Stance::GuardStand` stays in the enum and stays tested,
-  with no live producer.
+- ⭐ **`R7`: `GuardStand` ДОСТИЖИМ — запись «unreachable, on purpose» снята 2026-08-26.**
+  Производитель нашёлся там, где его и не искали: `sub_510000` + `sub_528D60`, последний
+  содержательный шаг загрузки уровня (`[ДИЗ 0x50C87C]`). Он пишет `GraphHuman+52` — `1`, если тело
+  само видит кого-то, к кому враждебно, иначе `2`, — а `sub_545FC0` превращает подрежим в позу
+  (`GameScene::recompute_alert_stances`, `PopulationPlacement::alert`). Прежняя запись гласила, что
+  «этот порт не моделирует alertness нигде», и это перестало быть правдой.
+- **Карта видимости оригинала (`dword_70FE60`) не переносится — порт спрашивает видимость живьём.**
+  У движка «кто кого видит» лежит разреженной таблицей «смотрящий × цель → `1`/`2`», строки и
+  столбцы которой заводит покадровая синхронизация (`sub_517360`), а клетки считают `sub_5800B0`/
+  `sub_5801B0` — те самые функции, что порт уже перенёс в `logic::vision`. Переносится ПРАВИЛО,
+  а не хранение: `recompute_alert_stances` задаёт тот же вопрос напрямую. Наблюдаемая разница одна
+  — оригинал решает стойку по снимку карты на момент вызова, порт по состоянию мира; на загрузке,
+  где карта только что построена, разницы нет вовсе. Разбор — `docs/audit/2026-08-26-registry-10-level-life.md` §4.
+- **Сторож «`type == civilian` не встаёт в боевую стойку» перенесён, но на шипнутых данных
+  недостижим.** Обход `(0x100, 6, 0x3B0000)` берёт стороны `2` и `4`, а тела с `type == civilian`
+  стоят на стороне `8`: замер по всем 32 картам игры (2026-08-26) не нашёл в обходе ни одного
+  такого тела. Проверка `a_civilian_never_takes_the_guard_stance` строит случай вручную.
 - **A crouched body whose species has a blank `Sit` block keeps its STANDING idle clips**, instead
   of playing nothing. `StancePools::stay` is every other action's fallback and must be non-empty
   (`GpuError::EmptyClipPool` validates that at build time), and whole shipped species leave the
@@ -6127,8 +6137,9 @@ alignment(samlee,player,enemy)` снимал бы у игрока 500 опыта
 `[ДАН]` таблица по VA `0x70AAD8` (36 байт, три строки по три dword'а) даёт `walk = (2, 2, 2)`,
 `run = (2, 1, 2)`, `crawl = (1, 2, 2)`. Третий столбец (`dword_70AAE0` → `sub_5460C0` →
 `GraphHuman+52`, «подрежим стойки») везде `2`, и это же значение пишет конструктор `sub_545720`.
-У порта поля `+52` нет вовсе (`movepoints::Stance::GuardStand` не имеет живого производителя —
-её собственный doc), так что воспроизводить нечего: значение не меняется ни у одной из трёх строк.
+⭐ **`R7`, 2026-08-26: поле `+52` у порта появилось** (`PopulationPlacement::alert`), но вывод не
+изменился — третий столбец таблицы походок везде `2`, то есть смена походки подрежим НЕ трогает.
+Пишет его другой узел, пересчёт боевой стойки на загрузке.
 ### ⚠️ `camfocus(X)` не отдаёт ТРУП первым способом резолва — это ВЫВОД, а не замер
 
 `[ПСК]` `sub_5C6A50` обходит реестр сущностей итератором `sub_5205F0(reg, it, 0x700, 0xFF, …)`.
