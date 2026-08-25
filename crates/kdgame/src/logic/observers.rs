@@ -175,18 +175,6 @@ impl ObserverId {
 pub struct EntityEvent(u16);
 
 impl EntityEvent {
-    /// **`4` — параметры ОБЗОРА изменились** (дальность и угол зрения).
-    ///
-    /// ⛔ Отправителя у порта нет, и это названо вслух. Имя заведено потому, что `4` — второй код
-    /// пары, на которую `sub_585690` (`PlayerTeamSpectator`) подписывает ОДНОГО наблюдателя двумя
-    /// вызовами (`4` и `5`); на этой паре и держится проверка отписки по личности, свойство 1
-    /// доки модуля.
-    ///
-    /// ⚠️ То же число `4` есть и в словаре шины МЕНЕДЖЕРА, где означает «тело снято с уровня»
-    /// (`sub_5C6960`). Держит их врозь система типов, а не проверка: [`EntityEvent`] и
-    /// [`ManagerEvent`] — разные типы, и ни одна шина не примет чужой код.
-    pub const VISION_PARAMS_CHANGED: Self = Self(4);
-
     /// **`5` — выбывание завершено**: шлётся ПОСЛЕ стратегии гибели и ПЕРЕД снятием записи,
     /// `[ДИЗ 0x518C1D: push 5]`.
     pub const RETIRED: Self = Self(5);
@@ -735,8 +723,10 @@ mod tests {
     #[test]
     fn one_unsubscribe_takes_every_subscription_of_that_observer() {
         let mut bus: ObserverBus<EntityEvent> = ObserverBus::new();
-        // Ровно то, что делает `sub_585690`: два кода, один наблюдатель, одна сущность.
-        bus.subscribe(A, EntityEvent::VISION_PARAMS_CHANGED);
+        // Ровно то, что делает `sub_585690` (`PlayerTeamSpectator`): два кода, один наблюдатель,
+        // одна сущность. Код `4` («параметры обзора изменились») имени здесь не заведено: порт его
+        // не шлёт ниоткуда, а имя без отправителя — мёртвая запись в реестре соответствий.
+        bus.subscribe(A, code(4));
         bus.subscribe(A, EntityEvent::RETIRED);
         bus.subscribe(B, EntityEvent::RETIRED);
         assert_eq!(bus.len(), 3);
@@ -750,7 +740,7 @@ mod tests {
         );
         assert_eq!(bus.len(), 1, "снялась только одна подписка из двух");
         assert_eq!(deliver(&mut bus, EntityEvent::RETIRED), vec![B]);
-        assert!(deliver(&mut bus, EntityEvent::VISION_PARAMS_CHANGED).is_empty());
+        assert!(deliver(&mut bus, code(4)).is_empty());
     }
 
     // -- мутация 2: узел выкидывается прямо во время рассылки ---------------------------------
