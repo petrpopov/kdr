@@ -770,7 +770,7 @@ pub struct GameScene {
     /// Наблюдение нужно ровно затем, что иначе неразличимы две реализации: «код 3 ушёл по шине
     /// МЕНЕДЖЕРА с отправителем `0`» и «код 3 ушёл по шине сущности с отправителем-жертвой», —
     /// а вторая и есть та самая склейка двух словарей, которую запрещает разведка.
-    bus_log: std::collections::VecDeque<BusDelivery>,
+    bus_log: std::collections::VecDeque<BusDispatch>,
     /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
     /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
     /// is most of the time: this is populated only by [`Self::start_move_to_cursor`] (a
@@ -16226,6 +16226,7 @@ impl GameScene {
             return;
         };
         let mut run = body.bus.begin_dispatch(code);
+        let mut delivered = Vec::new();
         loop {
             let Some(observer) = self
                 .entities
@@ -16234,18 +16235,19 @@ impl GameScene {
             else {
                 break;
             };
-            self.note_bus_delivery(BusDelivery {
-                bus: BusKind::Entity,
-                sender: Some(entity),
-                code: code.raw(),
-                observer,
-                arg,
-            });
+            delivered.push(observer);
             self.deliver_entity_event(observer, entity, code);
         }
         if let Some(body) = self.entities.payload_mut(entity) {
             body.bus.finish_dispatch(run);
         }
+        self.note_bus_dispatch(BusDispatch {
+            bus: BusKind::Entity,
+            sender: Some(entity),
+            code: code.raw(),
+            arg,
+            delivered,
+        });
     }
 
     /// ⭐ **`N1`: рассылка по шине МЕНЕДЖЕРА сущностей**, `[ДИЗ 0x518BF0: call 0x52b9d0]`.
@@ -16255,17 +16257,19 @@ impl GameScene {
     /// («тело снято с уровня») подписчикам кода `4` шины сущности («обзор изменился»).
     fn dispatch_manager_event(&mut self, code: ManagerEvent, arg: EventArg) {
         let mut run = self.manager_bus.begin_dispatch(code);
+        let mut delivered = Vec::new();
         while let Some(observer) = self.manager_bus.next(&mut run) {
-            self.note_bus_delivery(BusDelivery {
-                bus: BusKind::Manager,
-                sender: None,
-                code: code.raw(),
-                observer,
-                arg,
-            });
+            delivered.push(observer);
             self.deliver_manager_event(observer, code, arg);
         }
         self.manager_bus.finish_dispatch(run);
+        self.note_bus_dispatch(BusDispatch {
+            bus: BusKind::Manager,
+            sender: None,
+            code: code.raw(),
+            arg,
+            delivered,
+        });
     }
 
     /// Обработчик наблюдателя шины сущности ≙ слот 1 его таблицы методов
@@ -16344,19 +16348,23 @@ impl GameScene {
         });
     }
 
-    /// Записать доставку в шов наблюдения ([`Self::bus_log`]), не давая ему расти без предела.
-    fn note_bus_delivery(&mut self, delivery: BusDelivery) {
+    /// Записать рассылку в шов наблюдения ([`Self::bus_log`]), не давая ему расти без предела.
+    fn note_bus_dispatch(&mut self, dispatch: BusDispatch) {
         if self.bus_log.len() == BUS_LOG_DEPTH {
             self.bus_log.pop_front();
         }
-        self.bus_log.push_back(delivery);
+        self.bus_log.push_back(dispatch);
     }
 
-    /// ⭐ `N1` test seam: последние доставленные оповещения обеих шин, старейшее первым.
+    /// ⭐ `N1` test seam: последние рассылки обеих шин по порядку, старейшая первой.
+    ///
+    /// Рассылка попадает сюда и тогда, когда подписчиков не нашлось: у порта коды `5` и `6` пока
+    /// не слушает никто, и без этой записи их порядок был бы ненаблюдаем, а «оповещения нет вовсе»
+    /// не отличалось бы от «оповещение ушло в пустоту».
     #[doc(hidden)]
     #[must_use]
-    pub fn debug_bus_log(&self) -> Vec<BusDelivery> {
-        self.bus_log.iter().copied().collect()
+    pub fn debug_bus_log(&self) -> Vec<BusDispatch> {
+        self.bus_log.iter().cloned().collect()
     }
 
     /// ⭐ `N1` test seam: коды, на которые подписан наблюдатель на шине тела.
@@ -21675,19 +21683,21 @@ pub enum BusKind {
     Manager,
 }
 
-/// Одно доставленное оповещение — шов наблюдения задачи `N1`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BusDelivery {
+/// Одна рассылка — шов наблюдения задачи `N1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusDispatch {
     /// Чья шина.
     pub bus: BusKind,
-    /// Отправитель: сущность у шины сущности, `None` (`0`) у шины менеджера.
+    /// Отправитель: сущность у шины сущности (`[ПСК 0x518BA0]`), `None` (`0`) у шины менеджера
+    /// (`[ДИЗ 0x518BFB: push 0]`).
     pub sender: Option<usize>,
-    /// Код события — числом, потому что словари у двух шин разные и общего типа у них нет.
+    /// Код события — ЧИСЛОМ, потому что словари у двух шин разные и общего типа у них нет; какой
+    /// это словарь, говорит [`Self::bus`].
     pub code: u16,
-    /// Кому доставлено.
-    pub observer: ObserverId,
     /// Четвёртый аргумент рассылки.
     pub arg: EventArg,
+    /// Кому дошло, по порядку списка; пусто — подписчиков на этот код не нашлось.
+    pub delivered: Vec<ObserverId>,
 }
 
 pub struct Body {
