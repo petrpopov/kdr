@@ -771,11 +771,17 @@ pub struct GameScene {
     /// МЕНЕДЖЕРА с отправителем `0`» и «код 3 ушёл по шине сущности с отправителем-жертвой», —
     /// а вторая и есть та самая склейка двух словарей, которую запрещает разведка.
     bus_log: std::collections::VecDeque<BusDispatch>,
-    /// ⭐ `N1` test seam: раздето ли уже было тело, когда кампании сказали о его смерти.
+    /// ⭐ `N1f` test seam: сколько раз за жизнь этой сцены отработала стратегия гибели.
     ///
-    /// `None` — смерти в этой сцене ещё не случалось. Разбор, зачем отметка нужна, —
-    /// [`GameScene::campaign_hears_a_death`].
-    death_notice_saw_an_unstripped_body: Option<bool>,
+    /// Считается ВНУТРИ блока раздевания ([`GameScene::retire_dead_body`]) — там же, где падают
+    /// вещи и ставится поза трупа, то есть ровно на слоте 3 стратегии
+    /// (`[ДИЗ 0x518C14: call eax]`). Признак независимый: сторож рассылки его не трогает.
+    death_strategies_run: usize,
+    /// ⭐ `N1f` test seam: чему равнялся [`Self::death_strategies_run`] в тот миг, когда кампании
+    /// сказали о смерти. `None` — смерти в этой сцене ещё не случалось.
+    ///
+    /// Разбор, зачем отметка нужна, — [`GameScene::campaign_hears_a_death`].
+    death_notice_after_strategies: Option<usize>,
     /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
     /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
     /// is most of the time: this is populated only by [`Self::start_move_to_cursor`] (a
@@ -3768,7 +3774,8 @@ impl GameScene {
                 bus
             },
             bus_log: std::collections::VecDeque::new(),
-            death_notice_saw_an_unstripped_body: None,
+            death_strategies_run: 0,
+            death_notice_after_strategies: None,
             active_movement: None,
             active_rotation: None,
             active_shot: None,
@@ -16379,30 +16386,42 @@ impl GameScene {
                 });
         // ⭐ D2: кампании нужно ещё и ГДЕ он упал — `sub_5D0020` берёт место самой жертвы
         // (`sub_546990`), а не центр её клетки: погибший на ходу стоит между клетками.
-        let Some((sys_name, died_at, unstripped)) = self.try_body(victim).map(|placement| {
-            (
-                placement.sys_name.clone(),
-                placement.position,
-                placement.corpse.is_none(),
-            )
-        }) else {
+        let Some((sys_name, died_at)) = self
+            .try_body(victim)
+            .map(|placement| (placement.sys_name.clone(), placement.position))
+        else {
             return;
         };
-        // ⭐ Шов наблюдения ПОРЯДКА: у оригинала оповещение `3` стоит МЕЖДУ кодом `6` и вызовом
-        // стратегии гибели (`[ДИЗ 0x518BF9]` против `[ДИЗ 0x518C14]`), то есть в этот миг тело ещё
-        // не раздето. Без этой отметки «до стратегии» и «после стратегии» неразличимы: и место, и
-        // системное имя жертвы стратегия не трогает, а порядок двух рассылок по журналу одинаков.
-        self.death_notice_saw_an_unstripped_body = Some(unstripped);
+        // ⭐ Шов наблюдения ПОРЯДКА. У оригинала оповещение `3` стоит МЕЖДУ кодом `6` и вызовом
+        // стратегии гибели (`[ДИЗ 0x518BF9]` против `[ДИЗ 0x518C14]`), то есть в этот миг слот 3
+        // ещё НЕ отработал.
+        //
+        // ⛔ Порядок двух рассылок по журналу этого НЕ ловит: журнал знает только относительный
+        // порядок рассылок, а где между ними стоит вызов стратегии — не знает вовсе. Отметка
+        // отвечает именно на это, и признак у неё НЕЗАВИСИМЫЙ — счётчик отработавших стратегий, а
+        // не `corpse.is_none()`. На `corpse.is_none()` отметка была бы вечным `true`: это то же
+        // самое выражение, которым взведён сторож самой рассылки, то есть проверка тавтологии.
+        self.death_notice_after_strategies = Some(self.death_strategies_run);
         crate::logic::pol::runtime::with(&self.assets, |campaign| {
             campaign.body_died(&sys_name, killed_by_player_side, died_at);
         });
     }
 
-    /// ⭐ `N1` test seam: было ли тело ещё НЕ раздето в тот миг, когда кампании сказали о смерти.
+    /// ⭐ `N1f` test seam: сколько стратегий гибели уже отработало, когда кампании сказали о смерти.
+    ///
+    /// `Some(n)` меньше [`Self::debug_death_strategies_run`] ⇒ оповещение ушло ДО стратегии этой
+    /// смерти, как у `sub_518BC0`. Равенство ⇒ оповещение переехало ЗА неё.
     #[doc(hidden)]
     #[must_use]
-    pub fn debug_death_notice_saw_an_unstripped_body(&self) -> Option<bool> {
-        self.death_notice_saw_an_unstripped_body
+    pub fn debug_death_notice_after_strategies(&self) -> Option<usize> {
+        self.death_notice_after_strategies
+    }
+
+    /// ⭐ `N1f` test seam: сколько раз за жизнь сцены отработала стратегия гибели.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_death_strategies_run(&self) -> usize {
+        self.death_strategies_run
     }
 
     /// Записать рассылку в шов наблюдения ([`Self::bus_log`]), не давая ему расти без предела.
@@ -16563,6 +16582,7 @@ impl GameScene {
             rng,
             grid,
             level_name,
+            death_strategies_run,
             ..
         } = self;
         // `[ДИЗ 0x518C04: mov ecx, [esi + 0x2c]]` — стратегия лежит на самой сущности, поэтому
@@ -16599,6 +16619,11 @@ impl GameScene {
                     0
                 });
                 placement.corpse = Some(fate);
+                // ⭐ `N1f` test seam: стратегия гибели отработала — это и есть тот независимый
+                // признак, по которому проверка отличает «оповещение 3 ушло ДО слота 3» от «после».
+                // Считается ЗДЕСЬ, а не у сторожа рассылки, нарочно: у сторожа выражение то же
+                // самое, и отметка на нём была бы тавтологией.
+                *death_strategies_run += 1;
                 // ⭐ `R4c`: ответ слота 3 — тот самый `mov bl, al` `[ДИЗ 0x518C16]`. Снимается
                 // здесь потому, что слот 3 и есть эта работа: `sub_582180` роняет вещи, ставит
                 // трупу позу и последней инструкцией отвечает `1` `[ДИЗ 0x5823BB]`.
