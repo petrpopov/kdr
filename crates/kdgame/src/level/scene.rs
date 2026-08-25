@@ -16670,8 +16670,9 @@ impl GameScene {
     /// прежней.** У оригинала другого хозяина стороны нет вовсе (`sub_515A30`/`sub_518F80` правят
     /// слово и больше ничего), а строка — второй хозяин порта, и `R5b` его нарочно не сносил.
     /// Наблюдаемое следствие названо: обходы по маске (эта задача, `R9`) увидят у ничейного
-    /// носителя новую сторону сразу, а читатели строки (`AiWorld::side_bodies`,
-    /// [`Self::party_joint_masks`]) — нет.
+    /// носителя новую сторону сразу, а читатели СТРОКИ — нет. ⚠️ [`Self::party_joint_masks`] в их
+    /// числе больше НЕ значится: эта же задача перевела её на маску, и единственный оставшийся
+    /// заметный читатель строки — `AiWorld::side_bodies`.
     fn board_carrier(&mut self, carrier: usize, passenger: usize) -> bool {
         let (Some(carrier_word), Some(passenger_word)) = (
             self.entities.entry(carrier).map(|entry| entry.word()),
@@ -28370,6 +28371,72 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "клетка {landed} не из тех, что отдаёт sub_55C0D0"
             );
         }
+    }
+
+    /// ⭐ **`N2.2`: счётчик бойцов ИГРОКА на узле носителя растёт и убывает** —
+    /// `[ДИЗ 0x581F59: mov edx, [esi+0x38]; lea ecx, [edx+1]]` и зеркальное
+    /// `[ДИЗ 0x5815F9: dec dword ptr [esi + 0x38]]`.
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации, где счётчик считает ВСЯКОГО севшего: у оригинала он под
+    /// условием `[ДИЗ 0x581F54: cmp eax, 4]`, то есть только сторона игрока.
+    ///
+    /// ⚠️ Само оповещение `2`, ради которого счётчик существует, порт не шлёт — у него нет третьей
+    /// шины (шины узлов сцены). Записано в `oracle/KNOWN_DIVERGENCES.md`.
+    #[test]
+    fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let carrier = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        scene.body_mut(carrier).carrier_capacity = 6;
+        // Носитель делаем НИЧЕЙНЫМ: тогда в него сядет и наш, и чужой.
+        scene.entities.set_team(carrier, registry::TEAM_CREATED);
+        let ours = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house за игрока стоит Хакер");
+        assert_eq!(scene.debug_player_aboard(carrier), 0);
+
+        assert!(scene.board_carrier(carrier, ours));
+        assert_eq!(
+            scene.debug_player_aboard(carrier),
+            1,
+            "боец отряда не посчитан на узле носителя"
+        );
+        // Носитель унаследовал сторону игрока, так что следующим сядет только свой; берём второго
+        // бойца отряда, если он есть, иначе проверяем убывание.
+        scene.unboard_passenger(carrier, ours);
+        assert_eq!(
+            scene.debug_player_aboard(carrier),
+            0,
+            "счётчик не убыл, когда боец вышел"
+        );
+
+        // А ЧУЖОЙ в счётчик не попадает вовсе: носитель снова ничейный (экипаж опустел), и враг
+        // садится, но `[ДИЗ 0x581F54]` его не считает.
+        let enemy = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_ENEMY),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house стоят враги");
+        assert!(scene.board_carrier(carrier, enemy));
+        assert_eq!(scene.debug_crew_count(carrier), 1, "враг сел");
+        assert_eq!(
+            scene.debug_player_aboard(carrier),
+            0,
+            "враг посчитан как боец отряда: условие «сторона 4» потеряно"
+        );
     }
 
     /// ⭐ **`N2.5`, проход ①: пустой отряд не уходит с уровня** — `[ДИЗ 0x566746: push 0x3b0000;

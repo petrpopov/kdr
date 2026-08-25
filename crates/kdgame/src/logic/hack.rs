@@ -94,8 +94,11 @@ pub fn wisdom_eff(base: i32, bonus: i32) -> i32 {
 ///
 /// The 37 `type = tech` rows (cars, buses, tanks, gates) are refused here and never reach the
 /// arithmetic; measured, all of them carry `intelligence = 0` and `expirience_for_hack = 0`, so
-/// nothing is lost by the refusal. Independently confirmed from another subsystem: `sub_56BB00`
-/// takes the "this thing needs a driver" branch (`gf_no_driver`) on exactly `!sub_517300(data)`.
+/// nothing is lost by the refusal. Independently confirmed from another subsystem: the
+/// "this thing needs a driver" branch (`gf_no_driver`) refuses a robot outright and demands
+/// [`is_tech`] — the two predicates read the same `type` code and exclude each other. ⚠️ That
+/// branch belongs to the MOVE order, not to a click; its own doc is
+/// `GameScene::warn_if_the_move_order_has_no_driver`.
 #[must_use]
 pub fn is_robot(kind: TechKind) -> bool {
     kind == TechKind::Robot
@@ -372,6 +375,22 @@ pub fn toggle_hack_mode(mode: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    /// ⭐ `N2.5`: `sub_517300` и `sub_517340` читают ОДНО поле `прототип+0x34` (`== 1` против
+    /// `== 0`) и потому исключают друг друга. Робот не «техника», техника не робот, а неизвестное
+    /// слово колонки `type` — ни то ни другое.
+    #[test]
+    fn the_robot_and_the_tech_predicates_read_one_field_and_exclude_each_other() {
+        for kind in [TechKind::Robot, TechKind::Tech, TechKind::Unknown] {
+            assert!(
+                !(is_robot(kind) && is_tech(kind)),
+                "{kind:?} прошёл оба предиката сразу"
+            );
+        }
+        assert!(is_robot(TechKind::Robot) && !is_tech(TechKind::Robot));
+        assert!(is_tech(TechKind::Tech) && !is_robot(TechKind::Tech));
+        assert!(!is_robot(TechKind::Unknown) && !is_tech(TechKind::Unknown));
+    }
     use super::*;
 
     /// The shipped pair the mechanic is balanced around: `people.txt::player` has `wisdom 70`,

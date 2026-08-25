@@ -413,8 +413,9 @@ pub struct EntityTarget {
     /// not a property of `e`: this port approximates it with [`TargetSide::Enemy`] and says so at
     /// its one call site.
     pub hostile: bool,
-    /// `e->vtable[7]` — see [`CarrierTarget`]. `None` when the entity carries nobody, which is
-    /// what this port always passes today.
+    /// `e->vtable[7]` — see [`CarrierTarget`]. `None` when the entity is not in the registry at
+    /// all; ⭐ `N2` filled it in, so both branches below are reachable now (before that this port
+    /// passed a literal `None` and neither was).
     pub carrier: Option<CarrierTarget>,
 }
 
