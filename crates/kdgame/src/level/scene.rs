@@ -1696,6 +1696,23 @@ pub struct PopulationPlacement {
     /// taking this robot. The original's own column spelling carries the typo and so does this
     /// port; it is not "fixed" anywhere.
     pub experience_for_hack: i32,
+    /// ⭐ **`N2`: `tech.txt::capacity` — сколько мест в этом носителе.** Это `прототип+0x5C`,
+    /// который читает `sub_4714E0` `[ДИЗ 0x4714E0: mov eax, [ecx + 0x5C]]`, а сравнивает со
+    /// счётчиком экипажа слот 3 `sub_5804D0` `[ДИЗ 0x580515..0x58052C]`.
+    ///
+    /// Снимается при загрузке по той же причине, что [`Self::intelligence`] и
+    /// [`Self::experience_for_hack`]: таблицы этой функции не переживают. `0` у человека, у
+    /// торговца и у всех 22 роботов (измерено по `tech.txt`: колонка `capacity` не нулевая ровно у
+    /// строк `type = tech`) — то есть посадить в них нельзя никого, и это ответ данных, а не
+    /// отдельная проверка.
+    pub carrier_capacity: i32,
+    /// ⭐ **`N2`: `tech.txt::drive` — какой навык нужен, чтобы сесть за руль этого носителя.**
+    /// Это `прототип+0x60`, `sub_5165B0` `[ДИЗ 0x5165B0: mov eax, [ecx + 0x60]]`; сравнение —
+    /// [`crate::logic::carrier::takes_the_wheel`].
+    ///
+    /// `[ДАН]` разброс по `tech.txt`: `20`–`35` у машин, `40`/`800` у городских автобусов,
+    /// `100` у шагающих. `0` у людей, торговцев и роботов.
+    pub driver_skill_required: i32,
     /// M8 block 8: this body's LIVE experience pool -- the `int` `sub_514190` adds to
     /// (`stats[+0x14]`), initialised from `people.txt::experience`.
     ///
@@ -16472,6 +16489,60 @@ impl GameScene {
         })
     }
 
+    /// ⭐ **`N2` ≙ `sub_51FAD0`: переложить тело между «на карте» и «внутри носителя».**
+    ///
+    /// ```text
+    /// 0x51fadd  mov  esi, [edx+8]                ; слово ДО правки
+    /// 0x51fae0  mov  [ecx+0x118], eax            ; поле «носитель» -- сам указатель
+    /// 0x51fae6  test eax, eax / je               ; развилка по нулю
+    /// 0x51faea  or  [edx+8], 0x20000 / and ~0x10000
+    /// 0x51fb00  or  [edx+8], 0x10000 / and ~0x20000
+    /// 0x51fb1a  cmp  esi, [ecx+8]                ; слово ДО против слова ПОСЛЕ
+    /// 0x51fb1e  je   0x51fb2d                    ; ...совпали -- рассылки НЕ будет
+    /// 0x51fb22  push 7 / call 0x50f660           ; иначе оповещение 7 по шине САМОГО ПАССАЖИРА
+    /// ```
+    ///
+    /// ⛔ **Сторож «слово изменилось» — не оптимизация.** `sub_581EC0` зовёт эту функцию ДВАЖДЫ
+    /// подряд с теми же аргументами (`[ДИЗ 0x581F38]` и `[ДИЗ 0x581F7F]`), и второй раз слово уже
+    /// стоит как надо — оповещение уходит РОВНО ОДНО. Реализация, шлющая безусловно, дала бы на
+    /// каждую посадку два оповещения `7`, то есть две реплики озвучки.
+    ///
+    /// Здесь второй вызов не воспроизводится (действие идемпотентно), но сторож нужен и без него:
+    /// высадка уже стоящего на земле не обязана будить подписчиков.
+    fn seat_passenger(&mut self, passenger: usize, carrier: Option<usize>) {
+        let Some(body) = self.entities.payload_mut(passenger) else {
+            return;
+        };
+        body.carrier = carrier;
+        let word_changed = self
+            .entities
+            .set_place_in_carrier(passenger, carrier.is_some());
+        if word_changed {
+            self.dispatch_entity_event(passenger, EntityEvent::PLACE_CHANGED, EventArg::None);
+        }
+    }
+
+    /// ⭐ `N2` test seam: в ком сидит это тело ≙ `sub_515EE0`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_body_carrier(&self, number: usize) -> Option<usize> {
+        self.entities.payload(number).and_then(Body::carrier)
+    }
+
+    /// ⭐ `N2` test seam: сколько сейчас в экипаже этого носителя ≙ `sub_515EF0`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_crew_count(&self, number: usize) -> u32 {
+        self.entities.payload(number).map_or(0, Body::crew_count)
+    }
+
+    /// ⭐ `N2` test seam: кто за рулём ≙ слот 8 `sub_5816E0`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_driver_of(&self, number: usize) -> Option<usize> {
+        self.entities.payload(number).and_then(Body::driver)
+    }
+
     /// `killer` is the entity number of whoever landed the killing damage, and `None` for a
     /// death nobody owns (a scripted `die(X)`, and every path a later session adds where the
     /// damage has no shooter). It exists for exactly one reason: `on_kill` is not "somebody killed
@@ -21853,6 +21924,34 @@ pub struct Body {
     /// ([`seat_bodies`]): у оригинала подписчиков заводит конструктор сущности и конструкторы её
     /// стратегий.
     bus: observers::ObserverBus<EntityEvent>,
+    /// ⭐ **`N2`: в ком это тело СИДИТ** — поле `контекст+0x118`, единственный писатель которого
+    /// `sub_51FAD0` (`[ДИЗ 0x51FAE0: mov dword ptr [ecx + 0x118], eax]`), а читатель —
+    /// `sub_515EE0` (`[ДИЗ 0x515EE0: mov eax, [ecx + 0x118]; ret]`).
+    ///
+    /// ⚠️ **У оригинала здесь УКАЗАТЕЛЬ, у порта — номер, и это записанное расхождение.**
+    /// Сравнения носителей движок делает и так и этак: `sub_5814D0` и `sub_598770` сверяют
+    /// указатель напрямую (`[ДИЗ 0x58159F: cmp eax, ebx]`), а `sub_5824F0` и `sub_56BB00` —
+    /// НОМЕР через `sub_59C750` с обеих сторон (`[ДИЗ 0x58262D]`, `[ДИЗ 0x56BC4F]`). Разойтись эти
+    /// два способа могут ровно на переиспользованном номере: слот погибшего носителя занял новый
+    /// жилец, и по номеру пассажир «сидит» уже в нём. Тот же класс расхождения уже записан у
+    /// стрелка ([`Self::forget_body_number`], пункт `R4e` 1) — здесь он закрыт с той же стороны:
+    /// [`GameScene::forget_body_number`] высаживает всех, кто сидел в уходящем номере.
+    carrier: Option<usize>,
+    /// ⭐ **`N2`: стратегия экипажа этого носителя** — объект `контекст+0x48`
+    /// (`[ДИЗ 0x515EF2: mov ecx, [edx + 0x48]]`), таблица методов
+    /// `StrategyDetail::UsualCrewStrategy` `[ДАН vtables.tsv]`.
+    ///
+    /// `None` ≙ `контекст+0x48 == 0`, и это НЕ «такого носителя не бывает»: обе двери оригинала
+    /// на нулевую стратегию отвечают молча — `sub_515EF0` возвращает `0`
+    /// (`[ДИЗ 0x515F02: xor eax, eax]`), `sub_515920` пропускает слот 5
+    /// (`[ДИЗ 0x51592B: je 0x515938]`).
+    ///
+    /// ⛔ **Кто именно получает стратегию, разведкой НЕ установлено** — конструктор `VehicleContext`
+    /// (`sub_512240`) кладёт в `+0x48` ноль, а её установщика разведка не нашла. Поэтому порт её и
+    /// не раздаёт по признаку: она заводится ЛЕНИВО, первой посадкой
+    /// ([`GameScene::board_carrier`]). Наблюдаемо это то же самое (пустая стратегия и её отсутствие
+    /// отвечают одинаково на оба вопроса оригинала), а выдумывать фабрику не приходится.
+    crew: Option<crate::logic::carrier::CrewStrategy>,
 }
 
 impl Body {
@@ -21860,6 +21959,27 @@ impl Body {
     #[must_use]
     pub fn placement(&self) -> &PopulationPlacement {
         &self.placement
+    }
+
+    /// ⭐ `N2` ≙ `sub_515EE0`: в ком это тело сидит.
+    #[must_use]
+    pub fn carrier(&self) -> Option<usize> {
+        self.carrier
+    }
+
+    /// ⭐ `N2` ≙ `sub_515EF0`: сколько сейчас в экипаже. Ноль и у носителя без стратегии
+    /// (`[ДИЗ 0x515F02: xor eax, eax]`), и у пустого.
+    #[must_use]
+    pub fn crew_count(&self) -> u32 {
+        self.crew
+            .as_ref()
+            .map_or(0, crate::logic::carrier::CrewStrategy::count)
+    }
+
+    /// ⭐ `N2` ≙ слот 8 `sub_5816E0`: кто за рулём.
+    #[must_use]
+    pub fn driver(&self) -> Option<usize> {
+        self.crew.as_ref().and_then(|crew| crew.driver())
     }
 }
 
@@ -22130,6 +22250,12 @@ fn seat_bodies(
             // строке слепка ([`SNAPSHOT_ACTION`]), и это ровно то, что значит `None`.
             playing: None,
             bus: observers::ObserverBus::new(),
+            // ⭐ `N2`: свежепосаженное тело ни в ком не сидит — `[ДИЗ 0x511710]` конструктор
+            // сущности ставит слову бит `0x10000` («сама на карте»), а поле `контекст+0x118`
+            // остаётся нулевым до первого `sub_51FAD0`.
+            carrier: None,
+            // ⭐ `N2`: стратегия экипажа заводится ЛЕНИВО, первой посадкой — [`Body::crew`].
+            crew: None,
         };
         // ⭐ **`N1`: озвучка тела подписывается на шину СВОЕЙ сущности** — `sub_57FC30`,
         // шестнадцать кодов ([`observers::HUMAN_SOUND_STRATEGY_CODES`], там же адрес каждой
@@ -23085,6 +23211,15 @@ fn load_population(
                     .tech
                     .get(&body.person)
                     .map_or(0, |tech| tech.experience_for_hack),
+                // ⭐ `N2`: две колонки носителя, снятые здесь по той же причине, что и три
+                // предыдущие, — `прототип+0x5C` и `прототип+0x60`. Человек и торговец в
+                // `people.tech` не лежат вовсе и остаются с нулями: посадить в них нельзя, потому
+                // что вместимость обязана быть СТРОГО больше экипажа.
+                carrier_capacity: people
+                    .tech
+                    .get(&body.person)
+                    .map_or(0, |tech| tech.capacity),
+                driver_skill_required: people.tech.get(&body.person).map_or(0, |tech| tech.drive),
                 // M8 block 8: the live pool starts at the `people.txt` column, the way
                 // `current_mp` starts at a fresh turn's worth.
                 experience: match body.section {

@@ -36,10 +36,23 @@
 //! | чей | младший байт | **СТОРОНА**: `1` ничья ([`TEAM_CREATED`], имени нет), `2` ENEMY ([`TEAM_ENEMY`]), `4` PLAYER ([`TEAM_PLAYER_SQUAD`]), `8` CIVILIAN ([`TEAM_CIVILIAN`]) |
 //! | где | `0x3B0000` | `0x10000` сама на карте, `0x20000` внутри носителя (взаимоисключающие) |
 //!
-//! Пару `0x10000`/`0x20000` переключает `sub_51FAD0` `[ПСК]`: при ненулевом аргументе ставит
-//! `0x20000` и снимает `0x10000`, иначе наоборот. Имя есть только у первого бита
-//! ([`PLACE_ON_MAP`]) — второй в порту пока никто не ставит, потому что переключателя у него нет,
-//! и заводить имя без писателя значило бы обещать больше, чем сделано.
+//! Пару `0x10000`/`0x20000` переключает `sub_51FAD0`, и она ВЗАИМОИСКЛЮЧАЮЩАЯ —
+//! `[ДИЗ 0x51FAE6..0x51FB13]`:
+//!
+//! ```text
+//! 0x51fae6  test eax, eax                       ; носитель нулевой?
+//! 0x51fae8  je   0x51fb00
+//! 0x51faea  or   dword [edx+8], 0x20000         ; ...нет  -> «внутри носителя»
+//! 0x51faf7  and  dword [eax+8], 0xfffeffff      ;          и снять «сама на карте»
+//! 0x51fb00  or   dword [edx+8], 0x10000         ; ...да   -> «сама на карте»
+//! 0x51fb0d  and  dword [eax+8], 0xfffdffff      ;          и снять «внутри носителя»
+//! ```
+//!
+//! ⚠️ `edx` и `eax` здесь — ОДНА И ТА ЖЕ сущность: оба берутся из `[контекст+0x114]`
+//! (`[ДИЗ 0x51FAD3]` и `[ДИЗ 0x51FAF1]`/`[ДИЗ 0x51FB07]`), то есть биты правятся у ПАССАЖИРА, а не
+//! у носителя. Прежняя запись отчёта разведки читала их как две разные сущности.
+//! Переключатель — [`Registry::set_place_in_carrier`], оба имени заведены
+//! ([`PLACE_ON_MAP`], [`PLACE_IN_CARRIER`]).
 //!
 //! Биты `0x80000`, `0x100000`, `0x200000` разведкой НЕ разобраны и держатся здесь
 //! непрозрачными: смысла им не приписано, отдельных имён у них нет. Бит `0x40000` в маску
@@ -214,6 +227,18 @@ pub const TEAM_CIVILIAN: u8 = 0x08;
 /// «Сама на карте»: `[ДИЗ 0x51173C]` — конструктор ставит этот бит вместе с младшим байтом.
 pub const PLACE_ON_MAP: u32 = 0x0001_0000;
 
+/// ⭐ **`N2`: «внутри носителя»** — `[ДИЗ 0x51FAEA: or dword ptr [edx + 8], 0x20000]`.
+///
+/// Взаимоисключающий с [`PLACE_ON_MAP`]: та же функция, поставив один, ВСЕГДА снимает другой
+/// (`[ДИЗ 0x51FAF7: and dword ptr [eax + 8], 0xfffeffff]` и симметричное
+/// `[ДИЗ 0x51FB0D: and …, 0xfffdffff]`). Оттого у порта это не два независимых флага, а один
+/// переключатель — [`Registry::set_place_in_carrier`].
+///
+/// `[ДАН]` `docs/audit/2026-08-22-registry-03-callers-b.md` §3: обход с третьей маской ровно
+/// `0x20000` (высадка `sub_598770`, гибель экипажа `sub_5824F0`, второй проход выхода с уровня
+/// `sub_566740`) обязан выдавать ТОЛЬКО пассажиров, а обход с `0x10000` — только пеших.
+pub const PLACE_IN_CARRIER: u32 = 0x0002_0000;
+
 /// «Вид не сужать»: то же число, что и предел, и это не совпадение — `[ДИЗ]` все 24 сайта
 /// широкого обхода пишут `push 0x700`.
 pub const ANY_KIND: u32 = KIND_LIMIT;
@@ -268,6 +293,22 @@ impl EntityWord {
     #[must_use]
     pub const fn with_team(self, team: u8) -> Self {
         Self((self.0 & !0xFF) | team as u32)
+    }
+
+    /// ⭐ **`N2`: то же слово с ПЕРЕКЛЮЧЁННОЙ парой места** ≙ `sub_51FAD0`,
+    /// `[ДИЗ 0x51FAEA..0x51FB13]` (инструкции — в доке модуля).
+    ///
+    /// ⛔ Двери «поставить `0x20000`» здесь нет и быть не может: у оригинала ни одна из четырёх
+    /// инструкций не стоит без парной ей второй. Реализация с двумя независимыми флагами дала бы
+    /// запись, видимую и обходу `0x10000`, и обходу `0x20000` разом, — а высадка (`sub_598770`)
+    /// крутится, пока в носителе кто-то есть, и такой пассажир никогда бы из него не вышел.
+    #[must_use]
+    pub const fn with_place_in_carrier(self, inside: bool) -> Self {
+        if inside {
+            Self((self.0 | PLACE_IN_CARRIER) & !PLACE_ON_MAP)
+        } else {
+            Self((self.0 | PLACE_ON_MAP) & !PLACE_IN_CARRIER)
+        }
     }
 
     /// Слово целиком.
@@ -556,6 +597,29 @@ impl<T> Registry<T> {
             .as_mut()
             .unwrap_or_else(|| panic!("в слоте {slot} нет сущности"));
         entry.word = entry.word.with_team(team);
+    }
+
+    /// ⭐ **`N2`: переключить пару битов места у живой записи** ≙ вторая половина `sub_51FAD0`.
+    ///
+    /// Отвечает, **изменилось ли слово**, и это не удобство: `[ДИЗ 0x51FB1A: cmp esi, [ecx+8]]`
+    /// сверяет слово ДО правки (снятое в самом начале, `[ДИЗ 0x51FADD: mov esi,[edx+8]]`) со
+    /// словом ПОСЛЕ, и оповещение `7` уходит ТОЛЬКО при расхождении
+    /// (`[ДИЗ 0x51FB1E: je 0x51fb2d]`). Повторная посадка в того же носителя не шлёт ничего —
+    /// именно поэтому `sub_581EC0` может звать `sub_51FAD0` дважды подряд без последствий.
+    ///
+    /// # Паника
+    ///
+    /// Слот пуст или лежит вне массива — как у [`Registry::set_team`].
+    pub fn set_place_in_carrier(&mut self, slot: usize, inside: bool) -> bool {
+        let entry = self
+            .slots
+            .get_mut(slot)
+            .unwrap_or_else(|| panic!("номер сущности {slot} вне реестра (0..{SLOTS})"))
+            .as_mut()
+            .unwrap_or_else(|| panic!("в слоте {slot} нет сущности"));
+        let before = entry.word;
+        entry.word = before.with_place_in_carrier(inside);
+        entry.word != before
     }
 
     /// Начало обхода — `[ДИЗ 0x5205F0..0x52062B]`: записать три маски, поставить
@@ -1063,6 +1127,63 @@ mod tests {
         assert_eq!(*registry.entry(2).expect("слот 2 занят").payload(), 2);
         // Прежний младший байт снят целиком, а не дополнен битом.
         assert_eq!(word.team(), TEAM_PLAYER_SQUAD);
+    }
+
+    // -- мутация 6: `0x10000` и `0x20000` как два независимых флага ---------------------------
+
+    /// ⭐ **`N2`: пара битов места ВЗАИМОИСКЛЮЧАЮЩАЯ, и обходы её различают.**
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации, которая ставит `0x20000`, не снимая `0x10000`: слот 4 вышел бы
+    /// сразу в обоих обходах, и высадка (`sub_598770`, третья маска ровно `0x20000`) никогда бы не
+    /// сошлась — её цикл крутится, пока в носителе кто-то есть.
+    #[test]
+    fn the_two_place_bits_are_mutually_exclusive_so_the_two_walks_never_overlap() {
+        let mut registry = mixed();
+        let on_map =
+            |registry: &Registry<usize>| walk(registry, (ANY_KIND, ANY_TEAM, PLACE_ON_MAP));
+        let inside =
+            |registry: &Registry<usize>| walk(registry, (ANY_KIND, ANY_TEAM, PLACE_IN_CARRIER));
+
+        assert!(on_map(&registry).contains(&4));
+        assert!(!inside(&registry).contains(&4), "слот 4 стоит на карте");
+
+        assert!(
+            registry.set_place_in_carrier(4, true),
+            "слово не изменилось"
+        );
+        assert_eq!(
+            registry.entry(4).expect("слот 4 занят").word().raw(),
+            0x2_0104,
+            "переключены ровно биты места"
+        );
+        assert!(
+            !on_map(&registry).contains(&4),
+            "пассажир выдан обходом «сама на карте»: биты не взаимоисключающие"
+        );
+        assert!(inside(&registry).contains(&4));
+
+        // Обратно — и запись снова только на карте.
+        assert!(registry.set_place_in_carrier(4, false));
+        assert!(on_map(&registry).contains(&4));
+        assert!(!inside(&registry).contains(&4));
+        assert_eq!(
+            registry.entry(4).expect("слот 4 занят").word().raw(),
+            0x1_0104
+        );
+    }
+
+    /// ⭐ `N2`: повторное переключение в то же положение слово НЕ меняет — на этом стоит
+    /// «оповещение `7` уходит только при расхождении» (`[ДИЗ 0x51FB1A]`).
+    #[test]
+    fn setting_the_same_place_twice_reports_no_change() {
+        let mut registry = mixed();
+        assert!(registry.set_place_in_carrier(4, true));
+        assert!(
+            !registry.set_place_in_carrier(4, true),
+            "вторая посадка в того же носителя обязана отвечать «слово прежнее»"
+        );
+        assert!(registry.set_place_in_carrier(4, false));
+        assert!(!registry.set_place_in_carrier(4, false));
     }
 
     /// Слот без записи менять некому: у оригинала сущность приходит из реестра.
