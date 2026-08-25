@@ -15,12 +15,24 @@
 //! | bit | meaning (`sub_4993C0` unpacks it into `+96..+101`) | cursor `103` | shot `128` |
 //! |---|---|---|---|
 //! | `0x01` | count the roof | yes | **no** |
-//! | `0x02` | only bodies whose team is non-zero | yes | **no** |
+//! | `0x02` | only bodies that are DRAWN in the world | yes | **no** |
 //! | `0x04` | do NOT trace sprites | yes | **no** |
-//! | `0x20` | skip `sub_546BC0` bodies | yes | **no** |
+//! | `0x20` | skip the body the camera looks out of | yes | **no** |
 //!
 //! Every one of the shot mask's unpacked booleans is CLEAR: a bullet notices bodies the cursor
 //! deliberately ignores, and ignores the roof the cursor deliberately counts.
+//!
+//! ⭐ **`R6`: две строки этой таблицы были названы НЕВЕРНО, и обе теперь исправлены.**
+//! Разбор — `docs/audit/2026-08-25-registry-09-aim-trace.md` §В2.
+//!
+//! * бит `0x02` ([`TracerMask::only_visible_bodies`]) читался как «только тела с ненулевой
+//!   стороной». Это домысел прошлой разведки: сторона живёт в младшем байте слова признаков самой
+//!   записи, а байт, который читает трассировщик, лежит на её НАГЛЯДНОМ двойнике и означает
+//!   «показана ли фигура в мире». Разные объекты, разные поля;
+//! * бит `0x20` ([`TracerMask::skips_camera_body`]) стоял с оговоркой «что проверяет предикат, не
+//!   восстановлено». Восстановлено: это «тело, из глаз которого сейчас смотрит камера»
+//!   ([`crate::level::scene::GameScene::update_cursor_pick`] — там адреса и инструкции, там же
+//!   предикат и применяется).
 //!
 //! The traversal (`sub_5208F0`) then reads the RAW mask a second time out of `+104` and builds a
 //! separate flag word for the level-geometry query's virtual call -- `0x10 -> 1`, `0x40 -> 8`,
@@ -102,9 +114,33 @@ impl TracerMask {
         self.0 & 0x01 != 0
     }
 
-    /// `+97` (`mask & 2`): restrict body candidates to those with a non-zero team.
+    /// `+97` (`mask & 2`): оставить в кандидатах только тела, ФИГУРА которых показана в мире.
+    ///
+    /// ⛔ **Прежнее имя `only_teamed_bodies` и его док («тела с ненулевой стороной») были
+    /// выдумкой** — разбор в шапке модуля.
+    ///
+    /// ⛔ **Подключить этот предикат нечем, и это долг, а не пропуск.**
+    ///
+    /// ⚠️ **Похожее поле у порта ЕСТЬ, и подключать надо НЕ его.** Это `Body::drawn` (переводчик —
+    /// [`crate::level::scene::GameScene::drawn_body`]), и его `None` означает «фигуры в списке
+    /// рисуемых нет»: торговец без модели, несобравшийся скин. У оригинала байт значит другое —
+    /// «фигуру СПРЯТАЛИ»: пишет его ровно «показать/скрыть», а конструктор по умолчанию ставит
+    /// «показана» (адреса — `docs/audit/2026-08-25-registry-09-aim-trace.md` §О3; здесь они
+    /// нарочно не повторены, у этой функции вызывающих нет, и цитата завела бы в реестре
+    /// соответствий запись без вызывающего). То есть у порта это артефакт сборки, у оригинала —
+    /// намеренное действие; совпадают они не всегда, а расходятся молча.
+    ///
+    /// ⛔ **Замер владельца 2026-08-20 уже закрыл этот путь один раз.** Торговец исключался из
+    /// луча наведения ровно по признаку «не рисуется» — и курсор над Сам-Ли не менялся, будто
+    /// игра его не видит; исключение сняли (разбор — в теле
+    /// [`crate::level::scene::GameScene::update_cursor_pick`]). Подключив бит `0x02` к `drawn`,
+    /// это вернут.
+    ///
+    /// ⇒ функция отвечает про БИТ маски и только про него; ни один вызывающий порта на неё
+    /// сегодня не смотрит. Долг и то, чего для него не хватает, — `docs/backlog.md`, «Долги,
+    /// оставленные задачей `R6`».
     #[must_use]
-    pub const fn only_teamed_bodies(self) -> bool {
+    pub const fn only_visible_bodies(self) -> bool {
         self.0 & 0x02 != 0
     }
 
@@ -115,10 +151,18 @@ impl TracerMask {
         self.0 & 0x04 != 0
     }
 
-    /// `+101` (`mask & 0x20`): skip bodies `sub_546BC0` rejects. What that predicate tests was not
-    /// recovered; the bit itself is.
+    /// `+101` (`mask & 0x20`): выбросить из кандидатов ТЕЛО, ИЗ ГЛАЗ КОТОРОГО СМОТРИТ КАМЕРА.
+    ///
+    /// ⛔ Прежний док говорил «что проверяет предикат, не восстановлено». Восстановлено; адреса,
+    /// инструкции и само применение — у единственного вызывающего,
+    /// [`crate::level::scene::GameScene::update_cursor_pick`]. Здесь адрес нарочно не повторён:
+    /// цитата у акцессора заводит в реестре соответствий запись без вызывающих
+    /// (`HANDOFF.md`, инвариант 4).
+    ///
+    /// ⚠️ Взведён у курсора (`103`) и СНЯТ у пули (`128`) — то есть пуля бьёт и по тому телу, из
+    /// глаз которого смотрят. Это не единообразие ради единообразия, а две разные маски.
     #[must_use]
-    pub const fn skips_rejected_bodies(self) -> bool {
+    pub const fn skips_camera_body(self) -> bool {
         self.0 & 0x20 != 0
     }
 
@@ -383,14 +427,14 @@ mod tests {
         let shot = TracerMask(LINE_OF_FIRE_MASK);
 
         assert!(cursor.counts_roof());
-        assert!(cursor.only_teamed_bodies());
+        assert!(cursor.only_visible_bodies());
         assert!(cursor.skips_sprites());
-        assert!(cursor.skips_rejected_bodies());
+        assert!(cursor.skips_camera_body());
 
         assert!(!shot.counts_roof());
-        assert!(!shot.only_teamed_bodies());
+        assert!(!shot.only_visible_bodies());
         assert!(!shot.skips_sprites());
-        assert!(!shot.skips_rejected_bodies());
+        assert!(!shot.skips_camera_body());
     }
 
     /// The third channel: `0x40` (cursor) and `0x80` (shot) are not among the unpacked booleans and
