@@ -30357,6 +30357,389 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    // ==================== ⭐ `R6`: прицел и трассировка ====================
+    //
+    // Пять проверок задачи. Каждая гоняет НАСТОЯЩИЙ путь игры: карта грузится целиком, автобус
+    // ставится глаголом `spawnz` из очереди актов (тем же, каким его ставит вступительная сцена),
+    // мышь двигается событием `UiEvent::CursorPosition`, выстрел начинается той же дверью, в
+    // которую заходят и клавиша, и ИИ.
+
+    /// `h_house` с автобусом на карте: `armored_vechicle` стоит в таблице расстановки с ПУСТОЙ
+    /// фазой, то есть попадает на карту только скриптом. Вместимость `6`, сторона `enemy`
+    /// (`Scripts/Logic/tech.txt`, `Scripts/Spawn/h_house.txt`) — значит и пассажиров ему дают из
+    /// врагов той же стороны, иначе слот 3 (`sub_5804D0`) откажет.
+    fn r6_h_house_with_a_bus() -> Option<(GameScene, usize)> {
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            vec![(
+                "r6.act".to_owned(),
+                b"strigger r6_bus = context(h_house,0) : spawnz(armored_vechicle).\n".to_vec(),
+            )],
+        ));
+        let mut scene = real_h_house()?;
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        for _ in 0..12 {
+            let mut ctx = silent_ctx(&sound, &text);
+            scene.tick(Duration::from_millis(50), &mut ctx);
+        }
+        let bus = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "armored_vechicle")
+            .map(|(number, _)| number)?;
+        Some((scene, bus))
+    }
+
+    /// Люди стороны `enemy` — те, кого этот автобус согласится везти.
+    fn r6_enemy_people(scene: &GameScene) -> Vec<usize> {
+        scene
+            .entities()
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_ENEMY),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .collect()
+    }
+
+    /// Настоящее движение мыши: событие, а не запись в поле. Гоняет кадровую цепочку курсора
+    /// (`GameForm::updateCursor`) и отдаёт номер тела под курсором, если оно там есть.
+    fn r6_move_mouse_and_pick(scene: &mut GameScene, at: (f64, f64)) -> Option<usize> {
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.on_event(UiEvent::CursorPosition { physical: at }, &mut ctx);
+        let _ = scene.debug_cursor_over_pick(800, 600);
+        match scene.cursor_pick {
+            Some(Pick::Body { id, .. }) => Some(id as usize),
+            _ => None,
+        }
+    }
+
+    /// Навести камеру на тело и поставить курсор в середину кадра так, чтобы луч в него попал.
+    /// Отдаёт `true`, если попал: у тела в доме между камерой и фигурой может встать геометрия, и
+    /// проверке нужен тот, кого луч действительно находит.
+    fn r6_aim_cursor_at(scene: &mut GameScene, body: usize) -> bool {
+        let position = scene.body(body).position;
+        scene.center_camera_on_body_over(position, 0.0);
+        scene.settle_camera();
+        scene.frame_size = (800, 600);
+        scene.tactical_cursor = true;
+        r6_move_mouse_and_pick(scene, (400.0, 300.0)) == Some(body)
+    }
+
+    /// ⭐⭐ **Проверка 1. Сидящего в машине КУРСОР НЕ ЛОВИТ, а тот же пеший на том же самом
+    /// месте — ловит.**
+    ///
+    /// Курсор оригинала — `sub_55D980` → `sub_4993C0(…, 103)`, а конструктор трассировщика сразу
+    /// идёт в `sub_5208F0`, третья маска обхода `0x10000` (`[ДИЗ 0x520CD2]`). Пассажир несёт бит
+    /// `0x20000`, взаимоисключающий с `0x10000`, и обходу не выдаётся.
+    ///
+    /// ⛔ **КРАСНЕЕТ на маске `0x3B0000`** — то есть ровно на том, что порт делал до `R6`: он
+    /// кормил все свои трассировки одной широкой дверью `GameScene::bodies`.
+    ///
+    /// ⚠️ Место тела посадка НЕ трогает (проверено здесь же), поэтому «луч перестал его находить»
+    /// не может объясняться тем, что тело уехало.
+    #[test]
+    fn a_seated_body_drops_out_of_the_cursor_ray_although_it_has_not_moved() {
+        let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
+            return;
+        };
+        let candidates = r6_enemy_people(&scene);
+        assert!(
+            !candidates.is_empty(),
+            "на h_house при фазе 0 стоят враги-люди"
+        );
+        let passenger = candidates
+            .iter()
+            .copied()
+            .find(|&number| r6_aim_cursor_at(&mut scene, number))
+            .expect("хотя бы одного врага луч курсора обязан находить");
+        let position_before = scene.body(passenger).position;
+
+        assert!(
+            scene.debug_board_carrier(bus, passenger),
+            "слот 3 отказал: сторона автобуса и сторона врага обязаны совпасть (обе `enemy`)"
+        );
+        assert_eq!(
+            scene.body(passenger).position,
+            position_before,
+            "посадка сдвинула тело -- дальше проверка мерила бы не маску, а переезд"
+        );
+        assert!(
+            !scene.bodies_on_map().any(|(number, _)| number == passenger),
+            "узкая дверь всё ещё выдаёт пассажира: маска обхода шире `0x10000`"
+        );
+
+        // Мышь дёрнулась на том же месте -- настоящее событие, тот же луч.
+        let after = r6_move_mouse_and_pick(&mut scene, (400.0, 300.0));
+        assert_ne!(
+            after,
+            Some(passenger),
+            "курсор навёлся на пассажира сквозь корпус машины: третья маска шире `0x10000`"
+        );
+    }
+
+    /// ⭐⭐ **Проверка 3, первая половина. Тело, из глаз которого смотрит камера, курсор не
+    /// ловит.** ≙ предикат ④ `sub_546BC0` → `sub_445B70` при взведённом бите `0x20` маски `103`.
+    ///
+    /// ⛔ **КРАСНЕЕТ на реализации без предиката** — то есть на той, что была до `R6`: порт знал
+    /// `sub_445B70` (он уже прячет это тело от рисования), но к трассировке его не применял.
+    ///
+    /// Вход настоящий: кнопка «глаза» ([`GameScene::debug_toggle_person_camera`] ≙
+    /// `sub_56DEE0` case 4) на выделенном бойце, потом движение мыши событием.
+    #[test]
+    fn the_body_the_camera_looks_out_of_drops_out_of_the_cursor_ray() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let squad: Vec<usize> = scene
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .collect();
+        let hero = *squad.first().expect("на h_house за игрока стоит Хакер");
+        assert!(
+            r6_aim_cursor_at(&mut scene, hero),
+            "пока камера свободна, луч курсора обязан находить бойца -- иначе мерить нечего"
+        );
+
+        assert!(scene.debug_select(hero), "боец отряда обязан выделяться");
+        scene.debug_toggle_person_camera();
+        assert_eq!(
+            scene.debug_person_camera_body(),
+            Some(hero),
+            "кнопка «глаза» не вошла в режим: у тела нет кости view_bone, и проверка мерила бы не то"
+        );
+
+        let after = r6_move_mouse_and_pick(&mut scene, (400.0, 300.0));
+        assert_ne!(
+            after,
+            Some(hero),
+            "курсор поймал собственное тело, из глаз которого смотрит камера: предикат ④ не применён"
+        );
+    }
+
+    /// Пара «стрелок — цель», по которой выстрел проходит: линия чиста, очки хода и патроны есть.
+    /// Спрашивается [`GameScene::ai_can_fire`] — она ничего не меняет, а гейты у неё те же.
+    fn r6_shooting_pair(scene: &GameScene, from: &[usize], at: &[usize]) -> Option<(usize, usize)> {
+        from.iter().copied().find_map(|shooter| {
+            at.iter()
+                .copied()
+                .find(|&target| target != shooter && scene.ai_can_fire(shooter, target))
+                .map(|target| (shooter, target))
+        })
+    }
+
+    /// Поставить `blocker` ровно посреди отрезка «стрелок — цель», так чтобы его цилиндр
+    /// наведения ДЕЙСТВИТЕЛЬНО пересекал луч.
+    ///
+    /// ⚠️ **Высоту приходится задавать руками, и это порт-сторонняя странность, а не поза ради
+    /// удобства.** Луч выстрела порт ведёт на «уровне глаз» [`vision::eye_height`], то есть
+    /// `z + 3.8`, а цилиндр наведения тела ([`pick::BODY_PICK_HEIGHT`]) высотой всего `1.9` от
+    /// СТУПНЕЙ. ⇒ на ровной земле луч проходит НАД любым телом, и ни одно тело выстрелу не мешает
+    /// вовсе. Проверкам этой задачи нужна помеха, которую трассировка видит, поэтому помеха
+    /// поднимается на высоту луча. Само расхождение (две несогласованные величины) лежит вне
+    /// границ `R6` и названо в отчёте задачи.
+    fn r6_block_the_line(scene: &mut GameScene, shooter: usize, target: usize, blocker: usize) {
+        let (from, from_crouch) = {
+            let body = scene.body(shooter);
+            (body.position, body.stance == movepoints::Stance::Crouch)
+        };
+        let (to, to_crouch) = {
+            let body = scene.body(target);
+            (body.position, body.stance == movepoints::Stance::Crouch)
+        };
+        let ray_z =
+            (vision::eye_height(from[2], from_crouch) + vision::eye_height(to[2], to_crouch)) * 0.5;
+        scene.body_mut(blocker).position = [
+            (from[0] + to[0]) * 0.5,
+            (from[1] + to[1]) * 0.5,
+            ray_z - pick::BODY_PICK_HEIGHT * 0.5,
+        ];
+    }
+
+    /// Патроны в стволе стрелка — наблюдаемое «пуля вылетела»: [`GameScene::fire_one_bullet`]
+    /// списывает ровно один патрон ПОСЛЕ того, как трассировка ответила «линия чиста», и не
+    /// списывает ничего, когда отказала.
+    fn r6_rounds_left(scene: &GameScene, body: usize) -> Option<i32> {
+        GameScene::active_weapon_slot_of(scene.try_body(body)?, &scene.item_tables)
+            .and_then(|(_slot, rounds)| rounds)
+    }
+
+    /// Зарядить стрелку полный магазин, чтобы «сколько осталось» вообще было наблюдаемо
+    /// (у тела расстановки счётчик патронов может быть не заведён вовсе).
+    fn r6_load_magazine(scene: &mut GameScene, body: usize, rounds: i32) -> bool {
+        let Some(slot) = scene
+            .try_body(body)
+            .and_then(|placement| GameScene::active_weapon_slot_of(placement, &scene.item_tables))
+            .map(|(slot, _)| slot)
+        else {
+            return false;
+        };
+        let Some(placement) = scene.try_body_mut(body) else {
+            return false;
+        };
+        carried::set_rounds(&mut placement.inventory, slot, rounds)
+    }
+
+    /// Один прогон обеих половин проверок 2 и 3: помеха встаёт на линию УЖЕ ПОСЛЕ того, как
+    /// предвыстрельная проверка отработала, и дальше вопрос решает только трассировка САМОЙ пули.
+    ///
+    /// ⚠️ Это не искусственная поза, а форма самого тракта оригинала: `sub_5BA230` считает точку
+    /// прицела, право стрелять и разброс РОВНО ОДИН РАЗ на очередь (`if (счётчик == 1)
+    /// sub_5BDCA0 else sub_5BDE90`), а каждая пуля потом трассирует сама. Различить широкую маску
+    /// предвыстрельной проверки и узкую маску пули можно только там, где линия изменилась между
+    /// ними.
+    ///
+    /// Отдаёт `Some(потрачено ли хоть сколько-то патронов)`, либо `None`, если карта не дала
+    /// подходящей пары.
+    fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Option<bool> {
+        let (mut scene, bus) = r6_h_house_with_a_bus()?;
+        let enemies = r6_enemy_people(&scene);
+        let squad: Vec<usize> = scene
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .collect();
+        let (shooter, target) = r6_shooting_pair(&scene, &enemies, &enemies)?;
+        // Помеха: боец отряда, если камере надо сесть ему в голову (кнопка «глаза» работает
+        // только по выделенному бойцу отряда), иначе -- третий враг, которого можно посадить.
+        let blocker = if attach_camera_to_blocker {
+            *squad.first()?
+        } else {
+            enemies
+                .iter()
+                .copied()
+                .find(|&number| number != shooter && number != target)?
+        };
+        const MAGAZINE: i32 = 30;
+        if !r6_load_magazine(&mut scene, shooter, MAGAZINE) {
+            return None;
+        }
+        if attach_camera_to_blocker {
+            assert!(scene.debug_select(blocker));
+            scene.debug_toggle_person_camera();
+            assert_eq!(
+                scene.debug_person_camera_body(),
+                Some(blocker),
+                "кнопка «глаза» не вошла в режим"
+            );
+        }
+        if seat_the_blocker {
+            assert!(
+                scene.debug_board_carrier(bus, blocker),
+                "посадка не состоялась -- дальше мерили бы не маску"
+            );
+        }
+        // Линия ещё чиста: помеха стоит там, где стояла.
+        assert!(
+            scene.debug_fire_between(shooter, target),
+            "предвыстрельная проверка отказала на чистой линии"
+        );
+        assert!(scene.debug_shot_playing(), "очередь пуль не завелась");
+        // ...и вот теперь помеха встаёт ровно посередине.
+        r6_block_the_line(&mut scene, shooter, target, blocker);
+
+        scene.debug_finish_shot();
+        let left = r6_rounds_left(&scene, shooter)?;
+        Some(left < MAGAZINE)
+    }
+
+    /// ⭐⭐ **Проверка 2. Пассажир НЕ перехватывает пулю, а тот же пеший на том же месте —
+    /// перехватывает.**
+    ///
+    /// Сама пуля — `sub_5BDE90` → `sub_4993C0(…, 128)` (`[ДИЗ 0x5BDEC6: push 0x80]`) →
+    /// `sub_5208F0` с третьей маской `0x10000`.
+    ///
+    /// ⛔ **КРАСНЕЕТ на маске `0x3B0000` у пули**: сидящий в машине снова встал бы на пути, и
+    /// патрон не был бы потрачен.
+    #[test]
+    fn a_seated_body_does_not_stop_a_bullet_but_the_same_body_on_foot_does() {
+        let Some(on_foot) = r6_bullet_run(false, false) else {
+            eprintln!("skip: h_house не дал пары «стрелок -- цель» с чистой линией");
+            return;
+        };
+        assert!(
+            !on_foot,
+            "пеший на линии не остановил пулю: маска обхода у пули шире `0x10000`"
+        );
+        let seated = r6_bullet_run(true, false).expect("вторая половина обязана собраться так же");
+        assert!(
+            seated,
+            "пассажир остановил пулю: у пули третья маска шире `0x10000`"
+        );
+    }
+
+    /// ⭐⭐ **Проверка 3, вторая половина. Тело, из глаз которого смотрит камера, пулю
+    /// ОСТАНАВЛИВАЕТ.**
+    ///
+    /// Бит `0x20` у маски пули (`128`) снят, поэтому предикат ④ к ней не применяется. Это и есть
+    /// весь смысл [`shot::TracerMask`]: две маски различаются, и «сделаем одинаково для
+    /// единообразия» — это правка поведения.
+    ///
+    /// ⛔ **КРАСНЕЕТ на реализации, где предикат ④ применили к ОБЕИМ маскам**: тело камеры
+    /// перестало бы быть помехой, и патрон был бы потрачен.
+    #[test]
+    fn the_body_the_camera_looks_out_of_still_stops_a_bullet() {
+        let Some(spent) = r6_bullet_run(false, true) else {
+            eprintln!("skip: h_house не дал пары «стрелок -- цель» с чистой линией");
+            return;
+        };
+        assert!(
+            !spent,
+            "тело, из глаз которого смотрит камера, пропустило пулю: предикат курсора применён к пуле"
+        );
+    }
+
+    /// ⭐⭐ **Проверка 5. Широкие места НЕ сузились: предвыстрельная проверка ИИ продолжает
+    /// видеть пассажира.**
+    ///
+    /// `sub_5B9540` шаг 2 ходит вторым лучом `sub_51FFD0`, третья маска
+    /// `[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`. ⇒ сидящий в технике для этой
+    /// проверки виден, в отличие от самой пули.
+    ///
+    /// ⛔ **КРАСНЕЕТ на реализации, где [`GameScene::ai_can_fire`] перевели на узкую дверь**:
+    /// пассажир перестал бы мешать, и ИИ разрешил бы выстрел, которого оригинал не разрешает.
+    #[test]
+    fn the_pre_shot_check_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
+        let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
+            return;
+        };
+        let enemies = r6_enemy_people(&scene);
+        let Some((shooter, target)) = r6_shooting_pair(&scene, &enemies, &enemies) else {
+            eprintln!("skip: h_house не дал пары «стрелок -- цель» с чистой линией");
+            return;
+        };
+        let Some(blocker) = enemies
+            .iter()
+            .copied()
+            .find(|&number| number != shooter && number != target)
+        else {
+            return;
+        };
+
+        r6_block_the_line(&mut scene, shooter, target, blocker);
+        assert!(
+            !scene.ai_can_fire(shooter, target),
+            "пеший посреди линии не помешал: проверка вообще не смотрит на тела"
+        );
+
+        assert!(
+            scene.debug_board_carrier(bus, blocker),
+            "посадка не состоялась -- дальше мерили бы не маску"
+        );
+        assert!(
+            !scene.bodies_on_map().any(|(number, _)| number == blocker),
+            "узкая дверь обязана была потерять пассажира -- иначе проверка ниже ничего не значит"
+        );
+        assert!(
+            !scene.ai_can_fire(shooter, target),
+            "ИИ перестал замечать сидящего в технике: предвыстрельную проверку сузили до `0x10000`"
+        );
+    }
+
     /// CRITICAL FIX regression: picking must work at the scene's OWN starting camera pose
     /// (`Camera::from_bounds`), not only after flying close enough by hand -- see
     /// [`crate::logic::pick::MISS_DISTANCE`]'s own doc for the exact arithmetic this pins (an
