@@ -16252,18 +16252,15 @@ impl GameScene {
         };
         let mut run = body.bus.begin_dispatch(code);
         let mut delivered = Vec::new();
-        loop {
-            // `depth() > 0` — «шина всё ещё та, на которой началась рассылка». Запись сняли —
-            // ушла и шина вместе со счётчиком, ровно как у оригинала; слот занял новый жилец —
-            // его шина нетронута (счётчик `0`), и мы к ней не прикасаемся.
-            let Some(observer) = self
-                .entities
-                .payload(entity)
-                .filter(|body| body.bus.depth() > 0)
-                .and_then(|body| body.bus.next(&mut run))
-            else {
-                break;
-            };
+        // `depth() > 0` — «шина всё ещё та, на которой началась рассылка». Запись сняли — ушла и
+        // шина вместе со счётчиком, ровно как у оригинала; слот занял новый жилец — его шина
+        // нетронута (счётчик `0`), и мы к ней не прикасаемся.
+        while let Some(observer) = self
+            .entities
+            .payload(entity)
+            .filter(|body| body.bus.depth() > 0)
+            .and_then(|body| body.bus.next(&mut run))
+        {
             delivered.push(observer);
             self.deliver_entity_event(observer, entity, code, arg);
         }
