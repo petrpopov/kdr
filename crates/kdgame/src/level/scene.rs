@@ -771,6 +771,11 @@ pub struct GameScene {
     /// МЕНЕДЖЕРА с отправителем `0`» и «код 3 ушёл по шине сущности с отправителем-жертвой», —
     /// а вторая и есть та самая склейка двух словарей, которую запрещает разведка.
     bus_log: std::collections::VecDeque<BusDispatch>,
+    /// ⭐ `N1` test seam: раздето ли уже было тело, когда кампании сказали о его смерти.
+    ///
+    /// `None` — смерти в этой сцене ещё не случалось. Разбор, зачем отметка нужна, —
+    /// [`GameScene::campaign_hears_a_death`].
+    death_notice_saw_an_unstripped_body: Option<bool>,
     /// M5.5b: the one body currently walking a `path` order, if any -- the port's whole-scene
     /// equivalent of `sub_44E1C0`'s single mover object. `None` whenever nobody is walking, which
     /// is most of the time: this is populated only by [`Self::start_move_to_cursor`] (a
@@ -3763,6 +3768,7 @@ impl GameScene {
                 bus
             },
             bus_log: std::collections::VecDeque::new(),
+            death_notice_saw_an_unstripped_body: None,
             active_movement: None,
             active_rotation: None,
             active_shot: None,
@@ -16337,15 +16343,30 @@ impl GameScene {
                 });
         // ⭐ D2: кампании нужно ещё и ГДЕ он упал — `sub_5D0020` берёт место самой жертвы
         // (`sub_546990`), а не центр её клетки: погибший на ходу стоит между клетками.
-        let Some((sys_name, died_at)) = self
-            .try_body(victim)
-            .map(|placement| (placement.sys_name.clone(), placement.position))
-        else {
+        let Some((sys_name, died_at, unstripped)) = self.try_body(victim).map(|placement| {
+            (
+                placement.sys_name.clone(),
+                placement.position,
+                placement.corpse.is_none(),
+            )
+        }) else {
             return;
         };
+        // ⭐ Шов наблюдения ПОРЯДКА: у оригинала оповещение `3` стоит МЕЖДУ кодом `6` и вызовом
+        // стратегии гибели (`[ДИЗ 0x518BF9]` против `[ДИЗ 0x518C14]`), то есть в этот миг тело ещё
+        // не раздето. Без этой отметки «до стратегии» и «после стратегии» неразличимы: и место, и
+        // системное имя жертвы стратегия не трогает, а порядок двух рассылок по журналу одинаков.
+        self.death_notice_saw_an_unstripped_body = Some(unstripped);
         crate::logic::pol::runtime::with(&self.assets, |campaign| {
             campaign.body_died(&sys_name, killed_by_player_side, died_at);
         });
+    }
+
+    /// ⭐ `N1` test seam: было ли тело ещё НЕ раздето в тот миг, когда кампании сказали о смерти.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_death_notice_saw_an_unstripped_body(&self) -> Option<bool> {
+        self.death_notice_saw_an_unstripped_body
     }
 
     /// Записать рассылку в шов наблюдения ([`Self::bus_log`]), не давая ему расти без предела.
