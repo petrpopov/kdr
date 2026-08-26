@@ -4060,7 +4060,7 @@ impl GameScene {
             self.bodies().count(),
             self.level_name,
         );
-        for (index, placement) in self.bodies() {
+        for (index, placement) in self.bodies_on_map() {
             let armed = if Self::body_weapon(placement, &self.item_tables).is_some() {
                 "armed"
             } else {
@@ -5721,6 +5721,12 @@ impl GameScene {
             return Vec::new();
         };
         let mut occupancy = vec![None; grid.hexes.len()];
+        // ⭐ **`R7`: обход УЗКИЙ — только тела, стоящие на карте сами.** `[ДИЗ 0x517367:
+        // test byte ptr [esi+0xa], 1]` — покадровая синхронизация (`sub_50FC80` → `sub_517360`)
+        // пишет тело в клетку сетки (`sub_547930`) только при взведённом бите `0x10000`
+        // (`registry::PLACE_ON_MAP`; байт `+0xA` — это третий байт слова `+8`, а его бит 0 и есть
+        // бит 16 слова). Пассажир внутри носителя несёт `0x20000` и клетку НЕ занимает — до этой
+        // правки занимал, потому что обход был широким.
         for (index, placement) in self.bodies() {
             // M7.6: a corpse does not block a route. The original walks over its dead -- and this
             // port must not let a body killed in a doorway seal a level shut.
@@ -13027,6 +13033,16 @@ impl GameScene {
     /// спрашивает, что изменилось.
     pub fn debug_recompute_alert_stances(&mut self) {
         self.recompute_alert_stances();
+    }
+
+    /// ⭐ `R7` тестовый шов: кто занимает эту клетку сетки ([`Self::occupancy_by_hex`]).
+    #[must_use]
+    pub fn debug_occupant_of_hex(&self, hex: usize) -> Option<usize> {
+        self.occupancy_by_hex()
+            .get(hex)
+            .copied()
+            .flatten()
+            .map(|number| number as usize)
     }
 
     /// ⭐ `R7` тестовый шов: подрежим тела ([`PopulationPlacement::alert`], `GraphHuman+52`).

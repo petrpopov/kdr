@@ -426,3 +426,40 @@ fn with_nobody_aboard_the_in_carrier_walk_is_empty_and_the_on_map_walk_is_everyb
         .any(|(_, placement)| placement.section == Section::Vehicles));
     kdgame::logic::squad::roster::reset();
 }
+
+/// ⭐ `R7`: **пассажир внутри носителя КЛЕТКУ НЕ ЗАНИМАЕТ.**
+///
+/// `[ДИЗ 0x517367: test byte ptr [esi+0xa], 1]` — покадровая синхронизация (`sub_50FC80` →
+/// `sub_517360`) пишет тело в клетку сетки только при взведённом бите `0x10000` («сама на карте»);
+/// у пассажира взведён взаимоисключающий `0x20000`. До `R7` занятость строилась широким обходом, и
+/// севший в машину боец продолжал держать свою прежнюю клетку — по ней нельзя было ни пройти, ни
+/// встать.
+///
+/// ⛔ КРАСНЕЕТ на широком обходе: верните `self.bodies()` в `occupancy_by_hex` — клетка останется
+/// занятой.
+#[test]
+fn a_passenger_inside_a_carrier_stops_holding_its_own_cell() {
+    let Some((mut scene, bus)) = h_house_with_a_bus() else {
+        return;
+    };
+    let passenger = *enemy_people(&scene)
+        .first()
+        .expect("на h_house при фазе 0 стоят враги");
+    let hex = scene.try_body(passenger).expect("номер взят из обхода").hex;
+    assert_eq!(
+        scene.debug_occupant_of_hex(hex),
+        Some(passenger),
+        "до посадки клетка держится самим бойцом"
+    );
+
+    assert!(
+        scene.debug_board_carrier(bus, passenger),
+        "слот 3 отказал: сторона автобуса и сторона врага обязаны совпасть"
+    );
+
+    assert_ne!(
+        scene.debug_occupant_of_hex(hex),
+        Some(passenger),
+        "боец сел в машину, а его прежняя клетка всё ещё числится за ним"
+    );
+}
