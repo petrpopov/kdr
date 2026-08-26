@@ -2302,3 +2302,77 @@ fn loading_a_level_sends_event_three_to_every_entity_and_then_fifteen_to_the_man
         "событие менеджера обязано быть ПОСЛЕ рассылки записям"
     );
 }
+
+/// ⭐ `R7`, узел «хвост кадра камеры» `sub_402CF0`: **клавиша `Y` включает вид из глаз ПЕРВОГО
+/// ВЫДЕЛЕННОГО бойца стороны `4`**, а на теле не из отряда молчит.
+///
+/// Ввод настоящий — то же событие клавиши, что приходит из окна
+/// (`[ДИЗ 0x403435]`: `byte_70DA9D`, DirectInput-код `0x15`).
+///
+/// ⛔ КРАСНЕЕТ на отборе «что выделено» без маски стороны: выделив врага, порт лез бы ему в глаза,
+/// а обход `(0x700, 4, 0x3B0000)` такое тело не выдаёт вовсе.
+#[test]
+fn the_y_key_enters_the_eyes_of_a_squad_body_and_ignores_anyone_else() {
+    let Some(mut scene) = h_house() else {
+        return;
+    };
+    let press_y = |scene: &mut GameScene| {
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.on_event(
+            UiEvent::Key {
+                code: KeyCode::KeyY,
+                state: UiElementState::Pressed,
+                repeat: false,
+            },
+            &mut ctx,
+        );
+    };
+
+    // Вход на уровень уже выделил бойца отряда (`sub_56EA70`).
+    let squad = scene
+        .entities()
+        .walk(KIND_PEOPLE, u32::from(TEAM_PLAYER_SQUAD), ANY_PLACE)
+        .map(|(number, _)| number)
+        .next()
+        .expect("на h_house отряд игрока не пуст");
+    assert!(scene.debug_select(squad), "боец отряда не выделился");
+    assert_eq!(scene.debug_person_camera_body(), None);
+
+    press_y(&mut scene);
+    assert_eq!(
+        scene.debug_person_camera_body(),
+        Some(squad),
+        "клавиша Y не завела вид из глаз выделенного бойца"
+    );
+    press_y(&mut scene);
+    assert_eq!(
+        scene.debug_person_camera_body(),
+        None,
+        "повторная Y обязана вернуть камеру: `[ДИЗ 0x403442: cmp dword ptr [eax-4], 2]`"
+    );
+
+    // Тело НЕ из отряда: маска `4` его не выдаёт, значит вид из глаз не заводится. Обычным путём
+    // такое тело не выделить (`squad::can_select`), поэтому включается отладочная одержимость —
+    // тот же `KeyP`, что и в живом запуске.
+    let Some(outsider) = scene.body_numbers().find(|&number| {
+        scene
+            .try_body(number)
+            .is_some_and(|placement| placement.team != PLAYER_TEAM)
+    }) else {
+        panic!("на h_house нет ни одного тела вне отряда -- мерить нечего");
+    };
+    scene.debug_possess_any(true);
+    assert!(scene.debug_select(outsider), "чужое тело не выделилось");
+    press_y(&mut scene);
+    assert_eq!(
+        scene.debug_person_camera_body(),
+        None,
+        "вид из глаз завёлся на теле {outsider}, которое обход (0x700, 4, 0x3B0000) не выдаёт"
+    );
+}

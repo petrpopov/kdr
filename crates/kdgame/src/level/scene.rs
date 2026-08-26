@@ -10172,6 +10172,47 @@ impl GameScene {
     /// Where the free camera returns TO is this port's choice and is recorded as such: the original
     /// keeps the pre-mode pose inside the strategy it destroys, which this port has no object to
     /// hold, so it flies back to the pose the camera had when the mode was entered.
+    /// ⭐ **`R7`: кого показывает вид из глаз — ПЕРВОЕ ВЫДЕЛЕННОЕ тело стороны `4`**, найденное
+    /// обходом реестра, а не поле «что сейчас выделено».
+    ///
+    /// `[ДИЗ 0x40344D..0x4034AA]`, хвост кадра камеры `sub_402CF0`:
+    ///
+    /// ```text
+    /// 0x40344d  push 0x3b0000 / push 4 / push 0x700   ; ТОЛЬКО сторона игрока, все три вида
+    /// 0x403483  call 0x538050                         ; контекст записи
+    /// 0x40348a  call 0x633800                         ; байт контекста +0x30 -- выделение
+    /// 0x403491  jne 0x40349d                          ; ненулевой -> взять эту и ОБОРВАТЬ обход
+    /// 0x4034a2  call 0x59c750                         ; её номер
+    /// 0x4034aa  call 0x493980                         ; и переключить камеру на неё
+    /// ```
+    ///
+    /// Байт `+0x30` контекста — выделение: единственный писатель `sub_51F950`
+    /// (`ActiveContext::SetActive`, `[ДИЗ 0x51F956]`), который при СМЕНЕ значения шлёт по шине
+    /// сущности код `0xB`. ⚠️ Сама `sub_633800` — четыре байта (`return *(this+48)`), и
+    /// COMDAT-folding слил её с геттерами чужих классов: её список вызывающих о принадлежности не
+    /// говорит ничего, смысл взят у писателя.
+    ///
+    /// # Чем это отличается от `self.selected`
+    ///
+    /// У движка выделение — флаг НА КАЖДОМ теле, и обход берёт первое по номеру слота; у порта
+    /// выделено одно тело сразу. Совпадает это не всегда: выделить можно и тело не из отряда
+    /// (`Self::select_body` пускает любое), а обход оригинала такое просто не выдаст — маска
+    /// `4` его отсекает. Тогда оригинал берёт первого выделенного бойца ОТРЯДА, а порт до этой
+    /// правки лез в глаза кому попало.
+    #[must_use]
+    fn first_selected_squad_body(&self) -> Option<usize> {
+        let selected = self.selected?;
+        self.entities
+            .walk(
+                registry::ANY_KIND,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            // Обход ОБРЫВАЕТСЯ на первом подходящем -- это не «собрать всех».
+            .find(|&number| number == selected)
+    }
+
     fn toggle_person_camera(&mut self) {
         if self.camera.attached_body().is_some() {
             let destination = self
@@ -10182,7 +10223,7 @@ impl GameScene {
             self.cursor_pick_dirty = true;
             return;
         }
-        let Some(index) = self.selected else {
+        let Some(index) = self.first_selected_squad_body() else {
             self.post_message("вид из глаз: никто не выделен");
             return;
         };
@@ -13033,6 +13074,12 @@ impl GameScene {
     /// спрашивает, что изменилось.
     pub fn debug_recompute_alert_stances(&mut self) {
         self.recompute_alert_stances();
+    }
+
+    /// ⭐ `R7` тестовый шов: отладочная одержимость (`-possess-any`, клавиша `P`) — чтобы проверка
+    /// могла выделить тело не из отряда и убедиться, что маска стороны его всё равно не выдаёт.
+    pub fn debug_possess_any(&mut self, on: bool) {
+        self.possess_any = on;
     }
 
     /// ⭐ `R7` тестовый шов: кто занимает эту клетку сетки ([`Self::occupancy_by_hex`]).
@@ -26863,6 +26910,16 @@ impl GpuScene for GameScene {
                             self.level_name, self.possess_any
                         );
                     }
+                    // ⭐ `R7`: **`Y` -- вид из глаз, и эта клавиша У ОРИГИНАЛА ЕСТЬ.**
+                    // `[ДИЗ 0x403435: cmp byte ptr [ebp-9], 0]` в хвосте кадра камеры
+                    // (`sub_402CF0`), где `[ebp-9]` -- это `byte_70DA9D`, то есть DirectInput-код
+                    // `0x15` (`0x70DA9D - 0x70DA88`), физическая позиция `Y`. Разбор узла --
+                    // `Self::toggle_person_camera`.
+                    //
+                    // ⚠️ Тот же байт читает окно вопроса «Взять %s в команду?» как ответ «да»
+                    // (`shell::question_box`), и конфликта у оригинала нет: вопрос модален и ест
+                    // ввод. У порта -- тоже: экран вопроса перехватывает событие раньше сцены.
+                    KeyCode::KeyY if !repeat => self.toggle_person_camera(),
                     // `H`: the sticky hack mode. This one IS the original's
                     // (`gs_tip_special` «Взломать (Заж. H)»), kept from M8 block 8.
                     KeyCode::KeyH if !repeat => self.toggle_hack_mode(),
