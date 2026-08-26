@@ -25,6 +25,7 @@ use kdgame::logic::registry::{
 };
 use kdgame::logic::spawn::Section;
 use kdgame::logic::squad::PLAYER_TEAM;
+use kdgame::model::species::Action;
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
@@ -2374,5 +2375,63 @@ fn the_y_key_enters_the_eyes_of_a_squad_body_and_ignores_anyone_else() {
         scene.debug_person_camera_body(),
         None,
         "вид из глаз завёлся на теле {outsider}, которое обход (0x700, 4, 0x3B0000) не выдаёт"
+    );
+}
+
+/// ⭐ `R7`: **боевая стойка доходит до ФИГУРЫ** — тело, вставшее в неё на загрузке, получает
+/// разовый пуш набора клипов, как и всякая другая смена стойки (`sub_449800`).
+///
+/// Слепок загрузки собран РАНЬШЕ пересчёта и держит стоячий блок, поэтому без пуша фигура
+/// продолжала бы играть `Simple Stand`, хотя логически тело стоит в боевой.
+#[test]
+fn a_body_that_took_the_guard_stance_gets_its_clip_block_pushed_to_the_renderer() {
+    let Some(mut scene) = map("redhot") else {
+        return;
+    };
+    let alerted: Vec<usize> = scene
+        .body_numbers()
+        .filter(|&number| scene.debug_alert(number) == Some(true))
+        .collect();
+    assert!(
+        !alerted.is_empty(),
+        "на redhot никто не насторожен -- мерить нечего"
+    );
+
+    let pushed: Vec<usize> = scene
+        .debug_pending_stance_pools()
+        .iter()
+        .map(|&(number, _)| number)
+        .collect();
+    for number in &alerted {
+        assert!(
+            pushed.contains(number),
+            "тело {number} встало в боевую стойку, а рендеру об этом не сказали"
+        );
+    }
+    for number in pushed {
+        assert!(
+            scene.debug_alert(number) == Some(true)
+                || scene
+                    .try_body(number)
+                    .is_some_and(|placement| placement.stance.is_crouching()),
+            "рендеру толкнули стойку тела {number}, которое её не меняло"
+        );
+    }
+
+    // И это ДРУГИЕ клипы, а не тот же стоячий блок под новым именем. Замер по `redhot`: у
+    // `guard`/`bodyguard` блок `Guard Stand` несёт 4 клипа покоя против 7 у `Simple Stand`.
+    //
+    // ⛔ КРАСНЕЕТ на реализации, где выбор блока остался двусторонним («присед или стоя»):
+    // боевая стойка играла бы обычный покой.
+    let probe = alerted[0];
+    let guard_lazy = scene.debug_action_clip_count(probe, Action::Lazy);
+    scene
+        .try_body_mut(probe)
+        .expect("номер взят из обхода")
+        .stance = kdgame::logic::movepoints::Stance::SimpleStand;
+    let stand_lazy = scene.debug_action_clip_count(probe, Action::Lazy);
+    assert_ne!(
+        guard_lazy, stand_lazy,
+        "тело {probe} в боевой стойке играет тот же набор клипов, что и в обычной"
     );
 }

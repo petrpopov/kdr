@@ -11306,11 +11306,8 @@ impl GameScene {
                 let drawn = self.drawn_body(index)?;
                 let pools = self.body_pools(index)?;
                 let placement = self.try_body(index)?;
-                let wanted = if placement.stance.is_crouching() {
-                    &pools.crouch
-                } else {
-                    &pools.stand
-                };
+                // ⭐ `R7`: блоков три, а не два -- боевая стойка играет свой.
+                let wanted = pools.for_stance(placement.stance);
                 let snapshot = self.prepared.characters.get(drawn)?;
                 if std::sync::Arc::ptr_eq(&snapshot.clip_pool, &wanted.stay) {
                     return None;
@@ -11778,11 +11775,7 @@ impl GameScene {
                 movepoints::mp_per_hex(movement.dexterity, stance, gait, &unit_inv);
         }
         if let Some(pools) = self.body_pools(index) {
-            let pools = if stance.is_crouching() {
-                pools.crouch.clone()
-            } else {
-                pools.stand.clone()
-            };
+            let pools = pools.for_stance(stance).clone();
             self.pending_stance_pools.push((index, pools));
         }
         self.invalidate_move_range();
@@ -11897,11 +11890,7 @@ impl GameScene {
             return;
         }
         if let Some(pools) = self.body_pools(body) {
-            let pools = if stance.is_crouching() {
-                pools.crouch.clone()
-            } else {
-                pools.stand.clone()
-            };
+            let pools = pools.for_stance(stance).clone();
             self.pending_stance_pools.push((body, pools));
         }
         self.invalidate_move_range();
@@ -13025,6 +13014,15 @@ impl GameScene {
             return;
         }
         placement.stance = stance;
+        // ⛔ Слепок загрузки (`PreparedLevel::characters`) собран РАНЬШЕ этого пересчёта и держит
+        // стоячий блок клипов, поэтому смена стойки обязана уйти рендеру разовым пушем — тем же,
+        // каким её отправляет `Self::set_stance` (`sub_449800`). Пересборку уровня пуш не
+        // переживает, но её переустанавливает `Self::all_body_stance_pools`, которая читает
+        // ЖИВУЮ стойку тела (инвариант 1 `HANDOFF.md`).
+        if let Some(pools) = self.body_pools(index) {
+            let pools = pools.for_stance(stance).clone();
+            self.pending_stance_pools.push((index, pools));
+        }
     }
 
     /// `sub_5C38F0` -- **does a body hostile to the player's faction exist on this level**, i.e.
@@ -15143,14 +15141,12 @@ impl GameScene {
         let Some(pools) = self.body_pools(body) else {
             return 0.0;
         };
-        let crouching = self
+        let stance = self
             .try_body(body)
-            .is_some_and(|placement| placement.stance == movepoints::Stance::Crouch);
-        let block = if crouching {
-            &pools.crouch
-        } else {
-            &pools.stand
-        };
+            .map_or(movepoints::Stance::SimpleStand, |placement| {
+                placement.stance
+            });
+        let block = pools.for_stance(stance);
         let pool = match action {
             Action::Shoot => &block.shoot,
             Action::ShootRecoil => &block.shoot_recoil,
@@ -15215,14 +15211,12 @@ impl GameScene {
         let Some(pools) = self.body_pools(body) else {
             return 0;
         };
-        let crouching = self
+        let stance = self
             .try_body(body)
-            .is_some_and(|placement| placement.stance == movepoints::Stance::Crouch);
-        let block = if crouching {
-            &pools.crouch
-        } else {
-            &pools.stand
-        };
+            .map_or(movepoints::Stance::SimpleStand, |placement| {
+                placement.stance
+            });
+        let block = pools.for_stance(stance);
         match action {
             Action::Shoot => block.shoot.len(),
             Action::ShootRecoil => block.shoot_recoil.len(),
@@ -17879,6 +17873,10 @@ impl GameScene {
         if fate == crate::logic::death::CorpseFate::RemovedFromScene {
             return;
         }
+        // ⚠️ `R7`: труп берёт стоячий блок, а не боевой, и это НЕ упущение. Подрежим
+        // (`GraphHuman+52`) — про живое тело, готовое стрелять; лежащему он смысла не несёт, а
+        // клипов строки `Death` у порта пока нет вовсе, так что выбор блока здесь решает только
+        // то, в какой позе фигура застынет.
         let stance_pools = self.body_pools(index).map(|pools| {
             if crouching {
                 pools.crouch.clone()
@@ -25358,10 +25356,32 @@ struct ClipCaches {
 #[derive(Clone)]
 struct BodyPools {
     stand: StancePools,
+    /// ⭐ **`R7`: блок `Guard Stand`** — вторая стоячая поза, которую тело принимает, когда видит
+    /// враждебного ([`PopulationPlacement::alert`], `GraphHuman+52`).
+    ///
+    /// До `R7` этот блок не резолвился вовсе: подрежим никто не писал, и всякое стоящее тело
+    /// играло `Simple Stand`. Откат тот же, что у приседа, и по той же причине — блок бывает
+    /// пустым у отдельных видов.
+    guard: StancePools,
     /// The `Sit` block. Its `stay` is guaranteed non-empty the same way `stand`'s is -- see
     /// [`resolve_stance_pools`]'s own fallback chain, which ends at `stand.stay` for a species whose
     /// whole `Sit` block is blank (`civilian.txt`; measured).
     crouch: StancePools,
+}
+
+impl BodyPools {
+    /// ⭐ `R7`: какой из трёх блоков играет тело в этой стойке.
+    ///
+    /// `[ДИЗ 0x546024..0x546032]` у оригинала выбор такой же трёхсторонний: присед — своя ветка
+    /// `sub_545FC0`, а между двумя стоячими решает подрежим `GraphHuman+52`
+    /// (`cmp [edi+0x34], 2; setne al; inc eax`).
+    fn for_stance(&self, stance: movepoints::Stance) -> &StancePools {
+        match stance {
+            movepoints::Stance::Crouch => &self.crouch,
+            movepoints::Stance::GuardStand => &self.guard,
+            movepoints::Stance::SimpleStand => &self.stand,
+        }
+    }
 }
 
 /// Resolves (and caches, by normalized species path + weapon class + action) both stance blocks'
@@ -25407,6 +25427,19 @@ fn resolve_idle_pools(
         ));
         return None;
     }
+    // ⭐ `R7`: те же пять ячеек, на один блок вбок -- `Guard Stand`. Откат к стоячему `Stay` тот
+    // же, что у приседа: блок бывает пустым, и тогда тело в боевой стойке продолжает играть
+    // обычный покой, а не молчит.
+    let guard = resolve_stance_pools(
+        assets,
+        species_path,
+        &species,
+        class,
+        Stance::GuardStand,
+        Some(&stand.stay),
+        caches,
+        diagnostics,
+    );
     // M5.9: the SAME five cells, one stance index over. `stand.stay` is the last-resort fallback
     // for the crouch block's own `stay`, which is why it is resolved first and passed in here.
     let crouch = resolve_stance_pools(
@@ -25419,7 +25452,11 @@ fn resolve_idle_pools(
         caches,
         diagnostics,
     );
-    Some(BodyPools { stand, crouch })
+    Some(BodyPools {
+        stand,
+        guard,
+        crouch,
+    })
 }
 
 /// Reads (and caches) one `species/*.txt`. Split out of [`resolve_idle_pools`] when a second stance
