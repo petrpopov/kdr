@@ -64,6 +64,23 @@ fn main() {
     // gate accepts, exactly as a click would (`GameScene::debug_select` is `try_select`).
     // `KDR_HUD_TICKS=<n>` прокручивает n кадров логики ДО съёмки — так в кадр попадает то, что
     // сделала вступительная сцена уровня.
+    // ⭐ `R7` съёмка: `KDR_HUD_POSSESS=1` снимает ограничение «выделять только своих» (та же
+    // отладочная одержимость, что и клавиша `P`), `KDR_HUD_BODY=<номер>` выделяет конкретное тело.
+    // Нужны там, где отряда на карте нет вовсе, а посмотреть надо на охрану.
+    if std::env::var("KDR_HUD_POSSESS").as_deref() == Ok("1") {
+        scene.debug_possess_any(true);
+    }
+    let forced: Option<usize> = std::env::var("KDR_HUD_BODY")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|&number: &usize| scene.debug_select(number));
+    // `KDR_HUD_FORCE_SIMPLE=1` сбрасывает выделенному телу боевую стойку в обычную — снимок
+    // «как выглядело бы без пересчёта `R7`».
+    if std::env::var("KDR_HUD_FORCE_SIMPLE").as_deref() == Ok("1") {
+        if let Some(index) = forced {
+            scene.debug_set_alert(index, false);
+        }
+    }
     if let Ok(ticks) = std::env::var("KDR_HUD_TICKS") {
         let ticks: u32 = ticks.parse().unwrap_or(0);
         let sound = SilentPlayer;
@@ -81,10 +98,25 @@ fn main() {
     // с единицы и в них бывают дыры, так что `0..count` и ноль пробовал впустую, и старший номер
     // не пробовал вовсе.
     let numbers: Vec<usize> = scene.body_numbers().collect();
-    let selected = numbers
-        .into_iter()
-        .find(|&number| scene.debug_select(number));
+    let selected = forced.or_else(|| {
+        numbers
+            .into_iter()
+            .find(|&number| scene.debug_select(number))
+    });
     println!("selected body: {selected:?}");
+    // ⭐ `R7`: числа, идущие вместе с картинкой стойки — подрежим и то, из какой строки матрицы
+    // клипов тело играет.
+    if let Some(index) = selected {
+        let body = scene.body(index);
+        println!(
+            "стойка: тело #{index} {:?} команда {:?} подрежим={:?} стойка={:?} клипов покоя={}",
+            body.sys_name,
+            body.team,
+            scene.debug_alert(index),
+            body.stance,
+            scene.debug_action_clip_count(index, kdgame::model::species::Action::Lazy),
+        );
+    }
     // ⭐ M8 (camera block): `KDR_HUD_FOCUS=1` runs the `Space` key's own camera focus
     // (`GameScene::center_camera_on` -> `Camera::focus_on`, the original's `sub_494300`) and
     // `KDR_HUD_ZOOM=<notches>` the mouse wheel's zoom (`sub_4C63D0`), so a capture can show what
@@ -252,12 +284,22 @@ fn main() {
     let mut encoder = device.create_command_encoder(&Default::default());
     // Three frames for the same reason `examples/walk.rs` renders three: halos fade in over the
     // first half second, so a single frame at t = 0 shows a level with none of them.
-    for _ in 0..3 {
+    // ⭐ `R7` съёмка: `KDR_HUD_FRAMES=<n>` рисует n кадров вместо трёх и ТИКАЕТ между ними. Нужно
+    // тому, что меняется уже после загрузки: смена набора клипов начинает ПЕРЕХОД от старой позы,
+    // и при стоящих часах он навсегда замирает на нулевой фазе, то есть на старой позе.
+    let frames: u32 = std::env::var("KDR_HUD_FRAMES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(3);
+    for frame_index in 0..frames {
         let mut ctx = SceneCtx {
             sound: &sound,
             text: &text,
             present: None,
         };
+        if frame_index > 0 {
+            scene.tick(std::time::Duration::from_millis(16), &mut ctx);
+        }
         // `KDR_HUD_TAB=1` держит `Tab`: над каждой нарисованной фигурой встаёт её имя.
         if std::env::var("KDR_HUD_TAB").as_deref() == Ok("1") {
             scene.on_event(
@@ -359,5 +401,26 @@ fn main() {
         .expect("png header")
         .write_image_data(&pixels)
         .expect("png data");
+    // ⭐ `R7`: то же, но ПОСЛЕ кадра — сперва «дошёл ли набор клипов до рендера», затем поза правой
+    // руки. Второе важнее первого: набор доезжает сразу, а поза меняется только когда часы успели
+    // прокрутить переход (`KDR_HUD_FRAMES`), и на этом легко обмануться.
+    if let Some(index) = selected {
+        println!(
+            "стойка после кадра: в рендере клипов покоя={} (в логике {})",
+            scene
+                .debug_drawn_stance_pools(index)
+                .map_or(0, |pools| pools.lazy.len()),
+            scene.debug_action_clip_count(index, kdgame::model::species::Action::Lazy),
+        );
+        if let (Some(drawn), Some(gpu)) = (scene.debug_drawn_body_index(index), scene.debug_gpu()) {
+            if let Some(matrix) = gpu.character_bone_world(drawn, "Bip01 R Hand") {
+                let hand = matrix.w_axis;
+                println!(
+                    "стойка после кадра: правая рука ({:.3}, {:.3}, {:.3})",
+                    hand.x, hand.y, hand.z
+                );
+            }
+        }
+    }
     println!("wrote {} ({width}x{height})", out.display());
 }

@@ -13090,6 +13090,21 @@ impl GameScene {
             .map(|number| number as usize)
     }
 
+    /// ⭐ `R7` тестовый шов: собранный уровень рендера — для съёмки, которой нужно спросить позу
+    /// костей ([`crate::level::gpu::GpuLevel::character_bone_world`]).
+    #[must_use]
+    pub fn debug_gpu(&self) -> Option<&crate::level::gpu::GpuLevel> {
+        self.gpu.as_ref()
+    }
+
+    /// ⭐ `R7` тестовый шов: ПОСТАВИТЬ подрежим руками — для снимка «как было бы без пересчёта».
+    ///
+    /// Игра так не делает: подрежим считает [`Self::recompute_alert_stances`]. Шов нужен съёмке
+    /// кадра, где одно и то же тело показано в обеих стойках.
+    pub fn debug_set_alert(&mut self, index: usize, alert: bool) {
+        self.set_alert(index, alert);
+    }
+
     /// ⭐ `R7` тестовый шов: подрежим тела ([`PopulationPlacement::alert`], `GraphHuman+52`).
     #[must_use]
     pub fn debug_alert(&self, index: usize) -> Option<bool> {
