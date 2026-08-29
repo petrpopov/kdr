@@ -8408,13 +8408,76 @@ impl GameScene {
     /// иконке не выделяет (`squad::can_select` отказывает чужой стороне) — камеру он всё равно
     /// переводит, что и есть наблюдаемая половина поведения.
     fn click_icon(&mut self, body: usize, kind: crate::level::enemy_icons::IconKind) {
-        use crate::level::enemy_icons::{IconKind, CAMERA_SECONDS};
-        let Some(position) = self.try_body(body).map(|placement| placement.position) else {
+        use crate::level::enemy_icons::IconKind;
+        if self.try_body(body).is_none() {
             return;
-        };
+        }
         if matches!(kind, IconKind::Vehicle) {
             self.try_select(body);
         }
+        self.center_camera_on_icon_body(body);
+    }
+
+    /// Цифра С МОДИФИКАТОРОМ: `Ctrl` ведёт камеру к замеченному врагу, `Alt` выделяет взломанную
+    /// технику. Отвечает `true`, если клавишу забрал один из этих двух списков.
+    ///
+    /// [ДИЗ] `0x56A420`, участок сразу за `sub_569D80` (какая цифра нажата, `1`..`0` → `0`..`9`):
+    ///
+    /// * `Ctrl` (`byte_70DCA5` / `byte_70DD25`) → `v29 = sub_56B830(n)`; при ненулевом ответе
+    ///   `sub_52B850()` слот `+8` с `(v29, 0x3E4CCCCD)`. Это КАМЕРА, выделение не трогается вовсе.
+    ///   `sub_56B830` берёт `n`-й элемент списка `GameScreen+148` (`sub_465130` — обход связного
+    ///   списка), у элемента поле `+16`, дальше слот `4` → сущность. Что в списке `+148` — значки
+    ///   ЗАМЕЧЕННЫХ ВРАГОВ: `sub_56C300` кладёт их туда, а `sub_56EF20` держит у каждого флаг из
+    ///   карты видимости `sub_554F60`.
+    /// * `Alt` (`byte_70DD40` / `byte_70DCC0`) → `v27 = sub_56B990(n)`, список `GameScreen+152`,
+    ///   поле `+16` — сама сущность. Дальше общий хвост `LABEL_53`: если это УЖЕ выделенное тело —
+    ///   камера, иначе `sub_56B0E0(v27, 1)`, то есть выделить. Что в списке `+152` — доказано по
+    ///   имени класса: `sub_56C750` строит элемент с `vftable`
+    ///   `GameScreen::HackVehicleMgr::Icon` и кладёт его туда.
+    ///
+    /// ⚠️ Константа полёта камеры взята из псевдокода (`1045220557` = `0x3E4CCCCD` = `0.2f`) и
+    /// дизассемблером ОТДЕЛЬНО не сверялась; на неё же указывает разобранный клик по значку
+    /// ([`crate::level::enemy_icons::CAMERA_SECONDS`]), поэтому расхождению взяться неоткуда.
+    ///
+    /// ⛔ Клик по значку ([`Self::click_icon`]) и эта клавиша — РАЗНЫЕ действия, и сводить их в
+    /// одно нельзя: клик по технике всегда и выделяет, и ведёт камеру, а `Alt`+цифра делает ровно
+    /// одно из двух.
+    fn digit_icon_key(&mut self, slot: usize, ctrl: bool, alt: bool) -> bool {
+        if !ctrl && !alt {
+            return false;
+        }
+        // `sub_569D80` отдаёт `0`-based номер, а [`digit_hero_slot`] — `1`-based.
+        let index = slot.saturating_sub(1);
+        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        let frame = self.icon_frame(width.max(1), height.max(1));
+        let list = if ctrl {
+            &frame.enemies
+        } else {
+            &frame.vehicles
+        };
+        // Клавиша СЪЕДЕНА в любом случае: у оригинала обе ветки уходят на `LABEL_60`, минуя
+        // выделение бойца, даже когда список короче нажатой цифры (`sub_465130` вернул `0`).
+        let Some(body) = list.get(index).map(|icon| icon.body) else {
+            return true;
+        };
+        if ctrl {
+            self.center_camera_on_icon_body(body);
+            return true;
+        }
+        if self.selected == Some(body) {
+            self.center_camera_on_icon_body(body);
+        } else {
+            self.try_select(body);
+        }
+        true
+    }
+
+    /// Полёт камеры к телу значка — общий хвост [`Self::click_icon`] и [`Self::digit_icon_key`].
+    fn center_camera_on_icon_body(&mut self, body: usize) {
+        use crate::level::enemy_icons::CAMERA_SECONDS;
+        let Some(position) = self.try_body(body).map(|placement| placement.position) else {
+            return;
+        };
         self.center_camera_on_body_over(position, CAMERA_SECONDS);
     }
 
@@ -27034,7 +27097,15 @@ impl GpuScene for GameScene {
                 // `sub_56A420` block, so it does not act mid-activity either.
                 if let Some(slot) = digit_hero_slot(code) {
                     if !self.player_input_locked() {
-                        self.select_squad_slot(slot as usize);
+                        let (ctrl, alt) = (self.held_keys.ctrl, self.held_keys.alt);
+                        if !self.digit_icon_key(slot as usize, ctrl, alt) {
+                            // [ДИЗ 0x56A420]: цифра БЕЗ модификатора идёт в отряд только при
+                            // `v26 < 8` (`sub_56B8F0`), то есть клавишами `1`..`8`. `9` и `0`
+                            // существуют лишь для двух списков значков выше.
+                            if slot <= 8 {
+                                self.select_squad_slot(slot as usize);
+                            }
+                        }
                     }
                 }
                 SceneCmd::Redraw
@@ -36006,6 +36077,73 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .map(|(number, _)| number)?;
         Some((hacker, robot))
+    }
+
+    /// `Alt`+цифра выделяет ВЗЛОМАННУЮ ТЕХНИКУ, `Ctrl`+цифра выделения не трогает вовсе.
+    ///
+    /// ≙ `sub_56A420` (`[ДИЗ]` в [`GameScene::digit_icon_key`]): `Alt` идёт в список
+    /// `GameScreen+152` (`GameScreen::HackVehicleMgr::Icon`) и выделяет, `Ctrl` — в список
+    /// `GameScreen+148` и только ведёт камеру.
+    ///
+    /// ⛔ Обе половины краснеют на наивной реализации, и это проверено МУТАЦИЕЙ: если убрать
+    /// разбор модификаторов и оставить прежнее «любая цифра выделяет бойца отряда», первая
+    /// половина выделит человека вместо машины, а вторая уведёт выделение с машины на человека.
+    #[test]
+    fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows -- see Scripts/Spawn/h_house.txt");
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.body_mut(hacker).wisdom = 500;
+        assert!(scene.debug_hack(robot), "the hack must land");
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        // `sub_56B0E0(target, 0)` уже сделал робота выделенным; вернуть выделение человеку, иначе
+        // ни одна из двух половин ничего не измерит.
+        scene.select(hacker);
+        assert_eq!(scene.selected(), Some(hacker));
+
+        scene.on_event(
+            UiEvent::Modifiers {
+                shift: false,
+                ctrl: false,
+                alt: true,
+                logo: false,
+            },
+            &mut ctx,
+        );
+        scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
+        assert_eq!(
+            scene.selected(),
+            Some(robot),
+            "`Alt`+`1` берёт ПЕРВУЮ взломанную машину, а не бойца отряда"
+        );
+
+        scene.on_event(
+            UiEvent::Modifiers {
+                shift: false,
+                ctrl: true,
+                alt: false,
+                logo: false,
+            },
+            &mut ctx,
+        );
+        scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
+        assert_eq!(
+            scene.selected(),
+            Some(robot),
+            "`Ctrl`+`1` — камера к замеченному врагу; выделение остаётся на машине"
+        );
     }
 
     /// M8 block 8, wired end to end on a shipped map: the `H` key arms the mode, the next click
