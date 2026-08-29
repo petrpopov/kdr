@@ -4396,15 +4396,20 @@ selected unit.
   port has no widget engine yet, so the chance is computed AT THE CLICK instead of at the hover.
   The number is the same — nothing between hover and click can change it — but the player does not
   see it before committing;
-- **a hack that needs an approach is refused instead of walking there.** `EntityHackManager` slot 4
-  (`sub_56DA70`) says "walk first" when the two are in different cells AND the target's cell count
-  is not `1`, and slot 1 (`sub_5683A0`) builds that walk as an ordinary `MoveActivity`. This port
-  cannot chain an order behind a movement, so those attempts log and refuse. Measured: 4 of the 22
-  shipped robot rows (`cyber_spider`, `guardian`, `gorn_4`, `gorn_5`); the other 18 are one cell
-  and behave exactly as the original does;
-- **`dword_70FFD0[3 * id]` is UNRESOLVED** and is fed this port's own footprint cell count
-  (`1 / 7 / 19`) on the M10 hypothesis. It affects only the predicate above and the price the
-  cursor would have shown — never what is actually deducted, which is always ten;
+- ~~a hack that needs an approach is refused instead of walking there~~ — **СНЯТО 2026-08-29.**
+  Подход перенесён: слот 4 (`sub_56DA70`) → `hack::needs_approach`, слот 1 (`sub_5683A0`) →
+  `GameScene::start_hack_approach`, а конец ходьбы разбирает `finish_hack_approach` ≙ `sub_570460`
+  в состоянии `2`. ⛔ Вместе с этим снято и НЕВЕРНОЕ чтение: `dword_70FFD0[3 * id]` — не размер
+  тела, а выход `PathUtilsDetail::PassFieldCalcer`, то есть [`logic::path::Blocker`]. Подход
+  пропускается ровно тогда, когда цель уже вплотную (`cost == 1`), и размер робота ни при чём.
+  Прежняя запись «нужен лишь четырём робо-строкам из 22» была следствием той ошибки;
+- **поворота к цели перед взломом всё ещё нет.** У оригинала за подходом идёт состояние `3`: слот 5
+  (`sub_56DBF0`) спрашивает, надо ли повернуться, слот 3 (`sub_5687D0`) строит `RotateActivity`.
+  Механизм общий для всех менеджеров действий, поэтому подключать его надо сразу всем, а не одному
+  взлому — отдельная задача;
+- **своей позы у взлома нет — и у оригинала тоже.** Слот 2 `EntityHackManager` (активность самого
+  действия) это `sub_4ED350`, то есть `return 0`. Видимое движение при взломе — только подход и
+  (когда появится) поворот;
 - **gate 4 is this port's own `AccessibilityCalcer`, not `sub_52CBC0`.** That function builds a
   visitor on the stack and its rule was never read; `PassField::accessible` (`sub_530530`) is the
   same subsystem answering the same question, and it is what runs;

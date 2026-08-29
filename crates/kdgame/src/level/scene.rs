@@ -1332,6 +1332,9 @@ pub struct GameScene {
     /// `MoveActivity`. У порта менеджеров-объектов нет — активность одна, [`Self::active_movement`],
     /// и она ничего за собой не тянет, — поэтому «что сделать по прибытии» хранится рядом с ней.
     pending_use: Option<PendingUse>,
+    /// То же самое для ВЗЛОМА: `EntityHackManager` слот 1 построил подход, слот 6 ждёт прибытия.
+    /// См. [`GameScene::start_hack_approach`].
+    pending_hack: Option<PendingHack>,
     /// ⭐ **`R4e`: чья прогулка идёт по этому номеру — то, чем порт заменяет УКАЗАТЕЛЬ `act+68`.**
     ///
     /// `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start` кладёт в `act+68` УКАЗАТЕЛЬ на ходока
@@ -1349,6 +1352,17 @@ pub struct GameScene {
     /// Откуда берутся номерки [`Self::script_move_tickets`]: просто следующий, никогда не
     /// повторяется за запуск уровня.
     next_script_move_ticket: u64,
+}
+
+/// Отложенный ВЗЛОМ: кто к кому идёт, чтобы взломать. Тот же приём, что [`PendingUse`], и по той
+/// же причине — у оригинала подход к цели общий для всех менеджеров действий (`sub_56AE20`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PendingHack {
+    actor: usize,
+    target: usize,
+    /// Клетка, записанная волной рядом с целью ([`crate::logic::path::Blocker::from`]). Взлом
+    /// состоится, только если боец дошёл именно до неё.
+    goal_hex: usize,
 }
 
 /// ⭐ **E2** (была `PendingTrade`, только про прилавок): отложенное «использовать» — кто к кому
@@ -3900,6 +3914,7 @@ impl GameScene {
             // значение по умолчанию», а состояние «экран торговли открывать не с кем».
             trade_with: None,
             pending_use: None,
+            pending_hack: None,
             script_move_tickets: BTreeMap::new(),
             next_script_move_ticket: 1,
             strings,
@@ -5051,6 +5066,14 @@ impl GameScene {
             .is_some_and(|pending| pending.actor == number || pending.target == number)
         {
             self.pending_use = None;
+        }
+        // Отложенный взлом держит те же два номера и наследуется так же — освободившийся номер
+        // иначе взломал бы чужое тело.
+        if self
+            .pending_hack
+            .is_some_and(|pending| pending.actor == number || pending.target == number)
+        {
+            self.pending_hack = None;
         }
         // ⭐ `R4e`, пункт 2: скриптовое движение. Само сохранённое значение лежит в акте, ВНЕ
         // сцены, — но возвращает его сцена, и здесь у неё отбирают право это сделать.
@@ -11246,6 +11269,15 @@ impl GameScene {
             let pending = self.pending_use.take().expect("checked above");
             self.finish_use_approach(pending);
         }
+        // То же место для взлома: `sub_56AE20` состояние `2` -> `sub_570460`. Снимается всегда,
+        // дошёл боец или нет, — один клик даёт ровно одну попытку.
+        if self
+            .pending_hack
+            .is_some_and(|pending| pending.actor == index)
+        {
+            let pending = self.pending_hack.take().expect("checked above");
+            self.finish_hack_approach(pending);
+        }
     }
 
     /// ⭐ **The ONE way this port turns a body — logic and picture together.**
@@ -16455,6 +16487,100 @@ impl GameScene {
         self.hack_body(target)
     }
 
+    /// Запись таблицы `dword_70FFD0` для одной цели: волна проходимости от `actor_hex` и то, что
+    /// она записала о `target` — [`crate::logic::path::Blocker`].
+    ///
+    /// ≙ `sub_55C270(actor, 0, 0, 3)` + `sub_55CAA0(target)`. Волна считается заново на каждый
+    /// вопрос, как и у оригинала (`sub_55A080` сбрасывает всю таблицу в `-1` перед каждым заходом),
+    /// поэтому кешировать её здесь нечего.
+    #[must_use]
+    fn blocker_toward(
+        &self,
+        actor_hex: usize,
+        target: usize,
+    ) -> Option<crate::logic::path::Blocker> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+        field.blocker(u32::try_from(target).ok()?).copied()
+    }
+
+    /// Слот 1 `EntityHackManager` (`sub_5683A0`): построить ходьбу к цели и отложить сам взлом до
+    /// прибытия.
+    ///
+    /// `[ДИЗ 0x5683A0]`: `sub_55CAA0(target)` → `sub_55C2E0(actor, v3[1], v3[2], &out)` →
+    /// `sub_5AD870(actor, &out, 0x8FBB)`. То есть идти надо в клетку, ЗАПИСАННУЮ волной рядом с
+    /// целью ([`crate::logic::path::Blocker::from`]), а маска маршрута — та же `0x8FBB`, что у
+    /// обычного приказа идти и у подхода к собеседнику ([`Self::start_use_approach`]).
+    ///
+    /// Отвечает `true` в любом случае, кроме отказа мувера: щелчок съеден, дальше решает прибытие.
+    fn start_hack_approach(
+        &mut self,
+        actor: usize,
+        target: usize,
+        actor_hex: usize,
+        blocker: Option<crate::logic::path::Blocker>,
+    ) -> bool {
+        // Волна цель не встретила вовсе — у оригинала это `cost == -1`, и идти некуда.
+        let Some(goal_hex) = blocker.map(|entry| entry.from) else {
+            eprintln!(
+                "kdr level {}: body #{target} is unreachable from hex {actor_hex} -- no approach \
+                 to build, gf_out_of_rng",
+                self.level_name
+            );
+            self.post_str_res("gf_out_of_rng");
+            return true;
+        };
+        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+            let occupancy = self.occupancy_by_hex();
+            let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+            field.path_to(sealed, goal_hex)
+        });
+        let Some(route) = route else {
+            self.post_str_res("gf_out_of_rng");
+            return true;
+        };
+        if route.is_empty() {
+            // Боец уже стоит в намеченной клетке: ходьбы нет, слот 6 срабатывает сразу.
+            return self.hack_body_inner(Some(target), false);
+        }
+        if !self.start_move_along(actor, &route, activity::MASK_MOVE_PLAYER) {
+            return true;
+        }
+        eprintln!(
+            "kdr level {}: body #{actor} walks {} hexes to hack #{target} (goal hex {goal_hex}) \
+             -- the roll happens on arrival (sub_56AE20 state 2 -> sub_570460)",
+            self.level_name,
+            route.len()
+        );
+        self.pending_hack = Some(PendingHack {
+            actor,
+            target,
+            goal_hex,
+        });
+        true
+    }
+
+    /// Подход кончился: `sub_570460` в состоянии `2`. Дошёл до намеченной клетки — гейты и бросок
+    /// заново; не дошёл — действие отменяется, как отменяет его и оригинал.
+    fn finish_hack_approach(&mut self, pending: PendingHack) {
+        let Some(reached) = self.try_body(pending.actor).map(|body| body.hex) else {
+            return;
+        };
+        if reached != pending.goal_hex {
+            eprintln!(
+                "kdr level {}: body #{} stopped at hex {reached} short of hex {} -- no hack",
+                self.level_name, pending.actor, pending.goal_hex
+            );
+            return;
+        }
+        // Выделение могло уехать за время ходьбы, а гейт 1 читает именно его.
+        if self.selected != Some(pending.actor) {
+            return;
+        }
+        self.hack_body_inner(Some(pending.target), false);
+    }
+
     /// M8 block 8: `HackCursorMgr::test` (`sub_562040`) followed by `EntityHackManager` slot 6
     /// (`sub_56FBF0`) — the whole mechanic, against an explicit target.
     ///
@@ -16462,20 +16588,35 @@ impl GameScene {
     /// a picking ray, the same way [`Self::start_move_along`] is split out of the click that
     /// builds its route.
     ///
-    /// `false` when nothing happened: one of the six gates refused (its `str_res` line is posted),
-    /// or the robot is one this port cannot walk to first (see below).
+    /// `false` when nothing happened: one of the six gates refused (its `str_res` line is posted).
     ///
-    /// # The one piece of `EntityHackManager` this port does not run
+    /// # Подход к цели ≙ `sub_56AE20`, состояние `2`
     ///
-    /// Slot 4 (`sub_56DA70`, [`crate::logic::hack::needs_approach`]) says whether the actor must
-    /// walk to the robot before the roll, and slot 1 (`sub_5683A0`) builds that walk as an ordinary
-    /// `MoveActivity`. This port has no way to chain "walk, then act" — nothing here queues an
-    /// order behind a movement — so a hack that would need an approach is REFUSED with a log line
-    /// instead of silently rolling from across the map. Measured on the shipped `tech.txt`, that
-    /// is 4 robot rows of 22 (`cyber_spider`, `guardian`, `gorn_4`, `gorn_5` — every `small` and
-    /// `large` one); the other 18 are one cell and are hacked from wherever the actor stands, which
-    /// is what the original does too.
+    /// Слот 4 (`sub_56DA70`, [`crate::logic::hack::needs_approach`]) говорит, надо ли сперва дойти,
+    /// слот 1 (`sub_5683A0`) строит эту ходьбу обычной `MoveActivity`, а по её концу состояние
+    /// формы `2` разбирает `sub_570460`. Здесь то же самое в терминах порта: подход ставится
+    /// [`Self::start_hack_approach`], а по прибытии [`Self::finish_hack_approach`] проходит гейты
+    /// ЗАНОВО — ровно как `sub_570460` заново спрашивает слот 4 и отменяет действие, если боец не
+    /// дошёл.
+    ///
+    /// ⛔ **До 2026-08-29 порт вместо подхода ОТКАЗЫВАЛ**, и держалось это на неверном чтении
+    /// таблицы `dword_70FFD0` (разбор — [`crate::logic::hack::needs_approach`]): считалось, что
+    /// подход нужен лишь четырём робо-строкам из 22, а всякий дрон взламывается с любого места.
+    /// Замер владельца на живой игре: «хакер не подбегает к роботу, очки тратятся только на взлом».
+    ///
+    /// ⚠️ **Поворота к цели тут по-прежнему нет.** У оригинала за подходом идёт состояние `3` —
+    /// слот 5 (`sub_56DBF0`) спрашивает, надо ли повернуться, слот 3 (`sub_5687D0`) строит
+    /// `RotateActivity`. Это следующий шаг, а не забытый: он общий для всех менеджеров действий и
+    /// его стоит подключать сразу всем, а не одному взлому.
     fn hack_body(&mut self, target: Option<usize>) -> bool {
+        self.hack_body_inner(target, true)
+    }
+
+    /// [`Self::hack_body`] с одним переключателем: строить ли подход, если цель не вплотную.
+    ///
+    /// `allow_approach == false` — это второй заход, уже ПОСЛЕ ходьбы (`sub_570460` в состоянии
+    /// `2`): если цель всё ещё не вплотную, действие отменяется, а не назначается второй подход.
+    fn hack_body_inner(&mut self, target: Option<usize>, allow_approach: bool) -> bool {
         let actor_index = self.selected;
         let target_index = target;
         let attempt = self.hack_attempt(actor_index, target_index);
@@ -16504,24 +16645,24 @@ impl GameScene {
             let actor = self.body(actor_index);
             (actor.hex, actor.sys_name.clone(), actor.current_mp)
         };
-        let (target_hex, target_name, target_cells, experience_for_hack) = {
+        let (target_name, experience_for_hack) = {
             let target = self.body(target_index);
-            (
-                target.hex,
-                target.sys_name.clone(),
-                hack::footprint_cells(target.footprint_rings),
-                target.experience_for_hack,
-            )
+            (target.sys_name.clone(), target.experience_for_hack)
         };
-        if hack::needs_approach(actor_hex, target_hex, target_cells) {
-            eprintln!(
-                "kdr level {}: body #{actor_index} {actor_name:?} must walk to \
-                 #{target_index} {target_name:?} first ({target_cells} cells, sub_56DA70) -- \
-                 this port cannot chain a MoveActivity behind an order, so the hack is refused \
-                 (walk there and press H again)",
-                self.level_name
-            );
-            return false;
+        // Слот 4 `sub_56DA70`: волна проходимости от бойца, и «вплотную ли» = `cost == 1`.
+        let blocker = self.blocker_toward(actor_hex, target_index);
+        if hack::needs_approach(actor_index, target_index, blocker.map(|entry| entry.cost)) {
+            if !allow_approach {
+                eprintln!(
+                    "kdr level {}: body #{actor_index} {actor_name:?} did not reach \
+                     #{target_index} {target_name:?} (cost {:?}, sub_56DA70) -- the hack is \
+                     cancelled, as sub_570460 cancels it",
+                    self.level_name,
+                    blocker.map(|entry| entry.cost),
+                );
+                return false;
+            }
+            return self.start_hack_approach(actor_index, target_index, actor_hex, blocker);
         }
         // `sub_510BE0`, the same generator every other roll in this port draws from.
         let roll = self.rng.next_f32();
@@ -16670,6 +16811,13 @@ impl GameScene {
     /// does, without a camera or a picking ray.
     pub fn debug_hack(&mut self, target: usize) -> bool {
         self.hack_body(Some(target))
+    }
+
+    /// Кто к кому идёт, чтобы взломать, — оба номера [`Self::pending_hack`].
+    #[must_use]
+    pub fn debug_pending_hack(&self) -> Option<(usize, usize)> {
+        self.pending_hack
+            .map(|pending| (pending.actor, pending.target))
     }
 
     /// Hands `muffle` the listener the 3-D groups attenuate against — position and facing of the
@@ -36079,6 +36227,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         Some((hacker, robot))
     }
 
+    /// Поставить бойца ВПЛОТНУЮ к цели — в ту самую клетку, до которой его довёл бы подход
+    /// ([`GameScene::start_hack_approach`]).
+    ///
+    /// Нужен всем проверкам самого взлома: с 2026-08-29 далёкая цель означает не отказ, а ходьбу
+    /// ([`crate::logic::hack::needs_approach`]), а эти проверки про бросок, очки и стороны, а не
+    /// про дорогу. Ходьбу проверяет отдельная — `a_far_robot_is_walked_up_to_before_the_roll`.
+    fn stand_next_to(scene: &mut GameScene, actor: usize, target: usize) {
+        let actor_hex = scene.body(actor).hex;
+        let goal = scene
+            .blocker_toward(actor_hex, target)
+            .expect("волна обязана достать шипнутого робота")
+            .from;
+        scene.body_mut(actor).hex = goal;
+    }
+
     /// `Alt`+цифра выделяет ВЗЛОМАННУЮ ТЕХНИКУ, `Ctrl`+цифра выделения не трогает вовсе.
     ///
     /// ≙ `sub_56A420` (`[ДИЗ]` в [`GameScene::digit_icon_key`]): `Alt` идёт в список
@@ -36099,6 +36262,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_pin_combat_mode(Some(false));
         scene.select(hacker);
         scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
         assert!(scene.debug_hack(robot), "the hack must land");
 
         let sound = SilentPlayer;
@@ -36202,6 +36366,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("a person carries an experience pool");
         let messages_before = scene.debug_messages().len();
 
+        stand_next_to(&mut scene, hacker, robot);
         assert!(scene.debug_hack(robot), "the hack must land");
 
         assert_eq!(
@@ -36282,6 +36447,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_pin_combat_mode(Some(false));
         scene.select(hacker);
         scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
         assert!(scene.debug_hack(robot), "the hack must land");
         assert_eq!(
             scene.body(robot).team,
@@ -36346,6 +36512,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_pin_combat_mode(Some(false));
         scene.select(hacker);
         scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
         assert!(scene.debug_hack(robot), "the hack must land");
         assert_eq!(scene.body(robot).team, squad::PLAYER_TEAM);
 
@@ -36367,6 +36534,78 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             monitors.iter().all(|row| !row.sys_name.is_empty()),
             "пустое имя = пустая аватарка = та самая маскировка дефекта"
         );
+    }
+
+    /// ⭐ Далёкого робота хакер СНАЧАЛА ОБХОДИТ НОГАМИ, и только дойдя — взламывает.
+    ///
+    /// ≙ `sub_56AE20` состояние `2`: слот 4 (`sub_56DA70`) видит, что цель не вплотную, слот 1
+    /// (`sub_5683A0`) строит `MoveActivity` до клетки из таблицы поля проходимости, и по её концу
+    /// `sub_570460` доводит действие. Разбор — [`crate::logic::hack::needs_approach`].
+    ///
+    /// ⛔ **Замер владельца на живой игре 2026-08-29** и есть повод этой проверки: «хакер не
+    /// подбегает к роботу, стоит на месте, очки тратятся только на взлом». Порт отказывал в
+    /// подходе по неверному чтению таблицы `dword_70FFD0`.
+    ///
+    /// Проверено МУТАЦИЕЙ: если `hack_body_inner` вернуть прежний отказ вместо
+    /// `start_hack_approach`, первый же `assert` краснеет — робот остаётся чужим и ходьбы нет.
+    #[test]
+    fn a_far_robot_is_walked_up_to_before_the_roll() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.body_mut(hacker).wisdom = 500;
+        scene.body_mut(hacker).current_mp = Some(1_000);
+
+        let start_hex = scene.body(hacker).hex;
+        let goal = scene
+            .blocker_toward(start_hex, robot)
+            .expect("волна обязана достать робота")
+            .from;
+        assert_ne!(
+            start_hex, goal,
+            "проверка про ДАЛЁКУЮ цель: боец не должен уже стоять вплотную"
+        );
+
+        // Клик по роботу: взлома ещё нет, есть приказ идти.
+        assert!(scene.debug_hack(robot), "клик съеден -- строится подход");
+        assert_ne!(
+            scene.body(robot).team,
+            squad::PLAYER_TEAM,
+            "бросок делается ПОСЛЕ прибытия, а не в момент приказа"
+        );
+        assert_eq!(
+            scene.debug_pending_hack(),
+            Some((hacker, robot)),
+            "подход отложил именно этот взлом"
+        );
+
+        // ...и ноги действительно идут. Кадры крутятся, пока держится ходьба.
+        let tick = Duration::from_millis(16);
+        for _ in 0..4_000 {
+            if scene.debug_pending_hack().is_none() {
+                break;
+            }
+            scene.debug_advance_movement(tick);
+        }
+        assert_eq!(
+            scene.body(hacker).hex,
+            goal,
+            "боец дошёл до клетки, записанной волной рядом с роботом"
+        );
+        assert_eq!(
+            scene.body(robot).team,
+            squad::PLAYER_TEAM,
+            "по прибытии сработал слот 6 -- робот перешёл к игроку"
+        );
+        // ⚠️ Очки хода здесь НЕ проверяются, и это не пропуск: проверка идёт ВНЕ боя, а вне боя
+        // `sub_518DF0` не списывает ничего вовсе (`crate::logic::movepoints::spend_mp`) — ни за
+        // дорогу, ни за попытку. Цену самой попытки меряет
+        // `a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not`.
     }
 
     /// M8 block 8: `sub_567AD0` deducts its ten movement points on the COMMON tail of both
@@ -36392,6 +36631,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.body_mut(hacker).wisdom = intelligence;
         scene.body_mut(hacker).wisdom_bonus = 0;
 
+        stand_next_to(&mut scene, hacker, robot);
         let outcome = scene.debug_hack(robot);
         assert_eq!(
             scene.body(hacker).current_mp,
@@ -36432,6 +36672,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.body_mut(hacker).wisdom_bonus = 1;
         // The roll itself is the level seed's business; what is asserted is that the GATE no
         // longer refuses.
+        stand_next_to(&mut scene, hacker, robot);
         let _rolled = scene.debug_hack(robot);
         assert_ne!(
             scene.debug_messages().last().map(String::as_str),

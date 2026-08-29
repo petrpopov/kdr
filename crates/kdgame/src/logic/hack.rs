@@ -269,33 +269,38 @@ pub fn test(attempt: &HackAttempt) -> Result<f32, HackRefusal> {
 
 /// `EntityHackManager` slot 4 (`sub_56DA70`): must the actor walk to the robot before the roll?
 ///
-/// Disassembled at `0x56DA70`: both refs non-null, then `sub_59C750(source) == sub_59C750(target)`
-/// answers `false` outright, and otherwise the verdict is `[sub_55CAA0(target)] != 1` —
-/// `sub_55CAA0(e) = &dword_70FFD0[3 * e[1]]`.
+/// `[ДИЗ 0x56DA70]`, instruction for instruction:
 ///
-/// ⚠️ **What that table's first dword IS remains UNRESOLVED** (recon §8.1). The hypothesis is the
-/// body's cell count, because the same element's `[1]`/`[2]` go into `sub_55C2E0` as hex
-/// coordinates and because M10 already measured this engine's footprints as `1 / 7 / 19`. This
-/// port feeds it [`super::people::TechSize::occupied_rings`]' own cell count, and says so here
-/// rather than in a commit message: if the hypothesis is wrong, this predicate is where it is
-/// wrong. On the shipped data it means 18 of the 22 robots (every `tiny` one) are hacked from
-/// wherever the actor stands, and only `cyber_spider`/`guardian`/`gorn_4`/`gorn_5` need an
-/// approach.
-#[must_use]
-pub fn needs_approach(actor_hex: usize, target_hex: usize, target_cells: usize) -> bool {
-    actor_hex != target_hex && target_cells != 1
-}
-
-/// How many cells a body of `rings` rings occupies — `1 / 7 / 19`, the hex ring sums
-/// `sub_55B580` produces for `tiny` / `small` / `large`-and-`huge`
-/// ([`super::people::TechSize::occupied_rings`]).
+/// ```asm
+/// 0x0056da74  mov  ebx, [edi+0Ch]      ; the actor
+/// 0x0056da7b  mov  ecx, [edi+14h]      ; the target; either null -> `false`
+/// 0x0056da83  call sub_59C750          ; …their REGISTRY NUMBERS
+/// 0x0056da91  cmp  eax, esi
+/// 0x0056da94  jz   short loc_56DABA    ; same entity -> `false`
+/// 0x0056da96  push 3 / push 0 / push 0 / push [edi+0Ch]
+/// 0x0056da9f  call sub_55C270          ; flood the actor's PASS FIELD
+/// 0x0056daa4  push [edi+14h]
+/// 0x0056daa7  call sub_55CAA0          ; &dword_70FFD0[3 * number(target)]
+/// 0x0056dab1  cmp  dword ptr [eax], 1
+/// 0x0056dab5  setnz al                 ; NOT one hop away -> walk there first
+/// ```
 ///
-/// This is the number [`needs_approach`] compares against `1`, on the hypothesis that
-/// `dword_70FFD0[3 * id]` is exactly this count — see that function's own warning.
+/// ⛔ **This replaces a wrong reading, and the wrongness was the interesting part.** The table was
+/// taken for "how many cells the target's body occupies" (`1 / 7 / 19`), so 18 of the 22 shipped
+/// robots — every `tiny` one, which is every drone — came out hackable from across the map. It is
+/// nothing of the sort: `sub_55C270` is `PathUtilsDetail::PassFieldCalcer`, `dword_70FFD0` is its
+/// output table (`0x70FFD0`…`0x710BD0` = 3 dwords × **256**, the registry's own slot count), and
+/// the three dwords are `{cost, x, y}` — exactly [`super::path::Blocker`]. `sub_55CC20` reads the
+/// same first dword against `-1` for "did the wave meet this entity at all", and slot 1
+/// (`sub_5683A0`) feeds `[1]`/`[2]` to `sub_55C2E0` as the hex to WALK TO. ⇒ the size of the body
+/// never enters into it: the approach is skipped only when the target is already one hop away.
+///
+/// `blocker_cost` is [`super::path::Blocker::cost`] for the target, from a field flooded at the
+/// actor's own hex — `None` when the wave never reached it, which the original spells `-1` and
+/// which is likewise "not one hop away".
 #[must_use]
-pub fn footprint_cells(rings: usize) -> usize {
-    // 1, 1+6, 1+6+12, ... -- `3 * n * (n + 1) + 1`.
-    3 * rings * (rings + 1) + 1
+pub fn needs_approach(actor: usize, target: usize, blocker_cost: Option<u32>) -> bool {
+    actor != target && blocker_cost != Some(1)
 }
 
 /// What one attempt did — [`resolve`]'s whole answer, so the caller applies it rather than
@@ -572,19 +577,19 @@ mod tests {
     }
 
     #[test]
-    fn the_three_footprints_are_the_engines_own_one_seven_nineteen() {
-        assert_eq!(footprint_cells(0), 1, "tiny");
-        assert_eq!(footprint_cells(1), 7, "small");
-        assert_eq!(footprint_cells(2), 19, "large/huge");
-    }
-
-    #[test]
-    fn an_approach_is_needed_only_for_a_multi_cell_robot_standing_elsewhere() {
-        // Every `tiny` robot — 18 of the 22 shipped — is one cell, and is hacked on the spot.
-        assert!(!needs_approach(10, 40, 1));
-        assert!(!needs_approach(10, 10, 7), "same cell: sub_59C750 equality");
-        assert!(needs_approach(10, 40, 7), "`small`: 7 cells");
-        assert!(needs_approach(10, 40, 19), "`large`/`huge`: 19 cells");
+    fn an_approach_is_skipped_only_when_the_target_is_one_hop_away() {
+        // `cmp dword [eax], 1; setnz al` -- and the body's size is not in it anywhere.
+        assert!(!needs_approach(3, 40, Some(1)), "already next to the robot");
+        assert!(needs_approach(3, 40, Some(2)), "two hops: walk there first");
+        assert!(needs_approach(3, 40, Some(9)), "nine hops: same answer");
+        assert!(
+            needs_approach(3, 40, None),
+            "the wave never met it -- the original's own `-1`"
+        );
+        assert!(
+            !needs_approach(7, 7, None),
+            "same entity: `cmp eax, esi; jz` answers before the field is ever flooded"
+        );
     }
 
     #[test]
