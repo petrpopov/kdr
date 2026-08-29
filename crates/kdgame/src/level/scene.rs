@@ -8344,13 +8344,20 @@ impl GameScene {
             return icons::IconFrame::default();
         };
         let size = icons::ICON_SIZE;
+        // ⛔ **Критерий «враг» — ТАБЛИЦА ОТНОШЕНИЙ, а не колонка `team`** (правка 2026-08-29).
+        // `sub_56C300` спрашивает `EnemyDetector` (`sub_576080`, карты из
+        // `Scripts/Logic/alignment.txt`), и порт уже умеет ровно этот вопрос —
+        // [`Self::is_hostile_to_player`], снятый с `sub_576A80` дизассемблером.
+        //
+        // Здесь до сих пор стояло собственное изобретение порта `side_of_team == Enemy`, про
+        // которое в доке `is_hostile_to_player` прямо написано, что оно расходится с оригиналом
+        // на 101 расстановке из 3983. Замер владельца на живой игре: `Ctrl`+цифра возила камеру
+        // к Джобу и к прочим НЕ врагам — и правда, в `Scripts/Spawn/china_town.txt` у `job`
+        // стоит `team="enemy"`, хотя игрок берёт его в отряд.
         let hostile: HashSet<usize> = self
             .bodies()
-            .filter(|(index, placement)| {
-                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
-                    && !self.is_gone(*index)
-            })
             .map(|(index, _)| index)
+            .filter(|index| self.is_hostile_to_player(*index))
             .collect();
         // Фильтр враждебности уходит ВНУТРЬ, а не применяется к ответу: `visible_targets`'s own
         // doc -- трассировка треугольниками стоит дороже всего на этом пути, и просеивать после
@@ -9014,10 +9021,25 @@ impl GameScene {
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width.max(1), height.max(1));
         }
-        self.hud
+        if self
+            .hud
             .as_ref()
             .and_then(|hud| hud.hit_test(x, y))
             .is_some()
+        {
+            return true;
+        }
+        // ⛔ **Значки врагов и техники — ТОЖЕ интерфейс, и до 2026-08-29 их здесь не было.**
+        // Замер владельца на живой игре: «клик по цифре не выделяет, а активный боец бежит в тот
+        // гекс, который под цифрой». Причина ровно тут: раскладку значков знает
+        // [`Self::icon_frame`], а не [`Self::hud`], поэтому курсор над значком считался курсором
+        // над картой, менеджер выбирался ходовой, и клик уходил приказом идти.
+        //
+        // У оригинала такого раскола нет по устройству: значки — обычные дети `GameScreen`
+        // (`GameScreen::EnemyIconMgr::EnemyIconAsWidget`, 39 слотов виджета), и `Widget::HitTest`
+        // (слот 8) находит их наравне с кнопками.
+        let icons = self.icon_frame(width.max(1), height.max(1));
+        crate::level::enemy_icons::hit(&icons, crate::level::enemy_icons::ICON_SIZE, x, y).is_some()
     }
 
     /// ⭐ Блок B ≙ `GameForm::updateCursor` (`0x570DA0`) — цепочка `sub_56ED30` КАЖДЫЙ КАДР.
@@ -36240,6 +36262,102 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("волна обязана достать шипнутого робота")
             .from;
         scene.body_mut(actor).hex = goal;
+    }
+
+    /// ⭐ Значок врага ставится по ТАБЛИЦЕ ОТНОШЕНИЙ, а не по колонке `team`.
+    ///
+    /// ≙ `sub_56C300` → `sub_576130(entity) == 1`, то есть тот же `EnemyDetector`, что и у
+    /// боевого режима ([`GameScene::is_hostile_to_player`] ≙ `sub_576A80`).
+    ///
+    /// ⛔ **Замер владельца 2026-08-29**: `Ctrl`+цифра возила камеру к Джобу и к другим НЕ врагам.
+    /// Причина в данных: в `Scripts/Spawn/china_town.txt` у `job` стоит `team="enemy"`, а строка
+    /// `player` в `Scripts/Logic/alignment.txt` перечисляет врагами только
+    /// `police mercenaries army s_service crusader` — ни `syndicate`, ни `trade_coalition`, ни
+    /// пустой фракции Джоба там нет.
+    ///
+    /// Мутация: вернуть в `icon_frame` фильтр `side_of_team == Enemy` — проверка краснеет.
+    #[test]
+    fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
+        let Some(scene) = real_level("china_town") else {
+            return;
+        };
+        // Данные игры: у Джоба `team="enemy"`, фракции нет вовсе.
+        let job = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "job")
+            .map(|(index, _)| index)
+            .expect("china_town ships `job`");
+        assert_eq!(
+            turn::side_of_team(&scene.body(job).team),
+            Some(turn::Side::Enemy),
+            "именно поэтому прежний критерий его и брал"
+        );
+        assert!(
+            !scene.is_hostile_to_player(job),
+            "но врагом игрока Джоб не является -- значка над ним быть не должно"
+        );
+        // ...и то же самое для боевиков синдиката, которых прежний критерий тоже брал.
+        let syndicate = scene
+            .bodies()
+            .find(|(_, placement)| placement.subteam == "syndicate")
+            .map(|(index, _)| index)
+            .expect("china_town ships syndicate bodies");
+        assert!(
+            !scene.is_hostile_to_player(syndicate),
+            "`player` в alignment.txt перечисляет врагами police/mercenaries/army/s_service/\
+             crusader -- синдиката там нет"
+        );
+        assert_eq!(
+            scene.debug_alignment_relation(alignment::PLAYER_FACTION, "police"),
+            alignment::Relation::Enemy,
+            "а полиция -- враг, и вот её значки показывать надо"
+        );
+    }
+
+    /// ⭐ Курсор над ЗНАЧКОМ — это курсор над интерфейсом, а не над картой.
+    ///
+    /// ⛔ **Замер владельца 2026-08-29**: «движок как будто не видит клика по цифрам — активный
+    /// боец просто бежит в тот гекс, который примерно под цифрой». Так и было:
+    /// [`GameScene::cursor_over_ui`] спрашивала только [`GameScene::hud`], а раскладку значков
+    /// знает [`GameScene::icon_frame`], — значит менеджер курсора выбирался ходовой и клик уходил
+    /// приказом идти. У оригинала раскола нет: значки — обычные дети `GameScreen`, и
+    /// `Widget::HitTest` (слот 8) находит их наравне с кнопками.
+    ///
+    /// Мутация: убрать из `cursor_over_ui` опрос значков — проверка краснеет.
+    #[test]
+    fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
+        assert!(scene.debug_hack(robot), "нужен хотя бы один значок техники");
+
+        let (width, height) = (1280, 720);
+        let frame = scene.icon_frame(width, height);
+        let icon = frame
+            .vehicles
+            .first()
+            .expect("взломанная машина обязана дать значок")
+            .clone();
+        // Точка внутри значка -- ровно та, по которой владелец кликал.
+        let (x, y) = (icon.x + 2, icon.y + 2);
+        scene.cursor_screen = Some((x as f32, y as f32));
+        assert!(
+            scene.cursor_over_ui(width, height),
+            "значок обязан считаться интерфейсом, иначе клик по нему уходит приказом идти"
+        );
+        // ...а точка заведомо вне обеих панелей и вне значков -- по-прежнему карта.
+        scene.cursor_screen = Some(((width / 2) as f32, (height / 2) as f32));
+        assert!(
+            !scene.cursor_over_ui(width, height),
+            "середина экрана -- это карта, иначе ходить стало бы нечем"
+        );
     }
 
     /// `Alt`+цифра выделяет ВЗЛОМАННУЮ ТЕХНИКУ, `Ctrl`+цифра выделения не трогает вовсе.
