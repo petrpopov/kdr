@@ -24365,6 +24365,14 @@ fn load_population(
             rng,
             &mut occupied,
             difficulty,
+            // ⭐ `DoNotSpawnTeammateRule` (`[ДИЗ 0x50C4C0:127]` `sub_50BC40(rule, 256, 4)`): имена
+            // людей, уже стоящих на стороне игрока. У оригинала правило снимает их с реестра, у
+            // порта отряд к этому мигу уже приземлился (`landed` идёт ПЕРЕД расстановкой), так
+            // что список берётся оттуда же.
+            &landed
+                .iter()
+                .map(|body| body.person.clone())
+                .collect::<Vec<_>>(),
         ),
     };
     for problem in &this_phase.problems {
@@ -29872,6 +29880,68 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "`Y` ≙ `+0x60 := 1` -> `sub_569F30` state 2: уйти на уровень"
         );
         assert!(scene.exit_question.is_none());
+    }
+
+    /// ⭐ Строка расстановки не ставит того, кто УЖЕ в отряде.
+    ///
+    /// ≙ `DoNotSpawnTeammateRule`, первое из пяти правил уровневой загрузки
+    /// (`[ДИЗ 0x50C4C0:127]` `sub_50BC40(rule, 256, 4)`; разбор — в доке
+    /// [`crate::logic::spawn_runtime::SpawnRules`]).
+    ///
+    /// ⛔ **Замер владельца 2026-08-29**: взять Джоба в команду на `china_town`, увести отряд на
+    /// `h_house` и вернуться — на карте стояла ВТОРАЯ копия Джоба, с которой можно говорить, но
+    /// нельзя взять в отряд.
+    ///
+    /// Мутация: убрать проверку `teammates` из `quantity_for` — Джобов становится двое.
+    #[test]
+    fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
+        let Some(from) = real_h_house() else {
+            return;
+        };
+        // Отряд из двух: свой боец и «завербованный» Джоб — ровно то, с чем владелец вернулся на
+        // `china_town`. Джоб на этой карте есть в таблице расстановки, и без правила его строка
+        // поставила бы вторую копию.
+        let mut squad = from.carried_squad();
+        squad.members.push(crate::logic::squad::SquadMember {
+            person: "job".to_owned(),
+            label: String::new(),
+            items: Vec::new(),
+            gait: movepoints::Gait::Walk,
+            stance: movepoints::Stance::SimpleStand,
+            body: None,
+        });
+        let incoming = Incoming {
+            squad,
+            carried_bodies: vec![from.carried_bodies().first().cloned().flatten(), None],
+            landing_point: Some(3),
+            camera_pose: None,
+            rng: None,
+        };
+        let next = GameScene::load_arriving(
+            from.assets.clone(),
+            "china_town",
+            incoming,
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("china_town must load");
+
+        let jobs: Vec<usize> = next
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == "job")
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(
+            jobs.len(),
+            1,
+            "Джоб на карте обязан быть ОДИН -- приехавший с отрядом; вторую копию ставила его \
+             собственная строка расстановки"
+        );
+        assert_eq!(
+            next.body(jobs[0]).team,
+            squad::PLAYER_TEAM,
+            "и это именно член отряда, а не житель карты"
+        );
     }
 
     /// ⭐⭐ **Переход не лечит бойца и не отбирает у него добытое** — тело переезжает ТО ЖЕ.

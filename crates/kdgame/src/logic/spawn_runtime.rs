@@ -762,7 +762,30 @@ enum SpawnRules<'a> {
     /// port has no level-state persistence for the three "killed earlier" lists (see
     /// [`difficulty_respawner_adjust`]'s own `killed` argument), and the trader veto is
     /// [`DeadTraders`], checked by [`populate_with_rules`] beside this.
-    LevelLoad { difficulty: Difficulty },
+    ///
+    /// ⭐ **`teammates` — первое правило списка, `DoNotSpawnTeammateRule`.**
+    ///
+    /// `[ДИЗ 0x50C4C0:127]` конструктор зовётся как `sub_50BC40(rule, 256, 4)`, то есть маской
+    /// «люди (`0x100`) стороны `4`». `[ПСК 0x50BC40]` он обходит реестр этой маской и складывает
+    /// ИМЕНА найденных в своё дерево. Слот 2 (`sub_50E720`) — «правило берёт запись»:
+    ///
+    /// ```c
+    /// if (*record == this[5])                       // вид записи == сохранённые 256 (люди)
+    ///     if (sub_4B8960(this + 2, record + 1) != end)   // её имя ЕСТЬ в дереве
+    ///         return true;
+    /// ```
+    ///
+    /// а слот 1 у этого правила — `sub_52AD50`, то есть `return 0`: взятая запись ставит НОЛЬ тел.
+    ///
+    /// ⛔ **Замер владельца 2026-08-29** и повод завести это правило: взять Джоба в команду на
+    /// `china_town`, увести отряд на `h_house` и вернуться — на карте стояла ВТОРАЯ копия Джоба,
+    /// с которой можно говорить, но нельзя взять в отряд. Расстановка прогоняется заново каждый
+    /// заход (слот 11 безусловен), и без этого правила строка `job` ставит его снова.
+    LevelLoad {
+        difficulty: Difficulty,
+        /// `sys_id` каждого человека, уже стоящего на стороне игрока, — то самое дерево имён.
+        teammates: &'a [String],
+    },
     /// ≙ the ONE rule `PoL::SpawnAct::execute` (`sub_630730`) puts in its list before it calls
     /// vtable slot 12 `sub_54B490` — the script action `spawnz(X)`.
     ///
@@ -790,7 +813,19 @@ impl SpawnRules<'_> {
             // `sub_50D980`, the one standing rule that is not a veto: the column is scaled by the
             // difficulty before a single body is seated. `killed` is 0 because the port has no
             // `RespawnerDeadList` to read it from -- see `difficulty_respawner_adjust`'s own doc.
-            Self::LevelLoad { difficulty } => {
+            Self::LevelLoad {
+                difficulty,
+                teammates,
+            } => {
+                // `DoNotSpawnTeammateRule` стоит ПЕРВЫМ в списке и берёт запись целиком: её слот 1
+                // отвечает нулём, то есть строка не ставит никого. Условие вида (`sub_50E720`:
+                // `*record == 256`) здесь — секция `people`: техника и торговцы в отряд не входят
+                // и под маску `(0x100, 4)` не попадают.
+                if entry.section == Section::People
+                    && teammates.iter().any(|name| name == &entry.people)
+                {
+                    return None;
+                }
                 Some(difficulty_respawner_adjust(difficulty, 0, entry.quantity))
             }
             // The column verbatim: no rule in a one-element list claims a matching record.
@@ -925,6 +960,8 @@ pub fn populate_into(
         rng,
         occupied,
         Difficulty::from_config_int(DEFAULT_GAME_TYPE),
+        // Свежая загрузка без переезда: отряд ещё не сформирован, брать нечего.
+        &[],
     )
 }
 
@@ -944,6 +981,9 @@ pub fn populate_into(
 /// raw column — CONCLUSION, not recon: the original's `spawnerr.log` line is written by the seating
 /// loop, which by then only knows the number the rule handed it.
 #[must_use]
+// Один аргумент на один настоящий вход: таблица, сетка, справочники, фаза, генератор, занятость и
+// два правила уровневой загрузки (сложность и список отряда).
+#[allow(clippy::too_many_arguments)]
 pub fn populate_into_with_difficulty(
     table: &SpawnTable,
     grid: &Grid,
@@ -952,6 +992,7 @@ pub fn populate_into_with_difficulty(
     rng: &mut Lehmer,
     occupied: &mut Occupancy,
     difficulty: Difficulty,
+    teammates: &[String],
 ) -> Population {
     populate_with_rules(
         table,
@@ -960,7 +1001,10 @@ pub fn populate_into_with_difficulty(
         phase,
         rng,
         occupied,
-        SpawnRules::LevelLoad { difficulty },
+        SpawnRules::LevelLoad {
+            difficulty,
+            teammates,
+        },
     )
 }
 
@@ -1687,6 +1731,7 @@ mod tests {
                 &mut rng,
                 &mut occupied,
                 level,
+                &[],
             );
             assert!(population.problems.is_empty(), "{:?}", population.problems);
             assert_eq!(
@@ -1729,6 +1774,7 @@ mod tests {
             &mut rng,
             &mut occupied,
             Difficulty::Easy,
+            &[],
         );
         assert_eq!(easy.placed.len(), 4);
         assert!(
@@ -1747,6 +1793,7 @@ mod tests {
             &mut rng,
             &mut occupied,
             Difficulty::Hard,
+            &[],
         );
         assert_eq!(
             hard.problems,
