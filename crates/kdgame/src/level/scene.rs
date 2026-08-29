@@ -2926,6 +2926,27 @@ fn occupant_lookup(occupancy: &[Option<u32>]) -> impl Fn(usize) -> Option<u32> +
 /// (`sub_494300` ставит глаз ровно в `11` от цели), и она всё равно переустанавливается.
 struct Incoming {
     squad: Squad,
+    /// ⭐ **Сами ТЕЛА бойцов, а не только их состав** — по одному на члена [`Incoming::squad`], в
+    /// том же порядке.
+    ///
+    /// `[ДИЗ 0x5107C0]` `UsualLevelEnter` НЕ пересоздаёт отряд. Реестр сущностей у оригинала —
+    /// статический массив на 256 слотов, один на весь запуск; заход на карту сносит из него
+    /// чужих двумя проходами (`sub_50B960(0x700, ~4, 0x3B0000)` — все, кроме стороны `4`, и
+    /// `sub_50B960(~0x100, 0xFF, 0x3B0000)` — всё, что не человек, включая технику отряда), а
+    /// оставшихся ПЕРЕСТАВЛЯЕТ: обход `sub_5205F0(0x700, 0xFF, 0x3B0000)` подаёт каждого в слот 8
+    /// «сесть на точку входа» и слот 11 «развернуться на случайный угол». Тела те же, номера те
+    /// же, и терять при переезде нечего по устройству.
+    ///
+    /// ⛔ **У порта уровень пересоздаётся целиком, поэтому тела приходится ВЕЗТИ.** До 2026-08-29
+    /// везли только состав ([`crate::logic::squad::SquadMember`]: имя, метка, СТАРТОВАЯ
+    /// экипировка из таблицы расстановки, походка, поза), а тело собиралось заново по
+    /// `people.txt`. Замер владельца и разбор кода: при каждом переходе пропадали ранения (в
+    /// переезжающих данных нет поля здоровья вовсе), всё подобранное на карте (`items` брались из
+    /// стартовой колонки, а не из живого рюкзака) и будущий опыт.
+    ///
+    /// Пустой список — первая загрузка запуска либо отряд, сформированный из таблицы самой карты.
+    /// `None` на месте бойца — у него на прошлой карте тела не было (`SquadMember::body`).
+    carried_bodies: Vec<Option<PopulationPlacement>>,
     landing_point: Option<u8>,
     camera_pose: Option<CameraPose>,
     /// ⭐ 2026-08-21: генератор случайных чисел, в состоянии, в котором он остался на ПРЕДЫДУЩЕЙ
@@ -4629,6 +4650,25 @@ impl GameScene {
                 .collect::<Vec<_>>(),
         );
         squad
+    }
+
+    /// ⭐ Тела отряда целиком — то, что у оригинала переезжает само собой, потому что реестр не
+    /// пересоздаётся ([`Incoming::carried_bodies`], `[ДИЗ 0x5107C0]`).
+    ///
+    /// Порядок — [`crate::logic::squad::Squad::members`], а не порядок обхода реестра: на той
+    /// стороне [`crate::logic::squad::land`] раздаёт клетки тоже по составу, и сопоставление идёт
+    /// по месту в списке. Боец без тела на этой карте (`SquadMember::body == None`) даёт `None`,
+    /// и на той стороне такое место соберётся из таблицы, как раньше.
+    #[must_use]
+    fn carried_bodies(&self) -> Vec<Option<PopulationPlacement>> {
+        self.squad
+            .members
+            .iter()
+            .map(|member| {
+                let number = member.body?;
+                Some(self.try_body(number)?.clone())
+            })
+            .collect()
     }
 
     /// Индексы отрядных тел в [`Self::bodies`], слева направо — тот же фильтр,
@@ -20332,6 +20372,7 @@ impl GameScene {
                     // а поза каждого бойца живёт на теле (`PopulationPlacement`) и с тех пор
                     // менялась кнопками бега/приседа. См. `Self::carried_squad`.
                     squad: self.carried_squad(),
+                    carried_bodies: self.carried_bodies(),
                     landing_point: crossing.map(|point| point.point),
                     // ⭐ L7-б: камера уезжает на новую карту вместе с отрядом.
                     camera_pose: Some(self.camera.pose()),
@@ -20443,6 +20484,7 @@ impl GameScene {
             .and_then(|table| transitions::arrival(&table, destination, &from));
         let incoming = Incoming {
             squad: self.carried_squad(),
+            carried_bodies: self.carried_bodies(),
             landing_point: crossing.map(|point| point.point),
             // ⭐ L7-б: та же камера, что и на переходе через выход.
             camera_pose: Some(self.camera.pose()),
@@ -24911,6 +24953,50 @@ fn load_population(
             .map(|(index, _)| index)
             .collect()
     };
+    // ⭐⭐ **Тело приехавшего бойца — ТО ЖЕ САМОЕ, а не собранное заново.**
+    //
+    // `[ДИЗ 0x5107C0]`: `UsualLevelEnter` сущностей не конструирует. Реестр — статический массив
+    // на 256 слотов, один на весь запуск; заход сносит чужих двумя проходами
+    // (`sub_50B960(0x700, ~4, 0x3B0000)` и `sub_50B960(~0x100, 0xFF, 0x3B0000)`), а оставшихся
+    // ПЕРЕСТАВЛЯЕТ обходом `sub_5205F0(0x700, 0xFF, 0x3B0000)`: слот 8 сажает на точку входа,
+    // слот 11 разворачивает на случайный угол. Ни здоровье, ни рюкзак, ни опыт при этом не
+    // трогаются — их просто некому потерять.
+    //
+    // ⛔ У порта уровень пересоздаётся целиком, поэтому тело ВЕЗЁТСЯ ([`Incoming::carried_bodies`])
+    // и накладывается на свежесобранное. Из НОВОЙ сборки остаётся ровно то, что принадлежит этой
+    // карте: место, строка таблицы и кэш рендера; всё остальное приезжает.
+    //
+    // До 2026-08-29 везли только состав, и каждый переход стирал ранения, всё подобранное и
+    // будущий опыт (разбор — `Incoming::carried_bodies`).
+    if let Some(value) = incoming {
+        for (&index, carried) in squad_bodies.iter().zip(value.carried_bodies.iter()) {
+            let Some(carried) = carried.as_ref() else {
+                continue;
+            };
+            let fresh = &mut placements[index];
+            let (hex, spawn_hex, position, facing_degrees, record) = (
+                fresh.hex,
+                fresh.spawn_hex,
+                fresh.position,
+                fresh.facing_degrees,
+                fresh.record,
+            );
+            *fresh = carried.clone();
+            // Место даёт эта карта: клетку и угол уже выбрала `squad::land` тем же жребием, каким
+            // оригинал зовёт слоты 8 и 11.
+            fresh.hex = hex;
+            fresh.spawn_hex = spawn_hex;
+            fresh.position = position;
+            fresh.facing_degrees = facing_degrees;
+            fresh.record = record;
+            // Кэш «рендеру уже сказали, что в руке» — про прошлую карту, и её моделей здесь нет.
+            fresh.drawn_prop_kind = None;
+            // Память боя: в кого стреляли и куда бежать докладывать — номера тел ПРОШЛОЙ карты.
+            fresh.shot_at_from = None;
+            fresh.reported_enemy_at = None;
+            fresh.civilian_point = None;
+        }
+    }
     for (&index, &(_, stance)) in squad_bodies.iter().zip(carried_poses.iter()) {
         let entry = &mut placements[index];
         // `sub_514AF0` (скафандр): в скафандре не приседают. Тело приезжает стоя — то же, что
@@ -28858,6 +28944,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "prison",
             Incoming {
                 squad,
+                carried_bodies: Vec::new(),
                 landing_point: None,
                 camera_pose: None,
                 rng: None,
@@ -29787,6 +29874,98 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.exit_question.is_none());
     }
 
+    /// ⭐⭐ **Переход не лечит бойца и не отбирает у него добытое** — тело переезжает ТО ЖЕ.
+    ///
+    /// ≙ `sub_5107C0`: `UsualLevelEnter` сущностей не конструирует, он переставляет уже
+    /// существующие, поэтому терять при переезде нечего по устройству. Разбор — в доке
+    /// [`Incoming::carried_bodies`].
+    ///
+    /// ⛔ **Замер владельца 2026-08-29** и разбор кода: везли только состав отряда
+    /// ([`crate::logic::squad::SquadMember`] — имя, метка, СТАРТОВАЯ экипировка, походка, поза), а
+    /// тело собиралось заново по `people.txt`. Значит каждый переход возвращал полное здоровье и
+    /// выбрасывал всё подобранное на карте.
+    ///
+    /// Проверено МУТАЦИЕЙ: убрать наложение `carried_bodies` в сборке населения — обе половины
+    /// краснеют (здоровье возвращается к полному, добытая вещь исчезает).
+    #[test]
+    fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
+        let Some(mut from) = real_h_house() else {
+            return;
+        };
+        let fighter = from
+            .squad_body_indices()
+            .next()
+            .expect("h_house ships exactly one player-team body");
+        // Ранение и добыча -- ровно то, что прежде терялось.
+        let full = from
+            .body(fighter)
+            .health
+            .as_ref()
+            .map(|health| health.max)
+            .expect("a person carries a health pool");
+        let wounded = full / 2;
+        if let Some(health) = from.body_mut(fighter).health.as_mut() {
+            health.current = wounded;
+        }
+        let loot_before = from.body(fighter).inventory.iter_items().count();
+        from.body_mut(fighter)
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                crate::logic::carried::Carried::Armor("kevlar".to_owned()),
+            )
+            .expect("рюкзак растёт, места хватает всегда");
+        assert_eq!(
+            from.body(fighter).inventory.iter_items().count(),
+            loot_before + 1,
+            "добыча действительно легла в рюкзак"
+        );
+
+        let incoming = Incoming {
+            squad: from.carried_squad(),
+            carried_bodies: from.carried_bodies(),
+            landing_point: Some(3),
+            camera_pose: None,
+            rng: None,
+        };
+        let next = GameScene::load_arriving(
+            from.assets.clone(),
+            "china_town",
+            incoming,
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("china_town must load");
+
+        let arrived = next
+            .squad_body_indices()
+            .next()
+            .expect("боец обязан приехать");
+        assert_eq!(
+            next.body(arrived)
+                .health
+                .as_ref()
+                .map(|health| health.current),
+            Some(wounded),
+            "переход не лечит: здоровье приезжает таким, каким было"
+        );
+        assert_eq!(
+            next.body(arrived).inventory.iter_items().count(),
+            loot_before + 1,
+            "подобранное на прошлой карте приезжает вместе с бойцом"
+        );
+        // ...а место всё-таки НОВОЕ -- иначе тело приехало бы на клетку прошлой карты.
+        let grid = next
+            .grid
+            .as_ref()
+            .expect("china_town.grid must have loaded");
+        let landing_hexes = CrossingPoints::from_grid(grid).hexes(3).to_vec();
+        assert!(
+            landing_hexes.contains(&next.body(arrived).hex),
+            "боец стоит на площадке точки входа этой карты, а не там, где стоял на прошлой"
+        );
+    }
+
     /// M4 (party transfer): the squad `real_h_house` forms (exactly its one `player` body, per
     /// `logic::squad`'s own doc and `tests/logic_squad.rs`'s corpus measurement) actually arrives on
     /// `china_town`'s crossing point 3 -- a level whose OWN `Scripts/Spawn/china_town.txt` ships
@@ -29809,6 +29988,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         let incoming = Incoming {
             squad: from.squad().clone(),
+            carried_bodies: Vec::new(),
             landing_point: Some(3),
             camera_pose: None,
             rng: None,
@@ -29891,6 +30071,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         let incoming = Incoming {
             squad: from.squad().clone(),
+            carried_bodies: Vec::new(),
             landing_point: Some(landing_point),
             camera_pose: None,
             rng: None,
@@ -30006,6 +30187,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     body: None,
                 }],
             },
+            carried_bodies: Vec::new(),
             landing_point: Some(point),
             camera_pose: None,
             rng: None,
@@ -30960,6 +31142,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 squad: Squad {
                     members: vec![member(items)],
                 },
+                carried_bodies: Vec::new(),
                 landing_point: Some(1),
                 camera_pose: None,
                 rng: None,
@@ -35310,6 +35493,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             squad: Squad {
                 members: vec![member("player"), member("tony"), member("job")],
             },
+            carried_bodies: Vec::new(),
             landing_point: Some(1),
             camera_pose: None,
             rng: None,
@@ -35563,6 +35747,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "police_dept",
             Incoming {
                 squad: from.squad().clone(),
+                carried_bodies: Vec::new(),
                 landing_point: Some(1),
                 camera_pose: None,
                 rng: None,
