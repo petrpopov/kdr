@@ -1681,6 +1681,14 @@ pub struct PopulationPlacement {
     /// [`crate::logic::spawn_runtime::PlacedCharacter::record`] -- the 1-based spawn-table record
     /// number this body came from (several bodies from a `quantity > 1` entry share one).
     pub record: usize,
+    /// ⭐ KDR-44: `SpawnEntry::label` этой строки расстановки — снимок при загрузке, тем же путём,
+    /// что [`Self::record`]: таблицы не переживают загрузку, а смерть
+    /// ([`Self::respawner_hears_a_death`]) ищет счётчик записи по ключу `(people, label, zone)`.
+    /// Пустой у тела отряда ([`crate::logic::squad::land`], `record == 0`).
+    pub label: String,
+    /// ⭐ KDR-44: `SpawnEntry::zone` той же строки — третий столбец ключа счётчика; см.
+    /// [`Self::label`].
+    pub spawn_zone: String,
     /// B0.2: `people.txt`'s `wisdom` column, snapshotted at load the way [`Self::walk_speed`] and
     /// [`Self::tech_weapon`] are, because the tables are dropped once the population is built.
     ///
@@ -3569,6 +3577,14 @@ impl GameScene {
         // `enter_level` has had its say (otherwise a flagged phase would be wiped by an episode
         // change). `GameScene::campaign_phase` still stores the FLAG, not the effective value:
         // `debug_flags.rs` measures exactly that.
+        // ⭐ KDR-44: сменился ли ЭПИЗОД — единственный вопрос, который счётчикам убитых нужен
+        // отдельно от фазы. `campaign::enter_level` ниже сбрасывает фазу в 0 при переходе в другой
+        // эпизод (`[ПСК] recon-script-09 §3.2`), и одного сравнения поколений было бы мало:
+        // записи, рождённые в эпизоде с фазой 0, совпали бы с «новым» эпизодом снова. У оригинала
+        // это делает `sub_579DA0` (событие 4): список очищен, поколение := GetPhase() — порт
+        // ставит ту же чистку на смену эпизода, см. доку [`crate::logic::kills`].
+        let episode_before =
+            crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0);
         let effective_phase = {
             let table = LevelTable::load(&assets);
             if let Err(error) = table.as_ref() {
@@ -3584,6 +3600,9 @@ impl GameScene {
                 campaign.phase()
             })
         };
+        let episode_after =
+            crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0);
+        let episode_changed = episode_before != episode_after;
         eprintln!(
             "kdr level {level_name}: campaign episode {} phase {effective_phase}{}",
             crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0),
@@ -3610,25 +3629,41 @@ impl GameScene {
         // `sub_5107C0`) стоит ДО расстановки `[ДИЗ 0x54E294]`. Разбор каждого прохода — в доке
         // [`level_enter_sweep`]. Новая игра (список точек входа пуст — у порта это `incoming ==
         // None`) и карта без сетки вместо него получают полную стёрку, там же разобрано почему.
-        level_enter_sweep(&mut entities, incoming.is_some() && grid.is_some());
+        //
+        // ⭐ KDR-44: стёрка новой игры И расстановка ходят через живой синглтон убитых
+        // [`crate::logic::kills`] — стёрка обязана опустошить его ДО расстановки (иначе первая же
+        // расстановка новой игры родит записи счётчиков, которые тут же сотрутся), а расстановка —
+        // читать и ДОПОЛНЯТЬ его (Count — find-or-create). Два ПОСЛЕДОВАТЕЛЬНЫХ захвата: держать
+        // один на оба блока нельзя — внутри стоит `?`, а замыкание наружу из RefCell живое
+        // заимствование не унесёт.
+        crate::logic::kills::with(|kills| {
+            // `sub_579DA0` (событие 4): поколение := текущая фаза; смена эпизода — «пересоздание
+            // пустым». Эта дверь идёт ДО стёрки и расстановки — ключи Count этого захода.
+            kills.begin_level(effective_phase, episode_changed);
+            level_enter_sweep(&mut entities, incoming.is_some() && grid.is_some(), kills);
+        });
         if let Some(grid) = grid.as_ref() {
-            let population = load_population(
-                &assets,
-                level_name,
-                grid,
-                effective_phase,
-                incoming.as_ref(),
-                give,
-                system_config,
-                // Spawner slot 11: the level load. A scripted pass (slot 12) comes later, out of
-                // `GameScene::script_spawn`.
-                None,
-                &mut engine_rng,
-                &mut diagnostics,
-                // ⭐ `R8`: тела отряда читаются отсюда, из живого реестра — груз больше не возят
-                // (`Incoming::carried_bodies` упразднено).
-                &entities,
-            );
+            let population = crate::logic::kills::with(|kills| {
+                load_population(
+                    &assets,
+                    level_name,
+                    grid,
+                    effective_phase,
+                    incoming.as_ref(),
+                    give,
+                    system_config,
+                    // Spawner slot 11: the level load. A scripted pass (slot 12) comes later, out of
+                    // `GameScene::script_spawn`.
+                    None,
+                    &mut engine_rng,
+                    &mut diagnostics,
+                    // ⭐ `R8`: тела отряда читаются отсюда, из живого реестра — груз больше не возят
+                    // (`Incoming::carried_bodies` упразднено).
+                    &entities,
+                    // ⭐ KDR-44: счётчики убитых и поимённые вета — из живого синглтона.
+                    kills,
+                )
+            });
             character_summary = population.summary;
             squad = population.squad;
             let mut pass_placements: Vec<Option<PopulationPlacement>> =
@@ -3904,13 +3939,17 @@ impl GameScene {
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
             teammate_broadcast: Vec::new(),
-            // ⭐ `N1`: единственная подписка на шину менеджера — кампания слушает «кто-то погиб».
-            // Заводится здесь, а не в пути гибели: у оригинала наблюдатель подписывается один раз,
-            // при рождении, а не при каждом событии.
+            // ⭐ `N1`: подписки на шину менеджера — кампания и `RespawnerDeadList`, оба слушают
+            // «кто-то погиб». Заводятся здесь, а не в пути гибели: у оригинала наблюдатель
+            // подписывается один раз, при рождении, а не при каждом событии.
             manager_bus: {
                 let mut bus = observers::ObserverBus::new();
                 bus.subscribe(
                     observers::ObserverId::CAMPAIGN_DEATHS,
+                    observers::ManagerEvent::SOMEBODY_DIED,
+                );
+                bus.subscribe(
+                    observers::ObserverId::RESPAWNER_DEAD_LIST,
                     observers::ManagerEvent::SOMEBODY_DIED,
                 );
                 bus
@@ -17356,6 +17395,70 @@ impl GameScene {
         if observer == ObserverId::CAMPAIGN_DEATHS && code == ManagerEvent::SOMEBODY_DIED {
             self.campaign_hears_a_death(arg);
         }
+        if observer == ObserverId::RESPAWNER_DEAD_LIST && code == ManagerEvent::SOMEBODY_DIED {
+            self.respawner_hears_a_death(arg);
+        }
+    }
+
+    /// ⭐ **KDR-44: `RespawnerDeadList` слышит оповещение `3` шины менеджера** — тот же момент,
+    /// что и кампания выше: `[ДИЗ 0x518BF9: push 3]` стоит ДО вызова стратегии гибели
+    /// (`[ДИЗ 0x518C14]`), то есть тело ещё в реестре и вещи на нём целы.
+    ///
+    /// Три приёмника одной смерти у оригинала (`sub_579DF0` — обёртка с гейтом suppress,
+    /// `[ДИЗ 0x579DF6: cmp dword ptr [edx+8], 0]`; груз `{victim, killer, suppress}`, единственный
+    /// рассыльщик шлёт suppress = 0 — `[ДИЗ 0x518BF9: push 0]`):
+    ///
+    /// * **счётчик рядовых** — `sub_57A1A0` (слот 2): поиск записи по `(people, label, zone)`,
+    ///   уровню (добавка порта; у оригинала — секция `levels.dat`) и поколению, при совпадении
+    ///   `++` (`[ДИЗ 0x57A35C]`), при промахе — НИЧЕГО. Свои (отряд) отсечены отсутствием записи:
+    ///   у приехавшего отряда строки таблицы нет ([`crate::logic::squad::land`], `record == 0`);
+    ///   гейт по стороне игрока стоит рядом как вторая половина того же отсечения (задача KDR-44).
+    /// * **поимённый торговец** — `sub_579670`: фильтр «слот 6 сущности ≠ 0» (торговые данные;
+    ///   у порта — секция `Traders`) → имя в множество.
+    /// * **поимённый герой** — `sub_5795E0`: фильтр «слот 5 ≠ 0» (человеческая структура; у порта
+    ///   — секция `People`) и сторона ∈ {1, 4, 5} → имя в множество; свои (сторона 4) здесь
+    ///   ЛОВЯТСЯ, и это так у оригинала — [`crate::logic::kills::DeadHeroes`].
+    fn respawner_hears_a_death(&mut self, arg: EventArg) {
+        let EventArg::Death { victim, .. } = arg else {
+            return;
+        };
+        // В момент оповещения 3 тело ещё живо в реестре — стратегия гибели идёт следом
+        // (`[ДИЗ 0x518C14]`). Кампания берёт sys_name и позицию здесь же, см. выше.
+        let Some(placement) = self.try_body(victim) else {
+            return;
+        };
+        let from_a_table_row = placement.record != 0;
+        let player_side = turn::side_of_team(&placement.team) == Some(turn::Side::Player);
+        let section = placement.section;
+        let people = placement.sys_name.clone();
+        let label = placement.label.clone();
+        let zone = placement.spawn_zone.clone();
+        let hero_side = crate::logic::kills::DeadHeroes::is_hero_side(section, &placement.team);
+        let level = self.level_name.clone();
+        let generation = self.campaign_phase_effective();
+        crate::logic::kills::with(|kills| {
+            // 1) счётчик рядовых. Рождение записи — ЗАПРОС РАССТАНОВКИ, не смерть: если записи
+            // нет, OnDeath не делает ничего.
+            if from_a_table_row && !player_side {
+                kills
+                    .counters
+                    .on_death(&level, &people, &label, &zone, generation);
+            }
+            // 2) поимённый торговец (`sub_579670`): слот 6 сущности — торговые данные.
+            if section == Section::Traders {
+                kills.dead_traders.record_death(&people);
+            }
+            // 3) поимённый герой (`sub_5795E0`): человеческая структура со стороной {1, 4, 5}.
+            if hero_side {
+                kills.dead_heroes.record_death(&people);
+            }
+        });
+    }
+
+    /// Поколение, с которым счётчики ищутся при смерти, — эффективная фаза кампании (тот же
+    /// ключ, что Count берёт вторым аргументом `phase` расстановки).
+    fn campaign_phase_effective(&self) -> i32 {
+        crate::logic::campaign::peek(|campaign| campaign.phase()).unwrap_or(0)
     }
 
     /// ⭐ `StrategyDetail::HumanSoundStrategy` ≙ `sub_583800` — `switch` по коду события, каждая
@@ -21124,6 +21227,9 @@ impl GameScene {
             // ⭐ `R8`: `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради
             // единой подписи.
             &self.entities,
+            // ⭐ KDR-44: на этом пути пятого правила в списке нет (`spawnz`), счётчики не
+            // читаются и не пишутся — синглтон передаётся ради единой подписи.
+            &mut crate::logic::kills::Kills::new(),
         );
         self.rng = rng;
         for diagnostic in diagnostics {
@@ -23740,10 +23846,18 @@ pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool, Option<usize>);
 ///
 /// У оригинала шаг 1 идёт ПЕРЕД шагами 4–7, и на пустом реестре те — вхолостую. Здесь полная
 /// стёрка делается вместо всех шагов: результат тот же, лишнего обхода нет.
-fn level_enter_sweep(entities: &mut registry::Registry<Body>, arrive: bool) {
+fn level_enter_sweep(
+    entities: &mut registry::Registry<Body>,
+    arrive: bool,
+    kills: &mut crate::logic::kills::Kills,
+) {
     if !arrive {
         let erased =
             entities.erase_matching(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
+        // ⭐ KDR-44: новая игра опустошает и список убитых ЦЕЛИКОМ — счётчики (`sub_579DA0`),
+        // поимённые торговцы и герои (`sub_579D50`: чистка при пустом списке аргумента). Дверь
+        // стоит ЗДЕСЬ, в ветке стёрки, — та же ветка, что стирает реестр.
+        kills.reset_for_new_game();
         eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
         return;
     }
@@ -24346,6 +24460,9 @@ fn load_population(
     // [`super::entities`]). До `R8` тела возились клонами в `Incoming`, потому что реестр умирал
     // вместе со сценой.
     registry: &registry::Registry<Body>,
+    // ⭐ KDR-44: живой синглтон убитых — формула сложности читает из него killed (Count,
+    // find-or-create), правила 2/3 цепочки `sub_50C4C0` — поимённые вета героев и торговцев.
+    kills: &mut crate::logic::kills::Kills,
 ) -> PopulationAssembly {
     let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
     let empty = |squad: Squad| PopulationAssembly {
@@ -24672,6 +24789,9 @@ fn load_population(
                 .iter()
                 .map(|body| body.person.clone())
                 .collect::<Vec<_>>(),
+            // ⭐ KDR-44: счётчики убитых и поимённые вета — тот же синглтон, что читает и
+            // ДОПОЛНЯЕТ этот проход (Count — find-or-create, `[ДИЗ 0x579199]`).
+            kills,
         ),
     };
     for problem in &this_phase.problems {
@@ -24958,6 +25078,10 @@ fn load_population(
                 facing_degrees: body.facing_degrees,
                 sys_name: body.person.clone(),
                 record: body.record,
+                // ⭐ KDR-44: столбцы `label`/`zone` той же строки расстановки — снимок при
+                // загрузке (`PopulationPlacement::label`'s own doc).
+                label: body.label.clone(),
+                spawn_zone: body.zone.clone(),
                 // B0.2: read here, from the tables this function still has open -- the use gate
                 // needs it long after they are dropped. See `PopulationPlacement::wisdom`.
                 wisdom: people
@@ -30509,6 +30633,167 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    // ==================== ⭐ KDR-44: убитые не воскресают ====================
+    //
+    // Четыре проверки того самого дефекта, который видел владелец: убил торговца на `china_town`,
+    // ушёл на `h_house`, вернулся — торговец стоял живым. Путь каждого — НАСТОЯЩИЙ: карта грузится
+    // целиком, переход — [`GameScene::arrive_at_named_level`], смерть — [`Self::debug_kill_body`],
+    // то есть путь выстрела и взрыва минус прицеливание, и оповещение `3` доходит до
+    // [`Self::respawner_hears_a_death`], как и до кампании.
+    //
+    // ⛔ Шапка обязательна: синглтоны (`campaign`, `pol::runtime`, `kills`) живут на потоке теста,
+    // но состав испытуемого запуска обязан быть явным, как в `r6_h_house_with_a_bus`.
+
+    fn kdr44_reset() {
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
+        crate::logic::kills::reset_for_tests();
+    }
+
+    /// Сколько тел с этим `sys_name` стоит на карте.
+    fn kdr44_count(scene: &GameScene, sys_name: &str) -> usize {
+        scene
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == sys_name)
+            .count()
+    }
+
+    /// Количество тел, которое ставит строка `street_trader` (`quantity = 2`,
+    /// `Scripts/Spawn/china_town.txt`) на заводской сложности: `total = ceil(2 * 0.8) = 2`
+    /// ([`crate::logic::spawn_runtime::Difficulty::Hard`] — умолчание `game.type`).
+    fn kdr44_reach_china_town() -> Option<(GameScene, Vec<usize>)> {
+        kdr44_reset();
+        let mut first_house = real_h_house()?;
+        let Some(china) = first_house.arrive_at_named_level("china_town", None) else {
+            panic!("china_town must load as a named-level destination");
+        };
+        let traders: Vec<usize> = china
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == "street_trader")
+            .map(|(number, _)| number)
+            .collect();
+        assert_eq!(
+            traders.len(),
+            2,
+            "СТЕНД НЕ СОБРАЛСЯ: `street_trader` обязан ставить двух тел на заводской сложности"
+        );
+        Some((china, traders))
+    }
+
+    /// Уйти на `h_house` и вернуться на `china_town` — полный круг владельца.
+    fn kdr44_round_trip(mut china: GameScene) -> GameScene {
+        let Some(mut house) = china.arrive_at_named_level("h_house", None) else {
+            panic!("h_house must load as a named-level destination");
+        };
+        let Some(china_again) = house.arrive_at_named_level("china_town", None) else {
+            panic!("china_town must load as a named-level destination");
+        };
+        china_again
+    }
+
+    /// Сам дефект: убил ОДНОГО из двух уличных торговцев — на возврате стоит РОВНО ОДИН.
+    ///
+    /// Ровно один, а не ноль и не два: ноль значил бы поимённое вето (а рядовые держатся
+    /// СЧЁТЧИКОМ — `[ДИЗ 0x57A35C]`, OnDeath без имён), два — потерю списка. Это и есть
+    /// мутация (г) задачи: замени счётчик поимённым вето — обе строки `street_trader`
+    /// (`quantity = 2`) возьмутся именем и карта опустеет.
+    #[test]
+    fn a_killed_street_trader_does_not_resurrect_but_one_still_stands() {
+        let Some((mut china, mut traders)) = kdr44_reach_china_town() else {
+            return;
+        };
+        china.debug_kill_body(traders.pop().unwrap(), None);
+        assert_eq!(
+            kdr44_count(&china, "street_trader"),
+            1,
+            "спутник: убранное тело ушло из реестра той же смертью"
+        );
+        let china_again = kdr44_round_trip(china);
+        assert_eq!(
+            kdr44_count(&china_again, "street_trader"),
+            1,
+            "killed = 1 вычтен формулой: alive = 2 - 1, пол `floor(2*0.5)` = 1"
+        );
+    }
+
+    /// Полное истребление строки возвращает «гарантированный хвост»: на заводской сложности
+    /// `floor(2 * 0.5) = 1`, и `max(2 - 2, 1) = 1`. ⛔ Это НЕ баг порта, а буква `sub_50D980`
+    /// (`[ДИЗ 0x50DA4C: movss xmm2, [0x68210C]]` — константы frac): не «чинить».
+    #[test]
+    fn killing_both_street_traders_still_returns_the_guaranteed_tail_of_one() {
+        let Some((mut china, traders)) = kdr44_reach_china_town() else {
+            return;
+        };
+        for trader in traders {
+            china.debug_kill_body(trader, None);
+        }
+        let china_again = kdr44_round_trip(china);
+        assert_eq!(
+            kdr44_count(&china_again, "street_trader"),
+            1,
+            "alive = 0, но floor_n = 1: хвост возвращает одного"
+        );
+    }
+
+    /// Поимённое вето: убитый Сам-Ли (`samlee`, секция `traders`) на возврате НЕ стоит, а Тору и
+    /// Доши (`toru`/`doshi`) — живые, в списке убитых не числятся и не исчезают
+    /// (pending-eyes.md:23).
+    #[test]
+    fn a_dead_named_trader_stays_dead_and_his_neighbours_stand() {
+        let Some((mut china, _)) = kdr44_reach_china_town() else {
+            return;
+        };
+        assert_eq!(kdr44_count(&china, "samlee"), 1, "Сам-Ли стоит до смерти");
+        let samlee = china
+            .bodies()
+            .find_map(|(number, placement)| (placement.sys_name == "samlee").then_some(number))
+            .expect("Сам-Ли обязан стоять на первом заходе");
+        china.debug_kill_body(samlee, None);
+        let china_again = kdr44_round_trip(china);
+        assert_eq!(
+            kdr44_count(&china_again, "samlee"),
+            0,
+            "поимённое вето: убитый торговец не возвращается вовсе"
+        );
+        assert_eq!(
+            kdr44_count(&china_again, "toru"),
+            1,
+            "Тору жив -- его никто не убивал"
+        );
+        assert_eq!(
+            kdr44_count(&china_again, "doshi"),
+            1,
+            "Доши жив -- его никто не убивал"
+        );
+    }
+
+    /// Свои не считаются: смерть бойца отряда (строки таблицы у него нет,
+    /// [`crate::logic::squad::land`] ставит `record = 0`) не трогает счётчики — уличные торговцы
+    /// возвращаются в полном составе. Геройский список, наоборот, ловит сторону 4 ПОИМЁННО
+    /// ([`crate::logic::kills::DeadHeroes`]) — так у оригинала.
+    #[test]
+    fn a_dead_squad_member_is_not_counted() {
+        let Some((mut china, _)) = kdr44_reach_china_town() else {
+            return;
+        };
+        let squad_member = china
+            .bodies()
+            .find_map(|(number, placement)| {
+                (placement.record == 0
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Player))
+                .then_some(number)
+            })
+            .expect("приехавший отряд обязан иметь тело без строки расстановки");
+        china.debug_kill_body(squad_member, None);
+        let china_again = kdr44_round_trip(china);
+        assert_eq!(
+            kdr44_count(&china_again, "street_trader"),
+            2,
+            "смерть своего не вычитает: у отряда нет записи в списке убитых"
+        );
+    }
+
     /// ⭐ `R8`, шаг 4 перед сносами: боец, сидящий в машине, слезает ДО того, как машина умрёт.
     ///
     /// Порядок несущий, и не эстетикой: слот 5 (`sub_5814D0`) отцепляет только при живой
@@ -30975,6 +31260,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 // ⭐ `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
                 // им ничего не даёт, пустой достаточно.
                 &registry::Registry::new(),
+                &mut crate::logic::kills::Kills::new(),
             );
 
             assert_eq!(
@@ -31139,6 +31425,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 // ⭐ `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
                 // им ничего не даёт, пустой достаточно.
                 &registry::Registry::new(),
+                &mut crate::logic::kills::Kills::new(),
             );
 
             assert_eq!(
@@ -31241,6 +31528,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             &mut rng,
             &mut diagnostics,
             &registry::Registry::new(),
+            &mut crate::logic::kills::Kills::new(),
         );
 
         let roster: Vec<(&str, Section)> = assembly
@@ -31325,6 +31613,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             facing_degrees: -270.0,
             team: "army".to_owned(),
             label: "lbl".to_owned(),
+            zone: String::new(),
             record: 7,
             items: vec![
                 ("hands", vec!["pistol_9mm".to_owned()]),
@@ -31869,6 +32158,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 // ⭐ `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
                 // им ничего не даёт, пустой достаточно.
                 &registry::Registry::new(),
+                &mut crate::logic::kills::Kills::new(),
             );
             let landed = assembly
                 .placements

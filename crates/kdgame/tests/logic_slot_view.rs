@@ -771,6 +771,7 @@ fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
         facing_degrees: 0.0,
         team: "player".to_owned(),
         label: "some_label".to_owned(),
+        zone: String::new(),
         record: 0,
         items: vec![
             ("hands", vec!["amc4_normal".to_owned()]),

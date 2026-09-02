@@ -189,6 +189,13 @@ impl ObserverId {
     /// Приёмник события «кто-то погиб» на шине МЕНЕДЖЕРА сущностей — у порта это кампания
     /// (`logic::pol::runtime`), которой смерть заводит `dead(X)` и триггеры `on_kill`/`on_dead`.
     pub const CAMPAIGN_DEATHS: Self = Self(2);
+
+    /// ⭐ KDR-44: `RespawnerDeadList` (`dword_710E74`) и оба поимённых списка рядом — приёмник
+    /// ТОГО ЖЕ оповещения `3` шины менеджера: `sub_579DF0` — слот 1 базы 2 синглтона, читающий
+    /// груз `{victim, killer, suppress}` (`[ДИЗ 0x579DF6: cmp dword ptr [edx+8], 0]`) и
+    /// передающий смерть `sub_57A1A0` (инкремент счётчика) и `sub_579670`/`sub_5795E0`
+    /// (поимённые множества). Обработчик порта — `GameScene::respawner_hears_a_death`.
+    pub const RESPAWNER_DEAD_LIST: Self = Self(3);
 }
 
 /// Код события на шине СУЩНОСТИ (`сущность+0x1C`), отправитель — сама сущность.

@@ -153,6 +153,11 @@ pub struct PlacedCharacter {
     pub facing_degrees: f32,
     pub team: String,
     pub label: String,
+    /// The `.grid` region this row seats its bodies in — the third key column of the kill
+    /// counters (`crate::logic::kills`), copied verbatim so a dead body's death can find the
+    /// spawn row it came from. `String::new()` for a squad member [`crate::logic::squad::land`]
+    /// placed without a table row.
+    pub zone: String,
     /// 1-based record number of the [`SpawnEntry`] this body came from, matching
     /// [`SpawnEntry::record`] — several bodies from the same entry (`quantity > 1`) share one.
     pub record: usize,
@@ -713,13 +718,15 @@ impl Difficulty {
 /// record. Pinned by `the_multiply_rounds_to_f32_before_the_ceiling`.
 ///
 /// `killed` is `RespawnerDeadList`'s count for this record (`sub_578FA0`, reached through
-/// `[eax+0x10]` at `0x50DA6E`). **This port always passes `0`**: that list is persisted in the
-/// per-level state file (`sub_50FD80`'s `level_all_dead_list` chunk) and the port has no level-state
-/// persistence at all yet, so there is nowhere for a non-zero count to survive. At `killed == 0`
-/// the second half of the formula is inert — `alive == total >= floor_n` for every `frac <= 1.0` —
-/// so the shipped behaviour this reproduces is exactly `total`. The parameter is real, and
-/// exercised by tests, so that wiring the dead list later is a change of ARGUMENT and not of
-/// arithmetic. Recon and the split into slices: `docs/audit/recon-respawn-difficulty.md`.
+/// `[eax+0x10]` at `0x50DA6E`). **С 2026-09-02 (KDR-44) аргумент ЖИВОЙ**: счётчик ведёт синглтон
+/// [`crate::logic::kills`], его пополняет смерть ([`crate::logic::kills::KillCounters::on_death`],
+/// слот 2 `sub_57A1A0`), а читает расстановка через [`SpawnRules::quantity_for`] — find-or-create
+/// `[ДИЗ 0x579199]`. Персистентность (`saves\levels.dat`) по-прежнему не перенесена, поэтому
+/// счётчик переживает смену карты в памяти процесса, но не сохранение. При `killed == 0` вторая
+/// половина формулы инертна — `alive == total >= floor_n` для каждого `frac <= 1.0`. Параметр
+/// изначально был оставлен реальным и покрыт тестами именно затем, чтобы подключение списка
+/// убитых стало сменой АРГУМЕНТА, а не арифметики — так и вышло. Recon and the split into slices:
+/// `docs/audit/recon-respawn-difficulty.md`.
 #[must_use]
 pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity: u32) -> u32 {
     let (scale, frac) = difficulty.spawn_scale_and_floor();
@@ -758,10 +765,8 @@ enum SpawnRules<'a> {
     /// `[ПСК]` the list is `DoNotSpawnTeammateRule`, two `DoNotSpawnKilledEntityRule`s (heroes,
     /// traders), `DoNotSpawnKilledVehiclesRule`, and last `DifficultyRespawnerRule`, whose own
     /// `Applies` (`sub_4DC160`) is a constant `return 1` — a catch-all that therefore speaks for
-    /// every record the four vetoes ahead of it did not claim. Only that last rule lives here: the
-    /// port has no level-state persistence for the three "killed earlier" lists (see
-    /// [`difficulty_respawner_adjust`]'s own `killed` argument), and the trader veto is
-    /// [`DeadTraders`], checked by [`populate_with_rules`] beside this.
+    /// every record the four vetoes ahead of it did not claim. The chain runs here in the
+    /// original's order, one branch of [`Self::quantity_for`] per rule:
     ///
     /// ⭐ **`teammates` — первое правило списка, `DoNotSpawnTeammateRule`.**
     ///
@@ -781,10 +786,23 @@ enum SpawnRules<'a> {
     /// `china_town`, увести отряд на `h_house` и вернуться — на карте стояла ВТОРАЯ копия Джоба,
     /// с которой можно говорить, но нельзя взять в отряд. Расстановка прогоняется заново каждый
     /// заход (слот 11 безусловен), и без этого правила строка `job` ставит его снова.
+    ///
+    /// ⭐ **KDR-44: `dead_heroes` — второе правило, `dead_traders` — третье.** Оба —
+    /// `DoNotSpawnKilledEntityRule`: слот 2 (`sub_50E6C0`) сравнивает kind записи с маской правила
+    /// и спрашивает у поимённого списка, есть ли имя. Герои — маска 256 и
+    /// [`crate::logic::kills::DeadHeroes`], торговцы — 1024 и
+    /// [`crate::logic::trade::DeadTraders`]; хранилища обоих — синглтон
+    /// [`crate::logic::kills`], который сцена передаёт сюда при загрузке. Четвёртое правило
+    /// (`DoNotSpawnKilledVehicles`, kind 512, `[ДИЗ 0x50E6F6]`) списка у порта нет: убитая
+    /// техника поимённо не запоминается, и killed техники в формуле всегда ноль.
     LevelLoad {
         difficulty: Difficulty,
         /// `sys_id` каждого человека, уже стоящего на стороне игрока, — то самое дерево имён.
         teammates: &'a [String],
+        /// Имена торговцев, убитых в этой партии (`DeadListImp1<IsTrader>`), — второе вето.
+        dead_traders: &'a DeadTraders,
+        /// Имена убитых героев (`DeadListImp1<IsHero>`) — первое поимённое вето.
+        dead_heroes: &'a crate::logic::kills::DeadHeroes,
     },
     /// ≙ the ONE rule `PoL::SpawnAct::execute` (`sub_630730`) puts in its list before it calls
     /// vtable slot 12 `sub_54B490` — the script action `spawnz(X)`.
@@ -808,15 +826,29 @@ impl SpawnRules<'_> {
     ///
     /// `None` and `Some(0)` are deliberately different: `None` means the record never reaches the
     /// seating loop, so it raises no [`SpawnProblem`] about a zone it was never going to use.
-    fn quantity_for(self, entry: &SpawnEntry) -> Option<u32> {
+    ///
+    /// `counters` — вектор записей [`RespawnerDeadList`][crate::logic::kills] (`dword_710E74`),
+    /// который формула сложности читает слотом 4 Count (`[ДИЗ 0x50DA6E: call [eax+0x10]]`) и
+    /// ДОПОЛНЯЕТ при промахе (find-or-create, `[ДИЗ 0x579199]`). Уровневая загрузка проходит с
+    /// живым счётчиком сцены; `spawnz` — с пустой заглушкой, до ветки формулы дело не доходит
+    /// (пятого правила в его списке нет). `level`/`phase` — ключи Count: имя карты (добавка
+    /// порта вместо секций `saves\levels.dat`) и поколение — фаза кампании.
+    fn quantity_for(
+        self,
+        entry: &SpawnEntry,
+        level: &str,
+        phase: i32,
+        counters: &mut crate::logic::kills::KillCounters,
+    ) -> Option<u32> {
         match self {
-            // `sub_50D980`, the one standing rule that is not a veto: the column is scaled by the
-            // difficulty before a single body is seated. `killed` is 0 because the port has no
-            // `RespawnerDeadList` to read it from -- see `difficulty_respawner_adjust`'s own doc.
             Self::LevelLoad {
                 difficulty,
                 teammates,
+                dead_traders,
+                dead_heroes,
             } => {
+                // `sub_50D980` scales the column by the difficulty before a single body is seated.
+                // `killed` — слот 4 Count той же цепочки правил, см. доку варианта.
                 // `DoNotSpawnTeammateRule` стоит ПЕРВЫМ в списке и берёт запись целиком: её слот 1
                 // отвечает нулём, то есть строка не ставит никого. Условие вида (`sub_50E720`:
                 // `*record == 256`) здесь — секция `people`: техника и торговцы в отряд не входят
@@ -826,7 +858,33 @@ impl SpawnRules<'_> {
                 {
                     return None;
                 }
-                Some(difficulty_respawner_adjust(difficulty, 0, entry.quantity))
+                // Второе правило: `DoNotSpawnKilledEntityRule` с маской 256 (`sub_50C4C0` строит
+                // его для героев) — имя в поимённом списке героев, строка людей не ставит никого
+                // (`sub_52AD50`). `[ДИЗ 0x50E6C8: cmp eax, [ecx+8]]` — kind, `[ДИЗ 0x50E6D3]` —
+                // Contains.
+                if entry.section == Section::People && dead_heroes.contains(&entry.people) {
+                    return None;
+                }
+                // Третье правило: то же с маской 1024 — торговцы. `[ДИЗ 0x50E6C0]` — та же
+                // функция с другим полем маски; [`DeadTraders::blocks`] несёт оба сравнения.
+                if dead_traders.blocks(entry) {
+                    return None;
+                }
+                // Четвёртое (`DoNotSpawnKilledVehicles`, kind 512) списком не переносилось:
+                // убитая техника поимённо не запоминается, killed техники всегда 0.
+                let killed = counters.count(
+                    level,
+                    crate::logic::kills::spawn_kind_of(entry.section),
+                    &entry.people,
+                    &entry.label,
+                    &entry.zone,
+                    phase,
+                );
+                Some(difficulty_respawner_adjust(
+                    difficulty,
+                    killed,
+                    entry.quantity,
+                ))
             }
             // The column verbatim: no rule in a one-element list claims a matching record.
             Self::OnlyWithSysId(sys_id) => (entry.people == sys_id).then_some(entry.quantity),
@@ -875,6 +933,9 @@ pub fn spawn_by_sys_id(
     rng: &mut Lehmer,
     occupied: &mut Occupancy,
 ) -> Population {
+    // Пятого правила в списке `spawnz` нет (`sub_630730` строит список из ОДНОГО элемента), так
+    // что счётчиков убитых этот проход не касается — здесь им держать нечего, и заглушка пуста.
+    let mut no_counters = crate::logic::kills::KillCounters::default();
     populate_with_rules(
         table,
         grid,
@@ -883,6 +944,7 @@ pub fn spawn_by_sys_id(
         rng,
         occupied,
         SpawnRules::OnlyWithSysId(sys_id),
+        &mut no_counters,
     )
 }
 
@@ -962,6 +1024,9 @@ pub fn populate_into(
         Difficulty::from_config_int(DEFAULT_GAME_TYPE),
         // Свежая загрузка без переезда: отряд ещё не сформирован, брать нечего.
         &[],
+        // Изолированный прогон (тесты, оракулы): счётчиков убитых нет вовсе, то есть killed == 0
+        // — ровно то поведение, которое этот вход держал до появления синглтона.
+        &mut crate::logic::kills::Kills::new(),
     )
 }
 
@@ -977,12 +1042,18 @@ pub fn populate_into(
 /// remaining difference, and the only reason the player-facing difficulty combo is not yet honoured
 /// end to end.
 ///
+/// ⭐ **KDR-44: `kills` — синглтон [`crate::logic::kills`] целиком.** Формула читает из него
+/// killed (слот 4 Count, find-or-create), а вето героев и торговцев (правила 2 и 3 цепочки
+/// `sub_50C4C0`) смотрят в его поимённые множества. Сцена передаёт СВОЙ живой синглтон
+/// ([`crate::logic::kills::with`]), изолированные прогоны — свежий пустой: с пустым синглтоном
+/// поведение этого входа байт в байт прежнее (killed == 0, вета пусты).
+///
 /// The shortfall diagnostic reports the ADJUSTED count ([`SpawnProblem::NoSpace::wanted`]), not the
 /// raw column — CONCLUSION, not recon: the original's `spawnerr.log` line is written by the seating
 /// loop, which by then only knows the number the rule handed it.
 #[must_use]
 // Один аргумент на один настоящий вход: таблица, сетка, справочники, фаза, генератор, занятость и
-// два правила уровневой загрузки (сложность и список отряда).
+// три правила уровневой загрузки (сложность, список отряда и состояние убитых).
 #[allow(clippy::too_many_arguments)]
 pub fn populate_into_with_difficulty(
     table: &SpawnTable,
@@ -993,7 +1064,13 @@ pub fn populate_into_with_difficulty(
     occupied: &mut Occupancy,
     difficulty: Difficulty,
     teammates: &[String],
+    kills: &mut crate::logic::kills::Kills,
 ) -> Population {
+    let crate::logic::kills::Kills {
+        counters,
+        dead_traders,
+        dead_heroes,
+    } = kills;
     populate_with_rules(
         table,
         grid,
@@ -1004,7 +1081,10 @@ pub fn populate_into_with_difficulty(
         SpawnRules::LevelLoad {
             difficulty,
             teammates,
+            dead_traders,
+            dead_heroes,
         },
+        counters,
     )
 }
 
@@ -1064,6 +1144,9 @@ pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Sec
 /// монотонно от нуля, и никакого обратного или переставленного обхода нет.
 ///
 /// See [`populate_into`] for the zone/space bookkeeping and [`SpawnRules`] for the rule protocol.
+// Один аргумент на один настоящий вход: таблица, сетка, справочники, фаза, генератор, занятость,
+// правила прохода и счётчики убитых — по одному на каждую сущность оригинальной подписи.
+#[allow(clippy::too_many_arguments)]
 fn populate_with_rules(
     table: &SpawnTable,
     grid: &Grid,
@@ -1072,6 +1155,7 @@ fn populate_with_rules(
     rng: &mut Lehmer,
     occupied: &mut Occupancy,
     rules: SpawnRules<'_>,
+    counters: &mut crate::logic::kills::KillCounters,
 ) -> Population {
     let regions = grid.regions();
     let mut placed = Vec::new();
@@ -1081,12 +1165,6 @@ fn populate_with_rules(
     // запуск, но проход расстановки в него только ДОБАВЛЯЕТ, а хозяин массива — уровень
     // (`level::scene::load_population`), и он собирает свой из этого — см. `Population::registry`.
     let mut registry = Registry::new();
-    // `GameLogicDetail::DoNotSpawnKilledEntityRule` (`sub_50E6C0`) with the trader mask 1024: a
-    // trader killed earlier in this GAME does not come back when the map is re-entered. The set is
-    // EMPTY here for exactly the reason `killed` is 0 below -- the port has no level-state
-    // persistence, so there is nowhere for a name to survive a map change yet
-    // (`crate::logic::trade::DeadTraders`'s own doc). Wiring the source is a change of ARGUMENT.
-    let dead_traders = DeadTraders::new();
 
     for section in SECTION_ORDER {
         for entry in table
@@ -1097,13 +1175,11 @@ fn populate_with_rules(
             if !phase_matches(&entry.phase, phase) {
                 continue;
             }
-            if dead_traders.blocks(entry) {
-                continue;
-            }
             // The rule list speaks first, exactly as `0x54C4D4` runs it before anything is
             // seated: a record a veto rule claims places nothing and never reaches the zone
-            // lookup below.
-            let Some(wanted) = rules.quantity_for(entry) else {
+            // lookup below. Порядок правил — оригинальный: teammates, heroes, traders,
+            // vehicles (не переносилось), формула сложности — всё внутри [`SpawnRules::quantity_for`].
+            let Some(wanted) = rules.quantity_for(entry, &table.level, phase, counters) else {
                 continue;
             };
             if !person_is_known(people, entry.section, &entry.people) {
@@ -1185,6 +1261,7 @@ fn populate_with_rules(
                     facing_degrees,
                     team: entry.team.clone(),
                     label: entry.label.clone(),
+                    zone: entry.zone.clone(),
                     record: entry.record,
                     items,
                 });
@@ -1732,6 +1809,7 @@ mod tests {
                 &mut occupied,
                 level,
                 &[],
+                &mut crate::logic::kills::Kills::new(),
             );
             assert!(population.problems.is_empty(), "{:?}", population.problems);
             assert_eq!(
@@ -1775,6 +1853,7 @@ mod tests {
             &mut occupied,
             Difficulty::Easy,
             &[],
+            &mut crate::logic::kills::Kills::new(),
         );
         assert_eq!(easy.placed.len(), 4);
         assert!(
@@ -1794,6 +1873,7 @@ mod tests {
             &mut occupied,
             Difficulty::Hard,
             &[],
+            &mut crate::logic::kills::Kills::new(),
         );
         assert_eq!(
             hard.problems,
@@ -2471,6 +2551,174 @@ mod tests {
             entry.section = Section::Traders;
             entry.people = "toru".to_owned();
         })));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // KDR-44: the kill counters and the two named vetoes, as wired through the level load
+    // -----------------------------------------------------------------------------------------
+
+    /// A death between two loads must shrink the placed count: OnDeath bumped the record the
+    /// first load created (Count is find-or-create, `[ДИЗ 0x579199]`), and the second load's
+    /// Count reads 1 back. The keys -- `people`/`label`/`zone`/level/generation -- are exactly
+    /// the entry's columns, which is the point of [`PlacedCharacter::zone`] and
+    /// `PopulationPlacement`'s `label`/`spawn_zone` snapshots.
+    #[test]
+    fn a_death_between_loads_is_subtracted_by_the_formula() {
+        let grid = grid_with_zone_of(40);
+        let table = table_of(vec![entry(|entry| {
+            entry.quantity = 2;
+            entry.phase = vec![0];
+        })]);
+        let mut kills = crate::logic::kills::Kills::new();
+
+        let mut rng = Lehmer::new(11);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let first = populate_into_with_difficulty(
+            &table,
+            &grid,
+            &people_tables(),
+            0,
+            &mut rng,
+            &mut occupied,
+            Difficulty::Hard,
+            &[],
+            &mut kills,
+        );
+        assert_eq!(first.placed.len(), 2, "total = ceil(2 * 0.8)");
+
+        // One body dies on this map.
+        kills
+            .counters
+            .on_death("test", "loris", "ss_p", "loris1", 0);
+
+        let mut rng = Lehmer::new(11);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let second = populate_into_with_difficulty(
+            &table,
+            &grid,
+            &people_tables(),
+            0,
+            &mut rng,
+            &mut occupied,
+            Difficulty::Hard,
+            &[],
+            &mut kills,
+        );
+        assert_eq!(
+            second.placed.len(),
+            1,
+            "alive = total - killed = 2 - 1, and the floor of 1 does not move it"
+        );
+    }
+
+    /// The heroes veto (rule 2, mask 256): a name in `dead_heroes` claims the `people` record, and
+    /// the trader veto (rule 3, mask 1024) does NOT touch it -- different rules, different lists.
+    #[test]
+    fn the_dead_heroes_veto_claims_a_people_record() {
+        let grid = grid_with_zone_of(8);
+        let table = table_of(vec![entry(|entry| entry.phase = vec![0])]);
+        let mut kills = crate::logic::kills::Kills::new();
+        kills.dead_heroes.record_death("loris");
+
+        let mut rng = Lehmer::new(11);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let population = populate_into_with_difficulty(
+            &table,
+            &grid,
+            &people_tables(),
+            0,
+            &mut rng,
+            &mut occupied,
+            Difficulty::Hard,
+            &[],
+            &mut kills,
+        );
+        assert_eq!(
+            population.placed.len(),
+            0,
+            "a dead hero's record must place nothing at all"
+        );
+        assert!(
+            population.problems.is_empty(),
+            "a veto is not a failure: {:?}",
+            population.problems
+        );
+    }
+
+    /// The traders veto (rule 3, mask 1024) claims the WHOLE record -- and this is the one place
+    /// a test can TELL it from the kill counter: with `quantity = 2` and both bodies dead, the
+    /// counter alone would give the guaranteed tail back (`floor(2 * 0.5) = 1`), while a name in
+    /// `dead_traders` places nothing at all. On the shipped `china_town` the named traders carry
+    /// `quantity = 1`, where veto and counter answer the same 0 -- which is why
+    /// `a_dead_named_trader_stays_dead_and_his_neighbours_stand` is behaviour, not this test.
+    #[test]
+    fn the_dead_traders_veto_claims_the_whole_record_even_where_the_tail_would_give_one_back() {
+        let grid = grid_with_zone_of(8);
+        let table = table_of(vec![{
+            let mut entry = trader_entry();
+            entry.quantity = 2;
+            entry.phase = vec![0];
+            entry
+        }]);
+        let people = people_tables_with_a_trader();
+
+        // The counter path: both bodies died, and the tail returns ONE.
+        let mut counter_only = crate::logic::kills::Kills::new();
+        counter_only.counters.count(
+            "test",
+            crate::logic::kills::TRADERS_SPAWN_KIND,
+            "doshi",
+            "ss_p",
+            "loris1",
+            0,
+        );
+        counter_only
+            .counters
+            .on_death("test", "doshi", "ss_p", "loris1", 0);
+        counter_only
+            .counters
+            .on_death("test", "doshi", "ss_p", "loris1", 0);
+        let mut rng = Lehmer::new(11);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let tailed = populate_into_with_difficulty(
+            &table,
+            &grid,
+            &people,
+            0,
+            &mut rng,
+            &mut occupied,
+            Difficulty::Hard,
+            &[],
+            &mut counter_only,
+        );
+        assert_eq!(tailed.placed.len(), 1, "the tail returns exactly one body");
+
+        // The veto path: the NAME is dead, and the record places nothing.
+        let mut vetoed = crate::logic::kills::Kills::new();
+        vetoed.dead_traders.record_death("doshi");
+        let mut rng = Lehmer::new(11);
+        let mut occupied = Occupancy::new(grid.hexes.len());
+        let dead = populate_into_with_difficulty(
+            &table,
+            &grid,
+            &people,
+            0,
+            &mut rng,
+            &mut occupied,
+            Difficulty::Hard,
+            &[],
+            &mut vetoed,
+        );
+        assert_eq!(
+            dead.placed.len(),
+            0,
+            "a dead named trader's record places nothing"
+        );
+        assert!(
+            dead.problems.is_empty(),
+            "a veto is not a failure: {:?}",
+            dead.problems
+        );
     }
 
     // -----------------------------------------------------------------------------------------

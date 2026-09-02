@@ -55,6 +55,7 @@ pub mod interface;
 pub mod inventory;
 pub mod item_sets;
 pub mod items;
+pub mod kills;
 pub mod levels;
 pub mod loadout;
 pub mod locale;

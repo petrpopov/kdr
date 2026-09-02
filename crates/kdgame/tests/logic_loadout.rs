@@ -79,6 +79,7 @@ fn body_with_columns(columns: Vec<(&'static str, Vec<String>)>) -> PlacedCharact
         facing_degrees: 0.0,
         team: String::new(),
         label: String::new(),
+        zone: String::new(),
         record: 0,
         items: columns,
     }

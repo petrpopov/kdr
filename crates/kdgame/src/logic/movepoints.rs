@@ -2082,6 +2082,7 @@ mod tests {
             facing_degrees: 0.0,
             team: "player".to_owned(),
             label: String::new(),
+            zone: String::new(),
             record: 1,
             items,
         }

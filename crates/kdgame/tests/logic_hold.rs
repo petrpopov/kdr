@@ -204,6 +204,7 @@ fn body_holding(item: Option<&str>) -> PlacedCharacter {
         facing_degrees: 0.0,
         team: String::new(),
         label: String::new(),
+        zone: String::new(),
         record: 1,
         items: vec![
             (

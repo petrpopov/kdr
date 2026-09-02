@@ -618,6 +618,9 @@ pub fn land(
             facing_degrees,
             team: PLAYER_TEAM.to_owned(),
             label: member.label.clone(),
+            // Отряд не из строки таблицы: зоны у него нет, а `record == 0` ниже — тот самый
+            // признак «строки не было», по которому смерть не ищет счётчик.
+            zone: String::new(),
             record: 0,
             items: member.items.clone(),
         });
@@ -727,6 +730,7 @@ mod tests {
             facing_degrees: -540.0,
             team: team.to_owned(),
             label: "lbl".to_owned(),
+            zone: String::new(),
             record: 7,
             items: vec![("hands", vec!["gun".to_owned()])],
         }
