@@ -345,6 +345,19 @@ struct ExitQuestion {
     slot: u8,
 }
 
+/// ⭐ **`R8`: смерть сцены возвращает реестр держателю** ([`super::entities::absorb`]) — если он
+/// ещё при ней. Сдавший наследство (`super::entities::stow`, флаг [`GameScene::
+/// entities_lent_out`]) уносит пустую заглушку, и держатель не перебивается: там уже лежит
+/// реестр карты назначения.
+impl Drop for GameScene {
+    fn drop(&mut self) {
+        if !self.entities_lent_out {
+            super::entities::absorb(&mut self.entities);
+        }
+        self.entities_lent_out = true;
+    }
+}
+
 /// Static-level inspection scene. Loading is CPU-only; [`GpuLevel`] is created only by `render`.
 pub struct GameScene {
     assets: Rc<Assets>,
@@ -455,9 +468,13 @@ pub struct GameScene {
     /// ⭐ `R3`: **общий список сущностей** — то, чем у движка адресуется всё живое на карте.
     ///
     /// `[ДИЗ 0x516550]` у оригинала это один статический массив на 256 слотов (`0x70F648`), где
-    /// индекс слота ЕСТЬ номер сущности, и живёт он до конца процесса; у порта сцена
-    /// пересобирается на каждой карте, поэтому здесь он живёт вместе со сценой. Это записанное
-    /// расхождение (`crates/kdgame/oracle/KNOWN_DIVERGENCES.md`), и веха `R` его не закрывает.
+    /// индекс слота ЕСТЬ номер сущности, и живёт он до конца процесса. ⭐ **`R8`: теперь и у
+    /// порта** — хранит его [`super::entities`] (держатель на весь запуск, там протокол аренды),
+    /// а сцена держит его в аренду на время своей жизни: конструктор берёт ([`super::entities::
+    /// lease`]), уход с карты сдаёт ([`super::entities::stow`]), смерть возвращает
+    /// ([`std::ops::Drop`] сцены → [`super::entities::absorb`]). Через смену карты реестр
+    /// переживает команда `0x04` — теми же записями и с теми же номерами слотов; сносят чужих на
+    /// заходе [`level_enter_sweep`] и стёрка новой игры, оба места стоят в конструкторе.
     ///
     /// ⭐ **`R4a2`: нагрузка записи ЕСТЬ тело целиком.** `[ДИЗ 0x516F38: mov [edx+eax*4], ecx]` —
     /// в слоте у оригинала лежит сам объект. До этой задачи нагрузка была пуста, а тело лежало
@@ -469,6 +486,16 @@ pub struct GameScene {
     /// `ScriptWorld::disappear` (`PoL::DisappearAct`, чей `sub_5C6960` и зовёт удаление из
     /// реестра, `sub_51F590`).
     entities: registry::Registry<Body>,
+    /// ⭐ **`R8`: сцена сдала реестр в держатель (`super::entities::stow`) и ждёт приёмника.**
+    ///
+    /// Между сдачей и приёмником (или [`Self::entities_give_back`] при неудачной перезагрузке)
+    /// поле [`Self::entities`] — пустая заглушка, и любой читатель тел увидел бы пустую карту.
+    /// Флаг существует, чтобы `Drop` сцены НЕ возвращал заглушку в держатель поверх чужого
+    /// ([`super::entities::absorb`] и так защищён, но флаг делает намерение явным), а вызовы
+    /// дверей тела в этом окне оставались бы честным отказом, а не тихой пустотой. В живой игре
+    /// это окно не читается: бойцы сняты в `carried_squad` ДО сдачи, а после загрузки сцена
+    /// заменяется целиком.
+    entities_lent_out: bool,
     /// ⭐ **`R5.6`: обход реестра, ПЕРЕЖИВАЮЩИЙ КАДР** — пятёрка итератора `HumanPlayer`.
     ///
     /// `[ДИЗ 0x557576]` `sub_557510` (слот 1 второй таблицы `HumanPlayer`, приём «начался ход»)
@@ -2926,8 +2953,7 @@ fn occupant_lookup(occupancy: &[Option<u32>]) -> impl Fn(usize) -> Option<u32> +
 /// (`sub_494300` ставит глаз ровно в `11` от цели), и она всё равно переустанавливается.
 struct Incoming {
     squad: Squad,
-    /// ⭐ **Сами ТЕЛА бойцов, а не только их состав** — по одному на члена [`Incoming::squad`], в
-    /// том же порядке.
+    /// ⭐ **`R8`: поля «везём тела» больше НЕТ, и это не упрощение, а следствие устройства.**
     ///
     /// `[ДИЗ 0x5107C0]` `UsualLevelEnter` НЕ пересоздаёт отряд. Реестр сущностей у оригинала —
     /// статический массив на 256 слотов, один на весь запуск; заход на карту сносит из него
@@ -2937,16 +2963,18 @@ struct Incoming {
     /// «сесть на точку входа» и слот 11 «развернуться на случайный угол». Тела те же, номера те
     /// же, и терять при переезде нечего по устройству.
     ///
-    /// ⛔ **У порта уровень пересоздаётся целиком, поэтому тела приходится ВЕЗТИ.** До 2026-08-29
-    /// везли только состав ([`crate::logic::squad::SquadMember`]: имя, метка, СТАРТОВАЯ
-    /// экипировка из таблицы расстановки, походка, поза), а тело собиралось заново по
-    /// `people.txt`. Замер владельца и разбор кода: при каждом переходе пропадали ранения (в
-    /// переезжающих данных нет поля здоровья вовсе), всё подобранное на карте (`items` брались из
-    /// стартовой колонки, а не из живого рюкзака) и будущий опыт.
+    /// До 2026-08-29 везли только состав ([`crate::logic::squad::SquadMember`]: имя, метка,
+    /// СТАРТОВАЯ экипировка из таблицы расстановки, походка, поза), а тело собиралось заново по
+    /// `people.txt`: замер владельца и разбор кода — при каждом переходе пропадали ранения, всё
+    /// подобранное на карте и будущий опыт. С 2026-08-29 по 2026-09-02 тела ВЕЗЛИСЬ —
+    /// `Incoming` нёс их клоны (`carried_bodies`), потому что реестр умирал вместе со сценой.
+    /// Задача `R8` вернула реестру жизнь на весь запуск
+    /// ([`super::entities`]), и тела перестали быть грузом: они лежат в нём сами, а
+    /// [`load_population`] снимает их оттуда по номерам [`crate::logic::squad::SquadMember::body`].
     ///
-    /// Пустой список — первая загрузка запуска либо отряд, сформированный из таблицы самой карты.
-    /// `None` на месте бойца — у него на прошлой карте тела не было (`SquadMember::body`).
-    carried_bodies: Vec<Option<PopulationPlacement>>,
+    /// Пустой список `members` — отряд, не сформировавшийся на прошлой карте; `None` на месте
+    /// тела бойца — у него тела не было (тело погибло) — такое место собирается из таблицы этой
+    /// карты, как и прежде.
     landing_point: Option<u8>,
     camera_pose: Option<CameraPose>,
     /// ⭐ 2026-08-21: генератор случайных чисел, в состоянии, в котором он остался на ПРЕДЫДУЩЕЙ
@@ -3486,7 +3514,12 @@ impl GameScene {
         // одного, а регистрировать в реестре кроме тел трёх видов нечего.
         //
         // ⭐ `R4a2`: он же и единственный хозяин тел — нагрузка записи есть тело ([`Body`]).
-        let mut entities: registry::Registry<Body> = registry::Registry::new();
+        //
+        // ⭐ **`R8`: он же АРЕНДОВАННЫЙ у держателя** ([`super::entities`], модуль — там протокол
+        // и `[ДИЗ 0x516550]`): на переходе аренда возвращает реестр уходящей карты с телами
+        // отряда и их номерами, на чистом запуске — новый пустой. Сносы захода идут ниже,
+        // перед расстановкой ([`level_enter_sweep`]).
+        let mut entities: registry::Registry<Body> = super::entities::lease();
         // Unlike the tables above this one has nothing to do with the grid: `sub_448F40` reads it
         // on first use, not per level, and a level with no bodies still has an audible world.
         // CP1251 in the description cells never reaches a lookup key -- every scheme and event
@@ -3573,6 +3606,11 @@ impl GameScene {
             .as_ref()
             .and_then(|value| value.rng)
             .unwrap_or_else(Lehmer::at_wall_clock);
+        // ⭐ **`R8`: сносы захода на карту** — `[ДИЗ 0x54E267]` (событие 1, `UsualLevelEnter`
+        // `sub_5107C0`) стоит ДО расстановки `[ДИЗ 0x54E294]`. Разбор каждого прохода — в доке
+        // [`level_enter_sweep`]. Новая игра (список точек входа пуст — у порта это `incoming ==
+        // None`) и карта без сетки вместо него получают полную стёрку, там же разобрано почему.
+        level_enter_sweep(&mut entities, incoming.is_some() && grid.is_some());
         if let Some(grid) = grid.as_ref() {
             let population = load_population(
                 &assets,
@@ -3587,6 +3625,9 @@ impl GameScene {
                 None,
                 &mut engine_rng,
                 &mut diagnostics,
+                // ⭐ `R8`: тела отряда читаются отсюда, из живого реестра — груз больше не возят
+                // (`Incoming::carried_bodies` упразднено).
+                &entities,
             );
             character_summary = population.summary;
             squad = population.squad;
@@ -3626,15 +3667,32 @@ impl GameScene {
             // родилась, реестр пуст, поэтому номера идут подряд с единицы — то есть в том же
             // порядке, в каком проход расстановки сложил свой список.
             let mut pass_stock = population.trader_stock;
-            seat_bodies(
+            let seated = seat_bodies(
                 &mut entities,
                 &population.entities,
                 pass_placements,
                 population.stance_pools,
                 &pass_drawn,
                 &mut pass_stock,
+                // ⭐ `R8`: тела отряда садятся В СВОИ слоты живого реестра, население — в дырки.
+                &population.preassigned,
             );
             let placed_anyone = !population.characters.is_empty();
+            // ⭐ **`R8`: связать каждого бойца отряда с ЕГО телом — номером сущности.** Номер
+            // приходит с КАРТЫ ПОСАДКИ ([`seat_bodies`] → `seated`): приехавший боец получает
+            // свой прежний слот (тело не пересоздавалось — `[ДИЗ 0x5107C0]` записи не трогает),
+            // боец без тела и отряд, сформированный таблицей этой карты, — свежевыданный. Пустой
+            // список ([`PopulationAssembly::squad_member_bodies`]) значит «привязку не трогать» —
+            // деградировавшая загрузка, где тела отряда остались лежать в реестре целыми.
+            //
+            // ⛔ Прежняя привязка (`bind_squad_bodies`) снимала номера со ВСЕХ и раздавала заново
+            // обходом узкой маски — то есть ПЕРЕПРИСВАИВАЛА номера всему отряду при каждом заходе.
+            // У оригинала такого шага нет: номер лежит в самой сущности с момента регистрации
+            // (`[ДИЗ 0x516F35: mov [ecx+4], eax]`) и переживает карту вместе с ней. Функция
+            // упразднена.
+            for (member, index) in squad.members.iter_mut().zip(population.squad_member_bodies) {
+                member.body = index.and_then(|index| seated.get(&index).copied());
+            }
             if placed_anyone {
                 assembly.prepared = assembly
                     .prepared
@@ -3760,10 +3818,6 @@ impl GameScene {
                 .map(|(_, entry)| entry.payload().placement()),
             &mut ui_resources,
         );
-        // ⭐ `R4a2`: бойцы отряда связываются со СВОИМИ телами номерами этой карты. Безусловно —
-        // приехавший отряд несёт номера предыдущей, и оставить их значило бы указать на чужое
-        // тело.
-        bind_squad_bodies(&mut squad, &entities);
         let mut scene = Self {
             assets,
             system_config: system_config.clone(),
@@ -3788,6 +3842,8 @@ impl GameScene {
             grid_diagnostic,
             squad,
             entities,
+            // ⭐ `R8`: реестр при сцене, в держатель не сдавался (протокол — [`super::entities`]).
+            entities_lent_out: false,
             // ⭐ `R5.6`: до первого хода игрока обходить нечего — пятёрка стоит на конце.
             player_turn_walk: registry::Cursor::end(),
             pending_stance_pools: Vec::new(),
@@ -4636,8 +4692,9 @@ impl GameScene {
     /// реестра, то есть по возрастанию номера, — завербованный с меньшим номером выдавался бы
     /// раньше стартового бойца, и позы уехали бы на соседа.
     ///
-    /// Номер бойца — [`crate::logic::squad::SquadMember::body`]; ставят его [`bind_squad_bodies`]
-    /// на загрузке и вербовка (`ScriptWorld::squad_add`).
+    /// Номер бойца — [`crate::logic::squad::SquadMember::body`]; ставит его посадка карты
+    /// ([`seat_bodies`], через `PopulationAssembly::squad_member_bodies`) и вербовка
+    /// (`ScriptWorld::squad_add`). С `R8` номер переживает карту вместе с записью.
     #[must_use]
     fn carried_squad(&self) -> Squad {
         let mut squad = self.squad.clone();
@@ -4652,25 +4709,37 @@ impl GameScene {
         squad
     }
 
-    /// ⭐ Тела отряда целиком — то, что у оригинала переезжает само собой, потому что реестр не
-    /// пересоздаётся ([`Incoming::carried_bodies`], `[ДИЗ 0x5107C0]`).
+    /// ⭐ **`R8`: сдать реестр держателю перед постройкой сцены назначения** — протокол целиком в
+    /// [`super::entities`]. Путь перехода зовёт ПОСЛЕ `carried_squad` (позы снимаются с тел, пока
+    /// сцена их ещё видит); шов проверок зовёт перед ручным `load_arriving`, потому что тот берёт
+    /// реестр из держателя.
     ///
-    /// Порядок — [`crate::logic::squad::Squad::members`], а не порядок обхода реестра: на той
-    /// стороне [`crate::logic::squad::land`] раздаёт клетки тоже по составу, и сопоставление идёт
-    /// по месту в списке. Боец без тела на этой карте (`SquadMember::body == None`) даёт `None`,
-    /// и на той стороне такое место соберётся из таблицы, как раньше.
-    #[must_use]
-    fn carried_bodies(&self) -> Vec<Option<PopulationPlacement>> {
-        self.squad
-            .members
-            .iter()
-            .map(|member| {
-                let number = member.body?;
-                Some(self.try_body(number)?.clone())
-            })
-            .collect()
+    /// ⛔ Сцена, УЖЕ сдавшая реестр (`entities_lent_out`), второй раз сдавать не должна: её поле —
+    /// пустая заглушка, и перезапись держателя потеряла бы состояние перехода. Проверочный путь
+    /// «клик по «да» построил прибытие, кадр-переносчик выброшен, и тот же переход зовут ещё раз
+    /// внутренним вызовом» опирается на это: вторая аренда берёт из держателя реестр ПЕРВОГО
+    /// прибытия — самое свежее состояние цепочки, как в живой игре. В самой игре сцена, сдавшая
+    /// реестр, немедленно заменяется, и второго перехода у неё не бывает.
+    fn stow_entities_for_arrival(&mut self) {
+        if !self.entities_lent_out {
+            super::entities::stow(&mut self.entities);
+            self.entities_lent_out = true;
+        }
     }
 
+    /// Обратная сторона сдачи: неудачная перезагрузка — сцена остаётся жить на этой карте, и
+    /// реестр ей нужен обратно.
+    fn entities_give_back(&mut self) {
+        self.entities_lent_out = false;
+        super::entities::unstow(&mut self.entities);
+    }
+
+    /// ⛔ **`R8`: метод `carried_bodies` УПРАЗДНЁН вместе с полем
+    /// [`Incoming::carried_bodies`].** Тела отряда больше не возятся клонами: реестр живёт весь
+    /// запуск ([`super::entities`]), и [`load_population`] снимает тела с живых записей по
+    /// номерам [`SquadMember::body`] — там же разбор. Переживание ранений и добычи держит отныне
+    /// проверка `a_wound_and_a_picked_up_thing_survive_the_crossing`.
+    ///
     /// Индексы отрядных тел в [`Self::bodies`], слева направо — тот же фильтр,
     /// которым [`crate::logic::squad::Squad::form`] отбирает бойцов из расстановки
     /// (`section == People && team == "player"`), и та же его половина, по которой
@@ -5221,7 +5290,11 @@ impl GameScene {
         }
     }
 
-    /// ⭐ `R3`: общий список сущностей этой карты — [`Self::entities`], только на чтение.
+    /// ⭐ `R3`: общий список сущностей — [`Self::entities`], только на чтение.
+    ///
+    /// ⭐ **`R8`: реестр живёт в держателе ВЕСЬ ЗАПУСК** ([`super::entities`], ≙ ленивый статик
+    /// `0x516550`), сцена держит его в аренду; через смену карты переживает отряд — теми же
+    /// записями и с теми же номерами.
     ///
     /// Номер слота есть номер сущности и он же номер тела ([`Self::body`]). Отдаётся наружу
     /// затем, что иначе проводку реестра нечем проверить: у него пока нет ни одного видимого на
@@ -17574,68 +17647,12 @@ impl GameScene {
     /// 0x5815d9  mov  [eax+4], edi        ; ...и обход обрывается
     /// ```
     fn unboard_slot5(&mut self, carrier: usize, passenger: usize) {
-        let passenger_team = self
-            .entities
-            .entry(passenger)
-            .map_or(0, |entry| entry.word().team());
-        let Some(done) = self
-            .entities
-            .payload_mut(carrier)
-            .and_then(|body| body.crew.as_mut())
-            .map(|crew| crew.unboard(passenger))
-        else {
-            return;
-        };
-        // `[ДИЗ 0x5814E6..0x5814FA]` — зеркало наследования стороны, и оно под условием «экипаж
-        // опустел», а не безусловное.
-        if done.carrier_loses_side {
-            self.entities
-                .clear_word_bits(carrier, u32::from(passenger_team));
-            self.entities
-                .set_word_bits(carrier, u32::from(registry::TEAM_CREATED));
-        }
-        // `[ДИЗ 0x581520..0x58152C]` — пассажир возвращается на карту, поле «носитель» гаснет.
-        self.seat_passenger(passenger, None);
-        // `[ДИЗ 0x581531..0x58153F]` — оба условия, и только потом обход.
-        let needs_driver = self
-            .entities
-            .payload(carrier)
-            .and_then(|body| body.crew.as_ref())
-            .is_some_and(carrier::CrewStrategy::needs_a_new_driver);
-        if needs_driver {
-            let threshold = self
-                .try_body(carrier)
-                .map_or(0, |placement| placement.driver_skill_required);
-            let replacement = self
-                .entities
-                .walk(
-                    registry::KIND_PEOPLE,
-                    registry::ANY_TEAM,
-                    registry::ANY_PLACE,
-                )
-                .find(|(_, entry)| {
-                    entry.payload().carrier() == Some(carrier)
-                        && carrier::takes_the_wheel(
-                            threshold,
-                            Self::driver_skill_of(Some(entry.payload().placement())),
-                        )
-                })
-                .map(|(number, _)| number);
-            if let Some(number) = replacement {
-                if let Some(crew) = self
-                    .entities
-                    .payload_mut(carrier)
-                    .and_then(|body| body.crew.as_mut())
-                {
-                    crew.seat_driver(number);
-                }
-            }
-        }
-        // `[ДИЗ 0x5815DC..0x58160D]` — счётчик бойцов игрока на узле носителя, зеркально посадке.
-        if passenger_team == registry::TEAM_PLAYER_SQUAD {
-            if let Some(body) = self.entities.payload_mut(carrier) {
-                body.player_aboard = body.player_aboard.saturating_sub(1);
-            }
+        // ⭐ `R8`: состояние отцепления — общая функция с высадкой захода
+        // ([`unboard_state`], там пошаговый `[ДИЗ]`); здесь остаётся только РАССЫЛКА по шине
+        // пассажира, которой у захода нет (сцены ещё нет).
+        let word_changed = unboard_state(&mut self.entities, carrier, passenger);
+        if word_changed {
+            self.dispatch_entity_event(passenger, EntityEvent::PLACE_CHANGED, EventArg::None);
         }
     }
 
@@ -20372,13 +20389,19 @@ impl GameScene {
                     // а поза каждого бойца живёт на теле (`PopulationPlacement`) и с тех пор
                     // менялась кнопками бега/приседа. См. `Self::carried_squad`.
                     squad: self.carried_squad(),
-                    carried_bodies: self.carried_bodies(),
                     landing_point: crossing.map(|point| point.point),
                     // ⭐ L7-б: камера уезжает на новую карту вместе с отрядом.
                     camera_pose: Some(self.camera.pose()),
                     // ⭐ 2026-08-21: и генератор тоже — он один на весь запуск, как у движка.
                     rng: Some(self.rng),
                 };
+                // ⭐ `R8`: реестр переезжает сам — сцена сдаёт его в держатель, и конструктор
+                // назначения берёт в аренду РОВНО ЕГО ([`super::entities`] — там протокол целиком).
+                // Сдаются они ДО постройки `next`: тот при загрузке сносит из реестра чужих
+                // ([`level_enter_sweep`]), и это должно случиться с реестром, на который `self`
+                // уже не смотрит. Между сдачей и приёмником `self` тел не читает — бойцы сняты
+                // выше, в `carried_squad`.
+                self.stow_entities_for_arrival();
                 let assets = self.assets.clone();
                 let system_config = self.system_config.clone();
                 let next = match crate::shell::loading_screen::with_loading_screen(
@@ -20397,6 +20420,9 @@ impl GameScene {
                 ) {
                     Ok(scene) => scene,
                     Err(error) => {
+                        // Неудачная перезагрузка — сцена остаётся жить на ЭТОЙ карте, реестр ей
+                        // нужен обратно ([`super::entities::unstow`]).
+                        self.entities_give_back();
                         eprintln!(
                                 "kdr level {from}: exit {slot} to {destination:?} failed to load: {error}"
                             );
@@ -20484,13 +20510,15 @@ impl GameScene {
             .and_then(|table| transitions::arrival(&table, destination, &from));
         let incoming = Incoming {
             squad: self.carried_squad(),
-            carried_bodies: self.carried_bodies(),
             landing_point: crossing.map(|point| point.point),
             // ⭐ L7-б: та же камера, что и на переходе через выход.
             camera_pose: Some(self.camera.pose()),
             // ⭐ 2026-08-21: и генератор тоже — он один на весь запуск, как у движка.
             rng: Some(self.rng),
         };
+        // ⭐ `R8`: реестр сдаётся в держатель перед постройкой сцены назначения — тот же протокол,
+        // что у [`Self::arrive_through_exit`], там же разбор.
+        self.stow_entities_for_arrival();
         let assets = self.assets.clone();
         let system_config = self.system_config.clone();
         let next = match crate::shell::loading_screen::with_loading_screen(
@@ -20509,6 +20537,7 @@ impl GameScene {
         ) {
             Ok(scene) => scene,
             Err(error) => {
+                self.entities_give_back();
                 eprintln!("kdr level {from}: level({destination}) failed to load: {error}");
                 return None;
             }
@@ -21050,6 +21079,9 @@ impl GameScene {
             Some(ScriptedSpawn { sys_id, occupied }),
             &mut rng,
             &mut diagnostics,
+            // ⭐ `R8`: `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради
+            // единой подписи.
+            &self.entities,
         );
         self.rng = rng;
         for diagnostic in diagnostics {
@@ -21124,6 +21156,9 @@ impl GameScene {
             population.stance_pools,
             &pass_drawn,
             &mut pass_stock,
+            // ⭐ `R8`: скриптовая расстановка не возит отряд — предвыделенных слотов нет, всем
+            // телам достаются освободившиеся номера.
+            &population.preassigned,
         );
         // The bodies are on the map; the picture catches up on the next frame.
         self.gpu = None;
@@ -23616,43 +23651,198 @@ struct CorpseDisplay {
 /// клипов)`. Сам [`CorpseDisplay`] наружу не выходит: в нём лежат клипы.
 pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool);
 
-/// ⭐ **`R4a2`: связать каждого бойца отряда с ЕГО телом на этой карте — номером сущности.**
+/// ⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`
+/// `sub_5107C0` (vtable-слот 1; payload: `+0` смена эпизода, `+4/+8` список точек входа).
+/// Зовётся конструктором сцены ПЕРЕД расстановкой: у оригинала рассылка события стоит на
+/// `[ДИЗ 0x54E267]`, а расстановка населения `[ДИЗ 0x54E294]` — ПОСЛЕ неё, порядок «снос →
+/// расстановка» несущий.
 ///
-/// `[ДИЗ 0x516F35: mov [ecx+4], eax]` у оригинала отряд — это не список, а младший байт `0x04`
-/// слова записи (`sub_5287F0`), то есть боец и есть сущность. Порт тела между картами не
-/// переносит, поэтому список [`Squad::members`] у него есть, — и его надо чем-то привязать к
-/// телам. Привязка идёт номером ([`crate::logic::squad::SquadMember::body`]), а не порядком:
-/// номера ПЕРЕИСПОЛЬЗУЮТСЯ (`[ДИЗ 0x516EB7..0x516ECC]`), и порядок с ними расходится.
+/// # Проходы в порядке оригинала
 ///
-/// Здесь, на ЗАГРУЗКЕ, порядок ещё сходится, и это доказуемо: и [`Squad::form`] (фильтр по
-/// итоговому списку тел слева направо), и посадка ([`seat_bodies`], номера из пустого реестра
-/// подряд с единицы) обходят один и тот же список в одну сторону; у приехавшего отряда тела
-/// посажены первыми и в порядке `members` ([`crate::logic::squad::land`]). Расходиться порядок
-/// начинает ПОСЛЕ загрузки — вербовкой, — и там номер ставится явно.
+/// 1. **Список точек входа пуст → новая игра** — `sub_50E530(0)`: сброс кампании и **снос ВСЕХ**
+///    `(0x700, 0xFF, 0x3B0000)`; отряд потом создаст обычная расстановка. У порта «список пуст»
+///    — это `arrive == false` (первая загрузка запуска идёт без `Incoming`); сброс кампании здесь
+///    не повторяется — порт делает его своим путём новой игры, реестру важна только стёрка.
+///    ⚠️ Ветка «карта без сетки» тоже получает полную стёрку — это смягчение порта, у оригинала
+///    слот 8 при не найденной клетке бросает исключение (`[ДИЗ 0x510AE0 int3]`); порт такую карту
+///    терпит и тел на ней не сажает вовсе, поэтому и в живом реестре им делать нечего.
+/// 2. **Смена эпизода → снос №1** `(0x700, 0xFFFFFFFB, 0x3B0000)` — у порта НЕ повторяется
+///    отдельно: шаг 5 ниже зовёт ту же тройку масок БЕЗУСЛОВНО, и результат одинаков.
+/// 3. **Выгрузка визуальных представителей старой карты** (канал 128) — у порта это умирает
+///    вместе со сценой; записи реестра, как и у оригинала, не трогаются.
+/// 4. **Высадка отряда из техники** — итератор `(0x100, 4, 0x3B0000)`; каждой записи с носителем
+///    — отцепить пассажира: слот 5 стратегии экипажа + оповещение `7`. Здесь это
+///    [`alight_the_squad_from_carriers`].
+/// 5. **Снос роботов** — `sub_50BA00`: широкий обход с предикатом `tech.txt::type == "robot"`.
+///    Здесь [`erase_robots`]; данные предиката — колонка `type` строки `tech` тела
+///    ([`PopulationPlacement::is_robot`], `[ПСК 0x517300: cmp dword [ecx+0x34], 1]`). Взломанный
+///    робот на новую карту не едет — и это сказано об ОРИГИНАЛЕ, не о порте.
+/// 6. **Снос №2** `(0x700, 0xFFFFFFFB, 0x3B0000)` — все чужие: выживают записи, у которых в
+///    младшем байте есть бит `0x04` и только он ([`crate::logic::registry::selects`] режет маску
+///    БАЙТОМ). Трупов в реестре нет — их снимает стратегия гибели.
+/// 7. **Снос №3** `(0xFFFFFEFF, 0xFF, 0x3B0000)` — вся техника и торговцы ЛЮБЫХ сторон, включая
+///    свою: пассажиры уже высажены шагом 4.
+/// 8. **Пересадка оставшихся** (отряд: люди стороны `4`) — клетка из точек входа + случайный
+///    угол. Порт делает это тем же жребием в [`crate::logic::squad::land`] (слоты 8 и 11,
+///    `[ДИЗ 0x51096F…0x5109F6]`), а посадку в слоты — [`seat_bodies`].
 ///
-/// Прежние номера снимаются со ВСЕХ: приехавший отряд несёт номера предыдущей карты, а там за
-/// ними стоят чужие тела.
+/// # Порядок половин стёрки новой игры
 ///
-/// ⭐ **`R5f`: отбор идёт ТОЙ ЖЕ узкой маской `(0x100, 4, 0x3B0000)`, что и
-/// [`GameScene::player_squad_people`]** — разбор адресов и инструкций там же. До этой правки здесь
-/// стоял обход самой широкой маской со строковым фильтром `section == People && team == "player"`,
-/// то есть ровно те «свои руки», ради снятия которых общая дверь и заводилась: два места
-/// отвечали на один вопрос по-разному. Свободной функцией это осталось потому, что зовётся оно из
-/// конструктора, где `GameScene` ещё не собран.
-fn bind_squad_bodies(squad: &mut Squad, entities: &registry::Registry<Body>) {
-    for member in &mut squad.members {
-        member.body = None;
+/// У оригинала шаг 1 идёт ПЕРЕД шагами 4–7, и на пустом реестре те — вхолостую. Здесь полная
+/// стёрка делается вместо всех шагов: результат тот же, лишнего обхода нет.
+fn level_enter_sweep(entities: &mut registry::Registry<Body>, arrive: bool) {
+    if !arrive {
+        let erased =
+            entities.erase_matching(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
+        eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
+        return;
     }
-    let numbers = entities
+    let dismounted = alight_the_squad_from_carriers(entities);
+    let robots = erase_robots(entities);
+    // Снос №2: «у кого в младшем байте есть любой бит, кроме 0x04» — переживает ровно отряд.
+    let strangers = entities.erase_matching(registry::ANY_KIND, 0xFFFF_FFFB, registry::ANY_PLACE);
+    // Снос №3: всё, что не человек (`0x100`), любой стороны — техника и торговцы, своя в том
+    // числе.
+    let non_people = entities.erase_matching(0xFFFF_FEFF, registry::ANY_TEAM, registry::ANY_PLACE);
+    eprintln!(
+        "kdr level enter: arrival sweep -- dismounted {dismounted}, robots {robots}, \
+         strangers {strangers}, non-people {non_people}"
+    );
+}
+
+/// ⭐ **Шаг 4 захода: высадить отряд из техники** — обход `(0x100, 4, 0x3B0000)`, каждой записи с
+/// носителем — слот 5 стратегии экипажа (`sub_5814D0`) и оповещение `7` по шине носителя.
+///
+/// Состояние отцепления — [`unboard_state`], одна функция с живой высадкой ([`GameScene::
+/// unboard_slot5`]). Рассылка оповещения `7` ЗДЕСЬ НЕ ПОВТОРЯЕТСЯ, и это названо: подписчики шины
+/// сущности у порта — только озвучка ([`observers::ObserverId::HUMAN_SOUND_STRATEGY`]), а она
+/// отвечает на четыре своих кода и код `7` молча пропускает (`GameScene::human_sound_strategy`,
+/// `_ => return`); подписка каждого на коды 27/31 наблюдателя-валидатора — долг `N1f`
+/// (`docs/backlog.md`), её у порта нет. Журнал рассылок ([`BusDispatch`]) — поле СЦЕНЫ, а сцены
+/// на заходе ещё нет.
+///
+/// Возвращает, сколько бойцов слезло.
+fn alight_the_squad_from_carriers(entities: &mut registry::Registry<Body>) -> usize {
+    // Список собирается ДО правок: обход с одновременной правкой чужих полей реестра законен
+    // (слоты не сдвигаются), но пары «пассажир → носитель» надёжнее зафиксировать.
+    let passengers: Vec<(usize, usize)> = entities
         .walk(
             registry::KIND_PEOPLE,
             u32::from(registry::TEAM_PLAYER_SQUAD),
             registry::ANY_PLACE,
         )
-        .map(|(number, _)| number);
-    for (member, number) in squad.members.iter_mut().zip(numbers) {
-        member.body = Some(number);
+        .filter_map(|(number, entry)| entry.payload().carrier().map(|carrier| (number, carrier)))
+        .collect();
+    for (passenger, carrier) in &passengers {
+        unboard_state(entities, *carrier, *passenger);
     }
+    passengers.len()
+}
+
+/// ⭐ **Шаг 5 захода: снос роботов** ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF,
+/// 0x3B0000)`, у каждой записи предикат «тех-прототип — робот» (`[ПСК 0x517300: cmp dword ptr
+/// [ecx + 0x34], 1]` — колонка `type` строки `tech.txt`), снесённым — шаг итератора. У порта
+/// предикат уже снят в строку таблицы при посадке ([`PopulationPlacement::is_robot`]).
+///
+/// Удаление идёт ВО ВРЕМЯ обхода — тем же механизмом, что и у [`Registry::erase_matching`]: слот
+/// обнуляется, соседние не сдвигаются, шаг делается после. Возвращает, сколько снесено.
+fn erase_robots(entities: &mut registry::Registry<Body>) -> usize {
+    let mut cursor = entities.begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
+    let mut erased = 0;
+    while let Some(slot) = cursor.slot() {
+        let is_robot = entities
+            .payload(slot)
+            .is_some_and(|body| body.placement.is_robot);
+        if is_robot {
+            entities.erase(slot);
+            erased += 1;
+        }
+        cursor.step(entities);
+    }
+    erased
+}
+
+/// ⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки
+/// ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]).
+/// `[ДИЗ 0x5814D0..0x58160D]` слот 5 целиком; каждая половина разобрана у своего вызывающего.
+///
+/// Шаги: вычесть из экипажа; вернуть опустевшему носителю «ничьё» парой снятия/установки битов
+/// (`[ДИЗ 0x5814E6..0x5814FA]`); погасить пассажиру поле «носитель» и вернуть ему бит «сама на
+/// карте» (`[ДИЗ 0x581520..0x58152C]` ≙ [`Registry::set_place_in_carrier`]); найти нового
+/// водителя обходом, если руль опустел (`[ДИЗ 0x581531..0x58153F]`); снять счётчик бойцов игрока
+/// с узла носителя (`[ДИЗ 0x5815DC..0x58160D]`).
+///
+/// Оповещение `7` — у живого пути, не здесь: см. док [`alight_the_squad_from_carriers`].
+fn unboard_state(
+    entities: &mut registry::Registry<Body>,
+    carrier: usize,
+    passenger: usize,
+) -> bool {
+    let Some(done) = entities
+        .payload_mut(carrier)
+        .and_then(|body| body.crew.as_mut())
+        .map(|crew| crew.unboard(passenger))
+    else {
+        // ⛔ Стратегии экипажа нет — слот 5 ПРОПУСКАЕТСЯ ЦЕЛИКОМ: `[ДИЗ 0x515926: mov ecx, [esi +
+        // 0x48]; 0x51592b: je 0x515938]`, и за меткой стоит только оповещение `7`. Пассажир
+        // «слезает» только рукой слота 5; отцепление от носителя БЕЗ экипажа (носитель уже
+        // снесён) у оригинала не происходит вовсе — этим держится и порядок захода: высадка ДО
+        // сносов, пока экипаж жив.
+        return false;
+    };
+    let passenger_team = entities
+        .entry(passenger)
+        .map_or(0, |entry| entry.word().team());
+    // `[ДИЗ 0x5814E6..0x5814FA]` — наследование стороны снимается под условием «экипаж опустел».
+    if done.carrier_loses_side {
+        entities.clear_word_bits(carrier, u32::from(passenger_team));
+        entities.set_word_bits(carrier, u32::from(registry::TEAM_CREATED));
+    }
+    // `[ДИЗ 0x581520..0x58152C]` — пассажир возвращается на карту, поле «носитель» гаснет.
+    let Some(body) = entities.payload_mut(passenger) else {
+        return false;
+    };
+    body.carrier = None;
+    let word_changed = entities.set_place_in_carrier(passenger, false);
+    // `[ДИЗ 0x581531..0x58153F]` — оба условия, и только потом обход за новым водителем.
+    let needs_driver = entities
+        .payload(carrier)
+        .and_then(|body| body.crew.as_ref())
+        .is_some_and(crate::logic::carrier::CrewStrategy::needs_a_new_driver);
+    if needs_driver {
+        let threshold = entities
+            .payload(carrier)
+            .map_or(0, |body| body.placement.driver_skill_required);
+        let replacement = entities
+            .walk(
+                registry::KIND_PEOPLE,
+                registry::ANY_TEAM,
+                registry::ANY_PLACE,
+            )
+            .find(|(_, entry)| {
+                entry.payload().carrier() == Some(carrier)
+                    && crate::logic::carrier::takes_the_wheel(
+                        threshold,
+                        GameScene::driver_skill_of(Some(entry.payload().placement())),
+                    )
+            })
+            .map(|(number, _)| number);
+        if let Some(number) = replacement {
+            if let Some(crew) = entities
+                .payload_mut(carrier)
+                .and_then(|body| body.crew.as_mut())
+            {
+                crew.seat_driver(number);
+            }
+        }
+    }
+    // `[ДИЗ 0x5815DC..0x58160D]` — счётчик бойцов игрока на узле носителя, зеркально посадке.
+    if passenger_team == registry::TEAM_PLAYER_SQUAD {
+        if let Some(body) = entities.payload_mut(carrier) {
+            body.player_aboard = body.player_aboard.saturating_sub(1);
+        }
+    }
+    word_changed
 }
 
 /// ⭐ Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности.
@@ -23666,6 +23856,18 @@ fn bind_squad_bodies(squad: &mut Squad, entities: &registry::Registry<Body>) {
 /// Проход обходится РЕЕСТРОМ прохода, а не своим списком: у оригинала обе расстановки
 /// (`sub_549BC0` и `sub_54B490`) кончаются фабрикой `EntityBuilder`, а та — регистрацией, так что
 /// порядок выдачи номеров задаёт именно реестр.
+///
+/// ⭐ **`R8`: приехавший отряд НЕ получает новых номеров.** [`PopulationAssembly::preassigned`]
+/// называет слоты, которые его тела уже носят в живом реестре запуска; посадка ОБНОВЛЯЕТ запись в
+/// её собственном слоте — тело то же, номер тот же, а перепекается ровно то, что принадлежит
+/// этой карте: место ([`Body::placement`]) и рендер-кэш ([`Body::drawn`], [`Body::stance_pools`],
+/// [`Body::playing`] — часы уровня). У оригинала пересадка тела и вовсе не трогает запись, только
+/// место; порт пересобирает кэш потому, что он про ЭТУ карту ([`super::entities`] — почему реестр
+/// переживает сцену, а кэш нет). `carrier`/`crew`/[`Body::player_aboard`] обновления не касаются:
+/// их у отряда уже нет — высадка из техники идёт ДО сносов ([`level_enter_sweep`], шаг 4).
+///
+/// Возвращает карту «индекс прохода → окончательный номер слота», по которой конструктор
+/// связывает бойцов с телами (`PopulationAssembly::squad_member_bodies`).
 ///
 /// # ⛔ `R4a2b`: рассинхрон индексов прохода — ОТКАЗ, а не тихая потеря
 ///
@@ -23689,13 +23891,17 @@ fn seat_bodies(
     mut stance_pools: Vec<Option<BodyPools>>,
     drawn: &[Option<usize>],
     trader_stock: &mut BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
-) {
-    // Пустой реестр сцены — это ЗАГРУЗКА карты: тогда `add` отдаёт `1, 2, 3, …`, а проход сложил
-    // свой реестр тем же `add` из пустого, так что его слоты — те же `1, 2, 3, …`. Совпадение
-    // держит весь блок `R4a1` («номер тела ровно на один больше прежнего места в списке»), а вот
-    // скриптовая расстановка на живой карте его не имеет и иметь не должна: ей достаются
-    // ОСВОБОДИВШИЕСЯ номера. Отсюда и условие.
+    preassigned: &BTreeMap<usize, usize>,
+) -> BTreeMap<usize, usize> {
+    // ⛔ Пустой реестр СЦЕНЫ к моменту посадки — это ЧИСТЫЙ ЗАПУСК или новая игра: тогда `add`
+    // отдаёт `1, 2, 3, …`, а проход сложил свой реестр тем же `add` из пустого, так что его
+    // слоты — те же `1, 2, 3, …`. Совпадение держит весь блок `R4a1` («номер тела ровно на один
+    // больше прежнего места в списке»). На карте, куда приехал отряд, реестр НЕ пуст — отряд уже
+    // сидит в своих слотах, — и население занимает первые свободные дырки, как у оригинала;
+    // скриптовая расстановка на живой карте — тот же случай.
     let onto_empty_scene = entities.occupied() == 0;
+    // Окончательные номера: и пересаженным в свой слот, и newly добавленным.
+    let mut seated: BTreeMap<usize, usize> = BTreeMap::new();
     for (slot, entry) in pass.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE) {
         let index = *entry.payload();
         // ⭐ `R4a2`: тело собирается ЦЕЛИКОМ и кладётся в слот одним `add`. Прежние четыре
@@ -23715,6 +23921,25 @@ fn seat_bodies(
         let placement = placements[index].take().unwrap_or_else(|| {
             panic!("тело №{index} уже забрали: реестр прохода выдал его дважды")
         });
+        // ⭐ **`R8`: приехавшее тело ОБНОВЛЯЕТ свою запись** — см. док функции. Слово вида и шина
+        // ([`Body::bus`], подписки живут с рождения) не трогаются: вид не меняется и у оригинала,
+        // а подписчики переживают карту вместе с записью.
+        if let Some(&live_slot) = preassigned.get(&index) {
+            let body = entities.payload_mut(live_slot).unwrap_or_else(|| {
+                panic!(
+                    "отрядное тело №{index} обязано лежать в своём слоте {live_slot}: держатель \
+                     отдал реестр той самой карты, где ему выдавали номер"
+                )
+            });
+            body.placement = placement;
+            body.drawn = drawn[index];
+            body.stance_pools = stance_pools[index].take();
+            // Часы уровня у новой карты свои: заказанное движение той карты не играет.
+            body.playing = None;
+            body.stock = trader_stock.remove(&index);
+            seated.insert(index, live_slot);
+            continue;
+        }
         let mut body = Body {
             // ⭐ `R4c`: стратегия гибели ставится ТУТ ЖЕ, где вид, — у оригинала обе записи делает
             // одна фабрика (`[ДИЗ 0x514F08]` рядом с регистрацией в реестре).
@@ -23744,6 +23969,9 @@ fn seat_bodies(
         // ветке человека, а торговцу разведка нашла отдельный `TraderSoundStrategy`
         // (`docs/audit/2026-08-24-registry-06-observer-bus.md` §3) — его подписки не разобраны, и
         // придумывать их здесь нельзя.
+        //
+        // ⛔ `R8`: ветка стоит в ПУТИ ДОБАВЛЕНИЯ. Пересаженное тело шину уже несёт — перевведение
+        // подписок означало бы вторую подписку того же наблюдателя на ту же шину.
         if entry.word().kind() == registry::KIND_PEOPLE {
             for event in observers::HUMAN_SOUND_STRATEGY_CODES {
                 body.bus.subscribe(ObserverId::HUMAN_SOUND_STRATEGY, event);
@@ -23755,6 +23983,7 @@ fn seat_bodies(
             "загрузка карты выдала телу номер {number}, а в реестре прохода оно лежит в слоте \
              {slot}: два края одной нумерации разошлись"
         );
+        seated.insert(index, number);
     }
     // ⭐ `R4a2b`: товар, за которым не пришло тело, — тот же рассинхрон, и проверяется он ЗДЕСЬ, а
     // не у одного из двух вызывающих. До задачи `debug_assert` стоял только на пути загрузки
@@ -23765,6 +23994,7 @@ fn seat_bodies(
         "товар остался у тела, которого нет в реестре прохода: {:?}",
         trader_stock.keys().collect::<Vec<_>>()
     );
+    seated
 }
 
 /// Result of [`load_population`]: every distinct skin+material set the level's population needs,
@@ -23775,6 +24005,14 @@ struct PopulationAssembly {
     characters: Vec<PlacedCharacterInstance>,
     summary: String,
     squad: Squad,
+    /// ⭐ **`R8`: по одному индексу прохода на члена [`Self::squad`]** — где тело этого бойца
+    /// лежит в списке тел, который садит [`seat_bodies`]. Пустой список значит «привязку не
+    /// трогать» (деградировавшая загрузка: конструктор оставит [`SquadMember::body`] как есть).
+    squad_member_bodies: Vec<Option<usize>>,
+    /// ⭐ **`R8`: номера, которые тела отряда УЖЕ носят в живом реестре** — ключ: индекс прохода,
+    /// значение: номер слота. [`seat_bodies`] по нему ОБНОВЛЯЕТ существующую запись вместо
+    /// добавления новой — номер сущности переживает карту (`[ДИЗ 0x5107C0]`, там же разбор).
+    preassigned: BTreeMap<usize, usize>,
     /// M5.3: every body this load placed, reduced to `hex`/`team`/`section` -- see
     /// [`GameScene::bodies`]'s own doc for why this is a slim projection of the
     /// whole placement list rather than a single pre-picked `Option<usize>` anchor.
@@ -24053,6 +24291,11 @@ fn load_population(
     scripted: Option<ScriptedSpawn<'_>>,
     rng: &mut Lehmer,
     diagnostics: &mut BTreeSet<String>,
+    // ⭐ `R8`: живой реестр запуска, из которого снимаются ТЕЛА приехавшего отряда
+    // ([`SquadMember::body`] — номера слота этого самого реестра; держатель —
+    // [`super::entities`]). До `R8` тела возились клонами в `Incoming`, потому что реестр умирал
+    // вместе со сценой.
+    registry: &registry::Registry<Body>,
 ) -> PopulationAssembly {
     let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
     let empty = |squad: Squad| PopulationAssembly {
@@ -24073,6 +24316,12 @@ fn load_population(
         trader_stock: BTreeMap::new(),
         // Ни одного тела не поставлено -- регистрировать нечего.
         entities: registry::Registry::new(),
+        // ⛔ Пустые списки здесь ОБОЗНАЧАЮТ «привязку не трогать»: в вызове посадки конструктора
+        // `zip` со списком членов отряда оборвётся сразу, и номера [`SquadMember::body`] останутся
+        // при бойцах — их тела пережили сносы захода и лежат в живом реестре, хотя посадить их на
+        // эту (нечитаемую) карту нечего.
+        squad_member_bodies: Vec::new(),
+        preassigned: BTreeMap::new(),
     };
     let people = match PeopleTables::load(assets) {
         Ok(people) => people,
@@ -24970,14 +25219,29 @@ fn load_population(
     // слот 11 разворачивает на случайный угол. Ни здоровье, ни рюкзак, ни опыт при этом не
     // трогаются — их просто некому потерять.
     //
-    // ⛔ У порта уровень пересоздаётся целиком, поэтому тело ВЕЗЁТСЯ ([`Incoming::carried_bodies`])
-    // и накладывается на свежесобранное. Из НОВОЙ сборки остаётся ровно то, что принадлежит этой
-    // карте: место, строка таблицы и кэш рендера; всё остальное приезжает.
-    //
-    // До 2026-08-29 везли только состав, и каждый переход стирал ранения, всё подобранное и
-    // будущий опыт (разбор — `Incoming::carried_bodies`).
-    if let Some(value) = incoming {
-        for (&index, carried) in squad_bodies.iter().zip(value.carried_bodies.iter()) {
+    // ⭐ **`R8`: тело берётся ЖИВЫМ из реестра** — по номеру слота [`SquadMember::body`], тому
+    // самому, что пережил переход в держателе ([`super::entities`]). До `R8` тело ВЕЗЛОСЬ клоном
+    // в `Incoming::carried_bodies`, потому что реестр умирал вместе со сценой; груз упразднён.
+    // Из НОВОЙ сборки телу достаётся ровно то, что принадлежит этой карте: место, строка таблицы
+    // и кэш рендера; всё остальное живёт в записи и никуда не ездило.
+    let carried_from_registry: Vec<Option<PopulationPlacement>> = match incoming {
+        Some(value) => value
+            .squad
+            .members
+            .iter()
+            .map(|member| {
+                member
+                    .body
+                    // ⛔ Номер, за которым в реестре пусто (тело погибло на прошлой карте), — не
+                    // ошибка: такое место собирается из таблицы этой карты, как и прежде.
+                    .and_then(|slot| registry.payload(slot))
+                    .map(|body| body.placement().clone())
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    if incoming.is_some() {
+        for (&index, carried) in squad_bodies.iter().zip(carried_from_registry.iter()) {
             let Some(carried) = carried.as_ref() else {
                 continue;
             };
@@ -25014,6 +25278,47 @@ fn load_population(
         }
         entry.stance = stance;
     }
+
+    // ⭐ **`R8`: связка «член отряда → тело» переезжает БЕЗ переприсвоения.** Обе половины здесь,
+    // а вторая — в возврате ниже, потому что окончательный номер выдаёт посадка ([`seat_bodies`],
+    // в конструкторе сцены):
+    //
+    // * `preassigned` — номера, которые тело УЖЕ носит в живом реестре ([`super::entities`]):
+    //   посадка не выдаст ему новый, а обновит запись в его собственном слоте. `[ДИЗ 0x5107C0]`
+    //   слот 8/11 тела ПЕРЕСТАВЛЯЮТ, записи не пересоздают — номер сущности переживает карту.
+    // * `squad_member_bodies` — по одному ИНДЕКСУ прохода на члена отряда, в порядке `members`:
+    //   у приехавшего это `0..squad_landed` (посадка `squad::land` идёт по членам); у отряда,
+    //   сформированного таблицей ЭТОЙ карты, — индексы строк `team == "player"` в том же порядке,
+    //   в каком их берёт [`Squad::form`]. Конструктор по нему и по карте посадки пишет
+    //   [`SquadMember::body`].
+    let preassigned: BTreeMap<usize, usize> = match incoming {
+        Some(value) => squad_bodies
+            .iter()
+            .zip(value.squad.members.iter())
+            .filter_map(|(&index, member)| {
+                member
+                    .body
+                    // ⛔ Пустой слот (тело погибло) — не ошибка, а «собрать заново»: ровно тот же
+                    // смысл, что у `None` в прежнем `Incoming::carried_bodies`.
+                    .filter(|&slot| registry.is_occupied(slot))
+                    .map(|slot| (index, slot))
+            })
+            .collect(),
+        None => BTreeMap::new(),
+    };
+    let squad_member_bodies: Vec<Option<usize>> = match incoming {
+        // Приехавший отряд: член `i` — это тело `landed[i]`, то есть проход с индексом `i`.
+        // Члены, которым клеток не хватило (`landed` короче), тела на этой карте не имеют.
+        Some(_) => (0..squad_landed).map(Some).collect(),
+        // Свой отряд: [`Squad::form`] берёт строки `team == "player"` слева направо — те же
+        // индексы, что легли в реестр прохода.
+        None => placed_bodies
+            .iter()
+            .enumerate()
+            .filter(|(_, body)| body.section == Section::People && Squad::is_member(body))
+            .map(|(index, _)| Some(index))
+            .collect(),
+    };
 
     let mut kinds: Vec<CharacterKindInput> = Vec::new();
     let mut kind_cache: BTreeMap<String, usize> = BTreeMap::new();
@@ -25433,6 +25738,8 @@ fn load_population(
         characters,
         summary,
         squad,
+        squad_member_bodies,
+        preassigned,
         placements,
         drawn,
         unit_inv,
@@ -27925,6 +28232,9 @@ mod tests {
     use crate::level::shader::{BlendFactor, BlendMode};
     use crate::logic::grid::{Hex, HexProperty};
     use crate::logic::pol::world::ScriptWorld;
+    use crate::logic::registry::{
+        ANY_PLACE, KIND_PEOPLE, KIND_VEHICLE, PLACE_ON_MAP, TEAM_PLAYER_SQUAD,
+    };
     use skin_ui::audio::SilentPlayer;
     use skin_ui::text::{TextRenderer, BUNDLED_FONT};
     use std::path::PathBuf;
@@ -28952,7 +29262,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "prison",
             Incoming {
                 squad,
-                carried_bodies: Vec::new(),
                 landing_point: None,
                 camera_pose: None,
                 rng: None,
@@ -29895,7 +30204,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Мутация: убрать проверку `teammates` из `quantity_for` — Джобов становится двое.
     #[test]
     fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
-        let Some(from) = real_h_house() else {
+        let Some(mut from) = real_h_house() else {
             return;
         };
         // Отряд из двух: свой боец и «завербованный» Джоб — ровно то, с чем владелец вернулся на
@@ -29912,11 +30221,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         });
         let incoming = Incoming {
             squad,
-            carried_bodies: vec![from.carried_bodies().first().cloned().flatten(), None],
             landing_point: Some(3),
             camera_pose: None,
             rng: None,
         };
+        // ⭐ `R8`: тела не возятся — боец приезжает СВОИМ телом из живого реестра, поэтому
+        // `from` сдаёт его держателю до постройки сцены назначения (тот же шаг, что делает
+        // настоящий переход в `arrive_through_exit`).
+        from.stow_entities_for_arrival();
         let next = GameScene::load_arriving(
             from.assets.clone(),
             "china_town",
@@ -29947,16 +30259,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// ⭐⭐ **Переход не лечит бойца и не отбирает у него добытое** — тело переезжает ТО ЖЕ.
     ///
     /// ≙ `sub_5107C0`: `UsualLevelEnter` сущностей не конструирует, он переставляет уже
-    /// существующие, поэтому терять при переезде нечего по устройству. Разбор — в доке
-    /// [`Incoming::carried_bodies`].
+    /// существующие, поэтому терять при переезде нечего по устройству. С `R8` это и у порта
+    /// устройство: реестр живёт весь запуск ([`super::entities`]), тело переезжает в своём слоте,
+    /// груз не нужен.
     ///
-    /// ⛔ **Замер владельца 2026-08-29** и разбор кода: везли только состав отряда
-    /// ([`crate::logic::squad::SquadMember`] — имя, метка, СТАРТОВАЯ экипировка, походка, поза), а
-    /// тело собиралось заново по `people.txt`. Значит каждый переход возвращал полное здоровье и
-    /// выбрасывал всё подобранное на карте.
+    /// ⛔ **Замер владельца 2026-08-29** и разбор кода: когда-то везли только состав отряда, а
+    /// тело собиралось заново по `people.txt` — каждый переход возвращал полное здоровье и
+    /// выбрасывал всё подобранное. Потом тела возили клонами (`Incoming::carried_bodies`), с
+    /// `R8` груз упразднён вместе с полем.
     ///
-    /// Проверено МУТАЦИЕЙ: убрать наложение `carried_bodies` в сборке населения — обе половины
-    /// краснеют (здоровье возвращается к полному, добытая вещь исчезает).
+    /// Проверено МУТАЦИЕЙ (`R8`): убрать сдачу реестра держателю
+    /// (`stow_entities_for_arrival`) — прибытие получает пустой реестр, тела собираются заново,
+    /// обе половины краснеют (здоровье возвращается к полному, добытая вещь исчезает).
     #[test]
     fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
         let Some(mut from) = real_h_house() else {
@@ -29993,11 +30307,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         let incoming = Incoming {
             squad: from.carried_squad(),
-            carried_bodies: from.carried_bodies(),
             landing_point: Some(3),
             camera_pose: None,
             rng: None,
         };
+        // ⭐ `R8`: тело переезжает само — реестр сдаётся держателю и берётся новой картой в
+        // аренду; ранение и добыча при этом никуда не пишутся, они живут в записи.
+        from.stow_entities_for_arrival();
         let next = GameScene::load_arriving(
             from.assets.clone(),
             "china_town",
@@ -30036,6 +30352,228 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    // -----------------------------------------------------------------------------------------
+    // ⭐ `R8`: реестр живёт весь запуск — заход сносит чужих, отряд переезжает теми же телами
+    // с теми же номерами. Пять тестов ниже держат по одной перенесённой особенности каждая;
+    // мутации, на которых они обязаны краснеть, названы в доке каждого.
+    // -----------------------------------------------------------------------------------------
+
+    /// ⭐ `R8`, снос №2: на карте назначения нет НИЧЕГО с карты, с которой ушли, кроме отряда.
+    ///
+    /// Эталон — свежая загрузка той же карты назначения: население таблицы детерминировано
+    /// (количество строк × `game.type`, не жребий), поэтому число занятых слотов у прибытия —
+    /// это «население назначения + отряд», и никак иначе.
+    ///
+    /// ⛔ **Мутация:** убрать из [`level_enter_sweep`] снос
+    /// `erase_matching(0x700, 0xFFFFFFFB, 0x3B0000)` — люди и техника `h_house` переедут вместе с
+    /// отрядом, и счётчик вырастет ровно на них.
+    #[test]
+    fn the_arrival_leaves_no_bodies_of_the_map_the_party_left() {
+        let Some(mut from) = real_h_house() else {
+            return;
+        };
+        let squad_len = from.squad().len();
+        assert!(squad_len > 0, "h_house supplies a squad for this test");
+        let Some(arrived) = from.arrive_at_named_level("china_town", None) else {
+            panic!("china_town must load as a named-level destination");
+        };
+        let Some(virgin) = real_level("china_town") else {
+            return;
+        };
+        assert_eq!(
+            arrived.entities().occupied(),
+            virgin.entities().occupied() + squad_len,
+            "реестр прибытия = население новой карты + отряд: чужие прошлой карты обязаны \
+             быть снесены, а не переехать"
+        );
+    }
+
+    /// ⭐ `R8`, снос №3: `(0xFFFFFEFF, 0xFF, 0x3B0000)` убирает ВСЮ не-людей ЛЮБОЙ стороны —
+    /// включая технику стороны игрока (взломанную машину оригинал на новую карту не везёт).
+    ///
+    /// `[ДАН]` `armored_vechicle` — `type = tech` (не робот), поэтому робот-проход его не берёт:
+    /// краснота здесь обязана именно маске `0xFFFFFEFF`.
+    ///
+    /// ⛔ **Мутация:** заменить маску на `(0x700, 0xFFFFFFFB, 0x3B0000)` — «взломанная» машина
+    /// (сторона переписана в `4`) переедет, а спутник-проверка «отряд жив» не даст объяснить
+    /// красноту полной стёркой.
+    #[test]
+    fn the_arrival_kills_non_people_of_any_side_even_the_player_side() {
+        let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
+            return;
+        };
+        let squad_len = scene.squad().len();
+        assert_eq!(
+            scene.entities().entry(bus).map(|entry| entry.word().kind()),
+            Some(KIND_VEHICLE),
+            "помощник обязан дать технику"
+        );
+        // Взлом: слово записи переписывается на месте, номер и вид остаются (`Registry::set_team`).
+        scene.entities.set_team(bus, TEAM_PLAYER_SQUAD);
+        let Some(arrived) = scene.arrive_at_named_level("china_town", None) else {
+            panic!("china_town must load as a named-level destination");
+        };
+        // ⛔ Население САМОЙ china_town несёт свою технику — узкая проверка именно стороны `4`.
+        let player_vehicles: Vec<usize> = arrived
+            .entities()
+            .walk(KIND_VEHICLE, u32::from(TEAM_PLAYER_SQUAD), ANY_PLACE)
+            .map(|(number, _)| number)
+            .collect();
+        assert!(
+            player_vehicles.is_empty(),
+            "техника стороны 4 обязана умереть со сноса №3 -- уехали номера: {player_vehicles:?}"
+        );
+        assert_eq!(
+            arrived
+                .entities()
+                .walk(KIND_PEOPLE, u32::from(TEAM_PLAYER_SQUAD), ANY_PLACE)
+                .count(),
+            squad_len,
+            "спутник: сам отряд при этом обязан переехать целиком"
+        );
+    }
+
+    /// ⭐ `R8`, шаг 4 перед сносами: боец, сидящий в машине, слезает ДО того, как машина умрёт.
+    ///
+    /// Порядок несущий, и не эстетикой: слот 5 (`sub_5814D0`) отцепляет только при живой
+    /// стратегии экипажа (`[ДИЗ 0x51592B]`), а стратегия умирает вместе с машиной. Перенеси
+    /// высадку за сносы — и отцеплять было бы уже нечем.
+    ///
+    /// ⛔ **Мутации:** (а) убрать высадку из [`level_enter_sweep`] вовсе; (б) перенести её ПОСЛЕ
+    /// сносов. В обоих случаях боец застревает пассажиром СНЕСЁННОЙ машины: бит места остаётся
+    /// `0x20000`, а «носитель» указывает на пустой слот — обе половины проверки краснеют.
+    #[test]
+    fn a_squad_member_aboard_a_vehicle_alights_before_the_sweeps() {
+        let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
+            return;
+        };
+        let member = squad_body(&scene);
+        scene.entities.set_team(bus, TEAM_PLAYER_SQUAD);
+        assert!(
+            scene.debug_board_carrier(bus, member),
+            "посадка обязана пройти: сторона машины взломана в отряд"
+        );
+        assert_eq!(
+            scene.entities().payload(member).map(Body::carrier),
+            Some(Some(bus)),
+            "посадка состоялась: боец сидит в машине"
+        );
+        let Some(arrived) = scene.arrive_at_named_level("china_town", None) else {
+            panic!("china_town must load as a named-level destination");
+        };
+        let word = arrived
+            .entities()
+            .entry(member)
+            .map(|entry| entry.word())
+            .expect("боец обязан переехать своим же слотом");
+        assert_eq!(
+            word.place(),
+            PLACE_ON_MAP,
+            "высадка обязана вернуть бит «сама на карте»: пассажиром через карту не ездят"
+        );
+        assert_eq!(
+            arrived.entities().payload(member).map(Body::carrier),
+            Some(None),
+            "слот 5 обязан отцепить бойца: носитель на новую карту не едет"
+        );
+        // Сама машина не переезжает: в технике стороны `4` на прибытии пусто (своя техника
+        // china_town остаётся, она стороне `4` не принадлежит).
+        assert!(
+            arrived
+                .entities()
+                .walk(KIND_VEHICLE, u32::from(TEAM_PLAYER_SQUAD), ANY_PLACE)
+                .next()
+                .is_none(),
+            "и сама машина при этом не переезжает: техники стороны 4 на прибытии нет"
+        );
+    }
+
+    /// ⭐ `R8`, те же номера: тело бойца остаётся в СВОЁМ слоте — `[ДИЗ 0x5107C0]` записи
+    /// не пересоздаёт, номер лежит в самой сущности с момента регистрации.
+    ///
+    /// ⛔ **Мутация:** в [`seat_bodies`] игнорировать `preassigned` и всегда `add` — приехавший
+    /// отряд займёт первые дырки чужого диапазона, номера уедут.
+    #[test]
+    fn the_squad_keeps_its_entity_numbers_across_the_crossing() {
+        let Some(mut from) = real_h_house() else {
+            return;
+        };
+        let slots_before: Vec<Option<usize>> = from
+            .squad()
+            .members
+            .iter()
+            .map(|member| member.body)
+            .collect();
+        assert!(
+            slots_before.iter().all(Option::is_some),
+            "у отряда на прощание должны быть номера тел: {slots_before:?}"
+        );
+        let Some(arrived) = from.arrive_at_named_level("china_town", None) else {
+            panic!("china_town must load as a named-level destination");
+        };
+        let slots_after: Vec<Option<usize>> = arrived
+            .squad()
+            .members
+            .iter()
+            .map(|member| member.body)
+            .collect();
+        assert_eq!(
+            slots_after, slots_before,
+            "номера сущностей переживают карту -- тела те же, записи те же"
+        );
+        for number in slots_after.iter().flatten() {
+            assert_eq!(
+                arrived
+                    .entities()
+                    .entry(*number)
+                    .map(|entry| entry.word().team()),
+                Some(TEAM_PLAYER_SQUAD),
+                "в переехавшем слоте лежит именно тело отряда, а не новый жилец"
+            );
+        }
+    }
+
+    /// ⭐ `R8`, новая игра: реестр, оставленный ПРЕДЫДУЩЕЙ партией, стирается целиком —
+    /// `sub_50E530(0)` при пустом списке точек входа. Держатель после `drop` предыдущей сцены
+    /// отдаёт новой загрузке именно его.
+    ///
+    /// Слоты, в которых села партия этой загрузки.
+    fn squad_slots(scene: &GameScene) -> Vec<Option<usize>> {
+        scene
+            .squad()
+            .members
+            .iter()
+            .map(|member| member.body)
+            .collect()
+    }
+
+    /// ⛔ **Мутация:** убрать стёрку новой игры из [`level_enter_sweep`] — прежняя партия
+    /// останется в реестре: счётчик вырастет, а отряд новой игры сядет ПОСЛЕ неё, в чужие слоты.
+    #[test]
+    fn a_new_game_starts_from_a_wiped_registry() {
+        let Some(first) = real_h_house() else {
+            return;
+        };
+        let occupied_before = first.entities().occupied();
+        let slots_before = squad_slots(&first);
+        drop(first);
+        // Держатель теперь несёт реестр первой партии ([`super::entities::absorb`]).
+        let Some(second) = real_level("h_house") else {
+            return;
+        };
+        assert_eq!(
+            second.entities().occupied(),
+            occupied_before,
+            "новая игра стартует с пустым реестром: население той же карты даёт ту же численность, \
+             прежняя партия обязана быть стёрта"
+        );
+        assert_eq!(
+            squad_slots(&second),
+            slots_before,
+            "отряд новой игры садится в те же слоты, что и первая партия: реестр был чист"
+        );
+    }
+
     /// M4 (party transfer): the squad `real_h_house` forms (exactly its one `player` body, per
     /// `logic::squad`'s own doc and `tests/logic_squad.rs`'s corpus measurement) actually arrives on
     /// `china_town`'s crossing point 3 -- a level whose OWN `Scripts/Spawn/china_town.txt` ships
@@ -30057,8 +30595,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         let incoming = Incoming {
-            squad: from.squad().clone(),
-            carried_bodies: Vec::new(),
+            squad: {
+                // ⛔ `R8`: прежний смысл `carried_bodies: Vec::new()` — «тела НЕ везутся». Реестр
+                // при этом всё равно живой, поэтому тела сбрасываются ЯВНО: номера `body`
+                // обнулены, и места бойцам собирает таблица карты.
+                let mut squad = from.squad().clone();
+                for member in &mut squad.members {
+                    member.body = None;
+                }
+                squad
+            },
             landing_point: Some(3),
             camera_pose: None,
             rng: None,
@@ -30140,8 +30686,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("h_house must declare at least one crossing point");
 
         let incoming = Incoming {
-            squad: from.squad().clone(),
-            carried_bodies: Vec::new(),
+            squad: {
+                // ⛔ `R8`: тела НЕ везутся — номера обнулены, как при прежнем
+                // `carried_bodies: Vec::new()`; места собирает таблица карты.
+                let mut squad = from.squad().clone();
+                for member in &mut squad.members {
+                    member.body = None;
+                }
+                squad
+            },
             landing_point: Some(landing_point),
             camera_pose: None,
             rng: None,
@@ -30252,12 +30805,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     items: Vec::new(),
                     gait: movepoints::Gait::Walk,
                     stance: movepoints::Stance::SimpleStand,
-                    // Номер тела приехавшему раздаёт та карта, на которую он едет
-                    // (`bind_squad_bodies`), — здесь его знать неоткуда.
+                    // Номер тела приехавшему раздаёт посадка той карты, на которую он едет
+                    // (`seat_bodies`), — здесь его знать неоткуда.
                     body: None,
                 }],
             },
-            carried_bodies: Vec::new(),
             landing_point: Some(point),
             camera_pose: None,
             rng: None,
@@ -30344,6 +30896,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 None,
                 &mut rng,
                 &mut diagnostics,
+                // ⭐ `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
+                // им ничего не даёт, пустой достаточно.
+                &registry::Registry::new(),
             );
 
             assert_eq!(
@@ -30505,6 +31060,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 None,
                 &mut rng,
                 &mut diagnostics,
+                // ⭐ `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
+                // им ничего не даёт, пустой достаточно.
+                &registry::Registry::new(),
             );
 
             assert_eq!(
@@ -30606,6 +31164,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             None,
             &mut rng,
             &mut diagnostics,
+            &registry::Registry::new(),
         );
 
         let roster: Vec<(&str, Section)> = assembly
@@ -30994,9 +31553,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("h_house/china_town must carry exactly one player body")
     }
 
-    /// Весь путь игрока до смены карты, СОБЫТИЯМИ: боец уже на стыке, `Enter` поднимает вопрос,
-    /// клик по «да» его подтверждает. Возвращает прибывшую сцену — ту же самую, которую построил
-    /// «да» (`SceneCmd::Switch` снаружи непрозрачен, см. `arrive_through_exit`'s own doc).
+    /// Весь путь игрока до смены карты, СОБЫТИЯМИ: боец уже на стыке, `Enter` поднимает вопрос —
+    /// а подтверждение делается внутренним вызовом [`Self::arrive_through_exit`], ТОЙ ЖЕ
+    /// функции, которую жмёт «да» (`go_through_exit` — только обёртка над ней).
+    ///
+    /// ⛔ **`R8`: клик по «да» здесь БОЛЬШЕ НЕ ДЕЛАЕТСЯ, и это не отступление.** Клик строит
+    /// прибытие прямо в `SceneCmd::Switch`, а тот снаружи непрозрачен — раньше тест выбрасывал
+    /// построенную сцену и звал `arrive_through_exit` ещё раз, и при пересоздающихся реестрах
+    /// двойная постройка была безразлична. С `R8` реестр переезжает по цепочке, и вторая постройка
+    /// означала бы второй переход с ЗАСТЫВШИМ составом отряда (позы снимаются с тел, которых у
+    /// сдавшей сцену карты больше нет). Возвращается сцена от ЕДИНСТВЕННОЙ постройки.
     fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -31007,11 +31573,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.exit_question.as_ref().map(|pending| pending.slot),
             Some(1),
             "the party stands on h_house's crossing point 1"
-        );
-        let command = click_interface(scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
-        assert!(
-            matches!(command, SceneCmd::Switch(SceneNode::Gpu(_))),
-            "«да» must switch the scene to the destination"
         );
         scene
             .arrive_through_exit(1, None)
@@ -31212,7 +31773,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 squad: Squad {
                     members: vec![member(items)],
                 },
-                carried_bodies: Vec::new(),
                 landing_point: Some(1),
                 camera_pose: None,
                 rng: None,
@@ -31230,6 +31790,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 None,
                 &mut rng,
                 &mut diagnostics,
+                // ⭐ `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
+                // им ничего не даёт, пустой достаточно.
+                &registry::Registry::new(),
             );
             let landed = assembly
                 .placements
@@ -35563,7 +36126,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             squad: Squad {
                 members: vec![member("player"), member("tony"), member("job")],
             },
-            carried_bodies: Vec::new(),
             landing_point: Some(1),
             camera_pose: None,
             rng: None,
@@ -35817,7 +36379,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "police_dept",
             Incoming {
                 squad: from.squad().clone(),
-                carried_bodies: Vec::new(),
                 landing_point: Some(1),
                 camera_pose: None,
                 rng: None,
