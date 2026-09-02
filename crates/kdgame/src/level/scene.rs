@@ -11638,21 +11638,26 @@ impl GameScene {
     /// которой тело застали. Без этого труп, убитый на ходу, после пересборки снова перебирал бы
     /// ногами ([`Self::lay_corpse`], там же разбор дефекта).
     ///
-    /// ⚠️ Клипов строки `Death` у порта нет ни одного (`skin_pass::Instance::pool_for` знает семь
-    /// строк, `Death` среди них нет), так что рендер отыграет её собственным запасным набором
-    /// `Stay` и застынет на последней позе — `Death` не входит ни в одну из двух групп
-    /// [`crate::logic::idle::dispatch_group`]. Расхождение записано в
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
-    fn all_body_actions(&self) -> Vec<(usize, Action, f32)> {
+    /// ⚠️ Клипов строки `Death` у порта теперь есть РОВНО ТЕ, что лежат в death-ячейках видов
+    /// (KDR-41: восьмая строка [`StancePools`]), и труп доезжает до рендера С ВЫБРАННЫМ КЛИПОМ
+    /// (`death_clip` из его дома) — четвёртое число кортежа. У ЖИВЫХ тел оно `None`: их вариант
+    /// клипа инстанс перебирает сам, и его перевыбор при пересборке остаётся записанным долгом
+    /// (KDR-34 п. 2, `oracle/KNOWN_DIVERGENCES.md`).
+    fn all_body_actions(&self) -> Vec<(usize, Action, f32, Option<usize>)> {
         self.body_numbers()
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
                 let playing = self.entities.payload(index)?.playing?;
-                Some((drawn, playing.action(), playing.since_clock()))
+                Some((drawn, playing.action(), playing.since_clock(), None))
             })
             .chain(self.orphaned_corpses().filter_map(|display| {
                 let playing = display.playing?;
-                Some((display.drawn?, playing.action(), playing.since_clock()))
+                Some((
+                    display.drawn?,
+                    playing.action(),
+                    playing.since_clock(),
+                    display.death_clip,
+                ))
             }))
             .collect()
     }
@@ -16365,6 +16370,23 @@ impl GameScene {
         self.gpu.as_ref()?.character_action(drawn)
     }
 
+    /// ⭐ KDR-41 test/capture seam: какая пара (строка, клип внутри строки) играет на УЖЕ
+    /// РИСУЕМОМ теле — тот самый `+0x160` оригинала, снятый с рендера. Пара к
+    /// [`Self::debug_gpu_action`], по той же причине: у трупа записи нет, а проверять «труп
+    /// переигрывает ВЫБРАННЫЙ клип смерти через пересборки» надо по фигуре.
+    #[must_use]
+    pub fn debug_gpu_clip(&self, drawn: usize) -> Option<(Action, usize)> {
+        self.gpu.as_ref()?.character_clip(drawn)
+    }
+
+    /// ⭐ KDR-41 test/capture seam: строка матрицы клипов УЖЕ РИСУЕМОГО тела — пара к
+    /// [`Self::debug_drawn_stance_pools`], по той же причине, что у [`Self::debug_gpu_action`]:
+    /// у трупа записи в реестре нет, и спросить его строку можно только по номеру рисуемого тела.
+    #[must_use]
+    pub fn debug_gpu_stance_pools(&self, drawn: usize) -> Option<StancePools> {
+        self.gpu.as_ref()?.character_stance_pools(drawn)
+    }
+
     /// ⭐ test/capture seam: из какой строки матрицы клипов НАРИСОВАННОЕ тело `index` играет прямо
     /// сейчас — пара к [`Self::debug_drawn_body_position`] и такая же проверка «а дошло ли до
     /// рендера то, что знает логика».
@@ -18166,6 +18188,18 @@ impl GameScene {
     ///
     /// Рендеру об этом говорится ЗДЕСЬ ЖЕ, а не только на следующей пересборке, и по той же
     /// причине: обычный пуш этого кадра до трупа уже не доедет.
+    ///
+    /// ⭐ **KDR-41: клип смерти выбирается ЗДЕСЬ, один раз, и едет на трупе.** `[ДИЗ 0x44A000]`
+    /// `sub_44A000` берёт `rand() % счёт` по клипам ячейки `[стойка][Death][класс оружия]`, а
+    /// выбранный вариант лежит на сущности `+0x160` (`[ДИЗ 0x44A107..0x44A10E]`) — потому у
+    /// оригинала пересборки позу смерти не трогают. У порта вариант катает инстанс рендера, так
+    /// что номер клипа обязан выбираться на стороне ЛОГИКИ (этой функцией, генератором сцены) и
+    /// храниться в доме показа ([`CorpseDisplay::death_clip`]): и мгновенный пуш этого кадра, и
+    /// все пересборки доезжают до рендера с ОДНИМ номером. Колонка ячейки — класс оружия В РУКАХ
+    /// УБИТОГО (`hold_type` → маска → младший бит, `sub_547A50`/`0x449850`); она уже выбрана при
+    /// загрузке — лежит в самих пулах ([`Self::body_pools`]). Пустая ячейка (`счёт == 0`) —
+    /// `None`: `sub_44A000` на пустой ячейке выходит и не играет ничего, у порта такое место
+    /// занимает записанная деградация «Stay и застыть».
     fn lay_corpse(
         &mut self,
         index: usize,
@@ -18179,15 +18213,21 @@ impl GameScene {
             return;
         }
         // ⚠️ `R7`: труп берёт стоячий блок, а не боевой, и это НЕ упущение. Подрежим
-        // (`GraphHuman+52`) — про живое тело, готовое стрелять; лежащему он смысла не несёт, а
-        // клипов строки `Death` у порта пока нет вовсе, так что выбор блока здесь решает только
-        // то, в какой позе фигура застынет.
+        // (`GraphHuman+52`) — про живое тело, готовое стрелять; лежащему он смысла не несёт, так
+        // что выбор блока здесь решает только то, из какой строки `Death` и какой позы покоя
+        // труп играет.
         let stance_pools = self.body_pools(index).map(|pools| {
             if crouching {
                 pools.crouch.clone()
             } else {
                 pools.stand.clone()
             }
+        });
+        // ⭐ KDR-41: `rand() % счёт` по клипам death-ячейки — тот же жребий, что крутит
+        // `sub_44A000`, только брошен сценым генератором и записан в дом. Пустая ячейка — `None`.
+        let death_clip = stance_pools.as_ref().and_then(|pools| {
+            let count = u32::try_from(pools.death.len()).unwrap_or(u32::MAX);
+            (count > 0).then(|| self.rng.next_below(count) as usize)
         });
         let drawn = self.drawn_body(index);
         // Код движения переводится в строку тем же единственным переводчиком, что и все прочие
@@ -18204,10 +18244,11 @@ impl GameScene {
             facing_degrees,
             stance_pools,
             playing,
+            death_clip,
             orphaned,
         };
         if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.gpu.as_mut()) {
-            gpu.set_character_action_override(drawn, playing.action());
+            gpu.set_character_action_clip_override(drawn, playing.action(), death_clip);
         }
         self.corpses.lay(index, display);
     }
@@ -18250,6 +18291,7 @@ impl GameScene {
                     display.position,
                     display.facing_degrees,
                     display.stance_pools.is_some(),
+                    display.death_clip,
                 )
             })
             .collect()
@@ -23638,6 +23680,14 @@ struct CorpseDisplay {
     ///
     /// `None` — труп не рисуется вовсе, играть нечего.
     playing: Option<PlayingAction>,
+    /// ⭐ KDR-41: какой клип строки `playing` играет труп — тот самый `+0x160` оригинала
+    /// (`[ДИЗ 0x44A107..0x44A10E]`, выбранный вариант лежит на сущности). Выбирается ОДИН РАЗ в
+    /// [`Self::lay_corpse`] (`rand() % счёт` ячейки смерти, `sub_44A000`) и обязан переживать
+    /// любое число пересборок: труп, меняющий позу смерти при каждом переезде автобуса
+    /// (`china_town`'s `_bus_turn.act`), — тот класс дефекта, ради которого поле едет В ДОМЕ, а не
+    /// вычисляется на месте. `None` — ячейка смерти пуста (играть нечего; записанная деградация)
+    /// либо труп не рисуется.
+    death_clip: Option<usize>,
     /// ⭐ `R4d`: ушла ли вместе с этой смертью и ЗАПИСЬ из реестра — ответ стратегии гибели
     /// (`[ДИЗ 0x518C28]`), снятый в момент, когда он был правдой.
     ///
@@ -23648,8 +23698,8 @@ struct CorpseDisplay {
 
 /// ⭐ `R4b`: тот же показ трупа, но без клипов уровня — вид, в котором дом виден СНАРУЖИ
 /// ([`GameScene::debug_corpse_display`]): `(номер рисуемого тела, место, поворот, есть ли строка
-/// клипов)`. Сам [`CorpseDisplay`] наружу не выходит: в нём лежат клипы.
-pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool);
+/// клипов, выбран ли клип смерти)`. Сам [`CorpseDisplay`] наружу не выходит: в нём лежат клипы.
+pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool, Option<usize>);
 
 /// ⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`
 /// `sub_5107C0` (vtable-слот 1; payload: `+0` смена эпизода, `+4/+8` список точек входа).
@@ -25679,6 +25729,7 @@ fn load_population(
             turn_clip_pool: block.turn,
             shoot_clip_pool: block.shoot,
             shoot_recoil_clip_pool: block.shoot_recoil,
+            death_clip_pool: block.death,
             position: placed.position,
             facing_degrees: placed.facing_degrees,
             rng_seed,
@@ -25861,6 +25912,7 @@ fn resolve_vehicle_body(
         turn_clip_pool: idle_pools.turn,
         shoot_clip_pool: idle_pools.shoot,
         shoot_recoil_clip_pool: idle_pools.shoot_recoil,
+        death_clip_pool: idle_pools.death,
         position: placed.position,
         facing_degrees: placed.facing_degrees,
         rng_seed,
@@ -26209,6 +26261,14 @@ fn resolve_stance_pools(
         // being invented.
         shoot: pool(Action::Shoot, caches, diagnostics),
         shoot_recoil: pool(Action::ShootRecoil, caches, diagnostics),
+        // ⭐ KDR-41: the `Death` row -- action index 7 of the matrix, one of the 17 positional rows
+        // the cell tokenizer walks (`sub_446FC0`). Resolved exactly like the other seven and
+        // allowed to be EMPTY (the shipped `Suit` block carries a blank `Death` string; nothing
+        // ever passes that block's stance mask 8, but the blank cell is the data's own answer).
+        // An empty pool is the death body's fallback to `Stay` -- a recorded degradation
+        // (`oracle/KNOWN_DIVERGENCES.md`): the original's own `sub_44A000` exits an empty cell
+        // playing nothing at all.
+        death: pool(Action::Death, caches, diagnostics),
     }
 }
 
@@ -26324,6 +26384,12 @@ fn resolve_vehicle_idle_pools(
         caches,
         diagnostics,
     );
+    // KDR-41: a `vehicle.txt` row carries NO `Death` column at all (`VehicleAnim`'s own field
+    // list; the bipedal matrix's `Death` row belongs to `GraphHuman`, the only graph whose slot-6
+    // death order the death strategy issues). So a vehicle's death pool is empty by construction,
+    // and the recorded empty-cell degradation is what a dying vehicle keeps: the renderer resolves
+    // the Death order to its standing idle and freezes there.
+    let death: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
     Some(StancePools {
         stay,
         lazy,
@@ -26332,6 +26398,7 @@ fn resolve_vehicle_idle_pools(
         turn,
         shoot,
         shoot_recoil,
+        death,
     })
 }
 
@@ -27916,8 +27983,17 @@ impl GpuScene for GameScene {
                     // играет», это было состояние инстанса. Теперь это поле записи
                     // ([`PlayingAction`], `[ДИЗ 0x448C8F]`), и пересборка берёт его оттуда же,
                     // откуда берёт остальные три, — из реестра, а не из накопленных пушей.
-                    for (drawn, action, since_clock) in self.all_body_actions() {
-                        gpu.restore_character_action_override(drawn, action, since_clock);
+                    // ⭐ KDR-41: и ВАРИАНТ клипа там же — у трупа это выбранный при смерти номер
+                    // (`+0x160` оригинала), поэтому поза смерти переживает ЛЮБОЕ число
+                    // пересборок; у живых тел `None`, их вариант остаётся за инстансом (долг
+                    // KDR-34 п. 2).
+                    for (drawn, action, since_clock, fixed_clip) in self.all_body_actions() {
+                        gpu.restore_character_action_override(
+                            drawn,
+                            action,
+                            since_clock,
+                            fixed_clip,
+                        );
                     }
                     self.gpu = Some(gpu);
                     // ...и четвёртое разовое: подсветка клеток. Её содержимое лежит в СОБРАННОМ
@@ -39394,11 +39470,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         let laid = scene.debug_corpse_display(index);
         assert_eq!(laid.len(), 1, "ровно одна запись");
-        let (drawn, position, facing, has_pools) = laid[0];
+        let (drawn, position, facing, has_pools, death_clip) = laid[0];
         assert_eq!(drawn, Some(drawn_before), "номер рисуемого тела");
         assert_eq!(position, position_before, "место, где труп лежит");
         assert_eq!(facing, facing_before, "поворот");
         assert!(has_pools, "строка матрицы клипов");
+        // ⭐ KDR-41: клип смерти выбран и записан в дом при смерти — пересборки обязаны его
+        // переиспользовать; у рисованного тела с пулами death-ячейка непуста.
+        assert!(death_clip.is_some(), "клип смерти выбран при смерти");
         // ...и ПЯТОГО поля в доме нет нарочно: предмет в руке у трупа не может быть ничем, кроме
         // «ничего», — склад опустошён раньше, чем труп лёг ([`CorpseDisplay`]'s own doc). Поле,
         // которое всегда `None`, дом не несёт; вот сам ответ, и он сторожит это утверждение.
@@ -39526,9 +39605,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         // Узел показа смерть НЕ снимает (`[ДИЗ 0x518C5B..0x518C63]` — между `push` и `call` пусто),
         // поэтому номер рисуемого тела у трупа остаётся, и все три пуша пересборки его находят.
-        assert_eq!(
-            scene.debug_corpse_display(index),
-            vec![(Some(drawn), position, facing, true)]
+        let laid = scene.debug_corpse_display(index);
+        assert_eq!(laid.len(), 1);
+        let (laid_drawn, laid_at, laid_facing, has_pools, death_clip) = laid[0];
+        assert_eq!(laid_drawn, Some(drawn));
+        assert_eq!(laid_at, position);
+        assert_eq!(laid_facing, facing);
+        assert!(has_pools);
+        // ⭐ KDR-41: клип смерти выбран и записан в дом при смерти (пересборки обязаны его
+        // переиспользовать); жребий сцены здесь не предсказуем, но у рисованного тела с пулами
+        // death-ячейка непуста, значит `Some`.
+        assert!(
+            death_clip.is_some(),
+            "у рисованного тела death-ячейка непуста"
         );
         assert!(
             scene
@@ -39548,6 +39637,151 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .count(),
             1,
             "ровно один пуш на номер рисуемого тела"
+        );
+    }
+
+    /// ⭐ **KDR-41: дом хранит ВЫБРАННЫЙ клип смерти из СВОЕЙ строки тела, и сборщик пересборки
+    /// везёт его.**
+    ///
+    /// `[ДИЗ 0x44A000]` `sub_44A000` берёт `rand() % счёт` по клипам ячейки
+    /// `[стойка][Death][класс оружия В РУКАХ УБИТОГО]` (`sub_547A50`/`0x449850` — колонку даёт
+    /// то, что убитый держал), а выбранный вариант лежит на сущности `+0x160`
+    /// (`[ДИЗ 0x44A107..0x44A10E]`) — потому у оригинала пересборки позу смерти не трогают. У
+    /// порта вариант выбирается здесь, при смерти, и едет в доме ([`CorpseDisplay::death_clip`]).
+    #[test]
+    fn a_death_pins_the_death_clip_in_the_home_from_the_bodys_own_row() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Тело стоячее (стойка при загрузке = SimpleStand), рисуемое, с непустой death-ячейкой:
+        // иначе сверять колонку не с чем. Строку берём у ЛОГИКИ ([`Self::body_pools`]) — модульная
+        // проверка рендера не собирает.
+        let index = scene
+            .body_numbers()
+            .find(|&number| {
+                scene.body(number).stance == movepoints::Stance::SimpleStand
+                    && scene.drawn_body(number).is_some()
+                    && scene.body_pools(number).is_some_and(|pools| {
+                        !pools.for_stance(scene.body(number).stance).death.is_empty()
+                    })
+            })
+            .expect("h_house ставит стоящее рисуемое тело с клипами смерти");
+        let drawn = scene.drawn_body(index).expect("отобрано выше");
+        let before = scene
+            .body_pools(index)
+            .map(|pools| pools.for_stance(scene.body(index).stance).clone())
+            .expect("отобрано выше");
+
+        scene.retire_dead_body(index, false, None);
+
+        // Дом несёт СВОЮ строку тела (та же стойка и колонка, что тело носило стоя), а не чужой
+        // блок или чужую колонку: та же death-ячейка по идентичности Arc.
+        let display = scene
+            .orphaned_corpses()
+            .find(|display| display.drawn == Some(drawn))
+            .expect("труп осиротел и лежит в доме");
+        let pools = display
+            .stance_pools
+            .as_ref()
+            .expect("строка матрицы у трупа есть");
+        assert!(
+            Arc::ptr_eq(&pools.death, &before.death) && Arc::ptr_eq(&pools.stay, &before.stay),
+            "труп обязан играть СВОЮ death-ячейку (колонка оружия убитого), а не другую колонку \
+             или другой блок"
+        );
+        // Жребий брошен ровно один раз, в границах ячейки, и записан в дом: пересборки обязаны
+        // переиспользовать ЭТОТ номер, а не перебрасывать.
+        let pinned = display.death_clip.expect("клип смерти выбран при смерти");
+        assert!(
+            pinned < pools.death.len(),
+            "выбранный клип {pinned} вне death-ячейки длиной {}",
+            pools.death.len()
+        );
+        let actions = scene.all_body_actions();
+        let (_, action, _, fixed) = actions
+            .iter()
+            .find(|&&(instance, _, _, _)| instance == drawn)
+            .expect("труп обязан доехать до четвёртого сборщика пересборки");
+        assert_eq!(
+            *action,
+            Action::Death,
+            "труп едет в пересборку со строкой Death"
+        );
+        assert_eq!(
+            *fixed,
+            Some(pinned),
+            "сборщик пересборки везёт ВЫБРАННЫЙ клип смерти, а не пустоту"
+        );
+    }
+
+    /// ⭐ KDR-41, тест КОЛОНКИ: death-ячейка резолвится из КОЛОНКИ ОРУЖИЯ, а не из запасной
+    /// `Freehands`. Якорь — данные, где колонки смерти РАЗЛИЧНЫ: `prostitute.txt` в
+    /// `Simple Stand` несёт `Freehands`-ячейку `death_01..08` и `Rifle`-ячейку
+    /// `women_death_01..06`; мутация «death-ветка всегда ходит в `Freehands`» на `army.txt`
+    /// невидима (там обе колонки — один и тот же `new_death_01..08`, измерено), а здесь рвёт
+    /// равенство пулов с независимо отрезолвленными ссылками `Rifle`-колонки.
+    #[test]
+    fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        let path = "scripts/species/prostitute.txt";
+        let bytes = assets.asset_bytes(path).expect("prostitute.txt ships");
+        let species = Species::parse(path, &bytes).expect("species parses");
+        // Предусловие — различимость колонок, иначе тест ничего не сторожит.
+        let rifle_refs = species.clips(Stance::SimpleStand, WeaponClass::Rifle, Action::Death);
+        let freehands_refs =
+            species.clips(Stance::SimpleStand, WeaponClass::Freehands, Action::Death);
+        assert!(!rifle_refs.is_empty() && !freehands_refs.is_empty());
+        assert_ne!(
+            rifle_refs, freehands_refs,
+            "prostitute.txt's Freehands and Rifle Death cells must differ or this proves nothing"
+        );
+        let load = |references: &[String]| -> Vec<Arc<Clip>> {
+            references
+                .iter()
+                .map(|reference| {
+                    let logical = clip_logical_path(reference);
+                    let clip_bytes = assets
+                        .asset_bytes(&logical)
+                        .unwrap_or_else(|error| panic!("{logical}: {error}"));
+                    Arc::new(Clip::from_skel(
+                        Skel::parse(&logical, &clip_bytes).expect("clip parses"),
+                    ))
+                })
+                .collect()
+        };
+        let mut caches = ClipCaches {
+            pools: BTreeMap::new(),
+            clips: BTreeMap::new(),
+            species: BTreeMap::new(),
+        };
+        let mut diagnostics = BTreeSet::new();
+        let rifle_row = resolve_stance_pools(
+            &assets,
+            path,
+            &species,
+            WeaponClass::Rifle,
+            Stance::SimpleStand,
+            None,
+            &mut caches,
+            &mut diagnostics,
+        );
+        // Сверка по ЗНАЧЕНИЮ с независимо загруженными клипами: подмена колонки внутри
+        // death-ветки (или подмена на `civilian`-файл) даёт другой набор клипов.
+        let expected: Vec<Arc<Clip>> = load(rifle_refs);
+        assert_eq!(rifle_row.death.len(), expected.len(), "{rifle_refs:?}");
+        assert!(
+            rifle_row
+                .death
+                .iter()
+                .zip(&expected)
+                .all(|(resolved, expected)| resolved.as_ref() == expected.as_ref()),
+            "death-ячейка Rifle-колонки обязана резолвиться в {rifle_refs:?}, а не в колонку \
+             Freehands ({freehands_refs:?})"
         );
     }
 

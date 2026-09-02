@@ -845,3 +845,74 @@ fn a_body_killed_mid_walk_stops_playing_the_walk_clip() {
         "после пересборки труп вернулся к строке слепка загрузки: было {dead:?}, стало {after:?}"
     );
 }
+
+/// ⭐ **KDR-41: труп играет КЛИП СМЕРТИ — выбранный один раз, — и переигрывает его же через любое
+/// число пересборок.**
+///
+/// Строка `Death` у порта теперь резолвится (`StancePools::death`), стратегия гибели заказывает её
+/// (`[ДИЗ 0x5823B0..0x5823B9]`), а вариант клипа — `+0x160` оригинала (`[ДИЗ 0x44A107..0x44A10E]`)
+/// — выбирается при смерти и едет в доме показа. Без этого труп менял бы позу смерти при каждом
+/// переезде автобуса: на `china_town` `_bus_turn.act` пересобирает уровень КАЖДЫЙ ход.
+#[test]
+fn a_corpse_plays_a_death_clip_that_survives_every_rebuild() {
+    if !corpus_available() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(game_dir()));
+    let Ok(mut scene) = GameScene::load(assets, "h_house") else {
+        eprintln!("skip: h_house did not load");
+        return;
+    };
+    render_frame(&mut scene, &device, &queue);
+
+    // Рисуемое тело с непустой death-ячейкой (`army.txt`: по 8 клипов Death в каждой колонке).
+    // ⛔ Предусловие берётся у РЕНДЕРА, а не у логики: пересборка сверяется с тем, что реально
+    // доезжает до фигуры.
+    let Some((index, drawn)) = scene.bodies().find_map(|(index, placement)| {
+        if placement.stance != kdgame::logic::movepoints::Stance::SimpleStand {
+            return None;
+        }
+        let drawn = scene.debug_drawn_body_index(index)?;
+        let pools = scene.debug_drawn_stance_pools(index)?;
+        (!pools.death.is_empty()).then_some((index, drawn))
+    }) else {
+        eprintln!("skip: h_house offered no drawn body with a non-empty Death cell");
+        return;
+    };
+
+    scene.debug_kill_body(index, None);
+    render_frame(&mut scene, &device, &queue);
+
+    // Который клип смерть выбрала, записан В ДОМЕ — с ним сверяется фигура.
+    let pinned = scene
+        .debug_corpse_display(index)
+        .first()
+        .and_then(|&(_, _, _, _, clip)| clip)
+        .expect("у рисованного тела death-ячейка непуста, значит клип выбран");
+    let (action, clip) = scene.debug_gpu_clip(drawn).expect("труп рисуется");
+    assert_eq!(action, Action::Death, "труп обязан играть строку Death");
+    assert_eq!(
+        clip, pinned,
+        "рендер обязан играть ВЫБРАННЫЙ клип смерти, а не свой жребий"
+    );
+
+    // Три пересборки подряд — то, что `china_town` переживает за три хода автобуса: поза смерти
+    // обязана остаться ТОЙ ЖЕ, до последнего клипа.
+    for step in 1..=3 {
+        scene.debug_rebuild_level_next_frame();
+        render_frame(&mut scene, &device, &queue);
+        let after = scene
+            .debug_gpu_clip(drawn)
+            .expect("труп рисуется и после пересборки");
+        assert_eq!(
+            after,
+            (Action::Death, pinned),
+            "пересборка {step}: труп сменил позу смерти (было (Death, {pinned}), стало {after:?})"
+        );
+    }
+}

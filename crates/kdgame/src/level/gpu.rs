@@ -577,6 +577,11 @@ pub struct PlacedCharacterInstance {
     /// `13`, once per bullet. Nothing in the port asked for it before M13, which is exactly why a
     /// firing body did not move on screen.
     pub shoot_recoil_clip_pool: Arc<[Arc<Clip>]>,
+    /// KDR-41: this body's `(stance, class, Death)` cell -- the row the death strategy plays as
+    /// the body's last animation order (anim code `3`, `crate::logic::shoot_activity::ANIM_DEATH`).
+    /// May be empty -- the same "may be blank, falls back to Stay" contract as every pool above;
+    /// `oracle/KNOWN_DIVERGENCES.md` records what the fallback means for a corpse.
+    pub death_clip_pool: Arc<[Arc<Clip>]>,
     /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
     pub position: [f32; 3],
     /// World-space rotation about the world's `+Z` axis, in DEGREES -- the body's STORED facing
@@ -2719,11 +2724,17 @@ pub struct GpuLevel {
     /// stops -- see `crate::level::scene::GameScene::active_movement_action`/
     /// `take_stopped_movement_action`'s own docs for how that scene drives this.
     pending_character_action_overrides: Vec<(usize, Action)>,
-    /// ⭐ `R4d`: `(номер рисуемого тела, строка, с какого показания часов)` —
+    /// ⭐ KDR-41: те же заказы смены действия, но С ВЫБРАННЫМ на стороне логики вариантом клипа —
+    /// сущности `+0x160` оригинала. Смерть — единственный живой писатель (пуш из
+    /// [`crate::level::scene::GameScene::lay_corpse`]); тот же номер доезжает и до пересборки, так
+    /// что труп играет один и тот же клип смерти через любое число пересборок.
+    pending_character_action_clip_overrides: Vec<(usize, Action, Option<usize>)>,
+    /// ⭐ `R4d`: `(номер рисуемого тела, строка, с какого показания часов, вариант клипа)` —
     /// [`Self::restore_character_action_override`] в очереди. Применяется в [`Self::render`] ПЕРЕД
     /// [`Self::pending_character_action_overrides`], потому что это восстановление ПРОШЛОГО
-    /// состояния, а заказ того же кадра обязан лечь поверх него.
-    pending_character_action_restores: Vec<(usize, Action, f32)>,
+    /// состояния, а заказ того же кадра обязан лечь поверх него. Вариант (`None` у живых тел,
+    /// `Some` у трупа) — KDR-41.
+    pending_character_action_restores: Vec<(usize, Action, f32, Option<usize>)>,
     /// M5.9: `(character index, that stance's clip pools)` pairs
     /// [`Self::set_character_stance_pools_override`] queued but [`Self::render`] has not yet
     /// applied — same "caller sets, `render` applies" contract as
@@ -3171,6 +3182,7 @@ impl GpuLevel {
                     turn_pool: Arc::clone(&character.turn_clip_pool),
                     shoot_pool: Arc::clone(&character.shoot_clip_pool),
                     shoot_recoil_pool: Arc::clone(&character.shoot_recoil_clip_pool),
+                    death_pool: Arc::clone(&character.death_clip_pool),
                     held_kind: character.held_kind,
                 })
                 .collect();
@@ -3280,6 +3292,7 @@ impl GpuLevel {
             pending_curtain: false,
             pending_character_overrides: Vec::new(),
             pending_character_action_overrides: Vec::new(),
+            pending_character_action_clip_overrides: Vec::new(),
             pending_character_action_restores: Vec::new(),
             pending_character_stance_pools: Vec::new(),
             pending_character_held_kinds: Vec::new(),
@@ -3603,8 +3616,10 @@ impl GpuLevel {
         // только потом заказы этого кадра ниже — восстановленное состояние прошлое, заказ свежий,
         // и побеждать обязан заказ.
         if let Some(characters) = self.character_pass.as_mut() {
-            for (index, action, since_clock) in self.pending_character_action_restores.drain(..) {
-                characters.restore_character_action(index, action, since_clock);
+            for (index, action, since_clock, fixed_clip) in
+                self.pending_character_action_restores.drain(..)
+            {
+                characters.restore_character_action(index, action, since_clock, fixed_clip);
             }
         }
         // M5.5c: consumes whatever `Self::set_character_action_override` queued since the last
@@ -3612,10 +3627,15 @@ impl GpuLevel {
         // overrides just above, and for the same reason: `SkinPass::set_character_action` only sets
         // up WHICH clip/blend is now playing, `SkinPass::update` (right below) is what actually
         // samples/deforms/uploads it, so applying the request first means a body that just started
-        // walking animates from this very frame, not one frame late.
+        // walking animates from this very frame, not one frame late. The KDR-41 queue right beside
+        // it is the SAME kind of request, only with the clip variant the LOGIC side already chose
+        // (the corpse's death clip): one order, one variant, through any number of rebuilds.
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, action) in self.pending_character_action_overrides.drain(..) {
                 characters.set_character_action(index, action, clock_seconds);
+            }
+            for (index, action, clip) in self.pending_character_action_clip_overrides.drain(..) {
+                characters.set_character_action_clip(index, action, clock_seconds, clip);
             }
         }
         // ⭐ 2026-08-14 (round 3): whatever `Self::set_character_held_kind_override` queued -- the
@@ -3955,18 +3975,39 @@ impl GpuLevel {
             .push((index, action));
     }
 
+    /// ⭐ KDR-41: заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала
+    /// (`[ДИЗ 0x44A107..0x44A10E]`), который порт держит на стороне логики. Живой писатель один —
+    /// смерть (`crate::level::scene::GameScene::lay_corpse`): вариант клипа смерти выбирается
+    /// один раз и обязан доезжать до рендера и в этот кадр, и при каждой пересборке. `None` в
+    /// `clip` — играть нечего/вариант не выбран (пустая death-ячейка): заказ остаётся, инстанс
+    /// сам отфолбэкает. Применение в [`Self::render`] — вместе с
+    /// [`Self::set_character_action_override`], ПОСЛЕ восстановлений.
+    pub fn set_character_action_clip_override(
+        &mut self,
+        index: usize,
+        action: Action,
+        clip: Option<usize>,
+    ) {
+        self.pending_character_action_clip_overrides
+            .push((index, action, clip));
+    }
+
     /// ⭐ `R4d`: ставит в очередь ВОССТАНОВЛЕНИЕ движения тела `index` — «оно уже играет `action`,
     /// начатое на `since_clock`». Отличия от [`Self::set_character_action_override`] и почему их
     /// три — `SkinPass::restore_character_action`; кто зовёт —
     /// `crate::level::scene::GameScene::all_body_actions`, из ветки СБОРКИ уровня.
+    ///
+    /// ⭐ KDR-41: `fixed_clip` — вариант клипа с той же стороны логики, что и строка; у живых тел
+    /// `None` (вариант перебирает инстанс), у трупа — номер клипа смерти из дома показа.
     pub fn restore_character_action_override(
         &mut self,
         index: usize,
         action: Action,
         since_clock: f32,
+        fixed_clip: Option<usize>,
     ) {
         self.pending_character_action_restores
-            .push((index, action, since_clock));
+            .push((index, action, since_clock, fixed_clip));
     }
 
     /// Какую строку матрицы клипов тело `index` играет прямо сейчас и с какого показания часов —
@@ -3975,6 +4016,13 @@ impl GpuLevel {
     #[must_use]
     pub fn character_action(&self, index: usize) -> Option<(Action, f32)> {
         self.character_pass.as_ref()?.character_action(index)
+    }
+
+    /// ⭐ KDR-41 диагностический шов: какую пару (строка, клип внутри строки) тело `index` играет
+    /// прямо сейчас — тот самый `+0x160` оригинала, снятый с рендера ПОСЛЕ применения пушей.
+    #[must_use]
+    pub fn character_clip(&self, index: usize) -> Option<(Action, usize)> {
+        self.character_pass.as_ref()?.character_clip(index)
     }
 
     /// M5.9: queues a request for body `index` to switch to a different stance block's clip pools
@@ -5356,6 +5404,7 @@ mod tests {
             turn_clip_pool: Arc::from(Vec::new()),
             shoot_clip_pool: Arc::from(Vec::new()),
             shoot_recoil_clip_pool: Arc::from(Vec::new()),
+            death_clip_pool: Arc::from(Vec::new()),
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,
             rng_seed: 7,

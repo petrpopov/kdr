@@ -247,6 +247,12 @@ pub struct IdleInstanceSetup {
     /// This is the pool whose absence was the user-visible bug: nothing in the port ever asked for
     /// it, so a body that fired stood perfectly still and the player could not tell who had shot.
     pub shoot_recoil_pool: Arc<[Arc<Clip>]>,
+    /// KDR-41: the body's `(stance, class, Death)` cell -- the row the death strategy plays as the
+    /// body's LAST animation order (`crate::level::scene::GameScene::lay_corpse`'s own doc). May be
+    /// empty: the shipped data does leave death cells blank in some stance blocks (the whole `Suit`
+    /// block carries an empty `Death` string, measured), and an empty pool falls back to `Stay`
+    /// exactly like every other pool here -- a recorded degradation, not an invented row.
+    pub death_pool: Arc<[Arc<Clip>]>,
     /// Index into the SAME `kinds` slice [`SkinInstanceSetup::kind`] indexes, naming the prop this
     /// body holds in its right hand (M4 phase B, module doc's "Held item" section). `None` for
     /// empty hands, for an unresolvable item, and for every `tech.txt` body.
@@ -284,6 +290,12 @@ pub struct StancePools {
     pub shoot: Arc<[Arc<Clip>]>,
     /// M13 (P1-16): the `Shoot Recoil` row -- see [`IdleInstanceSetup::shoot_recoil_pool`].
     pub shoot_recoil: Arc<[Arc<Clip>]>,
+    /// KDR-41: the `Death` row -- see [`IdleInstanceSetup::death_pool`]. The cell the death
+    /// strategy's last order plays from; unlike `stay` it MAY be empty (whole stance blocks ship a
+    /// blank `Death` string), and an empty row falls back to `Stay` -- see
+    /// [`Instance::resolved_next_action`]'s own doc for why that is a recorded degradation rather
+    /// than the original's own behaviour.
+    pub death: Arc<[Arc<Clip>]>,
 }
 
 /// The GPU-side settings a [`SkinPass`] is built with.
@@ -363,6 +375,9 @@ struct Instance {
     shoot_pool: Arc<[Arc<Clip>]>,
     /// M13 (P1-16): the body's `Action::ShootRecoil` pool -- may be empty.
     shoot_recoil_pool: Arc<[Arc<Clip>]>,
+    /// KDR-41: the body's `Action::Death` pool -- may be empty
+    /// ([`IdleInstanceSetup::death_pool`]'s own doc). What a dead body freezes on.
+    death_pool: Arc<[Arc<Clip>]>,
     rng: Lehmer,
     /// Which action's pool [`Self::current_clip`] indexes into -- always `Action::Stay` for a body
     /// built through plain [`SkinPass::create`] (module doc: those never see a non-empty
@@ -478,6 +493,7 @@ impl SkinPass {
                 turn_pool: Arc::clone(&empty_lazy_pool),
                 shoot_pool: Arc::clone(&empty_lazy_pool),
                 shoot_recoil_pool: Arc::clone(&empty_lazy_pool),
+                death_pool: Arc::clone(&empty_lazy_pool),
                 held_kind: None,
             })
             .collect();
@@ -696,11 +712,31 @@ impl SkinPass {
     /// clip-finished dispatch). `crate::level::scene::GameScene`'s one walker is the real caller,
     /// putting a body into `Action::Walk`/`Action::Run`/`Action::Turn` while it moves and back to `Action::Stay`
     /// the instant it stops. Out of range `index` is a silent no-op, same convention as
-    /// [`Self::set_transform`].
+    /// [`Self::set_transform`]. The clip VARIANT is this body's own pick (`rand() % count`,
+    /// `sub_44A000`) -- [`Self::set_character_action_clip`] is the variant-pinned form.
     pub fn set_character_action(&mut self, index: usize, action: Action, clock_seconds: f32) {
         if let Some(instance) = self.instances.get_mut(index) {
             let kind = &self.kinds[instance.kind];
-            instance.request_action(kind, action, clock_seconds, self.anispeed);
+            instance.request_action(kind, action, clock_seconds, self.anispeed, None);
+        }
+    }
+
+    /// ⭐ KDR-41: то же, что [`Self::set_character_action`], но вариант клипа приносит ВЫЗЫВАЮЩИЙ —
+    /// сущности `+0x160` оригинала (`[ДИЗ 0x44A107..0x44A10E]`, выбранный клип строки), которую
+    /// порт держит на стороне логики. Смерть — единственный живой вызывающий: вариант клипа смерти
+    /// выбирается ОДИН РАЗ при гибели и обязан переживать пересборки, иначе труп меняет позу.
+    /// Индекс за границей пула инстанс игнорирует и бросает свой жребий
+    /// ([`Instance::request_action`]). Индекс за границей списка тел — молчаливое не-действие.
+    pub fn set_character_action_clip(
+        &mut self,
+        index: usize,
+        action: Action,
+        clock_seconds: f32,
+        clip: Option<usize>,
+    ) {
+        if let Some(instance) = self.instances.get_mut(index) {
+            let kind = &self.kinds[instance.kind];
+            instance.request_action(kind, action, clock_seconds, self.anispeed, clip);
         }
     }
 
@@ -708,10 +744,20 @@ impl SkinPass {
     /// ([`Instance::restore_action`] — там же и три отличия от заказа смены). Зовут ровно из ветки
     /// СБОРКИ уровня, из записей реестра; вне её этому методу делать нечего. Индекс за границей —
     /// молчаливое не-действие, та же договорённость, что у [`Self::set_transform`].
-    pub fn restore_character_action(&mut self, index: usize, action: Action, since_clock: f32) {
+    ///
+    /// ⭐ KDR-41: `fixed_clip` — вариант клипа, выбранный на стороне логики; у живых тел `None`
+    /// (их вариант инстанс перебирает сам, долг KDR-34 п. 2), у трупа — индекс клипа смерти из его
+    /// дома показа.
+    pub fn restore_character_action(
+        &mut self,
+        index: usize,
+        action: Action,
+        since_clock: f32,
+        fixed_clip: Option<usize>,
+    ) {
         if let Some(instance) = self.instances.get_mut(index) {
             let kind = &self.kinds[instance.kind];
-            instance.restore_action(kind, action, since_clock);
+            instance.restore_action(kind, action, since_clock, fixed_clip);
         }
     }
 
@@ -723,6 +769,17 @@ impl SkinPass {
         self.instances
             .get(index)
             .map(|instance| (instance.current_action, instance.clip_start_clock))
+    }
+
+    /// ⭐ KDR-41 диагностический шов: какой НАБОР (строка, клип внутри строки) тело `index` играет
+    /// прямо сейчас — тот самый `+0x160` оригинала `[ДИЗ 0x44A107..0x44A10E]`, снятый с рендера
+    /// после применения. Без него «труп играет клип смерти» и «труп не меняет позу при
+    /// пересборке» нечем проверить. `None` — тела нет.
+    #[must_use]
+    pub fn character_clip(&self, index: usize) -> Option<(Action, usize)> {
+        self.instances
+            .get(index)
+            .map(|instance| (instance.current_action, instance.current_clip))
     }
 
     /// ⭐ 2026-08-14 (round 3): swaps the PROP body `index` holds in its right hand, live.
@@ -832,6 +889,7 @@ impl SkinPass {
             turn: Arc::clone(&instance.turn_pool),
             shoot: Arc::clone(&instance.shoot_pool),
             shoot_recoil: Arc::clone(&instance.shoot_recoil_pool),
+            death: Arc::clone(&instance.death_pool),
         })
     }
 
@@ -1228,8 +1286,8 @@ impl KindPiece {
 
 impl Instance {
     /// Which pool `action` plays from (module doc's "Idle dispatch" section, M5.5c's own doc on
-    /// [`IdleInstanceSetup::walk_pool`]/[`IdleInstanceSetup::run_pool`]/
-    /// [`IdleInstanceSetup::turn_pool`]): `Lazy`/`Walk`/`Run`/`Turn` each fall back to
+    /// [`IdleInstanceSetup::walk_pool`]/[`IdleInstanceSetup::run_pool`]/[`IdleInstanceSetup::turn_pool`]
+    /// ): `Lazy`/`Walk`/`Run`/`Turn`/`Death` each fall back to
     /// [`Self::stay_pool`] when their own pool is empty (`Self::resolved_next_action` is what
     /// actually enforces this fallback for a NEWLY chosen action; this helper just has to agree with
     /// it for whichever action is already current). Every remaining [`Action`] is likewise
@@ -1243,6 +1301,11 @@ impl Instance {
             Action::Turn if !self.turn_pool.is_empty() => &self.turn_pool,
             Action::Shoot if !self.shoot_pool.is_empty() => &self.shoot_pool,
             Action::ShootRecoil if !self.shoot_recoil_pool.is_empty() => &self.shoot_recoil_pool,
+            // KDR-41: `Death` is action index 7 of the clip matrix -- one of the 17 positional
+            // action rows the cell tokenizer walks (`sub_446FC0`), i.e. bit `0x80` in the action
+            // mask. A dead body PLAYS its death row; only an empty cell falls back to `Stay` (the
+            // recorded degradation -- `Self::resolved_next_action`'s own doc).
+            Action::Death if !self.death_pool.is_empty() => &self.death_pool,
             _ => &self.stay_pool,
         }
     }
@@ -1253,6 +1316,14 @@ impl Instance {
     /// pool that actually has that clip in it. `Stay` itself is never empty for a real body
     /// ([`crate::level::gpu::GpuError::EmptyClipPool`]'s own validation gate), so this always
     /// terminates in one step, never needing to chase a second fallback.
+    ///
+    /// KDR-41: `Death` is in the same "own cell first" list, NOT in the defensive `_ => false`
+    /// arm. That placement is the whole point of the row: a body whose death cell resolved clips
+    /// keeps playing them. A genuinely EMPTY death cell resolves to `Stay` here -- the port's
+    /// fallback for the original's own empty-cell exit (`sub_44A000` leaves with the clip counter
+    /// at zero and plays nothing; the shipped `Suit` block's blank `Death` string is that case).
+    /// `oracle/KNOWN_DIVERGENCES.md` records the divergence: the port then freezes on a standing
+    /// idle clip where the original would freeze on the pose the body was caught in.
     fn resolved_next_action(&self, action: Action) -> Action {
         let empty = match action {
             Action::Lazy => self.lazy_pool.is_empty(),
@@ -1261,6 +1332,7 @@ impl Instance {
             Action::Turn => self.turn_pool.is_empty(),
             Action::Shoot => self.shoot_pool.is_empty(),
             Action::ShootRecoil => self.shoot_recoil_pool.is_empty(),
+            Action::Death => self.death_pool.is_empty(),
             _ => false,
         };
         if empty {
@@ -1293,12 +1365,20 @@ impl Instance {
     /// finished at all (a body starting to walk mid-`Stay`), so there is no "last frame" to freeze
     /// yet; sampling the CURRENT instant is the direct generalization of `Self::update`'s own freeze
     /// (which is exactly this, evaluated at `raw_time == duration`).
+    ///
+    /// KDR-41: `fixed_clip` carries the clip VARIANT the CALLER already chose, so a re-request of
+    /// the same action (or a rebuild in between) replays the SAME variant instead of drawing a new
+    /// one. `None` keeps the original's own pick -- `rand() % count` off the caller's roll
+    /// (`sub_44A000`). An out-of-range index is ignored in favour of the random pick rather than
+    /// trusted: a caller handing an index from a DIFFERENT pool (the empty-death-cell fallback
+    /// above) must not panic the render path.
     fn request_action(
         &mut self,
         kind: &Kind,
         requested: Action,
         clock_seconds: f32,
         anispeed: f32,
+        fixed_clip: Option<usize>,
     ) {
         let resolved = self.resolved_next_action(requested);
         if !idle::should_restart(self.current_action, resolved) {
@@ -1313,7 +1393,9 @@ impl Instance {
         self.current_action = resolved;
         let next_pool = Arc::clone(self.pool_for(resolved));
         let clip_count = u32::try_from(next_pool.len()).unwrap_or(u32::MAX);
-        self.current_clip = self.rng.next_below(clip_count) as usize;
+        self.current_clip = fixed_clip
+            .filter(|&clip| clip < next_pool.len())
+            .unwrap_or_else(|| self.rng.next_below(clip_count) as usize);
         self.clip_start_clock = clock_seconds;
         self.previous_pose = Some(outgoing_pose);
         self.blend_duration =
@@ -1342,12 +1424,28 @@ impl Instance {
     /// он лежит на сущности (`+0x160`, `[ДИЗ 0x44A107..0x44A10E]`) и катается там же, в коде
     /// сущности (`sub_44A000`); у порта катает его инстанс, из своего потока
     /// ([`Instance::rng`]) — расхождение записано в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
-    fn restore_action(&mut self, kind: &Kind, action: Action, since_clock: f32) {
+    ///
+    /// ⭐ **KDR-41, исключение: `fixed_clip` приносит вариант снаружи** — ровно тот `+0x160`
+    /// оригинала, только носит его у порта сторона ЛОГИКИ (у трупа — дом показа
+    /// [`crate::level::scene::GameScene::CorpseDisplay`]). Смерть выбирает клип один раз
+    /// (`rand() % счёт` того же `sub_44A000`), и труп обязан застывать на нём через ЛЮБОЕ число
+    /// пересборок, иначе мёртвая фигура меняет позу смерти при каждом переезде автобуса. Вне
+    /// диапазона — тот же защитный случайный выбор, что у [`Self::request_action`]. Для ЖИВЫХ тел
+    /// приходит `None`: их перевыбор при пересборке остаётся записанным долгом KDR-34 п. 2.
+    fn restore_action(
+        &mut self,
+        kind: &Kind,
+        action: Action,
+        since_clock: f32,
+        fixed_clip: Option<usize>,
+    ) {
         let resolved = self.resolved_next_action(action);
         self.current_action = resolved;
         let pool = Arc::clone(self.pool_for(resolved));
         let clip_count = u32::try_from(pool.len()).unwrap_or(u32::MAX);
-        self.current_clip = self.rng.next_below(clip_count) as usize;
+        self.current_clip = fixed_clip
+            .filter(|&clip| clip < pool.len())
+            .unwrap_or_else(|| self.rng.next_below(clip_count) as usize);
         self.clip_start_clock = since_clock;
         self.previous_pose = None;
         self.blend_duration = 0.0;
@@ -1404,6 +1502,7 @@ impl Instance {
             turn,
             shoot,
             shoot_recoil,
+            death,
         } = pools;
         self.stay_pool = stay;
         self.lazy_pool = lazy;
@@ -1412,6 +1511,7 @@ impl Instance {
         self.turn_pool = turn;
         self.shoot_pool = shoot;
         self.shoot_recoil_pool = shoot_recoil;
+        self.death_pool = death;
 
         self.current_action = self.resolved_next_action(self.current_action);
         let next_pool = Arc::clone(self.pool_for(self.current_action));
@@ -1443,6 +1543,7 @@ impl Instance {
             turn_pool,
             shoot_pool,
             shoot_recoil_pool,
+            death_pool,
             held_kind: _,
         } = setup;
         let mut rng = Lehmer::new(base.rng_seed);
@@ -1476,6 +1577,7 @@ impl Instance {
             turn_pool,
             shoot_pool,
             shoot_recoil_pool,
+            death_pool,
             rng,
             current_action: Action::Stay,
             current_clip,
@@ -1942,6 +2044,7 @@ mod tests {
             turn_pool: Arc::from(Vec::new()),
             shoot_pool: Arc::from(Vec::new()),
             shoot_recoil_pool: Arc::from(Vec::new()),
+            death_pool: Arc::from(Vec::new()),
             held_kind: None,
         }];
         let pass = SkinPass::create_with_idle_pools(
@@ -2011,6 +2114,7 @@ mod tests {
             turn_pool: Arc::from(turn_pool),
             shoot_pool: Arc::from(Vec::new()),
             shoot_recoil_pool: Arc::from(Vec::new()),
+            death_pool: Arc::from(Vec::new()),
             held_kind: None,
         }];
         let pass = SkinPass::create_with_idle_pools(
@@ -2751,6 +2855,7 @@ mod tests {
                 turn: Arc::from(Vec::new()),
                 shoot: Arc::from(vec![Arc::new(constant_position_clip(300.0))]),
                 shoot_recoil: Arc::from(vec![Arc::new(constant_position_clip(700.0))]),
+                death: Arc::from(Vec::new()),
             },
             0.0,
         );
@@ -2996,6 +3101,7 @@ mod tests {
             turn_pool: Arc::from(Vec::new()),
             shoot_pool: Arc::from(Vec::new()),
             shoot_recoil_pool: Arc::from(Vec::new()),
+            death_pool: Arc::from(Vec::new()),
             held_kind: Some(1),
         }];
         let pass = SkinPass::create_with_idle_pools(
@@ -3192,5 +3298,145 @@ mod tests {
     #[test]
     fn the_fixture_names_the_same_bone_the_engine_hardcodes() {
         assert_eq!(HELD_ITEM_BONE_FIXTURE, attachment::HELD_ITEM_BONE);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // KDR-41: the `Death` row. A dead body plays its own death cell, the variant chosen ONCE on
+    // the logic side replays through restorations, and an empty cell degrades to `Stay`.
+    // -----------------------------------------------------------------------------------------
+
+    /// One stance row whose `Death` cell carries a distinct pose (bone x=400) against the stay
+    /// pool's own (x=0); every other cell is empty, like most shipped rows are.
+    fn build_pass_with_death_pool(
+        death_pool: Vec<Arc<Clip>>,
+        rng_seed: u32,
+    ) -> Option<(wgpu::Device, wgpu::Queue, SkinPass)> {
+        let (device, queue, mut pass) = build_test_pass(
+            vec![Arc::new(constant_position_clip(0.0))],
+            [0.0, 0.0, 0.0],
+            0.0,
+            rng_seed,
+        )?;
+        pass.set_character_stance_pools(
+            0,
+            StancePools {
+                stay: Arc::from(vec![Arc::new(constant_position_clip(0.0))]),
+                lazy: Arc::from(Vec::new()),
+                walk: Arc::from(Vec::new()),
+                run: Arc::from(Vec::new()),
+                turn: Arc::from(Vec::new()),
+                shoot: Arc::from(Vec::new()),
+                shoot_recoil: Arc::from(Vec::new()),
+                death: Arc::from(death_pool),
+            },
+            0.0,
+        );
+        Some((device, queue, pass))
+    }
+
+    /// KDR-41: the death strategy's last order (`[ДИЗ 0x5823B0..0x5823B9]`, anim code 3) must put
+    /// a body INTO its death cell, not leave it on the standing idle. The vertex must come out of
+    /// the `Death` pool's clip (x=400, +1 bind offset), not `Stay`'s (x=0). A mutation dropping
+    /// the `Action::Death` arm from [`Instance::pool_for`] plays `Stay` here and goes red.
+    #[test]
+    fn a_dead_body_plays_the_death_pool_and_not_stay() {
+        let Some((_device, queue, mut pass)) =
+            build_pass_with_death_pool(vec![Arc::new(constant_position_clip(400.0))], 1)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.set_character_action_clip(0, Action::Death, 0.0, Some(0));
+        pass.update(&queue, 0.1);
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert_eq!(
+            pass.character_clip(0),
+            Some((Action::Death, 0)),
+            "тело должно играть строку Death, а не запасную Stay"
+        );
+        assert!(
+            (vertex.x - 401.0).abs() < 1e-2,
+            "Action::Death must play the Death pool (bone x=400, +1 bind offset), not Stay's 1: \
+             got {vertex:?}"
+        );
+    }
+
+    /// KDR-41, fact 6: the original keeps the CHOSEN clip variant on the entity (`+0x160`,
+    /// `[ДИЗ 0x44A107..0x44A10E]`), so a rebuild replays it; the port carries it across BOTH
+    /// switch seams. The pinned index must win over the instance's own roll even when the roll
+    /// would have chosen differently (`rng_seed: 4` rolls clip 0 first on a three-clip pool --
+    /// hand-pinned by the `None` arm's assertion). A request or a restore that ignores
+    /// `fixed_clip` re-rolls and lands on clip 0, not the pinned 2: red.
+    #[test]
+    fn a_pinned_death_clip_wins_over_the_instance_roll_in_both_seams() {
+        let death_pool = vec![
+            Arc::new(constant_position_clip(400.0)),
+            Arc::new(constant_position_clip(500.0)),
+            Arc::new(constant_position_clip(600.0)),
+        ];
+        let Some((_device, queue, mut pass)) = build_pass_with_death_pool(death_pool, 4) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        // The death order with the logic side's pinned variant: exactly clip 2, on the FIRST
+        // (cross-faded, `sub_448B40`-shaped) switch.
+        pass.set_character_action_clip(0, Action::Death, 0.0, Some(2));
+        pass.update(&queue, 0.1);
+        assert_eq!(
+            pass.character_clip(0),
+            Some((Action::Death, 2)),
+            "заказ смерти обязан играть ВЫБРАННЫЙ клип, а не бросать жребий инстанса"
+        );
+        let vertex = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex");
+        assert!((vertex.x - 601.0).abs() < 1e-2, "got {vertex:?}");
+        // Sanity for the discriminator below: THIS body's own roll (seed 4) lands on clip 0.
+        pass.restore_character_action(0, Action::Death, 1.0, None);
+        pass.update(&queue, 1.1);
+        assert_eq!(
+            pass.character_clip(0),
+            Some((Action::Death, 0)),
+            "the un-pinned roll must differ from the pinned variant, or this proves nothing"
+        );
+        // The rebuild-style restore with the pinned variant again: exactly clip 2 again.
+        pass.restore_character_action(0, Action::Death, 5.0, Some(2));
+        pass.update(&queue, 5.1);
+        assert_eq!(
+            pass.character_clip(0),
+            Some((Action::Death, 2)),
+            "труп обязан переиграть ВЫБРАННЫЙ клип смерти, а не перебросить жребий"
+        );
+    }
+
+    /// The recorded degradation: an EMPTY death cell (the shipped `Suit` block's blank `Death`
+    /// string; the original's `sub_44A000` leaves an empty cell playing nothing) resolves the
+    /// death order to `Stay` and freezes there. A pin picked from a NON-EMPTY cell must not
+    /// panic the render path when it arrives against the degraded row, either.
+    #[test]
+    fn an_empty_death_cell_degrades_to_stay_and_a_foreign_pin_does_not_panic() {
+        let Some((_device, queue, mut pass)) = build_pass_with_death_pool(Vec::new(), 1) else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.set_character_action_clip(0, Action::Death, 0.0, Some(0));
+        pass.update(&queue, 0.1);
+        assert_eq!(
+            pass.character_clip(0).map(|(action, _)| action),
+            Some(Action::Stay),
+            "пустая death-ячейка обязана отфолбэкаться на Stay (записанная деградация)"
+        );
+        // The same order through the restore seam, pin still out of range for the fallback pool:
+        // degradation, not a panic.
+        pass.restore_character_action(0, Action::Death, 2.0, Some(3));
+        pass.update(&queue, 2.1);
+        assert_eq!(
+            pass.character_clip(0).map(|(action, _)| action),
+            Some(Action::Stay)
+        );
     }
 }
