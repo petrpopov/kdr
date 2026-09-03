@@ -111,6 +111,13 @@ impl Scene for FilmScene {
         self.current.composite(&mut canvas);
         canvas
     }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 }
 
 /// One interactive menu screen. The whole menu graph lives inside the scene, so the outer winit
@@ -129,6 +136,12 @@ pub struct MenuScene {
     static_images: Vec<(Canvas, i32, i32)>,
     videos: Vec<VideoWidget>,
     hotspots: Vec<Hotspot<MenuAction>>,
+    /// ⭐ Имена живых кнопок, по одному на каждый [`Self::hotspots`] (параллельный список).
+    /// `[ДАН]` имя виджета из `Scripts/interface/<форма>.txt` — то, чем `sub_476B40` сравнивает
+    /// строку; сам [`Hotspot`] его не несёт, а headless-прогонщику (`kdr-harness`) нужно:
+    /// клик «по кнопке с таким-то именем» вычисляется из этой пары. Пополняется ТОЛЬКО там же,
+    /// где [`Self::hotspots`] — в [`Self::load_active`].
+    hotspot_names: Vec<String>,
     /// ⭐ `OptionsScreen` is not a form: `sub_4757D0` builds it as a CHILD dialog of `OptionsMenu`
     /// (`operator new(0xA8)` -> `sub_47CCC0`, nested with `sub_45CDC0(this, child, 5)`), which is
     /// why `OptionsMenu.txt` holds nothing but a backdrop and five decorative rows. So it lives
@@ -213,6 +226,7 @@ impl MenuScene {
             static_images: Vec::new(),
             videos: Vec::new(),
             hotspots: Vec::new(),
+            hotspot_names: Vec::new(),
             options: None,
             parked_options: None,
             video: None,
@@ -265,12 +279,14 @@ impl MenuScene {
         self.static_images.clear();
         self.videos.clear();
         self.hotspots.clear();
+        self.hotspot_names.clear();
         for widget in &screen.widgets {
             match &widget.kind {
                 WidgetKind::Button { images, .. } => {
                     if let Some(action) = action_for(&name, &widget.name) {
                         self.hotspots
                             .push(make_hotspot(&self.assets, widget, images, action));
+                        self.hotspot_names.push(widget.name.clone());
                     } else if let Some(image) = load_tga(&self.assets.asset(&images[0])) {
                         self.static_images
                             .push((image, widget.region.x0, widget.region.y0));
@@ -597,6 +613,32 @@ impl MenuScene {
             Transition::None => SceneCmd::Continue,
         }
     }
+    /// ⭐ Шов headless-прогона: какая форма активна сейчас — то самое имя, что несёт
+    /// [`Self::active`] (≙ `MenuMgr`'s active child). «Ожидать меню N» снаружи иначе
+    /// не ответить: [`SceneNode`] из [`SceneCmd::Switch`] тип не раскрывает.
+    #[must_use]
+    pub fn active_form(&self) -> &str {
+        &self.active
+    }
+
+    /// ⭐ Шов headless-прогона: живые кнопки активной формы — `(имя, прямоугольник листа
+    /// 800×600)`. Прямоугольник — тот же [`Hotspot`]'овский, по которому настоящий клик
+    /// срабатывает; клик «по имени» снаружи вычисляется из центра этой коробки.
+    ///
+    /// Пары собираются из параллельных списков [`Self::hotspots`]/[`Self::hotspot_names`],
+    /// поэтому длина всегда совпадает; лишние имена (если бы списки разъехались) обрезаются
+    /// молча — шов диагностический, не игровой.
+    #[must_use]
+    pub fn buttons(&self) -> Vec<(String, [i32; 4])> {
+        self.hotspots
+            .iter()
+            .zip(&self.hotspot_names)
+            .map(|(hotspot, name)| {
+                let rect = &hotspot.rect;
+                (name.clone(), [rect.l, rect.t, rect.r, rect.b])
+            })
+            .collect()
+    }
 }
 
 impl Scene for MenuScene {
@@ -765,6 +807,14 @@ impl Scene for MenuScene {
         }
         canvas
     }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 }
 
 /// A form's button-name -> action mapper, ≙ the original's per-form slot 41: `sub_476B40` for
@@ -878,6 +928,12 @@ mod tests {
     impl Scene for EmptyScene {
         fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
             Canvas::new(800, 600)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
         }
     }
 

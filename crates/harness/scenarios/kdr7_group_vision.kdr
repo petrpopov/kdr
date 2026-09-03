@@ -1,0 +1,20 @@
+# KDR-7 (N3) — зрение группы: подкоманда police видит врага, которого видит ОДИН её член.
+#
+# Сюжет: на police_dept отряда игрока нет, а полиция в шипнутой таблице враждует только
+# с player/syndicate. Сценарий враждует подкоманду crusader с полицией (тем же швом, что
+# скриптовый alignment), ставит aaron вплотную к полицейскому #25, богом защищает его от
+# пуль, и ждёт: цель группы должна докормиться ВСЕЙ подкоманде police, а стрелять должны
+# РАЗНЫЕ полицейские тела -- в том числе те, кто aaron видеть сам не может.
+
+launch -level police_dept -rngseed 4242 -nointro
+wait screen game timeout 1800
+sandbox relation crusader police enemy
+sandbox god aaron on
+sandbox teleport_near aaron 25
+end_turn
+wait until turn enemy timeout 600
+wait until bodies where subteam=police target!=none timeout 1200
+expect bodies where subteam=police target!=none
+wait until trace has shot_start actor~police distinct>=3 timeout 1200
+expect trace has shot_start actor~police distinct>=3
+dump trace tail 12

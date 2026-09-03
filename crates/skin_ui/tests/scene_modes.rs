@@ -7,6 +7,7 @@ use skin_ui::window::{
     letterbox, route_canvas_button, route_cursor, surface_error_action, surface_to_logical,
     InputRouter, InputTarget, SurfaceErrorAction, SurfaceState, Viewport,
 };
+use std::any::Any;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
 
@@ -14,6 +15,12 @@ struct CanvasScene;
 impl Scene for CanvasScene {
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
         Canvas::new(800, 600)
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
     }
 }
 
@@ -28,6 +35,12 @@ impl GpuScene for DirectGpuScene {
     fn render(&mut self, _ctx: &mut SceneCtx, _frame: &mut GpuFrame<'_>) {}
     fn cursor_mode(&self) -> CursorMode {
         CursorMode::Captured
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
     }
 }
 

@@ -1,0 +1,31 @@
+# Торговля: открыть прилавок doshi (9 товаров во вкладке «guns»), кликом «buy» купить
+# выбранный товар, убедиться что кошелёк/прилавок живы, закрыть Esc -- plain HUD.
+#
+# Прилавок открывается capture-швом debug_open_trade_with (тем же семейством швов, каким
+# снимают экраны интерфейса): у doshi есть товар, у toru прилавок пуст.
+# ⚠️ Подход ходьбой (Alt-клик по торговцу) в headless пока не проезжает: ходьба человека
+# стартует, но не продвигается (см. отчёт) -- отдельная находка, не часть DSL.
+#
+# Покупатель -- street_trader (прямой -level грузит карту без отряда; -possess-any
+# разрешает выделение чужого тела, клик buy списывает ОД с выбранного).
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+# Начальный скриптовый диалог держит экран открытым -- клавиши мира мертвы. Ждём его,
+# закрываем Esc и убеждаемся, что игровое меню НЕ открылось (Esc без экрана открыл бы его).
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+sandbox select street_trader
+sandbox open_trade_with doshi
+wait screen TradeScreen timeout 300
+expect trade
+dump trade
+click ui buy
+dump trade
+# Клик «buy» дошёл до настоящего обработчика: товар doshi дороже кошелька, и экран
+# отвечает отказом в панель сообщений (в оригинале тот же гейт денег).
+expect message денег
+expect trace has screen within 50 ticks
+press Escape
+expect screen game

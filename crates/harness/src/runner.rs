@@ -1,0 +1,773 @@
+//! Исполнение сценария шаг за шагом и отчёт прогона.
+//!
+//! Отчёты: `report.json` (шаги pass/fail, время, итог) и `trace.jsonl` (вся трасса игры) —
+//! всегда; PNG только по команде `screenshot`. Итог печатается в stdout по-русски.
+use crate::dsl::{evaluate, Verdict};
+use crate::host::{Host, SceneId, SURFACE, TICK};
+use crate::json;
+use crate::scenario::{Cmd, Cond, ParseError, SandboxCmd, Scenario, Step};
+use kdgame::core::cli::LaunchOptions;
+use kdgame::level::scene::WorldSnapshot;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Исход одного шага.
+#[derive(Debug)]
+pub struct StepOutcome {
+    pub line_no: usize,
+    pub line: String,
+    pub ok: bool,
+    pub note: String,
+    pub millis: u128,
+}
+
+/// Исход прогона сценария.
+#[derive(Debug)]
+pub struct RunOutcome {
+    pub name: String,
+    pub ok: bool,
+    pub ticks: u64,
+    pub elapsed: Duration,
+    pub steps: Vec<StepOutcome>,
+    /// Необработанная ошибка (не найден корень игры, файл не читается) — шагов могло не быть.
+    pub fatal: Option<String>,
+}
+
+impl RunOutcome {
+    /// Человеческий итог по-русски — им пользуется владелец.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let mut lines = Vec::new();
+        let verdict = if self.ok {
+            "ПРОЙДЕН ✔"
+        } else {
+            "ПРОВАЛЕН ✘"
+        };
+        lines.push(format!(
+            "Сценарий {}: {verdict} (тиков {}, {:.1?})",
+            self.name, self.ticks, self.elapsed
+        ));
+        for step in &self.steps {
+            let mark = if step.ok { "ok" } else { "FAIL" };
+            lines.push(format!(
+                "  [{mark:>4}] строка {:>3}: {} -- {} ({:.1} мс)",
+                step.line_no, step.line, step.note, step.millis,
+            ));
+        }
+        if let Some(fatal) = &self.fatal {
+            lines.push(format!("  ФАТАЛЬНО: {fatal}"));
+        }
+        lines.join("\n")
+    }
+}
+
+/// Запустить сценарий: boot игры, шаги, отчёты в `out_dir`.
+pub fn run(text: &str, name: &str, out_dir: &Path) -> RunOutcome {
+    let started = Instant::now();
+    let mut steps_out = Vec::new();
+    let scenario = match crate::scenario::parse(text) {
+        Ok(scenario) => scenario,
+        Err(error) => {
+            let outcome = RunOutcome {
+                name: name.to_owned(),
+                ok: false,
+                ticks: 0,
+                elapsed: started.elapsed(),
+                steps: Vec::new(),
+                fatal: Some(error.to_string()),
+            };
+            return outcome;
+        }
+    };
+    let mut host = match boot_host(&scenario) {
+        Ok(host) => host,
+        Err(error) => {
+            return RunOutcome {
+                name: name.to_owned(),
+                ok: false,
+                ticks: 0,
+                elapsed: started.elapsed(),
+                steps: Vec::new(),
+                fatal: Some(error),
+            };
+        }
+    };
+    let mut ok = true;
+    let fatal = None;
+    for step in &scenario.steps {
+        let step_started = Instant::now();
+        let (step_ok, note) = execute_step(&mut host, step, out_dir);
+        steps_out.push(StepOutcome {
+            line_no: step.line_no,
+            line: step.line.clone(),
+            ok: step_ok,
+            note,
+            millis: step_started.elapsed().as_millis(),
+        });
+        if !step_ok {
+            ok = false;
+            // Playwright-семантика: первый провал останавливает прогон.
+            break;
+        }
+        if host.finished() {
+            break;
+        }
+    }
+    let ticks = host.ticks();
+    let trace = host.trace().to_vec();
+    // Отчёты: report.json и trace.jsonl — всегда; это дёшево.
+    let _ = std::fs::create_dir_all(out_dir);
+    let report = build_report(
+        name,
+        ok,
+        ticks,
+        started.elapsed(),
+        &steps_out,
+        fatal.as_deref(),
+    );
+    let _ = std::fs::write(out_dir.join("report.json"), report);
+    let trace_text = trace_to_jsonl(&trace);
+    let _ = std::fs::write(out_dir.join("trace.jsonl"), trace_text);
+    RunOutcome {
+        name: name.to_owned(),
+        ok,
+        ticks,
+        elapsed: started.elapsed(),
+        steps: steps_out,
+        fatal,
+    }
+}
+
+fn boot_host(scenario: &Scenario) -> Result<Host, String> {
+    let game_dir = std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
+    if !game_dir.is_dir() {
+        return Err(format!(
+            "корень игры не найден: {} -- прогон сценариев требует KDR_GAME_DIR с реальными данными",
+            game_dir.display()
+        ));
+    }
+    // `launch` обязана быть первым шагом — она и есть запуск игры.
+    let options = match scenario.steps.first().map(|step| &step.cmd) {
+        Some(Cmd::Launch(flags)) => {
+            let mut tokens = flags.clone();
+            tokens.push("-headless".to_owned());
+            LaunchOptions::from_args(tokens)
+        }
+        _ => LaunchOptions::default(),
+    };
+    // ⭐ Детерминизм: сценарий с `-rngseed` повторим тик в тик; без него остаётся
+    // закреплённое зерно библиотеки (НЕ часы, как в оконном запуске).
+    if let Some(seed) = options.rng_seed {
+        kdgame::logic::rng::pin_seed(Some(seed));
+    }
+    Host::boot(&options, game_dir)
+}
+
+/// Выполнить один шаг. `(пройден, заметка)`.
+fn execute_step(host: &mut Host, step: &Step, out_dir: &Path) -> (bool, String) {
+    match &step.cmd {
+        Cmd::Launch(_) => (true, "игра запущена (boot без окна)".to_owned()),
+        Cmd::ClickUi(name) => click_ui(host, name),
+        Cmd::ClickWorld(hex) => {
+            let Some(point) = host.world_hex_to_screen(*hex) else {
+                return (
+                    false,
+                    format!(
+                        "гекс {hex} не проецируется на экран (сцена {:?})",
+                        host.scene_id()
+                    ),
+                );
+            };
+            if point.0 < 0.0
+                || point.1 < 0.0
+                || point.0 >= f64::from(SURFACE.0)
+                || point.1 >= f64::from(SURFACE.1)
+            {
+                return (
+                    false,
+                    format!(
+                        "гекс {hex} вне кадра ({point:?}) -- камера смотрит в другое место карты"
+                    ),
+                );
+            }
+            host.click_left(point);
+            host.tick_frame();
+            (true, format!("клик по миру: гекс {hex} -> ({point:?})"))
+        }
+        Cmd::ClickBody { name, alt } => click_body(host, name, *alt),
+        Cmd::ClickIcon(index) => {
+            let Some(game) = host.game_mut() else {
+                return (
+                    false,
+                    format!("значки ищутся в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            let rect =
+                game.debug_enemy_icon_rect(*index as usize, SURFACE.0 as i32, SURFACE.1 as i32);
+            let Some([left, top, right, bottom]) = rect else {
+                return (false, format!("значка #{index} в этом кадре нет"));
+            };
+            let center = (f64::from(left + right) / 2.0, f64::from(top + bottom) / 2.0);
+            host.click_left(center);
+            host.tick_frame();
+            (true, format!("клик по значку #{index} в {center:?}"))
+        }
+        Cmd::ClickScreen(x, y) => {
+            host.click_left((f64::from(*x), f64::from(*y)));
+            host.tick_frame();
+            (true, format!("сырой клик в ({x}, {y})"))
+        }
+        Cmd::Press(key) => {
+            host.press_key(*key);
+            host.tick_frame();
+            (true, format!("клавиша {key:?} нажата и отпущена"))
+        }
+        Cmd::Wheel(units) => {
+            host.wheel(*units);
+            host.tick_frame();
+            (true, format!("колесо на {units}"))
+        }
+        Cmd::WaitTicks(n) => {
+            host.tick_n(*n);
+            (
+                true,
+                format!("проглочено {n} тиков (всего {})", host.ticks()),
+            )
+        }
+        Cmd::WaitScreen { name, timeout } => {
+            let mut used = 0u32;
+            loop {
+                if let Verdict::Pass = evaluate(host, &Cond::Screen(name.clone())) {
+                    return (true, format!("экран `{name}` на тике {}", host.ticks()));
+                }
+                if used >= *timeout || host.finished() {
+                    return (
+                        false,
+                        format!(
+                            "экрана `{name}` не дождались за {timeout} тиков; сейчас {:?}",
+                            host.scene_id()
+                        ),
+                    );
+                }
+                host.tick_frame();
+                used += 1;
+            }
+        }
+        Cmd::WaitUntil { cond, timeout } => {
+            let mut used = 0u32;
+            loop {
+                if let Verdict::Pass = evaluate(host, cond) {
+                    return (
+                        true,
+                        format!(
+                            "условие `{}` исполнлось на тике {}",
+                            cond_text(cond),
+                            host.ticks()
+                        ),
+                    );
+                }
+                if used >= *timeout || host.finished() {
+                    let why = match evaluate(host, cond) {
+                        Verdict::Fail(note) => note,
+                        Verdict::Pass => String::new(),
+                    };
+                    return (
+                        false,
+                        format!(
+                            "условие `{}` не исполнилось за {timeout} тиков: {why}",
+                            cond_text(cond)
+                        ),
+                    );
+                }
+                host.tick_frame();
+                used += 1;
+            }
+        }
+        Cmd::Expect(cond) => match evaluate(host, cond) {
+            Verdict::Pass => (true, format!("`{}` — истина", cond_text(cond))),
+            Verdict::Fail(note) => (false, format!("`{}` — ложь: {note}", cond_text(cond))),
+        },
+        Cmd::Sandbox(cmd) => sandbox(host, cmd),
+        Cmd::EndTurn => {
+            let Some(game) = host.game_mut() else {
+                return (
+                    false,
+                    format!("ход сдаётся в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            game.debug_end_turn();
+            host.tick_frame();
+            (true, "ход передан (debug_end_turn)".to_owned())
+        }
+        Cmd::DumpBodies => {
+            let Some(game) = host.game() else {
+                return (
+                    false,
+                    format!("тела печатаются в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            let snapshot = game.debug_snapshot();
+            eprintln!("{}", bodies_table(&snapshot));
+            (
+                true,
+                format!(
+                    "тел в снимке: {} (напечатано в stderr)",
+                    snapshot.bodies.len()
+                ),
+            )
+        }
+        Cmd::DumpCursor => {
+            let Some(game) = host.game_mut() else {
+                return (
+                    false,
+                    format!("курсор живёт в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            let note = game.debug_cursor_pick_note(SURFACE.0 as i32, SURFACE.1 as i32);
+            (true, format!("пик под курсором: {note}"))
+        }
+        Cmd::DumpTrade => {
+            let Some(game) = host.game() else {
+                return (
+                    false,
+                    format!("торговля живёт в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            let overview = game.debug_trade_overview();
+            let messages: Vec<String> = game
+                .debug_messages()
+                .iter()
+                .rev()
+                .take(5)
+                .map(|m| m.to_string())
+                .collect();
+            let tab = game.debug_trade_tab_stock();
+            eprintln!(
+                "торговля (партнёр, прилавок, кошелёк): {overview:?}; товар вкладки: {tab:?}; \
+                 сообщения экрана: {messages:?}"
+            );
+            (true, format!("{overview:?} вкладка={tab:?}"))
+        }
+        Cmd::DumpTrace(n) => {
+            let trace = host.trace();
+            let tail: Vec<String> = trace
+                .iter()
+                .rev()
+                .take(*n)
+                .map(|event| {
+                    format!(
+                        "tick={} {} actor={:?} target={:?} {}",
+                        event.tick, event.kind, event.actor, event.target, event.data
+                    )
+                })
+                .collect();
+            eprintln!("последние {} событий трассы:\n{}", n, tail.join("\n"));
+            (true, format!("событий в трассе: {}", trace.len()))
+        }
+        Cmd::Screenshot(path) => {
+            let path = resolve_path(out_dir, path);
+            match host.screenshot(&path) {
+                Ok(()) => (true, format!("снимок: {}", path.display())),
+                Err(error) => (false, error),
+            }
+        }
+        Cmd::SkipFilm => {
+            if host.skip_film() {
+                (
+                    true,
+                    format!("ролик промотан, сцена теперь {:?}", host.scene_id()),
+                )
+            } else {
+                (false, format!("ролика нет — сцена {:?}", host.scene_id()))
+            }
+        }
+    }
+}
+
+fn click_ui(host: &mut Host, name: &str) -> (bool, String) {
+    match host.scene_id() {
+        SceneId::Game => {
+            let rect = host.game_mut().and_then(|game| {
+                game.debug_interface_widget_rect(name, SURFACE.0 as i32, SURFACE.1 as i32)
+            });
+            let Some([left, top, right, bottom]) = rect else {
+                return (
+                    false,
+                    format!("виджета `{name}` нет ни в HUD, ни на открытом экране"),
+                );
+            };
+            let center = (f64::from(left + right) / 2.0, f64::from(top + bottom) / 2.0);
+            host.click_left(center);
+            host.tick_frame();
+            (true, format!("клик по `{name}` в {center:?}"))
+        }
+        SceneId::Menu(_) => {
+            let buttons = host.menu().map(|menu| menu.buttons());
+            let Some(Some(rect)) = buttons.as_deref().map(|buttons| {
+                buttons
+                    .iter()
+                    .find(|(button, _)| button.eq_ignore_ascii_case(name))
+                    .map(|(_, rect)| *rect)
+            }) else {
+                let names: Vec<String> = buttons
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(button, _)| button)
+                    .collect();
+                return (
+                    false,
+                    format!("кнопки `{name}` нет; живые кнопки формы: {names:?}"),
+                );
+            };
+            let center =
+                host.logical_to_physical(((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2));
+            host.click_left(center);
+            host.tick_frame();
+            (true, format!("клик по кнопке `{name}` в {center:?}"))
+        }
+        other => (false, format!("меню или игра ждались, а сцена {other:?}")),
+    }
+}
+
+fn click_body(host: &mut Host, name: &str, alt: bool) -> (bool, String) {
+    let Some(number) = host.body_name_number(name) else {
+        return (false, format!("тело под `{name}` не найдено среди живых"));
+    };
+    let Some(point) = host.body_to_screen(number) else {
+        return (false, format!("тело #{number} не проецируется на экран"));
+    };
+    if point.0 < 0.0
+        || point.1 < 0.0
+        || point.0 >= f64::from(SURFACE.0)
+        || point.1 >= f64::from(SURFACE.1)
+    {
+        return (
+            false,
+            format!(
+                "тело #{number} вне кадра ({point:?}) -- сфокусируй камеру: `sandbox select {name}` + `press Space`"
+            ),
+        );
+    }
+    if alt {
+        host.key(
+            winit::keyboard::KeyCode::AltLeft,
+            winit::event::ElementState::Pressed,
+        );
+    }
+    host.click_left(point);
+    host.tick_frame();
+    if alt {
+        host.key(
+            winit::keyboard::KeyCode::AltLeft,
+            winit::event::ElementState::Released,
+        );
+    }
+    (
+        true,
+        format!(
+            "клик по телу #{number} (`{name}`) в {point:?}{}",
+            if alt { " с Alt" } else { "" }
+        ),
+    )
+}
+
+fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
+    let Some(game) = host.game_mut() else {
+        return (
+            false,
+            format!("sandbox живёт в игре, сцена {:?}", host.scene_id()),
+        );
+    };
+    match cmd {
+        SandboxCmd::God { who, on } => {
+            // Имя может быть командой (team) или телом: пробуем команду, потом тело.
+            let is_team = game.bodies().any(|(_, placement)| placement.team == *who)
+                || matches!(who.as_str(), "player" | "enemy" | "civilian");
+            if is_team {
+                game.debug_god_mode(Some(who), None, *on);
+            } else {
+                let Some(number) = host_snapshot_number(game, who) else {
+                    return (false, format!("`{who}` не команда и не тело"));
+                };
+                game.debug_god_mode(None, Some(number), *on);
+            }
+            (true, format!("бог для `{who}`: {}", on_off(*on)))
+        }
+        SandboxCmd::Teleport { name, hex } => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            if game.debug_teleport_body(number, *hex as usize) {
+                (
+                    true,
+                    format!("тело #{number} (`{name}`) телепортировано на гекс {hex}"),
+                )
+            } else {
+                (false, format!("гекса {hex} нет в сетке"))
+            }
+        }
+        SandboxCmd::TeleportNear { name, other } => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            let Some(other_number) = host_snapshot_number(game, other) else {
+                return (false, format!("тело под `{other}` не найдено"));
+            };
+            if number == other_number {
+                return (
+                    false,
+                    "телепортировать тело рядом с самим собой нельзя".to_owned(),
+                );
+            }
+            if game.debug_teleport_body_beside(number, other_number) {
+                (
+                    true,
+                    format!("тело #{number} (`{name}`) поставлено вплотную к #{other_number} (`{other}`)"),
+                )
+            } else {
+                (false, "позиция соседнего тела не прочитана".to_owned())
+            }
+        }
+        SandboxCmd::Spawn { sys, hex } => {
+            let number = game.debug_spawn_at(sys, *hex as usize);
+            if number == 0 {
+                (false, format!("спавн `{sys}` не дал тел (см. stderr)"))
+            } else {
+                (
+                    true,
+                    format!("спавн `{sys}` -> тело #{number} на гексе {hex}"),
+                )
+            }
+        }
+        SandboxCmd::Relation { a, b, relation } => {
+            let parsed = match relation.as_str() {
+                "friend" => kdgame::logic::alignment::Relation::Friend,
+                "enemy" => kdgame::logic::alignment::Relation::Enemy,
+                "neutral" => kdgame::logic::alignment::Relation::Neutral,
+                other => return (false, format!("`{other}` — жду friend|enemy|neutral")),
+            };
+            game.debug_set_relation(a, b, parsed);
+            (true, format!("отношение {a}--{b} = {relation}"))
+        }
+        SandboxCmd::Mp(mp) => {
+            let mut touched = 0usize;
+            let numbers: Vec<usize> = game
+                .bodies()
+                .filter(|(_, placement)| {
+                    placement.team == kdgame::logic::squad::PLAYER_TEAM && !placement.is_gone()
+                })
+                .map(|(number, _)| number)
+                .collect();
+            for number in numbers {
+                if game
+                    .try_body(number)
+                    .is_some_and(|placement| placement.current_mp.is_some())
+                {
+                    game.debug_set_current_mp(number, *mp);
+                    touched += 1;
+                }
+            }
+            (
+                true,
+                format!("ОД = {mp} выставлено {touched} бойцу(ам) отряда"),
+            )
+        }
+        SandboxCmd::FreezeAi(on) => {
+            game.debug_freeze_ai(*on);
+            (true, format!("ИИ заморожен: {}", on_off(*on)))
+        }
+        SandboxCmd::SeamClick(x, y) => {
+            let Some(game) = host.game_mut() else {
+                return (false, "seam_click живёт в игре".to_owned());
+            };
+            game.debug_screen_click(*x, *y, SURFACE.0 as i32, SURFACE.1 as i32);
+            game.debug_screen_release(*x, *y, SURFACE.0 as i32, SURFACE.1 as i32);
+            host.tick_frame();
+            (true, format!("seam-клик в ({x}, {y}) выполнен"))
+        }
+        SandboxCmd::OpenTradeWith(name) => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            game.debug_open_trade_with(number);
+            host.tick_frame();
+            (
+                true,
+                format!("торговля с телом #{number} (`{name}`) открыта"),
+            )
+        }
+        SandboxCmd::OpenTrade => {
+            game.debug_open_screen(kdgame::logic::screens::GameScreenState::Trade);
+            host.tick_frame();
+            (
+                true,
+                "debug_open_screen(Trade) выполнен (capture-шов)".to_owned(),
+            )
+        }
+        SandboxCmd::UseBody(name) => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            let eaten = game.debug_use_body(number);
+            host.tick_frame();
+            (
+                true,
+                format!("debug_use_body(#{number} `{name}`) -> клик съеден: {eaten}"),
+            )
+        }
+        SandboxCmd::Select(name) => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            if game.debug_select(number) {
+                (true, format!("выделено тело #{number} (`{name}`)"))
+            } else {
+                (
+                    false,
+                    format!("выделить тело #{number} (`{name}`) отказалось"),
+                )
+            }
+        }
+    }
+}
+
+/// Номер тела по имени через снимок (только чтение, работает при живом `&mut`).
+fn host_snapshot_number(game: &kdgame::level::scene::GameScene, name: &str) -> Option<usize> {
+    let snapshot = game.debug_snapshot();
+    snapshot
+        .bodies
+        .iter()
+        .find(|placement| {
+            !placement.is_gone
+                && (placement.sys_name.contains(name)
+                    || placement.display_name.contains(name)
+                    || placement.team == name
+                    || placement.number.to_string() == name)
+        })
+        .map(|placement| placement.number)
+}
+
+fn cond_text(cond: &Cond) -> String {
+    match cond {
+        Cond::Screen(name) => format!("screen {name}"),
+        Cond::Bodies { .. } => "bodies …".to_owned(),
+        Cond::TraceHas { kind, .. } => format!("trace has {kind} …"),
+        Cond::Hp { .. } => "hp …".to_owned(),
+        Cond::CameraAt(hex) => format!("camera at {hex}"),
+        Cond::Trade => "trade".to_owned(),
+        Cond::Say => "say".to_owned(),
+        Cond::Message(sub) => format!("message {sub}"),
+        Cond::Turn(side) => format!("turn {side}"),
+    }
+}
+
+fn on_off(value: bool) -> &'static str {
+    if value {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+/// Таблица тел для `dump bodies` — то, чем сценарист выбирает имена и гексы.
+#[must_use]
+pub fn bodies_table(snapshot: &WorldSnapshot) -> String {
+    let mut lines = vec![format!(
+        "камера: pos={:?} hex={:?} ход={:?} экран={:?}\n{:>4} {:<22} {:<12} {:>6} {:<10} {:<10} {:>4} {:>4} {:>6} {:>7} {:>8} {:>5}",
+        snapshot.camera_position,
+        snapshot.camera_hex,
+        snapshot.turn_side,
+        snapshot.screen,
+        "#", "sys_name", "display", "hex", "team", "subteam", "hp", "max", "mp", "gone", "target", "spd"
+    )];
+    for body in &snapshot.bodies {
+        lines.push(format!(
+            "{:>4} {:<22} {:<12} {:>6} {:<10} {:<10} {:>4} {:>4} {:>6} {:>7} {:>8} {:>5}",
+            body.number,
+            body.sys_name,
+            body.display_name,
+            body.hex,
+            body.team,
+            body.subteam,
+            body.hp.map_or(-1, |hp| hp),
+            body.max_hp.map_or(-1, |hp| hp),
+            body.mp.map_or(-1, |mp| mp),
+            body.is_gone,
+            body.target.map_or(-1, |target| target as i64),
+            body.walk_speed
+                .map_or(-1.0, |speed| (speed * 10.0).round() / 10.0),
+        ));
+    }
+    lines.join("\n")
+}
+
+fn resolve_path(out_dir: &Path, path: &str) -> PathBuf {
+    let candidate = PathBuf::from(path);
+    if candidate.is_absolute() {
+        candidate
+    } else {
+        out_dir.join(candidate)
+    }
+}
+
+fn build_report(
+    name: &str,
+    ok: bool,
+    ticks: u64,
+    elapsed: Duration,
+    steps: &[StepOutcome],
+    fatal: Option<&str>,
+) -> String {
+    let steps_json: Vec<String> = steps
+        .iter()
+        .map(|step| {
+            json::object(&[
+                ("line", json::number(step.line_no as i64)),
+                ("command", json::string(&step.line)),
+                ("ok", json::boolean(step.ok)),
+                ("note", json::string(&step.note)),
+                ("millis", json::number(step.millis as i64)),
+            ])
+        })
+        .collect();
+    json::object(&[
+        ("scenario", json::string(name)),
+        ("ok", json::boolean(ok)),
+        ("ticks", json::number(ticks as i64)),
+        ("millis", json::number(elapsed.as_millis() as i64)),
+        ("tick_millis", json::number(TICK.as_millis() as i64)),
+        ("fatal", json::optional(fatal.map(json::string))),
+        ("steps", json::array(&steps_json)),
+    ])
+}
+
+fn trace_to_jsonl(trace: &[kdgame::level::scene::TraceEvent]) -> String {
+    let mut out = String::new();
+    for event in trace {
+        let line = json::object(&[
+            ("tick", json::number(event.tick as i64)),
+            ("seconds", json::float(event.seconds)),
+            ("kind", json::string(&event.kind)),
+            (
+                "actor",
+                json::optional(event.actor.map(|a| json::number(a as i64))),
+            ),
+            (
+                "target",
+                json::optional(event.target.map(|t| json::number(t as i64))),
+            ),
+            ("data", json::string(&event.data)),
+        ]);
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
+/// Проверка парсера, попавшая сюда ради отчёта: ошибки разбора прогонщик печатает сам.
+#[must_use]
+pub fn parse_error_text(error: &ParseError) -> String {
+    error.to_string()
+}

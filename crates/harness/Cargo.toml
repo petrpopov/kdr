@@ -1,0 +1,21 @@
+[package]
+name = "kdr-harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KDR — headless scenario runner for the port: drives the real game (same scenes, same input pipeline) without a window, from external text scenarios"
+
+[dependencies]
+kdgame = { path = "../kdgame" }
+skin_ui = { path = "../skin_ui" }
+video = { path = "../video" }
+glam.workspace = true
+winit.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+png.workspace = true
+
+[[bin]]
+name = "kdr-harness"
+path = "src/bin/kdr-harness.rs"

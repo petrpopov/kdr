@@ -1018,6 +1018,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kdr-harness"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "kdgame",
+ "png",
+ "pollster",
+ "skin_ui",
+ "video",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

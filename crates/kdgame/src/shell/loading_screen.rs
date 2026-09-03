@@ -51,6 +51,7 @@ use crate::model::text::{layout_paragraph, HAlign, Paragraph, VAlign};
 use crate::shell::Assets;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{Presenter, Scene, SceneCmd, SceneCtx, SceneNode};
+use std::any::Any;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -666,6 +667,13 @@ impl Scene for LoadingScene {
 
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
         self.stand_by.clone()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
     }
 }
 

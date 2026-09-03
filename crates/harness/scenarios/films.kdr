@@ -1,0 +1,9 @@
+# Ролики: обычный запуск играет три стартовые заставки (pub_logo, mist_logo, intro);
+# skip_film проматывает их тем же вводом, что и игрок, и меню открывается.
+
+launch -rngseed 4242
+wait screen film timeout 600
+expect screen film
+skip_film
+expect screen menu
+expect screen MainMenu

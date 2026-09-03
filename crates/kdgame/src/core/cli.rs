@@ -131,6 +131,18 @@ pub struct LaunchOptions {
     /// (index `0`, default `1`, [ДИЗ] `0x490AC4`) — governs whether layer `0` is drawn at all, and
     /// is a separate question from what fills it.
     pub path_preview: bool,
+    /// `-scenario <путь>` — файл сценария для headless-прогонщика (`kdr-harness`,
+    /// крейт `kdr-harness` в workspace). NOT a flag of the original.
+    ///
+    /// ⛔ Оконный запуск (`shell::app::run`) этот флаг НЕ читает: он разобран и перенесён
+    /// ради полноты CLI, а потребляет его только harness — свой цикл вместо winit.
+    /// Сам парсер живёт в harness-крейте; здесь только «был ли назван файл».
+    pub scenario: Option<String>,
+    /// `-headless` — работать без окна. Заполняется harness'ом сам при прогоне сценария
+    /// (и принимается прямо из argv для симметрии с остальными флагами). Оконный запуск
+    /// флаг игнорирует — ровно как `-pose` и `-entry`, которые живут для отдельных
+    /// инструментов. NOT a flag of the original.
+    pub headless: bool,
 }
 
 impl LaunchOptions {
@@ -170,6 +182,8 @@ impl LaunchOptions {
                 "-autoturn" => o.autoturn = true,
                 "-freelook" => o.free_look = true,
                 "-path-preview" => o.path_preview = true,
+                "-scenario" => o.scenario = take_value(&mut i),
+                "-headless" => o.headless = true,
                 _ => {}
             }
             i += 1;
@@ -394,5 +408,23 @@ mod tests {
         let o = parse(&["-level", "h_house", "-entry", "2", "-phase", "5"]);
         assert_eq!(o.entry, Some(2));
         assert_eq!(o.phase, Some(5));
+    }
+
+    /// `-scenario`/`-headless` — флаги headless-прогонщика: разбираются здесь, чтобы
+    /// harness мог переиспользовать [`LaunchOptions`] как есть, а оконный запуск их
+    /// молча пропускает (как и любой неизвестный флаг оригинала).
+    #[test]
+    fn scenario_and_headless_are_carried_for_the_harness() {
+        assert_eq!(
+            parse(&["-scenario", "s.kdr"]).scenario.as_deref(),
+            Some("s.kdr")
+        );
+        assert_eq!(parse(&["-scenario"]).scenario, None);
+        assert!(!parse(&[]).headless);
+        assert!(parse(&["-headless"]).headless);
+        assert!(
+            !parse(&["-headless"]).sandbox,
+            "флаг не должен задевать соседей"
+        );
     }
 }

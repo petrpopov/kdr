@@ -176,6 +176,12 @@ pub trait Scene {
         SceneCmd::Continue
     }
     fn render(&mut self, ctx: &mut SceneCtx) -> Canvas;
+    /// Даункаст-шов для хостов без окна (`kdr-harness`): получив [`SceneNode`] обратно из
+    /// [`SceneCmd::Switch`], такой хост не знает конкретный тип сцены, а спросить у неё
+    /// «какая сейчас форма меню» без типа нельзя. Живой оконный драйвер шва не трогает.
+    fn as_any(&self) -> &dyn std::any::Any;
+    /// То же на запись — отладочные швы сцены принимают `&mut self`.
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 
 /// A direct wgpu scene. It shares the driver's device, queue, surface and frame lifecycle.
@@ -184,6 +190,10 @@ pub trait GpuScene {
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd;
     fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>);
     fn cursor_mode(&self) -> CursorMode;
+    /// Даункаст-шов для хостов без окна — см. [`Scene::as_any`].
+    fn as_any(&self) -> &dyn std::any::Any;
+    /// То же на запись — см. [`Scene::as_any_mut`].
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 
 /// Small headless reducer used by the live window driver and tests. Scene switching never owns or

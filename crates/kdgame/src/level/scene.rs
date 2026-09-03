@@ -799,6 +799,23 @@ pub struct GameScene {
     /// МЕНЕДЖЕРА с отправителем `0`» и «код 3 ушёл по шине сущности с отправителем-жертвой», —
     /// а вторая и есть та самая склейка двух словарей, которую запрещает разведка.
     bus_log: std::collections::VecDeque<BusDispatch>,
+    /// ⭐ Шов телеметрии headless-прогона: журнал событий игры ([`TraceEvent`]) — выстрелы,
+    /// ходьба, ходы, спавн, смерти, отношения, экраны. Пишется в МОМЕНТ события теми же
+    /// функциями, которые его совершают; читается только через
+    /// [`Self::debug_drain_trace`], как [`Self::bus_log`] через свой шов. Писателей не имеет
+    /// в живой игре — ни один путь окна его не читает.
+    trace: std::collections::VecDeque<TraceEvent>,
+    /// ⭐ Сколько тиков (кадров логики) прожила сцена — номер тика в [`TraceEvent`] и
+    /// [`WorldSnapshot`]. У оригинала номера кадров нет (время — только часы `dword_70D960`),
+    /// так что это собственный счётчик порта, растущий на 1 за каждый [`Self::tick`].
+    trace_tick: u64,
+    /// ⭐ Режим «бога» headless-прогона: команды (`team`), чьи тела не могут упасть ниже 1 ОЗ.
+    /// Пусто по умолчанию; пишет только [`Self::debug_god_mode`], читает
+    /// [`Self::apply_bullet_arrival`] — единственное место, где пуля забирает ОЗ.
+    god_teams: HashSet<String>,
+    /// ⭐ Тела-исключения того же режима: номера, которые режим защищает поимённо (когда
+    /// сценарию нужен конкретный боец, а не вся команда).
+    god_bodies: HashSet<usize>,
     /// ⭐ `N1f` test seam: сколько раз за жизнь этой сцены отработала стратегия гибели.
     ///
     /// Считается ВНУТРИ блока раздевания ([`GameScene::retire_dead_body`]) — там же, где падают
@@ -3955,6 +3972,10 @@ impl GameScene {
                 bus
             },
             bus_log: std::collections::VecDeque::new(),
+            trace: std::collections::VecDeque::new(),
+            trace_tick: 0,
+            god_teams: HashSet::new(),
+            god_bodies: HashSet::new(),
             death_strategies_run: 0,
             death_notice_after_strategies: None,
             active_movement: None,
@@ -10383,6 +10404,13 @@ impl GameScene {
         // ([`crate::logic::screens::Screens::open`]), and they are what modality actually IS in
         // this engine.
         self.screens.open(state);
+        // ⭐ Телеметрия headless-прогона: ЭКРАН открылся/закрылся (`None` = plain HUD).
+        self.note_trace(
+            "screen",
+            None,
+            None,
+            format!("name={}", state.screen_name().unwrap_or("none")),
+        );
         self.screen_page = 0;
         // ⭐ Блок A: `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`) -- ОТКРЫТИЕ экрана
         // раскладывает предметы заново четырьмя проходами по типам, и всё, что игрок выравнивал
@@ -11330,6 +11358,16 @@ impl GameScene {
             camera_follows,
             path_shown,
         });
+        // ⭐ Телеметрия headless-прогона: ходьба НАЧАЛАСЬ.
+        self.note_trace(
+            "walk_start",
+            Some(index),
+            None,
+            format!(
+                "from_hex={from_hex} to_hex={to_hex} path_len={}",
+                path.len()
+            ),
+        );
         // The layer just changed content (it was empty, now it is the whole route) -- the frame's
         // own cache key covers this too, but a caller that never renders (a capture, a test)
         // deserves the same signal every other content change already sets.
@@ -11406,6 +11444,18 @@ impl GameScene {
         // (`Self::just_stopped_movement`'s own doc), the same way it already pushes one for a body
         // that just STARTED walking (`Self::active_movement_action`).
         self.just_stopped_movement = Some(index);
+        // ⭐ Телеметрия headless-прогона: ходьба ЗАКОНЧИЛАСЬ (дошёл или ОД кончились).
+        self.note_trace(
+            "walk_end",
+            Some(index),
+            None,
+            format!(
+                "hex={} ({:.1},{:.1})",
+                final_hex.map_or(-1, |hex| hex as i64),
+                final_position.x,
+                final_position.y
+            ),
+        );
         if let Some(placement) = self.try_body_mut(index) {
             placement.position = final_position.to_array();
             if let Some(hex) = final_hex {
@@ -13786,6 +13836,8 @@ impl GameScene {
             match event {
                 TurnEvent::Started { side } => match turn::Side::from_code(side) {
                     Some(started) => {
+                        // ⭐ Телеметрия headless-прогона: ход ПЕРЕШЕЛ к стороне.
+                        self.note_trace("turn_start", None, None, format!("side={started:?}"));
                         // M7.4: `HiddenMovementConfigurator` (`sub_5104A0`) hangs off exactly this
                         // event -- the mask is installed when a side's turn begins, and the
                         // player's own turn installs an empty one.
@@ -13836,6 +13888,8 @@ impl GameScene {
                     ),
                 },
                 TurnEvent::Ended { side } => {
+                    // ⭐ Телеметрия headless-прогона: ход У стороны ЗАКОНЧИЛСЯ.
+                    self.note_trace("turn_end", None, None, format!("side_code={side}"));
                     // ⭐ Блок D: ПОХОДОВЫЙ тик менеджера эффектов — слот 6 (`0x4D71D0`) каждому
                     // живому эффекту плюс счётчики горящей земли (`sub_52E7A0`, поле `+8`, литерал
                     // `3`). Жизнь огня и развёрнутого снаряжения измеряется в ХОДАХ, и кадровый
@@ -14884,6 +14938,16 @@ impl GameScene {
             shot_sound,
             camera_follows,
         });
+        // ⭐ Телеметрия headless-прогона: выстрел НАЧАЛСЯ.
+        self.note_trace(
+            "shot_start",
+            Some(shooter_index),
+            Some(target_index),
+            format!(
+                "rounds={rounds_spent} mode={fire_mode:?} distance={:.1}",
+                pull.distance
+            ),
+        );
         // A smaller budget means a smaller reachable area.
         self.invalidate_move_range();
         true
@@ -15048,6 +15112,16 @@ impl GameScene {
             shot_sound,
             camera_follows,
         });
+        // ⭐ Телеметрия headless-прогона: выстрел в ТОЧКУ — цели-тела нет.
+        self.note_trace(
+            "shot_start",
+            Some(shooter_index),
+            None,
+            format!(
+                "rounds={rounds_spent} mode={fire_mode:?} point={:?}",
+                [aim[0], aim[1], aim[2]]
+            ),
+        );
         self.invalidate_move_range();
         true
     }
@@ -15173,6 +15247,16 @@ impl GameScene {
             } else {
                 "nothing"
             },
+        );
+        // ⭐ Телеметрия headless-прогона: выстрел ЗАКОНЧИЛСЯ (активность отпустила сцену).
+        self.note_trace(
+            "shot_done",
+            Some(shooter),
+            match target {
+                ShootTarget::Body(index) => Some(index),
+                ShootTarget::Point(_) => None,
+            },
+            format!("fired={}", shot.activity.has_fired(),),
         );
         // The move-range overlay was priced against the pre-shot budget.
         self.invalidate_move_range();
@@ -15426,6 +15510,17 @@ impl GameScene {
         let lost = bullet.damage.map_or(0, |block| block.health_lost);
         let mut after = health;
         after.apply_delta(-lost);
+        // ⭐ Режим «бога» headless-прогона ([`Self::debug_god_mode`]): защищённое тело ОЗ не
+        // теряет ниже единицы. Зажим ПОСЛЕ обычного применения — урон считается честно, а
+        // зажимает только итог; мёртвым защищённое тело от пули стать не может.
+        if after.current < 1
+            && (self.god_bodies.contains(&target_index)
+                || self
+                    .try_body(target_index)
+                    .is_some_and(|body| self.god_teams.contains(&body.team)))
+        {
+            after.current = 1;
+        }
         let died = after.is_dead();
         if let Some(body) = self.try_body_mut(target_index) {
             // M11-fix (audit F3): the stat penalty moves with EVERY health change -- `sub_526B50`.
@@ -15433,6 +15528,20 @@ impl GameScene {
                 .after_health_change(after.current - health.current, after);
             body.health = Some(after);
         }
+        // ⭐ Телеметрия headless-прогона: пуля ДОЛЕТЕЛА (попала или прошла мимо).
+        self.note_trace(
+            "shot_hit",
+            Some(shooter),
+            Some(target_index),
+            format!(
+                "landed={} zone={:?} hp={} -> {}{}",
+                bullet.hit,
+                bullet.zone,
+                health.current,
+                after.current,
+                if died { " DEAD" } else { "" }
+            ),
+        );
         let damage_note = bullet.damage.map_or(String::new(), |block| {
             let slots: Vec<String> = block
                 .slots
@@ -16696,6 +16805,47 @@ impl GameScene {
         ])
     }
 
+    /// ⭐ Шов headless-прогона: прямоугольник виджета по имени БЕЗ имени листа — сначала HUD
+    /// (его лист лежит в [`Hud::screen`]), затем открытый поверх экран. Именно этот порядок
+    /// отвечает на «клик по кнопке с таким именем»: HUD снизу, экран сверху.
+    ///
+    /// `None` — ни HUD, ни открытый экран такого виджета не знают.
+    #[doc(hidden)]
+    pub fn debug_interface_widget_rect(
+        &mut self,
+        widget: &str,
+        width: i32,
+        height: i32,
+    ) -> Option<[i32; 4]> {
+        if let Some(hud) = self.hud.as_mut() {
+            hud.layout(width, height);
+            let (origin_x, origin_y) = hud.screen.origin();
+            if let Some((left, top, right, bottom)) =
+                hud.screen.widget(widget).map(|found| found.region.bounds())
+            {
+                return Some([
+                    left + origin_x,
+                    top + origin_y,
+                    right + origin_x,
+                    bottom + origin_y,
+                ]);
+            }
+        }
+        let current = self.screens.current_name()?;
+        self.debug_screen_widget_rect(current, widget, width, height)
+    }
+
+    /// ⭐ Шов headless-прогона: прямоугольник `index`-го значка врага этого кадра (тот же
+    /// [`Self::icon_frame`], что рисует отрисовка). Индекс — позиция в списке отрисовки,
+    /// `[x, y, x + ICON_SIZE, y + ICON_SIZE]` в физических пикселях кадра.
+    #[doc(hidden)]
+    pub fn debug_enemy_icon_rect(&self, index: usize, width: i32, height: i32) -> Option<[i32; 4]> {
+        let frame = self.icon_frame(width, height);
+        let icon = frame.all().nth(index)?;
+        let size = crate::level::enemy_icons::ICON_SIZE;
+        Some([icon.x, icon.y, icon.x + size.width, icon.y + size.height])
+    }
+
     /// ⭐ Блок F test/capture seam: поставить курсор в центр предмета раскладки инвентаря и
     /// сделать вид, что он висит там дольше [`crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS`].
     ///
@@ -17754,6 +17904,282 @@ impl GameScene {
         self.bus_log.drain(..).collect()
     }
 
+    // ---------------------------------------------------------------------
+    // ⭐ Телеметрия headless-прогона (`kdr-harness`). Все писатели ниже — те же
+    // функции, что совершают само событие; живой оконный запуск журнал не читает.
+    // ---------------------------------------------------------------------
+
+    /// Записать событие в шов телеметрии ([`Self::trace`]), не давая ему расти без предела —
+    /// тот же приём, что у шва рассылок выше.
+    fn note_trace(
+        &mut self,
+        kind: &str,
+        actor: Option<usize>,
+        target: Option<usize>,
+        data: String,
+    ) {
+        if self.trace.len() == TRACE_DEPTH {
+            self.trace.pop_front();
+        }
+        self.trace.push_back(TraceEvent {
+            tick: self.trace_tick,
+            seconds: self.clock_seconds,
+            kind: kind.to_owned(),
+            actor,
+            target,
+            data,
+        });
+    }
+
+    /// ⭐ Забрать накопленные события трассы по порядку, старейшее первым, опустошив журнал —
+    /// по образцу [`Self::debug_drain_bus_log`]. Прогонщик дренит журнал КАЖДЫЙ шаг сценария,
+    /// поэтому от [`TRACE_DEPTH`] не зависит.
+    #[doc(hidden)]
+    pub fn debug_drain_trace(&mut self) -> Vec<TraceEvent> {
+        self.trace.drain(..).collect()
+    }
+
+    /// ⭐ Снимок мира для headless-прогона: тела, камера, ход, экран. Публичного `&self`-шва
+    /// иначе нет: [`Self::bodies`] и [`Self::camera`] дают сырьё, но словарь «тело → цель ИИ»
+    /// и гекс под камерой собираются только здесь.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_snapshot(&self) -> WorldSnapshot {
+        let bodies = self
+            .body_numbers()
+            .filter_map(|number| {
+                let placement = self.try_body(number)?;
+                let (hp, max_hp) = match placement.health {
+                    Some(health) => (Some(health.current), Some(health.max)),
+                    None => (None, None),
+                };
+                // ⭐ Цель ИИ в снимке — ТОТ ЖЕ ответ, что видит машина тела: своя цель,
+                // а при пустой своей — доклад группы ([`Self::sense`]'s `target`). Живое
+                // зрение ([`Self::ai_target_for`]) одно дало бы «далёкий боец без цели»,
+                // хотя группа его целью накормила.
+                let own = self.ai_target_for(number);
+                let target = match own {
+                    Some(target) => Some(target),
+                    None if !placement.subteam.is_empty() => self
+                        .group_visible_hostiles(&placement.subteam)
+                        .into_iter()
+                        .next(),
+                    None => None,
+                };
+                Some(BodySnapshot {
+                    number,
+                    sys_name: placement.sys_name.clone(),
+                    display_name: placement.display_name.clone(),
+                    hex: placement.hex,
+                    team: placement.team.clone(),
+                    subteam: placement.subteam.clone(),
+                    hp,
+                    max_hp,
+                    mp: placement.current_mp,
+                    is_gone: placement.is_gone(),
+                    target,
+                    section: format!("{:?}", placement.section),
+                    walk_speed: placement.walk_speed,
+                })
+            })
+            .collect();
+        let camera = self.camera.position();
+        WorldSnapshot {
+            bodies,
+            camera_position: camera.into(),
+            camera_hex: self
+                .grid
+                .as_ref()
+                .and_then(|grid| grid.world_to_hex(camera[0], camera[1])),
+            turn_side: self.current_turn_side().map(|side| match side {
+                turn::Side::Player => "player",
+                turn::Side::Enemy => "enemy",
+                turn::Side::Civilian => "civilian",
+            }),
+            screen: self.current_screen(),
+            selected: self.selected,
+            tick: self.trace_tick,
+            seconds: self.clock_seconds,
+        }
+    }
+
+    /// ⭐ Шов headless-прогона: задать размер кадра БЕЗ настоящей отрисовки. В живом окне
+    /// [`Self::frame_size`] пишет только [`Self::render`], а клику вне окна нечего
+    /// анпроецировать; прогонщик поднимает размер тем же правилом, что и рендер —
+    /// «изменилось ⇒ [`Self::cursor_pick_dirty`]».
+    #[doc(hidden)]
+    pub fn debug_set_frame_size(&mut self, width: u32, height: u32) {
+        let size = (width, height);
+        if size != self.frame_size {
+            self.frame_size = size;
+            self.cursor_pick_dirty = true;
+        }
+    }
+
+    /// ⭐ Режим «бога» headless-прогона: тела команды `team` (или одно тело `number`, если
+    /// он назван) перестают умирать от пуль — ОЗ зажимается на `1`. В оригинале такого
+    /// режима нет; это отладочный шов порта в том же ряду, что `-sandbox` и `-possess-any`.
+    /// Пишется только сюда, читается в [`Self::apply_bullet_arrival`].
+    #[doc(hidden)]
+    pub fn debug_god_mode(&mut self, team: Option<&str>, number: Option<usize>, on: bool) {
+        match (team, number) {
+            (Some(team), _) => {
+                if on {
+                    self.god_teams.insert(team.to_owned());
+                } else {
+                    self.god_teams.remove(team);
+                }
+            }
+            (None, Some(number)) => {
+                if on {
+                    self.god_bodies.insert(number);
+                } else {
+                    self.god_bodies.remove(&number);
+                }
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// ⭐ Шов headless-прогона: телепортировать тело на гекс — позиция из центра гекса той
+    /// же сетки, [`PopulationPlacement::hex`] перезаписывается вместе с ней. Оверлеи, живущие
+    /// на старом месте тела, сбрасываются тем же способом, каким их сбрасывает конец ходьбы.
+    /// Содержимое гекса не проверяется: это sandbox-шов, а не игра.
+    #[doc(hidden)]
+    pub fn debug_teleport_body(&mut self, number: usize, hex: usize) -> bool {
+        let Some(center) = self.grid.as_ref().and_then(|grid| grid.hexes.get(hex)) else {
+            return false;
+        };
+        let center = center.center;
+        let Some(placement) = self.try_body_mut(number) else {
+            return false;
+        };
+        placement.hex = hex;
+        placement.position = center;
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
+        self.cursor_pick_dirty = true;
+        true
+    }
+
+    /// ⭐ Шов headless-прогона: заспавнить тело `sys_id` и посадить его на `hex` — тот же
+    /// [`Self::script_spawn`], что зовёт скриптовый `spawnz`, плюс телепорт выше. `0` —
+    /// имя не разродилось телом (диагностику уже напечатал [`Self::script_spawn`]).
+    #[doc(hidden)]
+    pub fn debug_spawn_at(&mut self, sys_id: &str, hex: usize) -> usize {
+        let number = self.script_spawn(sys_id);
+        if number != 0 {
+            self.debug_teleport_body(number, hex);
+        }
+        number
+    }
+
+    /// ⭐ Шов headless-прогона: поставить тело ВПЛОТНУЮ к другому — позиция `друг + 1.0`
+    /// по X, та же геометрия «в упор, внутри внутреннего радиуса обзора», которой тесты
+    /// зрения ([`Self::sees_any_matching`]) проверяют видимость без надежды на конус
+    /// и стены соседнего гекса. [`PopulationPlacement::hex`] НЕ трогается — вопрос
+    /// видимости отвечает по [`PopulationPlacement::position`].
+    #[doc(hidden)]
+    pub fn debug_teleport_body_beside(&mut self, number: usize, other: usize) -> bool {
+        let Some(here) = self.try_body(other).map(|placement| placement.position) else {
+            return false;
+        };
+        let Some(placement) = self.try_body_mut(number) else {
+            return false;
+        };
+        placement.position = [here[0] + 1.0, here[1], here[2]];
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
+        self.cursor_pick_dirty = true;
+        true
+    }
+
+    /// ⭐ Шов headless-прогона: сменить отношение двух фракций — тот же [`Self::set_alignment`],
+    /// что зовёт скриптовый `alignment`, с его событиями и рассылками.
+    #[doc(hidden)]
+    pub fn debug_set_relation(&mut self, a: &str, b: &str, relation: alignment::Relation) {
+        crate::logic::pol::world::ScriptWorld::set_alignment(self, a, b, relation);
+    }
+
+    /// ⭐ Шов headless-прогона: заморозить ИИ — тот же пин небоевого режима, что ставит
+    /// `-sandbox` ([`Self::debug_pin_combat_mode`]): без боевого режима кольцо ходов держит
+    /// ход за игроком и компьютерные стороны не думают. `false` возвращает решение зрению.
+    #[doc(hidden)]
+    pub fn debug_freeze_ai(&mut self, on: bool) {
+        self.debug_pin_combat_mode(if on { Some(false) } else { None });
+    }
+
+    /// ⭐ Шов headless-прогона: обзор торговли — `(торговец, товаров на прилавке, монет у
+    /// выбранного бойца)`. `None` — торговля не открыта. Дешёвый способ сценарию проверить,
+    /// что клик «buy» правда списал монеты.
+    #[doc(hidden)]
+    pub fn debug_trade_overview(&self) -> Option<(usize, usize, i32)> {
+        Some((
+            self.trade_partner()?,
+            self.trade_counter.len(),
+            self.purse.amount(),
+        ))
+    }
+
+    /// ⭐ Шов headless-прогона: сколько товаров у ТЕКУЩЕЙ вкладки списка покупки
+    /// ([`Self::trade_tab_stock`]) и какой из них выбран. `(0, None)` — вкладка пуста.
+    #[doc(hidden)]
+    pub fn debug_trade_tab_stock(&self) -> (usize, Option<usize>) {
+        let stock = self.trade_tab_stock().len();
+        let selected = (self.screen_page < TRADE_TABS.len()).then_some(self.trade_selected);
+        (stock, selected)
+    }
+
+    /// ⭐ Шов headless-прогона: открыть торговлю с КОНКРЕТНЫМ телом — тот же
+    /// [`Self::open_trade_with`], что зовёт визитор торговца. Диагностика сценариев:
+    /// у торговца без товара прилавок откроется пустым.
+    #[doc(hidden)]
+    pub fn debug_open_trade_with(&mut self, trader: usize) {
+        self.open_trade_with(trader);
+    }
+
+    /// ⭐ Шов headless-прогона: строка открытого окна реплики ([`Self::say_line`]) — «диалог
+    /// открылся» для сценариев.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_say_line(&self) -> Option<&str> {
+        self.say_line()
+    }
+
+    /// ⭐ Шов headless-прогона: видим ли виджет открытого экрана (диагностика кликов:
+    /// hit_test невидимые виджеты не находит).
+    #[doc(hidden)]
+    pub fn debug_screen_widget_visible(&self, screen: &str, widget: &str) -> Option<bool> {
+        self.in_game_screens
+            .get(screen)?
+            .widget(widget)
+            .map(|found| found.visible)
+    }
+
+    /// ⭐ Шов headless-прогона: что видит пик под курсором после пересчёта менеджера при
+    /// кадре `width × height` — строкой «body N» / «hex N» / «nothing». Диагностика клика:
+    /// сценарий с кликом мимо видит ЧТО именно было под курсором.
+    #[doc(hidden)]
+    pub fn debug_cursor_pick_note(&mut self, width: i32, height: i32) -> String {
+        let (manager, kind) = self.debug_cursor_over_pick(width, height);
+        let pick = match &self.cursor_pick {
+            Some(pick::Pick::Body { id, .. }) => format!("body {id}"),
+            Some(pick @ pick::Pick::Hex { hex, .. }) => {
+                format!("hex {hex} point={:?}", pick.point())
+            }
+            Some(pick::Pick::Miss { .. }) | None => "nothing".to_owned(),
+        };
+        format!(
+            "{pick}; manager={manager:?} kind={kind:?} locked={} turn={} cursor={:?} frame={:?} \
+             armed={:?}",
+            self.player_input_locked(),
+            self.player_side_has_the_turn(),
+            self.cursor_screen,
+            self.frame_size,
+            self.armed_screen_button,
+        )
+    }
+
     /// ⭐ `N1f` test seam: счётчик вложенности рассылки на шине тела (`сущность+0x1C`).
     ///
     /// Вне рассылки он обязан быть `0`. Взведённый счётчик у живого тела значит, что рассылка
@@ -18196,6 +18622,18 @@ impl GameScene {
     /// показывает портрет погибшего бойца, разведкой не установлено; `R4c` этого не меняет ни в
     /// какую сторону, и запись расхождения остаётся за той задачей, которая это разведает.
     fn retire_dead_body(&mut self, index: usize, torn_apart: bool, killer: Option<usize>) {
+        // ⭐ Телеметрия headless-прогона: тело УМЕРЛО (дублирует шину `SOMEBODY_DIED` в
+        // одном словаре с выстрелами и ходьбой).
+        self.note_trace(
+            "death",
+            killer,
+            Some(index),
+            format!(
+                "victim={}",
+                self.try_body(index)
+                    .map_or("?", |placement| placement.sys_name.as_str())
+            ),
+        );
         // ⭐ **`N1`: три оповещения в том порядке, в каком их шлёт `sub_518BC0`** — `6` по шине
         // СУЩНОСТИ, `3` по шине МЕНЕДЖЕРА, стратегия гибели, `5` по шине сущности, снятие записи:
         //
@@ -21486,6 +21924,8 @@ impl GameScene {
         // The bodies are on the map; the picture catches up on the next frame.
         self.gpu = None;
         eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
+        // ⭐ Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
+        self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));
         placed
     }
 
@@ -21783,6 +22223,13 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// level load and has to replay the log on top ([`GameScene::replay_alignment_overrides`]).
     fn set_alignment(&mut self, a: &str, b: &str, relation: alignment::Relation) {
         self.alignment.set_relation(a, b, relation);
+        // ⭐ Телеметрия headless-прогона: ОТНОШЕНИЕ сменилось.
+        self.note_trace(
+            "relation",
+            None,
+            None,
+            format!("a={a} b={b} relation={relation:?}"),
+        );
         crate::logic::campaign::with(|campaign| campaign.push_alignment(a, b, relation));
         // ⭐ KDR-7 (N3): хвост `sub_577D30` — `if (a2 == "player") sub_577A20(this + 4, a3)`.
         // Писатель зовётся актом дважды (`(A,B)` и `(B,A)`), поэтому игроком может оказаться
@@ -23680,6 +24127,90 @@ pub struct BusDispatch {
     pub arg: EventArg,
     /// Кому дошло, по порядку списка; пусто — подписчиков на этот код не нашлось.
     pub delivered: Vec<ObserverId>,
+}
+
+/// Сколько последних событий держит шов телеметрии headless-прогона ([`GameScene::debug_drain_trace`]).
+///
+/// Гигиена порта, а не устройство оригинала: очередь дренируется прогонщиком КАЖДЫЙ шаг,
+/// поэтому глубина — это «сколько событий может случиться между двумя шагами сценария» с
+/// запасом; всплеск выстрелов по отряду в один кадр укладывается многократно.
+pub const TRACE_DEPTH: usize = 4096;
+
+/// Одно событие трассы игры — шов телеметрии headless-прогона (`kdr-harness`).
+///
+/// В отличие от [`BusDispatch`] (точная копия одной рассылки шины оригинала) это СОБСТВЕННЫЙ
+/// словарь порта: события «выстрел начат/пуля долетела/ход начался/тело умерло» в шинах есть
+/// не все, а прогонщику нужны они все в одном формате. `data` — уже готовая к печати строка
+/// «поле=значение» через пробел: словарь событий широкий, и отдельные структуры под каждый
+/// вид дали бы десяток вариантов почти пустого перечисления.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TraceEvent {
+    /// Сколько тиков (кадров логики) прожила сцена к моменту события.
+    pub tick: u64,
+    /// Секунды внутриигровых часов ([`GameScene::clock_seconds`]) на момент события.
+    pub seconds: f32,
+    /// Вид события: `shot_start` / `shot_hit` / `shot_done` / `walk_start` / `walk_end` /
+    /// `turn_start` / `turn_end` / `spawn` / `death` / `relation` / `screen`.
+    pub kind: String,
+    /// Кто действовал (номер тела), когда событие про одно действующее тело.
+    pub actor: Option<usize>,
+    /// На кого действовали (номер тела), когда есть вторая сторона.
+    pub target: Option<usize>,
+    /// Дополнительные поля строки «ключ=значение», видоспецифичные.
+    pub data: String,
+}
+
+/// Одно тело в снимке мира ([`GameScene::debug_snapshot`]) — шов headless-прогона.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BodySnapshot {
+    /// Номер тела в реестре (тот же, что у [`GameScene::body`]).
+    pub number: usize,
+    /// `sys_name` расстановки.
+    pub sys_name: String,
+    /// Отображаемое имя ([`PopulationPlacement::display_name`]).
+    pub display_name: String,
+    /// Текущий гекс.
+    pub hex: usize,
+    /// Команда (`team` расстановки: `player`/`enemy`/`civilian`/…).
+    pub team: String,
+    /// Подгруппа (`subteam` расстановки, например `police`).
+    pub subteam: String,
+    /// Сколько живых ОЗ сейчас (`None` — пула нет: торговец, техника).
+    pub hp: Option<i32>,
+    /// Предел ОЗ того же пула.
+    pub max_hp: Option<i32>,
+    /// Живой баланс ОД (`None` — ОД этому телу не считаются).
+    pub mp: Option<i32>,
+    /// Мертво ли тело ([`PopulationPlacement::is_gone`]).
+    pub is_gone: bool,
+    /// Цель ИИ прямо сейчас ([`GameScene::ai_target_for`]): ближайшее видимое враждебное тело.
+    /// `None` — целей нет.
+    pub target: Option<usize>,
+    /// Раздел расстановки: `People`/`Vehicles`/`Traders`.
+    pub section: String,
+    /// Скорость ходьбы, измеренная при загрузке (`None` — ходить не умеет).
+    pub walk_speed: Option<f32>,
+}
+
+/// Снимок мира для headless-прогона ([`GameScene::debug_snapshot`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorldSnapshot {
+    /// Все тела реестра по возрастанию номера, включая мёртвые ([`BodySnapshot::is_gone`]).
+    pub bodies: Vec<BodySnapshot>,
+    /// Позиция камеры в мире.
+    pub camera_position: [f32; 3],
+    /// Гекс под камерой, если он попадает в сетку.
+    pub camera_hex: Option<usize>,
+    /// Чей ход ([`GameScene::current_turn_side`]).
+    pub turn_side: Option<&'static str>,
+    /// Какой экран открыт поверх HUD ([`GameScene::current_screen`]).
+    pub screen: Option<&'static str>,
+    /// Кого выделил игрок.
+    pub selected: Option<usize>,
+    /// Номер тика, на котором снимок снят.
+    pub tick: u64,
+    /// Секунды внутриигровых часов на момент снимка.
+    pub seconds: f32,
 }
 
 /// ⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**
@@ -27401,6 +27932,9 @@ fn distance3(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 impl GpuScene for GameScene {
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
+        // ⭐ Телеметрия headless-прогона: номер тика растёт на КАЖДЫЙ кадр логики, до всяких
+        // ранних выходов, чтобы события и снимки имели монотонную ось времени.
+        self.trace_tick += 1;
         if let Some(error) = self.gpu_error.take() {
             self.captured = false;
             return SceneCmd::Switch(Self::diagnostic_node(
@@ -28572,6 +29106,14 @@ impl GpuScene for GameScene {
             CursorMode::Hidden
         }
     }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 }
 
 struct DiagnosticScene {
@@ -28626,6 +29168,14 @@ impl Scene for DiagnosticScene {
             0xFFFF_FFFF,
         );
         canvas
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
     }
 }
 

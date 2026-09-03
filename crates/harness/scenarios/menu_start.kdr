@@ -1,0 +1,15 @@
+# Меню: дойти до старта уровня синтетическими кликами по тем же hit-test'ам,
+# что и у живого окна (MainMenu -> «game» -> GameMenu -> «new» -> загрузка -> игра).
+
+launch -rngseed 4242 -nointro
+wait screen MainMenu timeout 600
+expect screen menu
+click ui game
+wait screen GameMenu timeout 300
+click ui new
+# Новая игра начинается с ролика episode1 (перекодирован) -- проматываем, как игрок.
+wait screen film timeout 100
+skip_film
+wait screen loading timeout 300
+wait screen game timeout 1800
+expect screen game
