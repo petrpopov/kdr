@@ -1,13 +1,16 @@
 //! Исполнение сценария шаг за шагом и отчёт прогона.
 //!
-//! Отчёты: `report.json` (шаги pass/fail, время, итог) и `trace.jsonl` (вся трасса игры) —
-//! всегда; PNG только по команде `screenshot`. Итог печатается в stdout по-русски.
+//! Отчёты: `report.json` (шаги pass/fail, время, итог), `report.html` (то же по-человечески,
+//! с контекстом провала) и `trace.jsonl` (вся трасса игры) — всегда; PNG только по команде
+//! `screenshot`. Итог печатается в stdout по-русски.
 use crate::dsl::{evaluate, Verdict};
 use crate::host::{Host, SceneId, SURFACE, TICK};
+use crate::html;
 use crate::json;
 use crate::scenario::{Cmd, Cond, ParseError, SandboxCmd, Scenario, Step};
 use kdgame::core::cli::LaunchOptions;
-use kdgame::level::scene::WorldSnapshot;
+use kdgame::level::scene::{TraceEvent, WorldSnapshot};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -19,6 +22,19 @@ pub struct StepOutcome {
     pub ok: bool,
     pub note: String,
     pub millis: u128,
+    /// Контекст провала: последние события трейса, состояние мира — для HTML-отчёта.
+    pub context: Option<StepContext>,
+}
+
+/// Что было в мире, когда шаг провалился, — человекочитаемо, для раскрытого блока отчёта.
+#[derive(Debug)]
+pub struct StepContext {
+    /// Последние события трейса по-человечески (тик, что случилось, кто).
+    pub trace_tail: Vec<String>,
+    /// Экран, ход, тела — таблица как у `dump bodies`.
+    pub world: Option<String>,
+    /// Исходная строка шага — подсказка подбирается по виду команды.
+    pub step_line: String,
 }
 
 /// Исход прогона сценария.
@@ -29,8 +45,12 @@ pub struct RunOutcome {
     pub ticks: u64,
     pub elapsed: Duration,
     pub steps: Vec<StepOutcome>,
+    /// Сколько шагов в сценарии всего — когда прогон остановился раньше (провал шага).
+    pub steps_planned: Option<usize>,
     /// Необработанная ошибка (не найден корень игры, файл не читается) — шагов могло не быть.
     pub fatal: Option<String>,
+    /// Сводка событий трейса по видам (`shot_start` → 4) — хвост HTML-отчёта.
+    pub event_counts: BTreeMap<String, usize>,
 }
 
 impl RunOutcome {
@@ -59,6 +79,12 @@ impl RunOutcome {
         }
         lines.join("\n")
     }
+
+    /// Первый провалившийся шаг — им бин подсказывает владельцу, где сломалось.
+    #[must_use]
+    pub fn first_failure(&self) -> Option<&StepOutcome> {
+        self.steps.iter().find(|step| !step.ok)
+    }
 }
 
 /// Запустить сценарий: boot игры, шаги, отчёты в `out_dir`.
@@ -74,35 +100,51 @@ pub fn run(text: &str, name: &str, out_dir: &Path) -> RunOutcome {
                 ticks: 0,
                 elapsed: started.elapsed(),
                 steps: Vec::new(),
+                steps_planned: None,
                 fatal: Some(error.to_string()),
+                event_counts: BTreeMap::new(),
             };
+            write_reports(out_dir, &outcome, &[], None);
             return outcome;
         }
     };
+    let rng_seed = rng_seed_of(&scenario);
     let mut host = match boot_host(&scenario) {
         Ok(host) => host,
         Err(error) => {
-            return RunOutcome {
+            let outcome = RunOutcome {
                 name: name.to_owned(),
                 ok: false,
                 ticks: 0,
                 elapsed: started.elapsed(),
                 steps: Vec::new(),
+                steps_planned: Some(scenario.steps.len()),
                 fatal: Some(error),
+                event_counts: BTreeMap::new(),
             };
+            write_reports(out_dir, &outcome, &[], rng_seed);
+            return outcome;
         }
     };
     let mut ok = true;
-    let fatal = None;
+    // Скорость семплирования ожиданий (`set_speed <n>`): проверять условия раз в n тиков.
+    // 1 = каждый тик, как и раньше; проверка условия — чистое чтение, мир не меняет.
+    let mut sample_every = 1u32;
     for step in &scenario.steps {
         let step_started = Instant::now();
-        let (step_ok, note) = execute_step(&mut host, step, out_dir);
+        let (step_ok, note) = execute_step(&mut host, step, out_dir, &mut sample_every);
+        let context = if step_ok {
+            None
+        } else {
+            Some(fail_context(&host, step))
+        };
         steps_out.push(StepOutcome {
             line_no: step.line_no,
             line: step.line.clone(),
             ok: step_ok,
             note,
             millis: step_started.elapsed().as_millis(),
+            context,
         });
         if !step_ok {
             ok = false;
@@ -115,27 +157,76 @@ pub fn run(text: &str, name: &str, out_dir: &Path) -> RunOutcome {
     }
     let ticks = host.ticks();
     let trace = host.trace().to_vec();
-    // Отчёты: report.json и trace.jsonl — всегда; это дёшево.
-    let _ = std::fs::create_dir_all(out_dir);
-    let report = build_report(
-        name,
-        ok,
-        ticks,
-        started.elapsed(),
-        &steps_out,
-        fatal.as_deref(),
-    );
-    let _ = std::fs::write(out_dir.join("report.json"), report);
-    let trace_text = trace_to_jsonl(&trace);
-    let _ = std::fs::write(out_dir.join("trace.jsonl"), trace_text);
-    RunOutcome {
+    let mut event_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for event in &trace {
+        *event_counts.entry(event.kind.clone()).or_default() += 1;
+    }
+    let outcome = RunOutcome {
         name: name.to_owned(),
         ok,
         ticks,
         elapsed: started.elapsed(),
         steps: steps_out,
-        fatal,
-    }
+        steps_planned: Some(scenario.steps.len()),
+        fatal: None,
+        event_counts,
+    };
+    write_reports(out_dir, &outcome, &trace, rng_seed);
+    outcome
+}
+
+/// Зерно RNG из флагов `launch` — для шапки отчёта (`-rngseed 7` → 7).
+fn rng_seed_of(scenario: &Scenario) -> Option<i64> {
+    let flags = scenario.steps.first().map(|step| &step.cmd)?;
+    let Cmd::Launch(flags) = flags else {
+        return None;
+    };
+    let index = flags.iter().position(|flag| flag == "-rngseed")?;
+    flags.get(index + 1)?.parse::<i64>().ok()
+}
+
+/// Записать все три отчёта прогона. Отчёты дёшевы, пишутся всегда.
+fn write_reports(
+    out_dir: &Path,
+    outcome: &RunOutcome,
+    trace: &[TraceEvent],
+    rng_seed: Option<i64>,
+) {
+    let _ = std::fs::create_dir_all(out_dir);
+    let _ = std::fs::write(out_dir.join("report.json"), report_json(outcome));
+    let _ = std::fs::write(
+        out_dir.join("report.html"),
+        html::report(outcome, rng_seed, &html::now_utc_string()),
+    );
+    let _ = std::fs::write(out_dir.join("trace.jsonl"), trace_to_jsonl(trace));
+}
+
+fn report_json(outcome: &RunOutcome) -> String {
+    let steps_json: Vec<String> = outcome
+        .steps
+        .iter()
+        .map(|step| {
+            json::object(&[
+                ("line", json::number(step.line_no as i64)),
+                ("command", json::string(&step.line)),
+                ("ok", json::boolean(step.ok)),
+                ("note", json::string(&step.note)),
+                ("millis", json::number(step.millis as i64)),
+            ])
+        })
+        .collect();
+    json::object(&[
+        ("scenario", json::string(&outcome.name)),
+        ("ok", json::boolean(outcome.ok)),
+        ("ticks", json::number(outcome.ticks as i64)),
+        ("millis", json::number(outcome.elapsed.as_millis() as i64)),
+        ("tick_millis", json::number(TICK.as_millis() as i64)),
+        (
+            "fatal",
+            json::optional(outcome.fatal.as_deref().map(json::string)),
+        ),
+        ("steps", json::array(&steps_json)),
+    ])
 }
 
 fn boot_host(scenario: &Scenario) -> Result<Host, String> {
@@ -166,9 +257,27 @@ fn boot_host(scenario: &Scenario) -> Result<Host, String> {
 }
 
 /// Выполнить один шаг. `(пройден, заметка)`.
-fn execute_step(host: &mut Host, step: &Step, out_dir: &Path) -> (bool, String) {
+///
+/// `sample_every` — период семплирования условий ожиданий в тиках (`set_speed <n>`):
+/// как часто (каждый `n`-й тик) пересчитывать условие `wait screen`/`wait until`.
+fn execute_step(
+    host: &mut Host,
+    step: &Step,
+    out_dir: &Path,
+    sample_every: &mut u32,
+) -> (bool, String) {
     match &step.cmd {
         Cmd::Launch(_) => (true, "игра запущена (boot без окна)".to_owned()),
+        Cmd::SetSpeed(n) => {
+            *sample_every = (*n).max(1);
+            (
+                true,
+                format!(
+                    "условия ожиданий проверяются раз в {} тиков (игровое время не меняется)",
+                    (*n).max(1)
+                ),
+            )
+        }
         Cmd::ClickUi(name) => click_ui(host, name),
         Cmd::ClickWorld(hex) => {
             let Some(point) = host.world_hex_to_screen(*hex) else {
@@ -233,14 +342,27 @@ fn execute_step(host: &mut Host, step: &Step, out_dir: &Path) -> (bool, String) 
             host.tick_n(*n);
             (
                 true,
-                format!("проглочено {n} тиков (всего {})", host.ticks()),
+                format!(
+                    "промотано {n} тиков (≈{:.1} с игрового времени, всего {})",
+                    f64::from(*n) * TICK.as_secs_f64(),
+                    host.ticks()
+                ),
             )
         }
         Cmd::WaitScreen { name, timeout } => {
             let mut used = 0u32;
             loop {
-                if let Verdict::Pass = evaluate(host, &Cond::Screen(name.clone())) {
-                    return (true, format!("экран `{name}` на тике {}", host.ticks()));
+                // Проверка условия — раз в `sample_every` тиков; на границе таймаута
+                // пересчитываем обязательно, чтобы не пропустить исполнение.
+                if used.is_multiple_of(*sample_every) || used >= *timeout {
+                    if let Verdict::Pass = evaluate(host, &Cond::Screen(name.clone())) {
+                        let waited = if used == 0 {
+                            format!("экран `{name}` уже открыт")
+                        } else {
+                            format!("дождались экрана `{name}` за {used} тиков")
+                        };
+                        return (true, format!("{waited} (тик {})", host.ticks()));
+                    }
                 }
                 if used >= *timeout || host.finished() {
                     return (
@@ -258,15 +380,15 @@ fn execute_step(host: &mut Host, step: &Step, out_dir: &Path) -> (bool, String) 
         Cmd::WaitUntil { cond, timeout } => {
             let mut used = 0u32;
             loop {
-                if let Verdict::Pass = evaluate(host, cond) {
-                    return (
-                        true,
-                        format!(
-                            "условие `{}` исполнлось на тике {}",
-                            cond_text(cond),
-                            host.ticks()
-                        ),
-                    );
+                if used.is_multiple_of(*sample_every) || used >= *timeout {
+                    if let Verdict::Pass = evaluate(host, cond) {
+                        let waited = if used == 0 {
+                            format!("условие `{}` уже исполнено", cond_text(cond))
+                        } else {
+                            format!("условие `{}` исполнилось за {used} тиков", cond_text(cond))
+                        };
+                        return (true, format!("{waited} (тик {})", host.ticks()));
+                    }
                 }
                 if used >= *timeout || host.finished() {
                     let why = match evaluate(host, cond) {
@@ -649,6 +771,33 @@ fn host_snapshot_number(game: &kdgame::level::scene::GameScene, name: &str) -> O
         .map(|placement| placement.number)
 }
 
+/// Контекст провала шага — для раскрытого блока HTML-отчёта: последние события трейса
+/// по-человечески, состояние мира (экран/ход/тела), подсказка по виду команды.
+fn fail_context(host: &Host, step: &Step) -> StepContext {
+    let snapshot = host.game().map(|game| game.debug_snapshot());
+    let snapshot_ref = snapshot.as_ref();
+    let trace_tail: Vec<String> = host
+        .trace()
+        .iter()
+        .rev()
+        .take(12)
+        .rev()
+        .map(|event| html::describe_event(event, snapshot_ref))
+        .collect();
+    let world = snapshot_ref.map(|snapshot| {
+        html::world_state_text(
+            snapshot,
+            &format!("{:?}", host.scene_id()),
+            snapshot.turn_side,
+        )
+    });
+    StepContext {
+        trace_tail,
+        world,
+        step_line: step.line.clone(),
+    }
+}
+
 fn cond_text(cond: &Cond) -> String {
     match cond {
         Cond::Screen(name) => format!("screen {name}"),
@@ -712,38 +861,7 @@ fn resolve_path(out_dir: &Path, path: &str) -> PathBuf {
     }
 }
 
-fn build_report(
-    name: &str,
-    ok: bool,
-    ticks: u64,
-    elapsed: Duration,
-    steps: &[StepOutcome],
-    fatal: Option<&str>,
-) -> String {
-    let steps_json: Vec<String> = steps
-        .iter()
-        .map(|step| {
-            json::object(&[
-                ("line", json::number(step.line_no as i64)),
-                ("command", json::string(&step.line)),
-                ("ok", json::boolean(step.ok)),
-                ("note", json::string(&step.note)),
-                ("millis", json::number(step.millis as i64)),
-            ])
-        })
-        .collect();
-    json::object(&[
-        ("scenario", json::string(name)),
-        ("ok", json::boolean(ok)),
-        ("ticks", json::number(ticks as i64)),
-        ("millis", json::number(elapsed.as_millis() as i64)),
-        ("tick_millis", json::number(TICK.as_millis() as i64)),
-        ("fatal", json::optional(fatal.map(json::string))),
-        ("steps", json::array(&steps_json)),
-    ])
-}
-
-fn trace_to_jsonl(trace: &[kdgame::level::scene::TraceEvent]) -> String {
+fn trace_to_jsonl(trace: &[TraceEvent]) -> String {
     let mut out = String::new();
     for event in trace {
         let line = json::object(&[

@@ -27,6 +27,11 @@ pub enum Cmd {
     Wheel(f32),
     /// `wait <n> ticks` — прокрутить `n` тиков логики.
     WaitTicks(u32),
+    /// `set_speed <n>` — проверять условия `wait screen`/`wait until` раз в `n` тиков
+    /// вместо каждого. Ускоряет прогоны ЧЕСТНО: тик тот же, dt тот же, порядок событий
+    /// тот же; реже опрашивается только наблюдатель (чистое чтение), точка «исполнилось»
+    /// определяется с точностью до `n` тиков.
+    SetSpeed(u32),
     /// `wait screen <имя> [timeout <n>]` — тикать, пока сцена/экран не станет `имя`.
     WaitScreen { name: String, timeout: u32 },
     /// `wait until <условие> [timeout <n>]` — тикать, пока условие не станет истиной.
@@ -327,6 +332,13 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
         "expect" => {
             let (cond, _used) = parse_cond(rest)?;
             Ok(Cmd::Expect(cond))
+        }
+        "set_speed" => {
+            let n = parse_u32(rest.first())?;
+            if n == 0 {
+                return Err("скорость — целое >= 1 (1 = проверять каждый тик)".to_owned());
+            }
+            Ok(Cmd::SetSpeed(n))
         }
         "sandbox" => {
             let (kind, args) = rest.split_first().ok_or("sandbox жду команду")?;
@@ -880,6 +892,13 @@ mod tests {
                 timeout: 900,
             }
         );
+    }
+
+    #[test]
+    fn set_speed_parses_and_rejects_zero() {
+        assert_eq!(parse_one("set_speed 10"), Cmd::SetSpeed(10));
+        assert!(parse("set_speed 0").is_err(), "ноль запрещён");
+        assert!(parse("set_speed много").is_err());
     }
 
     #[test]

@@ -11,7 +11,9 @@
 //! * [`host`] — headless-хост: загрузка игры без окна (boot как `shell::app::run`, но
 //!   со своим циклом), инжект ввода, снимок мира, скриншоты;
 //! * [`dsl`] — вычисление условий `expect`/`wait until` над снапшотом и трассой;
-//! * [`runner`] — исполнение сценария шаг за шагом, отчёт `report.json` + `trace.jsonl`;
+//! * [`runner`] — исполнение сценария шаг за шагом, отчёт `report.json` + `report.html` +
+//!   `trace.jsonl`;
+//! * [`html`] — человекочитаемые отчёты: `report.html` прогона и сводный `index.html`;
 //! * [`json`] — минимальный писатель JSON (в workspace нет serde, и тащить его ради
 //!   двух файлов отчёта незачем).
 //!
@@ -22,6 +24,7 @@
 //! ```
 pub mod dsl;
 pub mod host;
+pub mod html;
 pub mod json;
 pub mod runner;
 pub mod scenario;
