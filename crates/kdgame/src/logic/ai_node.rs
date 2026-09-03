@@ -445,11 +445,12 @@ impl LeafNode {
     /// sometimes charges -- `docs/audit/recon-hex-comparators.md` §8, which closed the question its
     /// own first pass left open.
     ///
-    /// ⚠️ **The `Fixed` answer is currently unreachable in this port, and that is a gap in the
-    /// TARGETING, not here.** A leaf only ever attacks what its own vision found
-    /// (`level::scene::GameScene::ai_target_for`); the group's report reaches a body as a CELL
-    /// (`PopulationPlacement::reported_enemy_at`, which only `AssaultNode`'s pursuit reads) and
-    /// never as a target to shoot at. Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    /// ⭐ **KDR-7 (N3): the `Fixed` branch is reachable.** The group's answer is `sub_5B4AC0`
+    /// (`level::scene::GameScene::group_visible_hostiles`), asked in `thinkBase`'s own branch
+    /// order -- only when the body's own vision found nothing -- and its first number then FEEDS
+    /// the body a target (`Sensed::group_spotted_enemy`, `GameScene::sense`). ⚠️ Which member of
+    /// the set the engine hands the body was not read; the port hands the FIRST (the set's own
+    /// ascending order). Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     #[must_use]
     pub const fn comparator_kind(saw_enemy_himself: bool) -> HexComparatorKind {
         if saw_enemy_himself {

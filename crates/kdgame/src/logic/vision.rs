@@ -12,8 +12,10 @@
 //! why [`body_visible`] is likewise a pure, stateless query rather than something this crate caches
 //! turn to turn. A "team sees target if ANY member of the team sees it" aggregator exists in the
 //! original as a separate layer on top of this one; this module only reproduces the
-//! observer-to-target primitive, not that aggregation (no live squad-wide visibility feature exists
-//! in this port yet).
+//! observer-to-target primitive, and the one aggregation the port carries lives at its CONSUMER:
+//! `level::scene::GameScene::group_visible_hostiles` (KDR-7, `sub_5B4AC0` -- the AI's own
+//! "what does my subteam see"), which loops this primitive over the group's members. No live
+//! fog/cache exists behind either layer, in the port or (as a stored grid) in the original.
 //!
 //! # The order of checks, and why box-reject comes before the real circle
 //!

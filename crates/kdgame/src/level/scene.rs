@@ -13179,6 +13179,106 @@ impl GameScene {
         }
     }
 
+    /// ⭐ **KDR-7 (N3): общий обход подкоманды** — то, что у оригинала делают три обхода
+    /// `(0x700, 0x0A, 0x3B0000)`: `sub_577A20` (`[ДИЗ 0x577A4B]`), `sub_5B4AC0`
+    /// (`[ДИЗ 0x5B4ACC]`) и `sub_5B5E50` (`[ДИЗ 0x5B5FDB..0x5B5FF2]` — все три перепроверены).
+    ///
+    /// Три несущих свойства, каждое — от инструкции:
+    ///
+    /// 1. **маска вида не сужается** (`0x700` = «не сужать»), сторона — `0x0A` ПОБИТОВО;
+    /// 2. **сторона перепроверяется байтом** — «ровно `2` или ровно `8`» (`sub_516670`, у
+    ///    `sub_5B5E50` это `[ДИЗ 0x5B6084: cmp eax, 8]` и `[ДИЗ 0x5B6090: cmp eax, 2]`): маска
+    ///    пропускает и комбинированные байты (`2|8`), точное равенство — нет. Байт читается из
+    ///    СЛОВА записи — того же, к которому применена маска: носитель, принявший сторону
+    ///    пассажира при посадке (`board_carrier`), под обход попадает, хотя строка
+    ///    [`PopulationPlacement::team`] у него прежняя;
+    /// 3. **пустая подкоманда = объекта нет** — у оригинала запись без `CommonAIContext`
+    ///    (`ctx == 0`) пропускается до всякого сравнения; в порту это пустая строка
+    ///    [`PopulationPlacement::subteam`]. Пустая запись не совпадает НИ С КАКИМ именем, включая
+    ///    пустое: у оригинала имя контекста пустым не бывает никогда (контекст создаётся только
+    ///    для непустой колонки `subteam`).
+    ///
+    /// Мёртвых сверх маски обход НЕ фильтрует — как у оригинала: третья маска `0x3B0000` бит
+    /// смерти не содержит, и ни один из трёх обходов дополнительной проверки не делает.
+    #[must_use]
+    fn subteam_walk(&self, name: &str) -> Vec<usize> {
+        self.entities
+            .walk(
+                registry::ANY_KIND,
+                u32::from(registry::TEAM_ENEMY | registry::TEAM_CIVILIAN),
+                registry::ANY_PLACE,
+            )
+            .filter(|(_, entry)| {
+                matches!(
+                    entry.word().team(),
+                    registry::TEAM_ENEMY | registry::TEAM_CIVILIAN
+                )
+            })
+            .filter(|(_, entry)| {
+                let subteam = &entry.payload().placement().subteam;
+                !subteam.is_empty() && subteam == name
+            })
+            .map(|(number, _)| number)
+            .collect()
+    }
+
+    /// ⭐ **KDR-7 (N3): `sub_5B4AC0` — «кого видит подкоманда с именем `name`»**: номера целей,
+    /// по числу которых оригинал отвечает «непусто» (`a2[1] != 0`); здесь — само множество,
+    /// по возрастанию номера, как у оригинала лежит в упорядоченном множестве (`sub_576700`
+    /// вставляет в `std::set`).
+    ///
+    /// Фильтр — сторона ровно `2`/`8` + имя подкоманды ([`Self::subteam_walk`]); для каждой
+    /// сущности группы берётся то, что ОНА видит, и каждая цель проходит `sub_5767A0`
+    /// «враждебна наблюдателю» — [`Self::hostile_between`] с тем же направлением
+    /// (наблюдатель — субъект).
+    ///
+    /// ⚠️ «Кого видит» у оригинала читается из матрицы видимости `dword_70FE60`, у порта —
+    /// живой запрос ([`Self::visible_targets`]); расхождение уже записано в
+    /// `oracle/KNOWN_DIVERGENCES.md` (та же статья, что у [`Self::recompute_alert_stances`]).
+    #[must_use]
+    fn group_visible_hostiles(&self, name: &str) -> Vec<usize> {
+        let mut spotted: Vec<usize> = Vec::new();
+        for member in self.subteam_walk(name) {
+            let Some(targets) =
+                self.visible_targets(member, |other| self.hostile_between(member, other))
+            else {
+                continue;
+            };
+            spotted.extend(targets);
+        }
+        spotted.sort_unstable();
+        spotted.dedup();
+        spotted
+    }
+
+    /// ⭐ **KDR-7 (N3): `sub_577A20` — «отношение ИГРОКА к подкоманде изменилось».**
+    ///
+    /// У оригинала это хвост `sub_577D30` (писателя отношений): `if (a2 == "player")
+    /// sub_577A20(this + 4, a3)` — рассылка идёт только когда одна из двух сторон акта
+    /// `alignment` — игрок. Акт зовёт писателя ДВАЖДЫ (`(A,B)` и `(B,A)`,
+    /// [`Alignment::set_relation`]), поэтому здесь проверяются ОБА имени на `"player"`, и
+    /// рассылка уходит группе ВТОРОГО имени.
+    ///
+    /// Тело `sub_577A20` делает две вещи, и переносится только вторая:
+    ///
+    /// 1. ⛔ **обход слушателей менеджера отношений** («пересчитай сущность номер N», слот `0`
+    ///    приёмника) — у порта слушателей нет: `EnemyDetector` не перенесён, и пересчитывать
+    ///    нечего;
+    /// 2. ✅ **оповещение `0x23` каждой сущности группы** —
+    ///    `[ДИЗ 0x577B45: push 0x23; push 0; call 0x518ba0]`
+    ///    ([`EntityEvent::FACTION_LABEL_REPAINT`]), здесь — штатная рассылка по шине
+    ///    сущности ([`Self::dispatch_entity_event`]).
+    ///
+    /// ⚠️ **Честно: видимого эффекта у порта это событие не даёт** — подписчика на `0x23` нет,
+    /// а цвет подписи считается каждым кадром по живым данным. Смысл переноса — живая точка
+    /// входа: событие доходит ровно до тех записей, до которых доходило у оригинала, и будущий
+    /// подписчик (`GraphEntity`, `case 35`) ляжет на готовую рассылку.
+    fn notify_player_relation_changed(&mut self, name: &str) {
+        for number in self.subteam_walk(name) {
+            self.dispatch_entity_event(number, EntityEvent::FACTION_LABEL_REPAINT, EventArg::None);
+        }
+    }
+
     /// ⭐ **`R7`: `sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки уровня.**
     ///
     /// `[ДИЗ 0x50DBC9..0x50DC0C]`:
@@ -15660,6 +15760,81 @@ impl GameScene {
     /// * **Armour is not applied**, which is [`crate::logic::blast::BlastTarget`]'s own recorded
     ///   assumption, not a shortcut taken here.
     ///
+    /// ⭐ **KDR-7 (N3): `sub_5B5E50` — «безопасен ли бросок предмета в точку»**, вопрос акта
+    /// атаки ИИ (`sub_5B6E20`) перед созданием `ThrowActivity`. Порядок шагов — по адресам:
+    ///
+    /// 1. **радиус** — `sub_537850` начинки ПРЕДМЕТА (`[fld dword ptr [ecx + 0x80]]`, колонка
+    ///    `range` файла `grenades.txt` — та же, что [`crate::logic::explosion::Blast::from_grenade`]
+    ///    берёт для взрыва), и ТОЛЬКО у человека: слот 5 таблицы нечеловека возвращает `0`
+    ///    (`[ДИЗ 0x5B5E9D..0x5B5EA2]`), и радиус остаётся `0.0` — ни одна проверка расстояния
+    ///    ниже не срабатывает. В порту «человек» — [`PopulationPlacement::role`] (`None` у
+    ///    техники и торговцев); `item_range` подаёт вызывающий — у оригинала он точно так же
+    ///    получает предмет (`a2`) от акта атаки и читает из него готовое слово; шов чтения —
+    ///    [`AiWorld::fire`].
+    /// 2. **×1.2 в ДВОЙНОЙ точности** — `[ДАН 0x697C08]` = `33 33 33 33 33 33 F3 3F` = `double
+    ///    1.2`; `[ДИЗ 0x5B5EB6..0x5B5ECA]`: `cvtps2pd` → `mulsd` → `cvtpd2ps`. Не `f32 * 1.2f32`:
+    ///    на `1.5` пути расходятся (`1.8` против `1.8000001`), и это закреплено тестом;
+    /// 3. **самозапрет** — отказ, когда радиус СТРОГО больше дистанции(я, точка):
+    ///    `[ДИЗ 0x5B5F14..0x5B5F21]` `comiss xmm1, xmm0` (радиус, расстояние) / `jbe` дальше /
+    ///    `xor al, al`. Равенство бросок разрешает;
+    /// 4. **пустое имя подкоманды актора — сразу «можно»**: имя заполняется ПОСЛЕ самозапрета
+    ///    (`[ДИЗ 0x5B5F64..0x5B5F94]`) и только у стороны `2`/`8` с контекстом; осталось пустым —
+    ///    обход не запускается вовсе. Игрок (сторона `4`) всегда проходит здесь;
+    /// 5. **обход подкоманды** ([`Self::subteam_walk`], тот же `(0x700, 0x0A, 0x3B0000)`):
+    ///    сосед ближе радиуса от ТОЧКИ (тот же строгий `comiss`, `[ДИЗ 0x5B606B]`) и сторона
+    ///    соседа ровно `8` или ровно `2` (`[ДИЗ 0x5B6084]`, `[ДИЗ 0x5B6090]`) — отказ.
+    ///
+    /// ⛔ **ДЕФЕКТ ОРИГИНАЛА ПЕРЕНЕСЁН БУКВАЛЬНО.** `[ДИЗ 0x5B6070]` `mov ecx, ebx` — в теле
+    /// обхода контекст берётся у `ebx`, а это САМ БРОСАЮЩИЙ (`a1`), не сосед: `[ПСК]`
+    /// `sub_403F70(v35, имя)` сравнивает имя подкоманды актора С САМИМ СОБОЙ, и имя соседа не
+    /// читается никогда. Фактическое правило: **рядом с точкой любая сущность стороны `2`/`8`
+    /// запрещает бросок**, чьей бы подкомандой она ни была. «Исправленная» версия (сравнение с
+    /// именем соседа) — другой закон, и тест на ней краснеет
+    /// (`a_nearby_civilian_of_another_faction_forbids_the_ai_throw`).
+    ///
+    /// Запись с пустым слотом реестра у оригинала читала бы нулевой указатель
+    /// (`docs/audit/2026-08-24-registry-05-ai-team-byte.md` §9.2) — невыносимое; здесь тихое
+    /// «можно», решение порта.
+    #[must_use]
+    fn throw_is_safe(&self, thrower: usize, item_range: f32, point: [f32; 3]) -> bool {
+        let Some(placement) = self.try_body(thrower) else {
+            return true;
+        };
+        // 1. радиус: человек — из начинки предмета, не человек — 0.0.
+        let raw_radius = if placement.role.is_some() {
+            item_range
+        } else {
+            0.0
+        };
+        // 2. ×1.2 в двойной точности, результат обратно в `float`.
+        let radius = (f64::from(raw_radius) * 1.2) as f32;
+        // 3. самозапрет: радиус СТРОГО больше дистанции(я, точка).
+        if radius > distance3(placement.position, point) {
+            return false;
+        }
+        // 4. пустое имя подкоманды — объекта нет, обход не запускается.
+        if placement.subteam.is_empty() {
+            return true;
+        }
+        // 5. обход: сосед ближе радиуса от ТОЧКИ и стороны `2`/`8` — отказ. Сравнения имён здесь
+        // НЕТ: у оригинала оно сравнивает имя актора с самим собой (дефект, дока выше).
+        for (_, entry) in self.entities.walk(
+            registry::ANY_KIND,
+            u32::from(registry::TEAM_ENEMY | registry::TEAM_CIVILIAN),
+            registry::ANY_PLACE,
+        ) {
+            if radius > distance3(entry.payload().placement().position, point)
+                && matches!(
+                    entry.word().team(),
+                    registry::TEAM_ENEMY | registry::TEAM_CIVILIAN
+                )
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Returns `false` when nothing was thrown: no `unit_inv.txt`, a dead thrower, no throwable
     /// active item, no `people.txt` stats to throw with, or the point out of reach.
     fn throw_between(&mut self, thrower_index: usize, aim: [f32; 3]) -> bool {
@@ -21609,6 +21784,16 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn set_alignment(&mut self, a: &str, b: &str, relation: alignment::Relation) {
         self.alignment.set_relation(a, b, relation);
         crate::logic::campaign::with(|campaign| campaign.push_alignment(a, b, relation));
+        // ⭐ KDR-7 (N3): хвост `sub_577D30` — `if (a2 == "player") sub_577A20(this + 4, a3)`.
+        // Писатель зовётся актом дважды (`(A,B)` и `(B,A)`), поэтому игроком может оказаться
+        // любое из двух имён; рассылка уходит группе ВТОРОГО — разбор в
+        // [`Self::notify_player_relation_changed`].
+        if a == alignment::PLAYER_FACTION {
+            self.notify_player_relation_changed(b);
+        }
+        if b == alignment::PLAYER_FACTION {
+            self.notify_player_relation_changed(a);
+        }
         eprintln!(
             "kdr level {}: alignment({a},{b},{relation:?})",
             self.level_name
@@ -26619,7 +26804,21 @@ impl AiWorld for GameScene {
         };
         // M9: a vehicle's gun is its `tech.txt` row, not something in its hands.
         let has_usable_weapon = Self::body_weapon(placement, &self.item_tables).is_some();
-        let target = self.ai_target_for(body);
+        let own_target = self.ai_target_for(body);
+        // ⭐ KDR-7 (N3): `sub_5B4AC0` -- the GROUP's visible-enemy set, asked in `thinkBase`'s own
+        // branch order (only when the body's own set came back empty) and, on a hit, feeding the
+        // body its target: the set holds entity numbers, and `FixedEnemyNode::thinkBase` engages
+        // one of them like any other enemy (`sub_5B6130`'s range gate and all). The FIRST number
+        // is the set's own iteration order (`std::set`, ascending); which of them the engine hands
+        // the body was not read -- recorded in `oracle/KNOWN_DIVERGENCES.md`.
+        let group_target = if own_target.is_none() && !placement.subteam.is_empty() {
+            self.group_visible_hostiles(&placement.subteam)
+                .into_iter()
+                .next()
+        } else {
+            None
+        };
+        let target = own_target.or(group_target);
         ai_turn::Sensed {
             // ANY body walking blocks the whole side's frame: this port has one mover, not a queue
             // (`ActiveMovement`'s own doc), and the original shows AI moves one at a time anyway.
@@ -26677,6 +26876,9 @@ impl AiWorld for GameScene {
             // them on the body.
             shot_at: placement.shot_at_from.is_some(),
             enemy_reported: placement.reported_enemy_at.is_some(),
+            // KDR-7 (N3): whose report `target` carries, when it came from the group -- see the
+            // group question at the top of this method and `Sensed::group_spotted_enemy`.
+            group_spotted_enemy: group_target.is_some(),
             // M11: `thinkAttack`'s `+84/+88`, which becomes the cell an assault body chases the
             // moment its target is gone. Without it the chase would have nowhere to go.
             target_hex: target.and_then(|target| self.body_hex(target)),
@@ -26734,6 +26936,33 @@ impl AiWorld for GameScene {
     }
 
     fn fire(&mut self, body: usize, target: usize) -> bool {
+        // ⭐ KDR-7 (N3): подветка броска акта атаки ИИ `sub_5B6E20` — перед созданием
+        // `ThrowActivity` он спрашивает `sub_5B5E50` «безопасен ли бросок»
+        // ([`Self::throw_is_safe`]; у оригинала вызывающий ровно один), подавая предмет, который
+        // сам уже достал. Отказ не бросает — `false`, и машина листает остальные действия кадра.
+        // Дверь ИИ нарочно, а не общий [`Self::fire_between`]: путь игрока (`sub_567EE0`) этой
+        // проверки не делает. Предмет без строки `grenades.txt` (камера/щит проходят ту же маску)
+        // вопроса не получает вовсе — радиуса у порта для него нет, и он отражён в доке
+        // [`Self::throw_is_safe`].
+        let item_range = self
+            .try_body(body)
+            .and_then(|placement| {
+                Self::throw_item_slot_of(placement).and_then(|slot| placement.inventory.slot(slot))
+            })
+            .and_then(|item| item.grenade(&self.item_tables))
+            .map(|grenade| grenade.range as f32);
+        if let Some(item_range) = item_range {
+            if let Some(aim) = self.body_aim_point(target) {
+                if !self.throw_is_safe(body, item_range, aim) {
+                    eprintln!(
+                        "kdr level {}: body {body} will not throw at {aim:?}: the blast would \
+                         catch the group or a civilian",
+                        self.level_name
+                    );
+                    return false;
+                }
+            }
+        }
         self.fire_between(body, target)
     }
 
@@ -36795,11 +37024,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     scene.current_turn_side()
                 );
             }
+            // ⭐ KDR-7: сработавшая реакция группы («моя команда засекла врага») выводит по
+            // игроку целый гарнизон, и за 8 ходов он теперь может погибнуть НАСМЕРТЬ -- номер
+            // выбывшего тела снимается с карты (`forget_body_number`), и `body(1)` паникует бы.
+            // «Тела нет» -- усиленная форма «в него попали»: бой засчитан.
             after = scene
-                .body(player_body)
-                .health
-                .expect("a person has an HP pool")
-                .current;
+                .try_body(player_body)
+                .and_then(|placement| placement.health)
+                .map_or(0, |health| health.current);
             if after < before {
                 break;
             }
@@ -39609,6 +39841,404 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             checked_observer_side,
             "no shipped pair in {LEVELS:?} changes visibility when the OBSERVER crouches -- the \
              test proved nothing and must not pass"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // KDR-7 (N3): три обхода реестра маской `0x0A` -- «кем игрок не командует».
+    // Первоисточник: `docs/audit/2026-08-24-registry-05-ai-team-byte.md` §3-5.
+    // -----------------------------------------------------------------------------------------
+
+    /// Чья подкоманда на `h_house` вообще есть, -- общий хвост для трёх проверок ниже.
+    fn a_subteam_of(scene: &GameScene) -> (usize, String) {
+        scene
+            .bodies()
+            .find(|(_, placement)| !placement.subteam.is_empty())
+            .map(|(number, placement)| (number, placement.subteam.clone()))
+            .expect("на h_house должна найтись запись с непустой подкомандой")
+    }
+
+    /// Отвести все тела, кроме двух рабочих, подальше от сцены броска -- `throw_is_safe` читает
+    /// ТОЛЬКО позиции, слова записей и подкоманды, так что телепорт ничему другому не мешает.
+    fn clear_the_stage(scene: &mut GameScene, keep: &[usize]) {
+        let numbers: Vec<usize> = scene.bodies().map(|(number, _)| number).collect();
+        for number in numbers {
+            if !keep.contains(&number) {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "номер записи в позиции-заглушке: точность не играет роли"
+                )]
+                let x = -500.0 - number as f32;
+                scene.body_mut(number).position = [x, 0.0, 0.0];
+            }
+        }
+    }
+
+    /// KI-общий: обход выдаёт записи группы по имени, перепроверяя байт стороны.
+    #[test]
+    fn the_subteam_walk_selects_exact_side_bytes_of_the_named_group_only() {
+        let Some(scene) = real_h_house() else {
+            return;
+        };
+        let (seed, name) = a_subteam_of(&scene);
+        let group = scene.subteam_walk(&name);
+        assert!(group.contains(&seed), "само тело группы обход потерял");
+        for number in &group {
+            let placement = scene.body(*number);
+            assert_eq!(placement.subteam, name);
+            assert!(
+                matches!(
+                    turn::side_of_team(&placement.team),
+                    Some(turn::Side::Enemy | turn::Side::Civilian)
+                ),
+                "в обход попала сторона, которой маска 0x0A не владеет"
+            );
+        }
+        // (мутация б): пустая подкоманда -- «объекта нет», она не совпадает НИ С КАКИМ именем,
+        // включая пустое. У оригинала это `ctx == 0`, и имя контекста пустым не бывает.
+        assert!(
+            scene.bodies().any(|(_, placement)| {
+                matches!(
+                    turn::side_of_team(&placement.team),
+                    Some(turn::Side::Enemy | turn::Side::Civilian)
+                ) && placement.subteam.is_empty()
+            }),
+            "на h_house должно быть тело стороны 2/8 без подкоманды (subteam none в ai.txt)"
+        );
+        assert!(
+            scene.subteam_walk("").is_empty(),
+            "пустое имя выдало тело с пустой подкомандой: пропуск `ctx == 0` потерян"
+        );
+    }
+
+    /// (мутация г): точное равенство байта, а не только маска. Комбинированный байт `2|8`
+    /// проходит маску `0x0A`, но не равенство; унаследованная при посадке сторона живёт в СЛОВЕ
+    /// записи (строка `team` её не отражает, `board_carrier`'s own doc) -- и обход читает слово.
+    #[test]
+    fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (seed, name) = a_subteam_of(&scene);
+        let original = scene
+            .entities
+            .entry(seed)
+            .map(|entry| entry.word().team())
+            .expect("запись с подкомандой живёт в реестре");
+        // Комбинированный байт: маска пропускает, перепроверка -- нет.
+        scene.entities.set_team(seed, 0x0A);
+        assert!(
+            !scene.subteam_walk(&name).contains(&seed),
+            "байт 0x0A прошёл обход: перепроверки «ровно 2 или ровно 8» нет"
+        );
+        // Ровно CIVILIAN -- возвращается, ЧЕМ БЫ ни была строка team: проверка читает слово.
+        scene.entities.set_team(seed, registry::TEAM_CIVILIAN);
+        assert!(scene.subteam_walk(&name).contains(&seed));
+        scene.entities.set_team(seed, original);
+    }
+
+    /// KI-2: `sub_5B4AC0` -- «моя команда засекла врага». Один член группы видит врага -- группа
+    /// отвечает; тело БЕЗ собственной цели получает цель группы (ветка `Fixed` компаратора,
+    /// `LeafNode::comparator_kind(false)`), тело со своей -- свою (ветка `Assault`).
+    #[test]
+    fn the_group_answers_when_one_member_spots_the_enemy() {
+        let Some(from) = real_h_house() else {
+            return;
+        };
+        let mut scene = GameScene::load_arriving(
+            Rc::new(Assets::new(game_dir())),
+            "police_dept",
+            Incoming {
+                squad: from.squad().clone(),
+                landing_point: Some(1),
+                camera_pose: None,
+                rng: None,
+            },
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("police_dept must load as an arrival destination");
+        // Видимость строим сами: на свежей загрузке просветов к высадке может не быть ни у
+        // кого (стрельба `an_enemy_turn_shoots_the_player` начинается после подхода). Ставим
+        // тело игрока вплотную к врагу -- юнит в сторону, глубоко внутри внутреннего радиуса
+        // обзора, где конус и стены не спрашиваются.
+        let (spotter, name) = scene
+            .bodies()
+            .find(|(_, placement)| {
+                matches!(
+                    turn::side_of_team(&placement.team),
+                    Some(turn::Side::Enemy | turn::Side::Civilian)
+                ) && !placement.subteam.is_empty()
+            })
+            .map(|(number, placement)| (number, placement.subteam.clone()))
+            .expect("на police_dept должен найтись враг с подкомандой");
+        let target = scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number != spotter
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+            })
+            .map(|(number, _)| number)
+            .expect("высадка должна привезти тело игрока");
+        let here = scene.body(spotter).position;
+        scene.body_mut(target).position = [here[0] + 1.0, here[1], here[2]];
+        assert!(
+            scene.sees_any_matching(spotter, |other| scene.hostile_between(spotter, other)),
+            "враг в упор не видит игрока: вопрос видимости разошёлся"
+        );
+        let group = scene.group_visible_hostiles(&name);
+        assert!(
+            group.contains(&target),
+            "группа {name} не доложила цель, которую видит её член {spotter}"
+        );
+
+        // Тело той же группы без собственной цели получает ЦЕЛЬ ГРУППЫ -- и это ветка `Fixed`.
+        let fed = scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number != spotter
+                    && placement.subteam == name
+                    && scene.ai_target_for(*number).is_none()
+            })
+            .map(|(number, _)| number)
+            .expect("в той же группе должен найтись боец без собственной цели");
+        let sensed = scene.sense(fed);
+        assert!(
+            sensed.group_spotted_enemy,
+            "цель группы не доложили телу без собственной цели"
+        );
+        assert_eq!(
+            sensed.target,
+            group.first().copied(),
+            "тело получило не первую цель группы (порядок множества)"
+        );
+        // ...а видевший сам держит СВОЮ цель -- ветка `Assault`.
+        let own = scene.sense(spotter);
+        assert!(!own.group_spotted_enemy);
+        assert_eq!(own.target, scene.ai_target_for(spotter));
+        assert!(own.target.is_some());
+    }
+
+    /// (мутация д) при том же KI-2: группа, НЕ ВРАЖДЕБНАЯ виденному, ничего не докладывает --
+    /// без фильтра `sub_5767A0` («враждебна наблюдателю») обход доложил бы первого же видимого.
+    #[test]
+    fn the_group_answer_filters_out_everybody_nobody_is_hostile_to() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Два тела, которые ВИДЯТ друг друга, получают ОДНУ (выдуманную для проверки) фракцию,
+        // ни с кем не враждебную: видимость есть, враждебности нет -- группа молчит.
+        let pair: [usize; 2] = {
+            let mut pair = None;
+            for (a, _) in scene.bodies() {
+                let Some(seen) = scene.visible_bodies_matching(a, |b| b != a) else {
+                    continue;
+                };
+                if let Some(&first) = seen.first() {
+                    pair = Some([a, first]);
+                    break;
+                }
+            }
+            pair.expect("на h_house должна найтись пара видящих друг друга тел")
+        };
+        for number in &pair {
+            scene.entities.set_team(*number, registry::TEAM_ENEMY);
+            scene.body_mut(*number).subteam = "no_such_faction".to_owned();
+        }
+        let seen = pair[1];
+        assert!(
+            scene.sees_any_matching(pair[0], |other| other == seen),
+            "пара потеряла видимость после смены подкоманд"
+        );
+        assert!(
+            scene.group_visible_hostiles("no_such_faction").is_empty(),
+            "группа доложила видимого, к которому она не враждебна: фильтр sub_5767A0 потерян"
+        );
+    }
+
+    /// KI-1: `sub_577A20` -- смена отношения ИГРОКА к группе уходит всем сущностям группы
+    /// оповещением `0x23` по их собственным шинам; смена между чужими фракциями не шлёт ничего.
+    #[test]
+    fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (_, name) = a_subteam_of(&scene);
+        let group = scene.subteam_walk(&name);
+        assert!(!group.is_empty());
+        scene.debug_drain_bus_log();
+        scene.set_alignment(alignment::PLAYER_FACTION, &name, alignment::Relation::Enemy);
+        let mut repaints: Vec<usize> = scene
+            .debug_drain_bus_log()
+            .iter()
+            .filter(|dispatch| {
+                dispatch.bus == BusKind::Entity
+                    && dispatch.code == EntityEvent::FACTION_LABEL_REPAINT.raw()
+            })
+            .map(|dispatch| dispatch.sender.expect("у шины сущности есть отправитель"))
+            .collect();
+        repaints.sort_unstable();
+        let mut expected = group;
+        expected.sort_unstable();
+        assert_eq!(
+            repaints, expected,
+            "оповещение 0x23 дошло не ровно до группы {name}"
+        );
+
+        // Смена между ДВУМЯ ЧУЖИМИ фракциями игрока не трогает: хвост `sub_577D30` срабатывает
+        // только на `"player"`.
+        scene.debug_drain_bus_log();
+        scene.set_alignment("samlee", "bar_guard", alignment::Relation::Enemy);
+        assert!(
+            scene
+                .debug_drain_bus_log()
+                .iter()
+                .all(|dispatch| dispatch.code != EntityEvent::FACTION_LABEL_REPAINT.raw()),
+            "чужая смена отношения разослала 0x23"
+        );
+    }
+
+    /// KI-3: `sub_5B5E50` -- «безопасен ли бросок». Дефект оригинала перенесён БУКВАЛЬНО:
+    /// сосед стороны 2/8 ближе радиуса×1.2 от ТОЧКИ запрещает бросок, чьей бы подкомандой он ни
+    /// был (имя актора сравнивается с самим собой, `[ДИЗ 0x5B6070]`); равенство радиуса и
+    /// расстояния бросок разрешает (строгий знак, `[ДИЗ 0x5B5F1C]`); ×1.2 в двойной точности
+    /// (`[ДАН 0x697C08]`); пустая подкоманда актора -- сразу «можно»; нечеловек -- радиус 0.0.
+    #[test]
+    fn the_ai_throw_safety_reproduces_the_original_defect() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let thrower = scene
+            .bodies()
+            .find(|(_, placement)| placement.role.is_some())
+            .map(|(number, _)| number)
+            .expect("на h_house стоят люди");
+        scene.body_mut(thrower).subteam = "police".to_owned();
+        let civilian = scene
+            .bodies()
+            .find(|(number, _)| *number != thrower)
+            .map(|(number, _)| number)
+            .expect("на h_house не одно тело");
+        scene.entities.set_team(civilian, registry::TEAM_CIVILIAN);
+        scene.body_mut(civilian).subteam = "samlee".to_owned(); // ЧУЖАЯ: «исправленное» сравнение имён её пропустило бы
+        clear_the_stage(&mut scene, &[thrower, civilian]);
+
+        scene.body_mut(thrower).position = [100.0, 0.0, 0.0];
+        let point = [40.0, 0.0, 0.0];
+        // Радиус 5.0 ×1.2 = 6.0 точно.
+        // (мутация а) сосед ЧУЖОЙ фракции в 5.0 от точки -- бросок запрещён.
+        scene.body_mut(civilian).position = [45.0, 0.0, 0.0];
+        assert!(
+            !scene.throw_is_safe(thrower, 5.0, point),
+            "сосед стороны 8 в радиусе не запретил бросок: имя сравнивали с именем соседа"
+        );
+        // (мутация в, строгий знак) ровно НА радиусе -- разрешено.
+        scene.body_mut(civilian).position = [46.0, 0.0, 0.0];
+        assert!(
+            scene.throw_is_safe(thrower, 5.0, point),
+            "равенство радиуса и расстояния отказало бросок: знак нестрогий"
+        );
+        // (мутация в, двойная точность) сырое 1.5: путь f64 даёт РОВНО 1.8, и сосед ровно на
+        // 1.8 разрешён; умножение во float дало бы 1.8000001 и отказало бы.
+        assert_eq!((f64::from(1.5f32) * 1.2) as f32, 1.8f32);
+        scene.body_mut(civilian).position = [1.8, 0.0, 0.0];
+        assert!(
+            scene.throw_is_safe(thrower, 1.5, [0.0, 0.0, 0.0]),
+            "×1.2 разошлось с двойной точностью оригинала"
+        );
+        // (мутация б, сторона броска) пустая подкоманда актора -- сразу «можно», сосед в радиусе
+        // не мешает.
+        scene.body_mut(thrower).subteam = String::new();
+        scene.body_mut(civilian).position = [45.0, 0.0, 0.0];
+        assert!(
+            scene.throw_is_safe(thrower, 5.0, point),
+            "бросающий без подкоманды прошёл через обход группы"
+        );
+        // Нечеловек -- радиус 0.0: ни одна проверка расстояния не срабатывает.
+        scene.body_mut(thrower).subteam = "police".to_owned();
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоит patrol_drone");
+        scene.body_mut(vehicle).subteam = "police".to_owned();
+        scene.body_mut(vehicle).position = [40.0, 0.0, 0.0];
+        scene.body_mut(civilian).position = [40.5, 0.0, 0.0];
+        assert!(
+            scene.throw_is_safe(vehicle, 5.0, point),
+            "нечеловек получил ненулевой радиус: слот 5 «привести к человеку» потерян"
+        );
+    }
+
+    /// KI-3, шов ИИ: `AiWorld::fire` с гранатой в руках задаёт вопрос `sub_5B5E50` и отказывается
+    /// от броска, который накрыл бы своих или мирных, -- и бросает, когда вопрос пройден.
+    #[test]
+    fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let target = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house за игроком стоит боец");
+        // Метатель -- ДРУГОЙ человек, и достаточно сильный, чтобы дальность броска
+        // (сила / 3.3) накрыла 5.0 юнитов до цели: при силе 10 дальность 3.03, и бросок
+        // отменился бы по дальности, а не по безопасности.
+        let thrower = scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number != target
+                    && placement.role.is_some()
+                    && placement.strength.is_some_and(|strength| strength >= 17)
+            })
+            .map(|(number, _)| number)
+            .expect("на h_house стоит сильный боец кроме игрока");
+        scene.body_mut(thrower).subteam = "police".to_owned();
+        let kind = scene
+            .item_tables
+            .kind_of("handy_grenade")
+            .expect("handy_grenade есть в grenades.txt");
+        let grenade = carried::Carried::from_kind("handy_grenade", kind, &scene.item_tables)
+            .expect("handy_grenade разворачивается в предмет");
+        let slot = scene
+            .body_mut(thrower)
+            .inventory
+            .insert(crate::logic::death::Group::Backpack, grenade)
+            .expect("рюкзак принял гранату");
+        // Активный предмет -- курсор быстрого доступа, когда флаг поднят
+        // (`active_item_slot_of`), а не только руки: у бойца в руках оружие.
+        let body = scene.body_mut(thrower);
+        body.fast_access = true;
+        body.fast_access_slot = Some(slot);
+        let bystander = scene
+            .bodies()
+            .find(|(number, _)| *number != thrower && *number != target)
+            .map(|(number, _)| number)
+            .expect("на h_house не два тела");
+        scene.entities.set_team(bystander, registry::TEAM_CIVILIAN);
+        clear_the_stage(&mut scene, &[thrower, target, bystander]);
+        scene.body_mut(thrower).position = [80.0, 0.0, 0.0];
+        // Цель -- тело ИГРОКА (сторона 4, в обход дефекта не попадает), в 5.0 юнитах -- в дальности
+        // броска. Радиус handy_grenade 4 × 1.2 = 4.8.
+        scene.body_mut(target).position = [85.0, 0.0, 0.0];
+        // Мирный в 0.5 от точки прицеливания -- бросить НЕЛЬЗЯ, и `fire` отказывает до всякой
+        // арифметики броска.
+        scene.body_mut(bystander).position = [84.5, 0.0, 0.0];
+        assert!(
+            !scene.fire(thrower, target),
+            "ИИ бросил гранату под мирного: шов sub_5B5E50 не сработал"
+        );
+        // Мирный отведён за радиус (6.0 >= 4.8) -- вопрос пройден, бросок СОСТОЯЛСЯ.
+        scene.body_mut(bystander).position = [79.0, 0.0, 0.0];
+        assert!(
+            scene.fire(thrower, target),
+            "ИИ не бросил гранату там, где вопрос безопасности пройден"
+        );
+        assert!(
+            GameScene::throw_item_slot_of(scene.body(thrower)).is_none(),
+            "граната осталась в руках после состоявшегося броска"
         );
     }
 

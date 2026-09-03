@@ -182,6 +182,13 @@ pub struct Sensed {
     /// plus affordability) sent every armed guard on `h_house` walking eleven hexes at the player
     /// instead of shooting him, and the full test suite caught it where the unit tests could not.
     pub target_in_weapon_range: bool,
+    /// KDR-7 (N3): **«моя команда засекла врага»** — `sub_5B4AC0` (the GROUP's visible-enemy
+    /// set) answered non-empty for this body's subteam. Asked only when the body's own vision
+    /// found nothing (`thinkBase`'s branch order), and its answer then FEEDS the target:
+    /// [`Self::target`] carries the group's report and [`Self::group_spotted_enemy`] says whose
+    /// report it was -- the split `FixedEnemyNode::thinkBase` itself builds its comparator
+    /// branch on (own set -> `Assault`, group set -> `Fixed`).
+    pub group_spotted_enemy: bool,
 }
 
 /// M9: which civilian node the `ai.txt` `type` cell asks for.
@@ -1638,9 +1645,11 @@ impl AiSide {
     /// gap: `FixedTechEnemyNode` is the one enemy class with no caller of the reducer `sub_5B48A0`
     /// anywhere in it. Stationary armour does not drive.
     ///
-    /// The `saw_enemy_himself` argument is `true` whenever this port has a target at all, because
-    /// the only targeting it has is the body's own vision -- see [`LeafNode::comparator_kind`]'s own
-    /// warning about the branch that is therefore unreachable.
+    /// The two sets of `sub_59D950`'s own branch: the body's OWN vision found the enemy ->
+    /// [`HexComparatorKind::Assault`]; otherwise the GROUP's set (`sub_5B4AC0`) did ->
+    /// [`HexComparatorKind::Fixed`]. KDR-7 (N3) wired the second: the group's answer now feeds a
+    /// real target ([`Sensed::group_spotted_enemy`]), so `target` is `Some` here by construction
+    /// (`attack_chain` returns early otherwise) and the split is exactly "me or the group".
     #[must_use]
     fn comparator_for(sensed: &Sensed, from_base: bool) -> Option<HexComparatorKind> {
         // P1-17. The two walking classes come first because they are decided by the BODY, not by
@@ -1686,7 +1695,8 @@ impl AiSide {
             // `sub_5B6130` said yes -- no cell is chosen at all this turn.
             return None;
         }
-        Some(LeafNode::comparator_kind(sensed.target.is_some()))
+        // KDR-7 (N3): the two sets of `sub_59D950`'s branch, see this method's doc.
+        Some(LeafNode::comparator_kind(!sensed.group_spotted_enemy))
     }
 
     fn attack_chain(
@@ -2266,6 +2276,9 @@ mod tests {
                         // from where it stands -- `sub_5B6130`'s own answer, so `thinkBase` hands
                         // it straight to `thinkAttack` without choosing a cell.
                         target_in_weapon_range: true,
+                        // The tests below write their own targets: the group question (KDR-7) is
+                        // the scene's, not the fake world's.
+                        group_spotted_enemy: false,
                     },
                 );
             }
