@@ -318,27 +318,47 @@ pub fn report(outcome: &RunOutcome, rng_seed: Option<i64>, date: &str) -> String
     html
 }
 
+/// Строка сводного индекса — минимум, который родитель знает о прогоне, исполненном
+/// ОТДЕЛЬНЫМ процессом: exit-код плюс числовые поля его `report.json` и число строк
+/// `trace.jsonl`.
+#[derive(Debug, Clone)]
+pub struct IndexRow {
+    pub name: String,
+    pub ok: bool,
+    /// Время прогона в миллисекундах (из `report.json`).
+    pub millis: u64,
+    pub ticks: u64,
+    pub steps: usize,
+    /// Шагов в сценарии всего (из `report.json`); `None` — прогон не начался.
+    pub planned: Option<usize>,
+    /// Событий в трейсе (строк `trace.jsonl`).
+    pub events: usize,
+    /// Прогон не состоялся вовсе (boot не удался, сценарий не разобрался).
+    pub fatal: bool,
+}
+
 /// Сводный отчёт каталога: `index.html`. Ссылки относительные (`<имя>/report.html`).
 #[must_use]
-pub fn index(outcomes: &[RunOutcome], date: &str) -> String {
-    let failed = outcomes.iter().filter(|outcome| !outcome.ok).count();
+pub fn index(rows: &[IndexRow], date: &str) -> String {
+    let failed = rows.iter().filter(|row| !row.ok).count();
     let (verdict, badge) = if failed == 0 {
         ("ВСЕ ПРОЙДЕНЫ".to_owned(), "ok")
     } else {
-        (format!("ПРОВАЛЕНЫ: {failed} из {}", outcomes.len()), "fail")
+        (format!("ПРОВАЛЕНЫ: {failed} из {}", rows.len()), "fail")
     };
     let mut html = format!(
         "<!doctype html>\n<html lang=\"ru\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <title>Сценарии — {verdict}</title><style>{STYLE}</style></head><body><main>\
          <h1>Сводка прогонов <span class=\"badge {badge}\">{verdict}</span></h1>\
-         <p class=\"meta\">дата: <b>{date}</b> · сценариев: <b>{}</b></p>\
+         <p class=\"meta\">дата: <b>{date}</b> · сценариев: <b>{}</b> · каждый прогнан \
+         отдельным процессом (изоляция состояния запуска)</p>\
          <table><tr><th>сценарий</th><th>итог</th><th>время</th><th>тики</th>\
          <th>шаги</th><th>событий в трейсе</th></tr>",
-        outcomes.len(),
+        rows.len(),
     );
-    for outcome in outcomes {
-        let (mark, class) = if outcome.ok {
+    for row in rows {
+        let (mark, class) = if row.ok {
             ("ПРОЙДЕН", "ok-word")
         } else {
             ("ПРОВАЛ", "fail-word")
@@ -346,18 +366,20 @@ pub fn index(outcomes: &[RunOutcome], date: &str) -> String {
         html.push_str(&format!(
             "<tr><td><a href=\"{}/report.html\"><code>{}</code></a>{}</td>\
              <td class=\"center {class}\">{mark}</td>\
-             <td class=\"num\">{}</td><td class=\"num\">{}</td>\
+             <td class=\"num\">{:.1} с</td><td class=\"num\">{}</td>\
              <td class=\"num\">{}/{}</td><td class=\"num\">{}</td></tr>",
-            esc(&outcome.name),
-            esc(&outcome.name),
-            outcome.fatal.as_ref().map_or_else(String::new, |_| {
-                " <span class=\"fail-word\">(фатально)</span>".to_owned()
-            }),
-            seconds_text(outcome.elapsed),
-            outcome.ticks,
-            outcome.steps.len(),
-            outcome.steps_planned.unwrap_or(outcome.steps.len()),
-            outcome.event_counts.values().sum::<usize>(),
+            esc(&row.name),
+            esc(&row.name),
+            if row.fatal {
+                " <span class=\"fail-word\">(фатально)</span>"
+            } else {
+                ""
+            },
+            row.millis as f64 / 1000.0,
+            row.ticks,
+            row.steps,
+            row.planned.unwrap_or(row.steps),
+            row.events,
         ));
     }
     html.push_str("</table>");
@@ -470,23 +492,49 @@ mod tests {
 
     #[test]
     fn index_links_are_relative() {
-        let outcome = RunOutcome {
+        let row = IndexRow {
             name: "demo".to_owned(),
             ok: true,
+            millis: 1_500,
             ticks: 10,
-            elapsed: Duration::from_millis(1_500),
-            steps: Vec::new(),
-            steps_planned: Some(0),
-            fatal: None,
-            event_counts: BTreeMap::new(),
+            steps: 3,
+            planned: Some(3),
+            events: 21,
+            fatal: false,
         };
-        let html = index(&[outcome], "2026-09-03 12:00:00 UTC");
+        let html = index(&[row], "2026-09-03 12:00:00 UTC");
         assert!(html.contains("ВСЕ ПРОЙДЕНЫ"));
         assert!(
             html.contains("href=\"demo/report.html\""),
             "ссылка относительная"
         );
+        assert!(
+            html.contains("отдельным процессом"),
+            "изоляция прогонов названа"
+        );
         assert!(!html.contains("http://"));
+    }
+
+    #[test]
+    fn index_counts_failures() {
+        let rows = |ok: bool| IndexRow {
+            name: format!("s{ok}"),
+            ok,
+            millis: 1,
+            ticks: 1,
+            steps: 1,
+            planned: Some(1),
+            events: 0,
+            fatal: false,
+        };
+        let html = index(
+            &[rows(true), rows(false), rows(false)],
+            "2026-09-03 12:00:00 UTC",
+        );
+        assert!(
+            html.contains("ПРОВАЛЕНЫ: 2 из 3"),
+            "общая строка называет счёт провалов"
+        );
     }
 
     #[test]

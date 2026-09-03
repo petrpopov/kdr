@@ -221,6 +221,16 @@ fn report_json(outcome: &RunOutcome) -> String {
         ("ticks", json::number(outcome.ticks as i64)),
         ("millis", json::number(outcome.elapsed.as_millis() as i64)),
         ("tick_millis", json::number(TICK.as_millis() as i64)),
+        // Число шагов сценария — индексному прогонщику: он собирает сводку из отчётов
+        // дочерних процессов и показывает «шаги X/Y» при ранней остановке.
+        (
+            "planned",
+            json::optional(
+                outcome
+                    .steps_planned
+                    .map(|planned| json::number(planned as i64)),
+            ),
+        ),
         (
             "fatal",
             json::optional(outcome.fatal.as_deref().map(json::string)),
