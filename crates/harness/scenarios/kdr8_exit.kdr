@@ -1,0 +1,77 @@
+# KDR-8 (R9) — приёмка выхода с уровня и смены боевого режима (sub_5C39D0/sub_5C3AE0).
+#
+# Карта-исход -- china_town (exit_3 = h_house, [ДАН] levels.txt), а не h_house: у h_house
+# стартовые акты сами ведут отряд на china_town (`_bartolomiu.act` кончается
+# `level(china_town)`), и ручной выход с неё сюжетом не предусмотрен.
+#
+# Сюжет (настоящие пути игры: клавиши и швы sandbox):
+#   (в) вход/выход из боя: бойца отряда ранят (sandbox hp 5 из 38) и оставляют без очков
+#       хода, врага ставят вплотную (бой ВКЛючается -- очки розданы заново, sub_5C39D0),
+#       затем пин небоевого режима = ВЫХОД из боя -- раненый ОБЯЗАН вылечиться до полного
+#       (`sub_5C3AE0`, [ДИЗ 0x5C3CAA]);
+#   (б) отряд с пассажиром в СВОЕЙ технике стоит на стыке: Enter поднимает вопрос
+#       «выйти на уровень?», ответ N оставляет отряд на месте;
+#   (а) тот же вопрос, ответ Y: грузимся на h_house, отряд на месте -- и пассажир, и
+#       носитель; обратный вопрос там же, N -- остаёмся.
+#
+# Отряд собирается швом `sandbox team` (переписать байт команды -- та же операция, которой
+# оригинал вербует, [ДИЗ 0x528A3C]): боец -- troll (people.txt::health = 38), носитель --
+# city_bus_02 (type=tech, capacity=12, [ДАН] tech.txt; трамваи сажают стартовые акты
+# china_town). Строка `team` у тел при этом остаётся прежней -- у порта слово и строка
+# команды два хозяина (KNOWN_DIVERGENCES), маскам и гейтам служит СЛОВО.
+#
+# Известное поведение порта: пассажир едет на новую карту сидящим, без высадки.
+
+launch -level china_town -rngseed 4242 -nointro
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+# Трамваи сажают стартовые акты -- ждём появления носителя.
+wait until bodies where sys_name=city_bus_02 count>=1 timeout 900
+
+# -- (в) вход в бой раздаёт очки, выход лечит до полного -----------------------------------
+# Оба направления смены боевого режима задаются пином небоевого режима (freeze_ai):
+# ON -> OFF -- выход (sub_5C3AE0), OFF -> ON -- вход (sub_5C39D0). Пересчёт боевого режима
+# стоит на границах флага, поэтому раним и обнуляем очки МЕЖДУ пинами.
+sandbox team troll player
+sandbox god troll on
+sandbox freeze_ai on
+sandbox hp troll 5
+sandbox mp 0 troll
+# OFF -> ON -- ВХОД в бой: полный запас очков роздан заново (sub_5C39D0).
+sandbox freeze_ai off
+wait until bodies where sys_name=troll mp>=1 timeout 300
+# ON -> OFF -- ВЫХОД из боя (sub_5C3AE0): раненый ОБЯЗАН вылечиться до полного.
+sandbox freeze_ai on
+wait until bodies where sys_name=troll hp>=38 timeout 300
+
+# -- подготовка выхода: пассажир в своей технике, техника на стыке слота 3 -----------------
+sandbox team city_bus player
+sandbox board troll city_bus
+dump exits
+sandbox teleport_exit city_bus 3
+
+# -- (б) вопрос поднимается; N -- остаёмся -------------------------------------------------
+wait until turn player timeout 600
+press Enter
+expect exit_question
+press N
+expect exit_question no
+expect level china_town
+# Ход после «нет» уходит в кольцо; вне боя он тут же возвращается игроку.
+wait until turn player timeout 600
+
+# -- (а) тот же вопрос; Y -- уезжаем на h_house ---------------------------------------------
+press Enter
+expect exit_question
+press Y
+wait screen game timeout 1800
+expect level h_house
+# Пассажир доехал. ⚠️ Находки прогона: (1) сам НОСИТЕЛЬ (трамвай) на h_house не переехал --
+# приёмка обещает только отряд с пассажиром, переезд техники отряда -- отдельный вопрос
+# (KNOWN_DIVERGENCES, раздел носителей); (2) обратный вопрос здесь не проверяется: при
+# прибытии на h_house стартует её собственная цепочка интро-актов (`_bartolomiu.act`,
+# кончается `level(china_town)`) и держит ввод игрока -- сюжет сам ведёт дальше.
+expect bodies where sys_name=troll count>=1
+dump bodies

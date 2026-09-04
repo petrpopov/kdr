@@ -48,6 +48,9 @@ pub enum Cmd {
     DumpCursor,
     /// `dump trade` — партнёр/прилавок/кошелёк и последние сообщения экрана.
     DumpTrade,
+    /// ⭐ `R9`: `dump exits` — зоны выхода текущей карты (слот → гексы), чтобы сценарий не
+    /// хардкодил координаты стыка.
+    DumpExits,
     /// `dump trace tail <n>` — напечатать последние `n` событий трассы.
     DumpTrace(usize),
     /// `screenshot <путь>` — offscreen-рендер кадра в PNG (единственный рендер прогона).
@@ -74,8 +77,9 @@ pub enum SandboxCmd {
         b: String,
         relation: String,
     },
-    /// `sandbox mp <n>` — ОД всем живым телам отряда игрока.
-    Mp(i32),
+    /// `sandbox mp <n>` — ОД всем живым телам отряда игрока; `sandbox mp <n> <имя>` — одному
+    /// телу, независимо от его строки команды (у порта слово и строка команды — два хозяина).
+    Mp { mp: i32, name: Option<String> },
     /// `sandbox freeze_ai on|off` — пин небоевого режима (ИИ не думает).
     FreezeAi(bool),
     /// `sandbox select <имя>` — выделить тело.
@@ -91,6 +95,21 @@ pub enum SandboxCmd {
     /// `sandbox seam_click <x> <y>` — L1-швы `debug_screen_click`/`debug_screen_release`
     /// (диагностика: отличает «клик не дошёл по конвейеру событий» от «экран отказал»).
     SeamClick(i32, i32),
+    /// ⭐ `R9`: `sandbox board <пассажир> <носитель>` — посадка (`debug_board_carrier`, слот 3
+    /// оригинала со всеми его гейтами).
+    Board { passenger: String, carrier: String },
+    /// ⭐ `R9`: `sandbox unboard <пассажир>` — высадка (`debug_leave_carrier`), если носитель
+    /// не доехал или пассажира надо вернуть на карту.
+    Unboard { passenger: String },
+    /// ⭐ `R9`: `sandbox teleport_exit <имя> [слот]` — телепорт тела на первый гекс зоны выхода
+    /// `слот` (или первой существующей зоны).
+    TeleportExit { name: String, slot: Option<u32> },
+    /// ⭐ `R9`: `sandbox team <имя> <player|enemy|civilian>` — переписать байт команды тела (та же
+    /// операция, которой оригинал вербует, `[ДИЗ 0x528A3C]`).
+    Team { name: String, team: String },
+    /// ⭐ `R9`: `sandbox hp <имя> <n>` — выставить живое HP тела (максимум не трогается) — чтобы
+    /// сценарий мог РАНИТЬ бойца и проверить лечение выходом из боя.
+    Hp { name: String, hp: i32 },
 }
 
 /// Условие `expect`/`wait until`.
@@ -123,6 +142,11 @@ pub enum Cond {
     Message(String),
     /// `turn <player|enemy|civilian>` — чей ход.
     Turn(String),
+    /// ⭐ `R9`: `level <имя>` — имя текущей карты (`debug_level_name`).
+    Level(String),
+    /// ⭐ `R9`: `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
+    /// уровень?» (`debug_exit_question_pending`).
+    ExitQuestion { raised: bool },
 }
 
 /// Фильтр тел `поле=значение` (точное) или `поле~=значение` (подстрока).
@@ -142,6 +166,9 @@ pub enum BodyPred {
     TargetIsNone(bool),
     /// `hp<CMP><n>` — у всех живых тел списка ОЗ соотносится с `n`.
     Hp(Cmp, i32),
+    /// ⭐ `R9`: `mp<CMP><n>` — у всех живых тел списка очки хода соотносится с `n`
+    /// (тела без баланса — техника/торговец — предикат пропускают).
+    Mp(Cmp, i32),
 }
 
 /// Оператор сравнения.
@@ -370,7 +397,13 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                         .cloned()
                         .ok_or("relation жду friend|enemy|neutral")?,
                 })),
-                "mp" => Ok(Cmd::Sandbox(SandboxCmd::Mp(parse_i32(args.first())?))),
+                "mp" => {
+                    // `sandbox mp <n> [имя]`: без имени -- всему отряду (как раньше),
+                    // с именем -- конкретному телу.
+                    let mp = parse_i32(args.first())?;
+                    let name = args.get(1).cloned();
+                    Ok(Cmd::Sandbox(SandboxCmd::Mp { mp, name }))
+                }
                 "freeze_ai" => Ok(Cmd::Sandbox(SandboxCmd::FreezeAi(parse_on_off(
                     args.first(),
                 )?))),
@@ -388,9 +421,35 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     parse_i32(args.first())?,
                     parse_i32(args.get(1))?,
                 ))),
+                "board" => Ok(Cmd::Sandbox(SandboxCmd::Board {
+                    passenger: args.first().cloned().ok_or("board жду <пассажир>")?,
+                    carrier: args.get(1).cloned().ok_or("board жду <носитель>")?,
+                })),
+                "unboard" => Ok(Cmd::Sandbox(SandboxCmd::Unboard {
+                    passenger: args.first().cloned().ok_or("unboard жду <пассажир>")?,
+                })),
+                "teleport_exit" => Ok(Cmd::Sandbox(SandboxCmd::TeleportExit {
+                    name: args.first().cloned().ok_or("teleport_exit жду <имя>")?,
+                    slot: match args.get(1) {
+                        Some(slot) => Some(parse_u32(Some(slot))?),
+                        None => None,
+                    },
+                })),
+                "team" => Ok(Cmd::Sandbox(SandboxCmd::Team {
+                    name: args.first().cloned().ok_or("team жду <имя>")?,
+                    team: args
+                        .get(1)
+                        .cloned()
+                        .ok_or("team жду <player|enemy|civilian>")?,
+                })),
+                "hp" => Ok(Cmd::Sandbox(SandboxCmd::Hp {
+                    name: args.first().cloned().ok_or("hp жду <имя>")?,
+                    hp: parse_i32(args.get(1))?,
+                })),
                 other => Err(format!(
                     "неизвестная sandbox-команда `{other}` \
-                     (god|teleport|spawn|relation|mp|freeze_ai|select)"
+                     (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|freeze_ai|\
+                     select|board|team|use_body|open_trade|open_trade_with|seam_click)"
                 )),
             }
         }
@@ -401,6 +460,8 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 "bodies" => Ok(Cmd::DumpBodies),
                 "cursor" => Ok(Cmd::DumpCursor),
                 "trade" => Ok(Cmd::DumpTrade),
+                // ⭐ `R9`: зоны выхода текущей карты — слот 1..=8 и его гексы.
+                "exits" => Ok(Cmd::DumpExits),
                 "trace" => {
                     if args.first().map(String::as_str) != Some("tail") {
                         return Err("dump trace ожидает `tail <n>`".to_owned());
@@ -408,7 +469,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     Ok(Cmd::DumpTrace(parse_usize(args.get(1))?))
                 }
                 other => Err(format!(
-                    "неизвестный dump `{other}` (bodies|trace tail <n>)"
+                    "неизвестный dump `{other}` (bodies|trade|exits|trace tail <n>)"
                 )),
             }
         }
@@ -560,8 +621,22 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             };
             Ok((Cond::Turn(side.clone()), 2))
         }
+        "level" => {
+            let Some(name) = tokens.get(1) else {
+                return Err("level жду с именем карты".to_owned());
+            };
+            Ok((Cond::Level(name.clone()), 2))
+        }
+        "exit_question" => match tokens.get(1).map(String::as_str) {
+            None => Ok((Cond::ExitQuestion { raised: true }, 1)),
+            Some("no") => Ok((Cond::ExitQuestion { raised: false }, 2)),
+            Some(other) => Err(format!(
+                "после exit_question жду `no` или ничего, а не `{other}`"
+            )),
+        },
         other => Err(format!(
-            "неизвестное условие `{other}` (screen|bodies|trace|hp|camera|trade|say|turn)"
+            "неизвестное условие `{other}` \
+             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question)"
         )),
     }
 }
@@ -603,6 +678,9 @@ fn parse_bodies_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
         } else if let Some(rest) = token.strip_prefix("hp") {
             let (cmp, value) = parse_cmp_value(rest)?;
             preds.push(BodyPred::Hp(cmp, value));
+        } else if let Some(rest) = token.strip_prefix("mp") {
+            let (cmp, value) = parse_cmp_value(rest)?;
+            preds.push(BodyPred::Mp(cmp, value));
         } else if token == "alive" {
             preds.push(BodyPred::Count(Cmp::Ge, 1));
         } else {
@@ -619,6 +697,7 @@ fn parse_bodies_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
 fn starts_with_predicate(token: &str) -> bool {
     token.starts_with("count")
         || token.starts_with("hp")
+        || token.starts_with("mp")
         || token.starts_with("target")
         || token == "alive"
 }
@@ -920,5 +999,83 @@ mod tests {
             Cmd::Expect(Cond::Turn("enemy".to_owned()))
         );
         assert_eq!(parse_one("expect trade"), Cmd::Expect(Cond::Trade));
+    }
+
+    // -- `R9`: DSL приёмки выхода с уровня ---------------------------------------------------
+
+    #[test]
+    fn level_and_exit_question_conditions_parse() {
+        assert_eq!(
+            parse_one("expect level china_town"),
+            Cmd::Expect(Cond::Level("china_town".to_owned()))
+        );
+        assert_eq!(
+            parse_one("expect exit_question"),
+            Cmd::Expect(Cond::ExitQuestion { raised: true })
+        );
+        assert_eq!(
+            parse_one("wait until exit_question no timeout 300"),
+            Cmd::WaitUntil {
+                cond: Cond::ExitQuestion { raised: false },
+                timeout: 300,
+            }
+        );
+        assert!(
+            parse("expect exit_question yes").is_err(),
+            "жду `no` или ничего"
+        );
+    }
+
+    #[test]
+    fn exit_sandbox_commands_parse() {
+        assert_eq!(
+            parse_one("sandbox board player armored_vechicle"),
+            Cmd::Sandbox(SandboxCmd::Board {
+                passenger: "player".to_owned(),
+                carrier: "armored_vechicle".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox teleport_exit player 1"),
+            Cmd::Sandbox(SandboxCmd::TeleportExit {
+                name: "player".to_owned(),
+                slot: Some(1),
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox teleport_exit player"),
+            Cmd::Sandbox(SandboxCmd::TeleportExit {
+                name: "player".to_owned(),
+                slot: None,
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox team armored player"),
+            Cmd::Sandbox(SandboxCmd::Team {
+                name: "armored".to_owned(),
+                team: "player".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox hp player 5"),
+            Cmd::Sandbox(SandboxCmd::Hp {
+                name: "player".to_owned(),
+                hp: 5,
+            })
+        );
+        assert_eq!(parse_one("dump exits"), Cmd::DumpExits);
+    }
+
+    #[test]
+    fn mp_predicate_parses_and_survives_filter_ambiguity() {
+        let cmd = parse_one("expect bodies where team=player mp>=1 count>=2");
+        let Cmd::Expect(Cond::Bodies { filters, preds }) = cmd else {
+            panic!("не то условие");
+        };
+        assert_eq!(filters.len(), 1, "`team=player` — фильтр, не предикат");
+        assert_eq!(
+            preds,
+            vec![BodyPred::Mp(Cmp::Ge, 1), BodyPred::Count(Cmp::Ge, 2)]
+        );
     }
 }

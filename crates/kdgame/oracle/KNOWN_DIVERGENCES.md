@@ -2483,20 +2483,57 @@ is in `recon/annotations/kdgame.jsonl`.
   `GameScene::debug_pin_combat_mode` is the test/capture seam that pins the flag explicitly.
   *(`sub_5C39D0`'s refill on a flip used to be listed here as "not implemented at all"; it is
   implemented since 2026-08-16 — `GameScene::restore_mp_on_combat_flip`.)*
-- **`sub_5C39D0`'s "stop at the first corpse" is deliberately not reproduced.** On every change of
-  the combat flag the original walks every entity and assigns each a full turn's worth of MP
-  (`sub_51FCC0(stats, sub_5165F0(person))`) — and aborts the WHOLE walk at the first body with zero
-  HP (`0x5C3A3B call 0x516340` / `test eax,eax` / `je 0x5C3A6B`, a jump to `pop esi/pop edi/ret`,
-  disassembled). ⚠️ **`R5f`, 2026-08-25: обоснование пропуска потеряло силу, а сам пропуск
-  остался.** Оно гласило «порядок обхода у порта (`population_placements`) не тот же, значит обрыв
-  дал бы случайность»; после `R4a1`/`R4a2` порядок стал ТОТ ЖЕ — обход реестра по возрастанию
-  номера слота (`GameScene::bodies`). ⇒ досрочный возврат теперь воспроизводим и держится долгом
-  задачи `R9` (`docs/superpowers/specs/2026-08-24-registry-missing-subsystems.md`, «досрочный
-  `return`, а не `break`»), а не решением. Сегодня мёртвые просто пропускаются
-  (`GameScene::restore_mp_on_combat_flip` — единственное место, где такое правило ещё живо: у
-  `GameScene::begin_side_turn` оно осталось только в ветке `else`). The rest of `sub_5C3AE0`
-  (the leaving-combat branch) — HP/stamina restore, slot reset, `sub_5C3770` — is likewise not
-  ported; only its MP assignment is.
+- **⭐ СНЯТО `R9`, 2026-09-04: досрочный возврат по трупу и вторая половина `sub_5C3AE0`
+  перенесены.** Прежняя запись («stop at the first corpse ... держится долгом задачи `R9`»)
+  описывала поведение, противоположное оригиналу: порт ПРОПУСКАЛ мёртвых (фильтр
+  `!placement.is_gone()`), оригинал ОБРЫВАЕТ весь обход (`[ДИЗ 0x5C3A42: je 0x5C3A6B]` вход,
+  `[ДИЗ 0x5C3B7A: je 0x5C3D4E]` выход — эпилог мимо хвоста). Теперь: досрочный возврат
+  воспроизведён (`GameScene::combat_enter_handout` / `combat_exit_recalc`, итог —
+  `CombatFlipWalk`), проверка HP стоит ДО заливки MP текущего тела (порядок снят дизассемблером),
+  вторая половина `sub_5C3AE0` перенесена НАСТОЛЬКО, насколько у порта есть поля:
+  лечение HP до полного (`[ДИЗ 0x5C3CAA]`, цель `sub_516500` = максимум — сверено с
+  `sub_5697A0`/`sub_526B50`) и сброс пяти слотов ранений (`[ДИЗ 0x5C3C60..0x5C3C6E]` =
+  `pool+23..+27` ≙ `PopulationPlacement::stat_penalties`). Остальное по-прежнему здесь нет
+  (см. следующую запись).
+- **⭐ `R9`: что в `sub_5C3AE0` осталось НЕ перенесённым — с адресами.** Эти шаги читают/пишут
+  поля и шины, которых у порта нет, и заводить их нечем:
+  1. восстановление пула статов к базовым значениям: `[ДИЗ 0x5C3BE9 call 0x514480]` (пул+9 к
+     `*(параметры+2)`), `[ДИЗ 0x5C3C22 call 0x5140D0]` (пул+10 к `*(параметры+3)`),
+     `[ДИЗ 0x5C3C51 call 0x514140]` (ловкость, пул+13, к `*(параметры+7)`) — у порта нет живого
+     пула статов (см. `PopulationPlacement::strength`'s doc);
+  2. `[ДИЗ 0x5C3C58 call 0x514BC0]` — обнуление ~41 dword'а накопителей пула — там же, поля нет;
+  3. оповещения: `[ДИЗ 0x5C3CC9 call 0x529C10]` («aiu_got_health» ИИ-юниту) и
+     `[ДИЗ 0x5C3CD2 call 0x5C3770]` (синхронизация статов по событию) — подписчиков в порте нет;
+  4. `[ДИЗ 0x5C3CE5 call 0x51FD80(C, 0)]` — курсор быстрого доступа := 0 (у порта поле
+     `PopulationPlacement::fast_access_slot` есть, а гейта, который требует его сброса на выходе
+     из боя, не разведано — вопрос открыт);
+  5. `[ДИЗ 0x5C3CF3 call 0x547770]` — сброс боевого состояния оружия (стрелявший перестаёт
+     «быть в бою»); у порта боевого состояния оружия нет;
+  6. хвост функции: `[ДИЗ 0x5C3D42]` — `sub_52BBF0()` → слот 1 `AIUtilsDetail::RiskAreaImp`
+     (`sub_52F740`: рассылка «сброситься» списку risk-site'ов и очистка вектора) — risk-area
+     подсистемы у порта нет; СТРУКТУРА управления перенесена (`CombatFlipWalk`: досрочный
+     возврат пропускает хвост, `break` — нет, и проверка на это краснеет);
+  7. ветка ТЕХНИКИ `[ДИЗ 0x5C3D08]` (+28 слот → `sub_51FD00`: пул очков машины) — техники в
+     порте очков не моделируются вовсе (запись «Vehicles have no MP» ниже).
+  **Открытый вопрос к разведке:** что именно за стат в `pool+9`/`pool+10` (базы —
+  `*(параметры+2)`/`*(параметры+3)`), и кто пишет `pool+23..+27` кроме урона/начала хода.
+- **⭐ `R9`: `sub_579E10` у порта НЕТ, и не должно быть, пока не найден вызывающий.** Это
+  узел пакета Б с маской отряда: `[ПСК]` `sub_5205F0(registry, it, 512, 4, 0x3B0000)` —
+  «техника (`0x200`) стороны `4`», на каждую запись — вызов слота 1 `this-2` (сосед по
+  vtable-хозяину), отдельная ветка `a3 == 4` уходит в `sub_57A390`. НО в графе прямых
+  вызовов у него `callers: NONE` (и список «готовых» задачи `R9` это фиксирует: шесть
+  соседей — `sub_5814D0`, `sub_598770`, `sub_56EA70`, `sub_56FF10`, `sub_5C38F0`,
+  `sub_5C6A50` — переведены на маски, а этому вызывающего не нашлось). Перенос узла без
+  вызывающего = мёртвая запись в реестре соответствий (инвариант 4 `HANDOFF.md`, ошибка №1
+  реестра); возможность vtable-пути корпус не исключает (`callers: NONE` ≠ мёртвая).
+  **Ждёт разведки вызывающего** — внесено в `docs/backlog.md`.
+- **⭐ `R9` (находка приёмочного прогона): техника ОТРЯДА, переведённая в отряд по слову
+  (`sandbox team`), на новую карту не переезжает.** Пассажир-человек при этом доезжает
+  (`scenarios/kdr8_exit.kdr`: troll на h_house есть, city_bus — нет). У оригинала переход
+  `sub_5107C0` сохраняет все записи стороны 4 (включая технику отряда, проход ④
+  `sub_566740` считает её отрядом). Где рвётся у порта (пересборка населения не переносит
+ Body со словом 4 без `SquadMember`-записи, или переносит, но с пустым размещением) — не
+  копалось: не входит в объём `R9`, внесено в `docs/backlog.md`.
 - **MP is still spent on nothing but movement.** A turn (`movepoints::turn_cost`, 1 MP per 45° on
   the shipped data) and a `use` (`unit_inv.txt`'s `movepoints_for_use`, 3) are real costs in the
   original and are deducted nowhere — no live facing or interaction state exists to trigger them.

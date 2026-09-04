@@ -345,6 +345,32 @@ struct ExitQuestion {
     slot: u8,
 }
 
+/// ⭐ **`R9`: как кончился обход на смене боевого режима** — [`GameScene::
+/// restore_mp_on_combat_flip`].
+///
+/// У оригинала штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки
+/// эпилога — но только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчерпание — на хвост функции
+/// (`[ДИЗ 0x5C3B49: je 0x5C3D42]` → `sub_52BBF0()->слот 1`), труп — мимо него
+/// (`[ДИЗ 0x5C3B7A: je 0x5C3D4E]` → сразу `pop edi/esi/ebx; ret`). У ВХОДА (`sub_5C39D0`)
+/// хвоста нет вовсе, и обе ветки уходят в ОДИН эпилог (`[ДИЗ 0x5C3A1C: je 0x5C3A6B]` и
+/// `[ДИЗ 0x5C3A42: je 0x5C3A6B]` — адрес назначения общий), так что наблюдаемо `return` там
+/// от `break` не отличается. То есть `return` отличается от `break` ровно тем, что хвост не
+/// выполняется, — это несущее различие ВЫХОДА, перенесённое СТРУКТУРОЙ в общее перечисление
+/// (вход сообщает его тоже — ради одной формы на оба узла, наблюдаемо это только в логе).
+/// Сам хвост (`sub_52BBF0` = ленивый синглтон `AIUtilsDetail::RiskAreaImp`,
+/// слот 1 = `sub_52F740`, рассылка «сброситься» списку зарегистрированных risk-site'ов и
+/// очистка вектора) портом не воспроизводится: ни risk-area подсистемы, ни подписчиков у
+/// порта нет (подробно — `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, запись `sub_5C3AE0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CombatFlipWalk {
+    /// Обошёл все записи до конца — хвост функции выполняется.
+    Completed,
+    /// Уперся в тело с нулевым HP — досрочный возврат МИМО хвоста; всё после этого тела
+    /// (включая его собственную заливку MP — проверка стоит раньше, `[ДИЗ 0x5C3A42]` перед
+    /// `[ДИЗ 0x5C3A5C]`) не выполняется.
+    AbortedAtCorpse,
+}
+
 /// ⭐ **`R8`: смерть сцены возвращает реестр держателю** ([`super::entities::absorb`]) — если он
 /// ещё при ней. Сдавший наследство (`super::entities::stow`, флаг [`GameScene::
 /// entities_lent_out`]) уносит пустую заглушку, и держатель не перебивается: там уже лежит
@@ -4800,16 +4826,37 @@ impl GameScene {
     /// номерам [`SquadMember::body`] — там же разбор. Переживание ранений и добычи держит отныне
     /// проверка `a_wound_and_a_picked_up_thing_survive_the_crossing`.
     ///
-    /// Индексы отрядных тел в [`Self::bodies`], слева направо — тот же фильтр,
-    /// которым [`crate::logic::squad::Squad::form`] отбирает бойцов из расстановки
-    /// (`section == People && team == "player"`), и та же его половина, по которой
-    /// [`crate::logic::squad::land`] раздаёт гексы. Один фильтр на оба конца переезда, чтобы
-    /// «сдвинуть позу на соседа» было негде.
+    /// Индексы отрядных тел, слева направо. До `R9` это был ДОСЛОВНО фильтр
+    /// [`crate::logic::squad::Squad::form`] (`section == People && team == "player"`) — та же
+    /// половина, по которой [`crate::logic::squad::land`] раздаёт гексы, «один фильтр на оба
+    /// конца переезда». С `R9` список УЖЕ его (маска вида плюс «носителя нет», разбор ниже):
+    /// пассажир из списка выпадает, и его поза на переезд не снимается вовсе — сдвинуть её на
+    /// соседа по-прежнему негде, а связь «боец ↔ тело» держит номер ([`SquadMember::body`]).
+    /// ⭐ **`R9` (`sub_5AF810`): маска отряда + ФИЛЬТР НОСИТЕЛЯ, как в оригинале.**
+    ///
+    /// ```text
+    /// 0x5AF842  push 0x3b0000 / push 4 / push 0x100 ; begin(0x100, 4, 0x3B0000) -- отряд
+    /// 0x5AF890  call 0x515ee0                        ; чей носитель (*(C+0x118))
+    /// 0x5AF897  test eax,eax / jne                   ; сидящий -- ПРОПУСТИТЬ
+    /// ```
+    ///
+    /// То есть узел строит только ПЕШИХ: пассажир проходит маску (`0x20000` внутри
+    /// `0x3B0000`), но отсекается фильтром носителя ВНУТРИ. У порта то же:
+    /// [`Self::player_squad_people`] плюс «носителя нет» ([`Body::carrier`]).
+    ///
+    /// ⚠️ Следствие для поз ([`Self::carried_squad`]): поза СИДЯЩЕГО на новую карту не
+    /// переезжает — она снимается только с пеших. Это буква оригинала (`sub_5AF810` зовёт
+    /// `sub_515EE0` на каждом теле до раскладки), а не решение порта; сам пассажир при этом
+    /// переезжает записью реестра (`R8`), поза же у него на карте назначения свежая. См.
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// ⚠️ Прежний отбор был строковым (`section == People && team == "player"` через
+    /// [`Self::bodies`]) и пассажиров ВКЛЮЧАЛ; наблюдаемое поведение проверок не меняется —
+    /// проверки этого списка не водят пассажиров через переход, а маска вида `0x100`
+    /// отсекает ровно то, что отсекала секция.
     fn squad_body_indices(&self) -> impl Iterator<Item = usize> + '_ {
-        self.bodies()
-            .filter(|(_, placement)| {
-                placement.section == Section::People && placement.team == squad::PLAYER_TEAM
-            })
+        self.player_squad_people()
+            .filter(|(number, _)| self.carrier_of(*number).is_none())
             .map(|(index, _)| index)
     }
 
@@ -5439,6 +5486,116 @@ impl GameScene {
     #[must_use]
     pub fn debug_party_exit(&self) -> Option<(u8, String)> {
         self.party_exit()
+    }
+
+    // ⭐ `R9`: швы приёмочного сценария выхода с уровня (`crates/harness/scenarios/kdr8_exit.kdr`).
+    // У каждого живой вызывающий — DSL-команда харнесса; перечисление швов живёт в доке команд
+    // `crates/harness/README.md`.
+
+    /// ⭐ `R9` шов headless-прогона: имя текущей карты ([`Self::level_name`]) — «expect level».
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_level_name(&self) -> &str {
+        &self.level_name
+    }
+
+    /// ⭐ `R9` шов headless-прогона: поднят ли модальный вопрос «выйти на уровень?»
+    /// ([`Self::exit_question`]) — «expect exit_question». Само окно с его кнопками шву не
+    /// нужно: сценарий отвечает клавишами `Y`/`N` ([`Self::pump_exit_question`], слот 37
+    /// оригинала), как живой игрок.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_exit_question_pending(&self) -> bool {
+        self.exit_question.is_some()
+    }
+
+    // ⭐ `R9`: для «sandbox board <пассажир> <носитель>» шов УЖЕ ЕСТЬ —
+    // [`Self::debug_board_carrier`] (заведён задачей `N2`, порядок аргументов там
+    // `(carrier, passenger)`); второй не заводится, DSL зовёт его.
+
+    /// ⭐ `R9` шов headless-прогона: гексы зон выхода текущей карты — «dump exits» и
+    /// «sandbox teleport_exit». Тот же пересчёт [`CrossingPoints::from_grid`], что у
+    /// [`Self::open_exit_slots`] (`[ДИЗ]` `Joint`-маски клеток); номер слота — 1..=8, тот же,
+    /// что задаёт вопрос выхода.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_exit_hexes(&self) -> Vec<(u8, Vec<usize>)> {
+        let Some(grid) = self.grid.as_ref() else {
+            return Vec::new();
+        };
+        let points = CrossingPoints::from_grid(grid);
+        points
+            .numbers()
+            .map(|slot| (slot, points.hexes(slot).to_vec()))
+            .collect()
+    }
+
+    /// ⭐ `R9` шов headless-прогона: переписать КОМАНДУ тела — «sandbox team». Слово
+    /// переписывается той же операцией, которой оригинал вербует (адреса вербовки — в доке
+    /// `R5f` выше, где оригинальный перезаписывающий узел процитирован у его
+    /// ПОРТ-владельца). ⚠️ Кроме слова шов переписывает и строку
+    /// [`PopulationPlacement::team`] — и это НАРОЧНО: у порта слово и строка команды — два
+    /// хозяина (запись в `KNOWN_DIVERGENCES`), и половина потребителей (бой по
+    /// [`Self::hostile_between`], фильтры sandbox) читает СТРОКУ. Игровой вербовке такое не
+    /// нужно, а sandbox-шов — инструмент прогона, не перенос узла; шов и называет оба письма.
+    /// ⛔ Адреса оригинала здесь нарочно НЕ цитируются: соответствие «адрес → шов» было бы
+    /// ложным (шов — не перенос вербовки), а цитата завела бы запись без вызывающих.
+    #[doc(hidden)]
+    pub fn debug_set_body_team(&mut self, number: usize, team: u8) -> bool {
+        if self.entities.entry(number).is_none() {
+            return false;
+        }
+        self.entities.set_team(number, team);
+        // Строка-двойник: значение байта переводится в каноническое имя стороны.
+        let name = match team {
+            registry::TEAM_PLAYER_SQUAD => crate::logic::squad::PLAYER_TEAM,
+            registry::TEAM_ENEMY => "enemy",
+            registry::TEAM_CIVILIAN => "civilian",
+            _ => "",
+        };
+        if let Some(placement) = self.try_body_mut(number) {
+            placement.team = name.to_owned();
+        }
+        true
+    }
+
+    /// ⭐ `R9` шов headless-прогона: вернуть тело НА КАРТУ — «sandbox unboard <имя>».
+    /// Гасит поле «носитель» и бит места `0x20000` ([`Registry::set_place_in_carrier`], пара
+    /// взаимоисключающих битов — писатель пары процитирован у [`Self::board_carrier`]), даже
+    /// если поле «носитель» уже пусто: приёмочный сценарий встречает пассажира, чей носитель
+    /// не переехал, а бит места при переезде пережил.
+    #[doc(hidden)]
+    pub fn debug_leave_carrier(&mut self, number: usize) -> bool {
+        if self.try_body(number).is_none() {
+            return false;
+        }
+        if self.carrier_of(number).is_some() {
+            self.leave_any_carrier(number);
+        } else {
+            // Поля «носитель» нет, а бит места мог пережить переезд -- гасим в лоб.
+            self.entities.set_place_in_carrier(number, false);
+        }
+        true
+    }
+
+    /// ⭐ `R9` шов headless-прогона: живое HP тела ([`PopulationPlacement::health`]) —
+    /// «sandbox hp <имя> <n>». Пишет ТОЛЬКО текущее значение, максимум не трогает; кламп в
+    /// `0..=max` — тот же, что у [`crate::logic::health::Health::apply_delta`]. Нужен приёмочному
+    /// сценарию: ранить бойца, чтобы ВЫХОД из боя мог показать лечение до полного (что это за
+    /// шаг узла и его адреса — в доке [`Self::combat_exit_recalc`], не здесь).
+    #[doc(hidden)]
+    pub fn debug_set_body_health(&mut self, number: usize, current: i32) -> bool {
+        let Some(placement) = self.try_body_mut(number) else {
+            return false;
+        };
+        match placement.health {
+            Some(mut health) => {
+                health.current = current.clamp(0, health.max);
+                placement.health = Some(health);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
@@ -9861,7 +10018,19 @@ impl GameScene {
             return;
         };
         let min_rank = item_min_rank(&item, &self.item_tables);
-        let player_rank = self.try_body(buyer_index).map(|placement| placement.rank);
+        // ⭐ `R9` (`sub_5882C0`, `[ДИЗ 0x5882CB: push 0x3b0000; 0x5882D0: push 4; 0x5882D2: push
+        // 0x100]`): ранг покупателя — НЕ у выделенного, а у тела с именем `player`, найденного
+        // ОБХОДОМ отряда `(0x100, 4, 0x3B0000)`; имя сравнивается со строкой `"player"`
+        // (`[ДИЗ 0x5882F4..0x588317]`, `char_traits::compare`). Никого не нашли — гейт ранга
+        // снимается: `[ДИЗ 0x588349: return v9 <= 0xFFFF]`, и у порта это уже форма
+        // [`crate::logic::trade::rank_allows`] (`unwrap_or(0xFFFF)`). Ранг читается геттером
+        // `sub_5166A0` пула — [`PopulationPlacement::rank`].
+        // ⚠️ Предмет по-прежнему кладётся ВЫДЕЛЕННОМУ (`buyer_index` ниже): кто получает покупку,
+        // этот узел не решает (`sub_5888C0` — разбор в доке покупки).
+        let player_rank = self
+            .player_squad_people()
+            .find(|(_, placement)| placement.sys_name == squad::PLAYER_TEAM)
+            .map(|(_, placement)| placement.rank);
         let outcome = crate::logic::trade::buy(
             &mut self.purse,
             &trader,
@@ -13650,13 +13819,17 @@ impl GameScene {
     /// значит пополнение начала хода вне боя не срабатывает НИ РАЗУ. Единственное, что возвращает
     /// бойцу очки после боя, — этот вызов; числа замера — ниже.
     ///
-    /// **Стоп на мёртвом теле не воспроизведён.** В оригинале обход прерывается целиком на первом
-    /// же теле с нулевым HP (`0x5C3A3B call 0x516340` / `test eax,eax` / `je 0x5C3A6B` — прыжок на
-    /// `pop esi/pop edi/ret`, а не на следующую итерацию). ⚠️ **Прежнее обоснование пропуска
-    /// («порядок обхода у порта не тот же самый») потеряло силу после `R4a1`**: порядок стал тот
-    /// же, по возрастанию номера слота. Досрочный возврат остаётся невоспроизведённым как долг
-    /// задачи `R9` (`docs/superpowers/specs/2026-08-24-registry-missing-subsystems.md`, `R9`), а не
-    /// как решение; запись — в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    /// **Стоп на мёртвом теле — досрочный `return` из ВСЕЙ функции, воспроизведён (`R9`).**
+    /// В оригинале оба обхода прерываются ЦЕЛИКОМ на первом же ЧЕЛОВЕКЕ с нулевым HP:
+    /// вход — `[ДИЗ 0x5C3A3B call 0x516340; 0x5C3A40 test eax,eax; 0x5C3A42 je 0x5C3A6B]`,
+    /// выход — `[ДИЗ 0x5C3B73; 0x5C3B78 test; 0x5C3B7A je 0x5C3D4E]`, и в обоих случаях прыжок
+    /// идёт на эпилог (`pop esi/pop edi/ret`), а не на следующую итерацию — шаг итератора
+    /// (`0x5C3A61` / `jmp 0x5C3B30`) и всё после него не выполняются. Порядок внутри итерации
+    /// снят дизассемблером и он НЕСУЩИЙ: проверка HP стоит ДО заливки MP текущего тела
+    /// (`0x5C3A5C` / `0x5C3B98`), то есть тело-труп своих очков не получает вовсе, а все
+    /// ПОСЛЕДУЮЩИЕ тела (по возрастанию номера слота) не обрабатываются. Записи о «долге `R9`»
+    /// в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md` и в прежней редакции этого дока сняты
+    /// как исполненные.
     ///
     /// # Why this is what the live run was reporting, in numbers
     ///
@@ -13681,49 +13854,185 @@ impl GameScene {
     /// One missing call, both halves. With it, the body leaves combat on a full `59` (which is what
     /// the player sees while running around out of combat) and enters the next fight on a full `59`.
     ///
-    /// ⚠️ **Мёртвые пропускаются, и после `R5.5` это единственное место, где такое правило ещё
-    /// живо.** У [`Self::begin_side_turn`] оно осталось только в ветке `else`, а в ветке игрока
-    /// снято совсем (разбор — в доке того метода). Здесь оно держится тем, что и отбор здесь
-    /// остался строковым: обход идёт [`Self::bodies`], а не маской. Прежняя формулировка ссылалась
-    /// на `begin_side_turn` как на общее правило — это перестало быть правдой.
+    /// ⛔ **Устаревшая формулировка «мёртвые пропускаются» снята (`R9`).** Раньше здесь стояло
+    /// «пропуск мёртвых держится тем, что отбор строковый», а после `R5f` — просто «правило
+    /// ещё живо». Оба текста описывали поведение, ПРОТИВОПОЛОЖНОЕ оригиналу: оригинал на трупе
+    /// ОБРЫВАЕТ весь обход (см. абзац «Стоп на мёртвом теле» выше), а не пропускает тело.
+    /// Формально «пропуск» у порта возникал из фильтра `!placement.is_gone()`, где
+    /// [`PopulationPlacement::is_gone`] — это «здоровье равно нулю», то есть мёртвое тело.
+    /// Исчезнувшие (`disappear`) тела в обходе и так не приходят: глагол стирает запись
+    /// реестра целиком (его собственный док, `[ПСК 0x51F590]`). Фильтр снят; ветка
+    /// техники/торговца — «не человек», а не «мёртв», и в ней досрочного возврата нет
+    /// ([`Self::is_not_a_person_of_the_flip`]).
     fn restore_mp_on_combat_flip(&mut self) {
-        // C2: "gone", not merely "dead" -- a body `disappear(X)` took off the level is not
-        // refilled either.
-        let bodies = self
-            .bodies()
-            .filter(|(_, placement)| !placement.is_gone())
-            .map(|(index, placement)| {
-                (
-                    index,
-                    placement
-                        .movement
-                        .as_ref()
-                        .map(|movement| movement.turn_start_mp),
-                )
-            });
-        let restored = turn::mp_restore(bodies);
-        let mut changed = 0usize;
-        for &(index, mp) in &restored {
-            if let Some(placement) = self.try_body_mut(index) {
-                // `None` stays `None`: a body this port keeps no balance for (a vehicle, a trader)
-                // must not silently GAIN one here, the same rule `Self::debug_set_current_mp` and
-                // `Self::begin_side_turn` already follow.
-                if let Some(current) = placement.current_mp {
-                    if current != mp {
-                        changed += 1;
+        let walk = if self.combat_mode {
+            self.combat_enter_handout()
+        } else {
+            self.combat_exit_recalc()
+        };
+        eprintln!(
+            "kdr level {}: COMBAT MODE {} -- {} ({} bodies on the level)",
+            self.level_name,
+            if self.combat_mode { "ON" } else { "OFF" },
+            match walk {
+                CombatFlipWalk::Completed => {
+                    "the flip walk ran to the end"
+                }
+                CombatFlipWalk::AbortedAtCorpse => {
+                    "the flip walk ABORTED at a zero-HP body -- the rest of the roster is untouched, as sub_5C39D0/sub_5C3AE0 do"
+                }
+            },
+            self.bodies().count(),
+        );
+    }
+
+    /// ⭐ **`sub_5C39D0`, вход в бой: раздать очки хода — и ОБОРВАТЬСЯ на трупе.** Разбор узла и
+    /// адреса — в доке [`Self::restore_mp_on_combat_flip`] и [`CombatFlipWalk`].
+    ///
+    /// ```text
+    /// 0x5C3A22  call [eax+0x14]   ; слот +20 -- «это человек?»
+    /// 0x5C3A27  je 0x5C3A61       ; не человек -- шаг итератора (continue), БЕЗ заливки
+    /// 0x5C3A3B  call 0x516340     ; живое HP пула
+    /// 0x5C3A42  je 0x5C3A6B       ; ноль -- ЭПИЛОГ ВСЕЙ ФУНКЦИИ (pop esi/edi; ret)
+    /// 0x5C3A5C  call 0x51FCC0     ; только здесь -- заливка MP текущего тела
+    /// ```
+    ///
+    /// Присваивание — [`turn::mp_restore`] (`sub_51FCC0`: СТОРА, `max(0, …)`), отбор — маска
+    /// [`Self::bodies`]; тело без снимка движения (`None`) своего баланса не получает и баланса
+    /// не заводит, как и раньше.
+    fn combat_enter_handout(&mut self) -> CombatFlipWalk {
+        let numbers: Vec<usize> = self.bodies().map(|(number, _)| number).collect();
+        for number in numbers {
+            let Some(placement) = self.try_body(number) else {
+                continue;
+            };
+            // Слот +20 у техники и торговца отвечает NULL: «не человек» — шаг итератора,
+            // у них ни проверки HP, ни человеческой заливки (`0x5C3A27`).
+            if Self::is_not_a_person_of_the_flip(placement) {
+                continue;
+            }
+            let Some(health) = placement.health else {
+                // Человек с нечитаемым пулом у оригинала невыразим (у всякой записи-человека
+                // есть цепочка `sub_516680`); у порта это тело с неразрешённым `sys_name`.
+                // Прочесть HP нечем — значит и обрываться не на чем; пропуск.
+                continue;
+            };
+            // `[ДИЗ 0x5C3A42]` — ДО заливки MP (0x5C3A5C): труп своих очков не получает,
+            // все последующие тела не обрабатываются.
+            if health.current == 0 {
+                return CombatFlipWalk::AbortedAtCorpse;
+            }
+            if let Some(snapshot) = placement.movement.as_ref().map(|m| m.turn_start_mp) {
+                if placement.current_mp.is_some() {
+                    let restored = turn::mp_restore([(number, Some(snapshot))]);
+                    if let Some(&(_, mp)) = restored.first() {
+                        let placement = self.try_body_mut(number).expect("номер из того же обхода");
+                        // `None` остаётся `None` — см. док [`Self::restore_mp_on_combat_flip`].
+                        placement.current_mp = Some(mp);
                     }
-                    placement.current_mp = Some(mp);
                 }
             }
         }
-        eprintln!(
-            "kdr level {}: COMBAT MODE {} -- sub_5C39D0 refilled {} of {} bodies' move points \
-             ({changed} of them were short)",
-            self.level_name,
-            if self.combat_mode { "ON" } else { "OFF" },
-            restored.len(),
-            self.bodies().count(),
-        );
+        CombatFlipWalk::Completed
+    }
+
+    /// ⭐ **`sub_5C3AE0`, выход из боя: очки хода + вторая половина узла — лечение HP до полного
+    /// и сброс пяти слотов ранений.** Адреса — в доке [`Self::restore_mp_on_combat_flip`] и
+    /// [`CombatFlipWalk`]; что НЕ перенесено — в `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`
+    /// (запись `sub_5C3AE0`).
+    ///
+    /// Порядок на тело — оригинальный, снят дизассемблером:
+    ///
+    /// ```text
+    /// 0x5C3B53  call [eax+0x14]   ; «это человек?»; NULL -> ветка машины (0x5C3D08)
+    /// 0x5C3B73  call 0x516340     ; живое HP
+    /// 0x5C3B7A  je 0x5C3D4E       ; ноль -- эпилог, МИМО хвоста 0x5C3D42 (sub_52BBF0)
+    /// 0x5C3B98  call 0x51FCC0     ; MP := полный запас
+    /// 0x5C3BE9  call 0x514480     ; пул+9 к базе        -- НЕ перенесено: живого пула статов нет
+    /// 0x5C3C22  call 0x5140D0     ; пул+10 к базе       -- НЕ перенесено: там же
+    /// 0x5C3C51  call 0x514140     ; ловкость (пул+13) к базе -- НЕ перенесено: там же
+    /// 0x5C3C58  call 0x514BC0     ; обнуление блока накопителей пула -- НЕ перенесено: там же
+    /// 0x5C3C60  loop i=0..4: call 0x51FAA0(this=C, i, 0)   ; ПЯТЬ слотов ранений := 0
+    /// 0x5C3CAA  call 0x5142C0(пул, max-текущее)            ; лечение ДО ПОЛНОГО
+    /// 0x5C3CC5  je 0x5C3CDA       ; HP не изменилось -- оповещения пропускаются
+    /// 0x5C3CC9  call 0x529C10     ; «aiu_got_health» -- НЕ перенесено: шины подписчиков нет
+    /// 0x5C3CD2  call 0x5C3770     ; синхронизация статов -- НЕ перенесено: там же
+    /// 0x5C3CE5  call 0x51FD80(C, 0)  ; курсор быстрого доступа := 0 -- НЕ перенесено
+    /// 0x5C3CF3  call 0x547770     ; сброс боевого состояния оружия -- НЕ перенесено
+    /// ```
+    ///
+    /// # Про «лечение до полного» — почему это HP, а не выносливость
+    ///
+    /// Проверено по использующим: `sub_516340` на пуле — живое HP (единственный писатель —
+    /// `sub_5142C0`, заметка корпуса `0x5142C0`); цель лечения `sub_516500(параметры)` —
+    /// `*(параметры+0)` — та же величина, которой `sub_5697A0` делит HP в полоске здоровья
+    /// (`hp / sub_516500 < 0.5`), а `sub_526B50` сравнивает с ней «здоров полностью». Оба
+    /// использования дают «максимум здоровья»; у порта это пара
+    /// [`crate::logic::health::Health::current`]/`.max`, и лечение — тот же кламп
+    /// [`crate::logic::health::Health::apply_delta`], что у подмосковья и аптечки
+    /// (`max − current > 0` вне полного здоровья; при полном — `0`, no-op).
+    ///
+    /// # Пять слотов
+    ///
+    /// `sub_51FAA0(C, i, 0)` для `i = 0..5` — это `pool+23..+27`, пять слотов ранений; у порта
+    /// они уже есть — [`PopulationPlacement::stat_penalties`] (его док: «`sub_526B50`'s
+    /// `pool+23..+27`»). Сброс — ДО лечения, как у оригинала; лечение идёт мимо
+    /// [`crate::logic::treatment::StatPenalties::after_health_change`] (прямой
+    /// [`crate::logic::health::Health::apply_delta`]), чтобы водитель шрамов не сработал второй
+    /// раз поверх явного сброса.
+    fn combat_exit_recalc(&mut self) -> CombatFlipWalk {
+        let numbers: Vec<usize> = self.bodies().map(|(number, _)| number).collect();
+        for number in numbers {
+            let Some(placement) = self.try_body(number) else {
+                continue;
+            };
+            // Слот +20 отвечает NULL -> ветка техники `[ДИЗ 0x5C3D08]`: у машины свой пул очков
+            // (`sub_51FD00`, портом не моделируется — `KNOWN_DIVERGENCES`, «Vehicles have no
+            // MP»), а проверки HP на этой ветке НЕТ. Торговец «не человек» в обеих ветках.
+            if Self::is_not_a_person_of_the_flip(placement) {
+                continue;
+            }
+            let Some(mut health) = placement.health else {
+                continue; // см. ту же ветку в [`Self::combat_enter_handout`]
+            };
+            // `[ДИЗ 0x5C3B7A]` — эпилог МИМО хвоста: обрыв всего обхода.
+            if health.current == 0 {
+                return CombatFlipWalk::AbortedAtCorpse;
+            }
+            // 1. `[ДИЗ 0x5C3B98]` — MP := полный запас; та же форма, что на входе в бой.
+            if let Some(snapshot) = placement.movement.as_ref().map(|m| m.turn_start_mp) {
+                if placement.current_mp.is_some() {
+                    let restored = turn::mp_restore([(number, Some(snapshot))]);
+                    if let Some(&(_, mp)) = restored.first() {
+                        let placement = self.try_body_mut(number).expect("номер из того же обхода");
+                        placement.current_mp = Some(mp);
+                    }
+                }
+            }
+            // 2. `[ДИЗ 0x5C3C60..0x5C3C6E]` — пять слотов ранений := 0.
+            let placement = self.try_body_mut(number).expect("номер из того же обхода");
+            placement.stat_penalties = crate::logic::treatment::StatPenalties::default();
+            // 3. `[ДИЗ 0x5C3CAA]` — лечение ДО ПОЛНОГО: `sub_5142C0(пул, max − текущее)`.
+            let before = health.current;
+            health.apply_delta(health.max - health.current);
+            let healed = health.current != before;
+            let placement = self.try_body_mut(number).expect("номер из того же обхода");
+            placement.health = Some(health);
+            // 4. `[ДИЗ 0x5C3CC5]` — при изменившемся HP идут оповещения; у порта подписчиков
+            // нет (см. `KNOWN_DIVERGENCES`), поэтому здесь пусто — и это НЕ молчаливое
+            // расхождение, а перечисленное выше.
+            let _ = healed;
+        }
+        CombatFlipWalk::Completed
+    }
+
+    /// «Это человек?» для обоих обходов смены боевого режима — слот +20 записи
+    /// (`[ДИЗ 0x5C3A22]` / `[ДИЗ 0x5C3B53]`, `call [eax+0x14]`): техника и торговец отвечают
+    /// NULL. У порта ответ даёт секция: [`Section::Vehicles`] — машина (у неё в оригинале СВОЯ
+    /// ветка выхода с собственным пулом очков, портом не моделируемая), [`Section::Traders`] —
+    /// прилавок (не `GraphHuman`/`GraphTech` вовсе — док [`PopulationPlacement::health`]).
+    fn is_not_a_person_of_the_flip(placement: &PopulationPlacement) -> bool {
+        placement.is_vehicle || placement.section == Section::Traders
     }
 
     /// M7.1: seats the three sides every shipped level registers, in `sub_557150`'s own order --
@@ -20108,6 +20417,13 @@ impl GameScene {
     /// широкий обход со строковым фильтром `team == "player"` плюс отдельное `!is_vehicle` —
     /// второе теперь снимает сама маска вида.
     ///
+    /// ⭐ **`R9`: у этого места ЕСТЬ имя в оригинале — `sub_56D520`, начальная сборка панели
+    /// (`PersonIconMgr`)**: она чистит `GameScreen+0x9C` (`[ДИЗ 0x56D59A]`) и заполняет строки
+    /// тем же обходом — `[ДИЗ 0x56D5A5: push 0x3b0000; 0x56D5AA: push 4; 0x56D5AF: push 0x100]`,
+    /// на каждое тело `sub_56C440`. Соответствие живёт ЗДЕСЬ, у функции, а не записью
+    /// соответствий: у `sub_56D520` в порте нет отдельного вызывающего (инвариант 4
+    /// `HANDOFF.md`), порядок панели — это и есть данный список.
+    ///
     /// ⚠️ **`is_gone` при этом остаётся, и это НЕ то же условие, что снято у
     /// [`Self::player_squad_people`].** Там его сняли потому, что у четырёх узлов оригинала
     /// (`sub_5287F0`, `sub_589E10`, `sub_5C64B0`, `sub_5C6780`) его нет ни одного; здесь узел
@@ -21321,14 +21637,21 @@ impl GameScene {
     /// [`ScriptWorld::squad_size`] counts and [`ScriptWorld::grant_experience`] then walks, so the
     /// divisor and the recipients can never disagree.
     ///
-    /// ≙ the set `sub_526A20`'s own first loop counts: it walks the entity registry asking for kind
-    /// `256` / filter `4` — "the player's people" — and hands each of them one share. The port's
-    /// equivalent of that filter is [`Self::squad_body_indices`] (`section == People &&
-    /// team == "player"`), minus whoever is no longer in the game: a corpse and a body
-    /// `disappear(X)` took off the map are not in the original's registry set either
-    /// ([`Self::is_gone`]).
+    /// ⭐ **`R9` (`sub_526A20`): оба цикла узла — обход `(0x100, сторона, 0x3B0000)`** (первый
+    /// считает, второй раздаёт; `[ПСК]` подтверждена чтением: `sub_5205F0(v4, v15, 256, a2,
+    /// 3866624)` дважды), поэтому и делитель, и получатели — [`Self::player_squad_people`].
+    /// Прежний отбор (`section == People && team == "player"` через [`Self::squad_body_indices`])
+    /// заменён маской; для получателей опыта это одна и та же населённость: маска вида `0x100`
+    /// отсекает технику и торговцев, как и секция.
+    ///
+    /// ⚠️ **`is_gone`-фильтр — страховка порта, у оригинала этого условия НЕТ.** В реестре
+    /// оригинала мёртвого человека не бывает: смерть снимает запись (`[ДИЗ 0x518C28]`,
+    /// [`Self::retire_dead_body`]), а `FeralCarDeathStrategy` оставляет только ТЕХНИКУ, которая
+    /// маской вида `0x100` отсечена и без фильтра. Фильтр держит окно между ранением насмерть и
+    /// уборкой записи у порта и снят будет той задачей, которая разведает момент снятия.
     fn experience_recipients(&self) -> Vec<usize> {
-        self.squad_body_indices()
+        self.player_squad_people()
+            .map(|(index, _)| index)
             .filter(|&index| !self.is_gone(index))
             .collect()
     }
@@ -25476,6 +25799,28 @@ fn load_population(
         None => Vec::new(),
     };
     let squad_landed = landed.len();
+    // ⭐ `R9` (`sub_50BC40`): реестр уровня начинается ДО прохода расстановки — отряд в нём
+    // лежит первым, и конструктор `DoNotSpawnTeammateRule` снимает имена с ЭТОГО обхода:
+    // `begin(0x100, 4, 0x3B0000)` по реестру НА МОМЕНТ ЗАГРУЗКИ. Прежняя редакция брала имена
+    // списком из `landed`; содержимое на шипнутых данных то же (записи `0..squad_landed` — это
+    // и есть приехавший отряд), но узел обязан быть «строка → маска».
+    let mut entities: registry::Registry<usize> = registry::Registry::new();
+    for index in 0..squad_landed {
+        // Приехавший боец — всегда человек: `squad::land` сажает только их.
+        entities.add(
+            registry::EntityWord::created(registry::KIND_PEOPLE)
+                .with_team(registry::TEAM_PLAYER_SQUAD),
+            index,
+        );
+    }
+    let teammates: Vec<String> = entities
+        .walk(
+            registry::KIND_PEOPLE,
+            u32::from(registry::TEAM_PLAYER_SQUAD),
+            registry::ANY_PLACE,
+        )
+        .map(|(_, entry)| landed[*entry.payload()].person.clone())
+        .collect();
     // ⭐ THE spawn pass of a level load -- one call, with the campaign phase, and nothing else.
     // `sub_54DD60` (vtable slot 11, the entry the level loader `sub_50C4C0:215` takes) reaches
     // `sub_549BC0(builder, rules, zoneMap, dword_70FD68)` exactly once, handing it the campaign
@@ -25497,14 +25842,13 @@ fn load_population(
             rng,
             &mut occupied,
             difficulty,
-            // ⭐ `DoNotSpawnTeammateRule` (`[ДИЗ 0x50C4C0:127]` `sub_50BC40(rule, 256, 4)`): имена
-            // людей, уже стоящих на стороне игрока. У оригинала правило снимает их с реестра, у
-            // порта отряд к этому мигу уже приземлился (`landed` идёт ПЕРЕД расстановкой), так
-            // что список берётся оттуда же.
-            &landed
-                .iter()
-                .map(|body| body.person.clone())
-                .collect::<Vec<_>>(),
+            // ⭐ `R9` (`sub_50BC40`, `DoNotSpawnTeammateRule`): имена — ОБХОДОМ РЕЕСТРА, как у
+            // оригинала. `[ДИЗ 0x50C4C0:127]` — `sub_50BC40(rule, 256, 4)`, а конструктор правила
+            // (`[ПСК 0x50BC40]`, подтверждён чтением) идёт `begin(256, 4, 0x3B0000)` по реестру
+            // НА МОМЕНТ ЗАГРУЗКИ и складывает имена найденных. Реестр уровня заведён ВЫШЕ
+            // (отряд регистрируется первым — `[ДИЗ 0x5107C0]`), так что здесь по нему можно
+            // пройтись той же тройкой.
+            &teammates,
             // ⭐ KDR-44: счётчики убитых и поимённые вета — тот же синглтон, что читает и
             // ДОПОЛНЯЕТ этот проход (Count — find-or-create, `[ДИЗ 0x579199]`).
             kills,
@@ -25639,19 +25983,12 @@ fn load_population(
     // отличный от `0x04`. Оставь порт стартовому отряду умолчание `0x01`, и этот снос вынес бы
     // его при первом же переходе: одно и то же тело не может нести разное слово в зависимости от
     // того, как игрок попал на карту.
-    let mut entities: registry::Registry<usize> = registry::Registry::new();
-    for index in 0..squad_landed {
-        // Приехавший боец — всегда человек: `squad::land` сажает только их.
-        entities.add(
-            registry::EntityWord::created(registry::KIND_PEOPLE)
-                .with_team(registry::TEAM_PLAYER_SQUAD),
-            index,
-        );
-    }
-    // Слова вида берутся из реестра ПРОХОДА, а не выводятся заново из секции: так у записи
-    // ровно один источник, и расхождение «в проходе одно, в уровне другое» невозможно. Младший
-    // байт — единственное, что здесь дописывается, и ровно тем телам, которые только что
-    // вступили в отряд.
+    // ⭐ `R9`: регистрация отряда ПОДНЯТА выше, к проходу расстановки (реестр обязан существовать
+    // к моменту конструктора `DoNotSpawnTeammateRule`, как у оригинала, — см. блок у прохода).
+    // Здесь продолжается начатое: слова вида берутся из реестра ПРОХОДА, а не выводятся заново
+    // из секции: так у записи ровно один источник, и расхождение «в проходе одно, в уровне
+    // другое» невозможно. Младший байт — единственное, что здесь дописывается, и ровно тем
+    // телам, которые только что вступили в отряд.
     for (_, entry) in
         pass_entities.walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
     {
@@ -30881,6 +31218,338 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.party_exit(),
             None,
             "машина отряда, стоящая вне стыка, выход не закрыла"
+        );
+    }
+
+    // -- `R9`: досрочные возвраты sub_5C39D0/sub_5C3AE0 --------------------------------------
+
+    /// Первый боец отряда — у него САМЫЙ МАЛЫНЬКИЙ номер слота на карте: реестр уровня сажает
+    /// отряд первым, население после (док `load_population`, `[ДИЗ 0x5107C0]`).
+    fn a_squad_body_of(scene: &GameScene) -> usize {
+        scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house стоит отряд из одного бойца")
+    }
+
+    /// Первый человек ПОСЛЕ номера `after` — любой враг: обход смены боевого режима идёт по
+    /// возрастанию слота и НЕ сужает сторону (`[ДИЗ 0x5C39EB: push 0xff]`).
+    fn a_person_after(scene: &GameScene, after: usize) -> usize {
+        scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number > after
+                    && placement.section == Section::People
+                    && !placement.is_vehicle
+                    && placement.health.is_some()
+            })
+            .map(|(number, _)| number)
+            .expect("на h_house стоят люди-враги после отряда")
+    }
+
+    /// ⭐ **`R9`: труп обрывает ВХОД в бой, и последующие тел своих очков не получают.**
+    ///
+    /// `[ДИЗ 0x5C3A42: je 0x5C3A6B]` — прыжок на эпилог всей функции, причём ПОСЛЕ проверки
+    /// и ДО заливки MP самого трупа (`0x5C3A5C`).
+    ///
+    /// ⛔ КРАСНЕЕТ на `continue`: тогда враг ПОСЛЕ трупа получил бы полный запас.
+    /// ⛔ КРАСНЕЕТ на `break`: обход вернул бы «дошёл до конца». У самого входа различие
+    /// `return`/`break` ненаблюдаемо (обе ветки уходят в один эпилог `0x5C3A6B`, хвоста у него
+    /// нет); итог перечисления несёт ПАРНЫЙ узел (`0x5C3B7A` → мимо хвоста `0x5C3D42`), и
+    /// перечисление у порта одно на оба — форма обязана совпадать.
+    #[test]
+    fn a_zero_hp_body_aborts_the_combat_enter_handout() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let squad = a_squad_body_of(&scene);
+        let later = a_person_after(&scene, squad);
+        scene.debug_pin_combat_mode(Some(false));
+        // Труп — МЛАДШИЙ слот (отряд), наблюдаемый — СТАРШИЙ (враг). Порядок обхода — по
+        // возрастанию номера, поэтому враг стоит ЗА трупом.
+        scene.body_mut(squad).health = Some(health::Health {
+            current: 0,
+            max: scene.body(squad).health.map_or(0, |h| h.max),
+        });
+        scene.body_mut(later).current_mp = Some(0);
+        let squad_mp_before = scene.body(squad).current_mp;
+
+        scene.debug_pin_combat_mode(Some(true));
+
+        assert_eq!(
+            scene.body(later).current_mp,
+            Some(0),
+            "тело ПОСЛЕ трупа получило очки: обход продолжился после hp==0"
+        );
+        assert_eq!(
+            scene.body(squad).current_mp,
+            squad_mp_before,
+            "сам труп получил очки: заливка стоит ДО проверки HP"
+        );
+        assert_eq!(
+            scene.combat_enter_handout(),
+            CombatFlipWalk::AbortedAtCorpse,
+            "обход обязан сообщить досрочный возврат, а не «дошёл до конца»"
+        );
+    }
+
+    /// ⭐ **`R9`: труп обрывает ВЫХОД из боя до ВСЕХ записей текущего тела.**
+    ///
+    /// `[ДИЗ 0x5C3B7A: je 0x5C3D4E]` — эпилог МИМО хвоста `0x5C3D42`; в итерации до обрыва не
+    /// доходит ни одна запись: ни MP (`0x5C3B98`), ни сброс пяти слотов (`0x5C3C60`), ни лечение
+    /// (`0x5C3CAA`).
+    ///
+    /// ⛔ КРАСНЕЕТ на `continue` (враг после трупа вылечился бы) и на `break` (обход отчитался
+    /// бы «дошёл до конца»).
+    #[test]
+    fn a_zero_hp_body_aborts_the_combat_exit_recalc() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let squad = a_squad_body_of(&scene);
+        let later = a_person_after(&scene, squad);
+        scene.debug_pin_combat_mode(Some(true));
+        scene.body_mut(squad).health = Some(health::Health {
+            current: 0,
+            max: scene.body(squad).health.map_or(0, |h| h.max),
+        });
+        scene.body_mut(later).current_mp = Some(0);
+        scene.body_mut(later).health = Some(health::Health {
+            current: 1,
+            max: scene.body(later).health.map_or(0, |h| h.max),
+        });
+        scene.body_mut(later).stat_penalties.apply(3, false);
+
+        scene.debug_pin_combat_mode(Some(false));
+
+        assert_eq!(
+            scene.body(later).current_mp,
+            Some(0),
+            "врагу после трупа залили очки"
+        );
+        assert_eq!(
+            scene.body(later).health.map(|h| h.current),
+            Some(1),
+            "врага после трупа вылечили: обход продолжился после hp==0"
+        );
+        assert!(
+            scene
+                .body(later)
+                .stat_penalties
+                .slots()
+                .iter()
+                .any(|&slot| slot != 0),
+            "у врага после трупа сбросили слоты ранений: обход продолжился"
+        );
+        assert_eq!(
+            scene.combat_exit_recalc(),
+            CombatFlipWalk::AbortedAtCorpse,
+            "обход обязан сообщить досрочный возврат мимо хвоста функции"
+        );
+    }
+
+    /// ⭐ **`R9`: вторая половина `sub_5C3AE0` — выход из боя лечит ДО ПОЛНОГО и сбрасывает
+    /// пять слотов ранений.** Порядок на тело снят дизассемблером (док
+    /// [`Self::combat_exit_recalc`]); «лечение» — именно здоровье: цель `sub_516500` делит HP в
+    /// полоске (`sub_5697A0`) и значит «здоров полностью» (`sub_526B50`).
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации, которая переносит только половину MP (`KNOWN_DIVERGENCES`,
+    /// прежняя запись): раненый после боя остался бы раненым, слоты — ненулевыми.
+    #[test]
+    fn leaving_combat_heals_to_full_and_resets_the_wound_slots() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let squad = a_squad_body_of(&scene);
+        let later = a_person_after(&scene, squad);
+        scene.debug_pin_combat_mode(Some(true));
+        let squad_max = scene.body(squad).health.map_or(0, |h| h.max);
+        let squad_mp = scene.body(squad).movement.as_ref().map(|m| m.turn_start_mp);
+        let later_max = scene.body(later).health.map_or(0, |h| h.max);
+        scene.body_mut(squad).health = Some(health::Health {
+            current: squad_max / 2,
+            max: squad_max,
+        });
+        scene.body_mut(squad).current_mp = Some(0);
+        scene.body_mut(squad).stat_penalties.apply(3, false);
+        scene.body_mut(later).health = Some(health::Health {
+            current: 1,
+            max: later_max,
+        });
+        scene.body_mut(later).stat_penalties.apply(3, false);
+
+        scene.debug_pin_combat_mode(Some(false));
+
+        assert_eq!(
+            scene.body(squad).health.map(|h| h.current),
+            Some(squad_max),
+            "боец вышел из боя раненым: лечение до полного не перенесено"
+        );
+        assert!(
+            scene
+                .body(squad)
+                .stat_penalties
+                .slots()
+                .iter()
+                .all(|&slot| slot == 0),
+            "слоты ранений не сброшены выходом из боя"
+        );
+        assert_eq!(
+            scene.body(squad).current_mp,
+            squad_mp,
+            "полный запас очков на выходе из боя пропал"
+        );
+        assert_eq!(
+            scene.body(later).health.map(|h| h.current),
+            Some(later_max),
+            "лечение коснулось только отряда — а обход не сужает сторону"
+        );
+        assert_eq!(scene.combat_exit_recalc(), CombatFlipWalk::Completed);
+    }
+
+    // -- `R9`: узел пакета Б на маске — `sub_5882C0`, гейт ранга покупки ----------------------
+
+    /// Открыть прилавок `doshi` (у него есть товар; у `toru` прилавок пуст —
+    /// `crates/harness/scenarios/trade_round.kdr`) и выбрать покупателя с пустым кошельком
+    /// выше отказа по деньгам.
+    fn a_doshi_counter(scene: &mut GameScene, buyer: usize) {
+        let doshi = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "doshi")
+            .map(|(number, _)| number)
+            .expect("на china_town стоит doshi с товаром");
+        scene.debug_open_trade_with(doshi);
+        assert!(
+            !scene.trade_tab_stock().is_empty(),
+            "у doshi открыт вкладка с товаром"
+        );
+        scene.selected = Some(buyer);
+        scene.purse.set(1_000_000);
+    }
+
+    fn a_purchase_note(scene: &GameScene) -> Option<String> {
+        scene
+            .debug_messages()
+            .iter()
+            .find(|message| message.contains("куплено") || message.contains("no_rank"))
+            .map(|message| message.to_string())
+    }
+
+    /// ⭐ **`R9` (`sub_5882C0`): гейт ранга покупки читает ранг тела `player` ИЗ ОТРЯДА, а не у
+    /// выделенного.** `[ДИЗ 0x5882CB]` — обход `(0x100, 4, 0x3B0000)`, `[ДИЗ 0x5882F4..0x588317]`
+    /// — сравнение имени с `"player"`.
+    ///
+    /// ⛔ КРАСНЕЕТ на прежней реализации (ранг выделенного): выделенный с рангом `-1000` получил
+    /// бы отказ `no_rank`, хотя тело `player` в отряде рангом `999` покупку разрешает.
+    #[test]
+    fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        let mut squad: Vec<usize> = scene
+            .bodies()
+            .filter(|(_, placement)| placement.section == Section::People)
+            .map(|(number, _)| number)
+            .take(2)
+            .collect();
+        assert_eq!(squad.len(), 2, "на china_town стоят люди");
+        let (player, chosen) = (squad.remove(0), squad.remove(0));
+        scene.entities.set_team(player, registry::TEAM_PLAYER_SQUAD);
+        scene.entities.set_team(chosen, registry::TEAM_PLAYER_SQUAD);
+        scene.body_mut(player).sys_name = "player".to_owned();
+        scene.body_mut(player).rank = 999;
+        scene.body_mut(chosen).rank = -1000;
+
+        a_doshi_counter(&mut scene, chosen);
+        scene.trade_buy();
+
+        assert!(
+            a_purchase_note(&scene).is_some_and(|note| note.contains("куплено")),
+            "покупка прошла: ранг прочитан у тела `player` отряда, а не у выделенного; \
+             сообщения: {:#?}",
+            scene.debug_messages()
+        );
+    }
+
+    /// ⭐ **`R9` (`sub_5882C0`, хвост): в отряде НЕТ тела `player` — гейт ранга СНИМАЕТСЯ.**
+    /// `[ДИЗ 0x588346: if (v1 == nullptr) return v9 <= 0xFFFF]`; у порта та же семантика живёт
+    /// в [`crate::logic::trade::rank_allows`] (`unwrap_or(0xFFFF)`).
+    ///
+    /// ⛔ КРАСНЕЕТ на прежней реализации: ранг выделенного (`-1000`) дал бы отказ.
+    #[test]
+    fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        let chosen = scene
+            .bodies()
+            .find(|(_, placement)| placement.section == Section::People)
+            .map(|(number, _)| number)
+            .expect("на china_town стоят люди");
+        scene.entities.set_team(chosen, registry::TEAM_PLAYER_SQUAD);
+        scene.body_mut(chosen).rank = -1000;
+
+        a_doshi_counter(&mut scene, chosen);
+        scene.trade_buy();
+
+        assert!(
+            a_purchase_note(&scene).is_some_and(|note| note.contains("куплено")),
+            "без тела `player` в отряде ранг не отказывает: {:#?}",
+            scene.debug_messages()
+        );
+    }
+
+    /// ⭐ **`R9` (`sub_5AF810`): список отрядных тел — только ПЕШИХ.** Сидящий в носителе боец
+    /// проходит маску `(0x100, 4, 0x3B0000)` (бит `0x20000` внутри `0x3B0000`), но отсекается
+    /// фильтром носителя `[ДИЗ 0x5AF890: call 0x515ee0; test eax,eax; jne]`.
+    ///
+    /// ⛔ КРАСНЕЕТ на прежнем строковом отборе, который пассажира ВКЛЮЧАЛ.
+    #[test]
+    fn squad_body_indices_excludes_a_seated_member() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let on_foot = a_squad_body_of(&scene);
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
+        // Вместимость даётся фикстурой: в `tech.txt` у роботов колонка `capacity` нулевая
+        // (тот же приём, что в `a_dropped_passenger_never_lands_on_an_occupied_cell`).
+        scene.body_mut(vehicle).carrier_capacity = 6;
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
+        let recruit = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_ENEMY),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house стоят враги");
+        scene
+            .entities
+            .set_team(recruit, registry::TEAM_PLAYER_SQUAD);
+        assert!(
+            scene.board_carrier(vehicle, recruit),
+            "слот 3 принял посадку"
+        );
+        assert_eq!(scene.carrier_of(recruit), Some(vehicle));
+
+        let indices: Vec<usize> = scene.squad_body_indices().collect();
+        assert!(
+            indices.contains(&on_foot),
+            "пеший боец отряда выпал из списка: {indices:?}"
+        );
+        assert!(
+            !indices.contains(&recruit),
+            "пассажир попал в список пеших: {indices:?}"
         );
     }
 

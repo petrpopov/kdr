@@ -92,6 +92,30 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             },
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        Cond::Level(name) => match host.game().map(|game| game.debug_level_name().to_owned()) {
+            Some(current) if current == *name => Verdict::Pass,
+            Some(current) => {
+                Verdict::Fail(format!("текущая карта `{current}`, сценарий ждёт `{name}`"))
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        Cond::ExitQuestion { raised } => match host.game() {
+            Some(game) => {
+                let pending = game.debug_exit_question_pending();
+                if pending == *raised {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(if *raised {
+                        "вопрос «выйти на уровень?» не поднят (партия не на стыке, ход не \
+                         сдаётся или ответ уже ушёл)"
+                            .to_owned()
+                    } else {
+                        "вопрос «выйти на уровень?» всё ещё поднят".to_owned()
+                    })
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
     }
 }
 
@@ -195,6 +219,22 @@ fn evaluate_bodies(
                 .iter()
                 .filter_map(|placement| placement.hp)
                 .all(|hp| cmp.check(i64::from(hp), i64::from(*value))),
+            BodyPred::Mp(cmp, value) => {
+                // Тело без баланса (техника, торговец — `mp: None`) предикат не опровергает:
+                // он говорит о телах, У КОТОРЫХ очки есть.
+                let checked = matched
+                    .iter()
+                    .filter_map(|placement| placement.mp)
+                    .collect::<Vec<_>>();
+                if checked.is_empty() {
+                    return Verdict::Fail(
+                        "ни у одного живого тела списка нет баланса очков хода".to_owned(),
+                    );
+                }
+                checked
+                    .iter()
+                    .all(|&mp| cmp.check(i64::from(mp), i64::from(*value)))
+            }
         };
         if !ok {
             return Verdict::Fail(format!(

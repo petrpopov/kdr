@@ -498,6 +498,41 @@ fn execute_step(
             eprintln!("последние {} событий трассы:\n{}", n, tail.join("\n"));
             (true, format!("событий в трассе: {}", trace.len()))
         }
+        Cmd::DumpExits => {
+            let Some(game) = host.game() else {
+                return (
+                    false,
+                    format!("зоны выхода живут в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            let exits = game.debug_exit_hexes();
+            if exits.is_empty() {
+                eprintln!(
+                    "зон выхода на карте {:?} нет (нет ни одной `Joint`-маски)",
+                    game.debug_level_name()
+                );
+                return (false, "на карте нет зон выхода".to_owned());
+            }
+            for (slot, hexes) in &exits {
+                eprintln!(
+                    "зона выхода {slot}: {} гексов, первые: {:?}",
+                    hexes.len(),
+                    &hexes[..hexes.len().min(8)]
+                );
+            }
+            (
+                true,
+                format!(
+                    "зон выхода: {} ({})",
+                    exits.len(),
+                    exits
+                        .iter()
+                        .map(|(slot, hexes)| format!("слот {slot} -> {} гексов", hexes.len()))
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                ),
+            )
+        }
         Cmd::Screenshot(path) => {
             let path = resolve_path(out_dir, path);
             match host.screenshot(&path) {
@@ -683,28 +718,48 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             game.debug_set_relation(a, b, parsed);
             (true, format!("отношение {a}--{b} = {relation}"))
         }
-        SandboxCmd::Mp(mp) => {
-            let mut touched = 0usize;
-            let numbers: Vec<usize> = game
-                .bodies()
-                .filter(|(_, placement)| {
-                    placement.team == kdgame::logic::squad::PLAYER_TEAM && !placement.is_gone()
-                })
-                .map(|(number, _)| number)
-                .collect();
-            for number in numbers {
+        SandboxCmd::Mp { mp, name } => {
+            if let Some(name) = name {
+                // Конкретному телу -- независимо от его строки команды: слово и строка
+                // команды у порта -- два хозяина (см. `KNOWN_DIVERGENCES`).
+                let Some(number) = host_snapshot_number(game, name) else {
+                    return (false, format!("тело под `{name}` не найдено"));
+                };
                 if game
                     .try_body(number)
                     .is_some_and(|placement| placement.current_mp.is_some())
                 {
                     game.debug_set_current_mp(number, *mp);
-                    touched += 1;
+                    (
+                        true,
+                        format!("ОД = {mp} выставлено телу #{number} (`{name}`)"),
+                    )
+                } else {
+                    (false, format!("у тела #{number} (`{name}`) нет баланса ОД"))
                 }
+            } else {
+                let mut touched = 0usize;
+                let numbers: Vec<usize> = game
+                    .bodies()
+                    .filter(|(_, placement)| {
+                        placement.team == kdgame::logic::squad::PLAYER_TEAM && !placement.is_gone()
+                    })
+                    .map(|(number, _)| number)
+                    .collect();
+                for number in numbers {
+                    if game
+                        .try_body(number)
+                        .is_some_and(|placement| placement.current_mp.is_some())
+                    {
+                        game.debug_set_current_mp(number, *mp);
+                        touched += 1;
+                    }
+                }
+                (
+                    true,
+                    format!("ОД = {mp} выставлено {touched} бойцу(ам) отряда"),
+                )
             }
-            (
-                true,
-                format!("ОД = {mp} выставлено {touched} бойцу(ам) отряда"),
-            )
         }
         SandboxCmd::FreezeAi(on) => {
             game.debug_freeze_ai(*on);
@@ -759,6 +814,117 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 (
                     false,
                     format!("выделить тело #{number} (`{name}`) отказалось"),
+                )
+            }
+        }
+        SandboxCmd::Board { passenger, carrier } => {
+            let Some(passenger_no) = host_snapshot_number(game, passenger) else {
+                return (false, format!("пассажир под `{passenger}` не найден"));
+            };
+            let Some(carrier_no) = host_snapshot_number(game, carrier) else {
+                return (false, format!("носитель под `{carrier}` не найден"));
+            };
+            // Шов задачи `N2`: порядок аргументов (carrier, passenger).
+            if game.debug_board_carrier(carrier_no, passenger_no) {
+                host.tick_frame();
+                (
+                    true,
+                    format!("#{passenger_no} (`{passenger}`) сел в #{carrier_no} (`{carrier}`)"),
+                )
+            } else {
+                (
+                    false,
+                    "посадка отказала (слот 3: вместимость/сторона/уже сидит -- см. stderr)"
+                        .to_owned(),
+                )
+            }
+        }
+        SandboxCmd::Unboard { passenger } => {
+            let Some(number) = host_snapshot_number(game, passenger) else {
+                return (false, format!("тело под `{passenger}` не найдено"));
+            };
+            if game.debug_leave_carrier(number) {
+                host.tick_frame();
+                (
+                    true,
+                    format!("#{number} (`{passenger}`) высажен со своего носителя"),
+                )
+            } else {
+                (
+                    false,
+                    format!("#{number} (`{passenger}`) и не сидел ни в ком"),
+                )
+            }
+        }
+        SandboxCmd::TeleportExit { name, slot } => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            let exits = game.debug_exit_hexes();
+            let target = match slot {
+                Some(want) => exits.iter().find(|(s, _)| *s as u32 == *want),
+                None => exits.first(),
+            };
+            let Some((_, hexes)) = target else {
+                return (
+                    false,
+                    format!(
+                        "зоны выхода {slot:?} нет; есть {:?}",
+                        exits.iter().map(|(s, _)| *s).collect::<Vec<_>>()
+                    ),
+                );
+            };
+            let Some(&hex) = hexes.first() else {
+                return (false, "зона выхода пуста".to_owned());
+            };
+            if game.debug_teleport_body(number, hex) {
+                host.tick_frame();
+                (
+                    true,
+                    format!(
+                        "#{number} (`{name}`) поставлен на гекс {hex} зоны выхода {:?}",
+                        target.map(|(s, _)| *s)
+                    ),
+                )
+            } else {
+                (false, format!("гекса {hex} нет в сетке"))
+            }
+        }
+        SandboxCmd::Team { name, team } => {
+            let code = match team.as_str() {
+                "created" => kdgame::logic::registry::TEAM_CREATED,
+                "enemy" => kdgame::logic::registry::TEAM_ENEMY,
+                "player" => kdgame::logic::registry::TEAM_PLAYER_SQUAD,
+                "civilian" => kdgame::logic::registry::TEAM_CIVILIAN,
+                other => {
+                    return (
+                        false,
+                        format!("`{other}` — жду created|player|enemy|civilian"),
+                    )
+                }
+            };
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            if game.debug_set_body_team(number, code) {
+                (
+                    true,
+                    format!("тело #{number} (`{name}`) переведено в команду `{team}`"),
+                )
+            } else {
+                (false, format!("тела #{number} нет в реестре"))
+            }
+        }
+        SandboxCmd::Hp { name, hp } => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            if game.debug_set_body_health(number, *hp) {
+                (true, format!("живое HP тела #{number} (`{name}`) = {hp}"))
+            } else {
+                (
+                    false,
+                    format!("у тела #{number} (`{name}`) нет пула здоровья (техника/торговец?)"),
                 )
             }
         }
@@ -819,6 +985,9 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Say => "say".to_owned(),
         Cond::Message(sub) => format!("message {sub}"),
         Cond::Turn(side) => format!("turn {side}"),
+        Cond::Level(name) => format!("level {name}"),
+        Cond::ExitQuestion { raised: false } => "exit_question no".to_owned(),
+        Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
     }
 }
 

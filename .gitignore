@@ -61,3 +61,4 @@ scratch/
 .claude/worktrees/
 crates/harness/scenarios/out/
 harness/scenarios/out/
+.aider.chat.history.md

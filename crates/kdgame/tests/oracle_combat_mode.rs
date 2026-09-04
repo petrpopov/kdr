@@ -217,11 +217,19 @@ fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         panic!("h_house обязан грузиться");
     };
+    // ⭐ `R9`: тело — ЧЕЛОВЕК (`!is_vehicle`). С `M9` у техники есть свой снимок очков
+    // (`movepoints::vehicle_movement`), но на смене боевого флага оригинал технике очков НЕ
+    // раздаёт: слот +20 записи (`AsHuman`) у машины отвечает NULL, и обход `sub_5C39D0`
+    // пропускает её (`[ДИЗ 0x5C3A22: call [eax+0x14]; 0x5C3A27: je 0x5C3A61]`); пул техники —
+    // отдельный, `sub_51FD00`, и на флаг он не завязан. Тест писался до `M9`, когда «первое
+    // тело с балансом» было заведомо человеком.
     let body = scene
         .bodies()
-        .find(|(_, placement)| placement.current_mp.is_some())
+        .find(|(_, placement)| {
+            placement.current_mp.is_some() && !placement.is_vehicle && placement.health.is_some()
+        })
         .map(|(number, _)| number)
-        .expect("хоть у одного тела есть баланс очков");
+        .expect("хоть у одного человека есть баланс очков");
     let full = scene.body(body).current_mp.expect("баланс");
     assert!(full > 1, "полный ход обязан быть больше единицы: {full}");
     assert!(scene.combat_mode(), "h_house входится В БОЮ");
