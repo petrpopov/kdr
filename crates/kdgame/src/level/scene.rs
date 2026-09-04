@@ -4113,9 +4113,14 @@ impl GameScene {
             // ⭐ 2026-08-21: тот самый генератор, что уже отработал расстановку выше —
             // один поток на весь запуск, а не второй объект со своим зерном.
             rng: engine_rng,
-            // M5.7: recomputed from vision by `begin_next_turn` immediately below, before anything
-            // can read it -- `sub_5C3240`'s own ctor likewise starts the singleton IN combat
-            // (`+16 = 1`) and lets the first visibility recompute settle it.
+            // M5.7 (wording updated 2026-09-04, KDR-73 recon): recomputed from the POPULATION by
+            // `resync_combat_mode_silently` immediately below (then again by `refresh_combat_mode`
+            // on the first turn pump), before anything can read it -- `sub_5C3240`'s own ctor
+            // likewise starts the singleton IN combat (`+16 = 1`) and lets the first recompute
+            // settle it. There is NO vision term in the predicate: `sub_5C38F0` asks "any LIVE
+            // hostile in the registry". "Enemy AND seen by the squad" is a DIFFERENT source -- the
+            // HUD icon list (`sub_56C300`/`sub_56EF20`, an event-driven list over the
+            // `PlayerTeamSpectator` vismap), not this flag.
             combat_mode: true,
             combat_mode_override: None,
             last_shot_from_rear: None,
