@@ -124,6 +124,12 @@ pub enum OptionsOutcome {
     /// `OptionsScreen+160 = 1` — the question is a separate object here because it cannot block
     /// (see [`crate::shell::question_box`]).
     ConfirmExit,
+    /// ⭐ KDR-71: `ok` в режиме 2 — «загрузить выбранный сейв» (`recon-ingame-menu` §4: панель
+    /// `SaveLoad`, `ok` грузит). МАШИНИСТ (хозяин диалога) решает, что значит «грузить»: в
+    /// оригинале это механизм сейвов, у порта его нет, поэтому хост уводит в главное меню —
+    /// то же «снос уровня», что у `Esc`. Настройки при этом НЕ применяются и файл конфигурации
+    /// не пишется: на панели режима 2 настроек нет вовсе.
+    Load,
 }
 
 /// The string resource `sub_47EFE0` pushes into the confirmation before leaving a level:
@@ -466,6 +472,28 @@ impl OptionsScreenView {
         self.offset = offset;
     }
 
+    /// ⭐ KDR-71, шов headless-прогона: вшитый при [`Self::open`] режим диалога
+    /// ([`GameScene::debug_options_mode`] различает окно игрока и окно конца игры).
+    #[must_use]
+    pub fn mode(&self) -> OptionsMode {
+        self.mode
+    }
+
+    /// ⭐ KDR-71, шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра
+    /// (после [`Self::layout`]). `None` — такой кнопки нет или она невидима в текущем режиме и
+    /// на текущей панели ([`button_visible`]): клик по спрятанной кнопке — то же «никуда», что у
+    /// оригинала, где спрятанный виджет не получает событий. От существующего
+    /// [`Self::button_rect`] отличается дважды: тот не фильтрует по видимости и не перекладывает
+    /// диалог.
+    pub fn visible_button_rect(&mut self, name: &str, width: i32, height: i32) -> Option<[i32; 4]> {
+        self.layout(width, height);
+        let button = self.buttons.iter().find(|button| {
+            button.name == name && button_visible(self.mode, self.active, button.name)
+        })?;
+        let rect = button.hotspot.rect;
+        Some([rect.l, rect.t, rect.r, rect.b])
+    }
+
     /// The four tab constructors' resynchronization (`sub_47FFE0` Video, `sub_47FCD0` Audio,
     /// `sub_47FED0` System, `sub_47FDB0` Camera): re-read every drawn position out of the registry.
     /// Run once on open, and again after `cancel`.
@@ -791,18 +819,24 @@ impl OptionsScreenView {
             // every registered key, not only the touched ones. A write failure is reported and
             // swallowed -- a read-only profile directory must not kill the game.
             "ok" => {
+                // ⭐ KDR-71: в режиме 2 `ok` — это «грузить сейв», а не «применить настройки»:
+                // реестр не пишется и не применяется (см. [`OptionsOutcome::Load`]).
+                if self.mode == OptionsMode::LoadOnly {
+                    return OptionsOutcome::Load;
+                }
                 self.wrapper.apply(config);
                 if let Err(error) = config.save() {
                     eprintln!("kdr: could not write system.cfg ({error})");
                 }
                 match self.mode {
                     OptionsMode::Options => OptionsOutcome::Close,
-                    // §5.3: in mode 1 `ok` applies and drops back to the tip page; in mode 2 it
-                    // applies and closes nothing at all.
+                    // §5.3: in mode 1 `ok` applies and drops back to the tip page.
+                    // (Режим 2 вышел выше с [`OptionsOutcome::Load`] — применять ему нечего.)
                     OptionsMode::InGame => {
                         self.active = Panel::Tip;
                         OptionsOutcome::Redraw
                     }
+                    // Недостижимо: LoadOnly возвращён выше, до всякой записи реестра.
                     OptionsMode::LoadOnly => OptionsOutcome::Redraw,
                 }
             }

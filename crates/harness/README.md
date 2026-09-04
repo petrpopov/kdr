@@ -98,21 +98,22 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
 |---|---|---|
 | `wait <n> ticks` | `wait 300 ticks` | прокрутить `n` тиков логики |
 | `set_speed <n>` | `set_speed 5` | проверять условия `wait screen`/`wait until` раз в `n` тиков (по умолчанию 1 = каждый тик); честное ускорение — те же тики и порядок событий, реже опрашивается только наблюдатель; см. «Ускорение прогонов» |
-| `wait screen <имя> [timeout <n>]` | `wait screen TradeScreen timeout 300` | тикать, пока сцена/экран не станет `<имя>`: `game`, `menu`, `loading`, `film`, `diagnostic`, форма меню (`MainMenu`, `GameMenu`, …), экран игры (`TradeScreen`, `InventoryScreen`, …) или `none` (plain HUD) |
+| `wait screen <имя> [timeout <n>]` | `wait screen TradeScreen timeout 300` | тикать, пока сцена/экран не станет `<имя>`: `game`, `menu`, `loading`, `film`, `diagnostic`, форма меню (`MainMenu`, `GameMenu`, …), экран игры (`TradeScreen`, `InventoryScreen`, …), `none` (plain HUD), `options` (оверлей опций в любом режиме) или `options2` (окно конца игры, режим 2) |
 | `wait until <условие> [timeout <n>]` | `wait until trace has shot_start actor~police distinct>=3 timeout 900` | тикать, пока условие не исполнится |
 | `expect <условие>` | `expect bodies where subteam=police target!=none` | проверить немедленно; провал валит прогон |
 
 Условия:
 
-- `screen <имя>` — см. `wait screen`;
+- `screen <имя>` — см. `wait screen`; ⭐ KDR-71 `screen <имя> no` — экран ЗАКРЫТ (например,
+  окно конца игры после `cancel`);
 - `bodies [where <ф=з> …] <предикат>…` — фильтры по полям `sys_name`/`display_name`/`team`/
   `subteam`/`section` (`subteam=police`, `sys_name~=pol`), предикаты над живыми телами:
   `count>=3` (и все операторы `>= <= > < == !=`), `target!=none` / `target=none` (цель ИИ:
   своя или докормленная группой — тот же ответ, что видит машина тела), `hp>=1`, `alive`;
 - `trace has <вид> [within <n> ticks] [actor~<подстрока>] [distinct>=<n>]` — событие в трассе.
   Виды: `shot_start`, `shot_hit`, `shot_done`, `walk_start`, `walk_end`, `turn_start`,
-  `turn_end`, `spawn`, `death`, `relation`, `screen`. `actor~X` — актёр с именем X **или из
-  подкоманды X**; `distinct>=3` — не меньше трёх разных актёров;
+  `turn_end`, `spawn`, `death`, `relation`, `screen`, ⭐ KDR-71 `game_over`. `actor~X` — актёр
+  с именем X **или из подкоманды X**; `distinct>=3` — не меньше трёх разных актёров;
 - `hp <имя|side> <оп> <n>` — минимум ОЗ среди живых тел под имя/сторону;
 - `camera at <hex>` — камера над гексом;
 - `trade` — торговля открыта; `say` — открыто окно реплики;
@@ -121,7 +122,11 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
 - `turn <player|enemy|civilian>` — чей ход;
 - ⭐ `R9` `level <имя>` — имя текущей карты (`h_house`, `china_town`, …);
 - ⭐ `R9` `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
-  уровень?» (`Enter` на стыке); ответ сценарий даёт клавишами `Y`/`N`.
+  уровень?» (`Enter` на стыке); ответ сценарий даёт клавишами `Y`/`N`;
+- ⭐ KDR-71 `game_ended` / `game_ended win` / `game_ended lose` / `game_ended no` — флаг конца
+  игры (`wingame`/`loosegame`): поднят ли и с каким исходом. Трасса кладёт событие
+  `game_over` (`data` — `win=true/false`); приёмка конца —
+  `scenarios/kdr71_hero_death.kdr`.
 
 Предикаты `bodies`: `count`, `target`, `hp`, `alive` (см. выше) и ⭐ `R9` `mp>=<n>` —
 очки хода (тела без баланса — техника/торговец — предикат пропускают).

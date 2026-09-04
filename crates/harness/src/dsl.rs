@@ -28,7 +28,18 @@ fn cmp_value_text(cmp: Cmp, value: usize) -> String {
 /// Проверить условие немедленно (без тиков).
 pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
     match cond {
-        Cond::Screen(name) => evaluate_screen(host, name),
+        Cond::Screen { name, present } => {
+            let verdict = evaluate_screen(host, name);
+            match (present, verdict) {
+                (true, verdict) => verdict,
+                // Отрицательная форма: экран ЗАКРЫТ. Положительный вердикт — провал с
+                // объяснением, отрицательный — успех.
+                (false, Verdict::Pass) => Verdict::Fail(format!(
+                    "экран `{name}` открыт, а сценарий ждёт его закрытия"
+                )),
+                (false, Verdict::Fail(_)) => Verdict::Pass,
+            }
+        }
         Cond::Bodies { filters, preds } => {
             let Some(game) = host.game() else {
                 return Verdict::Fail(format!(
@@ -116,12 +127,58 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        Cond::GameEnded { raised, win } => match host.game().map(|game| game.debug_game_ended()) {
+            Some(current) if current.is_some() == *raised && (win.is_none() || current == *win) => {
+                Verdict::Pass
+            }
+            Some(current) => Verdict::Fail(format!(
+                "флаг конца игры сейчас {current:?} (None = игра идёт), а ждём {}",
+                match (raised, win) {
+                    (false, _) => "идущую игру (флаг опущен)",
+                    (true, None) => "поднятый флаг (любой исход)",
+                    (true, Some(true)) => "победу (`win`)",
+                    (true, Some(false)) => "поражение (`lose`)",
+                }
+            )),
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
     }
 }
 
 fn evaluate_screen(host: &Host, name: &str) -> Verdict {
     let wanted = name.to_ascii_lowercase();
     let current = host.scene_id();
+    // ⭐ KDR-71: оверлей опций — НЕ `GameScreenState` (отдельное поле сцены, см. шов
+    // `debug_options_mode`), поэтому `options`/`options2` проверяются мимо табличного прохода
+    // ниже, а `none`/`hud` («plain HUD») обязан требовать ещё и ЗАКРЫТЫЙ оверлей.
+    if current == SceneId::Game {
+        let Some(game) = host.game() else {
+            return Verdict::Fail(format!("игры нет — сцена {current:?}"));
+        };
+        let mode = game.debug_options_mode();
+        match wanted.as_str() {
+            "options" => {
+                return if mode.is_some() {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail("оверлей опций закрыт".to_owned())
+                };
+            }
+            "options2" => {
+                return match mode {
+                    Some(kdgame::shell::options_screen::OptionsMode::LoadOnly) => Verdict::Pass,
+                    Some(_) => Verdict::Fail(
+                        "оверлей опций открыт в другом режиме (меню игрока, режим 1)".to_owned(),
+                    ),
+                    None => Verdict::Fail("оверлей опций закрыт".to_owned()),
+                };
+            }
+            "none" | "hud" if mode.is_some() => {
+                return Verdict::Fail("открыт оверлей опций, а ждём plain HUD".to_owned());
+            }
+            _ => {}
+        }
+    }
     let matches = |id: &SceneId| -> bool {
         match (id, wanted.as_str()) {
             (SceneId::Game, "game") => true,

@@ -1152,6 +1152,25 @@ pub struct GameScene {
     /// object aside keeps every one of them honest; adding a flag would have left each of them able
     /// to get it wrong.
     parked_options: Option<crate::shell::options_screen::OptionsScreenView>,
+    /// ⭐ KDR-71 ≙ байт `+18` синглтона `dword_7112EC` — «игра кончена» (`sub_5C37F0` его
+    /// читает). `None` — игра идёт; `Some(win)` — флаг поднят (`true` — `wingame`, `false` —
+    /// `loosegame`). Пишут его только два акта конца игры — то же четыре места записи, что
+    /// снял побайтовый скан оригинала: `0x5C32B1` (ctor, 0), `0x5C3AC3` (0 — сброс новой игры),
+    /// `0x630BCB` (`WinGameAct`, 1), `0x63331C` (`LooseGameAct`, 1).
+    ///
+    /// ⚠️ **Лежит на СЦЕНЕ, а не в `PolRuntime`**, хотя у оригинала байт — поле скриптового
+    /// синглтона: читатель флага — кадровый цикл УРОВНЯ ([`GpuScene::tick`] ≙ ветка флага
+    /// `sub_46B900`, `[ДИЗ 0x46bb21: test al,al; jne 0x46bb2c]`), а в оригинале флаг держится
+    /// до сброса новой игры (`sub_5C3AC0`). Порт достигает того же наблюдаемого: сцена с
+    /// поднятым флагом сносится сменой сцены (титры/меню), и любая новая игра строит сцену
+    /// заново, с флагом вниз — это и есть роль ctor-сброса.
+    game_ended: Option<bool>,
+    /// ⭐ KDR-71: отложенная смена сцены на ФОРМУ МЕНЮ — победный путь `wingame`
+    /// (`sub_47B240(sub_403D20(), off_6F28AC)`, `off_6F28AC` = `CreditsMenu`,
+    /// recon-menu-graph). Второй потребитель контракта §6 рядом с
+    /// [`Self::pending_level_change`]: `end_game` зовётся ИЗНУТРИ тика очереди актов
+    /// ([`Self::pump_campaign`]), где сцена не может заменить сама себя.
+    pending_shell_menu: Option<&'static str>,
     /// ⭐ B3: the `exit` button's confirmation (`sub_47A9C0` on `mm_exitfromgame`). Lives beside
     /// the menu rather than inside it because the original's is a nested `ModalLoop` and this port
     /// cannot block -- see [`crate::shell::question_box`]. While it is up it takes the mouse first.
@@ -4055,6 +4074,9 @@ impl GameScene {
             // Nothing is built until the player first asks for the menu -- `sub_465160`'s own
             // "create if needed" laziness, not an optimisation.
             parked_options: None,
+            // ⭐ KDR-71: игра идёт; флаг конца игры поднимает только акт (`wingame`/`loosegame`).
+            game_ended: None,
+            pending_shell_menu: None,
             question: None,
             exit_question: None,
             recruit_question: None,
@@ -5507,6 +5529,32 @@ impl GameScene {
     #[must_use]
     pub fn debug_exit_question_pending(&self) -> bool {
         self.exit_question.is_some()
+    }
+
+    /// ⭐ KDR-71 шов headless-прогона: флаг «игра кончена» — «expect game_ended [win|lose]».
+    /// `None` — игра идёт; `Some(true)` — победа (`wingame`), `Some(false)` — поражение
+    /// (`loosegame`). Это [`Self::game_ended`], байт `+18` синглтона `dword_7112EC` оригинала.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_game_ended(&self) -> Option<bool> {
+        self.game_ended
+    }
+
+    /// ⭐ KDR-71 шов headless-прогона: режим открытого окна опций, если оно открыто
+    /// ([`Self::options`]) — «expect screen options2» различает режим 1 (меню игрока,
+    /// [`OptionsMode::InGame`]) и режим 2 (окно конца игры, [`OptionsMode::LoadOnly`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_options_mode(&self) -> Option<crate::shell::options_screen::OptionsMode> {
+        self.options.as_ref().map(|view| view.mode())
+    }
+
+    /// ⭐ KDR-71 шов headless-прогона: форма меню, на которую победа запросила отложенную смену
+    /// сцены ([`Self::pending_shell_menu`]) — ещё не исполненную хвостом тика.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_pending_menu(&self) -> Option<&'static str> {
+        self.pending_shell_menu
     }
 
     // ⭐ `R9`: для «sandbox board <пассажир> <носитель>» шов УЖЕ ЕСТЬ —
@@ -8043,7 +8091,12 @@ impl GameScene {
         // внутриигровой экран: иконки -- дети `GameScreen`, а `sub_466FC0` гасит весь HUD целиком.
         // ⭐ D3: и во время катсцены тоже пусто -- оба менеджера иконок создаёт `GameScreen::ctor`,
         // то есть они такие же дети `GameScreen`, как и всё, что гасит вход `sub_634BD0`.
-        let icons = if self.screens.current_name().is_none() && !self.scene_mode.is_active() {
+        // ⭐ KDR-71: и под концом игры -- `LooseGameAct` гасит виджет главного экрана целиком
+        // (`off_6F20F4`/`off_6F27E4`, `[ПСК 0x6332F0]`), а менеджеры иконок -- его дети.
+        let icons = if self.screens.current_name().is_none()
+            && !self.scene_mode.is_active()
+            && self.game_ended.is_none()
+        {
             self.icon_frame(width_px, height_px)
         } else {
             crate::level::enemy_icons::IconFrame::default()
@@ -8304,14 +8357,22 @@ impl GameScene {
                 // the HUD's own rows; the panels this port keeps OUTSIDE that widget list (the six
                 // person monitors, the message window, both icon managers) are children of
                 // `GameScreen` in the original and are covered by the same guard here.
-                if let (false, Some(hud)) = (self.scene_mode.is_active(), self.hud.as_ref()) {
+                // ⭐ KDR-71: под концом игры HUD спрятан тем же ходом -- `LooseGameAct` гасит
+                // виджет главного экрана (`off_6F27E4`) до поднятия окна режима 2; 3D-мир
+                // остаётся виден вокруг рамки окна.
+                if let (false, Some(hud)) = (
+                    self.scene_mode.is_active() || self.game_ended.is_some(),
+                    self.hud.as_ref(),
+                ) {
                     hud.draw(&mut builder, clip);
                 }
                 // ⭐ Блок G: ПОВЕРХ HUD и ДО курсора. Оба менеджера иконок создаются
                 // `GameScreen::ctor` (`sub_461C70`) после строк таблицы, то есть лежат в списке
                 // детей позже и рисуются сверху; курсор при этом всё равно последний
                 // (`sub_47AB80` живёт в `MenuMgr`).
-                draw_icons(&mut builder, &icons, clip);
+                if self.game_ended.is_none() {
+                    draw_icons(&mut builder, &icons, clip);
+                }
             }
         }
         // ⭐ D3 ≙ `sub_465E40`: `ScriptSceneScreen` is added to `GameScreen` at layer 5, i.e. over
@@ -8918,6 +8979,12 @@ impl GameScene {
         if self.options.is_some() {
             return;
         }
+        // ⭐ KDR-71: под концом игры меню игрока не открывается — в оригинале до `sub_56B350`
+        // дело не доходит вовсе (менеджер ввода уровня мёртв вместе с кадром `sub_402CF0`).
+        // Гейт ввода уже глотает `M`/`Esc`; это пояс на том ремне.
+        if self.game_ended.is_some() {
+            return;
+        }
         // M8 block 9: not over the hidden-movement curtain. `HMForm` is the current form there, so
         // the game form's input manager is not running and `sub_56B350` cannot be reached at all --
         // and `interface_overlay` gives the curtain the whole frame, so a menu opened here would be
@@ -8987,6 +9054,64 @@ impl GameScene {
         if let Some(hud) = self.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, false);
         }
+    }
+
+    /// ⭐ KDR-71 ≙ хвост `LooseGameAct` (`0x6332F0`): модальное окно опций в режиме 2.
+    ///
+    /// `[ПСК]` `Screens::show(7)` + `setMode(2)` — а это ТА ЖЕ дочь `GameScreen`, которую `M`
+    /// открывает в режиме 1 ([`Self::open_ingame_menu`]); `setMode(2)` переставляет кнопки
+    /// («видны только `ok`/`cancel`»), а панелью открывания становится `SaveLoad`
+    /// (`recon-ingame-menu` §3.2, таблица режимов). У порта режим вшит в экземпляр
+    /// ([`crate::shell::options_screen::OptionsMode`]), поэтому «тот же экземпляр, другой
+    /// режим» — новый экземпляр
+    /// [`crate::shell::options_screen::OptionsMode::LoadOnly`]; припаркованный
+    /// режим-1-dialog при этом УХОДИТ, как и вело бы «перенацеливание» единственного ребёнка.
+    ///
+    /// ⛔ Припаркованные ползунки режима 1 при этом теряются — в оригинале их сохранил бы
+    /// переиспользованный ребёнок. На шипнутых данных окно режима 2 открывается один раз за жизнь
+    /// процесса (флаг конца игры пишут только два акта, и после него уровень живёт до сноса), так
+    /// что расхождение ненаблюдаемо; открытое до смерти меню закрывается `cancel`'ом и парка не
+    /// оставляет.
+    fn open_end_of_game_dialog(&mut self) {
+        use crate::shell::options_screen::{OptionsMode, OptionsScreenView};
+        let config = crate::core::config::registry_snapshot();
+        self.parked_options = None;
+        let Some(mut view) = OptionsScreenView::open(&self.assets, OptionsMode::LoadOnly, &config)
+        else {
+            // Экран не собрался (нет `OptionsScreen.txt`) — флаг всё равно поднят, уровень
+            // замер; окно нечем показать, и это то же «честное обеднение», что у
+            // [`Self::open_ingame_menu`].
+            eprintln!(
+                "kdr level {}: game over -- OptionsScreen.txt не собрался, окно режима 2 нечем показать",
+                self.level_name
+            );
+            return;
+        };
+        // Арт диалога не назван ни одним листом `load_interface` — догружаем, как режим 1.
+        let assets = view.assets();
+        for picture in &assets.pictures {
+            self.ensure_picture(picture);
+        }
+        for face in &assets.fonts {
+            self.ensure_font(face);
+        }
+        view.layout(self.frame_size.0 as i32, self.frame_size.1 as i32);
+        self.options = Some(view);
+    }
+
+    /// ≙ «снос `GameScreen` → главное меню»: уровень уходит целиком, остаётся форма меню.
+    /// Тот же хвост, что у «да» в вопросах выхода (`sub_4654D0` → родителя `GameScreen`).
+    /// ⭐ KDR-71 зовёт его из трёх мест: «да» в вопросе `exit`, `Esc` и `ok` режима 2
+    /// ([`Self::pump_ingame_menu`]).
+    fn switch_to_main_menu(&mut self) -> SceneCmd {
+        self.close_ingame_menu();
+        self.captured = false;
+        self.pressed.clear();
+        SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
+            self.assets.clone(),
+            "MainMenu",
+            crate::core::config::registry_snapshot(),
+        ))))
     }
 
     /// ⭐ B3: one input event, while the in-game menu is up.
@@ -9064,16 +9189,7 @@ impl GameScene {
             return Some(match answer {
                 // «да» ≙ `OptionsScreen+160 := 1` -> `GameScreen` slot 12 (`sub_4654D0`)
                 // asking ITS parent to tear the whole `GameScreen` down.
-                Answer::Yes => {
-                    self.close_ingame_menu();
-                    self.captured = false;
-                    self.pressed.clear();
-                    SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
-                        self.assets.clone(),
-                        "MainMenu",
-                        crate::core::config::registry_snapshot(),
-                    ))))
-                }
+                Answer::Yes => self.switch_to_main_menu(),
                 // «нет» -- back to the menu, level untouched.
                 Answer::No => {
                     self.question = None;
@@ -9098,6 +9214,11 @@ impl GameScene {
                 state: UiElementState::Pressed,
                 ..
             } => {
+                // ⭐ KDR-71: в режиме 2 `Esc` — не «закрыть и вернуться» (игра кончена,
+                // возвращаться некуда), а «снос `GameScreen` → главное меню».
+                if self.game_ended.is_some() {
+                    return Some(self.switch_to_main_menu());
+                }
                 self.close_ingame_menu();
                 Some(SceneCmd::Redraw)
             }
@@ -9133,6 +9254,11 @@ impl GameScene {
                         self.close_ingame_menu();
                         SceneCmd::Redraw
                     }
+                    // ⭐ KDR-71: `ok` режима 2 («грузить выбранный сейв», `recon-ingame-menu`
+                    // §4). Сейвов у порта нет (запись в KNOWN_DIVERGENCES), поэтому «грузить»
+                    // вырождается в тот же снос уровня, что у `Esc` режима 2, — уход в главное
+                    // меню через смену сцены.
+                    OptionsOutcome::Load => self.switch_to_main_menu(),
                     OptionsOutcome::ConfirmExit => {
                         self.question = QuestionBox::open(
                             &self.assets,
@@ -17114,11 +17240,16 @@ impl GameScene {
         ])
     }
 
-    /// ⭐ Шов headless-прогона: прямоугольник виджета по имени БЕЗ имени листа — сначала HUD
+    /// ⭐ Шов headless-прогона: прямоугольник виджета по имени БЕЗ имени листа — сначала открытый
+    /// оверлей меню ([`Self::options`], он НАД всем — [`Self::interface_overlay`]), затем HUD
     /// (его лист лежит в [`Hud::screen`]), затем открытый поверх экран. Именно этот порядок
-    /// отвечает на «клик по кнопке с таким именем»: HUD снизу, экран сверху.
+    /// отвечает на «клик по кнопке с таким именем»: оверлей снизу вверх — меню, HUD, экран.
     ///
-    /// `None` — ни HUD, ни открытый экран такого виджета не знают.
+    /// ⭐ KDR-71: оверлей опрошен ПЕРВЫМ — окно режима 2 (как и режим 1) рисуется поверх HUD и
+    /// любого экрана, и `click ui cancel` сценария обязан попадать в его `cancel`, а не в чей-то
+    /// виджет под ним.
+    ///
+    /// `None` — ни оверлей, ни HUD, ни открытый экран такого виджета не знают.
     #[doc(hidden)]
     pub fn debug_interface_widget_rect(
         &mut self,
@@ -17126,6 +17257,11 @@ impl GameScene {
         width: i32,
         height: i32,
     ) -> Option<[i32; 4]> {
+        if let Some(view) = self.options.as_mut() {
+            if let Some(rect) = view.visible_button_rect(widget, width, height) {
+                return Some(rect);
+            }
+        }
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width, height);
             let (origin_x, origin_y) = hud.screen.origin();
@@ -21527,6 +21663,22 @@ impl GameScene {
         clear_error_frame(frame);
     }
 
+    /// Исполнить отложенную смену сцены на форму меню ([`Self::pending_shell_menu`]), если она
+    /// запрошена: `[ДИЗ]` такт 2 `WinGameAct` делает `sub_47B240(sub_403D20(), off_6F28AC)` —
+    /// снос уровня уходом на `CreditsMenu`. `None` — запроса нет.
+    fn serve_pending_shell_menu(&mut self) -> Option<SceneCmd> {
+        let form = self.pending_shell_menu.take()?;
+        self.captured = false;
+        self.pressed.clear();
+        Some(SceneCmd::Switch(SceneNode::Canvas(Box::new(
+            MenuScene::open(
+                self.assets.clone(),
+                form,
+                crate::core::config::registry_snapshot(),
+            ),
+        ))))
+    }
+
     /// ⭐ **`level(X)` — the script carries the party off this map.** The scene-command wrapper
     /// around [`Self::arrive_at_named_level`], the way [`Self::go_through_exit`] is around
     /// [`Self::arrive_through_exit`], and split from it for the same reason: a `SceneCmd::Switch` is
@@ -22938,16 +23090,42 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// (`*(sub_5C3960() + 18) = 1`) and go to the victory screen (`off_6F28AC`) or raise the defeat
     /// modal over the main game screen (`off_6F20F4`/`off_6F27E4`).
     ///
-    /// ⛔ **A stub with a diagnostic.** This port has NEITHER screen: no victory screen exists at
-    /// all, and the defeat modal needs the widget engine that B0 only began. Building one was
-    /// expressly outside task C4. `[ДАН]` `wingame` fires once in the whole campaign
-    /// (`__sys.act:792`, after `movie(add_final)`), `loosegame` never.
+    /// ⭐ **KDR-71, обе ветки доиграны.** Флаг — [`Self::game_ended`]; с этого кадра
+    /// [`GpuScene::tick`] живёт веткой флага `sub_46B900` (`[ДИЗ 0x46bb21]`): ни кадра уровня,
+    /// ни логики хода — только рендер и тик скриптовой очереди.
+    ///
+    /// * победа (`wingame`, такт 2 `0x630BA0`): `[ПСК]` `sub_47B240(sub_403D20(), off_6F28AC)` —
+    ///   снос уровня уходом на экран победы; `off_6F28AC` = форма `CreditsMenu`
+    ///   (`recon-menu-graph`). Смена отложена в [`Self::pending_shell_menu`] и исполняется в
+    ///   хвосте [`GpuScene::tick`] — contract §6: зовёт нас тик очереди актов
+    ///   ([`Self::pump_campaign`]), сцена не может заменить себя изнутри собственного тика.
+    /// * поражение (`loosegame`, `0x6332F0`): `[ПСК]` спрятать виджет главного экрана
+    ///   (`off_6F20F4`/`off_6F27E4` — HUD) и поднять модальное окно опций в РЕЖИМЕ 2
+    ///   (`Screens::show(7)` + `setMode(2)`) — окно «загрузись или уходи»:
+    ///   [`Self::open_end_of_game_dialog`].
+    ///
+    /// ⚠️ Панель `SaveLoad` у окна не рисуется, и «ok» у порта значит «уход в главное меню», а не
+    /// «загрузить сейв»: сейвовой системы в порту нет (расхождение записано в
+    /// `oracle/KNOWN_DIVERGENCES.md`, раздел `wingame`/`loosegame`).
     fn end_game(&mut self, win: bool) {
+        self.game_ended = Some(win);
+        // ⭐ Телеметрия headless-прогона: конец игры — событие наравне со смертью и ходами.
+        self.note_trace("game_over", None, None, format!("win={win}"));
         eprintln!(
-            "kdr level {}: {} -- the port has no end-of-game screen; play continues",
+            "kdr level {}: {} -- the game is over ({})",
             self.level_name,
-            if win { "wingame" } else { "loosegame" }
+            if win { "wingame" } else { "loosegame" },
+            if win {
+                "credits next; deferred switch"
+            } else {
+                "mode-2 dialog up, level frozen"
+            }
         );
+        if win {
+            self.pending_shell_menu = Some("CreditsMenu");
+        } else {
+            self.open_end_of_game_dialog();
+        }
     }
 
     // -- D1: the six walking verbs ---------------------------------------------------------------
@@ -28288,6 +28466,28 @@ impl GpuScene for GameScene {
         // (`sub_4ACDA0`) грузится в железо на каждом изменении виджета. Ниже паузы этот вызов
         // означал бы «настройка применяется, только когда меню закрыли».
         self.refresh_live_settings();
+        // ⭐ KDR-71 ≙ ветка ФЛАГА конца игры в `sub_46B900` (`[ДИЗ 0x46bb16: cmp dword
+        // [eax+0x44], 0 … 0x46bb1c: call 0x5c37f0; 0x46bb21: test al,al; jne 0x46bb2c]`): флаг
+        // поднят — кадровая функция уровня `sub_402CF0` не зовётся ВОВСЕ, при любом состоянии
+        // окна. Ни ввода, ни камеры, ни логики хода, ни часов; остаётся рендер, звуковое
+        // кадроочищение и тик скриптовой очереди (та же ветка тикает скрипт, когда очередь
+        // непуста, `[ДИЗ 0x46bb2c: call 0x5c2060; 0x46bb33: je; 0x46bb35: call 0x5c2750]`).
+        // Отсюда же поведение `cancel` режима 2: окно закрылось, а заморозка осталась — флаг
+        // читается заново КАЖДЫЙ кадр независимо от окна. Стоит ВЫШЕ паузы меню и выше камеры
+        // сознательно: у оригинала мёртв ВСЁ, что жило в `sub_402CF0`, включая камеру, —
+        // в отличие от паузы меню ниже, чей документ называет свою причину держать камеру живой.
+        if self.game_ended.is_some() {
+            self.pump_campaign(dt.as_secs_f32());
+            self.update_listener();
+            self.sound.reap();
+            // Победный снос исполняется ЗДЕСЬ, а не только в хвосте ниже: ветка флага не
+            // доходит до хвоста тика, а `wingame` зовёт `end_game` изнутри `pump_campaign`
+            // этой самой ветки.
+            if let Some(command) = self.serve_pending_shell_menu() {
+                return command;
+            }
+            return SceneCmd::Redraw;
+        }
         let pose_before = self.camera.pose();
         self.drive_camera_input(dt.as_secs_f32());
         // ⭐ M8 (camera block, A2): one frame of the focus flight -- `Cameraman::MoveTo`'s own
@@ -28364,7 +28564,20 @@ impl GpuScene for GameScene {
         self.advance_camera_take();
         // M7.1: one frame of `sub_557150`'s turn driver, exactly where the original runs it -- slot
         // 3 of `UsualLogicFrame`'s vtable (`sub_510280`) drives it once per frame, not on a key.
-        self.pump_turn_ring();
+        // ⭐ KDR-71 ≙ `sub_510260` — ВЫБОР, а не сумма: `[ДИЗ 0x510260..0x510275]
+        // call 0x5c2060; test al,al; jne 0x5c2750` — непустая очередь актов тикает СКРИПТ
+        // (`sub_5C2750`), иначе кадр логики хода (`dword_70F5B0->vt[3]` = `sub_510280`, где
+        // живёт драйвер кольца). Пока кампания играет катсцену (в том числе сцену смерти
+        // героя и реплики — их держит очередь), кольцо ходов не тикает вовсе; `pump_campaign`
+        // ниже остаётся каждый кадр — он и есть та самая ветка скрипта. Sentinel-кадр загрузки
+        // (`Self::load`) зовёт `pump_turn_ring` НАПРЯМУЮ и гейта не проходит — это собственный
+        // шов загрузки порта, его док описывает разницу с оригиналом отдельно.
+        let campaign_busy =
+            crate::logic::pol::runtime::peek(|campaign| !campaign.queue().is_empty())
+                .unwrap_or(false);
+        if !campaign_busy {
+            self.pump_turn_ring();
+        }
         // ⭐ A5: one frame of the campaign's act scheduler (`sub_5C27D0`). BELOW the turn driver, so
         // that a `strigger` woken by this frame's `on_start_turn` has its act on the queue before
         // the scheduler looks at the head -- otherwise every scripted reaction to a turn would start
@@ -28391,12 +28604,25 @@ impl GpuScene for GameScene {
         // ⭐ ≙ `sub_583630`: ствол нужного калибра оказался в активной руке — тело говорит об этом
         // один раз. Рядом с очередью по той же причине: это кадровый шаг звука.
         self.check_weapon_voices();
+        // Исполнить отложенную смену сцены на форму меню ([`Self::pending_shell_menu`]), если
+        // она запрошена: `wingame` попросил уход на `off_6F28AC` = `CreditsMenu`
+        // ([`Self::end_game`]), но изнутри тика очереди сменить сцену нельзя — contract §6.
+        // Второй потребитель контракта, рядом с `pending_level_change` ниже.
+        if let Some(command) = self.serve_pending_shell_menu() {
+            return command;
+        }
         // ⭐ C4 (contract §6): `level(X)` asked for a map change while the act queue was running on
         // THIS scene, so the request was parked (`Self::pending_level_change`) and is served here,
         // at the very end of the frame, where a scene is allowed to replace itself. `take()`, so a
         // destination that fails to load is not retried every frame for ever.
         if let Some(destination) = self.pending_level_change.take() {
             return self.go_to_named_level(&destination, ctx.present.as_deref_mut());
+        }
+        // ⭐ KDR-71: победный снос уровня — второй потребитель контракта §6, рядом с
+        // `pending_level_change`. `wingame` попросил уход на `off_6F28AC` = `CreditsMenu`
+        // ([`Self::end_game`]), но изнутри тика очереди сменить сцену нельзя — исполняем здесь.
+        if let Some(command) = self.serve_pending_shell_menu() {
+            return command;
         }
         SceneCmd::Redraw
     }
@@ -28619,6 +28845,26 @@ impl GpuScene for GameScene {
         if self.options.is_some() {
             if let Some(command) = self.pump_ingame_menu(&event) {
                 return command;
+            }
+        }
+        // ⭐ KDR-71: под флагом конца игры менеджер ввода уровня не тикается вовсе —
+        // `sub_402CF0` мёртв ([`GpuScene::tick`]'s flag branch). Всё, что не событие ОКНА,
+        // глотается: ни клавиша, ни клик, ни `Esc`-каскад не доходят до мира. Окно режима 2
+        // уже обслужено насосом выше; после `cancel` (окна нет) этот же гейт держит ввод
+        // замершего уровня — как ветка флага `sub_46B900` держит его без всякого окна.
+        //
+        // События окна пропускаются к своим веткам ниже (`Focused(false)` там снимает залипшие
+        // защёлки — у порта массив held-клавиш строится из событий, у оригинала его держит
+        // DirectInput; `Close` там `Quit`; `CursorPosition` ведёт собственный курсор, который
+        // ходит и под диалогами — см. его док).
+        if self.game_ended.is_some() {
+            match event {
+                UiEvent::Resized { .. }
+                | UiEvent::ScaleFactorChanged { .. }
+                | UiEvent::Focused(_)
+                | UiEvent::Close
+                | UiEvent::CursorPosition { .. } => {}
+                _ => return SceneCmd::Continue,
             }
         }
         // ⭐ «Вы действительно хотите выйти на уровень %s?» — тот же модальный слой, что и вопрос
@@ -30260,6 +30506,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
     fn real_h_house() -> Option<GameScene> {
         real_level("h_house")
+    }
+
+    /// ⭐ KDR-71: кампания БЕЗ триггеров — для проверок механики кольца и паузы.
+    ///
+    /// Гейт хода (`sub_510260`) держит кольцо, пока очередь актов непуста, а на шипнутых картах
+    /// вступительные триггеры кампании её ДЕРЖАТ: `first_scene_act` на h_house (~26 с) и
+    /// `pol_bus_01_spawn` на police_dept (катсцена трамвая с репликой, ждущей игрока). Проверка,
+    /// которая меряет кольцо или паузу меню, с живой кампанией мерила бы катсцену, а не свой
+    /// предмет; шов [`crate::logic::pol::runtime::install`] (заведён для интеграционных
+    /// проверок) ставит потоку рантайм без единого триггера — очередь пуста всегда, гейт
+    /// открыт, кольцо тикает каждый кадр. Живую связку «гейт + настоящая кампания» меряет
+    /// [`a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends`].
+    fn install_triggerless_campaign() {
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            Vec::new(),
+        ));
     }
 
     /// ⭐ Блок B, самое сильное доказательство, доступное без живого запуска: собрать настоящий
@@ -34539,6 +34801,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///   literally what `FormMgr::pump` reports upward as `*out = 0`, «ход не завершён».
     #[test]
     fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
+        // ⭐ KDR-71: пауза меню меряется на пустой очереди — иначе после закрытия меню гейт
+        // хода держал бы кольцо до конца вступительной сцены ([`install_triggerless_campaign`]).
+        install_triggerless_campaign();
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -34576,6 +34841,269 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             scene.turn_counter > frozen_turns,
             "a running level with `autoturn` hands the turn on every frame"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐ KDR-71 -- конец игры: гейт хода (sub_510260) и модальное окно поражения (режим 2).
+    // -----------------------------------------------------------------------------------------
+
+    /// Прямоугольники кнопок режима 2 — та же таблица `OptionsScreen.txt` и тот же оффсет
+    /// `(164, 90)`, что у [`BACK_BUTTON`]/[`EXIT_BUTTON`]: `ok` и `back` делят один регион
+    /// `118,378,209,416`, `cancel` и `exit` — `265,378,357,416`. Выписаны отдельно, чтобы правка
+    /// таблицы или оффсета вспыхнула здесь, а не молча увела клик.
+    const MODE2_OK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
+    const MODE2_CANCEL_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
+
+    /// ⭐ KDR-71 ≙ `sub_510260` (`0x510260`: `call 0x5c2060; test al,al; jne 0x5c2750` —
+    /// непустая очередь актов тикает СКРИПТ вместо кадра логики хода `dword_70F5B0->vt[3]`):
+    /// пока сцена кампании играет, кольцо ходов стоит, а после опустошения очереди — снова тикает.
+    ///
+    /// Счётчик ходов с `autoturn` растёт КАЖДЫЙ кадр работающего кольца (вне боя ход игрока
+    /// возвращается сам, и каждый возврат — новый `TurnEvent::Started`), поэтому он и есть
+    /// измеритель. h_house сразу после загрузки держит очередь: вступительные акты
+    /// (`context(h_house,0) & hero(player)`) идут ~26 с, так что 120 кадров «занято» — с запасом.
+    #[test]
+    fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        let frame = Duration::from_millis(16);
+        // Реплики сцены ждут игрока (`PoL::SayAct` держит очередь) — подбадриваем тем же
+        // приёмом, что и в проверке меню выше.
+        let idle_ticks = |scene: &mut GameScene, ctx: &mut SceneCtx<'_>| {
+            for _ in 0..60 {
+                scene.tick(frame, ctx);
+                if scene.say_line().is_some() {
+                    scene.on_event(key_event(KeyCode::Space, true), ctx);
+                }
+            }
+        };
+
+        let busy = crate::logic::pol::runtime::peek(|campaign| !campaign.queue().is_empty())
+            .unwrap_or(false);
+        assert!(
+            busy,
+            "у h_house сразу после загрузки играет вступительная сцена"
+        );
+        scene.autoturn = true;
+        let frozen = scene.turn_counter;
+        idle_ticks(&mut scene, &mut ctx);
+        assert_eq!(
+            scene.turn_counter, frozen,
+            "непустая очередь актов обязана держать кольцо ходов (sub_510260)"
+        );
+
+        // ...и это НЕ вечная заморозка: очередь доиграла — кольцо снова тикает. Ждём опустошения
+        // тем же циклом, каким проверка меню ждёт тишины (граница 4000 кадров — замер той
+        // проверки: вступительная сцена h_house укладывается в ~1610).
+        for _ in 0..4000 {
+            scene.tick(frame, &mut ctx);
+            if scene.say_line().is_some() {
+                scene.on_event(key_event(KeyCode::Space, true), &mut ctx);
+            }
+            let quiet = crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
+                .unwrap_or(true);
+            if quiet {
+                break;
+            }
+        }
+        assert!(
+            crate::logic::pol::runtime::peek(|campaign| campaign.queue().is_empty())
+                .unwrap_or(true),
+            "вступительная сцена h_house не доиграла за 4000 кадров -- замер уехал"
+        );
+        let released = scene.turn_counter;
+        idle_ticks(&mut scene, &mut ctx);
+        assert!(
+            scene.turn_counter > released,
+            "после опустошения очереди кольцо ходов обязано тикать снова"
+        );
+    }
+
+    /// ⭐ KDR-71 ≙ `PoL::LooseGameAct` (`0x6332F0`): флаг «игра кончена»
+    /// (`*(sub_5C3960()+18) = 1`), HUD спрятан и открыто модальное окно опций В РЕЖИМЕ 2
+    /// (`Screens::show(7)` + `setMode(2)`: видны только `ok`/`cancel`, вкладок нет, панель
+    /// `SaveLoad`). Тик под флагом не двигает ни часы, ни кольцо — ветка флага `sub_46B900`
+    /// (`0x46bb21: test al,al; jne 0x46bb2c`) кадр уровня не зовёт вовсе.
+    #[test]
+    fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        use crate::shell::options_screen::OptionsMode;
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        let frame = Duration::from_millis(16);
+        scene.set_clock_seconds(0.0);
+
+        crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+        assert_eq!(
+            scene.debug_game_ended(),
+            Some(false),
+            "флаг «игра кончена» поднят поражением"
+        );
+        assert!(
+            scene.options.is_some(),
+            "поражение открывает модальное окно опций"
+        );
+        assert_eq!(
+            scene.debug_options_mode(),
+            Some(OptionsMode::LoadOnly),
+            "и это режим 2 -- «загрузись или уходи»"
+        );
+
+        // Ввод в уровень мёртв: Enter (сдача хода) под окном не доходит до мира -- как у
+        // оригинала, где под модальным экраном менеджер ввода уровня не тикается.
+        scene.autoturn = true;
+        let frozen_turns = scene.turn_counter;
+        scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+        for _ in 0..4 {
+            assert!(matches!(scene.tick(frame, &mut ctx), SceneCmd::Redraw));
+        }
+        assert_eq!(scene.clock_seconds, 0.0, "часы под флагом стоят");
+        assert_eq!(
+            scene.turn_counter, frozen_turns,
+            "кольцо ходов под флагом стоит"
+        );
+    }
+
+    /// ⭐ KDR-71, `cancel` режима 2: окно закрывается, а уровень остаётся замершим -- флаг
+    /// «игра кончена» никуда не уходит, часы и кольцо стоят, `M`/`Esc` меню снова не открывают.
+    /// ⚠️ Это то место, где наивный порт «окно закрылось -- играем дальше» расходится с
+    /// оригиналом: `sub_46B900` читает флаг КАЖДЫЙ кадр независимо от окна.
+    #[test]
+    fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        let frame = Duration::from_millis(16);
+        scene.set_clock_seconds(0.0);
+        crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+
+        let command = click_interface(
+            &mut scene,
+            &mut ctx,
+            MODE2_CANCEL_BUTTON.0,
+            MODE2_CANCEL_BUTTON.1,
+        );
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(scene.options.is_none(), "`cancel` режима 2 закрывает окно");
+        assert_eq!(
+            scene.debug_game_ended(),
+            Some(false),
+            "флаг при закрытии окна НЕ снимается"
+        );
+
+        // Уровень замер: ни часы, ни кольцо.
+        scene.autoturn = true;
+        let frozen_turns = scene.turn_counter;
+        for _ in 0..4 {
+            scene.tick(frame, &mut ctx);
+        }
+        assert_eq!(scene.clock_seconds, 0.0);
+        assert_eq!(scene.turn_counter, frozen_turns);
+
+        // И ввод мёртв по-настоящему: `M` не открывает меню, `Esc` не уводит с уровня.
+        scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
+        assert!(
+            scene.options.is_none(),
+            "после поражения меню не открывается"
+        );
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(scene.options.is_none());
+        assert_eq!(scene.debug_game_ended(), Some(false));
+    }
+
+    /// ⭐ KDR-71, `ok` режима 2: панель сейвов у порта нет (расхождение записано), поэтому «ok»
+    /// ≙ «уход в главное меню» — снос уровня сменой сцены, как у `Esc` и как у «да» в вопросе
+    /// выхода (`sub_4654D0`). Смена приходит ПРЯМО из отпускания кнопки — событие может вернуть
+    /// `Switch` ([`Self::pump_ingame_menu`]'s `Answer::Yes` arm — тот же приём).
+    #[test]
+    fn the_mode_2_ok_tears_the_level_down_and_leaves_for_the_main_menu() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+        scene.set_clock_seconds(0.0);
+
+        let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+        assert!(
+            matches!(command, SceneCmd::Switch(_)),
+            "`ok` режима 2 обязан снести уровень уходом в главное меню"
+        );
+    }
+
+    /// ⭐ KDR-71: `Esc` ПОД окном режима 2 — тот же снос уровня уходом в главное меню
+    /// (разведка: «`Esc` → снос `GameScreen` → главное меню»), а не «закрыть и вернуться» —
+    /// возвращаться некуда, игра кончена. В режиме 1 `Esc` по-прежнему просто закрывает окно.
+    #[test]
+    fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+
+        // Режим 1: `Esc` закрывает меню, уровень живёт (прежнее поведение, не тронуто).
+        scene.open_ingame_menu();
+        let command = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(matches!(command, SceneCmd::Redraw));
+        assert!(
+            scene.options.is_none(),
+            "режим 1: `Esc` просто закрывает окно"
+        );
+
+        // Режим 2: `Esc` сносит уровень.
+        crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+        let command = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert!(
+            matches!(command, SceneCmd::Switch(_)),
+            "режим 2: `Esc` обязан увести в главное меню"
+        );
+    }
+
+    /// ⭐ KDR-71 ≙ `PoL::WinGameAct`, такт 2 (`0x630BCB` флаг + `sub_47B240(…, off_6F28AC)`):
+    /// победа поднимает тот же флаг и уводит на `CreditsMenu` -- тоже отложенной сменой сцены,
+    /// потому что зовётся изнутри тика очереди актов.
+    #[test]
+    fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        crate::logic::pol::world::ScriptWorld::end_game(&mut scene, true);
+        assert_eq!(
+            scene.debug_game_ended(),
+            Some(true),
+            "флаг «игра кончена» поднят победой"
+        );
+        assert!(
+            scene.options.is_none(),
+            "победа не открывает окно поражения -- она уходит на экран титров"
+        );
+        assert_eq!(
+            scene.debug_pending_menu(),
+            Some("CreditsMenu"),
+            "`off_6F28AC` = `CreditsMenu` (recon-menu-graph)"
+        );
+        let command = scene.tick(Duration::from_millis(16), &mut ctx);
+        assert!(
+            matches!(command, SceneCmd::Switch(_)),
+            "победа обязана сменить сцену в хвосте тика"
         );
     }
 
@@ -38036,6 +38564,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// frame may move it.
     #[test]
     fn enter_asks_and_the_next_frame_passes_the_turn() {
+        // ⭐ KDR-71: кольцо меряется на пустой очереди — иначе гейт хода держал бы его, пока
+        // играет вступительная сцена кампании ([`install_triggerless_campaign`]).
+        install_triggerless_campaign();
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -38184,6 +38715,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// shooting each other instead of the arrival.
     #[test]
     fn an_enemy_turn_shoots_the_player() {
+        // ⭐ KDR-71: на police_dept вступительный триггер `pol_bus_01_spawn` играет катсцену
+        // трамвая с репликой, ждущей игрока, -- гейт хода держал бы кольцо весь её срок
+        // ([`install_triggerless_campaign`]).
+        install_triggerless_campaign();
         let Some(from) = real_h_house() else {
             return;
         };

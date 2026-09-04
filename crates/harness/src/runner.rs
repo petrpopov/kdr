@@ -365,7 +365,13 @@ fn execute_step(
                 // Проверка условия — раз в `sample_every` тиков; на границе таймаута
                 // пересчитываем обязательно, чтобы не пропустить исполнение.
                 if used.is_multiple_of(*sample_every) || used >= *timeout {
-                    if let Verdict::Pass = evaluate(host, &Cond::Screen(name.clone())) {
+                    if let Verdict::Pass = evaluate(
+                        host,
+                        &Cond::Screen {
+                            name: name.clone(),
+                            present: true,
+                        },
+                    ) {
                         let waited = if used == 0 {
                             format!("экран `{name}` уже открыт")
                         } else {
@@ -976,7 +982,14 @@ fn fail_context(host: &Host, step: &Step) -> StepContext {
 
 fn cond_text(cond: &Cond) -> String {
     match cond {
-        Cond::Screen(name) => format!("screen {name}"),
+        Cond::Screen {
+            name,
+            present: false,
+        } => format!("screen {name} no"),
+        Cond::Screen {
+            name,
+            present: true,
+        } => format!("screen {name}"),
         Cond::Bodies { .. } => "bodies …".to_owned(),
         Cond::TraceHas { kind, .. } => format!("trace has {kind} …"),
         Cond::Hp { .. } => "hp …".to_owned(),
@@ -988,6 +1001,19 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Level(name) => format!("level {name}"),
         Cond::ExitQuestion { raised: false } => "exit_question no".to_owned(),
         Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
+        Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
+        Cond::GameEnded {
+            raised: true,
+            win: None,
+        } => "game_ended".to_owned(),
+        Cond::GameEnded {
+            raised: true,
+            win: Some(true),
+        } => "game_ended win".to_owned(),
+        Cond::GameEnded {
+            raised: true,
+            win: Some(false),
+        } => "game_ended lose".to_owned(),
     }
 }
 

@@ -1,0 +1,61 @@
+# KDR-71 — смерть героя прерывает игру: сцена доигрывается, ход ИИ замирает,
+# окно «загрузить сейв» (режим 2), ввод мёртв; cancel закрывает окно, но уровень
+# остаётся замершим.
+#
+# Оригинал ([ДАН] `__sys.act:34`):
+#   strigger player_death = on_dead(player) : sscene(camfocus(player) | wait(3)) & loosegame.
+# `LooseGameAct` (`0x6332F0`) ставит флаг «игра кончена» (+18 синглтона `dword_7112EC`),
+# прячет HUD и поднимает окно опций В РЕЖИМЕ 2 (`Screens::show(7)` + `setMode(2)`);
+# ветка флага главного цикла (`sub_46B900`) больше не зовёт кадр уровня вовсе —
+# ни ввода, ни логики хода, при любом состоянии окна.
+#
+# Карта — h_sandbox ([ДАН] `Spawn/h_sandbox.txt`): герой `player` и враждебные
+# контроллеры (подкоманда police, а полиция в шипнутой таблице враждует с игроком),
+# при этом вступительных актов у карты нет — очередь актов пуста ещё до смерти.
+# Геро ставится 1 ОЗ (`sandbox hp`) и контроллер вплотную (`sandbox teleport_near`,
+# та же геометрия, что в kdr7_group_vision): конец хода отдаёт ход ИИ, тот стреляет,
+# герой гибнет посреди ВРАЖЕСКОГО хода.
+#
+# Проверки:
+#   (а) после смерти сцена смерти доигрывается, а ход ИИ ЗАМЕР — ход остаётся
+#       вражеским и через 400 тиков (без гейта `sub_510260` кольцо вернуло бы ход
+#       игроку за секунды: стрелять больше не в кого);
+#   (б) флаг конца игры поднят именно поражением и открыто окно РЕЖИМА 2;
+#   (в) ввод в уровень мёртв — Enter (сдача хода) ничего не меняет;
+#   (г) cancel закрывает окно, но флаг стоит, ход замер, уровень на месте.
+
+launch -level h_sandbox -rngseed 4242 -nointro
+wait screen game timeout 1800
+sandbox hp player 1
+sandbox teleport_near controller player
+end_turn
+wait until turn enemy timeout 600
+wait until trace has death actor~controller timeout 1200
+# (тело героя снято с карты -- `hp`-условие считает только живых, смерть доказана трассой)
+# Сцена смерти (camfocus + wait 3) доигрывает, затем `loosegame`.
+wait until game_ended lose timeout 1200
+expect screen options2
+screenshot scenarios/out/kdr71_game_over_window.png
+
+# -- (а) ход ИИ замер -----------------------------------------------------------------------
+wait 400 ticks
+expect turn enemy
+expect game_ended lose
+
+# -- (в) ввод в уровень мёртв: Enter не сдаёт замерший ход ----------------------------------
+press Enter
+wait 100 ticks
+expect turn enemy
+expect screen options2
+
+# -- (г) cancel: окно закрыто, уровень замер, флаг стоит -------------------------------------
+# ⚠️ Экраном остаётся `HiddenMovementScreen` -- занавес хода ИИ, замерший вместе с игрой
+# посреди вражеского хода (верно по оригиналу: занавес поднимает enter_hm на старте хода
+# машины, а снимет только возврат хода игроку, которого не будет).
+click ui cancel
+expect screen options2 no
+expect game_ended lose
+wait 300 ticks
+expect turn enemy
+expect level h_sandbox
+dump trace tail 8

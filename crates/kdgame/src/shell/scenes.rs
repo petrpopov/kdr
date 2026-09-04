@@ -425,7 +425,11 @@ impl MenuScene {
             // `exit` is a mode-1 button, and this dialog is built in mode 0 — `button_visible`
             // keeps it out of the hit test, so this arm is unreachable from the menu. It is not a
             // `todo!()`: the menu has no level to leave, so "do nothing" is the honest answer.
-            OptionsOutcome::Idle | OptionsOutcome::ConfirmExit => SceneCmd::Continue,
+            // ⭐ KDR-71: и `Load` сюда не доходит — это исход `ok` режима 2, окно конца игры
+            // уровня; меню строит диалог в режиме 0.
+            OptionsOutcome::Idle | OptionsOutcome::ConfirmExit | OptionsOutcome::Load => {
+                SceneCmd::Continue
+            }
         })
     }
 

@@ -117,7 +117,8 @@ pub enum SandboxCmd {
 pub enum Cond {
     /// `screen <имя>`: `game`, `menu`, `loading`, `film`, `diagnostic`, имя формы меню
     /// (`MainMenu`, `GameMenu`, …) или имя экрана игры (`TradeScreen`, `Inventory`, `none`).
-    Screen(String),
+    /// ⭐ KDR-71: `screen <имя> no` — экран ЗАКРЫТ (например, окно конца игры после `cancel`).
+    Screen { name: String, present: bool },
     /// `bodies [where ф=з …] предикат…` — фильтры сужают список тел, предикаты его проверяют.
     Bodies {
         filters: Vec<BodyFilter>,
@@ -147,6 +148,10 @@ pub enum Cond {
     /// ⭐ `R9`: `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
     /// уровень?» (`debug_exit_question_pending`).
     ExitQuestion { raised: bool },
+    /// ⭐ KDR-71: `game_ended [win|lose|no]` — флаг конца игры ([`kdgame::level::scene::
+    /// GameScene::debug_game_ended`]): поднят ли (`wingame`/`loosegame`), с уточнением исхода;
+    /// `no` — игра ещё идёт.
+    GameEnded { raised: bool, win: Option<bool> },
 }
 
 /// Фильтр тел `поле=значение` (точное) или `поле~=значение` (подстрока).
@@ -530,7 +535,16 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let Some(name) = tokens.get(1) else {
                 return Err("screen жду с именем".to_owned());
             };
-            Ok((Cond::Screen(name.clone()), 2))
+            // ⭐ KDR-71: `screen <имя> no` — экран ЗАКРЫТ (отрицательная форма).
+            let present = tokens.get(2).map(String::as_str) != Some("no");
+            let used = if present { 2 } else { 3 };
+            Ok((
+                Cond::Screen {
+                    name: name.clone(),
+                    present,
+                },
+                used,
+            ))
         }
         "bodies" => parse_bodies_cond(tokens),
         "trace" => {
@@ -634,9 +648,42 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 "после exit_question жду `no` или ничего, а не `{other}`"
             )),
         },
+        "game_ended" => match tokens.get(1).map(String::as_str) {
+            None => Ok((
+                Cond::GameEnded {
+                    raised: true,
+                    win: None,
+                },
+                1,
+            )),
+            Some("win") => Ok((
+                Cond::GameEnded {
+                    raised: true,
+                    win: Some(true),
+                },
+                2,
+            )),
+            Some("lose") => Ok((
+                Cond::GameEnded {
+                    raised: true,
+                    win: Some(false),
+                },
+                2,
+            )),
+            Some("no") => Ok((
+                Cond::GameEnded {
+                    raised: false,
+                    win: None,
+                },
+                2,
+            )),
+            Some(other) => Err(format!(
+                "после game_ended жду `win`, `lose`, `no` или ничего, а не `{other}`"
+            )),
+        },
         other => Err(format!(
             "неизвестное условие `{other}` \
-             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question)"
+             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|game_ended)"
         )),
     }
 }
@@ -1023,6 +1070,58 @@ mod tests {
         assert!(
             parse("expect exit_question yes").is_err(),
             "жду `no` или ничего"
+        );
+    }
+
+    // -- KDR-71: флаг конца игры и отрицательная форма `screen` ------------------------------
+
+    #[test]
+    fn game_ended_and_screen_negation_parse() {
+        assert_eq!(
+            parse_one("expect game_ended"),
+            Cmd::Expect(Cond::GameEnded {
+                raised: true,
+                win: None
+            })
+        );
+        assert_eq!(
+            parse_one("wait until game_ended lose timeout 300"),
+            Cmd::WaitUntil {
+                cond: Cond::GameEnded {
+                    raised: true,
+                    win: Some(false)
+                },
+                timeout: 300,
+            }
+        );
+        assert_eq!(
+            parse_one("expect game_ended win"),
+            Cmd::Expect(Cond::GameEnded {
+                raised: true,
+                win: Some(true)
+            })
+        );
+        assert_eq!(
+            parse_one("expect game_ended no"),
+            Cmd::Expect(Cond::GameEnded {
+                raised: false,
+                win: None
+            })
+        );
+        assert!(parse("expect game_ended yes").is_err(), "жду win|lose|no");
+        assert_eq!(
+            parse_one("expect screen options2 no"),
+            Cmd::Expect(Cond::Screen {
+                name: "options2".to_owned(),
+                present: false
+            })
+        );
+        assert_eq!(
+            parse_one("expect screen options2"),
+            Cmd::Expect(Cond::Screen {
+                name: "options2".to_owned(),
+                present: true
+            })
         );
     }
 
