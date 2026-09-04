@@ -12042,25 +12042,23 @@ impl GameScene {
                 }
                 Some((drawn, wanted))
             })
-            // ⭐ `R4b`: у трупа в руке НИЧЕГО, и это не поле дома, а следствие.
-            //
-            // `[ДИЗ 0x5822C6..0x58238B]` оба обхода склада стоят ДО развилки по биту `0x200000`
-            // (`0x582399`), то есть к моменту, когда труп ложится, склад пуст —
-            // [`Self::active_prop_kind`] по пустому складу отвечает `None` и ответить иначе не
-            // может. Хранить в доме поле, которое всегда `None`, значило бы завести поле, которое
-            // ничего не значит; здесь стоит сам ответ, а сторожит его
-            // `a_death_gives_the_corpse_a_home_carrying_every_rebuild_push`.
-            //
-            // ⚠️ Оригинал `sub_548020` на пути смерти не зовёт вовсе, так что его модель остаётся
-            // с оружием в руке. Расхождение записано в `oracle/KNOWN_DIVERGENCES.md`; здесь
-            // сохраняется СЕГОДНЯШНЕЕ поведение порта — его меняет `R4d`, не эта задача.
+            // ⭐ KDR-34 п. 1: у трупа в руке ТО, ЧТО БЫЛО ПРИ ЖИЗНИ, — вид предмета захвачен
+            // ДО опустошения склада ([`Self::retire_dead_body`]) и едет из дома
+            // ([`CorpseDisplay::held_kind`]). Прежняя редакция («всегда гасить») была следствием
+            // чтения склада живьём: к моменту смерти он уже пуст (`[ДИЗ 0x5822C6..0x58238B]` —
+            // оба обхода склада стоят до развилки по биту `0x200000`), а модель в руке у
+            // оригинала — часть узла показа, и `sub_548020` смерть её не трогает: в
+            // `sub_582180..0x5823CE` вызова нет вовсе. Сторожит
+            // `a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild`.
             .chain(self.orphaned_corpses().filter_map(|display| {
                 let drawn = display.drawn?;
-                // Слепок загрузки несёт предмет — значит его надо погасить; не несёт — гасить
-                // нечего, и разницы нет (тот же «выпадает, у кого слепок и так держит нужный
-                // вид», что и у живых тел выше).
-                self.prepared.characters.get(drawn)?.held_kind?;
-                Some((drawn, None))
+                let wanted = display.held_kind;
+                // Тот же «выпадает, у кого слепок и так держит нужный вид», что и у живых тел
+                // выше: лишний пуш вертебуферам предмета ни к чему.
+                if self.prepared.characters.get(drawn)?.held_kind == wanted {
+                    return None;
+                }
+                Some((drawn, wanted))
             }))
             .collect()
     }
@@ -12074,21 +12072,53 @@ impl GameScene {
     /// [`crate::logic::idle::should_restart`]; здесь он спрашивается ровно затем, чтобы запись не
     /// сдвигала отсчёт клипа каждый кадр, пока ходок пушит `Walk`.
     ///
+    /// ⭐ **KDR-34 п. 2: тот же заход пишет и ВАРИАНТ клипа.** У оригинала `sub_448B40`,
+    /// пройдя гейт, зовёт `sub_44A000` (слот 29), и та пишет `+0x160` =
+    /// `аргумент % счёт` по ячейке `[стойка][действие][класс]`
+    /// (`[ДИЗ 0x44A107: mov edi, [ebx + eax*4 + 0x2b8]]`, `[ДИЗ 0x44A1FA]`; аргумент подаёт
+    /// `rand()` вызывающего). Здесь то же самое, тем же жребием, каким KDR-41 выбрал клип
+    /// смерти: `сцена::rng.next_below(счёт)` по [`StancePools::cell`] ТЕКУЩЕЙ стойки. Пустая
+    /// ячейка — `None`: `sub_44A000` на ней выходит, не играя ничего, и у порта вариант
+    /// выбирает сам инстанс.
+    ///
+    /// ⚠️ Гейт — ДО жребия: заказ того же действия не-действие и жребий НЕ крутит (генератор
+    /// не сдвигается), в полном согласии с ранним выходом `sub_448B40`.
+    ///
     /// ⚠️ Тело, чьей записи уже нет (умерло этим же кадром), просто выпадает: слот пуст ⇒ тела нет
     /// ([`Body`]'s own doc).
-    fn note_action_played(&mut self, index: usize, action: Action) {
+    ///
+    /// Возвращает вариант, который запись несёт ПОСЛЕ этого заказа (`None` — «выбери сам»):
+    /// тот же номер уезжает в пуш кадра ([`Self::take_character_pushes`]) и в пересборку
+    /// ([`Self::all_body_actions`]), так что рендер получает ОДИН вариант из одного источника.
+    fn note_action_played(&mut self, index: usize, action: Action) -> Option<usize> {
         let clock = self.clock_seconds;
-        let Some(body) = self.entities.payload_mut(index) else {
-            return;
+        // Счёт ячейки жребия снимается ДО mutable-займа записи: у `body_pools` и `try_body`
+        // общий `&self`, а ниже занята запись реестра. Из всей ячейки жребию нужен только счёт.
+        let cell_count = match self.try_body(index) {
+            Some(placement) => {
+                let stance = placement.stance;
+                self.body_pools(index)
+                    .map_or(0, |pools| pools.for_stance(stance).cell(action).len())
+            }
+            None => 0,
         };
+        let body = self.entities.payload_mut(index)?;
         let current = body.playing.map_or(SNAPSHOT_ACTION, PlayingAction::action);
         if !crate::logic::idle::should_restart(current, action) {
-            return;
+            return body.playing.and_then(PlayingAction::clip);
         }
+        let clip = if cell_count == 0 {
+            None
+        } else {
+            let count = u32::try_from(cell_count).unwrap_or(u32::MAX);
+            Some(self.rng.next_below(count) as usize)
+        };
         body.playing = Some(PlayingAction {
             action,
             since_clock: clock,
+            clip,
         });
+        clip
     }
 
     /// ⭐⭐ **`R4d`: что каждое тело играет прямо сейчас — ЧЕТВЁРТЫЙ сборщик пересборки**, рядом с
@@ -12106,15 +12136,21 @@ impl GameScene {
     ///
     /// ⚠️ Клипов строки `Death` у порта теперь есть РОВНО ТЕ, что лежат в death-ячейках видов
     /// (KDR-41: восьмая строка [`StancePools`]), и труп доезжает до рендера С ВЫБРАННЫМ КЛИПОМ
-    /// (`death_clip` из его дома) — четвёртое число кортежа. У ЖИВЫХ тел оно `None`: их вариант
-    /// клипа инстанс перебирает сам, и его перевыбор при пересборке остаётся записанным долгом
-    /// (KDR-34 п. 2, `oracle/KNOWN_DIVERGENCES.md`).
+    /// (`death_clip` из его дома) — четвёртое число кортежа. ⭐ KDR-34 п. 2: и ЖИВЫЕ тела везут
+    /// свой вариант — [`PlayingAction::clip`], выбранный жребием записи при заказе движения, —
+    /// так что пересборка больше не перетряхивает заказанные варианты заново. Остаток (самопереходы
+    /// доигравших клипов, `Stay → Lazy → Stay`) — долг KDR-34 п. 3, план в его спеке.
     fn all_body_actions(&self) -> Vec<(usize, Action, f32, Option<usize>)> {
         self.body_numbers()
             .filter_map(|index| {
                 let drawn = self.drawn_body(index)?;
                 let playing = self.entities.payload(index)?.playing?;
-                Some((drawn, playing.action(), playing.since_clock(), None))
+                Some((
+                    drawn,
+                    playing.action(),
+                    playing.since_clock(),
+                    playing.clip(),
+                ))
             })
             .chain(self.orphaned_corpses().filter_map(|display| {
                 let playing = display.playing?;
@@ -12250,8 +12286,12 @@ impl GameScene {
         // ⭐ `R4d`: **запись узнаёт о движении ЗДЕСЬ, там же, где делается разовый пуш.** Порядок
         // тот же, что у самого списка `actions` ниже (ходок, дошедший, стреляющий), потому что
         // побеждает последний — и в записи обязан победить тот же, кто победит в рендере.
+        // ⭐ KDR-34 п. 2: заказ несёт и выбранный вариант клипа (`note_action_played` крутит
+        // жребий `sub_44A000` на стороне записи) — тот же номер едет в пуш и в пересборку.
+        let mut actions = Vec::new();
         for (index, action) in walking.iter().chain(&stopped).chain(&shot) {
-            self.note_action_played(*index, *action);
+            let clip = self.note_action_played(*index, *action);
+            actions.push((*index, *action, clip));
         }
         let stances: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
         let held = self.take_held_kind_changes();
@@ -12263,11 +12303,9 @@ impl GameScene {
                     Some((self.drawn_body(index)?, position, facing_degrees))
                 })
                 .collect(),
-            actions: walking
+            actions: actions
                 .into_iter()
-                .chain(stopped)
-                .chain(shot)
-                .filter_map(|(index, action)| Some((self.drawn_body(index)?, action)))
+                .filter_map(|(index, action, clip)| Some((self.drawn_body(index)?, action, clip)))
                 .collect(),
             stance_pools: stances
                 .into_iter()
@@ -19354,7 +19392,13 @@ impl GameScene {
         // ⭐ `R4b`: судьба трупа, снятая внутри блока и разобранная СНАРУЖИ него — сборка показа
         // (`Self::drawn_body`, `Self::body_pools`, `Self::active_prop_kind`) держит `&self`
         // целиком, а здесь сцена разобрана на поля.
-        let mut laid_to_rest: Option<(crate::logic::death::CorpseFate, [f32; 3], f32, bool)> = None;
+        // ⭐ KDR-34 п. 1: вид предмета в руке снимается ДО блока раздевания — последний момент,
+        // когда [`Self::active_prop_kind`] ещё может ответить по складу. У оригинала модель в руке
+        // — часть узла показа, и `sub_582180` её не трогает (вызова `sub_548020` во всём
+        // диапазоне стратегии нет), так что труп остаётся с оружием; у порта склад раздевается
+        // первым же делом блока (`die_over_hex`), и после него ответить «предмет» нечем.
+        let held_kind = self.active_prop_kind(index);
+        let mut laid_to_rest: Option<LaidToRest> = None;
         // ⭐ `R4c`: ответ стратегии гибели, снятый ВНУТРИ сторожа «раздевается ровно один раз» и
         // разобранный в самом конце — `[ДИЗ 0x518C16: mov bl, al]`, `[ДИЗ 0x518C28: test bl,bl]`.
         // Второе замечание той же смерти сюда не доходит, и снимать нечего: у стратегии, которая
@@ -19426,6 +19470,7 @@ impl GameScene {
                     placement.position,
                     placement.facing_degrees,
                     placement.stance.is_crouching(),
+                    held_kind,
                 ));
                 eprintln!(
                     "kdr level {level_name}: body {index} ({}) died on hex {}: {} implants \
@@ -19437,13 +19482,14 @@ impl GameScene {
                 );
             }
         }
-        if let Some((fate, position, facing_degrees, crouching)) = laid_to_rest {
+        if let Some((fate, position, facing_degrees, crouching, held_kind)) = laid_to_rest {
             self.lay_corpse(
                 index,
                 fate,
                 position,
                 facing_degrees,
                 crouching,
+                held_kind,
                 entry_erased_by_the_strategy,
             );
         }
@@ -19557,12 +19603,12 @@ impl GameScene {
     ///
     /// Состав показа и почему он именно такой — дока [`CorpseDisplay`].
     ///
-    /// ⚠️ **Предмет в руке снимается ПОСЛЕ того, как вещи выпали**, то есть у трупа его уже нет.
-    /// Это не выбор, а сохранение сегодняшнего поведения: [`Self::all_body_held_kinds`] считает
-    /// [`Self::active_prop_kind`] живьём, а склад к этому моменту пуст, — значит и сегодня
-    /// пересборка гасит трупу предмет в руке. У оригинала `sub_582180` `sub_548020` не зовёт
-    /// вовсе, так что модель остаётся с оружием; расхождение записано в
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`, и `R4d` его НЕ закрыла.
+    /// ⭐ **KDR-34 п. 1: `held_kind` приезжает СНАРУЖИ, захваченным ДО раздевания.** У оригинала
+    /// модель в руке — часть узла показа, и смерть её не трогает (`sub_548020` в
+    /// `sub_582180..0x5823CE` не зовётся ни разу), так что труп остаётся с оружием. У порта
+    /// склад к этому месту уже опустошен (`die_over_hex` стоит раньше), и
+    /// [`Self::active_prop_kind`] по пустому складу ответить «предмет» не может, — поэтому вид
+    /// снимается в [`Self::retire_dead_body`] ДО блока раздевания и передаётся сюда.
     ///
     /// ⭐ **`R4d`: труп получает ещё и ДВИЖЕНИЕ.** `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели
     /// последним делом перед ответом `1` играет движение №3, то есть строку `Death`. До этой задачи
@@ -19585,6 +19631,7 @@ impl GameScene {
     /// загрузке — лежит в самих пулах ([`Self::body_pools`]). Пустая ячейка (`счёт == 0`) —
     /// `None`: `sub_44A000` на пустой ячейке выходит и не играет ничего, у порта такое место
     /// занимает записанная деградация «Stay и застыть».
+    #[allow(clippy::too_many_arguments)] // восемь — это состав показа трупа, по одному на пуш
     fn lay_corpse(
         &mut self,
         index: usize,
@@ -19592,6 +19639,7 @@ impl GameScene {
         position: [f32; 3],
         facing_degrees: f32,
         crouching: bool,
+        held_kind: Option<usize>,
         orphaned: bool,
     ) {
         if fate == crate::logic::death::CorpseFate::RemovedFromScene {
@@ -19621,6 +19669,7 @@ impl GameScene {
             |action| PlayingAction {
                 action,
                 since_clock: self.clock_seconds,
+                clip: death_clip,
             },
         ));
         let display = CorpseDisplay {
@@ -19630,6 +19679,7 @@ impl GameScene {
             stance_pools,
             playing,
             death_clip,
+            held_kind,
             orphaned,
         };
         if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.gpu.as_mut()) {
@@ -19662,7 +19712,7 @@ impl GameScene {
 
     /// ⭐ `R4b` шов проверок: показ трупа, лёгшего под номером `number`, — [`CorpseFacts`].
     ///
-    /// Отдаётся пятёркой, а не самим [`CorpseDisplay`]: тип приватный (в нём лежат клипы уровня),
+    /// Отдаётся шестёркой, а не самим [`CorpseDisplay`]: тип приватный (в нём лежат клипы уровня),
     /// а проверке нужно ровно то, что дом обязан нести. Несколько трупов под одним номером —
     /// законно ([`crate::logic::death::Corpses`]), выдаются в порядке гибели.
     #[must_use]
@@ -19677,6 +19727,7 @@ impl GameScene {
                     display.facing_degrees,
                     display.stance_pools.is_some(),
                     display.death_clip,
+                    display.held_kind,
                 )
             })
             .collect()
@@ -24959,7 +25010,9 @@ fn load_grid(assets: &Assets, level_name: &str) -> (Option<Grid>, Option<String>
 #[derive(Default)]
 struct CharacterPushes {
     transforms: Vec<(usize, [f32; 3], f32)>,
-    actions: Vec<(usize, Action)>,
+    /// ⭐ KDR-34 п. 2: заказы действий несут выбранный на логике ВАРИАНТ клипа (`+0x160`) —
+    /// едут рендеру через `set_character_action_clip_override`, тот же шов, что у клипа смерти.
+    actions: Vec<(usize, Action, Option<usize>)>,
     stance_pools: Vec<(usize, StancePools)>,
     held_kinds: Vec<(usize, Option<usize>)>,
 }
@@ -25297,6 +25350,18 @@ pub struct PlayingAction {
     action: Action,
     /// Показание часов уровня, с которого клип идёт ≙ время внутри проигрывателя `+0x15C`.
     since_clock: f32,
+    /// ⭐ KDR-34 п. 2: выбранный вариант строки ≙ `+0x160` оригинала
+    /// (`[ДИЗ 0x44A1FA: mov dword ptr [ebx + 0x160], edi]` — пишет его `sub_44A000`, тот же
+    /// заход сущности, что и смену `+0x158`). `None` — ячейка строки пуста (счёт 0): у
+    /// оригинала `sub_44A000` на ней выходит, НЕ играя ничего, у порта это место занимает
+    /// собственный жребий инстанса ([`crate::level::skin_pass::Instance::restore_action`]'s
+    /// `fixed_clip: None` arm).
+    ///
+    /// Пишет [`GameScene::note_action_played`] — жребием `сцена::rng.next_below(счёт)` по
+    /// ячейке текущей стойки ([`crate::level::skin_pass::StancePools::cell`]), тем же, каким
+    /// KDR-41 выбрал клип смерти; читает [`GameScene::all_body_actions`] при пересборке, так
+    /// что заказанный вариант переживает её, а не перетряхивается заново.
+    clip: Option<usize>,
 }
 
 impl PlayingAction {
@@ -25310,6 +25375,12 @@ impl PlayingAction {
     #[must_use]
     pub const fn since_clock(self) -> f32 {
         self.since_clock
+    }
+
+    /// ⭐ KDR-34 п. 2: выбранный вариант строки — тот самый `+0x160`.
+    #[must_use]
+    pub const fn clip(self) -> Option<usize> {
+        self.clip
     }
 }
 
@@ -25328,7 +25399,7 @@ const SNAPSHOT_ACTION: Action = Action::Stay;
 /// ни очков хода, ни склада — всё это читатели порта берут обходом общего списка, а общий список
 /// движка трупа не содержит.
 ///
-/// # Четыре поля = ТРИ разовых пуша пересборки
+/// # Поля дома = разовые пуши пересборки, плюс смерть и её жребий
 ///
 /// ⛔ **Это не выбор «что бы пригодилось», а перепись читателей.** У порта место, поза и предмет
 /// тела хранятся ДВАЖДЫ: логически здесь и в инстансах, собранных из `PreparedLevel::characters` —
@@ -25344,14 +25415,17 @@ const SNAPSHOT_ACTION: Action = Action::Stay;
 /// | [`Self::drawn`] | приёмник всех трёх — номер РИСУЕМОГО тела ([`GameScene::drawn_body`]) |
 /// | [`Self::position`], [`Self::facing_degrees`] | `set_character_transform_override` |
 /// | [`Self::stance_pools`] | `set_character_stance_pools_override` (`sub_449800`) |
+/// | [`Self::held_kind`] | `set_character_held_kind_override` (`sub_548020`) |
 ///
-/// ⛔ **Предмета в руке здесь НЕТ, и это результат проверки мутацией, а не забывчивость.**
-/// Третий пуш (`set_character_held_kind_override`, `sub_548020`) у трупа всегда «ничего»:
-/// `[ДИЗ 0x5822C6..0x58238B]` оба обхода склада стоят ДО развилки по биту `0x200000`
-/// (`0x582399`), так что к моменту, когда труп ложится, склад пуст и
-/// [`GameScene::active_prop_kind`] по нему отвечает `None` — ответить иначе он не может. Поле,
-/// которое всегда `None`, ничего не несёт и ничем не сторожится (мутация его не роняет), поэтому
-/// сам ответ стоит на месте чтения — в [`GameScene::all_body_held_kinds`].
+/// ⭐ **KDR-34 п. 1: `held_kind` здесь ЕСТЬ, и это та самая правка, которую прежняя редакция
+/// этой строки отвергала.** Прежний аргумент был честным при тогдашнем устройстве: пуш трупа
+/// вычислялся чтением склада живьём, а склад к моменту смерти пуст (`[ДИЗ 0x5822C6..0x58238B]` —
+/// оба обхода стоят до развилки по `0x200000`), значит ответ мог быть только «ничего», и поле,
+/// всегда `None`, не значило бы ничего. Упавшее в нём допущение — «вычислять на месте»: у
+/// оригинала модель в руке — часть узла показа (`sub_548020` кладёт её ПОКАЗУ), и смерть её не
+/// трогает, так что труп остаётся с оружием. Вычислять на месте нечего — значит вид обязан
+/// ЗАПОМИНАТЬСЯ, до раздевания ([`GameScene::retire_dead_body`]), и ехать из дома, как место и
+/// поза.
 ///
 /// Снимаются они в момент смерти и больше не меняются — труп не ходит
 /// ([`GameScene::start_move_along`] отказывает мёртвому), не поворачивается, не меняет позу и
@@ -25388,6 +25462,15 @@ struct CorpseDisplay {
     /// вычисляется на месте. `None` — ячейка смерти пуста (играть нечего; записанная деградация)
     /// либо труп не рисуется.
     death_clip: Option<usize>,
+    /// ⭐ KDR-34 п. 1: вид предмета В РУКЕ, захваченный ДО опустошения склада. У оригинала модель
+    /// в руке — часть узла показа (`sub_548020`, слот 9 `GraphHuman`, читает активный предмет
+    /// `sub_516A10`), и стратегия гибели её не трогает: в `sub_582180..0x5823CE` вызова
+    /// `0x548020` нет вовсе, труп остаётся С ОРУЖИЕМ. У порта склад к моменту
+    /// [`Self::lay_corpse`] уже пуст (`die_over_hex`), и [`Self::active_prop_kind`] по нему
+    /// отвечает только «ничего» — поэтому вид снимается ЗАРАНЕЕ, в [`Self::retire_dead_body`], и
+    /// едет из дома, как все три пуша пересборки выше. `None` — в руке и при жизни не было
+    /// ничего рисуемого.
+    held_kind: Option<usize>,
     /// ⭐ `R4d`: ушла ли вместе с этой смертью и ЗАПИСЬ из реестра — ответ стратегии гибели
     /// (`[ДИЗ 0x518C28]`), снятый в момент, когда он был правдой.
     ///
@@ -25398,8 +25481,27 @@ struct CorpseDisplay {
 
 /// ⭐ `R4b`: тот же показ трупа, но без клипов уровня — вид, в котором дом виден СНАРУЖИ
 /// ([`GameScene::debug_corpse_display`]): `(номер рисуемого тела, место, поворот, есть ли строка
-/// клипов, выбран ли клип смерти)`. Сам [`CorpseDisplay`] наружу не выходит: в нём лежат клипы.
-pub type CorpseFacts = (Option<usize>, [f32; 3], f32, bool, Option<usize>);
+/// клипов, выбран ли клип смерти, вид предмета в руке)`. Сам [`CorpseDisplay`] наружу не выходит:
+/// в нём лежат клипы уровня.
+pub type CorpseFacts = (
+    Option<usize>,
+    [f32; 3],
+    f32,
+    bool,
+    Option<usize>,
+    Option<usize>,
+);
+
+/// ⭐ KDR-34 п. 1: судьба трупа, снятая ВНУТРИ блока раздевания ([`GameScene::retire_dead_body`])
+/// и разобранная СНАРУЖИ него — сборка показа держит `&self` целиком, а там сцена разобрана на
+/// поля (у блока свой коммент). Пятый элемент — вид предмета в руке, захваченный ДО раздевания.
+type LaidToRest = (
+    crate::logic::death::CorpseFate,
+    [f32; 3],
+    f32,
+    bool,
+    Option<usize>,
+);
 
 /// ⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`
 /// `sub_5107C0` (vtable-слот 1; payload: `+0` смена эпизода, `+4/+8` список точек входа).
@@ -30013,8 +30115,12 @@ impl GpuScene for GameScene {
             for (index, pools) in character_pushes.stance_pools {
                 gpu.set_character_stance_pools_override(index, pools);
             }
-            for (index, action) in character_pushes.actions {
-                gpu.set_character_action_override(index, action);
+            // ⭐ KDR-34 п. 2: заказ действия несёт и ВЫБРАННЫЙ на логике вариант клипа
+            // (`+0x160` оригинала) — тот же шов, что у клипа смерти (KDR-41). Вариант приезжает
+            // в инстанс снаружи, а не тянется из его собственного потока, поэтому заказанный
+            // клип и при пересборке ([`Self::all_body_actions`]) восстанавливается тем же.
+            for (index, action, clip) in character_pushes.actions {
+                gpu.set_character_action_clip_override(index, action, clip);
             }
             // ⭐ 2026-08-14 (round 3) ≙ `sub_548020`: the prop in the hand follows the ACTIVE item.
             // One entry per body that actually changed since the last frame
@@ -34022,7 +34128,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
              is what left the figure standing while the hexes and the move points moved"
         );
         assert!(
-            pushes.actions.iter().all(|&(index, _)| index == drawn),
+            pushes.actions.iter().all(|&(index, _, _)| index == drawn),
             "the walk clip goes to the same drawn body: {:?}",
             pushes.actions
         );
@@ -42563,6 +42669,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let drawn_before = scene.drawn_body(index).expect("тело рисуется");
         let position_before = scene.body(index).position;
         let facing_before = scene.body(index).facing_degrees;
+        // ⭐ KDR-34 п. 1: вид предмета в руке — последний ответ ДО смерти; после неё склад пуст,
+        // и независимого источника для сверки больше нет.
+        let held_before = scene.active_prop_kind(index);
         assert!(
             scene.debug_corpse_numbers().is_empty(),
             "до первой смерти трупов нет"
@@ -42577,7 +42686,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         let laid = scene.debug_corpse_display(index);
         assert_eq!(laid.len(), 1, "ровно одна запись");
-        let (drawn, position, facing, has_pools, death_clip) = laid[0];
+        let (drawn, position, facing, has_pools, death_clip, held_kind) = laid[0];
         assert_eq!(drawn, Some(drawn_before), "номер рисуемого тела");
         assert_eq!(position, position_before, "место, где труп лежит");
         assert_eq!(facing, facing_before, "поворот");
@@ -42585,17 +42694,152 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // ⭐ KDR-41: клип смерти выбран и записан в дом при смерти — пересборки обязаны его
         // переиспользовать; у рисованного тела с пулами death-ячейка непуста.
         assert!(death_clip.is_some(), "клип смерти выбран при смерти");
-        // ...и ПЯТОГО поля в доме нет нарочно: предмет в руке у трупа не может быть ничем, кроме
-        // «ничего», — склад опустошён раньше, чем труп лёг ([`CorpseDisplay`]'s own doc). Поле,
-        // которое всегда `None`, дом не несёт; вот сам ответ, и он сторожит это утверждение.
+        // ⭐ KDR-34 п. 1: дом несёт и предмет в руке — захваченный ДО раздевания, в точности тот,
+        // что отвечал живой склад; вооружённого при смерти сторожит поимённо
+        // `a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild`.
         assert_eq!(
-            scene.active_prop_kind(index),
-            None,
-            "у трупа склад пуст, значит и в руке ничего"
+            held_kind, held_before,
+            "дом несёт вид предмета, снятый с тела ДО смерти"
         );
         // Второе замечание той же смерти дом не удваивает: сторож «раздевается ровно один раз».
         scene.retire_dead_body(index, false, None);
         assert_eq!(scene.debug_corpse_numbers(), vec![index]);
+    }
+
+    /// ⭐ **KDR-34 п.1: труп, умерший с предметом в руке, доезжает до пересборки С ПРЕДМЕТОМ.**
+    ///
+    /// ≙ оригинал: модель в руке — часть узла показа (`sub_548020`, слот 9 `GraphHuman`,
+    /// читает активный предмет `sub_516A10`), и стратегия гибели её не трогает — в диапазоне
+    /// `sub_582180..0x5823CE` вызова `0x548020` нет вовсе (сплошной список call-целей), так что
+    /// труп остаётся С ОРУЖИЕМ. У порта пересборка есть, а склад к моменту
+    /// [`Self::lay_corpse`] уже опустошен (`die_over_hex` идёт раньше), поэтому вид предмета
+    /// обязан захватываться ДО раздевания и ехать из дома трупа ([`CorpseDisplay`]).
+    ///
+    /// Тело нарочно взято с ПЕРЕКЛАДЫВАНИЕМ (быстрый доступ на предмет не из руки): у тела,
+    /// вооружённого с загрузки, слепок сам держит оружие, и мутация «пушить None как раньше»
+    /// видна только там, где захваченный вид отличается от слепочного.
+    #[test]
+    fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
+        let Some(mut scene) = real_level("prison") else {
+            return;
+        };
+        // Рисуемое тело с оружием в руке и другим предметом-носителем вида в рюкзаке — та же
+        // раскладка, что у `the_prop_in_the_hand_follows_the_active_item`.
+        let (index, _hands_kind, other_slot, other_kind) = scene
+            .body_numbers()
+            .find_map(|number| {
+                scene.drawn_body(number)?;
+                let slots = prop_slots(&scene, number);
+                let hands = slots.iter().find(|(slot, _)| *slot == 3).map(|(_, k)| *k)?;
+                let (slot, kind) = slots.iter().find(|(slot, k)| *slot != 3 && *k != hands)?;
+                Some((number, hands, *slot, *kind))
+            })
+            .expect("prison ставит рисуемое тело с оружием в руке и другим предметом в рюкзаке");
+        let drawn = scene.drawn_body(index).expect("тело рисуется");
+        // «Взяли в руку» другой предмет — тем же чтением активного предмета (`sub_516A10`),
+        // каким модель в руке выбирает `sub_548020`.
+        scene.body_mut(index).fast_access = true;
+        scene.body_mut(index).fast_access_slot = Some(other_slot);
+        assert_eq!(
+            scene.active_prop_kind(index),
+            Some(other_kind),
+            "предусловие: в активной руке именно этот предмет"
+        );
+
+        scene.retire_dead_body(index, false, None);
+
+        // В доме лежит захваченный ДО раздевания вид — склад к моменту смерти уже пуст, и
+        // вычислить его после было бы нечем.
+        let laid = scene.debug_corpse_display(index);
+        assert_eq!(laid.len(), 1, "ровно один труп");
+        assert_eq!(
+            laid[0].5,
+            Some(other_kind),
+            "дом несёт предмет, который был в руке при смерти"
+        );
+        // И пуш пересборки обязан нести ЕГО, а не «пусто»: модель в руке трупа остаётся с
+        // предметом и у оригинала.
+        let push = scene
+            .all_body_held_kinds()
+            .into_iter()
+            .find(|&(instance, _)| instance == drawn)
+            .expect("осиротевший труп обязан ехать в пушах пересборки");
+        assert_eq!(
+            push,
+            (drawn, Some(other_kind)),
+            "труп доезжает до пересборки С ПРЕДМЕТОМ в руке, а не с пустой рукой"
+        );
+    }
+
+    /// ⭐ **KDR-34 п.2: заказанное движение доезжает до пересборки С ВЫБРАННЫМ вариантом клипа.**
+    ///
+    /// ≙ оригинал: вариант лежит на сущности `+0x160` и пишется каждым фактически
+    /// стартовавшим клипом (`[ДИЗ 0x44A1FA: mov dword ptr [ebx + 0x160], edi]`), поэтому
+    /// перебрасывать жребий «заново» движку нечем. У порта запись (`Body::playing`) варианта
+    /// не знала, и четвёртый сборщик ([`Self::all_body_actions`]) отдавал живым телам
+    /// пустоту — каждая пересборка перетряхивала варианты заново. Ходьба заказывается
+    /// настоящим кликом ([`Self::start_a_long_watched_walk`]), ввод — событием кадра
+    /// ([`Self::take_character_pushes`]).
+    #[test]
+    fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some(index) = start_a_long_watched_walk(&mut scene) else {
+            eprintln!("skip: h_house offered no walkable body/route");
+            return;
+        };
+        let drawn = scene.drawn_body(index).expect("ходок рисуется");
+        let stance = scene.body(index).stance;
+        let cell_len = scene
+            .body_pools(index)
+            .map(|pools| pools.for_stance(stance).walk.len())
+            .unwrap_or(0);
+        assert!(cell_len > 0, "предусловие: у ходока непустая Walk-ячейка");
+
+        let _ = scene.take_character_pushes();
+        let playing = scene
+            .debug_body_playing(index)
+            .expect("запись узнала о заказанном движении");
+
+        let rebuild = scene
+            .all_body_actions()
+            .into_iter()
+            .find(|&(instance, _, _, _)| instance == drawn)
+            .expect("тело с заказанным движением едет в четвёртый сборщик пересборки");
+        assert_eq!(
+            rebuild.1,
+            playing.action(),
+            "сборщик везёт ту же строку, что играет запись"
+        );
+        // ⭐ KDR-34 п. 2: сборщик везёт ВЫБРАННЫЙ вариант — тот же номер, что запись выбрала
+        // жребием при заказе и что ушёл в пуш этого кадра.
+        assert_eq!(
+            rebuild.3,
+            playing.clip(),
+            "сборщик везёт ВЫБРАННЫЙ вариант клипа, а не пустоту"
+        );
+        assert_eq!(
+            playing.clip().is_some(),
+            cell_len > 0,
+            "вариант выбран тогда и только тогда, когда ячейка непуста"
+        );
+
+        // Гейт того же заказа: ходок пушит Walk каждый кадр, но заказ того же действия —
+        // не-действие (ранний выход `sub_448B40`), запись не трогается и жребий НЕ крутится.
+        let before_rng = scene.rng;
+        for _ in 0..5 {
+            let _ = scene.take_character_pushes();
+        }
+        let same = scene.debug_body_playing(index).expect("запись на месте");
+        assert_eq!(
+            same, playing,
+            "повторные заказы того же движения не перевыбирают вариант и не сдвигают отсчёт"
+        );
+        assert_eq!(
+            scene.rng, before_rng,
+            "генератор сцены за пять кадров заказов не сдвинулся ни разу"
+        );
     }
 
     /// ⭐ **`R4b`, тест 2: вещи погибшего лежат НА ЗЕМЛЕ и достаются с земли, а не из трупа.**
@@ -42714,7 +42958,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // поэтому номер рисуемого тела у трупа остаётся, и все три пуша пересборки его находят.
         let laid = scene.debug_corpse_display(index);
         assert_eq!(laid.len(), 1);
-        let (laid_drawn, laid_at, laid_facing, has_pools, death_clip) = laid[0];
+        let (laid_drawn, laid_at, laid_facing, has_pools, death_clip, _held_kind) = laid[0];
         assert_eq!(laid_drawn, Some(drawn));
         assert_eq!(laid_at, position);
         assert_eq!(laid_facing, facing);

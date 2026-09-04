@@ -298,6 +298,33 @@ pub struct StancePools {
     pub death: Arc<[Arc<Clip>]>,
 }
 
+impl StancePools {
+    /// ⭐ KDR-34 п. 2: ЯЧЕЙКА `[стойка][действие][класс]` этой строки — срез клипов, из которого
+    /// `sub_44A000` берёт `аргумент % счёт` (`[ДИЗ 0x44A107: mov edi, [ebx + eax*4 + 0x2b8]]`,
+    /// счёт из таблицы по `this+0x2B8`). Читается стороной ЛОГИКИ ([`PlayingAction`]'s writer in
+    /// `crate::level::scene::GameScene::note_action_played`), чтобы выбрать вариант ДО пуша кадра
+    /// и нести его на записи — у оригинала `+0x160` пишет та же половина сущности, что заказала
+    /// действие (`sub_448B40` → слот 29).
+    ///
+    /// Действиям без собственной ячейки порта (`Hurt`/`Fall`/`Use`/`Knockout`/`Reload`/
+    /// `AimShoot`/`AimShootRecoil`, а также `Stay` самому) отдаётся `Stay`-срез — ЗЕРКАЛО
+    /// защитного плеча [`Instance::pool_for`], чтобы читатели с двух сторон порта не разошлись:
+    /// вариант, выбранный здесь, обязан лежать в том же срезе, из которого его играет инстанс.
+    #[must_use]
+    pub fn cell(&self, action: Action) -> &[Arc<Clip>] {
+        match action {
+            Action::Lazy => &self.lazy,
+            Action::Walk => &self.walk,
+            Action::Run => &self.run,
+            Action::Turn => &self.turn,
+            Action::Shoot => &self.shoot,
+            Action::ShootRecoil => &self.shoot_recoil,
+            Action::Death => &self.death,
+            _ => &self.stay,
+        }
+    }
+}
+
 /// The GPU-side settings a [`SkinPass`] is built with.
 pub struct SkinPassSetup<'a> {
     pub camera_layout: &'a wgpu::BindGroupLayout,

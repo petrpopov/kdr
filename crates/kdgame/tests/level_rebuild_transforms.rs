@@ -892,7 +892,7 @@ fn a_corpse_plays_a_death_clip_that_survives_every_rebuild() {
     let pinned = scene
         .debug_corpse_display(index)
         .first()
-        .and_then(|&(_, _, _, _, clip)| clip)
+        .and_then(|&(_, _, _, _, clip, _)| clip)
         .expect("у рисованного тела death-ячейка непуста, значит клип выбран");
     let (action, clip) = scene.debug_gpu_clip(drawn).expect("труп рисуется");
     assert_eq!(action, Action::Death, "труп обязан играть строку Death");
