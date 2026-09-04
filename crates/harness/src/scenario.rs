@@ -110,6 +110,15 @@ pub enum SandboxCmd {
     /// ⭐ `R9`: `sandbox hp <имя> <n>` — выставить живое HP тела (максимум не трогается) — чтобы
     /// сценарий мог РАНИТЬ бойца и проверить лечение выходом из боя.
     Hp { name: String, hp: i32 },
+    /// ⭐ KDR-9: `sandbox kill <жертва> [убийца]` — штатная дверь гибели
+    /// ([`kdgame::level::scene::GameScene::debug_kill_body`], тот же путь, которым доходит
+    /// смерть от выстрела): тело снимается, оповещение `3` шины менеджера уходит грузом
+    /// `{жертва, убийца, 0}`. Убийца нужен проверкам опыта/морали — без него опыт никому
+    /// не начисляется (`sub_50F7F0` раздаёт только при стороне убийцы 4).
+    Kill {
+        victim: String,
+        killer: Option<String>,
+    },
 }
 
 /// Условие `expect`/`wait until`.
@@ -451,9 +460,13 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     name: args.first().cloned().ok_or("hp жду <имя>")?,
                     hp: parse_i32(args.get(1))?,
                 })),
+                "kill" => Ok(Cmd::Sandbox(SandboxCmd::Kill {
+                    victim: args.first().cloned().ok_or("kill жду <жертва>")?,
+                    killer: args.get(1).cloned(),
+                })),
                 other => Err(format!(
                     "неизвестная sandbox-команда `{other}` \
-                     (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|freeze_ai|\
+                     (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|freeze_ai|\
                      select|board|team|use_body|open_trade|open_trade_with|seam_click)"
                 )),
             }

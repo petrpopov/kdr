@@ -36,6 +36,7 @@ pub mod cursors;
 pub mod damage;
 pub mod death;
 pub mod doors;
+pub mod experience;
 pub mod explosion;
 pub mod facing;
 pub mod flags;

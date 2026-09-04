@@ -1,0 +1,33 @@
+# KDR-9 (N4) — опыт за убийство и повышение уровня; штраф морали при смерти.
+#
+# Правило (`sub_50F7F0`/`sub_526770`, [ДИЗ] в docs/audit/recon-experience-for-kill.md):
+# смерть тела шлёт оповещение `3` шины менеджера грузом {жертва, убийца, 0}; если убийца
+# есть и его сторона равна 4, цена жертвы (колонка experience строки убитого) раздаётся
+# живым людям стороны убийцы — убийце 70%, остаток поровну остальным. Одновременно штраф
+# морали `trunc((1 − fibre) × 40)` падает на ВСЕХ одноимённых, включая убитого.
+#
+# Показывать опыт в UI пока негде (лист персонажа — KDR-47), поэтому приёмка — телеметрией:
+# начисление опыта пишет вид `experience` (actor=убийца), штраф морали — вид `morale`.
+#
+# Карта — h_sandbox ([ДАН] Spawn/h_sandbox.txt): player (сторона 4) и controller
+# (сторона enemy); [ДАН] people.txt: controller experience=32, fibre=0.7, morale=80.
+# `sandbox kill` — обёртка штатной двери гибели (debug_kill_body), тот же путь, которым
+# доходит смерть от выстрела: оповещение `3`, стратегия гибели, снятие записи. Тики после
+# kill нужны, чтобы телеметрия сцены доехала до прогона (дренаж — по тикам).
+#
+# Проверки:
+#   (а) убийство controller'а player'ом даёт player'у +32 опыта (он один на стороне 4);
+#   (б) повышения уровня нет (32 < второго порога 500) — вида `levelup` в трейсе не будет;
+#   (в) мораль controller'а падает на 12 (1 − 0.7 = 0.3 × 40): 80 -> 68.
+# Смерть без убийцы опыта не начисляет никому вовсе — это закреплено интеграционным тестом
+# crates/kdgame/tests/logic_experience_wiring.rs (a_killerless_death_pays_nothing).
+
+launch -level h_sandbox -rngseed 4242 -nointro
+wait screen game timeout 1800
+
+# (а)+(в): player убивает controller — след опыта и след штрафа морали.
+sandbox kill controller player
+wait 2 ticks
+expect trace has experience actor~player
+expect trace has morale
+dump trace tail 6

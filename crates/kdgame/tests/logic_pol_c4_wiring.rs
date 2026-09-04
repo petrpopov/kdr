@@ -643,7 +643,12 @@ fn the_verb_exp_really_moves_a_fighters_experience() {
     let before: Vec<(String, Option<i32>)> = scene
         .bodies()
         .filter(|(_, placement)| placement.team == "player")
-        .map(|(_, placement)| (placement.sys_name.clone(), placement.experience))
+        .map(|(_, placement)| {
+            (
+                placement.sys_name.clone(),
+                placement.experience.map(|experience| experience.exp),
+            )
+        })
         .collect();
     assert!(
         !before.is_empty(),
@@ -653,7 +658,12 @@ fn the_verb_exp_really_moves_a_fighters_experience() {
     let after: Vec<(String, Option<i32>)> = scene
         .bodies()
         .filter(|(_, placement)| placement.team == "player")
-        .map(|(_, placement)| (placement.sys_name.clone(), placement.experience))
+        .map(|(_, placement)| {
+            (
+                placement.sys_name.clone(),
+                placement.experience.map(|experience| experience.exp),
+            )
+        })
         .collect();
     let share = 600 / i32::try_from(before.len()).expect("a squad fits in an i32");
     for ((name, was), (_, now)) in before.iter().zip(&after) {
