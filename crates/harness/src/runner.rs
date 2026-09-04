@@ -921,6 +921,55 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 (false, format!("тела #{number} нет в реестре"))
             }
         }
+        SandboxCmd::Wisdom { name, value } => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            if game.debug_set_wisdom(number, *value) {
+                (
+                    true,
+                    format!("мудрость тела #{number} (`{name}`) = {value}"),
+                )
+            } else {
+                (false, format!("тела #{number} (`{name}`) нет в реестре"))
+            }
+        }
+        SandboxCmd::Hack { target } => {
+            let Some(number) = host_snapshot_number(game, target) else {
+                return (false, format!("тело под `{target}` не найдено"));
+            };
+            // Актёр — кто выделен (`debug_hack` читает выделение). Кладём его вплотную по ГЕКСАМ
+            // (`debug_stand_beside`, волна sub_56DA70): позиция из `teleport_near` гейт близости
+            // не проходит, а ходьба человека в headless не продвигается.
+            let Some(actor) = game.selected() else {
+                return (
+                    false,
+                    "никто не выделен -- перед `sandbox hack` нужен `sandbox select <имя>`"
+                        .to_owned(),
+                );
+            };
+            if !game.debug_stand_beside(actor, number) {
+                return (
+                    false,
+                    format!("не вышло поставить #{actor} вплотную к #{number} (волна не дошла)"),
+                );
+            }
+            let eaten = game.debug_hack(number);
+            host.tick_frame();
+            if eaten {
+                (
+                    true,
+                    format!("взлом #{number} (`{target}`) исполнен телом #{actor} вплотную"),
+                )
+            } else {
+                (
+                    false,
+                    format!(
+                        "взлом #{number} (`{target}`) не состоялся (гейты/бросок — см. stderr)"
+                    ),
+                )
+            }
+        }
         SandboxCmd::Hp { name, hp } => {
             let Some(number) = host_snapshot_number(game, name) else {
                 return (false, format!("тело под `{name}` не найдено"));
@@ -1001,6 +1050,7 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Level(name) => format!("level {name}"),
         Cond::ExitQuestion { raised: false } => "exit_question no".to_owned(),
         Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
+        Cond::Consistent => "consistent".to_owned(),
         Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
         Cond::GameEnded {
             raised: true,

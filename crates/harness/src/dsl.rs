@@ -127,6 +127,15 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        Cond::Consistent => match host.game().map(|game| game.debug_consistency_violations()) {
+            Some(violations) if violations.is_empty() => Verdict::Pass,
+            Some(violations) => Verdict::Fail(format!(
+                "инварианты целостности нарушены ({}): {}",
+                violations.len(),
+                violations.join("; ")
+            )),
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         Cond::GameEnded { raised, win } => match host.game().map(|game| game.debug_game_ended()) {
             Some(current) if current.is_some() == *raised && (win.is_none() || current == *win) => {
                 Verdict::Pass
