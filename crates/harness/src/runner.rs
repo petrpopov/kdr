@@ -994,7 +994,10 @@ fn cond_text(cond: &Cond) -> String {
         Cond::TraceHas { kind, .. } => format!("trace has {kind} …"),
         Cond::Hp { .. } => "hp …".to_owned(),
         Cond::CameraAt(hex) => format!("camera at {hex}"),
-        Cond::Trade => "trade".to_owned(),
+        Cond::Trade { partner } => match partner {
+            None => "trade".to_owned(),
+            Some(want) => format!("trade partner~{want}"),
+        },
         Cond::Say => "say".to_owned(),
         Cond::Message(sub) => format!("message {sub}"),
         Cond::Turn(side) => format!("turn {side}"),
