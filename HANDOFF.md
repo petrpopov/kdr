@@ -181,12 +181,15 @@ awk '/^test result:/{p+=$4; f+=$6; i+=$8; n++} END {print n, p, f, i}' \
 | `logic_movepoints::every_placed_bodys_can_run_verdict_over_the_whole_corpus` | ⚠️ не разбирался; красный и на базе ветки |
 | `logic_movepoints::every_placed_bodys_weight_and_mp_after_expanding_item_sets` | ⚠️ не разбирался; красный и на базе ветки |
 
-⚠️ **Заголовок «все ДЕВЯТЬ» устарел (замер ревью KDR-34, 2026-09-04): на базе `b8aa8fa` красных
-ОДИННАДЦАТЬ.** Прогон `cargo test -p kdgame --test logic_registry_wiring` на чистом дереве
-`b8aa8fa` даёт ещё ДВА красных, в девятку не входящих и нигде не записанных:
-`a_reused_number_does_not_inherit_the_previous_tenants_ai_leaf` и
-`the_players_turn_is_a_registry_walk_and_its_end_hands_the_form_back` (те же два краснеют и в
-рабочем дереве `wt/kdr34`). Разбор — в ту же задачу из `PLAN.md`.
+⚠️ **Заголовок «все ДЕВЯТЬ» устарел (замеры 2026-09-04).** На чистой базе `b8aa8fa` красных
+ТРИНАДЦАТЬ: девятка выше плюс четыре незанесённых, каждый сверен прогоном на чистом дереве:
+`logic_registry_wiring::a_reused_number_does_not_inherit_the_previous_tenants_ai_leaf`,
+`logic_registry_wiring::the_players_turn_is_a_registry_walk_and_its_end_hands_the_form_back`
+(замер ревью KDR-34), `logic_carrier_wiring::a_passenger_inside_a_carrier_stops_holding_
+its_own_cell` и `level_person_camera::the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_
+index` (замер координатора в KDR-42, сессия 2026-09-04). После волны 1 (KDR-9/10/34/70/72/73,
+merge до `5538d70`) красных ДВЕНАДЦАТЬ: `walking_up_to_a_trader…` исправлен KDR-70.
+Разбор незанесённых — в ту же задачу из `PLAN.md`.
 
 ## Инварианты, которые легко сломать по неведению
 
