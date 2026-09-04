@@ -1,0 +1,395 @@
+//! ⭐ KDR-10 / N5: квест «принеси предмет» — приёмка НА НАСТОЯЩЕЙ КАРТЕ, событиями.
+//!
+//! Разведка: `docs/audit/recon-bring-tract.md`. Живой пример из данных — `quest crazy_mary_1`
+//! (`_mary.act`, клуб `club_out`): `task : bring(k52_normal,mary); end_task : talk(mary)` —
+//! форма здесь та же, а предмет взят из `weapons.txt` (`k52`): все 28 предметов живых
+//! `task : bring(...)` — строки `item_sets.txt`, которых в пяти таблицах предметов порта нет,
+//! и раздача такого предмета — долг C4 (`act_world.rs`, сцена `give`).
+//!
+//! ⚠️ Ни один тест здесь не зовёт `task_bring_taken` напрямую: каждый ставит настоящую кампанию,
+//! грузит настоящий уровень, водит бойца настоящим подходом (`debug_use_body` — тот же путь, что
+//! у клика) и отвечает на вопрос выдачи настоящей клавишей `Y`/`N`. Реестр повторяющихся ошибок,
+//! №9: тест, зовущий внутреннюю функцию, покрывает формулу, а не путь к ней.
+//!
+//! Что здесь сторожится:
+//!
+//! * разговор с получателем выдаёт квест, второй разговор с предметом в отряде поднимает вопрос
+//!   «Вы желаете отдать предметы?» (`qqs_want_give_item`, живая строка `str_res.txt`);
+//! * «да»: предмет уходит из инвентаря отряда, квест доходит до `Completed` ТЕМ ЖЕ разговором
+//!   (у оригинала вопрос блокирует обход подписчиков сигнала изнутри — `end_task` завершается в
+//!   том же импульсе), `on success` играет;
+//! * «нет»: предмет остаётся, квест стоит;
+//! * без предмета вопроса не бывает вовсе (порт-решение из §5 разведки).
+
+use kdgame::level::scene::GameScene;
+use kdgame::logic::pol::quest::QuestState;
+use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::shell::Assets;
+use skin_ui::audio::SilentPlayer;
+use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+use winit::keyboard::KeyCode;
+
+fn game_dir() -> PathBuf {
+    std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+}
+
+fn corpus_available(base: &Path) -> bool {
+    base.join("Data_unpacked/kdr_scripts/Scripts/acts/__sys.act")
+        .is_file()
+}
+
+/// Уровень `h_house` с подставленной кампанией и `-possess-any`. `None`, когда файлов игры нет.
+fn level(source: &str) -> Option<GameScene> {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return None;
+    }
+    runtime::reset();
+    runtime::install(PolRuntime::from_sources(vec![(
+        "n5.act".to_owned(),
+        source.as_bytes().to_vec(),
+    )]));
+    let assets = Rc::new(Assets::new(base));
+    let options = kdgame::level::scene::DebugOptions {
+        possess_any: true,
+        sandbox: true,
+        ..kdgame::level::scene::DebugOptions::default()
+    };
+    GameScene::load_debug(
+        assets,
+        "h_house",
+        &options,
+        &kdgame::core::config::SystemConfig::default(),
+    )
+    .ok()
+}
+
+/// Тело с этим `sys_name` и ближайшее к нему тело игрока — пара «кто к кому идёт».
+fn pair(scene: &GameScene, target_sys: &str) -> Option<(usize, usize)> {
+    let target = scene
+        .bodies()
+        .find(|(_, body)| body.sys_name == target_sys)
+        .map(|(number, _)| number)?;
+    let target_hex = scene.body(target).hex;
+    let walker = scene
+        .bodies()
+        .filter(|(index, body)| {
+            *index != target
+                && body.section == kdgame::logic::spawn::Section::People
+                && !body.is_gone()
+        })
+        .min_by_key(|(_, body)| body.hex.abs_diff(target_hex))
+        .map(|(index, _)| index)?;
+    Some((walker, target))
+}
+
+/// Довести подход до конца, крутя И движение, И кампанию: вопрос выдачи поднимается кадрами.
+fn walk_and_pump(scene: &mut GameScene) {
+    for _ in 0..4000 {
+        scene.debug_advance_movement(Duration::from_millis(50));
+        scene.debug_pump_campaign(Duration::from_millis(50));
+        if !scene.is_moving() {
+            break;
+        }
+    }
+    for _ in 0..20 {
+        scene.debug_pump_campaign(Duration::from_millis(50));
+    }
+}
+
+/// Настоящий кадр уровня: очередь, применение эффектов, выдачи.
+fn frames(scene: &mut GameScene, count: usize) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    for _ in 0..count {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.tick(Duration::from_millis(50), &mut ctx);
+    }
+}
+
+/// Нажать клавишу настоящим событием ввода.
+fn press(scene: &mut GameScene, code: KeyCode) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::Key {
+            code,
+            state: UiElementState::Pressed,
+            repeat: false,
+        },
+        &mut ctx,
+    );
+}
+
+fn quest_state(name: &str) -> Option<QuestState> {
+    runtime::peek(|campaign| campaign.registry().quest_state(name)).flatten()
+}
+
+/// Сколько `name` в инвентарях отряда.
+fn carried_count(scene: &GameScene, name: &str) -> usize {
+    scene
+        .bodies()
+        .flat_map(|(_, body)| body.inventory.iter_items().map(|(_, thing)| thing))
+        .filter(|thing| thing.sys_name() == Some(name))
+        .count()
+}
+
+/// Суммарный опыт отряда.
+fn squad_experience(scene: &GameScene) -> i32 {
+    scene.bodies().filter_map(|(_, body)| body.experience).sum()
+}
+
+/// Закрыть случайную болтовню получателя, если та выпала: `rand()` общий с библиотекой
+/// ([`GameScene::play_random_phrase`]'s own doc), поэтому реплика — жребий, а не данность.
+fn dismiss_chatter(scene: &mut GameScene) {
+    press(scene, KeyCode::Space);
+    frames(scene, 2);
+}
+
+/// Один разговор с получателем: подход + прокачка.
+fn talk_to(scene: &mut GameScene, target: usize) {
+    assert!(scene.debug_use_body(target), "подход обязан начаться");
+    walk_and_pump(scene);
+}
+
+/// Кампания живого примера (`crazy_mary_1` из `_mary.act`), перенос на `h_house`:
+/// `bring(k52, bartolomiu)`. Раздача предмета — тем же триггером, что выдаёт квест: в данных
+/// герой добывает предмет отдельным путём, а суть тракта «второй разговор» не меняет.
+const CAMPAIGN: &str = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & give(k52).
+quest bring_me =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(k52,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(1000);
+.
+";
+
+/// Главный тест: «да» на вопрос выдачи закрывает квест тем же разговором, предмет уходит.
+#[test]
+fn a_yes_on_the_give_question_completes_the_bring_quest_in_the_same_conversation() {
+    let Some(mut scene) = level(CAMPAIGN) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker), "-possess-any ведёт всех");
+    let experience_before = squad_experience(&scene);
+
+    // -- разговор 1: квест выдан, предмет в отряде -----------------------------------------
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(
+        quest_state("bring_me"),
+        Some(QuestState::Started),
+        "выдача: `bring_started = 1` включил квест, `start_task` нет => Started"
+    );
+    assert_eq!(
+        carried_count(&scene, "k52"),
+        1,
+        "`give(k52)` триггера выдачи обязан был положить предмет в инвентарь"
+    );
+
+    // -- разговор 2: несём предмет, вопрос поднят, отвечаем «да» ---------------------------
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(
+        scene.debug_bring_question_pending(),
+        "второй разговор с предметом обязан поднять «Вы желаете отдать предметы?»"
+    );
+    press(&mut scene, KeyCode::KeyY);
+
+    // -- кадр с ответом: изъятие, завершение задачи, продолжение приостановленного обхода ---
+    frames(&mut scene, 8);
+    assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
+    assert_eq!(
+        quest_state("bring_me"),
+        Some(QuestState::Completed),
+        "«да» доводит квест до `Completed` -- у оригинала это один разговор, \
+         вопрос блокирует обход подписчиков изнутри"
+    );
+
+    // -- предмет ушёл из отряда, награда раздала ------------------------------------------
+    frames(&mut scene, 8);
+    assert_eq!(
+        carried_count(&scene, "k52"),
+        0,
+        "`ThingsTaker` изымает экземпляр: `k52` в отряде остаться не должен"
+    );
+    assert!(
+        squad_experience(&scene) > experience_before,
+        "`on success : exp(1000)` обязан поднять суммарный опыт отряда"
+    );
+}
+
+/// «Нет» на вопрос: предмет остаётся, квест не двигается.
+#[test]
+fn a_no_keeps_the_item_and_the_quest_open() {
+    let Some(mut scene) = level(CAMPAIGN) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(carried_count(&scene, "k52"), 1);
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(scene.debug_bring_question_pending());
+    press(&mut scene, KeyCode::KeyN);
+    frames(&mut scene, 8);
+
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "«нет» закрыло вопрос"
+    );
+    assert_eq!(
+        quest_state("bring_me"),
+        Some(QuestState::Started),
+        "отказ не решает задачу"
+    );
+    assert_eq!(
+        carried_count(&scene, "k52"),
+        1,
+        "отказ не трогает инвентарь"
+    );
+}
+
+/// Без предмета вопроса не бывает вовсе (порт-решение, `docs/audit/recon-bring-tract.md` §5):
+/// кампания без `give` -- разговор не поднимает вопрос и квест не двигает.
+#[test]
+fn without_the_item_there_is_no_question() {
+    let source = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started).
+quest bring_me =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(k52,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(1000);
+.
+";
+    let Some(mut scene) = level(source) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(quest_state("bring_me"), Some(QuestState::Started));
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 8);
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "отряд не несёт `k52` -- вопроса быть не должно"
+    );
+    assert_eq!(quest_state("bring_me"), Some(QuestState::Started));
+}
+
+/// Случай samlee: ДВА bring-квеста на одном получателе. Обход сигнала обязан каждый разговор
+/// останавливаться на первой ЖИВОЙ bring-задаче: решённая (`sub_629330` возвращает молча) не
+/// останавливает, а следующая живая -- останавливает и спрашивает. Регрессия: мёртвая первая
+/// bring «пролетала» обход дальше и ПРИБИРАЛА вторую задачу как решённую -- квест закрывался без
+/// предмета и раздавал `on success` (обнаружено ревьюа KDR-10, разговор 3).
+#[test]
+fn a_resolved_bring_does_not_sweep_the_next_one_done() {
+    let source = "\
+counter bring_c1 = 0.
+counter bring_c2 = 0.
+strigger t1 = on_talk(bartolomiu) & bring_c1 = 0 : inc(bring_c1) & give(k52).
+strigger t2 = on_talk(bartolomiu) & bring_c2 = 0 : inc(bring_c2).
+quest q1 =
+\tdepends_on\t:\tbring_c1 = 1;
+\ttask\t\t:\tbring(k52,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(100);
+.
+quest q2 =
+\tdepends_on\t:\tbring_c2 = 1;
+\ttask\t\t:\tbring(k16,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(100);
+.
+";
+    let Some(mut scene) = level(source) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+
+    // Разговор 1: оба квеста выданы.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(quest_state("q1"), Some(QuestState::Started), "разговор 1");
+    assert_eq!(quest_state("q2"), Some(QuestState::Started), "разговор 1");
+
+    // Разговор 2: вопрос по `k52`, «да» -- q1 закрывается этим же разговором.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(
+        scene.debug_bring_question_pending(),
+        "разговор 2: вопрос по `k52` обязан подняться"
+    );
+    press(&mut scene, KeyCode::KeyY);
+    frames(&mut scene, 8);
+    assert_eq!(quest_state("q1"), Some(QuestState::Completed), "разговор 2");
+
+    // Разговор 3: `k16` у отряда НЕТ -- обход останавливается на живой bring `q2`, вопроса нет,
+    // и q2 ОБЯЗАНА остаться открытой: её задача не решена.
+    let experience_before = squad_experience(&scene);
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 8);
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "разговор 3: `k16` не несём, вопроса быть не должно"
+    );
+    assert_eq!(
+        quest_state("q2"),
+        Some(QuestState::Started),
+        "разговор 3: q2 не решена -- предмет не отдавали, \
+         решённая q1 не должна была «пролететь» обход мимо неё"
+    );
+    assert_eq!(
+        squad_experience(&scene),
+        experience_before,
+        "`on success` незакрытого квеста не срабатывает"
+    );
+}

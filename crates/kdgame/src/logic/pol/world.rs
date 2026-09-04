@@ -350,6 +350,48 @@ pub trait ScriptWorld {
     fn recruit_answer(&mut self) -> Option<bool> {
         Some(true)
     }
+
+    // --- N5: выдача «принеси предмет» ----------------------------------------
+    //
+    // Мировая половина тракта `bring(item, who)` (`sub_629260`/`sub_629330`): скан хранилищ,
+    // вопрос и изъятие. Четыре метода, а не один, по той же причине, по какой `say` — три:
+    // вопрос у оригинала МОДАЛЬНЫЙ (`sub_550A90` крутит свой цикл), порт отвечает по кадрам.
+    // Форма — `recruit_ask`/`recruit_answer` буквально.
+
+    /// ⭐ **N5.** ≙ скан семи разрядов хранения (`sub_628D50` → `sub_628E90`, фильтр стороны
+    /// `[акт+4] = 4`): несёт ли сторона игрока предмет с этим именем. Сравнение имён у оригинала
+    /// точное (`char_traits::compare`), без регистров.
+    fn squad_carries(&self, item: &str) -> bool {
+        let _ = item;
+        false
+    }
+
+    /// ⭐ **N5.** ≙ `ThingsTaker` (`sub_628FA0`): изъять ОДИН экземпляр предмета из хранилищ
+    /// стороны игрока — первое совпадение имени, слот освобождается, предмет уничтожается.
+    /// `false` — несли ли не нашли: оригинал завершает задачу и тогда, поэтому `false` здесь
+    /// ничего не гейтит, только лог.
+    fn take_from_squad(&mut self, item: &str) -> bool {
+        let _ = item;
+        false
+    }
+
+    /// ⭐ **N5.** ≙ `sub_550A90(sub_5230E0("qqs_want_give_item"))` внутри `sub_629330`: модальный
+    /// вопрос «Вы желаете отдать предметы?» (`[ДАН] str_res.txt:195`).
+    ///
+    /// `true` — вопрос действительно поднят, и выдача ждёт [`Self::bring_answer`]; `false` —
+    /// спросить не начем (нет `QuestionBox.txt`), и выдача снимается как при ответе «нет»:
+    /// предмет не может исчезнуть без ответа игрока.
+    fn bring_ask(&mut self, item: &str, who: &str) -> bool {
+        let _ = (item, who);
+        false
+    }
+
+    /// ⭐ **N5.** Ответ игрока на поднятый вопрос: `None` — ещё думает; `Some(true)` — «да»,
+    /// изъять и завершить; `Some(false)` — «нет», выдача снимается. Зовётся раз в кадр, пока
+    /// выдача стоит на стадии вопроса.
+    fn bring_answer(&mut self) -> Option<bool> {
+        Some(false)
+    }
 }
 
 /// The world that is not there: the campaign ticks outside a level too, and in every unit test.
@@ -464,5 +506,25 @@ impl ScriptWorld for NoWorld {
 
     fn recruit_answer(&mut self) -> Option<bool> {
         Some(true)
+    }
+
+    // --- N5: у мира, которого нет, предмета тоже нет --------------------------
+
+    /// Никто ничего не несёт — вопрос и не должен подняться: выдача снимается как при «нет».
+    fn squad_carries(&self, _item: &str) -> bool {
+        false
+    }
+
+    fn take_from_squad(&mut self, _item: &str) -> bool {
+        false
+    }
+
+    /// Спрашивать не на чем — выдача снимается, предмет без ответа игрока не исчезает.
+    fn bring_ask(&mut self, _item: &str, _who: &str) -> bool {
+        false
+    }
+
+    fn bring_answer(&mut self) -> Option<bool> {
+        Some(false)
     }
 }

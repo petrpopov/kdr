@@ -89,6 +89,32 @@ use std::cell::RefCell;
 /// is already sorted, and [`RegistryBuilder::build`] sorts again regardless.
 pub const ACTS_DIRECTORY: &str = "Scripts/acts";
 
+/// ⭐ **N5.** How far one bring delivery has got. ≙ the two halves of `sub_629260`/`sub_629330`
+/// that the original runs inside the talk signal's notify walk; recon
+/// `docs/audit/recon-bring-tract.md` §3, §5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BringStage {
+    /// Поднимаем половину «нашёл» — `sub_629260`: импульс `BringSignal`, который ставит акт
+    /// `on pre_success` квеста, если тот есть.
+    Found,
+    /// Половина поднята; ждём, пока `on pre_success` доиграет (`sub_625B20` качает очередь
+    /// изнутри обработчика) — в порту это [`Self::drain_pre_success`] шагом выше.
+    FoundWait,
+    /// Вопрос `qqs_want_give_item` (`sub_550A90`) поднят; ждём ответа.
+    Ask,
+}
+
+/// ⭐ **N5.** One queued `bring(item, who)` delivery. The original asks for every bring task in
+/// turn, one modal question after another (samlee carries three such quests at once), so the
+/// deliveries queue instead of one field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BringDelivery {
+    task: super::task::TaskNodeId,
+    item: String,
+    who: String,
+    stage: BringStage,
+}
+
 /// Extension of a campaign script.
 pub const ACT_EXTENSION: &str = ".act";
 
@@ -166,6 +192,9 @@ pub struct PolRuntime {
     /// inc dword ptr [ebx+0x94]`). Что оригинал делает с этим числом, разведка не установила;
     /// здесь оно — наблюдаемый выход тракта [`PolRuntime::talk`].
     talks: u64,
+    /// ⭐ **N5:** bring-выдачи в порядке очереди — вторая половина тракта разговора. Пустеет
+    /// только через ответы мира; см. [`PolRuntime::pump_bring_deliveries`].
+    bring_pending: Vec<BringDelivery>,
 }
 
 impl PolRuntime {
@@ -262,6 +291,7 @@ impl PolRuntime {
             news: NewsPool::new(),
             data: ScriptData::default(),
             talks: 0,
+            bring_pending: Vec::new(),
         }
     }
 
@@ -515,6 +545,13 @@ impl PolRuntime {
         );
         self.registry.signal(SignalKind::Talk, target_sys_name);
         self.pump();
+        // ⭐ N5: вторая половина тракта разговора. У оригинала подписки `bring` висят на том же
+        // сигнале `on_talk(<who>)` (`sub_628740` → `sub_5CED20(…, who, 3)`), и их обработчик
+        // `sub_629330` спрашивает игрока модально ПРЯМО ВНУТРИ обхода подписчиков. Порт не может
+        // блокировать обход, поэтому заявка уходит в очередь [`Self::bring_pending`], а доводит её
+        // до ответа [`Self::pump_bring_deliveries`] в кадре.
+        let claims = self.registry.take_bring_claims();
+        self.enqueue_bring_claims(claims);
         // ⭐ Порядок обязателен: сигнал уже поднят и его триггеры уже поставили свои акты в
         // очередь, поэтому «очередь пуста» и значит «скрипт промолчал». Спросить ДО `pump` —
         // получить болтовню поверх сюжетной реплики.
@@ -561,6 +598,117 @@ impl PolRuntime {
         self.apply_new_effects();
         self.pump();
         self.drain_pre_success(dt, world);
+        self.pump_bring_deliveries(world);
+    }
+
+    /// Очередь выдач пополняется заявками реестра — и из [`Self::talk`] (заявка этого импульса),
+    /// и после каждого [`Registry::bring_resume_walk`] (следующие bring того же разговора):
+    /// у оригинала вопросы модальны и встают друг за другом В ОДНОМ разговоре, поэтому обход,
+    /// продолженный после ответа, имеет право поставить следующий вопрос немедленно.
+    fn enqueue_bring_claims(&mut self, claims: Vec<super::task::BringClaim>) {
+        for claim in claims {
+            eprintln!(
+                "kdr pol: bring {} -> {} -- разговор дошёл до задачи «принести»",
+                claim.item, claim.who
+            );
+            self.bring_pending.push(BringDelivery {
+                task: claim.task,
+                item: claim.item,
+                who: claim.who,
+                stage: BringStage::Found,
+            });
+        }
+    }
+
+    /// ⭐ **N5.** Довести выдачи «принеси предмет» до конца. ≙ два обработчика одного импульса
+    /// `on_talk(<who>)`:
+    ///
+    /// * половина «нашёл» (`sub_629260`): предмет разрешён по `item_sets.txt` — импульс
+    ///   `BringSignal`, и `on pre_success` квеста обязан ДОИГРАТЬ до вопроса
+    ///   (`sub_625B20` качает очередь изнутри обработчика); в порту это [`Self::drain_pre_success`]
+    ///   шагом выше, поэтому стадия [`BringStage::Found`] просто ждёт его опустошения;
+    /// * половина «отдай» (`sub_629330`): вопрос `qqs_want_give_item` (та же модальная форма, что
+    ///   «выйти на уровень?»), «да» — изъятие предмета из хранилищ стороны игрока и завершение
+    ///   задачи; после ответа продолжается ПРИОСТАНОВЛЕННЫЙ обход задач
+    ///   ([`Registry::bring_resume_walk`]) — у оригинала он и не останавливался, вопрос блокировал
+    ///   его изнутри.
+    ///
+    /// Выдачи разбираются строго по одной, головой очереди: у оригинала вопросы модальны и
+    /// встают друг за другом.
+    fn pump_bring_deliveries(&mut self, world: &mut dyn ScriptWorld) {
+        loop {
+            let Some(head) = self.bring_pending.first().cloned() else {
+                return;
+            };
+            match head.stage {
+                BringStage::Found => {
+                    // ≙ `sub_629260` (половина «нашёл»): импульс конкретного `BringSignal`
+                    // задачи. Один раз — дальше стадия [`BringStage::FoundWait`].
+                    self.registry.quest_pre_success(head.task);
+                    self.bring_pending[0].stage = BringStage::FoundWait;
+                    if !self.registry.quest_pre_success_pending().is_empty() {
+                        return;
+                    }
+                }
+                BringStage::FoundWait => {
+                    if !self.registry.quest_pre_success_pending().is_empty() {
+                        return;
+                    }
+                }
+                BringStage::Ask => {
+                    let Some(answer) = world.bring_answer() else {
+                        return; // игрок ещё думает -- очередь и мир ждут
+                    };
+                    let (item, who) = (head.item, head.who);
+                    if answer {
+                        // ≙ `ThingsTaker` (`sub_628FA0`): один экземпляр уходит из хранилищ
+                        // стороны игрока. Оригинал завершает задачу и когда изымать нечего —
+                        // [`ScriptWorld::take_from_squad`] поэтому и не гейтит завершение.
+                        if world.take_from_squad(&item) {
+                            eprintln!("kdr pol: bring {item} -> {who} -- предмет взят");
+                        } else {
+                            eprintln!(
+                                "kdr pol: bring {item} -> {who} -- изымать нечего (как в оригинале)"
+                            );
+                        }
+                        self.registry.task_bring_taken(&item, &who);
+                    } else {
+                        eprintln!("kdr pol: bring {item} -> {who} -- отказ игрока");
+                    }
+                    self.registry.bring_resume_walk(answer);
+                    self.bring_pending.remove(0);
+                    let claims = self.registry.take_bring_claims();
+                    self.enqueue_bring_claims(claims);
+                    self.pump();
+                    continue;
+                }
+            }
+            // Сюда попадаем только из `Found`/`FoundWait` с опустевшим pre_success: пора спросить.
+            // ⚠️ Порт-решение на неразведанном бите (см. `docs/audit/recon-bring-tract.md` §5):
+            // вопрос ставится только стороне, которая НЕСЁТ предмет — консервативная ветка скана
+            // семи разрядов (`sub_628D50`); обратное чтение бинарника завершало бы квест без
+            // предмета.
+            let (item, who) = (head.item.clone(), head.who.clone());
+            if !world.squad_carries(&item) {
+                eprintln!("kdr pol: bring {item} -> {who} -- предмета у отряда нет, вопроса нет");
+                self.registry.bring_resume_walk(false);
+                self.bring_pending.remove(0);
+                let claims = self.registry.take_bring_claims();
+                self.enqueue_bring_claims(claims);
+                continue;
+            }
+            if !world.bring_ask(&item, &who) {
+                // Спросить не на чем: ≙ ответ «нет», выдача снимается, а приостановленный
+                // обход продолжается мимо незавершённой задачи.
+                eprintln!("kdr pol: bring {item} -> {who} -- нечем спросить, выдача снята");
+                self.registry.bring_resume_walk(false);
+                self.bring_pending.remove(0);
+                let claims = self.registry.take_bring_claims();
+                self.enqueue_bring_claims(claims);
+                continue;
+            }
+            self.bring_pending[0].stage = BringStage::Ask;
+        }
     }
 
     /// Drain [`Registry::take_fired`] into the scheduler, resolving `REF_ACT` names as it goes.
@@ -641,9 +789,11 @@ impl PolRuntime {
     /// diagnostic. `[ДАН]` The nine live `on pre_success` fields are one `say(...)` each — one act,
     /// two ticks — so the budget is four orders of magnitude of headroom.
     ///
-    /// ⛔ Nothing reaches this yet, and that is honest rather than hidden: the only route into
-    /// [`Registry::quest_pre_success`] is [`Registry::task_bring_found`], and the port has no
-    /// carried-item delivery to call it. What is live is the POLL — every frame, on every map.
+    /// ⛔ Nothing reached this before N5, and that was honest rather than hidden: the only route
+    /// into [`Registry::quest_pre_success`] was [`Registry::task_bring_taken`]'s found half, and
+    /// the port had no carried-item delivery to call it. N5 wired the delivery
+    /// ([`Self::pump_bring_deliveries`]); what is unchanged is the POLL — every frame, on every
+    /// map.
     fn drain_pre_success(&mut self, dt: f32, world: &mut dyn ScriptWorld) {
         if self.registry.quest_pre_success_pending().is_empty() {
             return;
