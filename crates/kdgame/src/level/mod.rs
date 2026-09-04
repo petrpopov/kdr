@@ -7,6 +7,7 @@ pub mod camera;
 pub mod cursor_draw;
 pub mod dds;
 pub mod document;
+pub mod double_click;
 pub mod effect_table;
 pub mod effects;
 pub mod enemy_icons;

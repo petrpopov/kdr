@@ -151,6 +151,18 @@ pub enum Cond {
     Hp { who: String, cmp: Cmp, value: i32 },
     /// `camera at <hex>`.
     CameraAt(u32),
+    /// ⭐ KDR-68: `camera pivot <hex>` — ТОЧКА НАВЕДЕНИЯ камеры (pivot) легла на гекс
+    /// (`camera at` — это проекция ГЛАЗА, отстоящая от цели на ~7.8 м при наклоне -45°).
+    CameraPivot(u32),
+    /// ⭐ KDR-68: `camera at body <имя>` — камера навелась на тело с этим `sys_name`
+    /// (точка наведения легла на позицию тела).
+    CameraAtBody { name: String },
+    /// ⭐ KDR-68: `camera flying [to body <имя>]` — полёт камеры в воздухе, с уточнением
+    /// «направлен на тело с этим `sys_name`». Читает пункт назначения мгновенно, поэтому не
+    /// гонится с исчезновением тела по скриптовому `disappear`.
+    CameraFliesTo { name: Option<String> },
+    /// ⭐ KDR-68: `selected <имя>` — игрок выделил тело с этим `sys_name`.
+    Selected { name: String },
     /// `trade [partner~<подстрока>]` — торговля открыта; с `partner~` — ещё и партнёр по
     /// подстроке имени (⭐ KDR-70-соседство: экран открылся на ТОМ торговце, к которому подошли).
     Trade { partner: Option<String> },
@@ -649,10 +661,37 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             ))
         }
         "camera" => {
+            // ⭐ KDR-68: `camera pivot <hex>` — точка наведения, `camera at body <имя>` —
+            // навелась ли камера на тело; классика — `camera at <hex>` (проекция глаза).
+            if tokens.get(1).map(String::as_str) == Some("flying") {
+                if tokens.get(2).map(String::as_str) == Some("to")
+                    && tokens.get(3).map(String::as_str) == Some("body")
+                {
+                    let name = tokens
+                        .get(4)
+                        .cloned()
+                        .ok_or("жду `camera flying to body <имя>`")?;
+                    return Ok((Cond::CameraFliesTo { name: Some(name) }, 5));
+                }
+                return Ok((Cond::CameraFliesTo { name: None }, 2));
+            }
+            if tokens.get(1).map(String::as_str) == Some("pivot") {
+                let hex = parse_u32(tokens.get(2))?;
+                return Ok((Cond::CameraPivot(hex), 3));
+            }
             if tokens.get(1).map(String::as_str) != Some("at") || tokens.len() < 3 {
-                return Err("жду `camera at <hex>`".to_owned());
+                return Err("жду `camera at <hex>`, `camera pivot <hex>` или `camera at body <имя>`"
+                    .to_owned());
+            }
+            if tokens[2] == "body" {
+                let name = tokens.get(3).cloned().ok_or("жду `camera at body <имя>`")?;
+                return Ok((Cond::CameraAtBody { name }, 4));
             }
             Ok((Cond::CameraAt(parse_u32(Some(&tokens[2]))?), 3))
+        }
+        "selected" => {
+            let name = tokens.get(1).cloned().ok_or("жду `selected <имя>`")?;
+            Ok((Cond::Selected { name }, 2))
         }
         "trade" => {
             // `trade` или `trade partner~<подстрока>` — тем же стилем, что `trace has actor~X`.
@@ -1105,6 +1144,34 @@ mod tests {
     }
 
     // -- `R9`: DSL приёмки выхода с уровня ---------------------------------------------------
+
+    // -- KDR-68: одинарный клик против двойного -----------------------------------------------
+
+    #[test]
+    fn selected_and_camera_at_body_conditions_parse() {
+        assert_eq!(
+            parse_one("expect selected patrol_drone"),
+            Cmd::Expect(Cond::Selected {
+                name: "patrol_drone".to_owned()
+            })
+        );
+        assert_eq!(
+            parse_one("wait until camera at body patrol_drone timeout 600"),
+            Cmd::WaitUntil {
+                cond: Cond::CameraAtBody {
+                    name: "patrol_drone".to_owned()
+                },
+                timeout: 600,
+            }
+        );
+        // старая форма `camera at <hex>` не сломалась
+        assert_eq!(
+            parse_one("expect camera at 4321"),
+            Cmd::Expect(Cond::CameraAt(4321))
+        );
+        assert!(parse("expect camera at body").is_err(), "жду имя тела");
+        assert!(parse("expect selected").is_err(), "жду имя тела");
+    }
 
     #[test]
     fn level_and_exit_question_conditions_parse() {

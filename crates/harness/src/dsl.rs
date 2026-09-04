@@ -69,6 +69,93 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             },
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        Cond::CameraPivot(hex) => match host.game().map(|game| game.debug_snapshot()) {
+            Some(snapshot) => match snapshot.camera_pivot_hex {
+                Some(pivot_hex) if pivot_hex == *hex as usize => Verdict::Pass,
+                Some(pivot_hex) => Verdict::Fail(format!(
+                    "точка наведения на гексе {pivot_hex}, сценарий ждёт {hex}"
+                )),
+                None => Verdict::Fail("точка наведения вне сетки карты".to_owned()),
+            },
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        Cond::CameraFliesTo { name } => match host.game().map(|game| game.debug_snapshot()) {
+            Some(snapshot) => match snapshot.camera_flight_target {
+                // ⭐ KDR-68: сравнение по расстоянию до точки тела + 1 м (focus point):
+                // camera_flight_target -- это МИРОВАЯ ТОЧКА наведения, а не глаз камеры.
+                Some(target) => match name {
+                    Some(name) => {
+                        match snapshot.bodies.iter().find(|body| body.sys_name == *name) {
+                            Some(body) => {
+                                let aim = glam::Vec3::from_array([
+                                    body.position[0],
+                                    body.position[1],
+                                    body.position[2] + 1.0,
+                                ]);
+                                let gap = glam::Vec3::from_array(target).distance(aim);
+                                if gap < 1.5 {
+                                    Verdict::Pass
+                                } else {
+                                    Verdict::Fail(format!(
+                                    "полёт камеры сядет на цель {target:?}, а `{name}` стоит в {aim:?} ({gap:.2})"
+                                ))
+                                }
+                            }
+                            None => Verdict::Fail(format!("тела `{name}` на карте нет")),
+                        }
+                    }
+                    None => Verdict::Pass,
+                },
+                None => Verdict::Fail("камера не летит".to_owned()),
+            },
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        Cond::CameraAtBody { name } => match host.game().map(|game| game.debug_snapshot()) {
+            Some(snapshot) => match snapshot.bodies.iter().find(|body| body.sys_name == *name) {
+                // ⭐ KDR-68: сравниваем ТОЧКУ НАВЕДЕНИЯ (pivot) с позицией тела ПО РАССТОЯНИЮ:
+                // гекс-сравнение ломается на границе соседних гексов (сырой `sub_40E9F0`
+                // уводит центр на соседа), а полёт камеры сядет ровно на точку тела + 1 м.
+                Some(body) => {
+                    let pivot = glam::Vec3::from_array(snapshot.camera_pivot);
+                    let aim = glam::Vec3::from_array([
+                        body.position[0],
+                        body.position[1],
+                        body.position[2] + 1.0,
+                    ]);
+                    let gap = pivot.distance(aim);
+                    if gap < 1.5 {
+                        Verdict::Pass
+                    } else {
+                        Verdict::Fail(format!(
+                            "камера смотрит на {pivot:?}, а `{name}` стоит в {aim:?} ({gap:.2})"
+                        ))
+                    }
+                }
+                None => Verdict::Fail(format!("тела `{name}` на карте нет")),
+            },
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        Cond::Selected { name } => match host.game().map(|game| game.debug_snapshot()) {
+            Some(snapshot) => match snapshot.selected {
+                Some(number) => {
+                    let chosen = snapshot
+                        .bodies
+                        .iter()
+                        .find(|body| body.number == number)
+                        .map(|body| body.sys_name.clone())
+                        .unwrap_or_default();
+                    if chosen == *name {
+                        Verdict::Pass
+                    } else {
+                        Verdict::Fail(format!(
+                            "выделено `{chosen}` (#{number}), сценарий ждёт `{name}`"
+                        ))
+                    }
+                }
+                None => Verdict::Fail(format!("никто не выделен, сценарий ждёт `{name}`")),
+            },
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         Cond::Trade { partner } => match host.game().map(|game| game.debug_trade_overview()) {
             Some(Some((trader, counter, purse))) => match partner {
                 None => Verdict::Pass,
