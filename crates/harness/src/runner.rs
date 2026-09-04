@@ -934,6 +934,28 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 )
             }
         }
+        SandboxCmd::Kill { victim, killer } => {
+            let Some(victim_number) = host_snapshot_number(game, victim) else {
+                return (false, format!("жертва под `{victim}` не найдена"));
+            };
+            let killer_number = match killer.as_deref() {
+                None => None,
+                Some(name) => match host_snapshot_number(game, name) {
+                    Some(number) => Some(number),
+                    None => return (false, format!("убийца под `{name}` не найден")),
+                },
+            };
+            game.debug_kill_body(victim_number, killer_number);
+            (
+                true,
+                format!(
+                    "тело #{victim_number} (`{victim}`) убито{}",
+                    killer_number
+                        .map(|number| format!(" телом #{number}"))
+                        .unwrap_or_default()
+                ),
+            )
+        }
     }
 }
 

@@ -921,6 +921,9 @@ pub struct GameScene {
     /// M7.8: the shipped item tables, alive for the whole level. Every carried item names its
     /// record by `sys_name` (`crate::logic::carried`) and is resolved back through these.
     item_tables: ItemTables,
+    /// ⭐ KDR-9: пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`;
+    /// читаются один раз при загрузке населения и живут уровнем.
+    level_thresholds: crate::logic::experience::LevelThresholds,
     /// ⭐ 2026-08-20 ≙ the argument `sub_548020` hands to `Person::sub_449850`: the `hold_model`
     /// NAME an item names, resolved to an index into
     /// [`crate::level::gpu::PreparedLevel::character_kinds`]. Keyed by the lowercased logical
@@ -1829,16 +1832,6 @@ pub struct PopulationPlacement {
     /// `[ДАН]` разброс по `tech.txt`: `20`–`35` у машин, `40`/`800` у городских автобусов,
     /// `100` у шагающих. `0` у людей, торговцев и роботов.
     pub driver_skill_required: i32,
-    /// M8 block 8: this body's LIVE experience pool -- the `int` `sub_514190` adds to
-    /// (`stats[+0x14]`), initialised from `people.txt::experience`.
-    ///
-    /// ⚠️ **The level-up half of `sub_514190` is NOT reproduced**: the original recomputes the
-    /// level (`sub_52B570`), raises event `0x32` and calls `sub_558BF0(25, ...)` when it rises,
-    /// and this port models no character level at all. What exists here is the accumulator, so
-    /// that a hack's reward is a number in a running game instead of a formula only its own unit
-    /// test ever called. `None` for a vehicle or a trader, matching every other `people.txt`
-    /// snapshot on this struct.
-    pub experience: Option<i32>,
     /// M5.5a: this body's movement-point facts (`logic::movepoints::character_movement`), computed
     /// ONCE at load time from its `people.txt` stats and carried items -- `None` for
     /// [`Section::Vehicles`]/[`Section::Traders`] (M5.5a's `unit_inv.txt` formulas are shown to
@@ -2123,6 +2116,30 @@ pub struct PopulationPlacement {
     /// is what an unresisted hit means, not a placeholder.
     pub resistances: crate::logic::damage::Resistances,
     pub health: Option<crate::logic::health::Health>,
+    /// ⭐ KDR-9: опыт, уровень, свободные очки и мораль живого тела ≙ блок A
+    /// (`sub_516680`: `+0x10`/`+0x14`/`+0x18`/`+0x24`).
+    ///
+    /// Только у людей: раздача опыта фильтрует kind `0x100` (`[ДИЗ 0x52687C: push 0x100]`),
+    /// а штраф смерти у техники не срабатывает (`sub_5274C0` выходит при непустом слоте 7).
+    /// Начальные значения и правила — [`crate::logic::experience::Experience`].
+    pub experience: Option<crate::logic::experience::Experience>,
+    /// ⭐ KDR-9: сколько опыта стоит смерть этого тела — колонка `experience` его строки
+    /// `people.txt` (`[HumanInfo+0x30]`, геттер `sub_581850`) для человека или
+    /// `expirience_for_kill` строки `tech.txt` (геттер `sub_516430`) для техники; снимок при
+    /// загрузке по той же причине, что [`Self::tech_weapon`] — таблицы не переживают загрузку.
+    ///
+    /// У оригинала величину берёт `sub_50F7F0` (`слот 5 -> человек / слот 7 -> техника`) и
+    /// передаёт в `sub_526770`, ЕСЛИ сторона убийцы равна 4.
+    pub exp_for_kill: i32,
+    /// ⭐ KDR-9: колонка `fibre` строки человека — доля в штрафе морали при смерти
+    /// `trunc((1 − fibre) × (−40))` (`sub_5274C0`, читатель `sub_537F90` =
+    /// `[identity+0x70]`; колонка связана с полем `[ДИЗ 0x519D93..0x519D9D]`). Снимок —
+    /// причина та же, что у [`Self::exp_for_kill`]. 0.0 у не-людей: штраф им не вычисляется.
+    pub fibre: f32,
+    /// ⭐ KDR-9: колонка `levelup_rise` строки человека — очки характеристик за один
+    /// уровень (`sub_527530`, множитель `[identity+0x38]`, `[ДИЗ 0x519D15..0x519D4F]`).
+    /// Снимок — причина та же. 0 у не-людей: опыт им и так не начисляется.
+    pub levelup_rise: i32,
     /// M7.2: which faction of `alignment.txt` this body fights for.
     ///
     /// Resolved at load through the chain the data itself spells out: the spawn row's `label`
@@ -3575,6 +3592,10 @@ impl GameScene {
         let mut unit_inv = None;
         // M7.8: empty when no grid was loaded at all -- then no body exists to hold an item either.
         let mut item_tables = ItemTables::default();
+        // ⭐ KDR-9: пороги уровней; настоящий читается вместе с населением ниже, деградация —
+        // единственный порог 0 (у всех уровень 0, повышение не приходит никогда).
+        let mut level_thresholds =
+            crate::logic::experience::LevelThresholds::parse(b"0").expect("порог 0 читается");
         // ⭐ 2026-08-20: likewise -- with no body placed, no `hold_model` was ever uploaded.
         let mut prop_kinds: BTreeMap<String, usize> = BTreeMap::new();
         // M7.2/M7.3: likewise -- with no grid there is no body to have a faction or a morale.
@@ -3758,6 +3779,7 @@ impl GameScene {
                 .collect();
             unit_inv = population.unit_inv;
             item_tables = population.item_tables;
+            level_thresholds = population.level_thresholds;
             alignment_graph = population.alignment;
             panic_table = population.panic_table;
             // ⭐ `R4a1`: тела садятся по НОМЕРАМ СУЩНОСТЕЙ, и номер выдаёт реестр. Сцена только что
@@ -4014,6 +4036,12 @@ impl GameScene {
                     observers::ObserverId::RESPAWNER_DEAD_LIST,
                     observers::ManagerEvent::SOMEBODY_DIED,
                 );
+                // ⭐ KDR-9: третий приёмник смерти — опыт за убийство и штраф морали
+                // (`sub_50F7F0`, обработчик типа `3` из `sub_5106A0`).
+                bus.subscribe(
+                    observers::ObserverId::SHARED_EXPERIENCE,
+                    observers::ManagerEvent::SOMEBODY_DIED,
+                );
                 bus
             },
             bus_log: std::collections::VecDeque::new(),
@@ -4033,6 +4061,7 @@ impl GameScene {
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
             item_tables,
+            level_thresholds,
             prop_kinds,
             sound: sound::SoundBridge::default(),
             sound_schemes,
@@ -17665,11 +17694,13 @@ impl GameScene {
             // ⭐ `R4a1b`: сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова
             // записи реестра ([`GameScene::recruit_into_player_squad`]).
             self.recruit_into_player_squad(target_index);
-            // `sub_526650` -> `sub_514190`: `stats[+0x14] += xp`. The level-up half is not
-            // reproduced -- `PopulationPlacement::experience`'s own doc.
+            // `sub_526650` -> `sub_514190`: `stats[+0x14] += xp` с пересчётом уровня
+            // (⭐ KDR-9: половина level-up воспроизведена — [`crate::logic::experience::Experience::give`]).
+            let thresholds = self.level_thresholds.clone();
             if let Some(actor) = self.try_body_mut(actor_index) {
+                let rise = actor.levelup_rise;
                 if let Some(experience) = actor.experience.as_mut() {
-                    *experience = experience.saturating_add(outcome.experience);
+                    experience.give(&thresholds, outcome.experience, rise);
                 }
             }
         }
@@ -18184,6 +18215,9 @@ impl GameScene {
         if observer == ObserverId::RESPAWNER_DEAD_LIST && code == ManagerEvent::SOMEBODY_DIED {
             self.respawner_hears_a_death(arg);
         }
+        if observer == ObserverId::SHARED_EXPERIENCE && code == ManagerEvent::SOMEBODY_DIED {
+            self.experience_hears_a_death(arg);
+        }
     }
 
     /// ⭐ **KDR-44: `RespawnerDeadList` слышит оповещение `3` шины менеджера** — тот же момент,
@@ -18245,6 +18279,143 @@ impl GameScene {
     /// ключ, что Count берёт вторым аргументом `phase` расстановки).
     fn campaign_phase_effective(&self) -> i32 {
         crate::logic::campaign::peek(|campaign| campaign.phase()).unwrap_or(0)
+    }
+
+    /// ⭐ **KDR-9: опыт за убийство и штраф морали при смерти** — третий приёмник оповещения
+    /// `3` шины менеджера. У оригинала это тело обработчика смерти `sub_50F7F0`
+    /// (обработчик типа `3` в `sub_5106A0`), который:
+    ///
+    /// 1. **штрафует моралью всех одноимённых** — обход реестра, и каждой записи, чьё имя
+    ///    совпало с именем жертвы, зовётся `sub_5274C0`: величина
+    ///    `trunc((1 − fibre) × (−40))` (`[ДАН 0x703F10 = 40]`), зажим `[0, morale_max]`
+    ///    (`sub_514480`). Сама жертва ещё в реестре на этом моменте — оповещение `3` стоит
+    ///    ДО стратегии гибели (`[ДИЗ 0x518BF9]` против `[ДИЗ 0x518C14]`), — и её мораль
+    ///    штрафуется так же. Гейт `слот 7 != 0` отсекает технику: штраф — только людям;
+    /// 2. **раздаёт опыт за жертву**, если убийца есть и его сторона равна 4 (хвост
+    ///    `sub_50F7F0`), — правило `sub_526770`, здесь
+    ///    [`experience::share_kill_exp`](crate::logic::experience::share_kill_exp).
+    ///
+    /// ⛔ **Двух хвостов оригинала здесь нет, и оба названы** (§7 спеки
+    /// `docs/audit/recon-experience-for-kill.md`): скриптовый сигнал `team_got_exp`
+    /// (`[ДИЗ 0x5267A3..0x526807]`) и `lgc_death` — на них в шипнутых `Scripts/` нет ни
+    /// одного триггера, эмит без потребителя был бы «написано, доказано, не вызывается».
+    fn experience_hears_a_death(&mut self, arg: EventArg) {
+        let EventArg::Death { victim, killer } = arg else {
+            return;
+        };
+        // Имя жертвы и её цена: `sub_50F7F0` берёт её КОЛОНКУ опыта слотом 5 (человек) или
+        // слотом 7 (техника) — в порту это снимок [`PopulationPlacement::exp_for_kill`].
+        let Some(victim_placement) = self.try_body(victim) else {
+            return;
+        };
+        let victim_name = victim_placement.sys_name.clone();
+        let victim_exp = victim_placement.exp_for_kill;
+        let victim_hex = victim_placement.hex;
+
+        // 1) Штраф морали всем одноимённым живым людям — включая саму жертву (см. доку).
+        let same_named: Vec<usize> = self
+            .bodies()
+            .filter(|(_, placement)| {
+                placement.section == Section::People
+                    && placement.corpse.is_none()
+                    && placement.sys_name == victim_name
+            })
+            .map(|(number, _)| number)
+            .collect();
+        for body in same_named {
+            let fibre = self.try_body(body).map_or(0.0, |placement| placement.fibre);
+            let penalty = crate::logic::experience::morale_penalty(fibre);
+            let applied = self
+                .try_body_mut(body)
+                .and_then(|placement| placement.experience.as_mut())
+                .map(|experience| {
+                    experience.apply_morale_delta(penalty);
+                    experience.morale
+                });
+            if let Some(morale) = applied {
+                self.note_trace(
+                    "morale",
+                    None,
+                    Some(body),
+                    format!("delta={penalty} morale={morale}"),
+                );
+            }
+        }
+
+        // 2) Опыт: только когда убийца есть и его сторона — игрок (`sub_516670(убийца) == 4`).
+        let Some(killer) = killer else {
+            return;
+        };
+        let killer_is_player_side = self.try_body(killer).is_some_and(|placement| {
+            turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+        });
+        if !killer_is_player_side {
+            return;
+        }
+
+        // «Персона» убийцы (`edi` в sub_526770): у человека слот 5 непуст; у техники он
+        // пуст, и персона берётся из экипажа (`sub_516360` — «кто за рулём»).
+        let killer_has_person = self.try_body(killer).is_some_and(|placement| {
+            placement.section == Section::People || self.driver_of(killer).is_some()
+        });
+        // Члены стороны убийцы — живые ЛЮДИ той же стороны (фильтр `sub_5205F0`:
+        // kind 0x100, сторона убийцы, состояние 0x3B0000). В момент оповещения `3` умирающий
+        // от смерти от рук своих ещё числится живым — и получает долю так же, как у оригинала.
+        let members: Vec<usize> = self
+            .bodies()
+            .filter(|(_, placement)| {
+                placement.section == Section::People
+                    && placement.corpse.is_none()
+                    && turn::side_of_team(&placement.team)
+                        == self
+                            .try_body(killer)
+                            .and_then(|k| turn::side_of_team(&k.team))
+            })
+            .map(|(number, _)| number)
+            .collect();
+
+        let shares = crate::logic::experience::share_kill_exp(
+            victim_exp,
+            killer,
+            killer_has_person,
+            &members,
+        );
+        // Клон порогов — чтобы `give` не держал `&self` вместе с `try_body_mut`.
+        let thresholds = self.level_thresholds.clone();
+        for share in shares {
+            let rise = self
+                .try_body(share.body)
+                .map_or(0, |placement| placement.levelup_rise);
+            let level = self
+                .try_body_mut(share.body)
+                .and_then(|placement| placement.experience.as_mut())
+                .and_then(|experience| experience.give(&thresholds, share.delta, rise));
+            if let Some((old_level, new_level)) = level {
+                self.note_trace(
+                    "levelup",
+                    Some(share.body),
+                    Some(victim_hex),
+                    format!("level {old_level} -> {new_level}"),
+                );
+            }
+            self.note_trace(
+                "experience",
+                Some(killer),
+                Some(share.body),
+                format!("delta={} victim={victim_name}", share.delta),
+            );
+        }
+    }
+
+    /// ⭐ KDR-9 test seam: живое состояние опыта тела `(уровень, опыт, очки, мораль)`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_body_experience(
+        &self,
+        number: usize,
+    ) -> Option<crate::logic::experience::Experience> {
+        self.try_body(number)
+            .and_then(|placement| placement.experience)
     }
 
     /// ⭐ `StrategyDetail::HumanSoundStrategy` ≙ `sub_583800` — `switch` по коду события, каждая
@@ -22602,8 +22773,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     }
 
     /// ≙ `sub_526A20`'s own handing-out loop plus `sub_514190`: one number per fighter, in squad
-    /// order, added to the pool `people.txt`'s `experience` column started
-    /// ([`PopulationPlacement::experience`]).
+    /// order, added to the live pool and run through the level-up half of `sub_514190`
+    /// (⭐ KDR-9: [`crate::logic::experience::Experience::give`]).
     ///
     /// The split itself is [`crate::logic::pol::act_world::split_experience`], which reproduces the
     /// original's arithmetic including its sign bug; nothing is re-decided here. A body with no
@@ -22611,14 +22782,18 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// keeps to [`Section::People`].
     fn grant_experience(&mut self, per_member: &[i32]) {
         let recipients = self.experience_recipients();
+        let thresholds = self.level_thresholds.clone();
         for (&index, &share) in recipients.iter().zip(per_member) {
+            let rise = self
+                .try_body(index)
+                .map_or(0, |placement| placement.levelup_rise);
             let Some(placement) = self.try_body_mut(index) else {
                 continue;
             };
             let Some(pool) = placement.experience.as_mut() else {
                 continue;
             };
-            *pool = pool.saturating_add(share);
+            pool.give(&thresholds, share, rise);
         }
         eprintln!(
             "kdr level {}: exp -- {:?} handed to {} fighter(s)",
@@ -25446,6 +25621,9 @@ struct PopulationAssembly {
     /// keeps a `sys_name` (`crate::logic::carried`), and resolving one back to a record needs the
     /// tables alive for the whole level -- they used to die with this function.
     item_tables: ItemTables,
+    /// ⭐ KDR-9: пороги уровней этого захода (`Scripts/Logic/levelups.txt`), с которыми
+    /// созданы все компоненты опыта расстановки; сцена держит их для последующих начислений.
+    level_thresholds: crate::logic::experience::LevelThresholds,
     /// ⭐ 2026-08-20: every `hold_model` this load resolved to a drawn kind, keyed by the lowercased
     /// logical `.SKIN` path -- see [`GameScene::prop_kinds`], which owns it afterwards.
     ///
@@ -25710,6 +25888,8 @@ fn load_population(
         unit_inv: None,
         stance_pools: Vec::new(),
         item_tables: ItemTables::default(),
+        level_thresholds: crate::logic::experience::LevelThresholds::parse(b"0")
+            .expect("порог 0 читается"),
         prop_kinds: BTreeMap::new(),
         alignment: alignment::Alignment::default(),
         panic_table: panic::PanicTable::default(),
@@ -25728,6 +25908,21 @@ fn load_population(
         Err(error) => {
             diagnostics.insert(format!("no population: {error}"));
             return empty(carried_or_empty());
+        }
+    };
+    // ⭐ KDR-9: пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`
+    // (`sub_524FB0` читает файл по имени из `[ДАН 0x703800]`, строка за строкой в int).
+    // Нечитаемый файл — та же деградация, что у остальных таблиц выше: диагностика и
+    // единственный порог 0, т.е. у всех уровень 0 и повышение не приходит никогда.
+    let level_thresholds = match assets
+        .asset_bytes("scripts/logic/levelups.txt")
+        .map_err(|error| format!("scripts/logic/levelups.txt: {error}"))
+        .and_then(|bytes| crate::logic::experience::LevelThresholds::parse(&bytes))
+    {
+        Ok(thresholds) => thresholds,
+        Err(error) => {
+            diagnostics.insert(format!("population: levelups.txt unreadable ({error})"));
+            crate::logic::experience::LevelThresholds::parse(b"0").expect("порог 0 читается")
         }
     };
     // ⭐ M8 (B2): the biography `HeroInfoScreen` shows lives in the OVERLAY, not in the table.
@@ -26385,15 +26580,7 @@ fn load_population(
                     .get(&body.person)
                     .map_or(0, |tech| tech.capacity),
                 driver_skill_required: people.tech.get(&body.person).map_or(0, |tech| tech.drive),
-                // M8 block 8: the live pool starts at the `people.txt` column, the way
-                // `current_mp` starts at a fresh turn's worth.
-                experience: match body.section {
-                    Section::People => people
-                        .people
-                        .get(&body.person)
-                        .map(|person| person.experience),
-                    Section::Vehicles | Section::Traders => None,
-                },
+                // ⭐ KDR-9: опыт/уровень/очки/мораль — только людям, `Experience::at_spawn`
                 // M5.7: the live balance starts a fresh turn's worth (`PopulationPlacement::current_mp`'s
                 // own doc), and is `None` for exactly the bodies `movement` itself is `None` for.
                 current_mp: movement.as_ref().map(|movement| movement.turn_start_mp),
@@ -26557,6 +26744,38 @@ fn load_population(
                         .map(|tech| health::Health::full(tech.health)),
                     Section::Traders => None,
                 },
+                // ⭐ KDR-9: опыт/уровень/очки/мораль — только людям, `Experience::at_spawn`
+                // повторяет `sub_511DF0` + `[ДИЗ 0x511EF3..0x511F07]` (базовые уровни
+                // `base_levelup`, нулевые очки, полная мораль).
+                experience: match body.section {
+                    Section::People => people.people.get(&body.person).map(|person| {
+                        crate::logic::experience::Experience::at_spawn(person, &level_thresholds)
+                    }),
+                    Section::Vehicles | Section::Traders => None,
+                },
+                // ⭐ KDR-9: цена смерти — колонка `experience` человека либо
+                // `expirience_for_kill` техники (`sub_50F7F0` берёт её слотом 5/7).
+                exp_for_kill: match body.section {
+                    Section::People => people
+                        .people
+                        .get(&body.person)
+                        .map_or(0, |person| person.experience),
+                    Section::Vehicles => people
+                        .tech
+                        .get(&body.person)
+                        .map_or(0, |tech| tech.experience_for_kill),
+                    Section::Traders => 0,
+                },
+                // ⭐ KDR-9: `fibre` и `levelup_rise` нужны только людям — штраф морали
+                // (`sub_5274C0`) и очки за уровень (`sub_527530`).
+                fibre: people
+                    .people
+                    .get(&body.person)
+                    .map_or(0.0, |person| person.fibre),
+                levelup_rise: people
+                    .people
+                    .get(&body.person)
+                    .map_or(0, |person| person.levelup_rise),
                 // M11-fix: the mode every body starts on -- `PopulationPlacement::fire_mode`'s own
                 // doc for why it is a body field and not a scene one.
                 fire_mode: accuracy::FireMode::Aimed,
@@ -27167,6 +27386,7 @@ fn load_population(
         unit_inv,
         stance_pools,
         item_tables,
+        level_thresholds,
         prop_kinds,
         alignment: alignment_graph,
         panic_table,
@@ -39665,7 +39885,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let experience_before = scene
             .body(hacker)
             .experience
-            .expect("a person carries an experience pool");
+            .expect("a person carries an experience pool")
+            .exp;
         let messages_before = scene.debug_messages().len();
 
         stand_next_to(&mut scene, hacker, robot);
@@ -39681,7 +39902,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             Some(turn::Side::Player)
         );
         assert_eq!(
-            scene.body(hacker).experience,
+            scene
+                .body(hacker)
+                .experience
+                .map(|experience| experience.exp),
             Some(experience_before + reward),
             "the hacker is paid tech.txt::expirience_for_hack"
         );

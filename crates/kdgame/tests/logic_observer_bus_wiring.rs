@@ -334,10 +334,17 @@ fn a_death_sends_six_then_three_then_five_and_the_three_comes_from_the_manager_b
             killer: None
         }
     );
+    // ⭐ KDR-9: приёмников стало ТРИ — кампания, счётчики респауна (KDR-44) и опыт/мораль
+    // (`sub_50F7F0`, обработчик типа `3` из `sub_5106A0`). Порядок выдачи — порядок подписки
+    // (шина вставляет узел за всеми равными кодами, `[ДИЗ 0x5ACA49]`).
     assert_eq!(
         notice.delivered,
-        vec![ObserverId::CAMPAIGN_DEATHS],
-        "кампания не подписана на «кто-то погиб»: смерть до неё не доходит"
+        vec![
+            ObserverId::CAMPAIGN_DEATHS,
+            ObserverId::RESPAWNER_DEAD_LIST,
+            ObserverId::SHARED_EXPERIENCE,
+        ],
+        "оповещение `3` дошло не до всех трёх приёмников смерти"
     );
 
     // ⭐ И оповещение ушло ДО стратегии гибели: `[ДИЗ 0x518BF9]` стоит выше `[ДИЗ 0x518C14]`.
