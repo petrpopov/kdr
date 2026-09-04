@@ -1,0 +1,20 @@
+# KDR-72 — взломанный дрон: дверь смены стороны стирает подкоманду, состояние остаётся согласованным.
+#
+# Сюжет: на h_house игрок взламывает patrol_drone (label pt_p -> ai.txt subteam police [ДАН]).
+# Оригинал при этом стирает сущности контекст подкоманды ([ДИЗ 0x528979] sub_5287F0 ->
+# sub_51F9E0(e,0)), поэтому у порта после взлома: дрон в команде игрока с ПУСТОЙ подкомандой,
+# инварианты целостности молчат, а полицейский controller_w_n (label p_p -> police, фаза 0),
+# поставленный вплотную, видит бывшего своего целью НАПРЯМУЮ -- alignment.txt: police враг
+# с player. (cyber_spider стоит в фазе 3, patrol_drone_1 -- с пустой фазой: на загрузке их нет.)
+
+launch -level h_house -rngseed 7 -nointro
+wait screen game timeout 1800
+sandbox select player
+sandbox wisdom player 500
+sandbox hack patrol_drone
+expect bodies where team=player sys_name~=drone count>=1
+expect consistent
+sandbox teleport_near controller_w_n patrol_drone
+wait until bodies where sys_name~=controller_w_n target!=none timeout 900
+expect bodies where sys_name~=controller_w_n count>=1 target!=none
+dump trace tail 8

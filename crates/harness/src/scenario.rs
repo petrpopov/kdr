@@ -87,6 +87,13 @@ pub enum SandboxCmd {
     /// `sandbox use_body <имя>` — тестовый шов клика по телу без курсора
     /// ([`kdgame::level::scene::GameScene::debug_use_body`]).
     UseBody(String),
+    /// ⭐ KDR-72: `sandbox hack <цель>` — шов [`kdgame::level::scene::GameScene::debug_hack`];
+    /// актёр — кто выделен (`sandbox select …` перед этим).
+    Hack { target: String },
+    /// ⭐ KDR-72: `sandbox wisdom <имя> <n>` — шов
+    /// [`kdgame::level::scene::GameScene::debug_set_wisdom`]; `n >= 100` гарантирует успех
+    /// броска взлома при закреплённом зерне.
+    Wisdom { name: String, value: i32 },
     /// `sandbox open_trade` — capture-шов [`kdgame::level::scene::GameScene::debug_open_screen`]
     /// с экраном торговли (диагностика: называет первого торговца С ТОВАРОМ).
     OpenTrade,
@@ -162,6 +169,10 @@ pub enum Cond {
     /// GameScene::debug_game_ended`]): поднят ли (`wingame`/`loosegame`), с уточнением исхода;
     /// `no` — игра ещё идёт.
     GameEnded { raised: bool, win: Option<bool> },
+    /// ⭐ KDR-72: `consistent` — шесть инвариантов целостности состояния
+    /// ([`kdgame::level::scene::GameScene::debug_consistency_violations`]); провал несёт сам
+    /// список нарушений.
+    Consistent,
 }
 
 /// Фильтр тел `поле=значение` (точное) или `поле~=значение` (подстрока).
@@ -428,6 +439,13 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 "use_body" => Ok(Cmd::Sandbox(SandboxCmd::UseBody(
                     args.first().cloned().ok_or("use_body жду имя")?,
                 ))),
+                "hack" => Ok(Cmd::Sandbox(SandboxCmd::Hack {
+                    target: args.first().cloned().ok_or("hack жду <цель>")?,
+                })),
+                "wisdom" => Ok(Cmd::Sandbox(SandboxCmd::Wisdom {
+                    name: args.first().cloned().ok_or("wisdom жду <имя>")?,
+                    value: parse_i32(args.get(1))?,
+                })),
                 "open_trade" => Ok(Cmd::Sandbox(SandboxCmd::OpenTrade)),
                 "open_trade_with" => Ok(Cmd::Sandbox(SandboxCmd::OpenTradeWith(
                     args.first().cloned().ok_or("open_trade_with жду имя")?,
@@ -467,8 +485,9 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 })),
                 other => Err(format!(
                     "неизвестная sandbox-команда `{other}` \
-                     (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|freeze_ai|\
-                     select|board|team|use_body|open_trade|open_trade_with|seam_click)"
+                     (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|wisdom|\
+                     freeze_ai|select|board|team|hack|use_body|open_trade|open_trade_with|\
+                     seam_click)"
                 )),
             }
         }
@@ -708,9 +727,10 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 "после game_ended жду `win`, `lose`, `no` или ничего, а не `{other}`"
             )),
         },
+        "consistent" => Ok((Cond::Consistent, 1)),
         other => Err(format!(
             "неизвестное условие `{other}` \
-             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|game_ended)"
+             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|game_ended|consistent)"
         )),
     }
 }
@@ -1211,6 +1231,36 @@ mod tests {
         assert_eq!(
             preds,
             vec![BodyPred::Mp(Cmp::Ge, 1), BodyPred::Count(Cmp::Ge, 2)]
+        );
+    }
+
+    // -- KDR-72: инварианты целостности и швы взлома ------------------------------------------
+
+    #[test]
+    fn consistency_condition_and_hack_sandbox_parse() {
+        assert_eq!(
+            parse_one("expect consistent"),
+            Cmd::Expect(Cond::Consistent)
+        );
+        assert_eq!(
+            parse_one("wait until consistent timeout 300"),
+            Cmd::WaitUntil {
+                cond: Cond::Consistent,
+                timeout: 300,
+            }
+        );
+        assert_eq!(
+            parse_one("sandbox hack patrol_drone"),
+            Cmd::Sandbox(SandboxCmd::Hack {
+                target: "patrol_drone".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox wisdom player 500"),
+            Cmd::Sandbox(SandboxCmd::Wisdom {
+                name: "player".to_owned(),
+                value: 500,
+            })
         );
     }
 }

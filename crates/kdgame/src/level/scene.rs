@@ -2175,12 +2175,16 @@ pub struct PopulationPlacement {
     /// `ai.txt`, and every non-`none` `subteam` there (`police`, `army`, `s_service`, ...) is a
     /// subteam `alignment.txt` declares.
     ///
-    /// ⚠️ **The player's own side is this port's reading, not a recovered fact.** 17 of the 64
-    /// `ai.txt` rows say `subteam none`, and the player's own body is one of them (`some_label`) --
-    /// yet `alignment.txt` carries a `player` faction whose enemies (`police mercenaries army
-    /// s_service crusader`) are exactly the subteams that name `player` back. So a body of
-    /// [`turn::Side::Player`] is given the subteam `player` here. Where the ORIGINAL binds that is
-    /// not found; the reading is the only one the data supports.
+    /// ⭐ **KDR-72: это имя — СНИМОК данных расстановки, а не сторона.** Единственный писатель
+    /// контекста подкоманды у оригинала — цепочка расстановки (`[ПСК 0x5526E0:130..143]`:
+    /// колонка `subteam` из `ai.txt`, `none`/пусто контекста не создают, ворот по стороне нет),
+    /// а смена стороны контекст уничтожает (`[ДИЗ 0x528979] sub_5287F0 → sub_51F9E0(e,0)`).
+    /// Поэтому тело стороны игрока несёт здесь ПУСТО: все восемь шипнутых строк `team=player`
+    /// (`h_house`, `cybercenter` ×3, `prison` ×3, `h_sandbox`) стоят с `label some_label` →
+    /// `ai.txt none` [ДАН], а завербованные/взломанные проходят
+    /// через дверь, контекст стирающую. Во враждебности сторона `4` узнаётся не по этому полю,
+    /// а по литералу `"player"` со стека `sub_5767A0` ([`Self::hostile_between`],
+    /// [`alignment::PLAYER_FACTION`]).
     ///
     /// Empty for a body with no faction at all -- civilians, whose `ai.txt` rows say `none` and
     /// whom `alignment.txt` never mentions. An empty subteam is nobody's enemy.
@@ -5429,11 +5433,20 @@ impl GameScene {
     /// ⭐ **`R5f`: отвечает, состоялась ли вербовка.** У оригинала `sub_5287F0` получает сущность
     /// из реестра и отказать не может; у порта тела по номеру может не быть, и тихий выход раньше
     /// был неотличим от успеха — [`Self::admit_into_player_squad`] выделял пустой слот.
+    ///
+    /// ⭐ **KDR-72 (а): дверь стирает и подкоманду** — ≙ `[ДИЗ 0x528979] push 0; mov ecx, ebx;
+    /// call 0x51F9E0` внутри `sub_5287F0`: единственный писатель контекста подкоманды с ненулевым
+    /// аргументом — расстановка из `ai.txt` (`[ПСК 0x5526E0:130..143]`), а смена стороны контекст
+    /// уничтожает всегда. Поэтому у завербованного героя и у взломанного дрона имя подкоманды
+    /// (`"police"`, `"syndicate"`…) остаться не должно. Враждебности это не меняет: ключ стороны
+    /// `4` у `sub_5767A0` — литерал `"player"` со стека, не подкоманда ([`Self::hostile_between`]).
     fn recruit_into_player_squad(&mut self, number: usize) -> bool {
         let Some(placement) = self.try_body_mut(number) else {
             return false;
         };
         placement.team = squad::PLAYER_TEAM.to_owned();
+        // `[ДИЗ 0x528979] sub_51F9E0(e, 0)` — контекст подкоманды стёрт.
+        placement.subteam = String::new();
         self.entities.set_team(number, registry::TEAM_PLAYER_SQUAD);
         true
     }
@@ -9756,9 +9769,26 @@ impl GameScene {
     /// он бросает исключение. Порт просто перестаёт добавлять.
     #[must_use]
     fn banner_overlays(&self, width: i32, height: i32) -> Vec<(String, u32, i32, i32)> {
+        self.banner_overlays_inner(width, height, self.pressed.tab)
+            .into_iter()
+            .map(|(_, name, colour, x, y)| (name, colour, x, y))
+            .collect()
+    }
+
+    /// То же, что [`Self::banner_overlays`], но с номером тела у каждой записи и с гейтом `Tab`
+    /// в аргументе — для [`Self::debug_consistency_violations`], которому надо проверить СОСТОЯНИЕ
+    /// (труп без подписи) независимо от того, зажата ли клавиша. Отрисовке не видно: поведение
+    /// [`Self::banner_overlays`] не изменилось ни на бит.
+    #[must_use]
+    fn banner_overlays_inner(
+        &self,
+        width: i32,
+        height: i32,
+        tab: bool,
+    ) -> Vec<(usize, String, u32, i32, i32)> {
         use crate::level::banners;
 
-        if !self.pressed.tab || width <= 0 || height <= 0 {
+        if !tab || width <= 0 || height <= 0 {
             return Vec::new();
         }
         let Some(face) = self.ui_resources.font(banners::FONT) else {
@@ -9788,7 +9818,7 @@ impl GameScene {
                 self.is_hostile_to_player(index),
             );
             let (x, y) = banners::place(x, y, face.font.measure(&placement.display_name));
-            out.push((placement.display_name.clone(), colour, x, y));
+            out.push((index, placement.display_name.clone(), colour, x, y));
         }
         out
     }
@@ -13200,6 +13230,22 @@ impl GameScene {
             if placement.current_mp.is_some() {
                 placement.current_mp = Some(mp);
             }
+        }
+    }
+
+    /// ⭐ KDR-72 шов headless-прогона: мудрость тела (`people.txt::wisdom`, базовая половина
+    /// эффективной мудрости) — «sandbox wisdom <имя> <n>». Нужен приёмочному сценарию взлома:
+    /// порог роботов `intelligence = 0`, а шанс при преимуществе свыше ста зажимается в 1.0
+    /// (разбор формулы — в доке [`crate::logic::hack`]), так что `wisdom = 500` гарантирует
+    /// успех броска при закреплённом зерне, не завися от порядка расхода RNG.
+    #[doc(hidden)]
+    pub fn debug_set_wisdom(&mut self, index: usize, wisdom: i32) -> bool {
+        match self.try_body_mut(index) {
+            Some(placement) => {
+                placement.wisdom = wisdom;
+                true
+            }
+            None => false,
         }
     }
 
@@ -17901,11 +17947,238 @@ impl GameScene {
         self.hack_body(Some(target))
     }
 
+    /// ⭐ KDR-72 шов headless-прогона: поставить `actor` ВПЛОТНУЮ к `target` — то же, что делает
+    /// тестовый помощник `stand_next_to`: гекс волны подхода ([`Self::blocker_toward`]), из
+    /// которого подход стоил бы `cost == 1`. Нужен сценарию взлома: `teleport_near` правит
+    /// только позицию (зрение), а гейт близости взлома читает ГЕКСЫ, и ходьба человека в
+    /// headless не продвигается (ограничение прогонщика, см. README харнесса).
+    #[doc(hidden)]
+    pub fn debug_stand_beside(&mut self, actor: usize, target: usize) -> bool {
+        if self.try_body(actor).is_none() || self.try_body(target).is_none() {
+            return false;
+        }
+        let actor_hex = self.body(actor).hex;
+        let Some(step) = self
+            .blocker_toward(actor_hex, target)
+            .map(|entry| entry.from)
+        else {
+            return false;
+        };
+        self.body_mut(actor).hex = step;
+        true
+    }
+
     /// Кто к кому идёт, чтобы взломать, — оба номера [`Self::pending_hack`].
     #[must_use]
     pub fn debug_pending_hack(&self) -> Option<(usize, usize)> {
         self.pending_hack
             .map(|pending| (pending.actor, pending.target))
+    }
+
+    /// ⭐ **KDR-72 (в): шесть инвариантов целостности состояния** — список нарушений человеческим
+    /// языком; пустой список = всё согласовано. Единственный читатель — DSL харнесса
+    /// (`expect consistent` / `wait until consistent`) и проверки T3; мир шов не меняет.
+    ///
+    /// Это не перенос какого-то узла оригинала, а СТОРОЖ РЕГРЕССА над уже доказанными правилами:
+    /// каждое из шести утверждений опирается на перенесённое устройство, и каждое краснеет, если
+    /// правка его рассогласует. Адреса оригинала здесь нарочно НЕ цитируются: шов — инструмент
+    /// прогона, а не перенос узла, и цитата заводила бы в карту порта ложные записи без
+    /// вызывающих. Полные обоснования — в спеке задачи
+    /// (`docs/superpowers/specs/2026-09-04-kdr72-hacked-drone-subteam-and-hostility.md`).
+    ///
+    /// 1. **Панель отряда = живые люди стороны игрока.** Слоты панели — [`Self::squad`], счёт
+    /// мест считает ЛЮДЕЙ ([`Self::player_squad_people`]); взломанная техника живёт в ВЕРХНЕЙ
+    /// панели значков ([`crate::level::enemy_icons`]), в строках отряда ей не место.
+    /// 2. **Слово стороны ↔ строка команды.** У порта их два (запись в `KNOWN_DIVERGENCES`),
+    /// поэтому для тел НА КАРТЕ они обязаны означать одно; исключения названы самими писателями:
+    /// торговец рождается словом `8` при пустой строке ([`crate::logic::spawn_runtime::
+    /// team_byte_for`]), уволенный остаётся со словом `8` при пустой строке
+    /// ([`Self::squad_remove`]), а у сидящего в носителе слово правит посадка, не строка (R5b).
+    /// 3. **Трупы вне панелей и подписей.** Мёртвое/ушедшее тело не стоит ни в значках врагов,
+    /// ни в значках техники ([`Self::icon_frame`]), ни в подписях над головами
+    /// ([`Self::banner_overlays_inner`], гейт `Tab` подан швом — состояние не зависит от клавиши).
+    /// 4. **subteam согласован с ai.txt.** Единственный писатель имени — расстановка
+    /// ([`PopulationPlacement::subteam`], `none` ⇒ пусто), единственный стирающий — дверь смены
+    /// стороны ([`Self::recruit_into_player_squad`], там же адрес). ⇒ сторона `4` — всегда
+    /// пусто (все шипнутые тела игрока стоят с `none` [ДАН], а вербовка/взлом стирают);
+    /// сторона `2` — ровно значение ai.txt; сторона `8` — значение ai.txt или пусто (уволенные).
+    /// 5. **Значок ⇒ враждебна.** Критерий списка врагов ≙ [`Self::is_hostile_to_player`] —
+    /// каждое тело значков обязано его проходить.
+    /// 6. **Носитель ↔ пассажиры.** Поле «носитель» ([`Body::carrier`]) и бит места `0x20000`
+    /// ([`registry::PLACE_IN_CARRIER`]) парные; носитель существует, жив и техника.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_consistency_violations(&self) -> Vec<String> {
+        let mut violations: Vec<String> = Vec::new();
+        let (width, height) = (1280_i32, 720_i32);
+
+        // -- 1. панель отряда ---------------------------------------------------------------
+        let mut panel: HashSet<usize> = HashSet::new();
+        for member in &self.squad.members {
+            let Some(number) = member.body else {
+                continue;
+            };
+            let Some(entry) = self.entities.entry(number) else {
+                continue;
+            };
+            if entry.payload().placement().is_gone() {
+                continue; // погибший боец остаётся в панели серым портретом -- это законно
+            }
+            panel.insert(number);
+            let placement = entry.payload().placement();
+            if entry.word().team() != registry::TEAM_PLAYER_SQUAD {
+                violations.push(format!(
+                    "панель отряда: «{}» (#{number}) жив, но слово его записи не сторона игрока",
+                    placement.sys_name
+                ));
+            }
+            if entry.word().kind() != registry::KIND_PEOPLE {
+                violations.push(format!(
+                    "панель отряда: в строках отряда «{}» (#{number}) не человек -- техника \
+                     живёт в верхней панели значков",
+                    placement.sys_name
+                ));
+            }
+        }
+        for (number, placement) in self.player_squad_people() {
+            if placement.is_gone() || panel.contains(&number) {
+                continue;
+            }
+            violations.push(format!(
+                "панель отряда: живой человек стороны игрока «{}» (#{number}) в панели не числится",
+                placement.sys_name
+            ));
+        }
+
+        // -- 2. слово стороны ↔ строка команды -----------------------------------------------
+        for (number, entry) in
+            self.entities
+                .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+        {
+            let placement = entry.payload().placement();
+            let inside_carrier = entry.word().raw() & registry::PLACE_IN_CARRIER != 0;
+            if inside_carrier {
+                continue; // посадка правит словом, строку не трогает -- R5b, разрыв назван
+            }
+            let by_string = turn::side_of_team(&placement.team);
+            let by_word = turn::Side::from_code(i32::from(entry.word().team()));
+            let agrees = match by_string {
+                Some(side) => by_word == Some(side),
+                // пустая/`none` строка законна у новорождённого (слово 1) и у уволенного/торговца
+                // (слово 8 -- оба писателя разобраны у [`crate::logic::spawn_runtime::
+                // team_byte_for`] и [`Self::squad_remove`])
+                None => matches!(by_word, None | Some(turn::Side::Civilian)),
+            };
+            if !agrees {
+                violations.push(format!(
+                    "сторона: у «{}» (#{number}) строка команды {:?}, а слово записи -- {:?}",
+                    placement.sys_name,
+                    placement.team,
+                    entry.word().team(),
+                ));
+            }
+        }
+
+        // -- 3. трупы вне панелей и подписей ---------------------------------------------------
+        let gone: HashSet<usize> = self
+            .bodies()
+            .filter(|(_, placement)| placement.is_gone())
+            .map(|(number, _)| number)
+            .collect();
+        let frame = self.icon_frame(width, height);
+        for icon in frame.enemies.iter().chain(frame.vehicles.iter()) {
+            if gone.contains(&icon.body) {
+                violations.push(format!(
+                    "панели: тело #{}, сошедшее с карты, стоит в списке значков",
+                    icon.body
+                ));
+            }
+        }
+        for (number, name, ..) in self.banner_overlays_inner(width, height, true) {
+            if gone.contains(&number) {
+                violations.push(format!(
+                    "подписи: над сошедшим с карты телом #{number} («{name}») висит подпись"
+                ));
+            }
+        }
+
+        // -- 4. subteam ↔ ai.txt ----------------------------------------------------------------
+        let mut diagnostics = BTreeSet::new();
+        let table = read_table_bytes(&self.assets, AI_TABLE_LOGICAL_PATH, &mut diagnostics)
+            .and_then(|bytes| ai_table::AiTable::parse(&bytes).ok());
+        if let Some(table) = table.as_ref() {
+            for (number, entry) in
+                self.entities
+                    .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+            {
+                let placement = entry.payload().placement();
+                let from_ai = table
+                    .get(&placement.label)
+                    .map(|row| row.subteam.as_str())
+                    .filter(|subteam| *subteam != "none")
+                    .map_or(String::new(), str::to_owned);
+                let agrees = match entry.word().team() {
+                    registry::TEAM_PLAYER_SQUAD => placement.subteam.is_empty(),
+                    registry::TEAM_ENEMY => placement.subteam == from_ai,
+                    registry::TEAM_CIVILIAN => {
+                        placement.subteam == from_ai || placement.subteam.is_empty()
+                    }
+                    _ => true, // слово 1 -- тело ещё не распределено по сторонам
+                };
+                if !agrees {
+                    violations.push(format!(
+                        "подкоманда: у «{}» (#{number}, label {:?}, сторона {:?}) subteam {:?}, \
+                         а ai.txt и дверь смены стороны дают {:?}",
+                        placement.sys_name,
+                        placement.label,
+                        entry.word().team(),
+                        placement.subteam,
+                        from_ai,
+                    ));
+                }
+            }
+        }
+
+        // -- 5. значок ⇒ враждебна ----------------------------------------------------------------
+        for icon in &frame.enemies {
+            if !self.is_hostile_to_player(icon.body) {
+                violations.push(format!(
+                    "значки: над телом #{} значок врага, хотя is_hostile_to_player отрицает",
+                    icon.body
+                ));
+            }
+        }
+
+        // -- 6. носитель ↔ пассажиры ----------------------------------------------------------------
+        for (number, entry) in
+            self.entities
+                .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+        {
+            let carrier = entry.payload().carrier();
+            let inside_carrier = entry.word().raw() & registry::PLACE_IN_CARRIER != 0;
+            match (carrier, inside_carrier) {
+                (None, false) | (Some(_), true) => {}
+                (None, true) => violations.push(format!(
+                    "носитель: тело #{number} с битом места 0x20000, но поле «носитель» пусто"
+                )),
+                (Some(_), false) => violations.push(format!(
+                    "носитель: у тела #{number} поле «носитель» заполнено, а бит места 0x20000 снят"
+                )),
+            }
+            if let Some(carrier) = carrier {
+                let carrier_ok = self.entities.entry(carrier).is_some_and(|entry| {
+                    let placement = entry.payload().placement();
+                    placement.is_vehicle && !placement.is_gone()
+                });
+                if !carrier_ok {
+                    violations.push(format!(
+                        "носитель: тело #{number} сидит в #{carrier}, которое не живая техника"
+                    ));
+                }
+            }
+        }
+
+        violations
     }
 
     /// Hands `muffle` the listener the 3-D groups attenuate against — position and facing of the
@@ -19856,38 +20129,25 @@ impl GameScene {
         self.panic_player.busy(false);
     }
 
-    /// M7.2: is `other` an enemy of `body`, by the factions of `alignment.txt`?
-    ///
-    /// The whole question is [`crate::logic::alignment::Alignment::is_enemy`] on the two bodies'
-    /// [`PopulationPlacement::subteam`]s, which is the original's own relation direction: the graph
-    /// is NOT symmetric, and `A` may hunt `B` without `B` hunting back (`syndicate` lists
-    /// `trade_coalition`, which lists `syndicate` right back -- but `bar_guard` lists only
-    /// `pub_security` while `samlee` lists `bar_guard`).
-    ///
-    /// A dead body is nobody's enemy: a corpse must not hold a computer side's turn open.
-    #[must_use]
-    fn is_hostile(&self, body: usize, other: usize) -> bool {
-        let (Some(subject), Some(object)) = (self.try_body(body), self.try_body(other)) else {
-            return false;
-        };
-        if object.is_gone() {
-            return false;
-        }
-        !subject.subteam.is_empty()
-            && !object.subteam.is_empty()
-            && self.alignment.is_enemy(&subject.subteam, &object.subteam)
-    }
-
     /// M7.2: the enemy this body would shoot at -- the NEAREST hostile body it can currently see.
     ///
     /// ⚠️ **"Nearest" is this port's own rule.** The original picks with `EnemyComparator`
     /// (vtable `0x695B94`) and its `*WeaponComparator` siblings, none of which has been read; what
     /// they weigh (distance, health, threat, cover) is unknown. Distance is the one term that is
     /// certainly among them.
+    ///
+    /// ⭐ **KDR-72 (б): вопрос враждебности здесь один — `sub_5767A0`**
+    /// ([`Self::hostile_between`], ключ стороны: `4` → литерал `"player"`, `2`/`8` → подкоманда
+    /// из контекста). Прежний собственный предикат порта по ДВУМ подкомандам без сторон снят:
+    /// у оригинала его нет, и он не видел во взломанном дроне цели — сторона дрона уже `4`
+    /// (ключ `"player"`), а подкоманда либо чужая (`"police"`), либо стёрта дверью
+    /// (`[ДИЗ 0x528979]`). Именно поэтому полиция целилась в бывшего дрона только через
+    /// групповое зрение ([`Self::group_visible_hostiles`]), где предикат уже был правильным.
     #[must_use]
     fn ai_target_for(&self, body: usize) -> Option<usize> {
         let observer = self.try_body(body)?;
-        let visible = self.visible_bodies_matching(body, |other| self.is_hostile(body, other))?;
+        let visible =
+            self.visible_bodies_matching(body, |other| self.hostile_between(body, other))?;
         visible.into_iter().min_by(|&a, &b| {
             let distance = |index: usize| {
                 self.try_body(index).map_or(f32::MAX, |p| {
@@ -23132,7 +23392,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let Some(placement) = self.try_body_mut(index) else {
             return false;
         };
-        placement.subteam = PLAYER_SUBTEAM.to_owned();
+        // ⭐ KDR-72 (а): имя подкоманды сюда НЕ пишется. У оригинала вступление (`sub_5C6780 →
+        // sub_5287F0(e,4)`) контекст подкоманды УНИЧТОЖАЕТ (`[ДИЗ 0x528979] sub_51F9E0(e,0)`),
+        // а ключ стороны `4` во враждебности — литерал `"player"` со стека `sub_5767A0`, не
+        // подкоманда; прежняя запись `subteam = "player"` была изобретением порта без читателей.
         let member = crate::logic::squad::SquadMember {
             person: placement.sys_name.clone(),
             label: String::new(),
@@ -25991,12 +26254,6 @@ const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_MOVE
     | hidden_movement::TECH_CREWED
     | hidden_movement::TECH_EMPTY;
 
-/// M7.2: the `alignment.txt` faction a body of [`turn::Side::Player`] fights for.
-///
-/// See [`PopulationPlacement::subteam`] for why this is assigned by SIDE rather than read out of
-/// `ai.txt` like every other faction, and what evidence there is for it.
-const PLAYER_SUBTEAM: &str = "player";
-
 /// The cone angle `fire_at_cursor` prices its shots at.
 ///
 /// ⚠️ The port's own number. `accuracy::shot_accuracy`'s cone gate takes it, and where the ORIGINAL
@@ -26911,23 +27168,22 @@ fn load_population(
                 // prop, which is what it draws anyway.
                 drawn_prop_kind: None,
                 said_weapon_voices: 0,
-                // M7.2: `label` -> `ai.txt` -> `subteam`, with the player's own side filled in --
-                // `PopulationPlacement::subteam`'s own doc carries the evidence and the one reading
-                // that is not evidence.
+                // M7.2 / KDR-72: `label` -> `ai.txt` -> `subteam`, и это ЕДИНСТВЕННЫЙ писатель
+                // имени подкоманды — ≙ `[ПСК 0x5526E0:130..143, ДИЗ 0x5527D4/0x5527DC]`, где
+                // контекст создаётся из колонки `subteam` файла `Scripts/Spawn/ai.txt`, а `none`
+                // и пустая строка контекста НЕ создают, без ворот по стороне. Прежняя ветка
+                // «стороне игрока — `"player"`» снята (KDR-72): это было изобретение порта;
+                // у оригинала тело стороны 4 с `none` контекста не получает вовсе, а во
+                // враждебности ключ стороны `4` — литерал `"player"` со стека `sub_5767A0`.
+                // [ДАН] замер по всем `Scripts/Spawn/*.txt`: у всех восьми строк с `team=player`
+                // (`h_house`, `cybercenter` ×3, `prison` ×3, `h_sandbox`) label `some_label` →
+                // `ai.txt none`, так что на шипнутых данных наблюдаемого
+                // следа у снятой ветки и не было.
                 subteam: ai_table
                     .get(&body.label)
                     .map(|row| row.subteam.as_str())
                     .filter(|subteam| *subteam != "none")
-                    .map_or_else(
-                        || {
-                            if turn::side_of_team(&body.team) == Some(turn::Side::Player) {
-                                PLAYER_SUBTEAM.to_owned()
-                            } else {
-                                String::new()
-                            }
-                        },
-                        str::to_owned,
-                    ),
+                    .map_or(String::new(), str::to_owned),
                 behaviour: ai_table
                     .get(&body.label)
                     .map_or(ai_table::Behaviour::None, |row| row.behaviour.clone()),
@@ -40230,6 +40486,147 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             scene.debug_messages().last().map(String::as_str),
             Some(scene.strings.get("gf_can_not_hack_teammate")),
+        );
+    }
+
+    /// ⭐ **KDR-72 (а): взлом стирает бывшую подкоманду** — ≙ `[ДИЗ 0x528979]`
+    /// `sub_5287F0 → sub_51F9E0(e, 0)`: единственная дверь смены стороны уничтожает контекст
+    /// подкоманды (`sub_4FB390(e) == 0` после неё). Дрон `h_house` стоит с `label = pt_p` →
+    /// `ai.txt pt_p → subteam police` [ДАН], и после взлома имя `"police"` у него остаться не
+    /// должно: у оригинала писателя контекста, кроме данных расстановки, нет вовсе
+    /// (`[ПСК 0x5526E0:130..143]`), а дверь его стирает всегда.
+    ///
+    /// Краснеет на наивной реализации «взлом правит только сторону»: первый assert после
+    /// `debug_hack` видит `"police"` вместо пустоты.
+    #[test]
+    fn a_hacked_drone_drops_its_old_subcommand_like_the_original() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        assert_eq!(
+            scene.body(robot).subteam,
+            "police",
+            "[ДАН] ai.txt pt_p -> police: до взлома дрон в подкоманде полиции"
+        );
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
+        assert!(scene.debug_hack(robot), "the hack must land");
+
+        assert_eq!(
+            turn::side_of_team(&scene.body(robot).team),
+            Some(turn::Side::Player),
+            "взлом сменил сторону -- это уже проверено раньше, здесь опора теста"
+        );
+        assert!(
+            scene.body(robot).subteam.is_empty(),
+            "sub_51F9E0(e, 0) @ 0x528979 стёр контекст подкоманды, а в порту осталось {:?}",
+            scene.body(robot).subteam,
+        );
+    }
+
+    /// ⭐ **KDR-72 (б): полиция целится во взломанного дрона НАПРЯМУЮ** — вопрос цели ИИ идёт
+    /// предикатом `sub_5767A0` (ключ стороны: `4` → литерал `"player"`, `2` → подкоманда), а не
+    /// сравнением подкоманд. `[ДАН]` `alignment.txt`: `police` перечисляет `player` во врагах,
+    /// поэтому после взлома (сторона 2→4, ключ `player`) бывшие свои видят дрон целью сами, без
+    /// группового зрения (`sub_5B4AC0`) — как в журнале владельца: hp 16→4→0 от полиции.
+    ///
+    /// Краснеет на предикате по подкомандам: дрон с нестертым/стертым `subteam` там — «своя»
+    /// (`is_enemy("police", "police")` ложь), и цель ИИ не назначается никогда; групповое зрение
+    /// в [`GameScene::ai_target_for`] не входит.
+    #[test]
+    fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        // Наблюдатель -- другое тело полиции с подкомандой (второй дрон), не сама цель.
+        let observer = scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number != robot
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && placement.subteam == "police"
+            })
+            .map(|(number, _)| number)
+            .expect("h_house ставит нескольких роботов pt_p -> police [ДАН]");
+        // Видимость строим сами, как в проверке группового зрения: юнит в сторону от цели,
+        // глубоко внутри внутреннего радиуса обзора, где конус и стены не спрашиваются.
+        let here = scene.body(robot).position;
+        scene.body_mut(observer).position = [here[0] + 1.0, here[1], here[2]];
+        assert_ne!(
+            scene.ai_target_for(observer),
+            Some(robot),
+            "до взлома дрон для полиции -- своя подкоманда, цели быть не должно"
+        );
+
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
+        assert!(scene.debug_hack(robot), "the hack must land");
+        assert!(
+            scene.hostile_between(observer, robot),
+            "police -> player -- враги по alignment.txt [ДАН]; это и есть sub_5767A0"
+        );
+        assert_eq!(
+            scene.ai_target_for(observer),
+            Some(robot),
+            "цель ИИ обязана прийти от предиката sub_5767A0 напрямую, а не от группы"
+        );
+    }
+
+    /// ⭐ **KDR-72 (в): шов инвариантов молчит на шипнутой карте и на правильном взломе, но
+    /// краснеет на расщеплённом состоянии.** Первая половина — «наивная реализация» сама по себе:
+    /// дрон с нестертым `subteam` (`"police"` при стороне `4`) — это нарушение инварианта
+    /// «subteam согласован с ai.txt», и до фикса (а) вторая половина краснела бы на нём. Третьей
+    /// четвертью шов рвут законным расщеплением двух хозяев стороны (слово правится, строка
+    /// остаётся — класс R4a1b) и требуют, чтобы он КРИЧАЛ: шов, который не умеет краснеть, не
+    /// сторож.
+    #[test]
+    fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert!(
+            scene.debug_consistency_violations().is_empty(),
+            "на свежей h_house всё согласовано: {:?}",
+            scene.debug_consistency_violations()
+        );
+
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
+        assert!(scene.debug_hack(robot), "the hack must land");
+        assert!(
+            scene.debug_consistency_violations().is_empty(),
+            "после взлома (дверь sub_5287F0) состояние обязано остаться согласованным: {:?}",
+            scene.debug_consistency_violations()
+        );
+
+        // Расщепление: слово правится мимо строки (класс R4a1b). Шов обязан заметить.
+        let victim = scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number != robot && placement.team == squad::PLAYER_TEAM && !placement.is_gone()
+            })
+            .map(|(number, _)| number)
+            .expect("на h_house есть живое тело стороны игрока");
+        scene.entities.set_team(victim, registry::TEAM_ENEMY);
+        let violations = scene.debug_consistency_violations();
+        assert!(
+            violations.iter().any(|line| line.contains("сторона:")),
+            "слово 2 при строке player обязано попасть в нарушения: {violations:?}"
         );
     }
 
