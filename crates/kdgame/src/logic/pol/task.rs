@@ -61,14 +61,14 @@
 //! | `talk(X)` | 181 | [`SignalKind::Talk`] keyed on `X` |
 //! | `dead(X)` | 48 | [`SignalKind::Kill`] and [`SignalKind::Dead`], keyed on `X` — `KillTask` tags TWO signals (`sub_627D70`) |
 //! | a multi-part field | 2 | its members, aggregated |
-//! | `bring(item, who)` | 28 | ⚠️ nothing yet: the port has no carried items. [`Registry::task_bring_taken`] is the seam |
+//! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of [`Registry::task_signal`] — N5; recon `docs/audit/recon-bring-tract.md` |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
 //! | `kill(X)` as a TASK | 1 | ⚠️ **inert**, the argument is a FACTION, see [`TaskKind::KillFaction`] |
 //! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
 //! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
 //!
-//! So 231 of the 266 task objects the campaign builds are carried by a real event, and the 35 that
-//! are not are `bring` (28), `stub` (6, by design) and the single faction `kill`. An inert criterion
+//! So 231 of the 266 task objects the campaign builds are carried by a real event, and the 7 that
+//! are not are `stub` (6, by design) and the single faction `kill`. An inert criterion
 //! does not advance its quest by itself — which is what an unwired criterion should look like —
 //! while `qsend` still moves it, and `qsend` is how the shipped campaign drives the quests whose
 //! criteria it cannot express.
@@ -273,12 +273,15 @@ impl Registry {
 
     /// Can this criterion ever complete on its own? `false` for `stub` (by design) and for the
     /// three the port deliberately leaves standing still: [`TaskKind::KillFaction`],
-    /// [`TaskKind::Eliminate`], [`TaskKind::Unmapped`] — plus `bring`, whose seam nothing calls yet.
+    /// [`TaskKind::Eliminate`], [`TaskKind::Unmapped`].
     #[must_use]
     pub fn task_is_driven(&self, id: TaskNodeId) -> bool {
         matches!(
             self.task_nodes[id.index()].kind,
-            TaskKind::Talk { .. } | TaskKind::Dead { .. } | TaskKind::List(_)
+            TaskKind::Talk { .. }
+                | TaskKind::Dead { .. }
+                | TaskKind::Bring { .. }
+                | TaskKind::List(_)
         )
     }
 
@@ -377,6 +380,14 @@ impl Registry {
         let id = TaskNodeId(self.task_nodes.len() as u32);
         match &kind {
             TaskKind::Talk { .. } => self
+                .task_signal_leaves
+                .entry(SignalKind::Talk)
+                .or_default()
+                .push(id),
+            // ⭐ N5: `bring(item, who)` слушает ТОТ ЖЕ сигнал разговора, что и `talk(X)` —
+            // только ключом ему служит второй аргумент (`sub_628740` подписывает `sub_629330`
+            // на сигнал с именем `who`, [ДИЗ]).
+            TaskKind::Bring { .. } => self
                 .task_signal_leaves
                 .entry(SignalKind::Talk)
                 .or_default()
@@ -533,6 +544,22 @@ impl Registry {
     /// the shipped campaign: a trigger only QUEUES its act, so a `qsend` racing a task always lands
     /// after the task has already published, and `qsend` is idempotent on a state the task has
     /// already reached (`0x626060` writes `Completed` only over a non-`Failed` slot).
+    ///
+    /// # ⭐ N5: a `bring` claim SUSPENDS the walk at its position
+    ///
+    /// In the original every task holds one connection to the signal and the signal's notify walk
+    /// (`sub_6295B0`) reaches them in subscription order; a `BringTask`'s connection handler is
+    /// `sub_629330`, which asks the player the give-question (`sub_550A90`,
+    /// `qqs_want_give_item`) — a MODAL call, so the walk literally stops inside the handler until
+    /// the player answers. The listeners subscribed after the bring run only afterwards, and by
+    /// then a "yes" has already completed the bring and — through the quest's own recalc —
+    /// enabled the `end_task` whose talk completes the hand-in (`crazy_mary_1` closes on the
+    /// SECOND conversation for exactly this reason).
+    ///
+    /// The port cannot block its walk on a question, so it does explicitly what the original does
+    /// implicitly: the walk stops at the first claim, and
+    /// [`Registry::bring_resume_walk`] runs the rest of the listener list the moment the delivery
+    /// is answered. Recon: `docs/audit/recon-bring-tract.md` §3.2, §5.
     pub(super) fn task_signal(&mut self, kind: SignalKind, key: &str) {
         let listeners: Vec<TaskNodeId> = self
             .task_signal_leaves
@@ -543,31 +570,120 @@ impl Registry {
             .copied()
             .filter(|id| match &self.task_nodes[id.index()].kind {
                 TaskKind::Talk { who } | TaskKind::Dead { who } => who.eq_ignore_ascii_case(key),
+                TaskKind::Bring { who, .. } => {
+                    kind == SignalKind::Talk && who.eq_ignore_ascii_case(key)
+                }
                 _ => false,
             })
             .collect();
+        // ⭐ The original's walk cannot pass an ALIVE `bring` handler without the player answering
+        // it, so the walk stops there; a resolved or switched-off handler returns without asking
+        // (`sub_629330`'s opening gate) and the walk goes on to the NEXT listener — which is why
+        // the scan below skips dead brings instead of stopping at the first `Bring` of the list
+        // (samlee carries three bring quests at once: after the first is delivered, the next talk
+        // must stop at the second, not sweep it done). On a `Talk` impulse only — that is the one
+        // signal a `BringTask` subscribes to (`sub_628740` → `sub_5CED20(…, who, 3)`, [ДИЗ]).
+        if kind == SignalKind::Talk {
+            let position = listeners.iter().position(|id| {
+                let node = &self.task_nodes[id.index()];
+                matches!(node.kind, TaskKind::Bring { .. })
+                    && node.enabled()
+                    && node.internal() == TaskState::NotCompleted
+            });
+            if let Some(position) = position {
+                let bring = listeners[position];
+                let (before, after) = listeners.split_at(position);
+                for id in before {
+                    self.task_mark_completed(*id);
+                }
+                let after = after[1..].to_vec();
+                if let TaskKind::Bring { item, who } = self.task_nodes[bring.index()].kind.clone() {
+                    // The walk is already parked on an earlier, still-unanswered bring; the
+                    // original cannot reach this (its modal question blocks every new impulse),
+                    // so the port just lets this impulse pass without a second claim.
+                    if self.bring_suspended.is_none() {
+                        self.bring_claims.push(BringClaim {
+                            task: bring,
+                            item: item.clone(),
+                            who,
+                        });
+                        self.bring_suspended = Some(SuspendedBring {
+                            task: bring,
+                            item,
+                            remaining: after,
+                        });
+                        return;
+                    }
+                }
+                for id in after {
+                    self.task_mark_completed(id);
+                }
+                return;
+            }
+        }
         for id in listeners {
             self.task_mark_completed(id);
         }
     }
 
-    /// ⭐ Seam: `bring(item, who)` was delivered. Nothing calls it yet — the port has no carried
-    /// items, and the session that adds them owns the wiring.
-    pub fn task_bring_taken(&mut self, item: &str, who: &str) {
-        let ids = self.bring_tasks(item, who);
-        for id in ids {
+    /// ⭐ The give-tract claims: the `bring` handlers the original would have run on a talk
+    /// impulse, in walk order. Emitted by [`Registry::task_signal`] (and by
+    /// [`Registry::bring_resume_walk`] for the brings that follow a delivered one) and drained by
+    /// the owner of the frame — `PolRuntime::talk` — because everything after the claim (the
+    /// carried-item scan, the give question, the removal) is the world's half. ≙ the modal
+    /// give-tract of `sub_629330` blocking the signal walk; recon
+    /// `docs/audit/recon-bring-tract.md` §3.2, §5.
+    pub(super) fn take_bring_claims(&mut self) -> Vec<BringClaim> {
+        std::mem::take(&mut self.bring_claims)
+    }
+
+    /// The walk a claim suspended, continued. `delivered` answers the give-question the original
+    /// blocks on: `true` ≙ the player pressed «да», so the bring completes AT ITS WALK POSITION
+    /// (the tail of `sub_629330` — the body of `0x628340`) before the listeners after it run;
+    /// `false` ≙ «нет» or nothing to ask with — the handler returns without completing, and the
+    /// walk goes on exactly as it does in the original.
+    ///
+    /// A second `bring` met among the remaining listeners emits a fresh claim (the original asks
+    /// for each bring task in turn, one modal question after another) instead of suspending again:
+    /// the port's asks are already sequential through the claim queue, and the only listeners that
+    /// could tell the two shapes apart are themselves brings.
+    pub(super) fn bring_resume_walk(&mut self, delivered: bool) {
+        let Some(suspended) = self.bring_suspended.take() else {
+            return;
+        };
+        if delivered {
+            self.task_mark_completed(suspended.task);
+        }
+        for id in suspended.remaining {
+            let node = &self.task_nodes[id.index()];
+            let alive = node.enabled() && node.internal() == TaskState::NotCompleted;
+            if let TaskKind::Bring { item, who } = self.task_nodes[id.index()].kind.clone() {
+                if alive {
+                    self.bring_claims.push(BringClaim {
+                        task: id,
+                        item,
+                        who,
+                    });
+                    continue;
+                }
+            }
             self.task_mark_completed(id);
         }
     }
 
-    /// ⭐ Seam: the `bring` item was FOUND — the `ThingsFinder` half `on pre_success` hangs off
-    /// (`sub_625B00` subscribes to the sub-object slot 8 returns, not to the task).
+    /// ⭐ Seam: `bring(item, who)` was delivered. Called from [`super::runtime`]'s delivery walk
+    /// once the player answered «да» to `qqs_want_give_item` and the item has been taken from the
+    /// squad's storages.
     ///
-    /// Nothing calls it yet, for the same reason as [`Registry::task_bring_taken`].
-    pub fn task_bring_found(&mut self, item: &str, who: &str) {
+    /// The FOUND half — the `ThingsFinder` impulse `on pre_success` hangs off (`sub_625B00`
+    /// subscribes to the sub-object slot 8 returns, not to the task) — is
+    /// [`Registry::quest_pre_success`], called with the delivery's own task by the same walk. The
+    /// half is task-scoped (each `BringTask` owns its `BringSignal`), so an `(item, who)` wrapper
+    /// here would fire it once per matching task on every delivery of the pair.
+    pub fn task_bring_taken(&mut self, item: &str, who: &str) {
         let ids = self.bring_tasks(item, who);
         for id in ids {
-            self.quest_pre_success(id);
+            self.task_mark_completed(id);
         }
     }
 
@@ -647,6 +763,31 @@ fn task_kind(verb: &TaskVerb) -> TaskKind {
             TaskKind::Unmapped { verb: verb.kind }
         }
     }
+}
+
+/// ⭐ N5. One give-tract claim: the `bring` task the talk walk stopped on, plus the item and the
+/// receiver its `sub_629330` handler would act on. See
+/// [`Registry::take_bring_claims`](Registry::take_bring_claims).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct BringClaim {
+    /// The task object whose handler claimed the walk — the one the delivery completes.
+    pub task: TaskNodeId,
+    /// The first argument of `bring(item, who)`.
+    pub item: String,
+    /// The second argument: the receiver the talk impulse was about.
+    pub who: String,
+}
+
+/// ⭐ N5. The walk a claim suspended: the listeners the original's notify walk would only reach
+/// once the give-question had been answered. See [`Registry::bring_resume_walk`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SuspendedBring {
+    /// The task whose handler has the walk.
+    pub task: TaskNodeId,
+    /// The first argument of `bring(item, who)`.
+    pub item: String,
+    /// The listeners after the claim, in walk order.
+    pub remaining: Vec<TaskNodeId>,
 }
 
 /// A map from signal to the tasks listening for it — the port's stand-in for the `Signal` object

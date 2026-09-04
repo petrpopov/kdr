@@ -78,7 +78,7 @@ use super::cond::{CondId, CondKind, CondNode, QuestPred, Subscriber, TaskPred};
 use super::counter::{CounterId, CounterNode, COUNTER_INITIAL_DEFAULT};
 use super::quest::QuestNode;
 use super::signal::{SignalKind, SignalSpec};
-use super::task::{TaskNode, TaskSignalLeaves};
+use super::task::{BringClaim, SuspendedBring, TaskNode, TaskSignalLeaves};
 use crate::logic::pol::ast::{
     ActExpr, Arg, CondExpr, CondVerb, CondVerbKind, CounterDef, Decl, DeclKind, Operand, QuestDef,
     Script, TaskExpr, TriggerDef,
@@ -351,6 +351,13 @@ pub struct Registry {
     /// Which tasks listen for which signal — the port's stand-in for the `Signal` object a task
     /// holds a pointer to.
     pub(super) task_signal_leaves: TaskSignalLeaves,
+    /// ⭐ N5: give-tract claims the task walk stopped on, awaiting the world's half. See
+    /// [`super::task::Registry::take_bring_claims`].
+    pub(super) bring_claims: Vec<BringClaim>,
+    /// ⭐ N5: the claim the walk is suspended on — the listeners after it wait for the delivery's
+    /// answer, exactly as the original's notify walk waits inside the modal give-question. See
+    /// [`super::task::Registry::bring_resume_walk`].
+    pub(super) bring_suspended: Option<SuspendedBring>,
     /// Quests marked as needing a recalculation, and whether somebody is already draining the list.
     /// ≙ nothing in the original, which simply re-enters `sub_625E10` on its own stack; see
     /// [`super::quest::QuestState`] for why the port spells that out.

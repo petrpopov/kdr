@@ -323,6 +323,11 @@ pub const EXIT_LEVEL_QUESTION_KEY: &str = "gf_can_exit_level";
 /// `msg = format(str_res["gqs_add_hero"], имя)`, один `%s`.
 pub const RECRUIT_QUESTION_KEY: &str = "gqs_add_hero";
 
+/// ⭐ **N5** ключ вопроса выдачи «принеси предмет» — `[ПСК]` `sub_629330`: строка
+/// `"qqs_want_give_item"` зашита в обработчик задачи и подстановок не несёт;
+/// `[ДАН]` `str_res.txt:195` = «Вы желаете отдать предметы?».
+pub const BRING_QUESTION_KEY: &str = "qqs_want_give_item";
+
 /// The «выйти на уровень %s?» box, plus the answer's payload — see [`GameScene::exit_question`].
 ///
 /// The slot is carried ALONGSIDE the box rather than re-derived when the player answers: between
@@ -335,6 +340,21 @@ struct RecruitQuestion {
     sys_id: String,
     /// Ответ игрока, снятый в кадре нажатия и ждущий, пока акт его заберёт.
     /// `None` — окно ещё висит.
+    answer: Option<bool>,
+}
+
+/// ⭐ **N5.** Окно «Вы желаете отдать предметы?» — мировая половина тракта «принеси предмет».
+///
+/// Форма [`RecruitQuestion`] буквально: вопрос поднимает кампания из кадра
+/// ([`crate::logic::pol::world::ScriptWorld::bring_ask`]), ответ снимается в кадре нажатия и
+/// ждёт, пока его заберёт [`crate::logic::pol::world::ScriptWorld::bring_answer`].
+struct BringQuestion {
+    question: crate::shell::question_box::QuestionBox,
+    /// Что и кому несут — только для журнала: оригинал спрашивает одним и тем же ключом
+    /// `qqs_want_give_item` без подстановок (`sub_629330`, [ПСК]).
+    item: String,
+    who: String,
+    /// Ответ игрока, снятый в кадре нажатия. `None` — окно ещё висит.
     answer: Option<bool>,
 }
 
@@ -1200,6 +1220,13 @@ pub struct GameScene {
     /// ([`crate::logic::pol::act_entity::recruit_update`]). Так и у оригинала: окно показывает
     /// `sub_5C71E0` изнутри `sub_5C62E0`, и вступление идёт следующей строкой той же функции.
     recruit_question: Option<RecruitQuestion>,
+    /// ⭐ **N5.** «Вы желаете отдать предметы?» (`qqs_want_give_item`) — модальная форма тракта
+    /// «принеси предмет» (`sub_629330` → `sub_550A90`). Четвёртое модальное окно уровня и
+    /// четвёртое отдельное поле — по той же причине, что и предыдущие три: у каждого свой «да».
+    /// Поднимается кампанией из кадра
+    /// ([`crate::logic::pol::world::ScriptWorld::bring_ask`]), кормится событиями, ответ ждёт
+    /// [`crate::logic::pol::world::ScriptWorld::bring_answer`].
+    bring_question: Option<BringQuestion>,
     /// M8/B3-1: `Scripts/interface/InventorySlots.txt`, read once and memoized -- the original
     /// keeps this table in a global (`dword_7111F0`) rather than re-parsing it every frame,
     /// [`InventoryFormImp3::ctor`]'s own choice ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]'s
@@ -4109,6 +4136,7 @@ impl GameScene {
             question: None,
             exit_question: None,
             recruit_question: None,
+            bring_question: None,
             in_game_screens,
             screen_page: 0,
             armed_screen_button: None,
@@ -5563,6 +5591,15 @@ impl GameScene {
     #[must_use]
     pub fn debug_exit_question_pending(&self) -> bool {
         self.exit_question.is_some()
+    }
+
+    /// ⭐ `N5` шов headless-прогона: поднят ли вопрос выдачи «Вы желаете отдать предметы?»
+    /// ([`Self::bring_question`]) — «expect bring_question». Отвечает сценарий клавишами
+    /// `Y`/`N` ([`Self::pump_bring_question`]), как живой игрок.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_bring_question_pending(&self) -> bool {
+        self.bring_question.is_some()
     }
 
     /// ⭐ KDR-71 шов headless-прогона: флаг «игра кончена» — «expect game_ended [win|lose]».
@@ -21684,6 +21721,64 @@ impl GameScene {
         Some(SceneCmd::Redraw)
     }
 
+    /// ⭐ **N5.** Один ввод, пока висит «Вы желаете отдать предметы?» — форма
+    /// [`Self::pump_recruit_question`] буквально: вопрос модален и ест ввод, ответ только
+    /// ЗАПИСЫВАЕТСЯ, а забирает его кампания в своём следующем кадре
+    /// ([`ScriptWorld::bring_answer`]).
+    fn pump_bring_question(&mut self, event: &UiEvent) -> Option<SceneCmd> {
+        use crate::shell::question_box::Answer;
+
+        self.layout_overlays();
+        let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let answer = match event {
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                let (Some((x, y)), Some(pending)) = (point, self.bring_question.as_mut()) else {
+                    return Some(SceneCmd::Continue);
+                };
+                if *state == UiElementState::Pressed {
+                    pending.question.on_mouse_down(x, y);
+                    return Some(SceneCmd::Redraw);
+                }
+                pending.question.on_mouse_up(x, y)
+            }
+            // `Y`/`N` — [ДИЗ 0x477387..0x4773A7], как у всех вопросов порта.
+            UiEvent::Key { .. } => {
+                let Some(pending) = self.bring_question.as_mut() else {
+                    return Some(SceneCmd::Continue);
+                };
+                match pending.question.on_event(event) {
+                    Answer::Pending => return Some(SceneCmd::Continue),
+                    answered => answered,
+                }
+            }
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close
+            | UiEvent::CursorPosition { .. } => return None,
+            _ => return Some(SceneCmd::Continue),
+        };
+        let said = match answer {
+            Answer::Yes => true,
+            Answer::No => false,
+            Answer::Pending => return Some(SceneCmd::Redraw),
+        };
+        if let Some(pending) = self.bring_question.as_mut() {
+            pending.answer = Some(said);
+            eprintln!(
+                "kdr level {}: «отдать {} ({})?» -- {}",
+                self.level_name,
+                pending.item,
+                pending.who,
+                if said { "да" } else { "нет" }
+            );
+        }
+        Some(SceneCmd::Redraw)
+    }
+
     /// Leaves the current level through exit slot `slot`: the scene-command wrapper around
     /// [`Self::arrive_through_exit`], and nothing else.
     ///
@@ -23115,6 +23210,97 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn recruit_answer(&mut self) -> Option<bool> {
         let answer = self.recruit_question.as_ref()?.answer?;
         self.recruit_question = None;
+        Some(answer)
+    }
+
+    /// ⭐ **N5.** ≙ скан семи разрядов хранения (`sub_628D50` → `sub_628E90`): несёт ли сторона
+    /// игрока предмет с этим именем. Оригинал идёт по сущностям фильтра стороны 4
+    /// (`[акт+4] = 4`, [ДИЗ 0x535305]) и сравнивает имена в их хранилищах точно
+    /// (`char_traits::compare`); здесь те же хранилища — инвентари тел команды игрока.
+    ///
+    /// [`Carried::sys_name`] отвечает `None` для `Key`/`Money` — в шипнутых данных это те самые
+    /// предметы-«ключи» (`bring(notebook,…)` при `item_sets.txt: notebook key(notebook)`), которых
+    /// в пяти таблицах порта нет: такой квест пока не спросит, и это сказано в
+    /// `docs/audit/recon-bring-tract.md` §5, а не спрятано.
+    fn squad_carries(&self, item: &str) -> bool {
+        self.body_numbers()
+            .filter_map(|number| self.try_body(number))
+            .filter(|body| squad::side_of(&body.team) == TargetSide::Player)
+            .any(|body| {
+                body.inventory
+                    .iter_items()
+                    .any(|(_, thing)| thing.sys_name() == Some(item))
+            })
+    }
+
+    /// ⭐ **N5.** ≙ `ThingsTaker` (`sub_628FA0`): первое совпадение имени в хранилищах стороны
+    /// игрока, слот освобождается, предмет уничтожается (`sub_51F670` + слот 0).
+    fn take_from_squad(&mut self, item: &str) -> bool {
+        let numbers = self.body_numbers().collect::<Vec<_>>();
+        for number in numbers {
+            let Some(body) = self.try_body(number) else {
+                continue;
+            };
+            if squad::side_of(&body.team) != TargetSide::Player {
+                continue;
+            }
+            let slot = body
+                .inventory
+                .iter_items()
+                .find(|(_, thing)| thing.sys_name() == Some(item))
+                .map(|(slot, _)| slot);
+            let Some(slot) = slot else { continue };
+            if let Some(body) = self.try_body_mut(number) {
+                if body.inventory.take(slot).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// ⭐ **N5.** ≙ `sub_550A90(sub_5230E0("qqs_want_give_item"))` внутри `sub_629330`:
+    /// «Вы желаете отдать предметы?», `[ДАН] str_res.txt:195`. Форма [`Self::recruit_ask`]
+    /// буквально, минус `%s` — оригинал спрашивает одним и тем же ключом, что бы игрок ни нёс.
+    fn bring_ask(&mut self, item: &str, who: &str) -> bool {
+        if self.bring_question.is_some() {
+            return true;
+        }
+        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        let Some(question) = crate::shell::question_box::QuestionBox::open(
+            &self.assets,
+            &self.strings,
+            BRING_QUESTION_KEY,
+            (width, height),
+        ) else {
+            return false;
+        };
+        let assets = question.assets();
+        let (pictures, fonts) = (assets.pictures, assets.fonts);
+        for picture in &pictures {
+            self.ensure_picture(picture);
+        }
+        for face in &fonts {
+            self.ensure_font(face);
+        }
+        eprintln!(
+            "kdr level {}: bring {item} -> {who}: «{}»",
+            self.level_name,
+            self.strings.get(BRING_QUESTION_KEY)
+        );
+        self.bring_question = Some(BringQuestion {
+            question,
+            item: item.to_owned(),
+            who: who.to_owned(),
+            answer: None,
+        });
+        true
+    }
+
+    /// Ответ, если он уже дан. Забрав его, окно убирается: следующая выдача спросит заново.
+    fn bring_answer(&mut self) -> Option<bool> {
+        let answer = self.bring_question.as_ref()?.answer?;
+        self.bring_question = None;
         Some(answer)
     }
 
@@ -29115,6 +29301,13 @@ impl GpuScene for GameScene {
         // внутри него, потому что «да» у них разные — см. [`Self::recruit_question`].
         if self.recruit_question.is_some() {
             if let Some(command) = self.pump_recruit_question(&event) {
+                return command;
+            }
+        }
+        // ⭐ N5: «Вы желаете отдать предметы?». Тот же модальный слой и тот же ответ-в-поле, что у
+        // вербовки; забирает ответ кампания в своём следующем кадре.
+        if self.bring_question.is_some() {
+            if let Some(command) = self.pump_bring_question(&event) {
                 return command;
             }
         }
