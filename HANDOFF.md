@@ -181,6 +181,13 @@ awk '/^test result:/{p+=$4; f+=$6; i+=$8; n++} END {print n, p, f, i}' \
 | `logic_movepoints::every_placed_bodys_can_run_verdict_over_the_whole_corpus` | ⚠️ не разбирался; красный и на базе ветки |
 | `logic_movepoints::every_placed_bodys_weight_and_mp_after_expanding_item_sets` | ⚠️ не разбирался; красный и на базе ветки |
 
+⚠️ **Заголовок «все ДЕВЯТЬ» устарел (замер ревью KDR-34, 2026-09-04): на базе `b8aa8fa` красных
+ОДИННАДЦАТЬ.** Прогон `cargo test -p kdgame --test logic_registry_wiring` на чистом дереве
+`b8aa8fa` даёт ещё ДВА красных, в девятку не входящих и нигде не записанных:
+`a_reused_number_does_not_inherit_the_previous_tenants_ai_leaf` и
+`the_players_turn_is_a_registry_walk_and_its_end_hands_the_form_back` (те же два краснеют и в
+рабочем дереве `wt/kdr34`). Разбор — в ту же задачу из `PLAN.md`.
+
 ## Инварианты, которые легко сломать по неведению
 
 1. **Состояние тела живёт ДВАЖДЫ** — логически в `PopulationPlacement` и в инстансах рендера из
