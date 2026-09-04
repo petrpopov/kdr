@@ -151,7 +151,7 @@ fn carried_count(scene: &GameScene, name: &str) -> usize {
 
 /// Суммарный опыт отряда.
 fn squad_experience(scene: &GameScene) -> i32 {
-    scene.bodies().filter_map(|(_, body)| body.experience).sum()
+    scene.bodies().filter_map(|(_, body)| body.experience.map(|e| e.exp)).sum()
 }
 
 /// Закрыть случайную болтовню получателя, если та выпала: `rand()` общий с библиотекой
