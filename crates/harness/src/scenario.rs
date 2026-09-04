@@ -135,8 +135,9 @@ pub enum Cond {
     Hp { who: String, cmp: Cmp, value: i32 },
     /// `camera at <hex>`.
     CameraAt(u32),
-    /// `trade` — торговля открыта.
-    Trade,
+    /// `trade [partner~<подстрока>]` — торговля открыта; с `partner~` — ещё и партнёр по
+    /// подстроке имени (⭐ KDR-70-соседство: экран открылся на ТОМ торговце, к которому подошли).
+    Trade { partner: Option<String> },
     /// `say` — открыто окно реплики.
     Say,
     /// `message <подстрока>` — подстрока в последних сообщениях экрана (панель сообщений).
@@ -621,7 +622,20 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             }
             Ok((Cond::CameraAt(parse_u32(Some(&tokens[2]))?), 3))
         }
-        "trade" => Ok((Cond::Trade, 1)),
+        "trade" => {
+            // `trade` или `trade partner~<подстрока>` — тем же стилем, что `trace has actor~X`.
+            let partner = match tokens.get(1) {
+                None => None,
+                Some(tok) => {
+                    let Some(name) = tok.strip_prefix("partner~") else {
+                        return Err("жду `trade` или `trade partner~<подстрока>`".to_owned());
+                    };
+                    Some(name.to_owned())
+                }
+            };
+            let consumed = 1 + usize::from(partner.is_some());
+            Ok((Cond::Trade { partner }, consumed))
+        }
         "say" => Ok((Cond::Say, 1)),
         "message" => {
             let Some(value) = tokens.get(1) else {
@@ -1045,7 +1059,16 @@ mod tests {
             parse_one("expect turn enemy"),
             Cmd::Expect(Cond::Turn("enemy".to_owned()))
         );
-        assert_eq!(parse_one("expect trade"), Cmd::Expect(Cond::Trade));
+        assert_eq!(
+            parse_one("expect trade"),
+            Cmd::Expect(Cond::Trade { partner: None })
+        );
+        assert_eq!(
+            parse_one("expect trade partner~doshi"),
+            Cmd::Expect(Cond::Trade {
+                partner: Some("doshi".to_owned())
+            })
+        );
     }
 
     // -- `R9`: DSL приёмки выхода с уровня ---------------------------------------------------

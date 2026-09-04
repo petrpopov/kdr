@@ -362,6 +362,18 @@ fn settle_script(scene: &mut GameScene) {
 /// Второе утверждение и есть смысл теста: до блока C `trade_partner` возвращал
 /// `trader_stock.keys().next()`, и мутант, который вернёт эту строчку обратно, обязан здесь упасть.
 /// Поэтому цель выбирается из торговцев ЗАВЕДОМО не первым.
+///
+/// ⭐ **Геометрия двора (разведка 2026-09-04, `docs/audit/2026-09-04-trade-approach-gate3.md`).**
+/// Двери запираются при сборке уровня (`Doors::seal_all` ≙ `sub_436100`), и `china_town` режется
+/// ими на компоненты: двор doshi вокруг гекса 4938 — 167 гексов, и ни одно из 47 ходячих тел
+/// карты не достаёт волной даже соседа samlee. Это поведение ОРИГИНАЛА, а не дефект порта: волна
+/// из-за запертой двери не пишет блокировщик-запись торговца, и курсор честно отвечает красным
+/// `gf_out_of_rng` (`sub_566C20` → `sub_52CBC0`; у порта — гейт 3, `use_approach_goal` → `None`).
+/// Живой игрок сначала отпирает дверь рынка и ВХОДИТ во двор, поэтому тест повторяет ту же
+/// геометрию: ходока (ближайшее ходячее тело) телепортирует на свободный гекс двора — тот же
+/// приём, что у сценария `walk_to_trader.kdr` (4938) и теста `logic_headless_walk`. Гексы дворов
+/// — шипнутая карта (`[ДАН]`china_town.grid`), свобода гексов и достижимость прилавка из них
+/// проверены пробой 2026-09-04 на зерне этого файла.
 #[test]
 fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
     let Some(mut scene) = trade_scene() else {
@@ -374,13 +386,27 @@ fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
     );
     let first = traders[0];
     let mut opened = None;
-    // Не каждый торговец достижим от ближайшего к нему тела (двор, запертая комната): берётся
-    // первый из НЕ-первых, к которому подход реально доходит.
-    for &target in &traders[1..] {
+    // Не каждый торговец достижим откуда угодно (см. геометрию двора выше): для каждого
+    // НЕ-первого торговца задаётся его двор, и подход стартует изнутри него. (`samlee` и `doshi`
+    // — два разных торговца из трёх; `toru` — первый посаженный, им тест не пользуется.)
+    for (name, yard_hex) in [("samlee", 5010usize), ("doshi", 4938)] {
+        let Some(&target) = traders
+            .iter()
+            .find(|&&index| scene.body(index).sys_name == name)
+        else {
+            continue;
+        };
+        if target == first {
+            continue;
+        }
         let Some(walker) = nearest_walker(&scene, target) else {
             continue;
         };
         assert!(scene.debug_select(walker), "possess_any must allow this");
+        assert!(
+            scene.debug_teleport_body(walker, yard_hex),
+            "{yard_hex} is a free yard hex of {name}'s courtyard on the pinned seed"
+        );
         // ⭐ E3: скрипт не должен вести игру в момент прибытия -- иначе `sub_572110` выходит на
         // шаге 2 и прилавка не будет (это поведение оригинала, у него свой тест).
         settle_script(&mut scene);
@@ -421,12 +447,25 @@ fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
         Some(first),
         "а не с первым посаженным торговцем -- это и была прежняя заглушка порта"
     );
-    // И боец действительно дошёл до клетки прилавка, а не открыл экран через полкарты.
-    assert_eq!(
-        scene.body(walker).hex,
+    // И боец действительно дошёл ДО ПРИЛАВКА, а не открыл экран через полкарты. Клетка САМОГО
+    // торговца занята им самим и волной не размечается, поэтому маршрут подхода ведёт на ту
+    // клетку, с которой волна записала о торговце блокировщик, -- соседнюю свободную: так у
+    // оригинала ([ДИЗ 0x55AC80] -- запись {дистанция, from.x, from.y}; [ДИЗ sub_5683A0] -- путь
+    // строится именно в `sub_55CAA0(target)[1..2]`, то есть в `from`), и так у порта
+    // (`use_approach_goal` -> `PassField::blocker(target).from`).
+    let walker_hex = scene.body(walker).hex;
+    assert_ne!(
+        walker_hex,
         scene.body(target).hex,
-        "подход обязан кончиться на клетке торговца (она не занята: occupancy_by_hex пропускает \
-         Section::Traders)"
+        "клетка торговца занята им самим -- подход обязан кончиться на соседней"
+    );
+    let grid = scene.debug_grid().expect("china_town ships a grid");
+    let (trader_x, trader_y) = grid
+        .coords(scene.body(target).hex)
+        .expect("trader hex in bounds");
+    assert!(
+        (0..6).any(|dir| grid.neighbour(trader_x, trader_y, dir) == Some(walker_hex)),
+        "подход обязан кончиться на клетке, соседней с прилавком {target}, -- встал на {walker_hex}"
     );
 }
 

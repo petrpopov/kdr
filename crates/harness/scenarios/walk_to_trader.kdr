@@ -1,13 +1,17 @@
-# KDR-70: подход ходьбой к торговцу в headless (настоящий путь игрока).
+# KDR-70 + соседство: подход ходьбой к торговцу ДО ВОДИТ до экрана торговли на том торговце.
 #
-# street_trader ставится на свободный гекс в 2 шагах от doshi (4938), выделяется,
-# камера фокусируется на нём (Space), затем Alt-клик по doshi -- тот же UiEvent-путь,
-# что у клика в окне. Ожидание: ходок доходит (walk_end в трассе) и торговля
-# открывается подходом (без шва debug_open_trade_with).
+# street_trader ставится на свободный гекс в 2 шагах от doshi (#60, гекс прилавка 5028),
+# выделяется, камера фокусируется на нём (Space), затем Alt-клик по doshi -- тот же
+# UiEvent-путь, что у клика в окне. Полная цепочка оригинала:
 #
-# Известное поведение: если в момент прибытия очередь скриптовых актов карты ещё
-# непуста (начальная сцена china_town крутит say-акты), торговля честно отказывает
-# («очередь скриптовых актов не пуста») -- это гейт 5 sub_572110, а не дефект ходьбы.
+#   клик -> подход (гейт 3: волна пишет блокировщик, маршрут на соседнюю клетку) -> walk_end
+#        -> on_talk(doshi): разговор #1, квест trade_doshi_0 играет реплику
+#        -> гейт 5 (sub_5C2060): очередь актов непуста -- прилавок в ЭТОТ клик не открывается
+#        (так ведёт себя оригинал: сначала разговор, торговля отдельным кликом)
+#        -> досматриваем реплику и кликаем ещё раз, стоя вплотную (маршрут пуст)
+#        -> TradeScreen, партнёр -- именно doshi.
+#
+# Зерно закреплено: раскладка china_town повторяется, walk_end на одном и том же тике.
 
 launch -level china_town -rngseed 4242 -nointro -possess-any
 wait screen game timeout 1800
@@ -23,3 +27,11 @@ click body doshi alt
 wait until trace has walk_end within 600 ticks timeout 700
 expect trace has walk_start
 expect screen game
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+wait 200 ticks
+expect screen game
+click body doshi alt
+wait screen TradeScreen timeout 600
+expect trade partner~doshi

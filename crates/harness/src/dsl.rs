@@ -69,8 +69,18 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             },
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        Cond::Trade => match host.game().map(|game| game.debug_trade_overview()) {
-            Some(Some(_)) => Verdict::Pass,
+        Cond::Trade { partner } => match host.game().map(|game| game.debug_trade_overview()) {
+            Some(Some((trader, counter, purse))) => match partner {
+                None => Verdict::Pass,
+                Some(want) => match host.game().map(|game| game.body(trader).sys_name.clone()) {
+                    Some(name) if name.contains(want.as_str()) => Verdict::Pass,
+                    Some(name) => Verdict::Fail(format!(
+                        "торговля открыта на #{trader} `{name}`, сценарий ждёт партнёра \
+                             ~{want:?} (прилавок {counter}, кошелёк {purse})"
+                    )),
+                    None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+                },
+            },
             partner_note => Verdict::Fail(format!(
                 "торговля не открыта (партнёр/прилавок/кошелёк: {partner_note:?})"
             )),
