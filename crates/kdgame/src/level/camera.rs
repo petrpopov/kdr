@@ -806,6 +806,19 @@ impl Camera {
         self.flight.as_ref().map(|flight| flight.destination)
     }
 
+    /// ⭐ KDR-68: МИРОВАЯ ТОЧКА, на которую камера будет смотреть по прилёте полёта, --
+    /// pivot пункта назначения (`position + forward * FOCUS_DISTANCE`). `flight_destination`
+    /// даёт только ГЛАЗ, а глаз отстоит от цели ровно на FOCUS_DISTANCE по ЛЮБОМУ направлению,
+    /// поэтому «куда летит» сравнивается с целью именно по этой точке.
+    #[must_use]
+    pub fn flight_target(&self) -> Option<Vec3> {
+        let destination = self.flight.as_ref()?.destination;
+        let (sin_yaw, cos_yaw) = destination.yaw_radians.sin_cos();
+        let (sin_pitch, cos_pitch) = destination.pitch_radians.sin_cos();
+        let forward = Vec3::new(sin_yaw * cos_pitch, cos_yaw * cos_pitch, sin_pitch);
+        Some(destination.position + forward * Self::FOCUS_DISTANCE)
+    }
+
     /// Drops any flight, leaving the camera wherever it currently is — what every MANUAL camera
     /// control does, because a player who grabs the camera mid-flight must not have it yanked back
     /// on the next frame.

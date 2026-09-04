@@ -330,6 +330,12 @@ fn execute_step(
             };
             let center = (f64::from(left + right) / 2.0, f64::from(top + bottom) / 2.0);
             host.click_left(center);
+            // ⭐ KDR-68: увести курсор с кромки ДО кадра. Значки висят у краёв экрана (ряд
+            // техники — по верху, колонка врагов — у правого края), и краевой скролл первого же
+            // кадра отменил бы полёт камеры двойного клика (`Camera::update` гасит полёт любым
+            // вводом). Живой игрок увёл бы мышь так же: клик по значку не обязывает держать
+            // курсор у кромки.
+            host.move_mouse((f64::from(SURFACE.0) / 2.0, f64::from(SURFACE.1) / 2.0));
             host.tick_frame();
             (true, format!("клик по значку #{index} в {center:?}"))
         }
@@ -1065,6 +1071,13 @@ fn cond_text(cond: &Cond) -> String {
         Cond::TraceHas { kind, .. } => format!("trace has {kind} …"),
         Cond::Hp { .. } => "hp …".to_owned(),
         Cond::CameraAt(hex) => format!("camera at {hex}"),
+        Cond::CameraPivot(hex) => format!("camera pivot {hex}"),
+        Cond::CameraFliesTo { name } => match name {
+            Some(name) => format!("camera flying to body {name}"),
+            None => "camera flying".to_owned(),
+        },
+        Cond::CameraAtBody { name } => format!("camera at body {name}"),
+        Cond::Selected { name } => format!("selected {name}"),
         Cond::Trade { partner } => match partner {
             None => "trade".to_owned(),
             Some(want) => format!("trade partner~{want}"),

@@ -445,6 +445,13 @@ pub struct GameScene {
     /// elapsed time in `tick`; [`Self::set_clock_seconds`] lets a test/capture pin it to an exact
     /// value instead, so animation stays deterministic wherever determinism is required.
     clock_seconds: f32,
+    /// ⭐ KDR-68: детектор пары кликов ≙ `CMouse` оригинала
+    /// ([`crate::level::double_click`], спека
+    /// `docs/superpowers/specs/2026-09-04-kdr68-icon-click-single-vs-double.md`).
+    /// Обновляется на каждое нажатие левой тактической ветки ввода, до разбора, куда клик
+    /// пришёл: у оригинала пара живёт на МЫШИ, а не на виджете, и код `8` получает тот
+    /// виджет, под которым курсор оказался на втором нажатии.
+    double_click: crate::level::double_click::DoubleClick,
     /// `system.video.gamma`, already clamped (`VideoConfig::gamma`) -- the present/blit pass's
     /// whole-frame tone-curve exponent (recon `LIGHTING-AND-GAMMA.md` Q2). Read once at load time,
     /// the same way `lightmaps_enabled` above is; [`Self::set_gamma`] lets a capture/test override
@@ -3983,6 +3990,7 @@ impl GameScene {
             load_trace: load_trace.clone(),
             floor_visibility: FloorVisibility::default(),
             clock_seconds: 0.0,
+            double_click: crate::level::double_click::DoubleClick::default(),
             gamma: video_config.gamma,
             campaign_phase: phase,
             // C4: nothing has asked for a level change on the frame a level is built.
@@ -8898,29 +8906,52 @@ impl GameScene {
         }
     }
 
-    /// ⭐ Блок G ≙ `sub_4654A0` (`0x4654A0`): что делает клик по иконке.
+    /// ⭐ Блок G ≙ `sub_4654A0` (`0x4654A0`, слот 12 `EnemyIconAsWidget`) и `sub_465730`
+    /// (`0x465730`, слот 12 `HackVehicleMgr::IconAsWidget`): что делает клик по иконке.
     ///
-    /// [ДИЗ] Иконка врага отвечает на сообщение `8` — плавно центрирует камеру на теле,
-    /// `sub_56E030` (`0x56E030`) с константой `0.2f`. Иконка техники отвечает на ДВА: `2` —
-    /// выделить машину, `8` — та же камера.
+    /// [ДИЗ] Словарь кодов события виджета снят с писателя — `sub_4BBF40` (слот 33 `Static`,
+    /// он же вычисляет код в поле отправителя `+0x50` и уведомляет родителя слотом 12):
+    /// `2` = фронт нажатия ЛКМ (одинарный клик), `8` = двойной клик ЛКМ (флаг `0x70DA78`),
+    /// `9` = двойной ПКМ, `5/3/4/6/7` = прочие события ПКМ/ЛКМ, `1` = только наведение.
+    /// Значок ВРАГА отвечает только на `8` (`cmp dword ptr [eax+0x50], 8` @ `0x4654a6`) —
+    /// камера `sub_56E030` → `sub_52B850` с `0.2f`; одинарный клик он игнорирует целиком.
+    /// Значок ТЕХНИКИ переводит коды в словарь контроллера (`sub_465730`: 2→1, 5→2, 8→3,
+    /// 9→4) и исполняет `sub_56E060`: код 1 — ВЫДЕЛИТЬ (`sub_56B0E0`), код 3 — та же камера
+    /// `0.2f`; правая кнопка (перевод в 2/4) игнорируется. Итог двойного клика по технике —
+    /// «выделено И камера»: выделение уже случилось на первом клике пары.
     ///
-    /// ⛔ **UNRESOLVED, названный честно**: численный enum типов сообщений виджета (`msg+0x50`).
-    /// Доказано только, ЧТО враг реагирует на `8`, а техника на `2` и `8`. Что `8` — именно левый
-    /// клик, а `2` — нажатие или наведение, **гипотеза**; порт вешает оба действия на один левый
-    /// клик и пишет это допущением, а не находкой.
+    /// Спека: `docs/superpowers/specs/2026-09-04-kdr68-icon-click-single-vs-double.md`.
+    /// Детектор пары — [`Self::double_click`] ≙ `CMouse` ([`crate::level::double_click`]).
     ///
-    /// Выделение идёт через обычный [`Self::try_select`], поэтому НЕвзломанного робота клик по его
-    /// иконке не выделяет (`squad::can_select` отказывает чужой стороне) — камеру он всё равно
-    /// переводит, что и есть наблюдаемая половина поведения.
-    fn click_icon(&mut self, body: usize, kind: crate::level::enemy_icons::IconKind) {
+    /// Выделение идёт через обычный [`Self::try_select`], поэтому НЕвзломанного робота клик по
+    /// его иконке не выделяет (`squad::can_select` отказывает чужой стороне) — но по списку
+    /// такие и не проходят, а камера при двойном клике переводится в любом случае.
+    fn click_icon(
+        &mut self,
+        body: usize,
+        kind: crate::level::enemy_icons::IconKind,
+        was_double: bool,
+    ) {
         use crate::level::enemy_icons::IconKind;
         if self.try_body(body).is_none() {
             return;
         }
-        if matches!(kind, IconKind::Vehicle) {
-            self.try_select(body);
+        match kind {
+            // `sub_4654A0`: у врага жив только код 8 — двойной клик ведёт камеру.
+            IconKind::Enemy => {
+                if was_double {
+                    self.center_camera_on_icon_body(body);
+                }
+            }
+            // `sub_465730` -> `sub_56E060`: клик выделяет, двойной ведёт камеру.
+            IconKind::Vehicle => {
+                if was_double {
+                    self.center_camera_on_icon_body(body);
+                } else {
+                    self.try_select(body);
+                }
+            }
         }
-        self.center_camera_on_icon_body(body);
     }
 
     /// Цифра С МОДИФИКАТОРОМ: `Ctrl` ведёт камеру к замеченному врагу, `Alt` выделяет взломанную
@@ -8945,8 +8976,9 @@ impl GameScene {
     /// ([`crate::level::enemy_icons::CAMERA_SECONDS`]), поэтому расхождению взяться неоткуда.
     ///
     /// ⛔ Клик по значку ([`Self::click_icon`]) и эта клавиша — РАЗНЫЕ действия, и сводить их в
-    /// одно нельзя: клик по технике всегда и выделяет, и ведёт камеру, а `Alt`+цифра делает ровно
-    /// одно из двух.
+    /// одно нельзя: `Alt`+цифра делает ровно одно из двух (выделить ИЛИ камера), а клик по
+    /// значку техники выделяет на одинарный клик и ведёт камеру только на двойной (⭐ KDR-68:
+    /// словарь кодов `sub_465730`/`sub_56E060`, спека в модульном доке [`Self::click_icon`]).
     fn digit_icon_key(&mut self, slot: usize, ctrl: bool, alt: bool) -> bool {
         if !ctrl && !alt {
             return false;
@@ -9830,7 +9862,14 @@ impl GameScene {
     ///
     /// Returns whether the click was CONSUMED, which is the answer
     /// [`Self::handle_tactical_click`]'s `over_ui` argument has been waiting for since M5.
-    fn handle_hud_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
+    fn handle_hud_click(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        was_double: bool,
+    ) -> bool {
         use crate::level::hud::{HudAction, HudHit, WidgetEvent};
 
         // The anchors have to be current before a point can be tested against them; `render` does
@@ -9845,7 +9884,7 @@ impl GameScene {
             crate::level::enemy_icons::hit(&icons, crate::level::enemy_icons::ICON_SIZE, x, y)
                 .map(|icon| (icon.body, icon.kind))
         {
-            self.click_icon(body, kind);
+            self.click_icon(body, kind, was_double);
             return true;
         }
         let Some(hud) = self.hud.as_ref() else {
@@ -9996,7 +10035,7 @@ impl GameScene {
     /// ([`crate::logic::screens::Gates`]). Swallowing the click is still right, and for the reason
     /// `sub_466FC0` gives: opening a screen clears the input byte of every sibling of the new
     /// screen, so the HUD and the world under it stop answering the mouse.
-    fn screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
+    fn screen_click(&mut self, x: i32, y: i32, width: i32, height: i32, was_double: bool) -> bool {
         if let Some(name) = self.screens.current_name() {
             let screen = self.in_game_screens.get(name);
             let hit = screen
@@ -10032,7 +10071,7 @@ impl GameScene {
             }
             return true;
         }
-        self.handle_hud_click(x, y, width, height)
+        self.handle_hud_click(x, y, width, height, was_double)
     }
 
     /// Кнопка ли этот виджет открытого экрана — то, по чему [`Self::screen_click`] решает, ждать
@@ -17350,7 +17389,9 @@ impl GameScene {
     /// `true` — клик съеден интерфейсом.
     pub fn debug_screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
         self.layout_in_game_screens(width, height);
-        self.screen_click(x, y, width, height)
+        // Шов подаёт ОДИНАРНЫЙ клик: двойные пары считает [`Self::double_click`] на живом
+        // вводе (`CMouse` оригинала), а шов — это клик без мыши.
+        self.screen_click(x, y, width, height, false)
     }
 
     /// ⭐ test/capture seam: ОТПУСКАНИЕ левой кнопки в той же точке — вторая половина настоящего
@@ -17558,7 +17599,8 @@ impl GameScene {
     /// interface exactly as [`GpuScene::on_event`] offers it. Returns whether it was consumed —
     /// the `over_ui` answer itself.
     pub fn debug_interface_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
-        self.screen_click(x, y, width, height)
+        // Шов подаёт ОДИНАРНЫЙ клик: пары считает [`Self::double_click`] на живом вводе.
+        self.screen_click(x, y, width, height, false)
     }
 
     /// Test/capture seam: uses the object under the cursor exactly the way the `U` key does.
@@ -18951,6 +18993,7 @@ impl GameScene {
                     sys_name: placement.sys_name.clone(),
                     display_name: placement.display_name.clone(),
                     hex: placement.hex,
+                    position: placement.position,
                     team: placement.team.clone(),
                     subteam: placement.subteam.clone(),
                     hp,
@@ -18967,10 +19010,18 @@ impl GameScene {
         WorldSnapshot {
             bodies,
             camera_position: camera.into(),
+            camera_pivot: self.camera.pivot().into(),
+            camera_flight_target: self.camera.flight_target().map(|target| target.to_array()),
             camera_hex: self
                 .grid
                 .as_ref()
                 .and_then(|grid| grid.world_to_hex(camera[0], camera[1])),
+            camera_pivot_hex: {
+                let pivot = self.camera.pivot();
+                self.grid
+                    .as_ref()
+                    .and_then(|grid| grid.world_to_hex(pivot.x, pivot.y))
+            },
             turn_side: self.current_turn_side().map(|side| match side {
                 turn::Side::Player => "player",
                 turn::Side::Enemy => "enemy",
@@ -25365,6 +25416,8 @@ pub struct BodySnapshot {
     pub display_name: String,
     /// Текущий гекс.
     pub hex: usize,
+    /// Позиция в мире (центр гекса или последнее известное место).
+    pub position: [f32; 3],
     /// Команда (`team` расстановки: `player`/`enemy`/`civilian`/…).
     pub team: String,
     /// Подгруппа (`subteam` расстановки, например `police`).
@@ -25393,8 +25446,21 @@ pub struct WorldSnapshot {
     pub bodies: Vec<BodySnapshot>,
     /// Позиция камеры в мире.
     pub camera_position: [f32; 3],
+    /// ⭐ KDR-68: точка наведения камеры (pivot ≙ `cam+260` оригинала) — то, на что камера
+    /// СМОТРИТ по прилёте полёта; `camera_position` — это глаз, отставший от цели на
+    /// [`Camera::FOCUS_DISTANCE`].
+    pub camera_pivot: [f32; 3],
+    /// ⭐ KDR-68: МИРОВАЯ ТОЧКА, на которую камера будет смотреть по прилёте полёта
+    /// ([`Camera::flight_target`]), если полёт в воздухе. Читается в тот же момент, что и
+    /// снимок, поэтому фиксирует причинный эффект клика даже тогда, когда тело-цель вот-вот
+    /// уйдёт со сцены по скриптовому `disappear`.
+    pub camera_flight_target: Option<[f32; 3]>,
     /// Гекс под камерой, если он попадает в сетку.
     pub camera_hex: Option<usize>,
+    /// ⭐ KDR-68: гекс ТОЧКИ НАВЕДЕНИЯ камеры (pivot ≙ `cam+260` оригинала), если он попадает
+    /// в сетку. `camera_hex` — это проекция ГЛАЗА, которая при наклоне -45° лежит на ~7.8 м
+    /// позади цели; «камера смотрит на тело» отвечает именно pivot.
+    pub camera_pivot_hex: Option<usize>,
     /// Чей ход ([`GameScene::current_turn_side`]).
     pub turn_side: Option<&'static str>,
     /// Какой экран открыт поверх HUD ([`GameScene::current_screen`]).
@@ -30020,10 +30086,16 @@ impl GpuScene for GameScene {
                     .cursor_screen
                     .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
                 let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+                // ⭐ KDR-68: детектор пары ≙ `CMouse` -- флаг мыши, а не свойство виджета,
+                // поэтому обновляется на КАЖДОЕ нажатие левой тактической ветки, до разбора,
+                // куда бы клик ни пришёл (`sub_4AD130` считает пары на уровне мыши).
+                let was_double =
+                    self.double_click
+                        .on_left_press(self.clock_seconds, x as f32, y as f32);
                 // Блок B: ответ `screen_click` больше не подаётся в цепочку -- «мышь над
                 // интерфейсом» спрашивается кадрово (`Self::cursor_over_ui`), как `device->widget`
                 // в `sub_56ED30`. Вызов остаётся ради его ДЕЙСТВИЯ: нажатия виджета.
-                let _swallowed = self.screen_click(x, y, width, height);
+                let _swallowed = self.screen_click(x, y, width, height, was_double);
                 self.handle_tactical_click();
                 SceneCmd::Redraw
             }
@@ -40316,6 +40388,313 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             !scene.cursor_over_ui(width, height),
             "середина экрана -- это карта, иначе ходить стало бы нечем"
+        );
+    }
+
+    // ⭐ KDR-68: одинарный клик против двойного. Словарь снят с `sub_4BBF40` (Static слот 33,
+    // писатель поля `+0x50`) и потребителей `sub_4654A0`/`sub_465730`/`sub_4657B0`; спека --
+    // `docs/superpowers/specs/2026-09-04-kdr68-icon-click-single-vs-double.md`.
+
+    /// Значок врага над полицейским, стоящим вплотную к выбранному бойцу, -- общая заготовка
+    /// кликовых проверок KDR-68.
+    fn an_enemy_icon_with_a_cursor_over_it(
+        scene: &mut GameScene,
+    ) -> crate::level::enemy_icons::Icon {
+        let Some((hacker, _robot)) = a_hacker_and_a_robot(scene) else {
+            panic!("h_house ships a player-side body with movement");
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        let police = scene
+            .bodies()
+            .find(|(_, placement)| {
+                placement.subteam == "police" && !placement.is_robot && !placement.is_vehicle
+            })
+            .map(|(index, _)| index)
+            .expect("h_house ships policeman rows (Scripts/Spawn/h_house.txt)");
+        // «В упор» готовым швом: метр по X -- внутри внутреннего радиуса обзора, так что
+        // видимость не зависит ни от конуса взгляда, ни от стен соседнего гекса.
+        assert!(
+            scene.debug_teleport_body_beside(police, hacker),
+            "полицейского обязаны поставить вплотную"
+        );
+        // Клик идёт через `Self::frame_size` -- она должна совпасть с раскладкой,
+        // по которой вычислен курсор.
+        scene.frame_size = (1280, 720);
+        let (width, height) = (1280, 720);
+        let frame = scene.icon_frame(width, height);
+        let icon = frame
+            .enemies
+            .iter()
+            .find(|icon| icon.body == police)
+            .cloned()
+            .expect("полицейский вплотную к бойцу обязан дать значок врага");
+        scene.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
+        icon
+    }
+
+    /// ⭐ KDR-68 ≙ `sub_4654A0` (`[ДИЗ 0x4654a6: cmp dword ptr [eax+0x50], 8]`): значок врага
+    /// отвечает ТОЛЬКО на код 8 -- двойной клик ЛКМ. Одинарный клик (код 2, фронт нажатия)
+    /// значок врага игнорирует целиком: клик съедается интерфейсом, но ни камера, ни выделение
+    /// не трогаются.
+    ///
+    /// 🔴 Красная ДО правки: порт вёл камеру уже на одинарный клик.
+    #[test]
+    fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let _icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Released,
+            },
+            &mut ctx,
+        );
+        assert!(
+            !scene.camera().is_flying(),
+            "одинарный клик по значку врага камеру не ведёт -- `sub_4654A0` отвечает только на код 8"
+        );
+    }
+
+    /// ⭐ KDR-68 ≙ `sub_4654A0` → `sub_56E030`: двойной клик по значку врага -- плавный полёт
+    /// камеры к врагу. Пара по правилам CMouse (`sub_4AD130` case 12): в пределах окна времени
+    /// и допуска 2 px, детект на ВТОРОМ нажатии.
+    ///
+    /// ⛔ Мутационный гейт: если реализация вообще перестанет различать двойной клик, обе
+    /// половины дадут «камеры нет» -- и эта проверка покраснеет вместе с соседней.
+    #[test]
+    fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
+        let police = icon.body;
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        for _ in 0..2 {
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button: UiMouseButton::Left,
+                    state: UiElementState::Pressed,
+                },
+                &mut ctx,
+            );
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button: UiMouseButton::Left,
+                    state: UiElementState::Released,
+                },
+                &mut ctx,
+            );
+        }
+        let destination = scene
+            .camera()
+            .flight_destination()
+            .expect("двойной клик по значку врага обязан запустить полёт камеры")
+            .position;
+        // Пункт назначения -- ГЛАЗ камеры: он обязан стоять ровно на FOCUS_DISTANCE от точки
+        // наведения ([`Camera::focus_on`]: `position = target - direction * FOCUS_DISTANCE`).
+        // Тикать полёт нельзя: значок врага висит у правой кромки, краевой скролл первого же
+        // кадра унесёт камеру и сравнение развалится.
+        let aimed = glam::Vec3::from_array(crate::logic::camera_take::EntityTake::focus_point(
+            scene.body(police).position,
+        ));
+        let gap = destination.distance(aimed);
+        assert!(
+            (gap - crate::level::camera::Camera::FOCUS_DISTANCE).abs() < 0.5,
+            "камера обязана навестись на врага: глаз в {destination:?}, точка наведения {aimed:?},              между ними {gap}"
+        );
+    }
+
+    /// ⭐ KDR-68 ≙ `sub_465730` (код 2 → контроллер 1) → `sub_56E060` ветка 1 = `sub_56B0E0`:
+    /// одинарный клик по значку техники ВЫДЕЛЯЕТ машину, камеру не трогает -- камера только у
+    /// кода 3 (двойной клик).
+    ///
+    /// 🔴 Красная ДО правки: порт выделял И вёл камеру одним кликом.
+    #[test]
+    fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
+        assert!(scene.debug_hack(robot), "нужен значок техники");
+        scene.select(hacker);
+
+        // Клик идёт через `Self::frame_size` -- она должна совпасть с раскладкой,
+        // по которой вычислен курсор.
+        scene.frame_size = (1280, 720);
+        let (width, height) = (1280, 720);
+        let frame = scene.icon_frame(width, height);
+        let icon = frame
+            .vehicles
+            .iter()
+            .find(|icon| icon.body == robot)
+            .cloned()
+            .expect("взломанная машина обязана дать значок");
+        scene.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Released,
+            },
+            &mut ctx,
+        );
+        assert_eq!(
+            scene.selected(),
+            Some(robot),
+            "одинарный клик по значку техники выделяет машину"
+        );
+        assert!(
+            !scene.camera().is_flying(),
+            "одинарный клик по значку техники камеру НЕ ведёт -- камера только у кода 8"
+        );
+    }
+
+    /// ⭐ KDR-68 ≙ `sub_465730` + `sub_56E060`: двойной клик по значку техники -- камера;
+    /// выделение к этому моменту уже стоит (первый клик пары дал код 2). Наблюдаемый итог
+    /// двойного клика -- «выделено И камера», как и помнит владелец.
+    #[test]
+    fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+            panic!("h_house ships patrol_drone/cyber_spider rows");
+        };
+        scene.debug_pin_combat_mode(Some(false));
+        scene.select(hacker);
+        scene.body_mut(hacker).wisdom = 500;
+        stand_next_to(&mut scene, hacker, robot);
+        assert!(scene.debug_hack(robot), "нужен значок техники");
+        scene.select(hacker);
+
+        // Клик идёт через `Self::frame_size` -- она должна совпасть с раскладкой,
+        // по которой вычислен курсор.
+        scene.frame_size = (1280, 720);
+        let (width, height) = (1280, 720);
+        let frame = scene.icon_frame(width, height);
+        let icon = frame
+            .vehicles
+            .iter()
+            .find(|icon| icon.body == robot)
+            .cloned()
+            .expect("взломанная машина обязана дать значок");
+        scene.cursor_screen = Some(((icon.x + 2) as f32, (icon.y + 2) as f32));
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        // Первый клик пары -- выделение, камеры нет.
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Released,
+            },
+            &mut ctx,
+        );
+        assert_eq!(
+            scene.selected(),
+            Some(robot),
+            "первый клик пары выделяет машину"
+        );
+        // Второй клик -- двойной: полёт камеры к машине.
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            },
+            &mut ctx,
+        );
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Released,
+            },
+            &mut ctx,
+        );
+        let destination = scene
+            .camera()
+            .flight_destination()
+            .expect("второй клик пары обязан запустить полёт камеры к машине")
+            .position;
+        // Глаз на FOCUS_DISTANCE от точки наведения -- тот же расчёт, что и у врага выше.
+        let aimed = glam::Vec3::from_array(crate::logic::camera_take::EntityTake::focus_point(
+            scene.body(robot).position,
+        ));
+        let gap = destination.distance(aimed);
+        assert!(
+            (gap - crate::level::camera::Camera::FOCUS_DISTANCE).abs() < 0.5,
+            "камера обязана навестись на машину: глаз в {destination:?}, точка наведения              {aimed:?}, между ними {gap}"
+        );
+    }
+
+    /// ⭐ KDR-68: окно двойного клика конечно ≙ `GetDoubleClickTime()` (ctor `sub_4ACF00` →
+    /// CMouse+0x68): второй клик ЗА ПРЕДЕЛАМИ окна -- это два одинарных, и значок врага на них
+    /// не отвечает вовсе.
+    #[test]
+    fn two_clicks_far_apart_in_time_are_not_a_double_click() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let _icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        for elapsed in [0.0_f32, 1.0] {
+            scene.set_clock_seconds(elapsed);
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button: UiMouseButton::Left,
+                    state: UiElementState::Pressed,
+                },
+                &mut ctx,
+            );
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button: UiMouseButton::Left,
+                    state: UiElementState::Released,
+                },
+                &mut ctx,
+            );
+        }
+        assert!(
+            !scene.camera().is_flying(),
+            "секунда между кликами -- не двойной клик; камера стоит"
         );
     }
 
