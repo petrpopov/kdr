@@ -1,0 +1,69 @@
+# KDR-77 — bring-квесты: носительство и изъятие по именам наборов item_sets.
+#
+# Имя в bring(item, who) -- имя НАБОРА item_sets.txt, а не sys_name из пяти таблиц:
+# samlee___0 = bring(money500,samlee) и samlee_notebook = bring(notebook,samlee)
+# ([ДАН] _samlee.act, samlee стоит на china_town, Spawn/china_town.txt:59).
+# money500 = money(500) -- КОШЕЛЁК отряда: вопрос «Вы желаете отдать предметы?» поднимается
+# при кошельке >= суммы, «да» снимает РОВНО сумму (sub_628CB0/sub_628CE0);
+# notebook = key(notebook) -- ключ: скан по (класс, имя-из-вызова).
+#
+# Сюжет (настоящая кампания из Scripts/acts/*.act, настоящая строка qqs_want_give_item из
+# str_res.txt, клавиша Y; подход -- шов `use_body`, тот же, что у приёмки сцены: курсорный
+# пик на china_town уходит мимо стоящего торговца; выдача предметов -- порт-шов
+# `sandbox give_set`, пока читы KDR-75 не слиты):
+#   разговор 1: samlee выдаёт ОБА квеста (один триггер inc'ает оба счётчика);
+#   give_set money500 -> кошелёк 100+500; разговор 2: вопрос, Y -> samlee___0 Completed,
+#   у кошелька снята ровно 500 (частичное изъятие money);
+#   give_set notebook -> ключ в отряде; разговор 3: вопрос, Y -> samlee_notebook Completed.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# -- разговор 1: оба квеста samlee выданы ---------------------------------------------------
+# Ходок в 7 гексах: подход идёт ходьбой, on_talk доходит по прибытии (walk_end).
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait until trace has walk_end within 900 ticks timeout 1000
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+wait 100 ticks
+expect quest samlee___0 Started
+expect quest samlee_notebook Started
+
+# -- разговор 2: деньги -- вопрос поднимается, «да» снимает ровно сумму ---------------------
+sandbox give_set money500
+expect money >= 600
+sandbox select soldier_b
+sandbox use_body samlee
+wait until trace has walk_end within 900 ticks timeout 1000
+wait until bring_question timeout 300
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest samlee___0 Completed
+# РОВНО 100: изъятие money-набора частичное (снято 500 из 600); «<=» пропустил бы
+# и баг «изъять всё» (кошелёк 0).
+expect money == 100
+
+# -- разговор 3: ключ notebook -- вопрос, «да» -- второй квест закрыт ------------------------
+# Носитель обязан быть СТОРОНЫ ИГРОКА (фильтр скана [акт+4] = 4) -- вербуем soldier_b тем же
+# швом, каким вербует оригинал (sub_528A3C, приём kdr8_exit).
+sandbox team soldier_b player
+sandbox give_set notebook soldier_b
+sandbox select soldier_b
+sandbox use_body samlee
+wait until trace has walk_end within 900 ticks timeout 1000
+wait until bring_question timeout 300
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest samlee_notebook Completed
+# ⚠️ `expect consistent` здесь НЕ ставим: `sandbox team` (вербовка носителя ключа) правит
+# слово и строку МИМО двери смены стороны, поэтому инварианты `subteam` у soldier_b законно
+# краснеют -- расщепление, а не дефект (README, сценарий kdr72).
+dump bodies

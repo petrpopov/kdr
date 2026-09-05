@@ -22,6 +22,7 @@ pub mod ai_turn;
 pub mod alignment;
 pub mod attack;
 pub mod blast;
+pub mod bring;
 pub mod camera_focus;
 pub mod camera_input;
 pub mod camera_take;

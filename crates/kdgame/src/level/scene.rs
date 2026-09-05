@@ -954,10 +954,14 @@ pub struct GameScene {
     /// M7.8: the shipped item tables, alive for the whole level. Every carried item names its
     /// record by `sys_name` (`crate::logic::carried`) and is resolved back through these.
     item_tables: ItemTables,
-    /// ⭐ KDR-76: `Scripts/Logic/item_sets.txt` этого захода — хранилище контейнера
-    /// (`storage items(<набор>)`) резолвится через него в хвосте вскрытия; см.
-    /// [`Self::use_object_at_cursor`]. Живёт уровнем рядом с [`Self::item_tables`] по той же
-    /// причине: расстановка их читает только при спавне, а вскрытие банкомата случается потом.
+    /// ⭐ `Scripts/Logic/item_sets.txt` этого захода, живой для всей карты. Два потребителя:
+    /// KDR-76 — хранилище контейнера (`storage items(<набор>)`) резолвится через него в хвосте
+    /// вскрытия (см. [`Self::use_object_at_cursor`]); KDR-77 — имя предмета квеста
+    /// `bring(...)` есть имя НАБОРА этого файла (`docs/audit/recon-bring-tract.md` §4: все 28
+    /// живых `task : bring(...)` — такие строки), и скан носительства разрешает его при
+    /// каждом разговоре ([`crate::logic::bring::resolve_set_checks`]). Живёт уровнем рядом
+    /// с [`Self::item_tables`] по той же причине: расстановка читает только при спавне,
+    /// а вскрытие банкомата и квестовый скан случаются потом.
     item_sets: ItemSets,
     /// ⭐ KDR-9: пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`;
     /// читаются один раз при загрузке населения и живут уровнем.
@@ -3669,7 +3673,8 @@ impl GameScene {
         let mut unit_inv = None;
         // M7.8: empty when no grid was loaded at all -- then no body exists to hold an item either.
         let mut item_tables = ItemTables::default();
-        // ⭐ KDR-76: likewise -- `item_sets.txt` этого захода, хозяин хранилищ контейнеров.
+        // ⭐ KDR-76/KDR-77: `item_sets.txt` этого захода — хозяин хранилищ контейнеров
+        // и resolver имён наборов для bring-ската живьём.
         let mut item_sets = ItemSets::default();
         // ⭐ KDR-9: пороги уровней; настоящий читается вместе с населением ниже, деградация —
         // единственный порог 0 (у всех уровень 0, повышение не приходит никогда).
@@ -24015,50 +24020,65 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         Some(answer)
     }
 
-    /// ⭐ **N5.** ≙ скан семи разрядов хранения (`sub_628D50` → `sub_628E90`): несёт ли сторона
-    /// игрока предмет с этим именем. Оригинал идёт по сущностям фильтра стороны 4
-    /// (`[акт+4] = 4`, [ДИЗ 0x535305]) и сравнивает имена в их хранилищах точно
-    /// (`char_traits::compare`); здесь те же хранилища — инвентари тел команды игрока.
+    /// ⭐ **N5/KDR-77.** ≙ скан Finder-акта bring-задачи (`sub_629260`/`sub_629330`): несёт ли
+    /// сторона игрока ПРЕДМЕТ НАБОРА `item`.
     ///
-    /// [`Carried::sys_name`] отвечает `None` для `Key`/`Money` — в шипнутых данных это те самые
-    /// предметы-«ключи» (`bring(notebook,…)` при `item_sets.txt: notebook key(notebook)`), которых
-    /// в пяти таблицах порта нет: такой квест пока не спросит, и это сказано в
-    /// `docs/audit/recon-bring-tract.md` §5, а не спрятано.
+    /// Имя в `bring(item, who)` — имя набора `Scripts/Logic/item_sets.txt`; оригинал разрешает
+    /// его (`sub_5C6E70`) и парсит значение строки вещевым парсером, и КАЖДЫЙ вызов скрипта
+    /// дёргает слот приёмника: `money(N)` сверяет накопленную сумму с кошельком отряда
+    /// (`sub_628CB0`, знаковое `setle`), вещь — скан семи разрядов по (класс, имя-из-вызова)
+    /// (`sub_628D50` → `sub_628E90`, точное `char_traits::compare`). Вопрос «Вы желаете отдать
+    /// предметы?» гейтится флагом этого скана (`[ДИЗ 0x6293e8: cmp [var_1D8],0 … jz]`) — то,
+    /// что разведка N5 §5 брала как «порт-решение», подтверждено дизассемблером (спека KDR-77
+    /// §2; UNRESOLVED §7.3 разведки закрыт: `v11` — флаг Finder-акта).
+    ///
+    /// `false` — имени в `item_sets.txt` нет (`sub_537C60` промах: ни вопроса, ни импульса) или
+    /// отряд не несёт/недоплачивает.
     fn squad_carries(&self, item: &str) -> bool {
-        self.body_numbers()
-            .filter_map(|number| self.try_body(number))
-            .filter(|body| squad::side_of(&body.team) == TargetSide::Player)
-            .any(|body| {
-                body.inventory
-                    .iter_items()
-                    .any(|(_, thing)| thing.sys_name() == Some(item))
-            })
+        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
+            eprintln!(
+                "kdr level {}: bring {item} -- имени нет в item_sets.txt, скан не состоялся",
+                self.level_name
+            );
+            return false;
+        };
+        crate::logic::bring::finder_ok(&checks, self.purse.amount(), |wanted| {
+            self.body_numbers()
+                .filter_map(|number| self.try_body(number))
+                .filter(|body| squad::side_of(&body.team) == TargetSide::Player)
+                .any(|body| {
+                    body.inventory
+                        .iter_items()
+                        .any(|(_, thing)| crate::logic::bring::carried_matches(thing, wanted))
+                })
+        })
     }
 
-    /// ⭐ **N5.** ≙ `ThingsTaker` (`sub_628FA0`): первое совпадение имени в хранилищах стороны
-    /// игрока, слот освобождается, предмет уничтожается (`sub_51F670` + слот 0).
+    /// ⭐ **N5/KDR-77.** ≙ `ThingsTaker` (`sub_628DF0` → `sub_628FA0`): исполнить набор БЕЗУСЛОВНО,
+    /// по порядку строки (`sub_6294e7`: у Taker-акта нет ни суммы, ни флага): вещевой токен
+    /// изымает ПЕРВЫЙ матч из хранилищ стороны игрока (`sub_51F670` + уничтожение), `money(N)`
+    /// вычитает сумму из кошелька — изъятие ЧАСТИЧНОЕ (`sub_628CE0: sub_52BCE0() - N →
+    /// sub_52F9E0`; выключатель денег гейтит только запись, [`Purse::set`]).
     fn take_from_squad(&mut self, item: &str) -> bool {
-        let numbers = self.body_numbers().collect::<Vec<_>>();
-        for number in numbers {
-            let Some(body) = self.try_body(number) else {
-                continue;
-            };
-            if squad::side_of(&body.team) != TargetSide::Player {
-                continue;
-            }
-            let slot = body
-                .inventory
-                .iter_items()
-                .find(|(_, thing)| thing.sys_name() == Some(item))
-                .map(|(slot, _)| slot);
-            let Some(slot) = slot else { continue };
-            if let Some(body) = self.try_body_mut(number) {
-                if body.inventory.take(slot).is_some() {
-                    return true;
+        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
+            return false;
+        };
+        let mut took_any = false;
+        for check in checks {
+            match check {
+                crate::logic::bring::CarryCheck::Money(amount) => {
+                    // Знаковое вычитание, как в оригинале (`sub eax, [arg]`): уйти в минус
+                    // кошелёк не мешает — Finder не даёт вопроса при нехватке.
+                    let before = self.purse.amount();
+                    self.purse.set(before.wrapping_sub(amount));
+                    took_any = true;
+                }
+                crate::logic::bring::CarryCheck::Thing(wanted) => {
+                    took_any |= self.take_thing_from_squad(&wanted);
                 }
             }
         }
-        false
+        took_any
     }
 
     /// ⭐ **N5.** ≙ `sub_550A90(sub_5230E0("qqs_want_give_item"))` внутри `sub_629330`:
@@ -24598,6 +24618,147 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ⭐ **E1** ≙ уборка после возврата из вложенного цикла.
     fn say_finish(&mut self) {
         self.finish_say_window();
+    }
+}
+
+/// Хелперы и порт-онли швы bring-тракта KDR-77: методы [`GameScene`] (не [`ScriptWorld`]),
+/// потому что их зовут только сцена и приёмка.
+impl GameScene {
+    /// Изъять ОДИН экземпляр вида+имени (`sub_628FA0`: первое совпадение — слот освобождается,
+    /// предмет уничтожается). Порядок тел — порядок реестра сущностей оригинала.
+    fn take_thing_from_squad(&mut self, wanted: &crate::logic::carried::Carried) -> bool {
+        let numbers = self.body_numbers().collect::<Vec<_>>();
+        for number in numbers {
+            let Some(body) = self.try_body(number) else {
+                continue;
+            };
+            if squad::side_of(&body.team) != TargetSide::Player {
+                continue;
+            }
+            let slot = body
+                .inventory
+                .iter_items()
+                .find(|(_, thing)| crate::logic::bring::carried_matches(thing, wanted))
+                .map(|(slot, _)| slot);
+            let Some(slot) = slot else { continue };
+            if let Some(body) = self.try_body_mut(number) {
+                if body.inventory.take(slot).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// ⭐ **KDR-77, порт-онли.** Сколько предметов набора `item` несёт сторона игрока — шов
+    /// приёмки bring-тракта: у ключей и денег `sys_name` нет
+    /// ([`crate::logic::carried::Carried::sys_name`]), поэтому «сосчитать по имени» нельзя, а
+    /// сценариям и тестам надо видеть и ключ, и деньги набора.
+    #[doc(hidden)]
+    pub fn debug_set_carried_count(&self, item: &str) -> usize {
+        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
+            return 0;
+        };
+        let carried = |wanted: &crate::logic::carried::Carried| -> bool {
+            self.body_numbers()
+                .filter_map(|number| self.try_body(number))
+                .filter(|body| squad::side_of(&body.team) == TargetSide::Player)
+                .any(|body| {
+                    body.inventory
+                        .iter_items()
+                        .any(|(_, thing)| crate::logic::bring::carried_matches(thing, wanted))
+                })
+        };
+        checks
+            .iter()
+            .filter(|check| match check {
+                crate::logic::bring::CarryCheck::Money(_) => false,
+                crate::logic::bring::CarryCheck::Thing(wanted) => carried(wanted),
+            })
+            .count()
+    }
+
+    /// ⭐ **KDR-77, порт-онли.** Кошелёк отряда (`dword_70FBAC`, [`crate::logic::trade::Purse`])
+    /// — что показывает виджет `money`. Деньги набора bring живут здесь же, поэтому приёмке
+    /// нужно видеть счётчик напрямую.
+    #[doc(hidden)]
+    pub fn debug_money(&self) -> i32 {
+        self.purse.amount()
+    }
+
+    /// ⭐ **KDR-77, порт-онли шов выдачи.** Положить предметы НАБОРА `item_sets.txt`: вещи — в
+    /// рюкзак тела игрока (та же «неустановленная полка», что у [`Self::give`]), `money(N)` — в
+    /// кошелёк отряда (деньги в оригинале — счётчик, §5 спеки KDR-77).
+    ///
+    /// ⚠️ Дверь приёмки, а не путь игры: настоящий `give` — тот же разрешитель имён, что и у
+    /// bring-скана, с приёмником `StoreBoxAcceptor` (док [`Self::give`] выше) — территория
+    /// KDR-75 и долг C4. Пока читы не слиты, сценариям и тестам нужен способ положить
+    /// ключ/деньги, которых в пяти таблицах предметов нет.
+    #[doc(hidden)]
+    pub fn debug_give_set(&mut self, item: &str) -> bool {
+        let to = self
+            .player_body()
+            .and_then(|index| Some(self.try_body(index)?.sys_name.clone()));
+        self.debug_give_set_to(item, to.as_deref())
+    }
+
+    /// ⭐ **KDR-77, порт-онли шов выдачи**: то же, но адресату служит тело с этим `sys_name`
+    /// (на картах без отряда носителем в приёмке бывает местный житель).
+    #[doc(hidden)]
+    pub fn debug_give_set_to(&mut self, item: &str, to: Option<&str>) -> bool {
+        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
+            eprintln!(
+                "kdr level {}: debug_give_set({item}) -- имени нет в item_sets.txt",
+                self.level_name
+            );
+            return false;
+        };
+        let target = to.and_then(|name| self.body_by_sys_name(name));
+        let mut given_any = false;
+        for check in checks {
+            match check {
+                crate::logic::bring::CarryCheck::Money(amount) => {
+                    let before = self.purse.amount();
+                    self.purse.set(before.saturating_add(amount));
+                    eprintln!(
+                        "kdr level {}: debug_give_set({item}) -- кошелёк {before} -> {}",
+                        self.level_name,
+                        self.purse.amount()
+                    );
+                    given_any = true;
+                }
+                crate::logic::bring::CarryCheck::Thing(thing) => {
+                    let Some(index) = target else {
+                        eprintln!(
+                            "kdr level {}: debug_give_set({item}) -- тела игрока нет",
+                            self.level_name
+                        );
+                        continue;
+                    };
+                    let Some(placement) = self.try_body_mut(index) else {
+                        continue;
+                    };
+                    let owner = placement.sys_name.clone();
+                    match placement
+                        .inventory
+                        .insert(crate::logic::death::Group::Backpack, thing)
+                    {
+                        Ok(slot) => {
+                            eprintln!(
+                                "kdr level {}: debug_give_set({item}) -> {owner}, рюкзак, слот {slot}",
+                                self.level_name
+                            );
+                            given_any = true;
+                        }
+                        Err(_) => eprintln!(
+                            "kdr level {}: debug_give_set({item}) -> {owner}: рюкзак отказал",
+                            self.level_name
+                        ),
+                    }
+                }
+            }
+        }
+        given_any
     }
 }
 
@@ -26675,9 +26836,15 @@ struct PopulationAssembly {
     /// keeps a `sys_name` (`crate::logic::carried`), and resolving one back to a record needs the
     /// tables alive for the whole level -- they used to die with this function.
     item_tables: ItemTables,
+<<<<<<< HEAD
     /// ⭐ KDR-76: `item_sets.txt` этого захода, handed up рядом с `item_tables` -- хранилище
     /// контейнера резолвится через него уже ПОСЛЕ загрузки (см. [`Self::use_object_at_cursor`]).
     item_sets: ItemSets,
+=======
+    /// ⭐ KDR-77: `item_sets.txt` этого захода, поднятый в сцену по той же причине, что
+    /// [`Self::item_tables`]: скан носительства bring-квеста разрешает имя набора живьём.
+    item_sets: crate::logic::item_sets::ItemSets,
+>>>>>>> wt/kdr77
     /// ⭐ KDR-9: пороги уровней этого захода (`Scripts/Logic/levelups.txt`), с которыми
     /// созданы все компоненты опыта расстановки; сцена держит их для последующих начислений.
     level_thresholds: crate::logic::experience::LevelThresholds,
@@ -26939,7 +27106,11 @@ fn load_population(
         unit_inv: None,
         stance_pools: Vec::new(),
         item_tables: ItemTables::default(),
+<<<<<<< HEAD
         item_sets: ItemSets::default(),
+=======
+        item_sets: crate::logic::item_sets::ItemSets::default(),
+>>>>>>> wt/kdr77
         level_thresholds: crate::logic::experience::LevelThresholds::parse(b"0")
             .expect("порог 0 читается"),
         prop_kinds: BTreeMap::new(),

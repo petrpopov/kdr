@@ -164,6 +164,17 @@ fn dismiss_chatter(scene: &mut GameScene) {
     frames(scene, 2);
 }
 
+/// Дать скрипту доиграть: реплики закрываются, очередь опустевает (приём trade-теста).
+fn settle_script(scene: &mut GameScene) {
+    for _ in 0..2000 {
+        if !scene.script_leads_the_game() {
+            return;
+        }
+        scene.debug_dismiss_line();
+        scene.debug_pump_campaign(Duration::from_millis(50));
+    }
+}
+
 /// Один разговор с получателем: подход + прокачка.
 fn talk_to(scene: &mut GameScene, target: usize) {
     assert!(scene.debug_use_body(target), "подход обязан начаться");
@@ -178,7 +189,7 @@ counter bring_started = 0.
 strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & give(k52).
 quest bring_me =
 \tdepends_on\t:\tbring_started = 1;
-\ttask\t\t:\tbring(k52,bartolomiu);
+\ttask\t\t:\tbring(k52_normal,bartolomiu);
 \tend_task\t:\ttalk(bartolomiu);
 \tholder\t\t:\tbartolomiu;
 \ton success\t:\texp(1000);
@@ -292,7 +303,7 @@ counter bring_started = 0.
 strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started).
 quest bring_me =
 \tdepends_on\t:\tbring_started = 1;
-\ttask\t\t:\tbring(k52,bartolomiu);
+\ttask\t\t:\tbring(k52_normal,bartolomiu);
 \tend_task\t:\ttalk(bartolomiu);
 \tholder\t\t:\tbartolomiu;
 \ton success\t:\texp(1000);
@@ -334,14 +345,14 @@ strigger t1 = on_talk(bartolomiu) & bring_c1 = 0 : inc(bring_c1) & give(k52).
 strigger t2 = on_talk(bartolomiu) & bring_c2 = 0 : inc(bring_c2).
 quest q1 =
 \tdepends_on\t:\tbring_c1 = 1;
-\ttask\t\t:\tbring(k52,bartolomiu);
+\ttask\t\t:\tbring(k52_normal,bartolomiu);
 \tend_task\t:\ttalk(bartolomiu);
 \tholder\t\t:\tbartolomiu;
 \ton success\t:\texp(100);
 .
 quest q2 =
 \tdepends_on\t:\tbring_c2 = 1;
-\ttask\t\t:\tbring(k16,bartolomiu);
+\ttask\t\t:\tbring(k16_normal,bartolomiu);
 \tend_task\t:\ttalk(bartolomiu);
 \tholder\t\t:\tbartolomiu;
 \ton success\t:\texp(100);
@@ -394,5 +405,356 @@ quest q2 =
         squad_experience(&scene),
         experience_before,
         "`on success` незакрытого квеста не срабатывает"
+    );
+}
+
+// =====================================================================================
+// ⭐ KDR-77: имя в bring() — имя НАБОРА item_sets.txt. Разведка:
+// docs/superpowers/specs/2026-09-04-kdr77-bring-item-set-carry-and-take.md —
+// money(N) — КОШЕЛЁК отряда (сравнение суммы, изъятие частичное, sub_628CB0/sub_628CE0),
+// key(name) — ключ с ИМЕНЕМ-ИЗ-ВЫЗОВА (toshi_case ищет ключ `case`), вопрос гейтится
+// флагом Finder-акта ([ДИЗ 0x6293e8]).
+// =====================================================================================
+
+/// Кампания живого квеста `samlee___0` (`_samlee.act:22`: `task : bring(money500,samlee)`,
+/// перенос на `h_house`): выдача квеста тем же разговором кладёт в кошелёк 500 триггером
+/// `money(500)` — настоящим актом кошелька (`sub_52C360`, порт — [`ScriptWorld::give_money`]).
+const SAMLEE_MONEY: &str = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & money(500).
+quest bring_money =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(money500,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(100);
+.
+";
+
+/// «Да» на вопрос сдаёт РОВНО сумму набора: кошелёк 600 -> 100, квест тем же разговором
+/// доходит до Completed. Изъятие денег частичное (`sub_628CE0: sub_52BCE0() - N`).
+#[test]
+fn bring_money500_says_yes_and_the_purse_loses_exactly_the_set_amount() {
+    let Some(mut scene) = level(SAMLEE_MONEY) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+
+    // Разговор 1: квест выдан, кошелёк = 100 (старт) + 500 (триггер) = 600.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(quest_state("bring_money"), Some(QuestState::Started));
+    assert_eq!(scene.debug_money(), 600, "старт 100 + money(500) триггера");
+
+    // Разговор 2: кошелёк >= суммы набора -- вопрос, «да».
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(
+        scene.debug_bring_question_pending(),
+        "несём money500 (кошелёк 600 >= 500) -- вопрос обязан подняться"
+    );
+    press(&mut scene, KeyCode::KeyY);
+    frames(&mut scene, 8);
+
+    assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
+    assert_eq!(
+        quest_state("bring_money"),
+        Some(QuestState::Completed),
+        "«да» доводит bring-money квест до Completed тем же разговором"
+    );
+    assert_eq!(
+        scene.debug_money(),
+        100,
+        "изъятие money-набора ЧАСТИЧНОЕ: с кошелька снята ровно сумма набора (500)"
+    );
+}
+
+/// Кошелёк меньше суммы набора -- несчит: вопроса нет, квест стоит
+/// (`sub_628CB0`: `ok = сумма <= наличные`, знаковое сравнение).
+#[test]
+fn bring_money_without_enough_in_the_purse_does_not_ask() {
+    let source = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & money(300).
+quest bring_money =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(money500,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(100);
+.
+";
+    let Some(mut scene) = level(source) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(quest_state("bring_money"), Some(QuestState::Started));
+    assert_eq!(scene.debug_money(), 400, "старт 100 + money(300)");
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 8);
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "400 < 500 -- Finder отвечает «не несём», вопроса быть не должно"
+    );
+    assert_eq!(quest_state("bring_money"), Some(QuestState::Started));
+}
+
+/// `bring(notebook,…)` при `item_sets.txt: notebook key(notebook)`: ключ в отряде -- вопрос,
+/// «да» -- ключ уходит из инвентаря, квест закрывается. До KDR-77 этот путь не работал вовсе:
+/// у ключей нет `sys_name`, и старый скан их не видел.
+#[test]
+fn bring_notebook_closes_when_the_squad_carries_the_key() {
+    let source = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started).
+quest bring_notebook =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(notebook,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(100);
+.
+";
+    let Some(mut scene) = level(source) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(quest_state("bring_notebook"), Some(QuestState::Started));
+    assert_eq!(
+        scene.debug_set_carried_count("notebook"),
+        0,
+        "ключ ещё не выдан"
+    );
+
+    // Выдача ключа швом `debug_give_set`: набор `notebook` = `key(notebook)`.
+    assert!(
+        scene.debug_give_set("notebook"),
+        "набор notebook обязан выдать ключ"
+    );
+    assert_eq!(
+        scene.debug_set_carried_count("notebook"),
+        1,
+        "ключ в отряде -- считчик sees key(notebook)"
+    );
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(
+        scene.debug_bring_question_pending(),
+        "несём ключ notebook -- вопрос обязан подняться"
+    );
+    press(&mut scene, KeyCode::KeyY);
+    frames(&mut scene, 8);
+
+    assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
+    assert_eq!(
+        quest_state("bring_notebook"),
+        Some(QuestState::Completed),
+        "ключ -- предмет: сдача закрывает квест"
+    );
+    assert_eq!(
+        scene.debug_set_carried_count("notebook"),
+        0,
+        "ThingsTaker изымает ключ: в отряде его остаться не должно"
+    );
+}
+
+/// Имя ключа — из ВЫЗОВА скрипта, не из имени набора: [ДАН] `item_sets.txt:216`
+/// `item_sets.txt:216`: `toshi_case` -> `key(case)`. Квест `bring(toshi_case,…)` обязан
+/// закрыться ключом `case`.
+#[test]
+fn bring_toshi_case_matches_the_key_the_set_calls_case() {
+    let source = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started).
+quest bring_case =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(toshi_case,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(100);
+.
+";
+    let Some(mut scene) = level(source) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(quest_state("bring_case"), Some(QuestState::Started));
+
+    // Набор toshi_case кладёт ключ `case` (это видно и счётчику набора).
+    assert!(scene.debug_give_set("toshi_case"));
+    assert_eq!(scene.debug_set_carried_count("toshi_case"), 1);
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(
+        scene.debug_bring_question_pending(),
+        "ключ `case` (имя из вызова key(case)) обязан считаться носимым за toshi_case"
+    );
+    press(&mut scene, KeyCode::KeyY);
+    frames(&mut scene, 8);
+    assert_eq!(quest_state("bring_case"), Some(QuestState::Completed));
+}
+
+/// ⭐ Живая проверка: настоящая кампания (все `Scripts/acts/*.act`) и настоящая карта
+/// `club_out`, где стоит mary (`Scripts/Spawn/club_out.txt:37`). Настоящий квест
+/// `crazy_mary_1 = bring(k52_normal,mary)` (`_mary.act`) закрывается тем же разговором
+/// после «да», предмет-набор уходит, `on success` раздаёт 1000 опыта.
+#[test]
+fn live_mary_quest_closes_with_a_set_item_on_club_out() {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return;
+    }
+    runtime::reset();
+    let assets = Rc::new(Assets::new(base));
+    // Настоящие .act-файлы игры, а не подставленный источник: квест crazy_mary_1 живёт
+    // в _mary.act.
+    runtime::install(PolRuntime::load(&assets));
+    let options = kdgame::level::scene::DebugOptions {
+        possess_any: true,
+        sandbox: true,
+        ..kdgame::level::scene::DebugOptions::default()
+    };
+    let Ok(mut scene) = GameScene::load_debug(
+        assets,
+        "club_out",
+        &options,
+        &kdgame::core::config::SystemConfig::default(),
+    ) else {
+        return;
+    };
+    let Some(target) = scene
+        .bodies()
+        .find(|(_, body)| body.sys_name == "mary")
+        .map(|(number, _)| number)
+    else {
+        return;
+    };
+    // Стартовые акты china_town (`_job.act`: join_call и `run(player,…)`) держат ввод: движение
+    // в headless само не доигрывает, реплики ждут игрока -- добиваем и то, и другое, иначе
+    // разговор с samlee не начнётся вовсе.
+    walk_and_pump(&mut scene);
+    settle_script(&mut scene);
+
+    // Ходок: любое живое тело с балансом хода, от которого samlee достижим волной; ставим его
+    // вплотную (`debug_stand_beside` -- волна `sub_56DA70`) и зовём: маршрут пустой, визитор
+    // срабатывает сразу (приём trade-теста и сценария KDR-72).
+    let candidates: Vec<usize> = scene
+        .bodies()
+        .filter(|(index, body)| {
+            *index != target
+                && body.section == kdgame::logic::spawn::Section::People
+                && !body.is_gone()
+                && body.movement.is_some()
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let mut walker = None;
+    for index in candidates {
+        if scene.debug_select(index) && scene.debug_stand_beside(index, target) {
+            walker = Some(index);
+            break;
+        }
+    }
+    let Some(walker) = walker else {
+        panic!("ни от одного тела samlee не достижим волной -- не с кем ходить на разговор");
+    };
+
+    // Разговор 1: samlee выдаёт ОБА квеста (один триггер inc'ает оба счётчика). Первое
+    // использование торговца может отдать случайную реплику вместо квеста --
+    // зовём, пока квест не выдан (приём trade-теста: досмотреть и кликнуть ещё раз).
+    for _ in 0..3 {
+        if !scene.debug_use_body(target) {
+            break;
+        }
+        walk_and_pump(&mut scene);
+        dismiss_chatter(&mut scene);
+        frames(&mut scene, 6);
+        if quest_state("samlee___0") == Some(QuestState::Started) {
+            break;
+        }
+    }
+    assert_eq!(
+        quest_state("crazy_mary_1"),
+        Some(QuestState::Started),
+        "[ДАН] _mary.act: crazy_mary_1 выдан первым разговором с mary"
+    );
+    let experience_before = squad_experience(&scene);
+
+    // Выдаём предмет набором k52_normal (item_sets.txt: weapon(k52,...) -> оружие `k52`)
+    // ходоку -- на club_out отряда нет, носит местный.
+    let carrier = scene.body(walker).sys_name.clone();
+    // Скан оригинала идёт по сущностям СТОРОНЫ ИГРОКА (фильтр [акт+4] = 4, [ДИЗ 0x535305]),
+    // поэтому носитель обязан быть в отряде -- вербуем тем же швом, каким вербует оригинал
+    // ([ДИЗ 0x528A3C], приём сценария kdr8_exit).
+    assert!(
+        scene.debug_set_body_team(walker, kdgame::logic::registry::TEAM_PLAYER_SQUAD),
+        "ходок обязан вербоваться в отряд"
+    );
+    assert!(
+        scene.debug_give_set_to("k52_normal", Some(&carrier)),
+        "набор k52_normal обязан выдать оружие k52"
+    );
+    assert_eq!(scene.debug_set_carried_count("k52_normal"), 1);
+
+    // Разговор 2: вопрос по k52_normal, «да» -- crazy_mary_1 закрывается этим же разговором.
+    assert!(scene.debug_use_body(target));
+    walk_and_pump(&mut scene);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 6);
+    assert!(
+        scene.debug_bring_question_pending(),
+        "несём weapon(k52) -- вопрос по crazy_mary_1 обязан подняться"
+    );
+    press(&mut scene, KeyCode::KeyY);
+    frames(&mut scene, 10);
+    // `on success` начинается с say -- реплика успеха ждёт игрока и держит хвост актов
+    // (exp(1000) и give) в очереди; закрываем и даём доиграть.
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 30);
+    assert_eq!(
+        quest_state("crazy_mary_1"),
+        Some(QuestState::Completed),
+        "живой квест crazy_mary_1 закрыт сдачей k52_normal"
+    );
+    assert_eq!(
+        scene.debug_set_carried_count("k52_normal"),
+        0,
+        "ThingsTaker изымает оружие: в отряде его остаться не должно"
+    );
+    assert!(
+        squad_experience(&scene) > experience_before,
+        "[ДАН] _mary.act: `on success : exp(1000)` обязан сработать"
     );
 }
