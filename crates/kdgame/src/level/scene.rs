@@ -3711,7 +3711,7 @@ impl GameScene {
         // why this must not be redone on every `grid_overlay_layers` call.
         let mut sealed_grid = grid.clone().map(SealedGrid::seal);
         // Built off the SEALED grid, since that is the table a door's edge writes land in.
-        let level_doors = sealed_grid
+        let mut level_doors = sealed_grid
             .as_ref()
             .map_or_else(doors::Doors::default, |sealed| {
                 doors::Doors::from_grid(sealed)
@@ -3723,6 +3723,15 @@ impl GameScene {
         // the port walked squads through closed doors and parked drones under garbage bins.
         if let Some(sealed) = sealed_grid.as_mut() {
             level_doors.seal_all(sealed.door_edges_mut());
+        }
+        // ⭐ KDR-90: длительности клипов дверей — из дорожек ключей записей объектов
+        // ([ДАН], `docs/audit/recon-door-animation.md`, прибавка 2026-09-05). Детали одной
+        // двери — это placements с одним `Name`; оригинал берёт максимум по деталям
+        // (`sub_426740`, `cmovbe` в цикле) — `max_clip_seconds` делает то же.
+        for placement in &document.object_placements {
+            if let Some(name) = placement.name() {
+                level_doors.max_clip_seconds(name, placement.anim_seconds);
+            }
         }
         // The squad this scene ends up with: the SAME one it was handed, if any (never re-formed --
         // `GameScene::squad`'s own doc), or an empty one when there is no grid at all to form or
@@ -4887,6 +4896,20 @@ impl GameScene {
         self.doors
             .get(&name.to_ascii_lowercase())
             .is_some_and(|door| door.open)
+    }
+
+    /// ⭐ KDR-90 test/capture seam: состояние двери — `(открыта, едет)`. «Едет» — предикат
+    /// занятости `UseActivity::Update` оригинала (адрес и разбор —
+    /// `docs/audit/recon-door-animation.md`, §3: занят, пока дедлайн строго больше
+    /// игрового времени), в самый момент дедлайна уже `false`. Сам `UseActivity`
+    /// портом не воспроизведён (M8) — шов занимает только его предикат.
+    #[must_use]
+    pub fn debug_door_state(&self, name: &str) -> Option<(bool, bool)> {
+        let open = self
+            .doors
+            .get(&name.to_ascii_lowercase())
+            .map(|door| door.open)?;
+        Some((open, self.doors.moving(name, self.clock_seconds)))
     }
 
     /// Test/capture seam: the pixel size of a loaded interface picture, or `None` if the resources
@@ -18189,7 +18212,10 @@ impl GameScene {
         // china_town.grid отсутствует) флипать нечего -- это не отказ: вскрытие уже случилось
         // (у оригинала его Completion и не содержит бита флипа, маска `0xC0803` против
         // `0x28083` у двери, [ПСК]).
-        let Some(open) = doors.toggle(&name, grid) else {
+        // ⭐ KDR-90: часы идут в toggle третьим аргументом — дедлайн движения
+        // (`UseActivity` оригинала держит именно его, [ДИЗ 0x5BB4CF]).
+        let now = self.clock_seconds;
+        let Some(open) = doors.toggle(&name, grid, now) else {
             eprintln!(
                 "kdr level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
                  opening itself already happened (KDR-76)"
@@ -18199,6 +18225,11 @@ impl GameScene {
             }
             return true;
         };
+        let move_seconds = doors
+            .get(&name.to_ascii_lowercase())
+            .map_or(0.0, |door| door.clip_seconds)
+            + doors::MOVE_TAIL_SECONDS;
+        let actor_number = *selected;
         let centre = grid.hex(x, y).map(|hex| hex.center);
         *grid_overlay_dirty = true;
         eprintln!(
@@ -18223,6 +18254,16 @@ impl GameScene {
         // The move-range overlay was flooded against a world where that door was the other way
         // round -- the same invalidation the throw path does after a blast moves the walls.
         self.anchored_overlay = None;
+        // ⭐ KDR-90: телеметрия headless-прогона — дверь поехала. Дедлайн окна =
+        // `клип + 0.2` ([ДИЗ 0x426740..0x4267E8], константа [ДАН 0x6833C0]); держит его
+        // UseActivity ([ДИЗ 0x5BB4CF]) — здесь только записываем. Числа сняты с заёмов
+        // заранее: `note_trace` берёт `&mut self` целиком.
+        self.note_trace(
+            "door",
+            actor_number,
+            None,
+            format!("name={name} open={open} move_seconds={move_seconds:.3}"),
+        );
         // ⭐ A5: `on_use(<object>[, <who>])`. Here rather than at the top of the function, because
         // every early return above is a use that did NOT happen -- no object under the cursor, the
         // object is not usable, the lock refused the key. The original's bus message `kind = 2` is
@@ -24620,44 +24661,49 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ≙ `PoL::DoorAct::start` `0x62FFA0`: find the level object, check it carries the door
     /// property, move it, and take the DURATION back from the door itself.
     ///
-    /// ⚠️ **The duration is `0.0` here, for a door that was found as well as for one that was not.**
-    /// The original's number is `t = sub_4367F0(obj, …) − now`, the max blend over the door's
-    /// joints; `sub_4367F0` has not been read by any recon pass, this port has neither door
-    /// animation nor the `UseActivity` that waits on one, and inventing a number is prohibition 1.
-    /// So the act finishes on its first `update`, which is exactly what the original does for a door
-    /// it cannot find. Already recorded for [`crate::logic::doors::Doors::toggle`].
-    ///
-    /// `open` is the act's own flag (`open` = the `1.0f` branch, `close` = the `0.0f` one), and a
-    /// door already in the asked-for state is left alone: [`Doors::toggle`](crate::logic::doors::Doors::toggle)
-    /// INVERTS, so calling it on an open door for `open(X)` would shut it.
+    /// ⭐ KDR-90: длительность теперь та же, что у оригинала — `возврат SetOpen − t`
+    /// ([ДИЗ 0x62FFA0: `+24 = v9 - v8`]), где возврат = `max(длительность_детали × Δфазы)
+    /// + t + 0.2` ([ДИЗ 0x426740..0x4267E8], константа [ДАН 0x6833C0]; длительность детали —
+    /// из дорожек `.mllev`, [ДАН]). Скрипт зовёт СЛОТ 4 (`SetOpen`, `sub_426670`), а не
+    /// Toggle: состояние ставится ЯВНО (`bool = фаза > 0.5`), поэтому дверь, уже стоящая в
+    /// просимом состоянии, не инвертируется — она едет ноль фазы и хвостовые `0.2`
+    /// (у оригинала `sub_426BD0` при `|target − phase| < 0.001` движение не заводит).
+    /// Неизвестное имя — `0.0`: у оригинала `+24` остаётся нулём конструктора, и акт
+    /// кончается на первом же `update`.
     fn door(&mut self, name: &str, open: bool) -> f32 {
         let key = name.to_ascii_lowercase();
         let Some(grid) = self.grid.as_mut() else {
             eprintln!("kdr level {}: {name}: no grid, no doors", self.level_name);
             return 0.0;
         };
-        match self.doors.get(&key).map(|door| door.open) {
-            None => eprintln!(
+        let now = self.clock_seconds;
+        let Some(seconds) = self.doors.set_open(&key, grid, open, now) else {
+            eprintln!(
                 "kdr level {}: {}({name}) -- no such door on this map",
                 self.level_name,
                 if open { "open" } else { "close" }
-            ),
-            Some(state) if state == open => eprintln!(
-                "kdr level {}: {}({name}) -- already {}",
-                self.level_name,
-                if open { "open" } else { "close" },
-                if open { "open" } else { "shut" }
-            ),
-            Some(_) => {
-                self.doors.toggle(&key, grid);
-                eprintln!(
-                    "kdr level {}: {}({name}) -- done",
-                    self.level_name,
-                    if open { "open" } else { "close" }
-                );
+            );
+            return 0.0;
+        };
+        eprintln!(
+            "kdr level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
+            self.level_name,
+            if open { "open" } else { "close" },
+            if seconds > doors::MOVE_TAIL_SECONDS {
+                "moving"
+            } else {
+                "already in place, tail only"
             }
-        }
-        0.0
+        );
+        // ⭐ KDR-90: телеметрия headless-прогона — скриптовая дверь поехала (или уже
+        // стояла в просимом состоянии). Актёра у акта нет, `actor` пустой.
+        self.note_trace(
+            "door",
+            None,
+            None,
+            format!("name={key} open={open} move_seconds={seconds:.3}"),
+        );
+        seconds
     }
 
     /// The divisor of `exp(N)` — see [`GameScene::experience_recipients`].
@@ -32490,6 +32536,7 @@ mod tests {
                 path: "root/general/floors/floor1/object/StaticObj".into(),
                 shared_mesh_index: 0,
                 world: placement_world,
+                anim_seconds: 0.0,
                 properties: vec![],
             }],
             basis: None,

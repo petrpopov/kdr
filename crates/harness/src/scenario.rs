@@ -236,6 +236,15 @@ pub enum Cond {
     /// ⭐ KDR-89: `grid on|off` — слой тактических меток, которым порт замещает конусы
     /// обзора L ([`kdgame::level::scene::GameScene::debug_grid_overlay_visible`]).
     Grid(bool),
+    /// ⭐ KDR-90: `door <имя> <open|shut|moving> [no]` — состояние двери карты
+    /// ([`kdgame::level::scene::GameScene::debug_door_state`]). `open`/`shut` — флаг
+    /// состояния; `moving` — окно движения (дедлайн `клип + 0.2` из возврата
+    /// `DoorProperty::Toggle`, [ДИЗ 0x426740]); `no` после `moving` — окно уже закрылось.
+    Door {
+        name: String,
+        open: Option<bool>,
+        moving: Option<bool>,
+    },
 }
 
 /// ⭐ KDR-88: что ждать от курсора drag&drop ([`Cond::Held`]).
@@ -879,6 +888,36 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 "после exit_question жду `no` или ничего, а не `{other}`"
             )),
         },
+        // ⭐ KDR-90: `door <имя> <open|shut|moving> [no]`.
+        "door" => {
+            let name = tokens
+                .get(1)
+                .cloned()
+                .ok_or("door жду с именем двери и состоянием (open|shut|moving)")?;
+            // review KDR-90: съеденное — точное число токенов условия, а не
+            // `tokens.len().min(4)`: на `door X open timeout 600` то выражение
+            // проглатывало `timeout` и оставляло `parse_timeout_flag` голый `600`.
+            let (open, moving, used) = match tokens.get(2).map(String::as_str) {
+                Some("open") => (Some(true), None, 3),
+                Some("shut") => (Some(false), None, 3),
+                Some("moving") => match tokens.get(3).map(String::as_str) {
+                    None => (None, Some(true), 3),
+                    Some("no") => (None, Some(false), 4),
+                    Some(other) => {
+                        return Err(format!(
+                            "после `door … moving` жду `no` или ничего, а не `{other}`"
+                        ))
+                    }
+                },
+                Some(other) => {
+                    return Err(format!(
+                        "после door <имя> жду open|shut|moving, а не `{other}`"
+                    ))
+                }
+                None => return Err("door жду с состоянием (open|shut|moving)".to_owned()),
+            };
+            Ok((Cond::Door { name, open, moving }, used))
+        }
         "game_ended" => match tokens.get(1).map(String::as_str) {
             None => Ok((
                 Cond::GameEnded {

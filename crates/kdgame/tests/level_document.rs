@@ -206,7 +206,22 @@ fn placement_payload(
     for value in world {
         writer.write_bytes(&value.to_le_bytes());
     }
-    writer.write_bytes(&vec![0xA5; tail]);
+    // ⭐ KDR-90: сразу за матрицей в записи лежит инлайновая `KeyAnimation` ([ДАН],
+    // прибавка в docs/audit/recon-door-animation.md); минимальный хвост (44 байта) -- это
+    // она пустая (по одному нулевому ключу на дорожку). `tail` -- байты хвоста ВМЕСТЕ с ней;
+    // недостающее до 44 -- обрезанная анимация, лишнее -- наполнитель.
+    let anim = [
+        1u8, 0, 0, 0, // nTrans = 1
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // TransKey { t = 0.0, pos = 0 }
+        1, 0, 0, 0, // nAngles = 1
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, // AngleKey { t = 0.0, quat }
+    ];
+    let take = tail.min(anim.len());
+    writer.write_bytes(&anim[..take]);
+    if tail > anim.len() {
+        writer.write_bytes(&vec![0xA5; tail - anim.len()]);
+    }
     writer.into_bytes()
 }
 

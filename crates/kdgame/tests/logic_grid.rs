@@ -409,7 +409,7 @@ fn a_used_door_gives_h_house_its_map_back() {
         "Door05 is in the registry, and its .mllev carries `use uo_wooddoor`"
     );
     assert_eq!(
-        doors.toggle("Door05", sealed.door_edges_mut()),
+        doors.toggle("Door05", sealed.door_edges_mut(), 0.0),
         Some(true),
         "the object is registered, so the toggle lands"
     );
@@ -422,13 +422,19 @@ fn a_used_door_gives_h_house_its_map_back() {
     );
 
     // The difference from `force_open` that has to survive: no latch, and it closes again.
-    assert_eq!(doors.toggle("door05", sealed.door_edges_mut()), Some(false));
+    assert_eq!(
+        doors.toggle("door05", sealed.door_edges_mut(), 0.0),
+        Some(false)
+    );
     assert_eq!(
         reachable(&sealed),
         shut,
         "shutting it again puts the map back exactly where the post-load pass left it"
     );
-    assert_eq!(doors.toggle("DOOR05", sealed.door_edges_mut()), Some(true));
+    assert_eq!(
+        doors.toggle("DOOR05", sealed.door_edges_mut(), 0.0),
+        Some(true)
+    );
     assert_eq!(reachable(&sealed), opened, "and it opens a second time");
     assert_eq!(
         doors.get("door05").map(|door| door.forced),
