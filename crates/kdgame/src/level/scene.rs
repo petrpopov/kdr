@@ -3297,6 +3297,18 @@ impl DebugOptions {
 /// числа `loadprogress.txt` не знает вовсе и знать не должен.
 pub type LoadProgressSink<'a> = &'a mut dyn FnMut(LoadStage, f32);
 
+/// Чем кончилась разрядка ([`GameScene::unload_selected_weapon`], ≙ `sub_5B2CF0`) —
+/// журнал, ушедший на курсор drag&drop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeaponUnload {
+    /// Слот инвентаря, где лежал ствол (группа рук).
+    pub weapon_slot: usize,
+    /// Патрон вынутого журнала (`sys_name` из `ammunition.txt`).
+    pub ammo: String,
+    /// Сколько патронов было в журнале.
+    pub rounds: i32,
+}
+
 impl GameScene {
     /// Reads and validates the data-selected start level without inventing a fallback map.
     pub fn start_level(assets: &Assets) -> Result<String, AssetError> {
@@ -10352,6 +10364,24 @@ impl GameScene {
             self.open_screen(GameScreenState::None);
             return;
         }
+        if screen == "InventoryScreen" {
+            // ⭐ KDR-88: кнопка «Разрядить» (`is_tip_unload`) ≙ команда 1 контроллера
+            // инвентаря (`sub_58A560` case 1 -> `sub_5B2CF0`): журнал оружия из группы рук
+            // встаёт на курсор drag&drop. Привязка кнопки к команде у оригинала доказана
+            // согласованностью двух форм (инвентарь и торговля — у обеих ровно одна
+            // разрядка и ровно один виджет `unload`), см.
+            // `docs/audit/recon-reload-and-visibility-keys.md` §2.
+            if widget == "unload" {
+                let out = self.unload_selected_weapon();
+                if let Some(unload) = out {
+                    self.post_message(format!(
+                        "разряжено: {} x{} на курсоре",
+                        unload.ammo, unload.rounds
+                    ));
+                }
+                return;
+            }
+        }
         if screen == "JournalScreen" {
             if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
                 self.screen_page = page;
@@ -13718,7 +13748,10 @@ impl GameScene {
             "reload",
             Some(index),
             None,
-            format!("ammo={} before={} after={} cost={cost}", done.ammo, done.before, done.after),
+            format!(
+                "ammo={} before={} after={} cost={cost}",
+                done.ammo, done.before, done.after
+            ),
         );
         Some(done)
     }
@@ -13728,6 +13761,126 @@ impl GameScene {
     /// the action without the keyboard.
     pub fn debug_reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
         self.reload_body(index)
+    }
+
+    /// ⭐ KDR-88: **разрядить оружие выделенного тела** — кнопка `unload` экрана инвентаря
+    /// («Разрядить», `InventoryScreen.txt`; `is_tip_unload`), ≙ `sub_5B2CF0`
+    /// (`InventoryFormImp3`, диспетчер команд `sub_58A560` case 1; та же операция у
+    /// `ShopFormImp` case 0 — `docs/audit/recon-reload-and-visibility-keys.md` §2).
+    ///
+    /// В порядке оригинала:
+    ///
+    /// 1. **Курсор должен быть свободен** — `sub_4FB390(*(держатель_курсора + 24)) == 0`
+    ///    (тип «пусто»); с занятым курсором разрядка молча не выполняется.
+    /// 2. **Оружие — из группы рук** (`sub_520630(инвентарь, …, 3, 1)`, первый предмет):
+    ///    у не-ствола журнала нет, и ветка сама не пойдёт. Порт берёт первый
+    ///    [`carried::Carried::Weapon`] группы с журналом (`ammo: Some`).
+    /// 3. **Магазин вынимается ЦЕЛИКОМ** — `sub_53BCF0(оружие, 0)` и предмет встаёт НА
+    ///    КУРСОР: «разрядить … и под курсором будут патроны», дословно требование
+    ///    владельца. Вынимается и пустой: оригинал проверяет существование журнала, а не
+    ///    счётчик (`sub_5BA990` магазины не уничтожает).
+    /// 4. **Очки хода НЕ списываются** — среди `callees` `sub_5B2CF0` нет ни
+    ///    `sub_518DF0`, ни `sub_5B23E0`.
+    ///
+    /// Журнал с непрочитанным счётчиком (`ammo: Some`, `rounds: None`) — отказ, тот же
+    /// «порт решает ничего не выдумывать», что у [`carried::can_reload`]: предмет «магазин
+    /// неизвестной ёмкости» курсор получить не может.
+    ///
+    /// Возвращает, что ушло на курсор, — `None`, когда разрядить нечего (с причиной в
+    /// отладочном выводе).
+    fn unload_selected_weapon(&mut self) -> Option<WeaponUnload> {
+        use crate::logic::death::Group;
+        // Шаг 1: курсор свободен.
+        if self.held_item.is_some() {
+            eprintln!(
+                "kdr level {}: unload refused -- the drag cursor is not empty (sub_5B2CF0's \
+                 kind==0 gate)",
+                self.level_name
+            );
+            return None;
+        }
+        let index = self.selected?;
+        // Чтение (найти ствол с журналом) — отдельно от записи (вынуть журнал): между
+        // ними тело не меняется, а таблицы предметов читаются рядом без борьбы за
+        // заимствование ([`Self::body_of_mut`]'s own trick, см. `reload_body`).
+        let magazine = {
+            let placement = self.try_body(index)?;
+            placement
+                .inventory
+                .iter_group(Group::Hands)
+                .find_map(|(slot, item)| match item {
+                    carried::Carried::Weapon {
+                        weapon,
+                        ammo: Some(ammo),
+                        rounds,
+                    } => Some((slot, weapon.clone(), ammo.clone(), *rounds)),
+                    _ => None,
+                })?
+        };
+        let (slot, _weapon, ammo, rounds) = magazine;
+        // Порт-шов честности: журнал без счётчика курсору не выдаётся.
+        let Some(rounds) = rounds else {
+            eprintln!(
+                "kdr level {}: unload refused -- body #{index}'s weapon carries a magazine with \
+                 no tracked count (can_reload's port-decision paragraph)",
+                self.level_name
+            );
+            return None;
+        };
+        // Предмет-стопка на курсоре: оригинал переносит сам ОБЪЕКТ журнала
+        // (`sub_53BCF0` вернул старый, слот 7 drag-менеджера взял его на курсор),
+        // счётчик не режется — `sub_5B2CF0` не зовёт `sub_544DC0`.
+        let carried_item = carried::Carried::Ammo {
+            ammo: ammo.clone(),
+            count: Some(rounds),
+        };
+        let footprint =
+            crate::logic::slots::footprint(&carried_item, &self.item_tables).unwrap_or((1, 1));
+        let icon = crate::logic::slot_view::icon_path(&carried_item, &self.item_tables)
+            .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned());
+        // `ammo: None, rounds: None` — пустой слот журнала; оригинал хранит журнал
+        // ПРЕДМЕТОМ в слоте оружия (`sub_53BCF0(оружие, 0)`), порт — парой на стволе.
+        let placement = self.try_body_mut(index)?;
+        if let Some(carried::Carried::Weapon { ammo, rounds, .. }) =
+            placement.inventory.slot_mut(slot)
+        {
+            *ammo = None;
+            *rounds = None;
+        } else {
+            return None;
+        }
+        self.held_item = Some(crate::logic::slot_drag::Held {
+            item: carried_item,
+            // Источник сброса: только отличение от земли (`slot_id == 6`) имеет значение
+            // (`slot_drag::source_of`); руки — не земля при любом индексе раскладки.
+            from_group: 0,
+            from_slot: slot,
+            footprint,
+            icon,
+            grab: (0, 0),
+        });
+        eprintln!(
+            "kdr level {}: body #{index} unloaded {rounds} x {ammo} onto the cursor \
+             (sub_5B2CF0: magazine -> cursor, no MP cost)",
+            self.level_name
+        );
+        Some(WeaponUnload {
+            ammo,
+            rounds,
+            weapon_slot: slot,
+        })
+    }
+
+    /// Test/capture seam for [`Self::unload_selected_weapon`] — the harness and unit tests
+    /// drive the button's action without a live widget hit (the real widget path is the
+    /// harness scenario's `click ui unload`).
+    #[doc(hidden)]
+    pub fn debug_unload_weapon(&mut self, index: usize) -> Option<WeaponUnload> {
+        let had_selection = self.selected;
+        self.selected = Some(index);
+        let out = self.unload_selected_weapon();
+        self.selected = had_selection;
+        out
     }
 
     /// ⭐ M8 блок 3: **подобрать предмет с земли** — `sub_527F80` (предикат приёма) и
