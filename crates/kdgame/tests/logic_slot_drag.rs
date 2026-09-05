@@ -984,7 +984,9 @@ fn hands_load_of_a_different_cartridge_swaps_the_magazines_through_the_cursor() 
 }
 
 /// Другой патрон, стопка БОЛЬШЕ ёмкости: отказ без действий (`sub_5B1890` отвечает 0,
-/// предмет остаётся на курсоре).
+/// предмет остаётся на курсоре). Квирк оригинала: `sub_5B1300` дебетирует ОД ДО
+/// `sub_5B1890`, поэтому на ЭТОТ отказ очки всё равно уходят — порт возвращает их в
+/// `mp_spent` и при отказе.
 #[test]
 fn hands_load_refuses_an_oversized_clip_of_a_different_cartridge() {
     let mut tables = ItemTables::default();
@@ -1014,16 +1016,20 @@ fn hands_load_refuses_an_oversized_clip_of_a_different_cartridge() {
         },
         true,
     );
-    assert!(
-        matches!(
-            outcome,
-            DropOutcome::WeaponLoad {
-                cursor: Some(_),
-                ..
-            }
-        ),
-        "отказ без замены: {outcome:?}"
-    );
+    match outcome {
+        DropOutcome::WeaponLoad { mp_spent, cursor } => {
+            assert_eq!(mp_spent, 2, "квирк: ОД списаны ДО отказа sub_5B1890");
+            assert_eq!(
+                cursor,
+                Some(Carried::Ammo {
+                    ammo: "q".to_owned(),
+                    count: Some(6),
+                }),
+                "отказ без замены: стопка остаётся на курсоре"
+            );
+        }
+        other => panic!("ожидали WeaponLoad (квирк с дебетом), получили {other:?}"),
+    }
     assert_eq!(
         inventory.slot(weapon_slot),
         Some(&Carried::Weapon {

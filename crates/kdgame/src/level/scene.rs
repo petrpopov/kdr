@@ -3297,8 +3297,9 @@ impl DebugOptions {
 /// числа `loadprogress.txt` не знает вовсе и знать не должен.
 pub type LoadProgressSink<'a> = &'a mut dyn FnMut(LoadStage, f32);
 
-/// Чем кончилась разрядка ([`GameScene::unload_selected_weapon`], ≙ `sub_5B2CF0`) —
-/// журнал, ушедший на курсор drag&drop.
+/// Чем кончилась разрядка ([`GameScene::unload_selected_weapon`]; оригинальная операция
+/// и её адрес — спека KDR-88 §88.2 и отчёт разведки §2) — журнал, ушедший на курсор
+/// drag&drop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeaponUnload {
     /// Слот инвентаря, где лежал ствол (группа рук).
@@ -13795,8 +13796,8 @@ impl GameScene {
     }
 
     /// M11-fix wave 4 test/capture seam for `Self::reload_body` — today the ORIGINAL's own key
-    /// `E` reaches it (`sub_56A420` byte_70DB9A, KDR-88); the seam stays for tests that drive
-    /// the action without the keyboard.
+    /// `E` reaches it (KDR-88: the input manager reads the DIK 0x12 key, отчёт §1); the seam
+    /// stays for tests that drive the action without the keyboard.
     pub fn debug_reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
         self.reload_body(index)
     }
@@ -25680,11 +25681,12 @@ impl GameScene {
     }
 
     /// ⭐ **KDR-88, порт-онли шов чтения.** Счётчик магазина АКТИВНОГО ствола тела — тот
-    /// предмет, который перезаряжает `E` ([`Self::reload_body`], `sub_516A10` с маской класса
-    /// оружия) и который дегает `AmmoDec`. `None` — тела нет или активный предмет не ствол;
-    /// ствол без магазина и с пустым магазином оба читаются `0`: у оригинала это одно
-    /// состояние «в стволе нет патронов» (`sub_528330` отвечает `aiu_no_ammo` на
-    /// `count == 0`, отчёт KDR-88 §2), а вынутый магазин — предмет на курсоре.
+    /// предмет, который перезаряжает `E` ([`Self::reload_body`], геттер активного предмета
+    /// с маской класса оружия) и который дегает `AmmoDec`. `None` — тела нет или активный
+    /// предмет не ствол; ствол без магазина и с пустым магазином оба читаются `0`: у
+    /// оригинала это одно состояние «в стволе нет патронов» (сухой выстрел отвечает
+    /// `aiu_no_ammo` на `count == 0`, отчёт KDR-88 §2), а вынутый магазин — предмет на
+    /// курсоре. Адреса оригинала — в отчёте разведки и спеке KDR-88.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_rounds(&self, index: usize) -> Option<i32> {
@@ -25702,7 +25704,8 @@ impl GameScene {
 
     /// ⭐ **KDR-88, порт-онли шов записи.** Выставить счётчик магазина активного ствола —
     /// воспроизвести «кончились патроны» (n.log:745-752) и любое промежуточное значение.
-    /// [`carried::set_rounds`] ≙ `sub_5BA990` (`AmmoDec`): меняется ТОЛЬКО счётчик, сама
+    /// [`carried::set_rounds`] ≙ оригинальному `AmmoDec` (адрес — отчёт KDR-88 §4):
+    /// меняется ТОЛЬКО счётчик, сама
     /// «обойма — предмет» жива; ствол без магазина шов не наполняет — на шипнутых данных
     /// стволы спавнятся заряженными (`weapon (amc4, standart_shell, 5)`), а «придумать
     /// калибр» шов не вправе.
@@ -25727,8 +25730,8 @@ impl GameScene {
     }
 
     /// ⭐ **KDR-88, порт-онли шов чтения.** Что лежит на курсоре drag&drop — имя и счётчик
-    /// предмета в формате шва земли ([`Self::debug_ground_descriptions`]): разрядка
-    /// (`sub_5B2CF0`) обязана оставить вынутый магазин «под курсором».
+    /// предмета в формате шва земли ([`Self::debug_ground_descriptions`]): разрядка обязана
+    /// оставить вынутый магазин «под курсором» (спека KDR-88 §88.2).
     #[doc(hidden)]
     #[must_use]
     pub fn debug_held_description(&self) -> Option<String> {

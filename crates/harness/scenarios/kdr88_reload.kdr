@@ -37,6 +37,7 @@ expect rounds player == 0
 press E
 expect trace has reload
 expect rounds player == 5
+expect bodies where sys_name=player mp==198 count>=1
 
 # разрядка: экран инвентаря, кнопка «Разрядить» — магазин встаёт ПОД КУРСОР,
 # ствол пустеет; очки хода не трогаются
@@ -46,6 +47,7 @@ click ui unload
 expect held standart_shell
 expect rounds player == 0
 expect held standart_shell x5
+expect bodies where sys_name=player mp==198 count>=1
 
 # курсор переживает закрытие экрана (уровневый синглтон, M8/B3-2)
 press Escape

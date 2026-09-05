@@ -82,7 +82,7 @@ fn unload_refuses_while_the_cursor_is_busy() {
         .debug_unload_weapon(player)
         .expect("the first unload works");
     assert_eq!(first.rounds, 5);
-    // Второй разрядке мешает занятый курсор (гейт kind==0 у sub_4B2CF0); и ствол уже пуст.
+    // Второй разрядке мешает занятый курсор (гейт kind==0 у sub_5B2CF0); и ствол уже пуст.
     assert!(scene.debug_unload_weapon(player).is_none());
     assert_eq!(
         scene.debug_held_description().as_deref(),
