@@ -1,0 +1,42 @@
+# KDR-75 — отладочные читы оконного режима: Q (неуязвимость), A (ОЗ 999), O (ОД 999).
+#
+# Спека: docs/superpowers/specs/2026-09-04-kdr75-window-cheats.md. Исходные буквы владельца
+# G/H/M заняты (swap-модификатор, взлом, меню), I — инвентарь; выбор Q/A/O/D записан в спеке.
+#
+# «Одна дверь, два входа»: клавиши окна и sandbox-команды харнесса ведут к ОДНИМ механизмам
+# сцены (god_teams / current_mp / пул ОЗ). Сценарий жмёт клавиши САМ (`press` — тот же ввод,
+# что у окна) и рядом показывает ту же дверь sandbox-командой. Клавишу D (cheats.txt) сценарий
+# не трогает — файловый fixture в DSL нет, предметы покрыты проверками kdgame.
+#
+# Карта h_sandbox [ДАН Spawn/h_sandbox.txt]: player (отряд, сторона 4, родной запас ОД 59)
+# и controller (enemy).
+
+launch -level h_sandbox -rngseed 4242 -nointro
+wait screen game timeout 1800
+
+# A — здоровье отряда в 999 ПОВЕРХ родного максимума (кламп 0..=max обойдён только в чите).
+press A
+expect hp player == 999
+
+# Та же дверь пула ОЗ, родная сторона: sandbox hp держит родной кламп (ранимость).
+sandbox hp player 5
+expect hp player == 5
+press A
+expect hp player == 999
+
+# O — очки действия отряда в 999 (на ход; следующий ход восстановит по-родному).
+press O
+expect bodies where team=player mp>=999 count>=1
+
+# Q — тумблер неуязвимости. Клавиша окна и sandbox-команда — один механизм:
+# взвели клавишей, сняли командой. Выключенное состояние ничего не меняет.
+press Q
+sandbox god player off
+expect consistent
+expect game_ended no
+
+# Реалтайм-тумблер: клавишей вкл, клавишей выкл; мир после читов цел.
+press Q
+press Q
+expect consistent
+dump bodies

@@ -687,6 +687,11 @@ pub struct GameScene {
     /// [`crate::core::cli::LaunchOptions::possess_any`]'s value from load time; `KeyP` flips it
     /// live so a session does not have to restart to reach it.
     possess_any: bool,
+    /// ⭐ KDR-75: где чит-клавиша `D` ищет `cheats.txt` — [`Self::cheat_give_items`].
+    /// `None` (вся живая игра) — `cheats.txt` в РАБОЧЕМ КАТАЛОГЕ процесса, то есть там,
+    /// откуда игра запущена. Переопределяется только тестовым швом
+    /// [`Self::debug_set_cheats_path`] (проверки с временным файлом), у окна писателя нет.
+    cheats_path: Option<std::path::PathBuf>,
     /// M5.4: the currently selected body — an entity number, the
     /// port's whole-scene equivalent of the original's single `GameForm` selection field
     /// (`sub_56B0E0`'s target, task brief's own "одно поле" note). `None` when nothing is selected.
@@ -2937,6 +2942,34 @@ struct AnchoredOverlay {
 /// real number cannot be had -- not a measured value.
 const GRID_OVERLAY_DEBUG_MOVE_LIMIT_HEXES: u32 = 6;
 
+/// ⭐ KDR-75: имя файла чит-выдачи предметов ([`GameScene::cheat_give_items`]) в рабочем
+/// каталоге процесса игры — там, откуда игра запущена (`cargo run` из корня копии —
+/// значит в корне копии; бинарь напрямую — значит рядом с местом запуска).
+const CHEATS_FILE_NAME: &str = "cheats.txt";
+
+/// ⭐ KDR-75: шаблон, который [`GameScene::cheat_give_items`] пишет вместо отсутствующего
+/// [`CHEATS_FILE_NAME`] — два закомментированных примера владельца (`notebook`,
+/// `money500`) и правило чтения строк. Всё закомментировано: создание шаблона само по
+/// себе ничего не выдаёт.
+const CHEATS_TEMPLATE: &str = "\
+# cheats.txt -- отладочная выдача предметов порта (клавиша D в тактическом слое).
+# По одной строке на предмет: имя НАБОРА из Scripts/Logic/item_sets.txt
+# (notebook, money500, ...) или одиночное имя из weapons/ammunition/armors/
+# equipment/grenades (k52, amc4, ...).
+# Пустые строки и строки с # в начале пропускаются; файл перечитывается КАЖДЫМ нажатием.
+# Сними # с нужной строки и нажми D ещё раз:
+# notebook
+# money500
+";
+
+/// ⭐ KDR-75: здоровье, которое чит-клавиша `A` записывает живым бойцам отряда поверх
+/// родного максимума. Поле `i32` — влезает с запасом.
+const CHEAT_HP: i32 = 999;
+
+/// ⭐ KDR-75: очки действия, которые чит-клавиша `O` записывает живым бойцам отряда
+/// «на ход» — до ближайшего начала хода стороны.
+const CHEAT_MP: i32 = 999;
+
 /// M8.3: how many message lines the pane keeps. **This port's own number** -- the original's pane
 /// is a widget with its own height and its own fade, both of which live in
 /// `Scripts/interface/*.txt` and have not been read. Eight lines is what fits inside
@@ -4088,6 +4121,7 @@ impl GameScene {
             trace_tick: 0,
             god_teams: HashSet::new(),
             god_bodies: HashSet::new(),
+            cheats_path: None,
             death_strategies_run: 0,
             death_notice_after_strategies: None,
             active_movement: None,
@@ -19072,6 +19106,246 @@ impl GameScene {
         }
     }
 
+    /// ⭐ KDR-75, чит-клавиша `Q`: тумблер неуязвимости ВСЕЙ команды игрока. Тот же
+    /// [`Self::god_teams`], что у `sandbox god player on|off`, — одна дверь, два входа;
+    /// возвращает НОВОЕ состояние для отладочного вывода.
+    ///
+    /// Читается множество только в [`Self::apply_bullet_arrival`] (зажим урона на 1 ОЗ),
+    /// поэтому выключенное состояние обычного пути не меняет вовсе.
+    #[doc(hidden)]
+    pub fn debug_god_squad_toggle(&mut self) -> bool {
+        let on = !self.god_teams.contains(squad::PLAYER_TEAM);
+        self.debug_god_mode(Some(squad::PLAYER_TEAM), None, on);
+        on
+    }
+
+    /// ⭐ KDR-75, чит-клавиша `A`: живым бойцам отряда (`team == player`, не `is_gone`,
+    /// есть пул здоровья, не мёртв) записать `current = current_cheat` ПОВЕРХ родного
+    /// клампа `0..=max` — 999 «запасом сверху». Максимум не трогается; штрафы
+    /// характеристик синхронизируются тем же вызовом, каким их двигает аптечка
+    /// (`treatment::treat`), — инвариант «штраф переезжает с каждым изменением здоровья».
+    /// Возвращает, скольких бойцов задело.
+    ///
+    /// ⚠️ Обход клампа живёт ТОЛЬКО здесь: обычный путь (`Health::apply_delta`,
+    /// [`Self::debug_set_body_health`]) не тронут, и ЛЮБОЕ следующее изменение здоровья
+    /// зажмёт пул обратно в `0..=max` — первое же попадание снимает запас до родного
+    /// максимума. Спека — `docs/superpowers/specs/2026-09-04-kdr75-window-cheats.md` §4.2.
+    #[doc(hidden)]
+    pub fn debug_cheat_squad_health(&mut self, current_cheat: i32) -> usize {
+        let targets: Vec<usize> = self
+            .body_numbers()
+            .filter(|&number| {
+                self.try_body(number).is_some_and(|body| {
+                    body.team == squad::PLAYER_TEAM
+                        && !body.is_gone()
+                        && body.health.is_some_and(|health| !health.is_dead())
+                })
+            })
+            .collect();
+        let mut touched = 0;
+        for number in targets {
+            let Some(before) = self.try_body(number).and_then(|body| body.health) else {
+                continue;
+            };
+            let after = crate::logic::health::Health {
+                current: current_cheat,
+                max: before.max,
+            };
+            let Some(body) = self.try_body_mut(number) else {
+                continue;
+            };
+            body.stat_penalties
+                .after_health_change(current_cheat - before.current, after);
+            body.health = Some(after);
+            touched += 1;
+        }
+        touched
+    }
+
+    /// ⭐ KDR-75, чит-клавиша `O`: живым бойцам отряда С БАЛАНСОМ ОД записать
+    /// `current_mp = mp_cheat` — та же дверь, что `sandbox mp`
+    /// ([`Self::debug_set_current_mp`]), плюс сброс кеша оверлея бюджета тем же приёмом,
+    /// каким его сбрасывает [`Self::begin_side_turn`]. Возвращает, скольких бойцов задело.
+    ///
+    /// Значение живёт до конца хода: [`Self::begin_side_turn`] переписывает баланс
+    /// присваиванием из родного снимка (`turn::mp_restore`), чит его не трогает.
+    #[doc(hidden)]
+    pub fn debug_cheat_squad_mp(&mut self, mp_cheat: i32) -> usize {
+        let targets: Vec<usize> = self
+            .body_numbers()
+            .filter(|&number| {
+                self.try_body(number).is_some_and(|body| {
+                    body.team == squad::PLAYER_TEAM && !body.is_gone() && body.current_mp.is_some()
+                })
+            })
+            .collect();
+        let mut touched = 0;
+        for number in targets {
+            if self
+                .try_body(number)
+                .is_some_and(|body| body.current_mp.is_some())
+            {
+                self.debug_set_current_mp(number, mp_cheat);
+                touched += 1;
+            }
+        }
+        if touched > 0 {
+            // Кольцо хода рисуется по кешу, построенному против прежнего баланса, — гасим
+            // так же, как начало хода, иначе 999 не увидит даже сам владелец.
+            self.anchored_overlay = None;
+            self.grid_overlay_dirty = true;
+        }
+        touched
+    }
+
+    /// ⭐ KDR-75, чит-клавиша `D`: тестовый шов пути `cheats.txt`
+    /// ([`Self::cheat_give_items`]). `None` возвращает поведение живой игры — файл в
+    /// рабочем каталоге процесса; у окна писателя нет, шов нужен проверкам с временным
+    /// файлом, чтобы не писать в каталог запуска.
+    #[doc(hidden)]
+    pub fn debug_set_cheats_path(&mut self, path: Option<std::path::PathBuf>) {
+        self.cheats_path = path;
+    }
+
+    /// Что искать и создавать: путь [`Self::cheats_path`] или `cheats.txt` рабочего
+    /// каталога. Абсолютную форму печатает отладочный вывод — владелец видит путь глазами.
+    fn cheats_file_path(&self) -> std::path::PathBuf {
+        self.cheats_path
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from(CHEATS_FILE_NAME))
+    }
+
+    /// ⭐ KDR-75, чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный
+    /// предмет в рюкзак первого живого бойца отряда ([`Self::player_body`] ≙
+    /// `sub_5C6B40`, адресат скриптового `give` без цели). Спека —
+    /// `docs/superpowers/specs/2026-09-04-kdr75-window-cheats.md` §4.4.
+    ///
+    /// Порядок разрешения имени (тот же словарь имён, второй не заводится):
+    /// 1. НАБОР `item_sets.txt` — дверь спавна рюкзаков (`ItemSets` →
+    ///    `inventory::instantiate` → `Carried::from_instance`). Приоритет — по данным:
+    ///    bring-имена владельца (`notebook`, `money500`) — имена наборов, в пяти
+    ///    предметных таблицах их нет, и оригинальный `ThingsFinder` разрешает
+    ///    bring-имя именно по `item_sets.txt` (`recon-bring-tract` §1);
+    /// 2. одиночное имя пяти таблиц — та же дверь, что скриптовый `give`
+    ///    ([`Self::give`] ≙ `sub_5C6E70`) со всеми её диагнозами.
+    ///
+    /// Файла нет — создаётся шаблон с двумя закомментированными примерами и в отладочный
+    /// вывод печатается абсолютный путь; мусорное имя — диагноз и пропуск; пустые строки
+    /// и `#`-комментарии пропускаются. Ничего из этого не паникует.
+    fn cheat_give_items(&mut self) {
+        let path = self.cheats_file_path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if let Err(write_error) = std::fs::write(&path, CHEATS_TEMPLATE) {
+                    eprintln!(
+                        "kdr level {}: cheats: шаблон {} не записан ({write_error})",
+                        self.level_name,
+                        path.display()
+                    );
+                    return;
+                }
+                let absolute = std::fs::canonicalize(&path).unwrap_or_else(|_| {
+                    std::env::current_dir()
+                        .map(|dir| dir.join(&path))
+                        .unwrap_or_else(|_| path.clone())
+                });
+                eprintln!(
+                    "kdr level {}: cheats: шаблон создан по пути {} -- впиши предмета, сними # и нажми ещё раз",
+                    self.level_name,
+                    absolute.display()
+                );
+                return;
+            }
+            Err(error) => {
+                eprintln!(
+                    "kdr level {}: cheats: {} не прочитан ({error}); ничего не выдано",
+                    self.level_name,
+                    path.display()
+                );
+                return;
+            }
+        };
+        let names: Vec<&str> = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .collect();
+        if names.is_empty() {
+            eprintln!(
+                "kdr level {}: cheats: {} не называет ни одного предмета (все строки пусты или закомментированы)",
+                self.level_name,
+                path.display()
+            );
+            return;
+        }
+        let sets = match ItemSets::load(&self.assets) {
+            Ok(sets) => sets,
+            Err(error) => {
+                eprintln!(
+                    "kdr level {}: cheats: item_sets.txt не прочитан ({error}); ничего не выдано",
+                    self.level_name
+                );
+                return;
+            }
+        };
+        // Локальная копия имени уровня: диагностике внутри цикла выдачи нужна своя строка,
+        // пока жив изменяемый заём тела (`try_body_mut`).
+        let level = self.level_name.clone();
+        for name in names {
+            let Some(set) = sets.get(name) else {
+                // Не набор -- одиночное имя пяти таблиц, та же дверь, что скриптовый
+                // `give`; её диагноз назовёт, чего именно не было ни в одной таблице.
+                use crate::logic::pol::world::ScriptWorld;
+                self.give(name, None);
+                continue;
+            };
+            // Дверь спавна рюкзаков: мгновенный снимок набора -> свои (`Carried`) вещи.
+            let instantiated = crate::logic::inventory::instantiate(&set.script, &self.item_tables);
+            for unresolved in &instantiated.unresolved {
+                eprintln!(
+                    "kdr level {}: cheats: набор {name} называет {} -- ни в одной таблице его нет, пропущено",
+                    level, unresolved.name
+                );
+            }
+            let things: Vec<crate::logic::carried::Carried> = instantiated
+                .items
+                .iter()
+                .map(crate::logic::carried::Carried::from_instance)
+                .collect();
+            let Some(target) = self.player_body() else {
+                eprintln!(
+                    "kdr level {}: cheats: живого бойца отряда нет, набор {name} не выдан",
+                    level
+                );
+                continue;
+            };
+            let owner = self
+                .try_body(target)
+                .map(|body| body.sys_name.clone())
+                .unwrap_or_default();
+            let Some(body) = self.try_body_mut(target) else {
+                continue;
+            };
+            for thing in things {
+                let what = format!("{thing:?}");
+                let outcome = body
+                    .inventory
+                    .insert(crate::logic::death::Group::Backpack, thing);
+                match outcome {
+                    Ok(slot) => eprintln!(
+                        "kdr level {}: cheats: {name} -> {owner}, рюкзак, слот {slot} ({what})",
+                        level
+                    ),
+                    Err(_) => eprintln!(
+                        "kdr level {}: cheats: {name} -> {owner}: рюкзак отказал, пропущено ({what})",
+                        level
+                    ),
+                }
+            }
+        }
+    }
+
     /// ⭐ Шов headless-прогона: телепортировать тело на гекс — позиция из центра гекса той
     /// же сетки, [`PopulationPlacement::hex`] перезаписывается вместе с ней. Оверлеи, живущие
     /// на старом месте тела, сбрасываются тем же способом, каким их сбрасывает конец ходьбы.
@@ -30037,6 +30311,61 @@ impl GpuScene for GameScene {
                         if let Some(index) = self.selected {
                             self.pick_up_from_ground(index);
                         }
+                    }
+
+                    // ⭐ KDR-75: отладочные читы ПОРТА для проверки боевой логики глазами.
+                    // У оригинала таких клавиш нет; исходные буквы владельца `G`/`H`/`M`
+                    // заняты (`G` -- защёлка swap-курсора выше оверлеев, `H` -- взлом,
+                    // `M` -- меню), а `I` -- единственная клавиша инвентаря, поэтому
+                    // выбраны свободные `Q`/`A`/`O`/`D`. Выбор и семантика записаны в
+                    // `docs/superpowers/specs/2026-09-04-kdr75-window-cheats.md`; двери те
+                    // же, что у sandbox харнесса (`god`/`mp`) и скриптового `give` --
+                    // одна дверь, два входа. Эта ветка стоит ПОСЛЕ гейтов «реплика»,
+                    // «открытый экран», «модальный вопрос», поэтому в меню, роликах и под
+                    // открытыми окнами клавиши мертвы, как и весь мир.
+                    //
+                    // `Q` -- тумблер неуязвимости отряда (и под чужим ходом тоже: это
+                    // глобальный флаг, а не приказ).
+                    KeyCode::KeyQ if !repeat => {
+                        let on = self.debug_god_squad_toggle();
+                        eprintln!(
+                            "kdr level {}: god (отряд) = {}",
+                            self.level_name,
+                            if on {
+                                "ВКЛ -- урон пулями зажимается на 1 ОЗ"
+                            } else {
+                                "выкл"
+                            }
+                        );
+                    }
+                    // `A` -- здоровье всех живых бойцов отряда в 999 (родной максимум не
+                    // трогается). Гейт как у аптечки `K`: приём игрока, в чужой ход молчит.
+                    KeyCode::KeyA if !repeat => {
+                        if !self.player_input_locked() {
+                            let touched = self.debug_cheat_squad_health(CHEAT_HP);
+                            eprintln!(
+                                "kdr level {}: здоровье отряда = {CHEAT_HP} у {touched} бойца(ов) \
+                                 (до первой раненой отметки; мёртвые не тронуты)",
+                                self.level_name
+                            );
+                        }
+                    }
+                    // `O` -- очки действия всех живых бойцов отряда в 999, «на ход»:
+                    // следующее начало хода стороны перепишет их по-родному.
+                    KeyCode::KeyO if !repeat => {
+                        if !self.player_input_locked() {
+                            let touched = self.debug_cheat_squad_mp(CHEAT_MP);
+                            eprintln!(
+                                "kdr level {}: очки действия = {CHEAT_MP} у {touched} бойца(ов) \
+                                 (до конца хода)",
+                                self.level_name
+                            );
+                        }
+                    }
+                    // `D` -- выдать предметы из cheats.txt рабочего каталога; файла нет --
+                    // создается шаблон с абсолютным путём в отладочном выводе.
+                    KeyCode::KeyD if !repeat => {
+                        self.cheat_give_items();
                     }
                     _ => {}
                 }
@@ -45792,5 +46121,353 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.play_hit_effect("", [10.0, 10.0, 1.0]);
         scene.play_tracer_effect("-", [0.0; 3], [1.0; 3]);
         assert!(scene.debug_effect_systems().is_empty());
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐ KDR-75: отладочные читы оконного режима. Спека --
+    // docs/superpowers/specs/2026-09-04-kdr75-window-cheats.md. Клавиши жмутся СОБЫТИЯМИ
+    // (тот же ввод, что у окна); швы зовутся напрямую только там, где меряется счётчик.
+    // -----------------------------------------------------------------------------------------
+
+    /// Пуля, отнимающая ровно `lost` ОЗ, -- тот вход, который читает god-зажим
+    /// [`GameScene::apply_bullet_arrival`] (у реальной пули урон собирают слоты блока).
+    fn cheat_bullet(target: usize, lost: i32) -> shoot_activity::PendingHit {
+        use crate::logic::damage::{BlockOutcome, SlotOutcome};
+        use crate::logic::items::DamageType;
+        shoot_activity::PendingHit {
+            arrive_at: 0.0,
+            target: Some(target),
+            outcome: attack::BulletResolved {
+                roll: None,
+                hit: true,
+                zone: None,
+                damage: Some(BlockOutcome {
+                    slots: [
+                        SlotOutcome {
+                            damage_type: DamageType::Strike,
+                            scaled: lost,
+                            outcome: crate::logic::damage::DamageOutcome::Health(lost),
+                            counted: lost,
+                        },
+                        SlotOutcome {
+                            damage_type: DamageType::None,
+                            scaled: 0,
+                            outcome: crate::logic::damage::DamageOutcome::Health(0),
+                            counted: 0,
+                        },
+                        SlotOutcome {
+                            damage_type: DamageType::None,
+                            scaled: 0,
+                            outcome: crate::logic::damage::DamageOutcome::Health(0),
+                            counted: 0,
+                        },
+                    ],
+                    health_lost: lost,
+                    total: lost,
+                }),
+                reaction: None,
+            },
+        }
+    }
+
+    #[test]
+    fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let fighter = squad_body(&scene);
+        let before = scene
+            .body(fighter)
+            .health
+            .expect("у бойца есть пул ОЗ")
+            .current;
+
+        // Регресс обычного пути: без читов пуля отнимает ОЗ по-настоящему.
+        scene.apply_bullet_arrival(0, cheat_bullet(fighter, 1), "");
+        let wounded = scene.body(fighter).health.expect("боец жив").current;
+        assert_eq!(wounded, before - 1, "без читов урон проходит");
+
+        // `Q`: неуязвимость ВКЛ -- урон считается честно, зажим стоит на итоге.
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+        assert!(
+            scene.god_teams.contains(squad::PLAYER_TEAM),
+            "нажатие Q обязано взвести дверь sandbox god"
+        );
+        scene.apply_bullet_arrival(0, cheat_bullet(fighter, before), "");
+        let health = scene.body(fighter).health.expect("бог не снимает тело");
+        assert_eq!(health.current, 1, "защищённое тело не падает ниже 1 ОЗ");
+
+        // `Q` ещё раз: выкл -- снова раним до смерти. Смерть СНИМАЕТ тело из списка
+        // (`R4c`), поэтому наблюдаем её снятием записи, а не чтением пула.
+        scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+        assert!(
+            !scene.god_teams.contains(squad::PLAYER_TEAM),
+            "повторное Q обязано снять неуязвимость"
+        );
+        scene.apply_bullet_arrival(0, cheat_bullet(fighter, 1), "");
+        assert!(
+            scene.is_gone(fighter),
+            "после выключения чита смертельная пуля добивает"
+        );
+    }
+
+    #[test]
+    fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let fighter = squad_body(&scene);
+        scene.debug_set_body_health(fighter, 3);
+        let enemy = scene
+            .body_numbers()
+            .find(|&number| {
+                scene
+                    .try_body(number)
+                    .is_some_and(|body| body.team == "enemy" && body.health.is_some())
+            })
+            .expect("h_sandbox сажает сторону enemy");
+        let enemy_before = scene.body(enemy).health.expect("у врага есть ОЗ");
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        scene.on_event(key_event(KeyCode::KeyA, true), &mut ctx);
+
+        let health = scene.body(fighter).health.expect("пул на месте");
+        assert_eq!(health.current, CHEAT_HP, "A обязана поставить 999");
+        assert!(
+            health.current > health.max,
+            "родной кламп 0..=max обойдён ТОЛЬКО в чит-команде: max = {}",
+            health.max
+        );
+        assert_eq!(
+            scene.body(enemy).health.expect("враг жив"),
+            enemy_before,
+            "чужая сторона не тронута"
+        );
+    }
+
+    #[test]
+    fn the_health_cheat_counts_only_living_squad_bodies_with_a_pool() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        assert_eq!(
+            scene.debug_cheat_squad_health(CHEAT_HP),
+            scene
+                .body_numbers()
+                .filter(|&number| {
+                    scene.try_body(number).is_some_and(|body| {
+                        body.team == squad::PLAYER_TEAM
+                            && !body.is_gone()
+                            && body.health.is_some_and(|health| !health.is_dead())
+                    })
+                })
+                .count(),
+            "задеты только живые бойцы отряда с пулом здоровья"
+        );
+    }
+
+    #[test]
+    fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let fighter = squad_body(&scene);
+        let native = scene
+            .body(fighter)
+            .movement
+            .as_ref()
+            .map(|movement| movement.turn_start_mp)
+            .expect("у бойца есть снимок хода");
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        scene.on_event(key_event(KeyCode::KeyO, true), &mut ctx);
+        assert_eq!(
+            scene.body(fighter).current_mp,
+            Some(CHEAT_MP),
+            "O ставит 999"
+        );
+
+        // С 999 очками боец РЕАЛЬНО тратит: штатный подбор вещи списывает свою цену из
+        // читового баланса (та же дверь spend_mp, которой идёт ходьба).
+        let victim = scene
+            .body_numbers()
+            .find(|&number| {
+                number != fighter
+                    && scene.try_body(number).is_some_and(|body| {
+                        !body.is_gone()
+                            && body
+                                .inventory
+                                .iter_group(crate::logic::death::Group::Everything)
+                                .count()
+                                > 0
+                    })
+            })
+            .expect("h_sandbox сажает кого-то с вещами");
+        let where_it_fell = scene.body(victim).position;
+        scene.retire_dead_body(victim, false, None);
+        scene.body_mut(fighter).position = where_it_fell;
+        let outcome = scene.debug_pick_up_from_ground(fighter);
+        let PickUp::Taken { cost, .. } = outcome else {
+            panic!("вещь под ногами обязана подняться, а не дать {outcome:?}");
+        };
+        assert!(
+            (1..CHEAT_MP).contains(&cost),
+            "цена подъёма -- разумное число очков, а не {cost}"
+        );
+        assert_eq!(
+            scene.body(fighter).current_mp,
+            Some(CHEAT_MP - cost),
+            "ход живёт с 999 очками: цена списана честно"
+        );
+
+        // «На ход»: начало хода стороны переписывает баланс родным снимком.
+        scene.begin_side_turn(turn::Side::Player);
+        assert_eq!(
+            scene.body(fighter).current_mp,
+            Some(native),
+            "следующий ход восстанавливается по-родному, а не оставляет 999"
+        );
+        assert_ne!(native, CHEAT_MP, "родной запас хода не равен читовому");
+    }
+
+    #[test]
+    fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let fighter = squad_body(&scene);
+        let backpack = |scene: &GameScene| {
+            scene
+                .body(fighter)
+                .inventory
+                .iter_group(crate::logic::death::Group::Backpack)
+                .map(|(slot, _)| slot)
+                .collect::<Vec<_>>()
+        };
+        let before = backpack(&scene);
+        let path = std::env::temp_dir().join(format!("kdr75_cheats_{}.txt", std::process::id()));
+        std::fs::write(
+            &path,
+            "notebook\namc4\n# money500 -- закомментирован, не выдаётся\n\nno_such_item_xyz\n",
+        )
+        .expect("временный cheats.txt записан");
+        scene.debug_set_cheats_path(Some(path.clone()));
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
+
+        let carried: Vec<&crate::logic::carried::Carried> = scene
+            .body(fighter)
+            .inventory
+            .iter_group(crate::logic::death::Group::Backpack)
+            .map(|(_, item)| item)
+            .collect();
+        assert!(
+            carried
+                .iter()
+                .any(|item| matches!(item, crate::logic::carried::Carried::Key(name) if name == "notebook")),
+            "набор notebook разрешён дверью спавна рюкзаков и лежит в рюкзаке: {carried:?}"
+        );
+        assert!(
+            carried.iter().any(|item| item.sys_name() == Some("amc4")),
+            "одиночное имя ушло скриптовой дверью give и лежит в рюкзаке: {carried:?}"
+        );
+        assert_eq!(
+            backpack(&scene).len(),
+            before.len() + 2,
+            "мусорное имя и комментарий ничего не добавили"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_items_key_creates_a_template_when_the_file_is_absent() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let fighter = squad_body(&scene);
+        let backpack_count = |scene: &GameScene| {
+            scene
+                .body(fighter)
+                .inventory
+                .iter_group(crate::logic::death::Group::Backpack)
+                .count()
+        };
+        let before = backpack_count(&scene);
+        let path = std::env::temp_dir().join(format!("kdr75_template_{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        scene.debug_set_cheats_path(Some(path.clone()));
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        // ⛔ Паники быть не должно: файла нет -- шаблон создан, рюкзак пуст.
+        scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
+
+        let template = std::fs::read_to_string(&path).expect("шаблон создан нажатием D");
+        assert!(
+            template.contains("# notebook") && template.contains("# money500"),
+            "в шаблоне два закомментированных примера владельца"
+        );
+        assert_eq!(
+            backpack_count(&scene),
+            before,
+            "создание шаблона само по себе ничего не выдаёт"
+        );
+        // Повторное нажатие перечитывает созданный файл: всё закомментировано -- тихо.
+        scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
+        assert_eq!(backpack_count(&scene), before);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_cheat_keys_are_dead_while_a_screen_is_open() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let fighter = squad_body(&scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.debug_set_body_health(fighter, 3);
+        let health_before = scene.body(fighter).health;
+        let mp_before = scene.body(fighter).current_mp;
+
+        scene.on_event(key_event(KeyCode::KeyI, true), &mut ctx);
+        assert_eq!(
+            scene.screens.current().screen_name(),
+            Some("InventoryScreen"),
+            "инвентарь открыт"
+        );
+        for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO, KeyCode::KeyD] {
+            scene.on_event(key_event(code, true), &mut ctx);
+        }
+        assert!(
+            scene.god_teams.is_empty(),
+            "под открытым экраном Q не взводит бога"
+        );
+        assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
+        assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
+
+        // Первый Esc закрывает экран, и только после этого мир слышит читы.
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert_eq!(scene.screens.current().screen_name(), None);
+        scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+        assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
     }
 }
