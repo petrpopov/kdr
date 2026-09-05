@@ -22,9 +22,6 @@ const SHOTS_PER_COMBO: u32 = 300;
 const THROWS_PER_COMBO: u32 = 20;
 const DISTANCES: [f32; 3] = [5.0, 20.0, 50.0];
 const THROW_DISTANCES: [f32; 2] = [5.0, 15.0];
-const CONE_ANGLE: f32 = 1.0;
-const ACCURACY_FALLOFF: f32 = 1.0;
-const DAMAGE_FALLOFF: f32 = 0.0;
 const UNIT_ACCURACY: f32 = 50.0;
 const THROW_DEXTERITY: i32 = 50;
 const THROW_STRENGTH: i32 = 50;
@@ -109,9 +106,6 @@ fn main() {
                     &shooter,
                     &target,
                     FireMode::Aimed,
-                    ACCURACY_FALLOFF,
-                    DAMAGE_FALLOFF,
-                    CONE_ANGLE,
                     None,
                     &[],
                     &mut rng,
@@ -152,7 +146,7 @@ fn main() {
                 name,
                 dist,
                 weapon.mp_to_shot,
-                attack_accuracy_for_weapon(inv, weapon, dist),
+                attack_accuracy_for_weapon(inv, weapon, Some(ammo), dist),
                 hits,
                 hit_pct,
                 avg_dmg,
@@ -304,11 +298,11 @@ fn main() {
     println!();
     println!("Notes:");
     println!(
-        "  * At the shortest range in {DISTANCES:?} every weapon shows acc% = 100. That is the \
+        "  * At the shortest range in {DISTANCES:?} most weapons show acc% = 100. That is the \
          CONE GATE, \
-         not marksmanship: at a {CONE_ANGLE}-degree cone the scatter radius there is below \
-         `unit_inv.accuracy_min_scatter`, and `accuracy::shot_accuracy` short-circuits to its \
-         maximum before evaluating the formula at all."
+         not marksmanship: the cone is the weapon's own `max_scatter` column, and where the \
+         scatter radius sits below `unit_inv.accuracy_min_scatter`, `accuracy::shot_accuracy` \
+         short-circuits to its maximum before evaluating the formula at all."
     );
     println!(
         "  * min_dmg == max_dmg on every row: damage has NO per-shot spread, and that is now \
@@ -325,15 +319,16 @@ fn main() {
 fn attack_accuracy_for_weapon(
     inv: &UnitInv,
     weapon: &kdgame::logic::items::WeaponInfo,
+    ammo: Option<&kdgame::logic::items::AmmoInfo>,
     dist: f32,
 ) -> f32 {
     let inputs = ShotInputs {
         unit_accuracy: UNIT_ACCURACY,
         weapon_accuracy: weapon.basic_accuracy_percent as f32,
-        falloff: ACCURACY_FALLOFF,
+        falloff: attack::accuracy_falloff(ammo),
         distance: dist,
         sitting: false,
         mode: FireMode::Aimed,
     };
-    accuracy::shot_accuracy(inv, inputs, CONE_ANGLE) as f32
+    accuracy::shot_accuracy(inv, inputs, attack::cone_angle_degrees(weapon)) as f32
 }

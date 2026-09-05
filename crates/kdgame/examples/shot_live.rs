@@ -33,9 +33,6 @@ use kdgame::shell::Assets;
 /// Point blank, where the accuracy formula's cone gate short-circuits to 100% -- so every line
 /// below reports DAMAGE rather than the dice.
 const DISTANCE: f32 = 2.0;
-const CONE_ANGLE: f32 = 1.0;
-const ACCURACY_FALLOFF: f32 = 1.0;
-const DAMAGE_FALLOFF: f32 = 0.0;
 /// `GameScene::load` runs a fresh campaign at phase 0.
 const PHASE: i32 = 0;
 
@@ -122,9 +119,6 @@ fn main() {
             &shooter,
             &target,
             FireMode::Aimed,
-            ACCURACY_FALLOFF,
-            DAMAGE_FALLOFF,
-            CONE_ANGLE,
             None,
             &[],
             &mut shot_rng,

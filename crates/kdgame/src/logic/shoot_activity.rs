@@ -636,6 +636,8 @@ mod tests {
     fn bullet() -> BulletResolved {
         BulletResolved {
             roll: Some(0.5),
+            accuracy_percent: 100,
+            distance: 1.0,
             hit: true,
             zone: Some(HitZone::Body),
             damage: None,

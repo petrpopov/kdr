@@ -103,6 +103,46 @@ pub fn hit_probability(accuracy_percent: i32) -> f32 {
     accuracy_percent as f32 * 0.01_f32
 }
 
+/// The accuracy-falloff slot for a shot WITHOUT a cartridge. The original cannot reach this case
+/// (`sub_528330` refuses an empty magazine before any formula runs), so the neutral value only
+/// keeps the formula meaningful; the data-driven value is [`accuracy_falloff`].
+pub const NO_AMMO_ACCURACY_FALLOFF: f32 = 1.0;
+
+/// The accuracy-falloff slot of the shot formula, read from the CARTRIDGE --
+/// `sub_527930`'s `sub_537B50(sub_5164E0(sub_538050(weapon)))` chain: `sub_538050` is the loaded
+/// magazine, `sub_5164E0` its info record, and `sub_537B50` reads `info+0x7C`, which the
+/// `ammunition.txt` loader (`sub_53DE10`, `0x53E195 lea eax,[esi+0x7c]`) fills from the
+/// `falloff_level` column. Shipped cartridges sit at 1..7 (mortar shells 18), so the value
+/// scales the whole range penalty.
+#[must_use]
+pub fn accuracy_falloff(ammo: Option<&AmmoInfo>) -> f32 {
+    ammo.map_or(NO_AMMO_ACCURACY_FALLOFF, |ammo| ammo.falloff_level as f32)
+}
+
+/// The damage-falloff coefficient of the shot formula. In the original it is the ammunition's
+/// additional-damage TYPE code travelling as a float: the pair `sub_537780(info) = info+0x6C` is
+/// `(ammo.additional_damage, ammo.additional_type)` (loader `sub_53DE10`:
+/// `0x53E0C8 lea eax,[esi+0x6c]`, type via `sub_52FB70` at `+0x70`), `sub_5BA9C0` parks it at
+/// manager+52, the bullet record and `sub_521550`'s descriptor carry it unchanged, `sub_584980`
+/// copies it into the damager, and `sub_584750` multiplies the distance by it (`sub_527130`:
+/// `amount − dist·coef/10`). A `none` cartridge therefore has NO range falloff at all, while
+/// `flame` (6) sheds 0.6 points per unit.
+#[must_use]
+pub fn damage_falloff(ammo: Option<&AmmoInfo>) -> f32 {
+    ammo.map_or(0.0, |ammo| {
+        ammo.additional_damage_type.code().unwrap_or(0) as f32
+    })
+}
+
+/// The cone angle the accuracy gate prices the shot at -- the weapon's own `max_scatter` column:
+/// `sub_527930` reads it straight out of `WeaponInfo+0x98` (`0x527985 movss xmm0,[eax+0x98]`,
+/// then `×π/180` and `tanf`), and the loader (`sub_5401D0`) fills `+0x98` from `max_scatter`
+/// (default `10.0f`). Shipped values span 5..20 degrees.
+#[must_use]
+pub fn cone_angle_degrees(weapon: &WeaponInfo) -> f32 {
+    weapon.max_scatter as f32
+}
+
 /// Does this shot land? Draws the roll itself, because **whether a roll happens at all is part of
 /// the recovered behaviour**.
 ///
@@ -162,6 +202,15 @@ pub struct BulletResolved {
     /// This bullet's OWN roll, or `None` when the shot was certain and the original never drew --
     /// [`hits`]'s own doc.
     pub roll: Option<f32>,
+    /// The probability this bullet was rolled against, in whole percent -- the shoot manager's
+    /// `+0x58` in the original: `sub_5BA9C0` computes it once per pull and every `sub_5BA800`
+    /// compares against that same word, so the value travels with the bullet instead of being
+    /// re-derived at arrival.
+    pub accuracy_percent: i32,
+    /// The distance this bullet was resolved at (the `line_of_fire` length). The original keeps it
+    /// too: the damager's falloff (`sub_584750`'s vector at `+68..76`) is built from the same
+    /// muzzle-to-target span, and `apply_bullet_arrival` wants it for the trace log.
+    pub distance: f32,
     pub hit: bool,
     /// Rolled by [`super::hit_zone::roll_zone`] on a hit, `None` on a miss.
     pub zone: Option<HitZone>,
@@ -193,37 +242,20 @@ pub struct PullResolved {
 /// Resolve one BULLET from start to finish -- the single-round form of [`resolve_pull`], kept
 /// because most callers (and every test that pins one roll) want exactly one shot.
 ///
-/// See the module doc for the full pipeline.
-#[allow(clippy::too_many_arguments)]
+/// See the module doc for the full pipeline. The cone and both falloff terms are read from the
+/// shooter's own weapon and cartridge ([`cone_angle_degrees`], [`accuracy_falloff`],
+/// [`damage_falloff`]) -- the same fields off the same records the original's accuracy routine
+/// reads, which is why they are not parameters here.
 pub fn resolve_shot(
     inv: &UnitInv,
     shooter: &Shooter,
     target: &Target,
     mode: FireMode,
-    // The `fall_off` term of the accuracy formula. The caller must supply this deliberately --
-    // its source is unresolved (see `accuracy::ShotInputs::falloff`).
-    accuracy_falloff: f32,
-    // Damage falloff coefficient (not the same as the accuracy one above).
-    damage_falloff: f32,
-    cone_angle_degrees: f32,
     world_trace: Option<&WorldTrace>,
-    // Bodies on the line, EXCLUDING the shooter and the target -- `shot::line_of_fire` requires this.
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
 ) -> Result<ShotResolved, ShotRejected> {
-    let pull = resolve_pull(
-        inv,
-        shooter,
-        target,
-        mode,
-        1,
-        accuracy_falloff,
-        damage_falloff,
-        cone_angle_degrees,
-        world_trace,
-        bystanders,
-        rng,
-    )?;
+    let pull = resolve_pull(inv, shooter, target, mode, 1, world_trace, bystanders, rng)?;
     // `rounds == 1` always produces exactly one entry -- see `resolve_pull`'s loop.
     let bullet = pull.bullets[0];
     Ok(ShotResolved {
@@ -257,9 +289,11 @@ pub fn resolve_shot(
 ///
 /// Per pull, computed once: the mode's move-point price (`shot::mp_cost` -- **the price is for the
 /// PULL, not for the round**, which is why the burst divisor is smaller than the snap one and not a
-/// multiple of the burst length), the line of fire, and the accuracy percentage. The original keeps
-/// the probability in the shoot manager's `+0x58` and every `sub_5BDF90` compares against that same
-/// word, so re-deriving it per bullet would be this port's invention, not the original's.
+/// multiple of the burst length), the line of fire, and the accuracy percentage -- together with
+/// the three data-driven terms the formula reads ([`cone_angle_degrees`],
+/// [`accuracy_falloff`], [`damage_falloff`]). The original keeps the probability in the shoot
+/// manager's `+0x58` and every `sub_5BDF90` compares against that same word, so re-deriving it per
+/// bullet would be this port's invention, not the original's.
 ///
 /// Per bullet: the hit roll (`sub_5BDF90`), the zone roll on a hit (`sub_584AF0`) and the damage
 /// block. **The generator therefore advances once per bullet that is not a certainty, plus once
@@ -285,9 +319,6 @@ pub fn resolve_pull(
     target: &Target,
     mode: FireMode,
     rounds: i32,
-    accuracy_falloff: f32,
-    damage_falloff: f32,
-    cone_angle_degrees: f32,
     world_trace: Option<&WorldTrace>,
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
@@ -310,22 +341,27 @@ pub fn resolve_pull(
         other => return Err(ShotRejected::Blocked(*other)),
     };
 
-    // Step 4: accuracy. Once for the pull -- see this function's own doc.
+    // Step 4: accuracy. Once for the pull -- see this function's own doc. The cone and the
+    // accuracy falloff come off the weapon and the cartridge, exactly where `sub_527930` reads
+    // them (`+0x98` and `ammo+0x7C`).
     let weapon_accuracy = shooter.weapon.basic_accuracy_percent as f32;
     let inputs = ShotInputs {
         unit_accuracy: shooter.unit_accuracy,
         weapon_accuracy,
-        falloff: accuracy_falloff,
+        falloff: accuracy_falloff(shooter.ammo),
         distance,
         sitting: shooter.sitting,
         mode,
     };
-    let accuracy_percent = accuracy::shot_accuracy(inv, inputs, cone_angle_degrees);
+    let accuracy_percent = accuracy::shot_accuracy(inv, inputs, cone_angle_degrees(shooter.weapon));
 
     let count = rounds.max(0);
     let mut bullets: Vec<BulletResolved> = Vec::with_capacity(count.max(0) as usize);
     let mut health_after = target.health;
     let mut died = false;
+    // The damage-falloff coefficient is the cartridge's own additional-damage type code (see
+    // [`damage_falloff`]); resolved once per pull like every other data term.
+    let damage_falloff = damage_falloff(shooter.ammo);
 
     for _ in 0..count {
         // Step 5: this bullet's roll -- `sub_5BDF90`, and it may not happen at all (see `hits`).
@@ -336,6 +372,8 @@ pub fn resolve_pull(
         if !hit {
             bullets.push(BulletResolved {
                 roll,
+                accuracy_percent,
+                distance,
                 hit: false,
                 zone: None,
                 damage: None,
@@ -383,6 +421,8 @@ pub fn resolve_pull(
 
         bullets.push(BulletResolved {
             roll,
+            accuracy_percent,
+            distance,
             hit: true,
             zone: Some(zone),
             damage: Some(block),
@@ -398,4 +438,219 @@ pub fn resolve_pull(
         health_after,
         died,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::items::{DamageType, ItemCommon};
+
+    /// The data-driven terms of the shot formula, straight off the shooter's records.
+    fn weapon(max_scatter: i32, basic_accuracy_percent: i32) -> WeaponInfo {
+        WeaponInfo {
+            common: ItemCommon {
+                sys_name: "test_weapon".to_owned(),
+                name: String::new(),
+                basic_cost: 0,
+                item_model: String::new(),
+                item_shader: String::new(),
+                item_width: 0,
+                item_height: 0,
+                description: String::new(),
+            },
+            weight: 0.0,
+            min_rank: 0,
+            hold_type: "rifle".to_owned(),
+            strength: 0,
+            wisdom: 0,
+            caliber: 0.4,
+            qty_in_aim_shot: 1,
+            qty_in_auto_shot: 1,
+            mp_to_shot: 10,
+            mp_to_reload: 2,
+            basic_damage: 0,
+            additional_damage: 0,
+            basic_damage_type: DamageType::Strike,
+            additional_damage_type: DamageType::None,
+            range: 100,
+            basic_quality: 0,
+            basic_accuracy_percent,
+            shot_sound: String::new(),
+            autoshot_sound: String::new(),
+            ammo_load_sound: String::new(),
+            hold_model: String::new(),
+            flash_effect_name: String::new(),
+            barrel: None,
+            shell: None,
+            max_scatter,
+        }
+    }
+
+    fn cartridge(falloff_level: i32, additional: DamageType) -> AmmoInfo {
+        AmmoInfo {
+            common: ItemCommon {
+                sys_name: "test_ammo".to_owned(),
+                name: String::new(),
+                basic_cost: 0,
+                item_model: String::new(),
+                item_shader: String::new(),
+                item_width: 0,
+                item_height: 0,
+                description: String::new(),
+            },
+            caliber: 0.4,
+            shells_effect: String::new(),
+            basic_damage: 10,
+            additional_damage: 0,
+            basic_damage_type: DamageType::Strike,
+            additional_damage_type: additional,
+            range: 20,
+            falloff_level,
+            damage_falloff: 0,
+            basic_quality: 0,
+            damage_radius: 0.0,
+            trace_effect: String::new(),
+            hit_effect: String::new(),
+        }
+    }
+
+    /// The falloff slots come off the CARTRIDGE, not off constants. `sub_527930` reads the
+    /// accuracy one at `ammo+0x7C` (`sub_537B50`), the damage one is the additional TYPE code
+    /// travelling to `sub_584750` -- the flame code is 6, shock 2, electric 4.
+    #[test]
+    fn the_falloff_terms_come_from_the_cartridge() {
+        let flame = cartridge(7, DamageType::Flame);
+        let shock = cartridge(2, DamageType::Shock);
+        let electric = cartridge(18, DamageType::Electric);
+
+        assert_eq!(accuracy_falloff(Some(&flame)), 7.0);
+        assert_eq!(damage_falloff(Some(&flame)), 6.0);
+        assert_eq!(accuracy_falloff(Some(&shock)), 2.0);
+        assert_eq!(damage_falloff(Some(&shock)), 2.0);
+        assert_eq!(accuracy_falloff(Some(&electric)), 18.0);
+        assert_eq!(damage_falloff(Some(&electric)), 4.0);
+        // `none` carries code 0: no damage falloff, and the plain accuracy term.
+        let plain = cartridge(5, DamageType::None);
+        assert_eq!(damage_falloff(Some(&plain)), 0.0);
+        // The original cannot reach the no-cartridge case (`sub_528330` refuses first); the
+        // neutral pair only keeps the formula meaningful.
+        assert_eq!(accuracy_falloff(None), NO_AMMO_ACCURACY_FALLOFF);
+        assert_eq!(damage_falloff(None), 0.0);
+    }
+
+    /// The cone is the weapon's own `max_scatter` column -- `sub_527930`'s `movss xmm0,
+    /// [eax+0x98]` -- NOT a port constant. A shot whose weapon carries the shipped range of
+    /// cones must not be priced as if the cone were one degree wide.
+    #[test]
+    fn the_resolver_prices_accuracy_with_the_weapons_own_cone_and_cartridge_falloff() {
+        let inv = crate::logic::unit_inv::UnitInv {
+            hex_cost_factor1: 10.0,
+            hex_cost_factor2: 1.2,
+            hex_cost_factor3: 100.0,
+            hex_cost_run_factor: 1.31,
+            hex_cost_crouch_factor: 2.0,
+            turn_angle_for_1mp: 90.0,
+            mps_for_pose_change: 7,
+            max_weight_factor: 2.5,
+            mps_for_turn_strength_factor: 1.5,
+            mps_for_turn_weight_factor: 1.1,
+            movepoints_for_use: 3,
+            accuracy_common_factor: 1.0,
+            accuracy_unit_factor: 1.2,
+            accuracy_ammo_factor: 1.0,
+            accuracy_distance_factor: 1.0,
+            accuracy_distance_power: 1.1,
+            accuracy_weapon_value: 1.01,
+            accuracy_weapon_factor: 100.0,
+            accuracy_sit_factor: 0.25,
+            snapshot_accuracy_factor: 2.0,
+            autoshot_accuracy_factor: 2.5,
+            accuracy_fall_factor: 1.0,
+            accuracy_min_scatter: 0.3,
+            accuracy_max_scatter: 0.6,
+            grenade_max_bounce: 1,
+            grenade_throw_factor1: 7.0,
+            grenade_throw_factor2: 0.07,
+            grenade_throw_factor3: 10.0,
+            grenade_throw_factor4: 10.0,
+            grenade_accuracy_factor: 90.0,
+            grenade_distance_factor: 3.3,
+            explosion_damage_base: 70.0,
+            damage_fall_off_factor: 10.0,
+        };
+        let distance = 10.0;
+
+        // Same marksman, same range: a one-degree cone short-circuits to 100, the weapon's own
+        // 14 degrees (the shipped `k16` value) put the target far outside the gate.
+        let mut narrow = weapon(1, 72);
+        narrow.max_scatter = 1;
+        let wide = weapon(14, 72);
+        let cartridge = cartridge(7, DamageType::None);
+
+        fn make<'a>(weapon: &'a WeaponInfo, ammo: &'a AmmoInfo) -> Shooter<'a> {
+            Shooter {
+                muzzle: Vec3::ZERO,
+                weapon,
+                ammo: Some(ammo),
+                unit_accuracy: 50.0,
+                sitting: false,
+                current_mp: 10_000,
+            }
+        }
+        let target = Target {
+            aim: Vec3::new(distance, 0.0, 0.0),
+            armor: None,
+            from_rear: false,
+            resistances: Resistances::default(),
+            health: Health::full(100),
+        };
+
+        let expected = |weapon: &WeaponInfo| {
+            accuracy::shot_accuracy(
+                &inv,
+                ShotInputs {
+                    unit_accuracy: 50.0,
+                    weapon_accuracy: 72.0,
+                    falloff: 7.0,
+                    distance,
+                    sitting: false,
+                    mode: FireMode::Aimed,
+                },
+                cone_angle_degrees(weapon),
+            )
+        };
+
+        let mut rng = Lehmer::new(7);
+        let narrow_pull = resolve_pull(
+            &inv,
+            &make(&narrow, &cartridge),
+            &target,
+            FireMode::Aimed,
+            1,
+            None,
+            &[],
+            &mut rng,
+        )
+        .expect("the narrow shot resolves");
+        let wide_pull = resolve_pull(
+            &inv,
+            &make(&wide, &cartridge),
+            &target,
+            FireMode::Aimed,
+            1,
+            None,
+            &[],
+            &mut rng,
+        )
+        .expect("the wide shot resolves");
+
+        assert_eq!(narrow_pull.accuracy_percent, expected(&narrow));
+        assert_eq!(wide_pull.accuracy_percent, expected(&wide));
+        assert_eq!(narrow_pull.accuracy_percent, 100);
+        assert!(
+            wide_pull.accuracy_percent < 100,
+            "the shipped 14-degree cone at 10 units must leave the gate, got {}",
+            wide_pull.accuracy_percent
+        );
+    }
 }

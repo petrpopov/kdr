@@ -111,11 +111,12 @@ pub struct ShotInputs {
     pub weapon_accuracy: f32,
     /// The `fall_off` term of the formula, at `[ebp-0xC]` in the original.
     ///
-    /// **Its source is UNRESOLVED.** Recon confirmed how it is USED (it multiplies `AAF` and the
-    /// distance power) but not which table column or runtime value feeds it -- `ammunition.txt`'s
-    /// `falloff_level`/`damage_falloff` are damage-side columns, and `unit_inv.txt`'s own
-    /// `accuracy_fall_factor` is documented against a different formula (accuracy lost while
-    /// running). A caller must supply it deliberately rather than assume.
+    /// Its source is `ammunition.txt`'s own `falloff_level` column: `sub_527930` reads it through
+    /// `sub_537B50(sub_5164E0(sub_538050(weapon)))` -- the loaded magazine's info record at
+    /// `+0x7C` -- and the loader `sub_53DE10` fills that offset from `falloff_level`
+    /// (`0x53E195 lea eax,[esi+0x7c]`). A caller normally takes [`crate::logic::attack::accuracy_falloff`]
+    /// rather than guessing; the field stays a parameter so the formula remains testable in
+    /// isolation.
     pub falloff: f32,
     /// Distance from shooter to aim point, in world units.
     pub distance: f32,
