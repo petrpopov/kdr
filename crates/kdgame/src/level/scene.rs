@@ -1165,6 +1165,17 @@ pub struct GameScene {
     /// [`crate::logic::screens::Screens`] deliberately keeps ONE current screen and no stack --
     /// the receiver of the original's event `0xE` was never read (`recon-screens.md` §11.1).
     screen_page: usize,
+    /// KDR-82: which THEME of the quest log the `journal` tab is showing, and which ENTRY under
+    /// it — positions (0-based) in [`crate::logic::pol::journal::Diary::themes`] and
+    /// [`crate::logic::pol::journal::Diary::entries_of`].
+    ///
+    /// ≙ the pair the original's `JF_DiarySheet` keeps at `+28`/`+32` and SERIALIZES with the
+    /// sheet (`sub_58E3C0` reads/writes both; `sub_593180` stores the theme there,
+    /// `sub_591CE0` the entry), so the choice survives closing and reopening the journal:
+    /// [`Self::open_screen`]'s `screen_page = 0` deliberately does not touch these.
+    journal_theme: usize,
+    /// See [`Self::journal_theme`].
+    journal_entry: usize,
     /// ⭐ **Кнопка открытого экрана, ЗАЖАТАЯ прямо сейчас** — `Button+0x40 == 1` (`Pushed`) у
     /// оригинала, и одновременно ответ на вопрос «по какой кнопке было нажатие», без которого
     /// отпускание не знает, чьё действие выполнять.
@@ -4200,6 +4211,8 @@ impl GameScene {
             bring_question: None,
             in_game_screens,
             screen_page: 0,
+            journal_theme: 0,
+            journal_entry: 0,
             armed_screen_button: None,
             inventory_slot_table: None,
             held_item: None,
@@ -7864,6 +7877,68 @@ impl GameScene {
                 }
             }
         }
+
+        // --- JournalScreen (KDR-82) ---
+        // ⭐ Вкладка `journal` ≙ `JF_DiarySheet`, читатель дневника: `sub_593180`
+        // (`0x593180`) кладёт заголовок выбранной ТЕМЫ в `theme_name` и её счётчик
+        // «позиция/всего» (формат `%02d/%02d`, fill `'0'`, width 2) в `theme_number`;
+        // `sub_591CE0` (`0x591CE0`) — текст выбранной ЗАПИСИ в `content` и счётчик
+        // «позиция в теме/записей в теме» в `entry_number`. Пустой дневник: пустые тексты и
+        // литерал `"00/00"` в обоих счётчиках — хвост `sub_591CE0` (`byte_6820FC`, `"00/00"`).
+        //
+        // Хранилище — [`crate::logic::pol::journal::QuestLog`] в `PolRuntime`, пишут его
+        // только скриптовые `addrec`/`eraserec`; экран читает через `peek` — чтение без
+        // мутаций, позицию просмотра держит сцена ([`Self::journal_theme`]/[`Self::journal_entry`]).
+        // Виджеты ЛИСТА (`JournalSheet`), а не самого экрана: лист рисуется
+        // [`Self::interface_overlay`] поверх журнала, но его тексты обновляются здесь,
+        // как у каждого другого экрана этого метода.
+        let journal_line = crate::logic::pol::runtime::peek(|runtime| {
+            let diary = runtime.journal().diary();
+            let themes: Vec<_> = diary.themes().collect();
+            if themes.is_empty() {
+                return (
+                    String::new(),
+                    "00/00".to_owned(),
+                    "00/00".to_owned(),
+                    String::new(),
+                );
+            }
+            let theme_index = self.journal_theme.min(themes.len() - 1);
+            let theme = themes[theme_index];
+            let entries: Vec<_> = diary.entries_of(theme.id).collect();
+            let entry_text = entries
+                .get(self.journal_entry.min(entries.len().saturating_sub(1)))
+                .map_or(String::new(), |entry| entry.text.clone());
+            let entry_counter = if entries.is_empty() {
+                "00/00".to_owned()
+            } else {
+                format!(
+                    "{:02}/{:02}",
+                    self.journal_entry.min(entries.len() - 1) + 1,
+                    entries.len()
+                )
+            };
+            (
+                theme.text.clone(),
+                format!("{:02}/{:02}", theme_index + 1, themes.len()),
+                entry_counter,
+                entry_text,
+            )
+        })
+        .unwrap_or_else(|| {
+            (
+                String::new(),
+                "00/00".to_owned(),
+                "00/00".to_owned(),
+                String::new(),
+            )
+        });
+        if let Some(screen) = self.in_game_screens.get_mut("JournalSheet") {
+            set_widget_text(screen, "theme_name", journal_line.0);
+            set_widget_text(screen, "theme_number", journal_line.1);
+            set_widget_text(screen, "entry_number", journal_line.2);
+            set_widget_text(screen, "content", journal_line.3);
+        }
     }
 
     /// M8/B3-1: memoizes [`Self::inventory_slot_table`] — read once, kept for the rest of the
@@ -10231,6 +10306,20 @@ impl GameScene {
                         crate::logic::screens::set_static_state(button, usize::from(index == page));
                     }
                 }
+                return;
+            }
+            // KDR-82: четыре кнопки-стрелки экрана — навигация по квестовому логу, ≙ команды
+            // листа дневника `sub_58E9A0` (`0x58E9A0`): 0/1 — следующая/предыдущая ТЕМА,
+            // 2/3 — следующая/предыдущая ЗАПИСЬ (тот же контракт, что слот 5 юнитов
+            // `DatabaseSheet`). Маппинг кнопка→команда — [ВЫВ], см. спеку
+            // `docs/superpowers/specs/2026-09-05-kdr82-journal-screen.md` §2.3: горизонтальная
+            // пара `left`/`right` листает темы, вертикальная `up`/`down` — записи.
+            match widget {
+                "right" => self.journal_navigate(1, 0),
+                "left" => self.journal_navigate(-1, 0),
+                "down" => self.journal_navigate(0, 1),
+                "up" => self.journal_navigate(0, -1),
+                _ => {}
             }
         }
         if screen == "TradeScreen" {
@@ -10289,6 +10378,54 @@ impl GameScene {
     ///
     /// Молчит на пустом списке: у прилавка никого, кроме продавца, — листать нечего. Оригинальной
     /// подсказки для этого случая в корпусе не найдено, поэтому и здесь её нет.
+    /// KDR-82: навигация по квестовому логу — ≙ команды листа дневника `sub_58E9A0`
+    /// (`0x58E9A0`): сдвиг темы на `theme` (-1/0/+1) и записи на `entry` (-1/0/+1).
+    ///
+    /// * Границы — кламп (список кончился — команда ничего не меняет): [ВЫВ], см. спеку §2.3 —
+    ///   соседей даёт [`crate::logic::pol::journal::Diary::themes`]/[`entries_of`], зацикливания
+    ///   ни одно прочитанное место оригинала не показывает.
+    /// * Смена темы сбрасывает запись на ПЕРВУЮ — ≙ `sub_5910A0` (`0x5910A0`): показ темы
+    ///   показывает и её первую запись (`case 0/1` зовут `sub_593180`, потом `sub_5910A0`).
+    /// * Пустой журнал мёртв для навигации: позиции остаются нулевыми.
+    ///
+    /// Хранилище читается через `peek` — экран ничего не пишет; само чтение — то же, что
+    /// [`Self::sync_in_game_screens`] делает каждый кадр.
+    fn journal_navigate(&mut self, theme: isize, entry: isize) {
+        let theme_pos = self.journal_theme;
+        let entry_pos = self.journal_entry;
+        let counts = crate::logic::pol::runtime::peek(|runtime| {
+            let diary = runtime.journal().diary();
+            let themes: Vec<_> = diary.themes().collect();
+            let theme_count = themes.len();
+            let entry_count = themes
+                .get(theme_pos.min(theme_count.saturating_sub(1)))
+                .map_or(0, |chosen| diary.entries_of(chosen.id).count());
+            (theme_count, entry_count)
+        });
+        let Some((theme_count, entry_count)) = counts else {
+            return;
+        };
+        if theme_count == 0 {
+            return;
+        }
+        if theme != 0 {
+            // Оригинал ЗАЦИКЛИВАЕТ навигацию: `next` за концом группы --
+            // повторный seek к началу, `prev` перед началом -- проход до
+            // конца группы (кеш-тела sub_58CD00/sub_58CD80; ревью 2026-09-05).
+            // Кламп -- изобретение порта, снят.
+            let next = ((theme_pos as isize) + theme).rem_euclid(theme_count as isize) as usize;
+            if next != theme_pos {
+                self.journal_theme = next;
+                // Новая тема — первая запись: `sub_5910A0` у оригинала.
+                self.journal_entry = 0;
+            }
+        }
+        if entry != 0 && entry_count > 0 {
+            self.journal_entry =
+                ((entry_pos as isize) + entry).rem_euclid(entry_count as isize) as usize;
+        }
+    }
+
     fn scroll_trade_hero(&mut self, forward: bool) {
         let heroes = self.trade_heroes_in_radius();
         let Some(next) = crate::logic::trade::scroll_hero(&heroes, self.selected, forward) else {
@@ -46849,5 +46986,244 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.screens.current().screen_name(), None);
         scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
         assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // KDR-82: журнал по кнопке J. Спека:
+    // docs/superpowers/specs/2026-09-05-kdr82-journal-screen.md.
+    // -----------------------------------------------------------------------------------------
+
+    /// Текст текстового виджета загруженного экрана — то, что [`Self::sync_in_game_screens`]
+    /// положил в последний кадр.
+    fn screen_text(scene: &GameScene, screen: &str, widget: &str) -> String {
+        use crate::logic::interface::Body;
+        let body = &scene
+            .in_game_screens
+            .get(screen)
+            .unwrap_or_else(|| panic!("экран {screen} не загружен"))
+            .widget(widget)
+            .unwrap_or_else(|| panic!("виджет {screen}/{widget} не найден"))
+            .body;
+        match body {
+            Body::Text(style) => style.text.clone(),
+            Body::TextBox(box_) => box_.style.text.clone(),
+            other => panic!("виджет {screen}/{widget} не текстовый: {other:?}"),
+        }
+    }
+
+    /// Квестовый лог кампании и тексты его тем — то же чтение через `peek`, что делает экран.
+    fn quest_log_snapshot() -> (usize, Vec<(String, String)>) {
+        crate::logic::pol::runtime::peek(|runtime| {
+            let diary = runtime.journal().diary();
+            let texts: Vec<(String, String)> = diary
+                .themes()
+                .map(|theme| {
+                    let entry = diary
+                        .entries_of(theme.id)
+                        .next()
+                        .map_or(String::new(), |entry| entry.text.clone());
+                    (theme.text.clone(), entry)
+                })
+                .collect();
+            (texts.len(), texts)
+        })
+        .unwrap_or((0, Vec::new()))
+    }
+
+    #[test]
+    fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
+        use crate::logic::screens::GameScreenState;
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert!(
+            scene.in_game_screens.contains_key("JournalScreen"),
+            "JournalScreen.txt must load, or `open_screen` refuses and this measures nothing"
+        );
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+
+        scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+        assert_eq!(scene.screens.current(), GameScreenState::Journal);
+
+        // Закрытие кнопкой `power` — тот же `open_screen(None)` ([`Self::handle_screen_widget`]):
+        // `power` — «выход из журнала» у оригинала, общий список кнопок закрытия экранов.
+        scene.handle_screen_widget("JournalScreen", "power");
+        assert_eq!(scene.screens.current(), GameScreenState::None);
+
+        // ...и Esc — первый шаг каскада отмен, закрытие открытого экрана.
+        scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+        assert_eq!(scene.screens.current(), GameScreenState::Journal);
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert_eq!(scene.screens.current(), GameScreenState::None);
+    }
+
+    #[test]
+    fn the_cheat_keys_are_dead_while_the_journal_is_open() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let fighter = squad_body(&scene);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+        scene.debug_set_body_health(fighter, 3);
+        let health_before = scene.body(fighter).health;
+        let mp_before = scene.body(fighter).current_mp;
+
+        scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+        assert_eq!(
+            scene.screens.current().screen_name(),
+            Some("JournalScreen"),
+            "журнал открыт"
+        );
+        for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO, KeyCode::KeyD] {
+            scene.on_event(key_event(code, true), &mut ctx);
+        }
+        assert!(scene.god_teams.is_empty(), "под журналом Q не взводит бога");
+        assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
+        assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
+
+        // Esc закрывает журнал, и только после этого мир слышит читы.
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert_eq!(scene.screens.current().screen_name(), None);
+        scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
+        assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
+    }
+
+    #[test]
+    fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
+        use crate::logic::screens::GameScreenState;
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        // Прокачать кампанию: `strigger start_game` (`__sys.act`, контекст `h_house`) кладёт
+        // свои `addrec(...)` в журнал в первый же тик — по одному пумпу за кадр.
+        let frame = Duration::from_millis(16);
+        for _ in 0..60 {
+            scene.tick(frame, &mut ctx);
+        }
+        let (theme_count, themes) = quest_log_snapshot();
+        assert!(
+            theme_count >= 2,
+            "start_game обязан наполнить журнал (3 addrec в __sys.act), а в нём {theme_count}"
+        );
+
+        scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+        assert_eq!(scene.screens.current(), GameScreenState::Journal);
+        // Вкладка `journal`: клик по кнопке-вкладке — как у игрока.
+        scene.handle_screen_widget("JournalScreen", "journal");
+        scene.frame_size = (800, 600);
+        let _frame = scene.interface_overlay(800, 600);
+
+        // Счётчик тем — «позиция/всего» форматом %02d (sub_593180); тема — первая, запись —
+        // первая в ней (sub_5910A0: тема показывается вместе со своей первой записью).
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_number"),
+            format!("01/{theme_count:02}")
+        );
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_name"),
+            themes[0].0
+        );
+        assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "01/01");
+        assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[0].1);
+
+        // `right` — следующая тема, запись сбрасывается на первую (`sub_5910A0`).
+        scene.handle_screen_widget("JournalScreen", "right");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_number"),
+            format!("02/{theme_count:02}")
+        );
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_name"),
+            themes[1].0
+        );
+        assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[1].1);
+
+        // `left` — назад; `up`/`down` на единственной записи темы стоят на месте
+        // (модуль группы 1: любое смещение по кругу -- та же запись).
+        scene.handle_screen_widget("JournalScreen", "left");
+        scene.handle_screen_widget("JournalScreen", "down");
+        scene.handle_screen_widget("JournalScreen", "up");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_number"),
+            format!("01/{theme_count:02}")
+        );
+        assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "01/01");
+
+        // Граница тем: право до конца, и ещё раз -- ЗАЦИКЛИВАНИЕ на первую
+        // (оригинал: seek к началу группы, sub_58CD00; кламп снят по ревью).
+        for _ in 0..theme_count - 1 {
+            scene.handle_screen_widget("JournalScreen", "right");
+        }
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_number"),
+            format!("{theme_count:02}/{theme_count:02}")
+        );
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_name"),
+            themes[theme_count - 1].0
+        );
+        scene.handle_screen_widget("JournalScreen", "right");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_number"),
+            format!("01/{theme_count:02}"),
+            "next за концом -- возврат на первую тему (цикл), не кламп"
+        );
+
+        // Выбор переживает закрытие и повторное открытие: поля сериализуются с листом
+        // у оригинала (`sub_58E3C0`), `open_screen`'s `screen_page = 0` их не трогает.
+        scene.handle_screen_widget("JournalScreen", "left");
+        scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+        assert_eq!(scene.screens.current(), GameScreenState::None);
+        scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+        scene.handle_screen_widget("JournalScreen", "journal");
+        let _frame = scene.interface_overlay(800, 600);
+        // После цикла стоим на ПЕРВОЙ теме; `left` перед началом -- проход до
+        // КОНЦА группы (sub_58CD80): последняя тема.
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_number"),
+            format!("{theme_count:02}/{theme_count:02}"),
+            "prev перед началом -- последняя тема (цикл), не кламп"
+        );
+    }
+
+    #[test]
+    fn an_empty_journal_shows_the_originals_blank_placeholders() {
+        // Пустой квестовый лог — кампания без триггеров (`install_triggerless_campaign`),
+        // поэтому `addrec`-ов нет и журнал обязан показать заглушки оригинала:
+        // пустые тексты и литерал `00/00` (хвост `sub_591CE0`).
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        assert_eq!(
+            quest_log_snapshot().0,
+            0,
+            "журнал пуст по договорённости шва"
+        );
+
+        scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+        scene.handle_screen_widget("JournalScreen", "journal");
+        scene.frame_size = (800, 600);
+        let _frame = scene.interface_overlay(800, 600);
+
+        assert_eq!(screen_text(&scene, "JournalSheet", "theme_name"), "");
+        assert_eq!(screen_text(&scene, "JournalSheet", "content"), "");
+        assert_eq!(screen_text(&scene, "JournalSheet", "theme_number"), "00/00");
+        assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "00/00");
     }
 }
