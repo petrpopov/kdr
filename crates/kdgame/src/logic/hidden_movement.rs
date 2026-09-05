@@ -10,7 +10,7 @@
 //! `HiddenMovementConfigurator` (`sub_5104A0`) sets the mask when a turn starts: a computer side's
 //! turn installs `sub_50DC20`'s computed value, the player's own turn installs `0`.
 //!
-//! # The matcher, and the shipped bug it exposes
+//! # The matchers, and the shipped bug they expose
 //!
 //! `sub_5284D0` decides whether one particular body may be shown:
 //!
@@ -20,12 +20,15 @@
 //! * anything else takes its side category and tests exactly one bit: enemy `0x100`, friend
 //!   `0x400`, neutral `0x1000`.
 //!
-//! Those are all `move` bits. The matcher never reads `0x200`, `0x800` or `0x2000` -- the
-//! three `shoot` bits -- no matter which caller reached it, and both callers (`CameramanImp` slots
-//! 3 and 4) run the same body. If slot 4 is indeed the shooting path, then the "shoot" checkboxes
-//! of all three categories gate nothing and shooting follows the "move" ones. That is WIDER than
-//! `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md`, which records only a duplicated
-//! pointer for the enemy category, and it is an INFERENCE until someone identifies slot 4's caller.
+//! Those are all `move` bits. The MOVE matcher never reads `0x200`, `0x800` or `0x2000` -- the
+//! three `shoot` bits. ⭐ KDR-84: that resolved the old open question "if slot 4 is the shooting
+//! path, the shoot checkboxes gate nothing" -- slot 4 is NOT the shooting path. The slot-to-factory
+//! mapping is: slot 3 (`sub_52AB50`) ← the move factory `sub_5AD870`; slot 4 (`sub_52AC50`) ← the
+//! ROTATE factory `sub_5ADFC0`; slot 7 (`sub_52AD60`) ← the SHOT factory `sub_5AE2E0`; slot 8
+//! (`sub_52AEC0`) ← the THROW factory `sub_5AE600`. The shot/throw slots ask their OWN matcher
+//! ([`CameraMask::matches_shoot`], `sub_5285A0`), which reads exactly the shoot bits -- and the
+//! shipped duplicated pointer still lights `0x200` from the enemy MOVE key, so the defect this
+//! module reproduces is about which KEY drives the bit, not about the bit being dead.
 //!
 //! # How showing actually happens
 //!
@@ -46,6 +49,13 @@ pub const BASE_MASK: u32 = 255;
 pub const MOVE_SLOT_GATE: u32 = 0x2;
 /// The gate bit the shoot slot tests.
 pub const SHOOT_SLOT_GATE: u32 = 0x10;
+/// ⭐ KDR-84: the gate bit the SHOT camera (CameramanImp slot 7, `sub_52AD60`) tests. Part of
+/// [`BASE_MASK`], so a computer turn always admits the question -- what the checkboxes decide is
+/// only the same-team arm (see [`CameraMask::matches_shoot`]).
+pub const SHOT_GATE: u32 = 0x4;
+/// The gate bit the THROW camera (slot 8, `sub_52AEC0`) tests. Not consulted by this port yet:
+/// the throw factory's camera question is slot 8's own, with the same shape as slot 7.
+pub const THROW_GATE: u32 = 0x8;
 
 /// The checkbox bits this module needs, named for the ROLE the matcher gives them.
 ///
@@ -55,21 +65,25 @@ pub const SHOOT_SLOT_GATE: u32 = 0x10;
 /// "should" belong to would bake that defect into this port's vocabulary, so each name here says
 /// which bit the MATCHER reads for which candidate.
 ///
-/// Two of the ten checkbox bits (`0x8000` and `0x20000`) have no constant because nothing in this
-/// module reads them -- the matcher consults neither.
+/// Read by [`CameraMask::matches_shoot`] (`sub_5285A0`) -- the SHOT/THROW camera's own matcher.
 pub const ENEMY_MOVE: u32 = 0x100;
-/// Present so the tests can assert it is NEVER read. See the module doc.
+/// ⭐ KDR-84: read by [`CameraMask::matches_shoot`] (slot 7/8). Lit at the shipped data by the
+/// enemy MOVE key -- the duplicated pointer, see [`CHECKBOX_TABLE`].
 pub const ENEMY_SHOOT: u32 = 0x200;
 pub const FRIEND_MOVE: u32 = 0x400;
-/// Present so the tests can assert it is NEVER read.
+/// ⭐ KDR-84: read by [`CameraMask::matches_shoot`].
 pub const FRIEND_SHOOT: u32 = 0x800;
 pub const NEUTRAL_MOVE: u32 = 0x1000;
-/// Present so the tests can assert it is NEVER read.
+/// ⭐ KDR-84: read by [`CameraMask::matches_shoot`].
 pub const NEUTRAL_SHOOT: u32 = 0x2000;
 /// The bit the matcher reads for a vehicle that carries somebody.
 pub const TECH_CREWED: u32 = 0x4000;
 /// The bit the matcher reads for a vehicle that does not.
 pub const TECH_EMPTY: u32 = 0x10000;
+/// ⭐ KDR-84: the bit `sub_5285A0` reads for a CREWED vehicle -- the SHOOT half of the pair.
+pub const TECH_CREW_SHOOT: u32 = 0x8000;
+/// ⭐ KDR-84: the bit `sub_5285A0` reads for an EMPTY vehicle.
+pub const TECH_EMPTY_SHOOT: u32 = 0x20000;
 
 /// `sub_50DC20`'s checkbox scan, as a table: which settings key lights which bit.
 ///
@@ -144,13 +158,25 @@ impl Category {
 
     /// The single mask bit this category's visibility is decided by. `None` for [`Category::Other`].
     ///
-    /// Always the MOVE bit -- the matcher never reads a shoot bit. See the module doc.
+    /// Always the MOVE bit -- the MOVE matcher never reads a shoot bit. See the module doc.
     #[must_use]
     pub fn move_bit(self) -> Option<u32> {
         match self {
             Category::Neutral => Some(NEUTRAL_MOVE),
             Category::Enemy => Some(ENEMY_MOVE),
             Category::Friend => Some(FRIEND_MOVE),
+            Category::Other(_) => None,
+        }
+    }
+
+    /// ⭐ KDR-84: the single SHOOT-checkbox bit this category's shot visibility is decided by --
+    /// `sub_5285A0`'s own ladder, the mirror of [`Self::move_bit`]. `None` for [`Category::Other`].
+    #[must_use]
+    pub fn shoot_bit(self) -> Option<u32> {
+        match self {
+            Category::Neutral => Some(NEUTRAL_SHOOT),
+            Category::Enemy => Some(ENEMY_SHOOT),
+            Category::Friend => Some(FRIEND_SHOOT),
             Category::Other(_) => None,
         }
     }
@@ -225,6 +251,37 @@ impl CameraMask {
     #[must_use]
     pub fn shows(self, slot: Slot, candidate: Candidate) -> bool {
         self.0 & slot.gate_bit() != 0 && self.matches(candidate)
+    }
+
+    /// ⭐ KDR-84 — `sub_5285A0`, the SHOOT matcher the port did not model until now: the mirror of
+    /// [`Self::matches`] that reads the SHOOT checkbox bits (`0x200`/`0x800`/`0x2000`,
+    /// `0x8000`/`0x20000` for vehicles) instead of the move ones.
+    ///
+    /// This is the matcher CameramanImp slot 7 asks in the SAME-TEAM arm of the shot rule
+    /// (`sub_52AD60`), about the SHOOTER. The shipped checkbox defect carries over unchanged: bit
+    /// `0x200` is lit by the enemy MOVE key (`off_7035F8[10]` repeats `off_7035F8[9]`), so with the
+    /// shipped data an enemy's own-team shot passes even though no key writes the enemy shoot bit.
+    ///
+    /// ⚠️ `Candidate::AlwaysShown` (type 4) also passes here, matching `sub_5285A0`'s own head --
+    /// which, like `sub_5284D0`'s, additionally requires the body to hold a weapon. The shot
+    /// factory guarantees that on this path (no weapon, no shot), so the port keeps the candidate
+    /// alone; there is no second source of "armed" to consult.
+    #[must_use]
+    pub fn matches_shoot(self, candidate: Candidate) -> bool {
+        match candidate {
+            Candidate::AlwaysShown => true,
+            Candidate::Vehicle { crewed } => {
+                if crewed {
+                    self.0 & TECH_CREW_SHOOT != 0
+                } else {
+                    self.0 & TECH_EMPTY_SHOOT != 0
+                }
+            }
+            Candidate::Body(category) => match category.shoot_bit() {
+                Some(bit) => self.0 & bit != 0,
+                None => false,
+            },
+        }
     }
 }
 
