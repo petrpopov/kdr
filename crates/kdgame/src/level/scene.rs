@@ -3297,6 +3297,19 @@ impl DebugOptions {
 /// числа `loadprogress.txt` не знает вовсе и знать не должен.
 pub type LoadProgressSink<'a> = &'a mut dyn FnMut(LoadStage, f32);
 
+/// Чем кончилась разрядка ([`GameScene::unload_selected_weapon`]; оригинальная операция
+/// и её адрес — спека KDR-88 §88.2 и отчёт разведки §2) — журнал, ушедший на курсор
+/// drag&drop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeaponUnload {
+    /// Слот инвентаря, где лежал ствол (группа рук).
+    pub weapon_slot: usize,
+    /// Патрон вынутого журнала (`sys_name` из `ammunition.txt`).
+    pub ammo: String,
+    /// Сколько патронов было в журнале.
+    pub rounds: i32,
+}
+
 impl GameScene {
     /// Reads and validates the data-selected start level without inventing a fallback map.
     pub fn start_level(assets: &Assets) -> Result<String, AssetError> {
@@ -4106,7 +4119,15 @@ impl GameScene {
             // switched off again, and `sub_522910` forces `game.mark_exit_zone` and
             // `game.mark_lands` to `1` before it even reads the config. The port's `false` here,
             // and the `KeyG` toggle that used to lift it, were both inventions.
-            grid_overlay_visible: true,
+            //
+            // ⭐ KDR-89: поле ОТДЕЛЕНО от joint (см. push в `render`): теперь это СОСТОЯНИЕ
+            // СЛОЯ L — второго оверлея мира, `sub_547CC0(0, …)` (`docs/audit/
+            // recon-reload-and-visibility-keys.md` §3). Оригинал перевычисляет его КАЖДЫЙ кадр
+            // из состояния клавиши/кнопки, и на входе в уровень клавиша отпущена ⇒ слой
+            // выключен. Стартовое `true` (наследие KeyG-тумблера) заставляло первое нажатие-
+            // отпускание L выглядеть «сетка исчезла» — рапорт владельца KDR-89. Зоны выхода
+            // (`joint`) при этом остаются зажжёнными, как в оригинале.
+            grid_overlay_visible: false,
             // `game.mark_path` / `game.mark_wave_front` -- the only two of the four the config can
             // actually silence (`docs/audit/recon-tactical-markers.md`).
             marks_path: system_config.flag("game.mark_path"),
@@ -10344,6 +10365,24 @@ impl GameScene {
             self.open_screen(GameScreenState::None);
             return;
         }
+        if screen == "InventoryScreen" {
+            // ⭐ KDR-88: кнопка «Разрядить» (`is_tip_unload`) ≙ команда 1 контроллера
+            // инвентаря (`sub_58A560` case 1 -> `sub_5B2CF0`): журнал оружия из группы рук
+            // встаёт на курсор drag&drop. Привязка кнопки к команде у оригинала доказана
+            // согласованностью двух форм (инвентарь и торговля — у обеих ровно одна
+            // разрядка и ровно один виджет `unload`), см.
+            // `docs/audit/recon-reload-and-visibility-keys.md` §2.
+            if widget == "unload" {
+                let out = self.unload_selected_weapon();
+                if let Some(unload) = out {
+                    self.post_message(format!(
+                        "разряжено: {} x{} на курсоре",
+                        unload.ammo, unload.rounds
+                    ));
+                }
+                return;
+            }
+        }
         if screen == "JournalScreen" {
             if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
                 self.screen_page = page;
@@ -10777,6 +10816,37 @@ impl GameScene {
                     DropOutcome::Missed => {
                         self.held_item = Some(held);
                     }
+                    // ⭐ KDR-88: патроны с курсора засыпаны в журнал ствола из слота рук
+                    // (`HandsSlotStrategy`, `sub_5B1300` -> `sub_5B1890`): списать
+                    // `mp2reload` БЕЗУСЛОВНО (гейт ОД внутри `drop_into` уже пройден — вне
+                    // боя он молчит, списание остаётся), курсор оставить с остатком или
+                    // вынутым старым журналом.
+                    DropOutcome::WeaponLoad { mp_spent, cursor } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        self.held_item = cursor.map(|item| crate::logic::slot_drag::Held {
+                            footprint: crate::logic::slots::footprint(&item, item_tables)
+                                .unwrap_or((1, 1)),
+                            icon: crate::logic::slot_view::icon_path(&item, item_tables)
+                                .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned()),
+                            item,
+                            // Источник сброса различает только землю (`slot_drag::source_of`);
+                            // руки — не земля при любом индексе.
+                            from_group: 0,
+                            from_slot: 0,
+                            grab: (0, 0),
+                        });
+                        match &self.held_item {
+                            Some(held_back) => {
+                                let icon = held_back.icon.clone();
+                                self.post_message(format!(
+                                    "оружие заряжено (-{mp_spent} ОЗ), на курсоре: {icon}"
+                                ));
+                            }
+                            None => {
+                                self.post_message(format!("оружие заряжено (-{mp_spent} ОЗ)"));
+                            }
+                        }
+                    }
                     DropOutcome::NoStorage { group } => {
                         let kind = layout.groups.get(group).map(|view| view.strategy.kind);
                         if kind == Some(StrategyKind::Ground) {
@@ -10947,6 +11017,13 @@ impl GameScene {
                         self.post_message(format!("не влезает: {key}"));
                     }
                     DropOutcome::Missed => {
+                        self.held_item = Some(held);
+                    }
+                    // ⛔ Недостижимо на этом экране: загрузка патронов живёт в группе рук
+                    // (`StrategyKind::Hands`), а раскладка торговли рук не содержит
+                    // (`TRADE_SLOT_BINDINGS`). Предмет остаётся на курсоре — как при любом
+                    // отказе, а не исчезает молча.
+                    DropOutcome::WeaponLoad { .. } => {
                         self.held_item = Some(held);
                     }
                     DropOutcome::NoStorage { group } => {
@@ -13704,12 +13781,145 @@ impl GameScene {
              {:?}, emptied {:?}",
             self.level_name, done.ammo, done.before, done.after, done.drawn_from, done.emptied
         );
+        // ⭐ KDR-88: телеметрия headless-прогона — сценарий закрепляет перезарядку по
+        // настоящему пути ввода (`press E` → `HudAction::Reload` → сюда).
+        self.note_trace(
+            "reload",
+            Some(index),
+            None,
+            format!(
+                "ammo={} before={} after={} cost={cost}",
+                done.ammo, done.before, done.after
+            ),
+        );
         Some(done)
     }
 
-    /// M11-fix wave 4 test/capture seam: `KeyL` on a chosen body ([`Self::reload_body`]).
+    /// M11-fix wave 4 test/capture seam for `Self::reload_body` — today the ORIGINAL's own key
+    /// `E` reaches it (KDR-88: the input manager reads the DIK 0x12 key, отчёт §1); the seam
+    /// stays for tests that drive the action without the keyboard.
     pub fn debug_reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
         self.reload_body(index)
+    }
+
+    /// ⭐ KDR-88: **разрядить оружие выделенного тела** — кнопка `unload` экрана инвентаря
+    /// («Разрядить», `InventoryScreen.txt`; `is_tip_unload`), ≙ `sub_5B2CF0`
+    /// (`InventoryFormImp3`, диспетчер команд `sub_58A560` case 1; та же операция у
+    /// `ShopFormImp` case 0 — `docs/audit/recon-reload-and-visibility-keys.md` §2).
+    ///
+    /// В порядке оригинала:
+    ///
+    /// 1. **Курсор должен быть свободен** — `sub_4FB390(*(держатель_курсора + 24)) == 0`
+    ///    (тип «пусто»); с занятым курсором разрядка молча не выполняется.
+    /// 2. **Оружие — из группы рук** (`sub_520630(инвентарь, …, 3, 1)`, первый предмет):
+    ///    у не-ствола журнала нет, и ветка сама не пойдёт. Порт берёт первый
+    ///    [`carried::Carried::Weapon`] группы с журналом (`ammo: Some`).
+    /// 3. **Магазин вынимается ЦЕЛИКОМ** — `sub_53BCF0(оружие, 0)` и предмет встаёт НА
+    ///    КУРСОР: «разрядить … и под курсором будут патроны», дословно требование
+    ///    владельца. Вынимается и пустой: оригинал проверяет существование журнала, а не
+    ///    счётчик (`sub_5BA990` магазины не уничтожает).
+    /// 4. **Очки хода НЕ списываются** — среди `callees` `sub_5B2CF0` нет ни
+    ///    `sub_518DF0`, ни `sub_5B23E0`.
+    ///
+    /// Журнал с непрочитанным счётчиком (`ammo: Some`, `rounds: None`) — отказ, тот же
+    /// «порт решает ничего не выдумывать», что у [`carried::can_reload`]: предмет «магазин
+    /// неизвестной ёмкости» курсор получить не может.
+    ///
+    /// Возвращает, что ушло на курсор, — `None`, когда разрядить нечего (с причиной в
+    /// отладочном выводе).
+    fn unload_selected_weapon(&mut self) -> Option<WeaponUnload> {
+        use crate::logic::death::Group;
+        // Шаг 1: курсор свободен.
+        if self.held_item.is_some() {
+            eprintln!(
+                "kdr level {}: unload refused -- the drag cursor is not empty (sub_5B2CF0's \
+                 kind==0 gate)",
+                self.level_name
+            );
+            return None;
+        }
+        let index = self.selected?;
+        // Чтение (найти ствол с журналом) — отдельно от записи (вынуть журнал): между
+        // ними тело не меняется, а таблицы предметов читаются рядом без борьбы за
+        // заимствование ([`Self::body_of_mut`]'s own trick, см. `reload_body`).
+        let magazine = {
+            let placement = self.try_body(index)?;
+            placement
+                .inventory
+                .iter_group(Group::Hands)
+                .find_map(|(slot, item)| match item {
+                    carried::Carried::Weapon {
+                        weapon,
+                        ammo: Some(ammo),
+                        rounds,
+                    } => Some((slot, weapon.clone(), ammo.clone(), *rounds)),
+                    _ => None,
+                })?
+        };
+        let (slot, _weapon, ammo, rounds) = magazine;
+        // Порт-шов честности: журнал без счётчика курсору не выдаётся.
+        let Some(rounds) = rounds else {
+            eprintln!(
+                "kdr level {}: unload refused -- body #{index}'s weapon carries a magazine with \
+                 no tracked count (can_reload's port-decision paragraph)",
+                self.level_name
+            );
+            return None;
+        };
+        // Предмет-стопка на курсоре: оригинал переносит сам ОБЪЕКТ журнала
+        // (`sub_53BCF0` вернул старый, слот 7 drag-менеджера взял его на курсор),
+        // счётчик не режется — `sub_5B2CF0` не зовёт `sub_544DC0`.
+        let carried_item = carried::Carried::Ammo {
+            ammo: ammo.clone(),
+            count: Some(rounds),
+        };
+        let footprint =
+            crate::logic::slots::footprint(&carried_item, &self.item_tables).unwrap_or((1, 1));
+        let icon = crate::logic::slot_view::icon_path(&carried_item, &self.item_tables)
+            .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned());
+        // `ammo: None, rounds: None` — пустой слот журнала; оригинал хранит журнал
+        // ПРЕДМЕТОМ в слоте оружия (`sub_53BCF0(оружие, 0)`), порт — парой на стволе.
+        let placement = self.try_body_mut(index)?;
+        if let Some(carried::Carried::Weapon { ammo, rounds, .. }) =
+            placement.inventory.slot_mut(slot)
+        {
+            *ammo = None;
+            *rounds = None;
+        } else {
+            return None;
+        }
+        self.held_item = Some(crate::logic::slot_drag::Held {
+            item: carried_item,
+            // Источник сброса: только отличение от земли (`slot_id == 6`) имеет значение
+            // (`slot_drag::source_of`); руки — не земля при любом индексе раскладки.
+            from_group: 0,
+            from_slot: slot,
+            footprint,
+            icon,
+            grab: (0, 0),
+        });
+        eprintln!(
+            "kdr level {}: body #{index} unloaded {rounds} x {ammo} onto the cursor \
+             (sub_5B2CF0: magazine -> cursor, no MP cost)",
+            self.level_name
+        );
+        Some(WeaponUnload {
+            ammo,
+            rounds,
+            weapon_slot: slot,
+        })
+    }
+
+    /// Test/capture seam for [`Self::unload_selected_weapon`] — the harness and unit tests
+    /// drive the button's action without a live widget hit (the real widget path is the
+    /// harness scenario's `click ui unload`).
+    #[doc(hidden)]
+    pub fn debug_unload_weapon(&mut self, index: usize) -> Option<WeaponUnload> {
+        let had_selection = self.selected;
+        self.selected = Some(index);
+        let out = self.unload_selected_weapon();
+        self.selected = had_selection;
+        out
     }
 
     /// ⭐ M8 блок 3: **подобрать предмет с земли** — `sub_527F80` (предикат приёма) и
@@ -13734,7 +13944,7 @@ impl GameScene {
     ///    то же решение, что в [`Self::reload_body`]), затем `sub_516F50`
     ///    ([`crate::logic::death::Inventory::insert`]) и освобождение записи реестра.
     ///
-    /// ⚠️ **Клавиша `Z` — добавка порта**, как `KeyK`/`KeyV`/`KeyL`: в оригинале подъём делается
+    /// ⚠️ **Клавиша `Z` — добавка порта**, как `KeyK`/`KeyV`: в оригинале подъём делается
     /// перетаскиванием в экране инвентаря, а экранов у порта пока нет. Записано в
     /// `oracle/KNOWN_DIVERGENCES.md` рядом с ними.
     ///
@@ -16118,10 +16328,14 @@ impl GameScene {
             // A plain refusal, and deliberately NOT a reload: `sub_528330` answers error code `1`
             // (`aiu_no_ammo`, «Магазин пуст») and nothing on the fire path ever reaches
             // `sub_568A90` -- see `shot::has_rounds`'s own doc. The reload is a separate action,
-            // `Self::reload_body` on `KeyL`.
+            // `Self::reload_body` on `KeyE` (`gs_tip_reload` «Перезарядить (E)»; [ДИЗ]
+            // `sub_56A420` byte_70DB9A = byte_70DB88[0x12] —
+            // docs/audit/recon-reload-and-visibility-keys.md §1). ⚠️ KDR-88: раньше шов звал
+            // перезаряжать на `L` — остаток тестового шва M11, к тому времени как L заняла
+            // слой зон видимости, подсказка водила владельца куда-то не туда (n.log:745).
             eprintln!(
                 "kdr level {}: body {shooter_index}'s weapon is empty (aiu_no_ammo) -- reload it \
-                 with `L`; the original does not reload on a dry trigger either",
+                 with `E`; the original does not reload on a dry trigger either",
                 self.level_name
             );
             return false;
@@ -17718,7 +17932,8 @@ impl GameScene {
     /// above it is this port's own input, because the port has no interface (that is M8).
     ///
     /// ⚠️ **The key is this port's own**, on exactly the standing `KeyB` (gait), `KeyC` (stance),
-    /// `KeyM` (fire mode), `KeyH` (medikit), `KeyL` (reload), `KeyX` (shot) and `KeyV` (grenade)
+    /// `KeyM` (fire mode), `KeyH` (medikit), `KeyL` (reload), `KeyX` (shot) and `KeyV` (grenade) --
+    /// the M8 keyboard block later replaced most of these with the original's own bindings
     /// already have, and is recorded in `oracle/KNOWN_DIVERGENCES.md`. The original uses a LEFT
     /// CLICK routed through `ObjectUseManager`, which this port cannot reproduce yet: its click
     /// already belongs to [`Self::handle_tactical_click`]'s manager chain, and the manager that
@@ -25480,6 +25695,71 @@ impl GameScene {
         self.purse.amount()
     }
 
+    /// ⭐ **KDR-88, порт-онли шов чтения.** Счётчик магазина АКТИВНОГО ствола тела — тот
+    /// предмет, который перезаряжает `E` ([`Self::reload_body`], геттер активного предмета
+    /// с маской класса оружия) и который дегает `AmmoDec`. `None` — тела нет или активный
+    /// предмет не ствол; ствол без магазина и с пустым магазином оба читаются `0`: у
+    /// оригинала это одно состояние «в стволе нет патронов» (сухой выстрел отвечает
+    /// `aiu_no_ammo` на `count == 0`, отчёт KDR-88 §2), а вынутый магазин — предмет на
+    /// курсоре. Адреса оригинала — в отчёте разведки и спеке KDR-88.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_rounds(&self, index: usize) -> Option<i32> {
+        let placement = self.try_body(index)?;
+        let (slot, _rounds) = Self::active_weapon_slot_of(placement, &self.item_tables)?;
+        match placement.inventory.slot(slot) {
+            Some(carried::Carried::Weapon { ammo, rounds, .. }) => match (ammo, rounds) {
+                // Ствол с журналом — счётчик журнала; ствол без магазина — «0 патронов».
+                (Some(_), count) => *count,
+                (None, _) => Some(0),
+            },
+            _ => None,
+        }
+    }
+
+    /// ⭐ **KDR-88, порт-онли шов записи.** Выставить счётчик магазина активного ствола —
+    /// воспроизвести «кончились патроны» (n.log:745-752) и любое промежуточное значение.
+    /// [`carried::set_rounds`] ≙ оригинальному `AmmoDec` (адрес — отчёт KDR-88 §4):
+    /// меняется ТОЛЬКО счётчик, сама
+    /// «обойма — предмет» жива; ствол без магазина шов не наполняет — на шипнутых данных
+    /// стволы спавнятся заряженными (`weapon (amc4, standart_shell, 5)`), а «придумать
+    /// калибр» шов не вправе.
+    #[doc(hidden)]
+    pub fn debug_set_rounds(&mut self, index: usize, count: i32) -> bool {
+        let Some(placement) = self.try_body_mut(index) else {
+            return false;
+        };
+        let Some(slot) = Self::active_item_slot_of(placement, carried::class::WEAPON) else {
+            return false;
+        };
+        carried::set_rounds(&mut placement.inventory, slot, count)
+    }
+
+    /// ⭐ **KDR-89, порт-онли шов чтения.** Состояние слоя тактических меток, которым порт
+    /// замещает конусы обзора клавиши L (`oracle/KNOWN_DIVERGENCES.md`): `true`, пока L
+    /// (или тумблер кнопки) держит слой включённым.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_grid_overlay_visible(&self) -> bool {
+        self.grid_overlay_visible
+    }
+
+    /// ⭐ **KDR-88, порт-онли шов чтения.** Что лежит на курсоре drag&drop — имя и счётчик
+    /// предмета в формате шва земли ([`Self::debug_ground_descriptions`]): разрядка обязана
+    /// оставить вынутый магазин «под курсором» (спека KDR-88 §88.2).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_held_description(&self) -> Option<String> {
+        let held = self.held_item.as_ref()?;
+        Some(match &held.item {
+            carried::Carried::Ammo { ammo, count } => match count {
+                Some(count) => format!("{ammo} x{count}"),
+                None => ammo.clone(),
+            },
+            other => other.sys_name().unwrap_or("info").to_owned(),
+        })
+    }
+
     /// ⭐ **KDR-77, порт-онли шов выдачи.** Положить предметы НАБОРА `item_sets.txt`: вещи — в
     /// рюкзак тела игрока (та же «неустановленная полка», что у [`Self::give`]), `money(N)` — в
     /// кошелёк отряда (деньги в оригинале — счётчик, §5 спеки KDR-77).
@@ -31901,7 +32181,19 @@ impl GpuScene for GameScene {
                         .map(|(_, layers)| layers.clone())
                         .unwrap_or_default()
                 } else {
-                    GridOverlayLayers::default()
+                    // ⭐ KDR-89: слой L скрыт, но зоны выхода (`joint`, слой 2) гасить нельзя —
+                    // `sub_547BB0` ставит его в 0 НИ ОДНИМ из своих десяти мест вызова, он
+                    // «горит с загрузки карты, в т.ч. без выделения и в ход компьютера»
+                    // (заметка корпуса 0x547BB0; docs/audit/recon-tactical-markers.md). Путь и
+                    // фронт (слои 0/1) — часть L-замены порта, они живут только при зажатой L.
+                    GridOverlayLayers {
+                        joint: self
+                            .grid_overlay
+                            .as_ref()
+                            .map(|(_, layers)| layers.joint.clone())
+                            .unwrap_or_default(),
+                        ..GridOverlayLayers::default()
+                    }
                 };
                 gpu.set_grid_overlay(layers);
                 self.grid_overlay_dirty = false;

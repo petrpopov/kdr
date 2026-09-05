@@ -7,7 +7,7 @@ use crate::dsl::{evaluate, Verdict};
 use crate::host::{Host, SceneId, SURFACE, TICK};
 use crate::html;
 use crate::json;
-use crate::scenario::{Cmd, Cond, ParseError, SandboxCmd, Scenario, Step};
+use crate::scenario::{Cmd, Cond, HeldWant, ParseError, SandboxCmd, Scenario, Step};
 use kdgame::core::cli::LaunchOptions;
 use kdgame::level::scene::{TraceEvent, WorldSnapshot};
 use std::collections::BTreeMap;
@@ -368,6 +368,28 @@ fn execute_step(
             host.press_key(*key);
             host.tick_frame();
             (true, format!("клавиша {key:?} нажата и отпущена"))
+        }
+        Cmd::KeyHold { code, pressed } => {
+            host.key(
+                *code,
+                if *pressed {
+                    winit::event::ElementState::Pressed
+                } else {
+                    winit::event::ElementState::Released
+                },
+            );
+            host.tick_frame();
+            (
+                true,
+                format!(
+                    "клавиша {code:?} {}",
+                    if *pressed {
+                        "зажата"
+                    } else {
+                        "отпущена"
+                    }
+                ),
+            )
         }
         Cmd::Wheel(units) => {
             host.wheel(*units);
@@ -1036,6 +1058,25 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 )
             }
         }
+        SandboxCmd::Rounds { name, value } => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            if game.debug_set_rounds(number, *value) {
+                (
+                    true,
+                    format!("магазин ствола тела #{number} (`{name}`) = {value}"),
+                )
+            } else {
+                (
+                    false,
+                    format!(
+                        "у тела #{number} (`{name}`) активный предмет — не ствол, или ствол \
+                         без магазина (шов счётчик не заводит)"
+                    ),
+                )
+            }
+        }
         SandboxCmd::GiveSet { name, to } => {
             let recipient = match to {
                 Some(who) => match host_snapshot_number(game, who) {
@@ -1178,6 +1219,11 @@ fn cond_text(cond: &Cond) -> String {
             }
         ),
         Cond::Consistent => "consistent".to_owned(),
+        Cond::Rounds { name, .. } => format!("rounds {name} …"),
+        Cond::Grid(on) => format!("grid {}", if *on { "on" } else { "off" }),
+        Cond::Held(HeldWant::Empty) => "held no".to_owned(),
+        Cond::Held(HeldWant::Something) => "held".to_owned(),
+        Cond::Held(HeldWant::Contains(substring)) => format!("held {substring}"),
         Cond::Ground { substring, .. } => format!("ground {substring} …"),
         Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
         Cond::GameEnded {

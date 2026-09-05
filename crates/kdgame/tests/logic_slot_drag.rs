@@ -736,3 +736,464 @@ fn an_installed_implant_can_never_be_taken_out() {
     );
     assert_ne!(inventory.slot(slot), None);
 }
+
+// =============================================================================================
+// KDR-88: сброс ПАТРОНОВ (курсор) на СТВОЛ в слоте рук — HandsSlotStrategy слот 7
+// (`sub_5B1300` -> `sub_5B1890`, docs/audit/recon-reload-and-visibility-keys.md §4).
+// Общий путь (слипание/своп) исполняется только когда пара «патрон+ствол» не сложилась
+// (`sub_5B1300` уходит в `sub_5B1530`).
+// =============================================================================================
+
+use kdgame::logic::items::WeaponInfo;
+
+fn weapon_common(name: &str) -> ItemCommon {
+    ItemCommon {
+        sys_name: name.to_owned(),
+        item_width: 1,
+        item_height: 1,
+        ..ItemCommon::default()
+    }
+}
+
+/// `caliber 0.4`, ёмкость `capacity` (basic_quality), цена загрузки `reload` (mp2reload).
+fn hands_weapon(capacity: i32, reload: i32) -> WeaponInfo {
+    WeaponInfo {
+        common: weapon_common("gun"),
+        weight: 0.0,
+        min_rank: 0,
+        hold_type: "pistol".to_owned(),
+        strength: 0,
+        wisdom: 0,
+        caliber: 0.4,
+        qty_in_aim_shot: 1,
+        qty_in_auto_shot: 1,
+        mp_to_shot: 12,
+        mp_to_reload: reload,
+        basic_damage: 0,
+        additional_damage: 0,
+        basic_damage_type: DamageType::None,
+        additional_damage_type: DamageType::None,
+        range: 10,
+        basic_quality: capacity,
+        basic_accuracy_percent: 70,
+        shot_sound: String::new(),
+        autoshot_sound: String::new(),
+        ammo_load_sound: String::new(),
+        hold_model: String::new(),
+        flash_effect_name: String::new(),
+        barrel: None,
+        shell: None,
+        max_scatter: 15,
+    }
+}
+
+fn ammo_row(name: &str, caliber: f32, cap: i32) -> AmmoInfo {
+    let mut row = ammo_with_cap(cap);
+    row.common.sys_name = name.to_owned();
+    row.caliber = caliber;
+    row
+}
+
+/// Ствол в слоте рук (стратегия id 3 = Hands) с журналом `loaded: (имя, счётчик)`.
+fn hands_scene(
+    tables: &ItemTables,
+    loaded: Option<(&str, i32)>,
+) -> (SlotTable, Inventory<Carried>, SlotLayout) {
+    let table = table();
+    let mut inventory: Inventory<Carried> = Inventory::new();
+    let (ammo, rounds) = loaded.map_or((None, None), |(name, count)| {
+        (Some(name.to_owned()), Some(count))
+    });
+    inventory
+        .insert(
+            Group::Hands,
+            Carried::Weapon {
+                weapon: "gun".to_owned(),
+                ammo,
+                rounds,
+            },
+        )
+        .expect("gun in hands");
+    let layout = SlotLayout::build(&table, &[("S_KNEE", 3, None)], &inventory, &[], tables);
+    (table, inventory, layout)
+}
+
+fn ammo_held(name: &str, count: i32) -> Held {
+    Held {
+        item: Carried::Ammo {
+            ammo: name.to_owned(),
+            count: Some(count),
+        },
+        from_group: 99,
+        from_slot: 0,
+        footprint: (1, 1),
+        icon: String::new(),
+        grab: (0, 0),
+    }
+}
+
+/// Журнал и стопка одного патрона: стопка доливается до ёмкости, всё влезло — курсор пуст.
+#[test]
+fn hands_load_of_the_same_cartridge_empties_the_cursor_when_it_fits() {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("gun".to_owned(), hands_weapon(5, 2));
+    tables
+        .ammunition
+        .insert("p".to_owned(), ammo_row("p", 0.4, 30));
+    let (_table, mut inventory, layout) = hands_scene(&tables, Some(("p", 2)));
+    let weapon_slot = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next()
+        .expect("gun slot");
+
+    let outcome = drop_into(
+        &layout,
+        &ammo_held("p", 3),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &Taker {
+            move_points: 10,
+            ..taker_ok()
+        },
+        true,
+    );
+    match outcome {
+        DropOutcome::WeaponLoad {
+            mp_spent,
+            cursor: None,
+            ..
+        } => assert_eq!(mp_spent, 2, "цена — mp2reload оружия"),
+        other => panic!("ожидали WeaponLoad, получили {other:?}"),
+    }
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("p".to_owned()),
+            rounds: Some(5),
+        }),
+        "2 + 3 = ёмкость"
+    );
+}
+
+/// Тот же патрон, не влезло: журнал добит до ёмкости, ОСТАТОК остаётся на курсоре.
+#[test]
+fn hands_load_of_the_same_cartridge_keeps_the_overflow_on_the_cursor() {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("gun".to_owned(), hands_weapon(5, 2));
+    tables
+        .ammunition
+        .insert("p".to_owned(), ammo_row("p", 0.4, 30));
+    let (_table, mut inventory, layout) = hands_scene(&tables, Some(("p", 4)));
+    let weapon_slot = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next()
+        .expect("gun slot");
+
+    let outcome = drop_into(
+        &layout,
+        &ammo_held("p", 3),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &Taker {
+            move_points: 10,
+            ..taker_ok()
+        },
+        true,
+    );
+    match outcome {
+        DropOutcome::WeaponLoad {
+            mp_spent,
+            cursor: Some(Carried::Ammo { ammo, count }),
+            ..
+        } => {
+            assert_eq!(mp_spent, 2);
+            assert_eq!(ammo, "p");
+            assert_eq!(count, Some(2), "4 + 3 - 5 (ёмкость) = 2 на курсоре");
+        }
+        other => panic!("ожидали WeaponLoad с остатком, получили {other:?}"),
+    }
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("p".to_owned()),
+            rounds: Some(5),
+        }),
+    );
+}
+
+/// Другой патрон того же калибра: стопка целиком становится журналом, СТАРЫЙ журнал
+/// выходит на курсор.
+#[test]
+fn hands_load_of_a_different_cartridge_swaps_the_magazines_through_the_cursor() {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("gun".to_owned(), hands_weapon(5, 2));
+    tables
+        .ammunition
+        .insert("p".to_owned(), ammo_row("p", 0.4, 30));
+    tables
+        .ammunition
+        .insert("q".to_owned(), ammo_row("q", 0.4, 30));
+    let (_table, mut inventory, layout) = hands_scene(&tables, Some(("p", 4)));
+    let weapon_slot = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next()
+        .expect("gun slot");
+
+    let outcome = drop_into(
+        &layout,
+        &ammo_held("q", 3),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &Taker {
+            move_points: 10,
+            ..taker_ok()
+        },
+        true,
+    );
+    match outcome {
+        DropOutcome::WeaponLoad {
+            cursor:
+                Some(Carried::Ammo {
+                    ammo: displaced,
+                    count: displaced_count,
+                }),
+            ..
+        } => {
+            assert_eq!(displaced, "p", "старый журнал — на курсор");
+            assert_eq!(displaced_count, Some(4));
+        }
+        other => panic!("ожидали WeaponLoad со старым журналом, получили {other:?}"),
+    }
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("q".to_owned()),
+            rounds: Some(3),
+        }),
+        "стопка q легла в журнал целиком",
+    );
+}
+
+/// Другой патрон, стопка БОЛЬШЕ ёмкости: отказ без действий (`sub_5B1890` отвечает 0,
+/// предмет остаётся на курсоре). Квирк оригинала: `sub_5B1300` дебетирует ОД ДО
+/// `sub_5B1890`, поэтому на ЭТОТ отказ очки всё равно уходят — порт возвращает их в
+/// `mp_spent` и при отказе.
+#[test]
+fn hands_load_refuses_an_oversized_clip_of_a_different_cartridge() {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("gun".to_owned(), hands_weapon(5, 2));
+    tables
+        .ammunition
+        .insert("p".to_owned(), ammo_row("p", 0.4, 30));
+    tables
+        .ammunition
+        .insert("q".to_owned(), ammo_row("q", 0.4, 30));
+    let (_table, mut inventory, layout) = hands_scene(&tables, Some(("p", 4)));
+    let weapon_slot = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next()
+        .expect("gun slot");
+
+    let outcome = drop_into(
+        &layout,
+        &ammo_held("q", 6),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &Taker {
+            move_points: 10,
+            ..taker_ok()
+        },
+        true,
+    );
+    match outcome {
+        DropOutcome::WeaponLoad { mp_spent, cursor } => {
+            assert_eq!(mp_spent, 2, "квирк: ОД списаны ДО отказа sub_5B1890");
+            assert_eq!(
+                cursor,
+                Some(Carried::Ammo {
+                    ammo: "q".to_owned(),
+                    count: Some(6),
+                }),
+                "отказ без замены: стопка остаётся на курсоре"
+            );
+        }
+        other => panic!("ожидали WeaponLoad (квирк с дебетом), получили {other:?}"),
+    }
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("p".to_owned()),
+            rounds: Some(4),
+        }),
+        "журнал не тронут",
+    );
+}
+
+/// Пустой ствол, стопка больше ёмкости: в оружие ровно ёмкость, остаток — на курсоре
+/// (фабрика `sub_537C20()[+32]` оригинала отрезает хвост).
+#[test]
+fn hands_load_into_an_empty_magazine_splits_an_oversized_stack() {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("gun".to_owned(), hands_weapon(5, 2));
+    tables
+        .ammunition
+        .insert("p".to_owned(), ammo_row("p", 0.4, 30));
+    let (_table, mut inventory, layout) = hands_scene(&tables, None);
+    let weapon_slot = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next()
+        .expect("gun slot");
+
+    let outcome = drop_into(
+        &layout,
+        &ammo_held("p", 8),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &Taker {
+            move_points: 10,
+            ..taker_ok()
+        },
+        true,
+    );
+    match outcome {
+        DropOutcome::WeaponLoad {
+            cursor: Some(Carried::Ammo { count, .. }),
+            ..
+        } => assert_eq!(count, Some(3), "8 - 5 на курсоре"),
+        other => panic!("ожидали WeaponLoad с остатком, получили {other:?}"),
+    }
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("p".to_owned()),
+            rounds: Some(5),
+        }),
+    );
+}
+
+/// В бою не хватает ОД на `mp2reload`: отказ `aui_no_movepnts` (код 6, `sub_52BD10`
+/// case 6) ДО всякого действия; вне боя проверка пропускается.
+#[test]
+fn hands_load_in_combat_refuses_without_move_points_and_skips_the_check_out_of_combat() {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("gun".to_owned(), hands_weapon(5, 2));
+    tables
+        .ammunition
+        .insert("p".to_owned(), ammo_row("p", 0.4, 30));
+    let (_table, mut inventory, layout) = hands_scene(&tables, Some(("p", 2)));
+    let weapon_slot = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next()
+        .expect("gun slot");
+
+    let poor = Taker {
+        move_points: 1,
+        ..taker_ok()
+    };
+    let refused = drop_into(
+        &layout,
+        &ammo_held("p", 3),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &poor,
+        true,
+    );
+    assert!(
+        matches!(refused, DropOutcome::Refused(Refusal::NoMovePoints)),
+        "в бою без ОД — отказ: {refused:?}"
+    );
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("p".to_owned()),
+            rounds: Some(2),
+        }),
+        "отказ ничего не загрузил",
+    );
+
+    // Вне боя тот же баланс проходит, загрузка идёт.
+    let loaded = drop_into(
+        &layout,
+        &ammo_held("p", 3),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &poor,
+        false,
+    );
+    assert!(
+        matches!(loaded, DropOutcome::WeaponLoad { .. }),
+        "{loaded:?}"
+    );
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("p".to_owned()),
+            rounds: Some(5),
+        }),
+    );
+}
+
+/// Несовместимый калибр: ветка загрузки не срабатывает вовсе — общий путь
+/// (`sub_5B1530`: своп/отказ), оружие не получает «чужой» патрон.
+#[test]
+fn hands_load_ignores_an_incompatible_caliber_and_falls_to_the_common_path() {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("gun".to_owned(), hands_weapon(5, 2));
+    tables
+        .ammunition
+        .insert("p".to_owned(), ammo_row("p", 0.4, 30));
+    tables
+        .ammunition
+        .insert("r".to_owned(), ammo_row("r", 9.9, 30));
+    let (_table, mut inventory, layout) = hands_scene(&tables, Some(("p", 2)));
+    let weapon_slot = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next()
+        .expect("gun slot");
+
+    let outcome = drop_into(
+        &layout,
+        &ammo_held("r", 1),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &Taker {
+            move_points: 10,
+            ..taker_ok()
+        },
+        true,
+    );
+    assert!(
+        !matches!(outcome, DropOutcome::WeaponLoad { .. }),
+        "чужой калибр не загружается: {outcome:?}"
+    );
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("p".to_owned()),
+            rounds: Some(2),
+        }),
+    );
+}

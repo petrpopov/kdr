@@ -52,7 +52,7 @@
 
 use super::carried::Carried;
 use super::death::Inventory;
-use super::items::ItemTables;
+use super::items::{ItemTables, WeaponInfo};
 use super::slot_view::{SlotHit, SlotLayout};
 use super::slots::{self, kind, CellRect, Merge, Placed, Refusal, Source, Taker};
 
@@ -209,6 +209,25 @@ pub enum DropOutcome {
     /// ответил `None`. Разведка не называет для этого случая отдельный код; порт трактует его как
     /// «ничего не произошло», как и промах по сетке при обычном клике.
     Missed,
+    /// ⭐ KDR-88: патроны с курсора засыпаны в журнал СТВОЛА из слота рук --
+    /// `HandsSlotStrategy::Drop` (vtable `0x697AD8` слот 7 = `sub_5B1300` ->
+    /// `sub_5B1890`; `docs/audit/recon-reload-and-visibility-keys.md` §4). Общего
+    /// размещения при этом НЕ происходит: `sub_5B1300` уходит в `sub_5B1530` только
+    /// когда пара «патрон + ствол» не сложилась.
+    ///
+    /// `mp_spent` — `mp2reload` ствола (`sub_537F50`, `WeaponInfo+0xF4`); гейт
+    /// «хватает ли ОД» пройден ДО этого значения, а само списание — безусловное,
+    /// его делает вызывающий ([`GameScene`], у которого баланс и живёт).
+    ///
+    /// `cursor` — что остаётся на курсоре после загрузки: `None` — курсор пуст
+    /// (влезло целиком); `Some(патроны)` — остаток, не доливший в журнал (тот же
+    /// патрон, переполнение / пустой журнал с большой стопкой), или ВЫНУТЫЙ старый
+    /// журнал (патрон другой, стопка в ёмкость — `sub_5B1890`, ветка слота 7
+    /// drag-менеджера, тот же путь, что у разрядки `sub_5B2CF0`).
+    WeaponLoad {
+        mp_spent: i32,
+        cursor: Option<Carried>,
+    },
 }
 
 /// Какой [`Source`] читают [`super::slots::can_take`]/[`super::slots::mp_cost`] при сбросе --
@@ -225,6 +244,128 @@ fn source_of(layout: &SlotLayout, held: &Held) -> Source {
         Source::Ground
     } else {
         Source::Held
+    }
+}
+
+/// ⭐ KDR-88: сама загрузка -- `sub_5B1300` (гейт и цена ОД) + `sub_5B1890` (наполнение
+/// журнала). Вызывается, только когда пара «патрон на курсоре + ствол в слоте рук»
+/// сложилась и калибры равны (`sub_52D030`); очки хода списывает ВЫЗЫВАЮЩИЙ
+/// (`mp_spent` в исходе) -- баланс тела живёт в [`GameScene`].
+///
+/// Ветвление `sub_5B1890` (сравнение имён патрона -- строка, `sub_537F80` +
+/// `sub_403F70`; ёмкость -- `sub_537F70`, `WeaponInfo+0x80`):
+///
+/// * журнал есть, патрон ТОТ ЖЕ: долить до ёмкости; не влезло -- журнал := ёмкость,
+///   остаток остаётся на курсоре; влезло -- курсор пустеет;
+/// * журнал есть, патрон ДРУГОЙ: стопка больше ёмкости -- отказ без каких-либо
+///   изменений (`sub_5B1890` отвечает 0); иначе стопка целиком становится журналом,
+///   а старый выходит на курсор (слот 7 drag-менеджера -- тот же путь, что у
+///   разрядки `sub_5B2CF0`);
+/// * журнала нет: стопка больше ёмкости -- фабрика (`sub_537C20()[+32]`) отрезает
+///   остаток на курсор, в оружие идёт ровно ёмкость; иначе -- целиком.
+///
+/// Журнал/стопка с непрочитанным счётчиком (`None`) сюда не доходит как отказ:
+/// числа у оригинала есть всегда, порт отказывается выдумывать -- см.
+/// [`super::carried::can_reload`]'s last paragraph.
+fn hands_load(
+    inventory: &mut Inventory<Carried>,
+    weapon_slot: usize,
+    weapon_record: &WeaponInfo,
+    held: &Held,
+    taker: &Taker,
+    in_combat: bool,
+) -> DropOutcome {
+    let price = weapon_record.mp_to_reload;
+    let capacity = weapon_record.magazine_capacity();
+    // Гейт ОД: `sub_5B23E0(баланс) >= mp2reload || sub_5C3800() != 0` -- вне боя
+    // проверка пропускается. Отказ -- `sub_52BD10(..., 6)` = `aui_no_movepnts`, ДО
+    // всякого действия и списания.
+    if in_combat && taker.move_points < price {
+        return DropOutcome::Refused(Refusal::NoMovePoints);
+    }
+    // Далее списание БЕЗУСЛОВНО (`sub_518DF0(ОД, -mp2reload)`), в том числе вне боя,
+    // где гейт молчал -- его делает вызывающий через `mp_spent`.
+
+    let Carried::Ammo {
+        ammo: held_ammo,
+        count: Some(held_count),
+    } = &held.item
+    else {
+        // Непрочитанная стопка -- отказ без изменений (см. доку функции).
+        return DropOutcome::Refused(Refusal::UnsuitablePack);
+    };
+    let held_ammo = held_ammo.clone();
+    let held_count = *held_count;
+
+    let cursor = match inventory.slot_mut(weapon_slot) {
+        Some(Carried::Weapon {
+            ammo: magazine_name,
+            rounds: magazine_count,
+            ..
+        }) => {
+            let (loaded_name, loaded_count): (&Option<String>, &Option<i32>) =
+                (&*magazine_name, &*magazine_count);
+            match (loaded_name, loaded_count) {
+                // Журнал есть, патрон тот же (сравнение имён -- строка): долить до ёмкости.
+                (Some(loaded_name), Some(loaded_count)) if *loaded_name == held_ammo => {
+                    let loaded = *loaded_count;
+                    let total = loaded + held_count;
+                    if total > capacity {
+                        *magazine_count = Some(capacity);
+                        Some(Carried::Ammo {
+                            ammo: held_ammo,
+                            count: Some(held_count - (capacity - loaded)),
+                        })
+                    } else {
+                        *magazine_count = Some(total);
+                        None
+                    }
+                }
+                // Журнал есть, патрон ДРУГОЙ (или счётчик журнала непрочитан): стопка
+                // больше ёмкости -- отказ без каких-либо изменений (`sub_5B1890`
+                // отвечает 0, предмет остаётся на курсоре).
+                (Some(_), count) if count.is_none() || capacity < held_count => {
+                    Some(held.item.clone())
+                }
+                // Журнал есть, патрон другой, стопка в ёмкость: стопка ЦЕЛИКОМ становится
+                // журналом, старый журнал выходит на курсор.
+                (Some(loaded_name), Some(loaded_count)) => {
+                    let displaced = Carried::Ammo {
+                        ammo: loaded_name.clone(),
+                        count: Some(*loaded_count),
+                    };
+                    *magazine_name = Some(held_ammo);
+                    *magazine_count = Some(held_count);
+                    Some(displaced)
+                }
+                // Журнала нет: стопка больше ёмкости -- отрезать ровно ёмкость, остаток
+                // на курсоре (фабрика `sub_537C20()[+32]` оригинала); иначе -- целиком.
+                (None, _) => {
+                    if held_count > capacity {
+                        *magazine_name = Some(held_ammo.clone());
+                        *magazine_count = Some(capacity);
+                        Some(Carried::Ammo {
+                            ammo: held_ammo,
+                            count: Some(held_count - capacity),
+                        })
+                    } else {
+                        *magazine_name = Some(held_ammo.clone());
+                        *magazine_count = Some(held_count);
+                        None
+                    }
+                }
+                // Недостижимо: предыдущие руки покрывают всё, что начинается с `Some`.
+                (Some(_), _) => Some(held.item.clone()),
+            }
+        }
+        _ => {
+            // Недостижимо: вызывающий проверил слот тем же чтением, записи между нет.
+            return DropOutcome::Refused(Refusal::UnsuitablePack);
+        }
+    };
+    DropOutcome::WeaponLoad {
+        mp_spent: price,
+        cursor,
     }
 }
 
@@ -284,6 +425,56 @@ pub fn drop_into(
     let Some(group) = strategy.group else {
         return DropOutcome::NoStorage { group: group_index };
     };
+    // ⭐ KDR-88: слот рук перехватывает сброс ПАТРОНОВ на СТВОЛ (`HandsSlotStrategy`
+    // слот 7 = `sub_5B1300`, vtable `0x697AD8`). У остальных стратегий слот 7 свой
+    // (vtables.tsv), но пару «патрон + ствол» пробует только `HandsSlotStrategy`:
+    // наполнение `sub_5B1890` зовётся одним местом -- `sub_5B1300`. `sub_5B1300`
+    // сначала пробует пару «патрон (тип 2) на курсоре + ствол (тип 1) в слоте»
+    // (`ThingInfo+0x14`, `logic::slots::kind`), и только при неудаче уходит в общий
+    // сброс. Поэтому ветка стоит ДО `facts_for`/`can_take`.
+    if strategy.kind == slots::StrategyKind::Hands {
+        if let Some(occupant_index) = occupant {
+            let weapon_slot = view
+                .items
+                .get(occupant_index)
+                .map(|target| target.inventory_slot);
+            let outcome = weapon_slot.and_then(|weapon_slot| {
+                match (inventory.slot(weapon_slot), &held.item) {
+                    (
+                        Some(Carried::Weapon {
+                            weapon: weapon_name,
+                            ..
+                        }),
+                        Carried::Ammo {
+                            ammo: held_ammo,
+                            count: Some(_),
+                        },
+                    ) => {
+                        // Совместимость — `sub_52D030`, равенство калибров и ничего
+                        // больше ( AmmoInfo+0x80 против WeaponInfo+0x94, float-сравнение
+                        // без эпсилон; `docs/audit/recon-reload.md` «Добито»).
+                        let (weapon_record, ammo_record) = (
+                            tables.weapons.get(weapon_name.as_str())?,
+                            tables.ammunition.get(held_ammo.as_str())?,
+                        );
+                        (weapon_record.caliber == ammo_record.caliber)
+                            .then_some((weapon_slot, weapon_record))
+                    }
+                    _ => None,
+                }
+            });
+            if let Some((weapon_slot, weapon_record)) = outcome {
+                return hands_load(
+                    inventory,
+                    weapon_slot,
+                    weapon_record,
+                    held,
+                    taker,
+                    in_combat,
+                );
+            }
+        }
+    }
     let Some(item_facts) = slots::facts_for(&held.item, tables) else {
         return DropOutcome::Refused(Refusal::UnsuitablePack);
     };
