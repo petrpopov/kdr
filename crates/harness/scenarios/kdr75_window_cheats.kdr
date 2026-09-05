@@ -39,4 +39,17 @@ expect game_ended no
 press Q
 press Q
 expect consistent
+
+# KDR-82: журнал по J — тот же гейт «читы мертвы под открытым окном» на живом пути.
+# Спека: docs/superpowers/specs/2026-09-05-kdr82-journal-screen.md.
+sandbox hp player 5
+press J
+expect screen journal
+press A
+expect hp player == 5
+press Escape
+expect screen hud
+press A
+expect hp player == 999
+
 dump bodies
