@@ -1,0 +1,71 @@
+# KDR-92: память «врага уже видели» — НОВЫЙ маршрут мимо ТОГО ЖЕ врага не прерывается.
+#
+# Симптом владельца (n.log:554-555, 593-594, h_house): ход прервался на враге #5,
+# боец ушёл за угол и вернулся — ход прервался ЗАНОВО на того же врага. В оригинале
+# память «видели хоть раз» живёт в матрице видимости до смены уровня ([ДИЗ sub_554EF0]:
+# ключ цели вставляется при первой видимости, чистка sub_555740 ячейки обновляет, ключи
+# не трогает; список замеченных врагов восстанавливается из всех ключей — sub_55DD70).
+#
+# Схема на china_town (та же вводная, что у kdr83_walk_interrupt.kdr):
+#
+#   полиция нейтральна -> street_trader вводится в отряд (команда 4: у оригинала
+#   OpponentViewDrv такого ходока подписан на ОБЩУЮ vismap отряда, sub_52BB60)
+#   -> doshi переносится на 3536 (дальний гекс), Alt-подход к нему строит ДОЛГИЙ маршрут
+#   4938 -> 3536 через коридор с гексом 4191
+#   -> ХОД 1: ПОКА ходок идёт, контролёр (controller, подкоманда police) ставится на 4284
+#   (сосед 4191, в стороне от маршрута) и полиция становится враждебной -> на виде НОВОГО
+#   врага ходьба ОСТАНАВЛИВАЕТСЯ: enemy_spotted + walk_end, «обнаружен враг!!!» (KDR-83).
+#   -> врага уводят домой (475), ходока — на старт 4938
+#   -> ХОД 2: НОВЫЙ Alt-подход к doshi; снапшот на старте врага НЕ содержит (он дома),
+#   ПОСЛЕ старта контролёр возвращается на 4284 — момент повторного обнаружения.
+#   ЗЕЛЁНЫЙ исход: уже виденный враг НЕ прерывает — ходок доходит, играется on_talk(doshi)
+#   (DialogScreen). КРАСНЫЙ (дефект): повторная остановка у коридора, до doshi не дойти.
+#
+# [ДАН people.txt] street_trader: sight_radius 20, sight_angle 120 — враг на 4284 виден
+# изнутри коридора почти сразу, поэтому момент появления врага и есть момент проверки.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+
+# Чистый старт: полиция нейтральна, ходок -- в отряде, цель далеко, ОД с запасом.
+sandbox relation player police neutral
+sandbox team street_trader player
+sandbox teleport street_trader 4938
+sandbox teleport doshi 3536
+sandbox mp 200 street_trader
+sandbox select street_trader
+press Space
+wait 30 ticks
+expect screen game
+
+# ХОД 1: подход к doshi, враг у коридора и враждебность -- пока ходок идёт.
+click body doshi alt
+wait 30 ticks
+sandbox teleport controller 4284
+sandbox relation player police enemy
+wait until trace has enemy_spotted actor~street_trader timeout 900
+expect trace has walk_end actor~street_trader
+expect message "обнаружен враг"
+expect screen game
+
+# Между ходами: враг остался позади (уведен домой), ходок -- на старте.
+sandbox teleport controller 475
+sandbox teleport street_trader 4938
+sandbox mp 200 street_trader
+sandbox select street_trader
+press Space
+wait 30 ticks
+expect screen game
+
+# ХОД 2: новый маршрут к той же цели; враг возвращается у коридора ПОСЛЕ старта.
+click body doshi alt
+wait 30 ticks
+sandbox teleport controller 4284
+
+# ЗЕЛЁНЫЙ исход: второй раз остановки НЕТ, ходок доходит до doshi и играет on_talk.
+# (20 гексов при 0.77 u/s -- порядка 2000 тиков; таймаут с запасом.)
+wait screen DialogScreen timeout 3000
+expect trace has walk_end actor~street_trader
