@@ -430,8 +430,14 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
             let code = parse_key(rest.first().ok_or("press жду клавишу")?)?;
             match rest.get(1).map(String::as_str) {
                 None => Ok(Cmd::Press(code)),
-                Some("down") => Ok(Cmd::KeyHold { code, pressed: true }),
-                Some("up") => Ok(Cmd::KeyHold { code, pressed: false }),
+                Some("down") => Ok(Cmd::KeyHold {
+                    code,
+                    pressed: true,
+                }),
+                Some("up") => Ok(Cmd::KeyHold {
+                    code,
+                    pressed: false,
+                }),
                 Some(other) => Err(format!(
                     "после `press {code:?}` жду `down`/`up` или ничего, а не `{other}`"
                 )),

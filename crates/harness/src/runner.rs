@@ -383,7 +383,11 @@ fn execute_step(
                 true,
                 format!(
                     "клавиша {code:?} {}",
-                    if *pressed { "зажата" } else { "отпущена" }
+                    if *pressed {
+                        "зажата"
+                    } else {
+                        "отпущена"
+                    }
                 ),
             )
         }

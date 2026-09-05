@@ -10815,6 +10815,37 @@ impl GameScene {
                     DropOutcome::Missed => {
                         self.held_item = Some(held);
                     }
+                    // ⭐ KDR-88: патроны с курсора засыпаны в журнал ствола из слота рук
+                    // (`HandsSlotStrategy`, `sub_5B1300` -> `sub_5B1890`): списать
+                    // `mp2reload` БЕЗУСЛОВНО (гейт ОД внутри `drop_into` уже пройден — вне
+                    // боя он молчит, списание остаётся), курсор оставить с остатком или
+                    // вынутым старым журналом.
+                    DropOutcome::WeaponLoad { mp_spent, cursor } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        self.held_item = cursor.map(|item| crate::logic::slot_drag::Held {
+                            footprint: crate::logic::slots::footprint(&item, item_tables)
+                                .unwrap_or((1, 1)),
+                            icon: crate::logic::slot_view::icon_path(&item, item_tables)
+                                .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned()),
+                            item,
+                            // Источник сброса различает только землю (`slot_drag::source_of`);
+                            // руки — не земля при любом индексе.
+                            from_group: 0,
+                            from_slot: 0,
+                            grab: (0, 0),
+                        });
+                        match &self.held_item {
+                            Some(held_back) => {
+                                let icon = held_back.icon.clone();
+                                self.post_message(format!(
+                                    "оружие заряжено (-{mp_spent} ОЗ), на курсоре: {icon}"
+                                ));
+                            }
+                            None => {
+                                self.post_message(format!("оружие заряжено (-{mp_spent} ОЗ)"));
+                            }
+                        }
+                    }
                     DropOutcome::NoStorage { group } => {
                         let kind = layout.groups.get(group).map(|view| view.strategy.kind);
                         if kind == Some(StrategyKind::Ground) {
@@ -10985,6 +11016,13 @@ impl GameScene {
                         self.post_message(format!("не влезает: {key}"));
                     }
                     DropOutcome::Missed => {
+                        self.held_item = Some(held);
+                    }
+                    // ⛔ Недостижимо на этом экране: загрузка патронов живёт в группе рук
+                    // (`StrategyKind::Hands`), а раскладка торговли рук не содержит
+                    // (`TRADE_SLOT_BINDINGS`). Предмет остаётся на курсоре — как при любом
+                    // отказе, а не исчезает молча.
+                    DropOutcome::WeaponLoad { .. } => {
                         self.held_item = Some(held);
                     }
                     DropOutcome::NoStorage { group } => {

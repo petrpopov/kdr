@@ -263,7 +263,11 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
                 } else {
                     Verdict::Fail(format!(
                         "слой сетки {} — ждём {}",
-                        if visible { "включён" } else { "выключен" },
+                        if visible {
+                            "включён"
+                        } else {
+                            "выключен"
+                        },
                         if *on { "on" } else { "off" }
                     ))
                 }
@@ -288,9 +292,7 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
                     Some(text) => Verdict::Fail(format!(
                         "на курсоре {text:?}, а ждём предмет с {substring:?}"
                     )),
-                    None => Verdict::Fail(format!(
-                        "курсор пуст, а ждём предмет с {substring:?}"
-                    )),
+                    None => Verdict::Fail(format!("курсор пуст, а ждём предмет с {substring:?}")),
                 },
             },
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),

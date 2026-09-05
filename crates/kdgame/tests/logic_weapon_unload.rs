@@ -30,7 +30,7 @@ fn player_on_h_house() -> Option<(GameScene, usize)> {
         eprintln!("skip: KDR game dir unavailable ({})", base.display());
         return None;
     }
-    let mut scene = GameScene::load_debug(
+    let scene = GameScene::load_debug(
         Rc::new(Assets::new(base)),
         "h_house",
         &DebugOptions::default(),
