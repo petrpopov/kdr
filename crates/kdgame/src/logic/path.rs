@@ -236,11 +236,11 @@ pub struct Blocker {
     /// (`nd`). Not `dist - 1` of the occupied hex itself, because the occupied hex never gets a
     /// `dist` at all (see [`PassField::compute`]'s own occupancy note).
     pub cost: u32,
-    /// **Interpretation, not a confirmed field name**: recon has not established whether the raw
-    /// `{x, y}` pair the original writes into this table slot names `p` (the frontier hex the wave
-    /// backed off from — what this port assumes and stores here) or the occupied hex `q` itself.
-    /// This port's own [`PassField::compute`] writes `p`, matching the reading in the task brief's
-    /// pseudocode, but a future disassembly pass of `sub_55AC80`'s write site should confirm which.
+    /// The frontier hex the wave backed off from (`p`). **Confirmed, no longer an
+    /// interpretation**: [ДИЗ 0x55AD0B/0x55AD12] `sub_55AC80` writes `[ebp+8]`/`[ebp+0xc]`
+    /// (its `a2`/`a3`) into the record's `{+4, +8}`, and the only caller `sub_55A080` passes
+    /// the EXPANDING hex there (`sub_55AC80(from.x, from.y, into.x, into.y, dir, nd)`), not
+    /// the occupied hex. This port's own [`PassField::compute`] writes the same `p`.
     pub from: usize,
 }
 
