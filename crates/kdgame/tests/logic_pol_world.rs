@@ -47,6 +47,8 @@ enum Touch {
 struct SpyWorld {
     squad: usize,
     touches: Vec<Touch>,
+    /// ⭐ **KDR-91** — строки, ушедшие в ленту ([`ScriptWorld::post_feed_line`]).
+    feed: Vec<String>,
 }
 
 impl SpyWorld {
@@ -54,6 +56,7 @@ impl SpyWorld {
         Self {
             squad,
             touches: Vec::new(),
+            feed: Vec::new(),
         }
     }
 }
@@ -190,6 +193,23 @@ impl ScriptWorld for SpyWorld {
     }
 
     fn say_finish(&mut self) {}
+
+    /// ⭐ **KDR-91.** Ключи отдаёт как шипнутый `str_res.txt` (`[ДАН]`, cp1251) — составленную
+    /// строку тест сверяет с настоящими текстами игры, а не с подставой.
+    fn str_res(&self, key: &str) -> String {
+        match key {
+            "gqs_got_bonus" => "Команда получила:".to_owned(),
+            "gqs_got_money" => "%i денег".to_owned(),
+            "gqs_got_experience" => "%i опыта".to_owned(),
+            "gqs_got_equipment" => "снаряжение".to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    /// ⭐ **KDR-91.** Лента у шпиона — вектор строк.
+    fn post_feed_line(&mut self, line: &str) {
+        self.feed.push(line.to_owned());
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -472,4 +492,92 @@ police\tplayer syndicate\tarmy s_service mercenaries trade_coalition pub_securit
 syndicate\tpolice trade_coalition\tbar_guard\t\xd1\xe8\xed\xe4\xe8\xea\xe0\xf2\t...\r\n\
 army\tsyndicate player\tpolice s_service\t\xc0\xf0\xec\xe8\xff\t...\r\n";
     Alignment::parse(bytes).expect("образец alignment.txt не разобрался")
+}
+
+// ---------------------------------------------------------------------------
+// KDR-91: репортёр наград — строка «Команда получила: …» в ленту
+// ---------------------------------------------------------------------------
+
+/// Квест `paid` в сборе, как его подаёт кампания: три `qsend` из триггеров по `on_use` (тот же
+/// приём, что у `logic_pol_quest.rs`) двигают `stub`-задачи, и хук `on success` доигрывает до
+/// конца. Возвращает (чего коснулся мир, что ушло в ленту).
+fn quest_hand_in(source: &str, squad: usize) -> (Vec<Touch>, Vec<String>) {
+    let mut runtime = campaign(source);
+    let mut world = SpyWorld::with_squad(squad);
+    runtime.enter_level("h_house", 0, &[]);
+    runtime.object_used("hand_out", None);
+    runtime.object_used("objective", None);
+    runtime.object_used("hand_in", None);
+    run_to_empty(&mut runtime, &mut world);
+    (world.touches, world.feed)
+}
+
+/// Скелет квеста с наградным хуком: задачи двигают `qsend`-триггеры, хук несёт награды.
+fn quest_source(on_success: &str) -> String {
+    format!(
+        "strigger hand_out = on_use(hand_out) : qsend(paid,quest_start_task_completed).\n\
+         strigger objective = on_use(objective) : qsend(paid,quest_task_completed).\n\
+         strigger hand_in = on_use(hand_in) : qsend(paid,quest_end_task_completed).\n\
+         quest paid =\n\
+         \x20task : stub;\n\
+         \x20end_task : stub;\n\
+         \x20holder : samlee;\n\
+         \x20on success : {on_success};\n.\n"
+    )
+}
+
+/// ⭐ **KDR-91.** Строка из `[ДАН _samlee.act]` (`on success : ... & exp(100) & give(...) ×3`):
+/// после сдачи квеста в ленте появляется ОДНА строка со ВСЕЙ наградой хука — опыт сырым числом
+/// из скрипта, деньги, снаряжение-счётчик; ключи — из шипнутого `str_res.txt`, порядок и запятые
+/// — по `[ДИЗ 0x624080]`.
+#[test]
+fn a_quest_hand_in_posts_one_reward_line() {
+    let (touches, feed) = quest_hand_in(
+        &quest_source("exp(100) & money(700) & give(mac15c_normal)"),
+        1,
+    );
+    assert_eq!(
+        touches,
+        vec![
+            Touch::Experience(vec![100]),
+            Touch::Money(700),
+            Touch::Give {
+                item: "mac15c_normal".to_owned(),
+                to: None,
+            },
+        ],
+        "награда доходит до мира как и прежде — репортёр ей не мешает"
+    );
+    assert_eq!(
+        feed,
+        vec!["Команда получила: 700 денег, 100 опыта, снаряжение".to_owned()],
+        "в ленте должна появиться одна строка награды (sub_624080 -> sub_56E350)"
+    );
+}
+
+/// Награды нет — строки нет: вся печать `sub_624080` сидит внутри `if (exp || money || equip)`.
+/// Хук с одним `say` (как в `_samlee.act`) молчит; шпиону говорить нечем, акт доигрывает сразу.
+#[test]
+fn a_rewardless_hand_in_stays_silent() {
+    let (_touches, feed) = quest_hand_in(&quest_source("say(samlee,samlee___0_success)"), 1);
+    assert!(
+        feed.is_empty(),
+        "пустой отчёт не печатает ничего, а напечатал: {feed:?}"
+    );
+}
+
+/// Два `exp` в одном хуке — ОДНА строка с суммой: писатели `sub_624*` суммируют в открытый
+/// отчёт, печать — один раз на закрытии.
+#[test]
+fn two_exp_acts_sum_into_one_line() {
+    let (touches, feed) = quest_hand_in(&quest_source("exp(100) & exp(50)"), 1);
+    assert_eq!(
+        touches,
+        vec![Touch::Experience(vec![100]), Touch::Experience(vec![50])]
+    );
+    assert_eq!(
+        feed,
+        vec!["Команда получила: 150 опыта".to_owned()],
+        "сумма обоих exp одним сообщением"
+    );
 }

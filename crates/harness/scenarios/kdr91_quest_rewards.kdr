@@ -1,0 +1,60 @@
+# KDR-91 — награды квеста сообщаются в ленту («Команда получила: …»).
+#
+# Метка владельца (n.log:569, bartolomiu_1 на h_house): `act exp(100)` исполнен, опыт роздан,
+# но в ленте справа строки о награде не было. Разведка (docs/audit/2026-09-05-kdr91-quest-
+# reward-reporters.md): каждый хук-акт квеста оригинал оборачивает в QuestReportAct
+# (sub_625870); на старте отчёт открывается (sub_624540), наградные акты exp/money/give
+# суммируются в него (sub_6244B0/sub_624520/sub_624500), а на закрытии хука отчёт печатает
+# ОДНУ строку в ленту (sub_624080 -> sub_56E350).
+#
+# Сюжет — сдача настоящего квеста samlee___0 (_samlee.act, china_town; подход kdr77):
+#   on success : say(...) & eraserec(...) & inc(...) & exp(100) & give(mac15c_normal)
+#   & give(add_04_normal) & give(standart_medikit)
+# т.е. опыт 100 + снаряжение-счётчик 3, денег нет. Ожидаемая строка ([ДАН str_res.txt],
+# состав по [ДИЗ 0x624080]: «бонус», части «деньги, опыт, снаряжение» через запятую):
+#   «Команда получила: 100 опыта, снаряжение»
+# Она появляется в кадр ЗАКРЫТИЯ окна реплики samlee___0_success — say держит очередь,
+# после Escape доигрывают eraserec/exp/give и отчёт печатает.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# -- разговор 1: samlee выдаёт квест (тот же подход, что у kdr77) ---------------------------
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait until trace has walk_end within 900 ticks timeout 1000
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+wait 100 ticks
+expect quest samlee___0 Started
+
+# -- кошелёк: money500 из item_sets.txt, чтобы сдача прошла (нужно >= 500 при старте 100) ---
+sandbox give_set money500
+expect money >= 600
+
+# -- разговор 2: вопрос «Вы желаете отдать предметы?», «да» -- квест закрывается -------------
+sandbox select soldier_b
+sandbox use_body samlee
+wait until trace has walk_end within 900 ticks timeout 1000
+wait until bring_question timeout 300
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest samlee___0 Completed
+
+# -- окно реплики samlee___0_success: закрываем, хук доигрывает, отчёт печатает -------------
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+wait 100 ticks
+
+# ⭐ KDR-91: строка награды в ленте справа. Красный до правки: награда роздана (деньги/опыт/
+# предметы у мира), но лента молчит. Нули в деньгах пропускаются, запятая между опытом и
+# снаряжением — по [ДИЗ 0x624080].
+expect message Команда получила: 100 опыта, снаряжение
+dump bodies

@@ -753,7 +753,20 @@ impl PolRuntime {
                     Some(id) => {
                         let body = self.registry.act(id).body.clone();
                         let resolver = RegistryActs(&self.registry);
-                        self.queue.push_expr(&body, &resolver);
+                        // ⭐ **KDR-91.** Хук-акт квеста (`trigger: None` — таких в `pending`
+                        // только `quest_queue_act`) ставится в очередь ВНУТРИ репортёра
+                        // награды: `[ДИЗ 0x625870]` все семь обработчиков переходов квеста
+                        // (`0x625A10`/`AC0`/`B20`/`C00`/`C40`/`CF0`/`D40`) гоняют хвост через
+                        // `QuestReportAct` (ctor `0x61C7C0`), и на его закрытии накопленные
+                        // `exp`/`money`/`give` выходят одной строкой в ленту (`0x624080` ->
+                        // `0x56E350`). Триггерные акты оригинал не оборачивает — их путь в
+                        // очередь не проходит через `sub_625870`.
+                        if entry.trigger.is_none() {
+                            let act = super::act::build(&body, &resolver);
+                            self.queue.push(Box::new(super::act::ReportAct::new(act)));
+                        } else {
+                            self.queue.push_expr(&body, &resolver);
+                        }
                         eprintln!("kdr pol: trigger {name} fired -> act queued");
                     }
                     None => eprintln!("kdr pol: trigger {name} fired -> no act"),

@@ -544,10 +544,14 @@ impl Registry {
     /// Put one handler's act on the queue the scheduler drains. ≙ `Quest::runAct` (`sub_625870`) +
     /// `sub_5C2B60`.
     ///
-    /// ⚠️ The original wraps the act twice on the way — in `QuestContextAct` when the report flag
-    /// `sub_5CF9E0()+144` is set, and always in `QuestReportAct`. Both wrappers are the quest
-    /// REPORTER, a debug facility with no gameplay effect and no reader in the port; the act itself
-    /// reaches the same queue either way.
+    /// ⭐ **KDR-91.** The original wraps the act twice on the way — in `QuestContextAct` when the
+    /// report flag `sub_5CF9E0()+144` is set (the port has no context object, so that half never
+    /// fires, as in `sub_625CF0`'s own gate), and ALWAYS in `QuestReportAct`. The second wrapper is
+    /// the reward REPORTER: it opens a report on start, the `exp`/`money`/`give` leaves sum into
+    /// it, and on the hook act's completion it prints the one line «Команда получила: …» into the
+    /// message pane (`[ДИЗ 0x625870`, семь вызывающих; `0x624080 → 0x56E350]`). The wrapping
+    /// itself happens where this queue entry is drained — [`super::runtime::PolRuntime::pump`]
+    /// recognises a hook by `trigger: None` and decorates it with [`super::act::ReportAct`].
     fn quest_queue_act(&mut self, id: QuestId, hook: QuestHook) {
         let Some(act) = self.quest(id).act(hook) else {
             return;

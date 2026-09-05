@@ -202,6 +202,11 @@ pub struct ActCtx<'a> {
     pub time: f32,
     log: &'a mut ActLog,
     world: &'a mut dyn ScriptWorld,
+    /// ⭐ **KDR-91.** The open reward reports, oldest first, back = LAST — the port's stand-in
+    /// for the original's global list `dword_7115C4`. The queue owns it and lends it here: the
+    /// reward verbs sum into the back entry (≙ every original writer hits the LAST record),
+    /// [`ReportAct`] pushes and pops its own ends.
+    reports: &'a mut Vec<super::report::QuestReport>,
     /// ⭐ **E1.** Whether the act that just ran is INSIDE a blocking call of the original — the
     /// port's stand-in for the nested game loop `PoL::SayAct::update` never returns from until the
     /// player closes the window (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Raised by
@@ -222,13 +227,20 @@ impl std::fmt::Debug for ActCtx<'_> {
 }
 
 impl<'a> ActCtx<'a> {
-    /// Wrap a log and a world for one frame.
-    pub fn new(frame: u64, time: f32, log: &'a mut ActLog, world: &'a mut dyn ScriptWorld) -> Self {
+    /// Wrap a log, a world and the open reward reports for one frame.
+    pub fn new(
+        frame: u64,
+        time: f32,
+        log: &'a mut ActLog,
+        world: &'a mut dyn ScriptWorld,
+        reports: &'a mut Vec<super::report::QuestReport>,
+    ) -> Self {
         Self {
             frame,
             time,
             log,
             world,
+            reports,
             hold: false,
         }
     }
@@ -259,6 +271,51 @@ impl<'a> ActCtx<'a> {
     #[must_use]
     pub fn scene_gate_open(&self) -> bool {
         self.world.scene_gate_open()
+    }
+
+    // -- KDR-91: the reward report -------------------------------------------
+    //
+    // Five helpers over the report list. The original's writers all hit the LAST entry of the
+    // global list `dword_7115C4` and silently ignore an empty one; the push/pop pair belongs to
+    // `ReportAct`, whose start opens a report and whose tick closes it the frame the wrapped act
+    // is done (recon `docs/audit/2026-09-05-kdr91-quest-reward-reporters.md`).
+
+    /// ≙ `sub_624540`: a fresh `{0, 0, 0}` report at the BACK of the list.
+    pub fn open_quest_report(&mut self) {
+        self.reports.push(super::report::QuestReport::default());
+    }
+
+    /// ≙ `sub_624460`'s unlink, minus the printing (that is `ReportAct`'s job): take the back
+    /// report away. `None` — no report is open, exactly the original's empty-list silence.
+    pub fn close_quest_report(&mut self) -> Option<super::report::QuestReport> {
+        self.reports.pop()
+    }
+
+    /// The back report, if any — what the reward verbs sum into.
+    fn last_report_mut(&mut self) -> Option<&mut super::report::QuestReport> {
+        self.reports.last_mut()
+    }
+
+    /// ≙ `sub_6244B0`, `GiveExpAct::Do`'s second half: the RAW script `N` (sign included,
+    /// zero included) into the back report's experience.
+    pub fn report_experience(&mut self, total: i32) {
+        if let Some(report) = self.last_report_mut() {
+            report.experience += total;
+        }
+    }
+
+    /// ≙ `sub_624520`, `GiveMoneyAct::Do`'s second half.
+    pub fn report_money(&mut self, amount: i32) {
+        if let Some(report) = self.last_report_mut() {
+            report.money += amount;
+        }
+    }
+
+    /// ≙ `sub_624500`, every `ThingsGiver` slot's tail: +1 equipment per executed give.
+    pub fn report_equipment(&mut self) {
+        if let Some(report) = self.last_report_mut() {
+            report.equipment += 1;
+        }
     }
 
     /// Record one firing, with the arguments the call carried.
@@ -936,17 +993,32 @@ impl Act for SceneAct {
     }
 }
 
-/// `report(...)` — a verb that nests a whole action expression and that **no shipped file uses**
-/// (measured: zero occurrences across all 53 `.act` files), so the recon never took it apart.
+/// `report(...)` — the reward reporter. ⭐ **KDR-91:** the same class the quest machinery wraps
+/// EVERY handler act in (`PoL::QuestReportAct`, vtable `0x699ED4`; the verb's factory is
+/// `sub_62AA10`, verb code 215 of the table at `sub_5F9910`). No shipped `.act` file spells the
+/// verb (measured: zero occurrences across all 53 files), but the quest hooks reach it on every
+/// quest hand-in — that is how «Команда получила: …» gets into the message pane.
 ///
-/// It is built as a transparent decorator: the inner act runs, and nothing else happens. That is
-/// the choice that cannot lose data — treating it as an instant stub would silently drop whatever
-/// a future `.act` file nests inside it.
+/// The two halves, straight off the vtable:
+///
+/// * slot 5, `start` (`0x61C8E0`): `running = 1`, then `sub_624540()` — a fresh zeroed
+///   `{experience, money, equipment}` record at the back of the global list `dword_7115C4`;
+/// * slot 6, `update` (`0x61C900`): tick the wrapped act until it is done, then `sub_624460(id)`
+///   — take the record off the list. Removing it drops the last reference, and the
+///   `sp_counted_base_impl`'s dispose (slot 1 @ `0x69A020` = `0x624440`) prints through
+///   `sub_624080` → `sub_56E350`: one line, ONLY if some field is nonzero
+///   ([`super::report::compose_quest_reward_line`] is that composition).
+///
+/// While the report is open the reward verbs sum into it ([`ActCtx::report_experience`] and
+/// siblings), so the line carries the WHOLE hook's take, once.
 #[derive(Debug)]
 pub struct ReportAct {
     inner: Box<dyn Act>,
     started: bool,
     logged: bool,
+    /// The record leaves the list exactly once — the original disposes on the refcount hitting
+    /// zero, which cannot happen twice. A scheduler change must not turn that into a double line.
+    reported: bool,
 }
 
 impl ReportAct {
@@ -957,6 +1029,7 @@ impl ReportAct {
             inner,
             started: false,
             logged: false,
+            reported: false,
         }
     }
 }
@@ -964,6 +1037,7 @@ impl ReportAct {
 impl Act for ReportAct {
     fn start(&mut self, ctx: &mut ActCtx<'_>) {
         self.started = true;
+        ctx.open_quest_report();
         self.inner.start(ctx);
     }
 
@@ -972,8 +1046,21 @@ impl Act for ReportAct {
             self.logged = true;
             ctx.record(ActVerbKind::Report, "report(<act>)".to_owned());
         }
+        // ≙ slot 6's own shape: tick the child only while it runs, then ask again — the frame
+        // the child finishes is the frame the report closes and prints.
         if !self.inner.is_done() {
             self.inner.update(ctx, dt);
+        }
+        if self.inner.is_done() && !self.reported {
+            self.reported = true;
+            if let Some(report) = ctx.close_quest_report() {
+                if !report.is_empty() {
+                    let line = super::report::compose_quest_reward_line(&report, |key| {
+                        ctx.world().str_res(key)
+                    });
+                    ctx.world().post_feed_line(&line);
+                }
+            }
         }
     }
 
