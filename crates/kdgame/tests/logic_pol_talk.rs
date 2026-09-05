@@ -378,7 +378,10 @@ fn an_approach_interrupted_adjacent_to_the_target_still_raises_on_talk() {
 
     // Настоящий маршрут подхода: [route[0], route[1], ...] к blocker.from старой клетки doshi.
     let route = scene.debug_active_route();
-    assert!(route.len() >= 2, "маршрут подхода >= 2 гексов, got {route:?}");
+    assert!(
+        route.len() >= 2,
+        "маршрут подхода >= 2 гексов, got {route:?}"
+    );
 
     // Цель — на ВАКУИРУЕМЫЙ стартовый гекс: остановка на route[0] станет вплотную к ней,
     // хотя запланированная клетка (route's end) осталась на полпути.
@@ -430,7 +433,10 @@ fn an_approach_interrupted_far_from_the_target_does_not_talk() {
     assert!(scene.debug_use_body(doshi));
     assert!(scene.is_moving());
     let route = scene.debug_active_route();
-    assert!(route.len() >= 2, "маршрут подхода >= 2 гексов, got {route:?}");
+    assert!(
+        route.len() >= 2,
+        "маршрут подхода >= 2 гексов, got {route:?}"
+    );
 
     assert!(scene.debug_teleport_body(enemy, route[1]));
     scene.debug_set_relation("player", "police", Relation::Enemy);
