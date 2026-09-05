@@ -18704,7 +18704,7 @@ impl GameScene {
         // ⭐ KDR-90: часы идут в toggle третьим аргументом — дедлайн движения
         // (`UseActivity` оригинала держит именно его, [ДИЗ 0x5BB4CF]).
         let now = self.clock_seconds;
-        let Some(open) = doors.toggle(&name, grid, now) else {
+        let Some(open) = doors.toggle(name, grid, now) else {
             eprintln!(
                 "kdr level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
                  opening itself already happened (KDR-76)"
