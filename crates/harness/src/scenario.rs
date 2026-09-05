@@ -29,6 +29,14 @@ pub enum Cmd {
     ClickScreen(i32, i32),
     /// `press <клавиша>` — нажать и отпустить.
     Press(winit::keyboard::KeyCode),
+    /// ⭐ KDR-89: `press <клавиша> down|up` — нажать БЕЗ отпускания / отпустить. Для
+    /// клавиш-удержаний оригинала (`gs_tip_visibility` «Зоны видимости (Заж. L)»):
+    /// слой оригинала перевычисляется каждый кадр из состояния клавиши, полный `press`
+    /// держит её один кадр.
+    KeyHold {
+        code: winit::keyboard::KeyCode,
+        pressed: bool,
+    },
     /// `wheel <n>` — прокрутить колесо на `n` делений (отрицательное — от себя).
     Wheel(f32),
     /// `wait <n> ticks` — прокрутить `n` тиков логики.
@@ -140,6 +148,11 @@ pub enum SandboxCmd {
         victim: String,
         killer: Option<String>,
     },
+    /// ⭐ KDR-88: `sandbox rounds <имя> <n>` — счётчик магазина АКТИВНОГО ствола тела
+    /// ([`kdgame::level::scene::GameScene::debug_set_rounds`], `carried::set_rounds` ≙
+    /// `sub_5BA990` `AmmoDec`: меняется только счётчик). Ствол без магазина шов не
+    /// наполняет — калибр придумать нельзя.
+    Rounds { name: String, value: i32 },
 }
 
 /// Условие `expect`/`wait until`.
@@ -215,6 +228,25 @@ pub enum Cond {
         cmp: Cmp,
         value: i32,
     },
+    /// ⭐ KDR-88: `rounds <имя> <cmp> <n>` — счётчик магазина активного ствола тела
+    /// ([`kdgame::level::scene::GameScene::debug_rounds`]).
+    Rounds { name: String, cmp: Cmp, value: i32 },
+    /// ⭐ KDR-88: что ждать от курсора drag&drop ([`Cond::Held`]).
+    Held(HeldWant),
+    /// ⭐ KDR-89: `grid on|off` — слой тактических меток, которым порт замещает конусы
+    /// обзора L ([`kdgame::level::scene::GameScene::debug_grid_overlay_visible`]).
+    Grid(bool),
+}
+
+/// ⭐ KDR-88: что ждать от курсора drag&drop ([`Cond::Held`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum HeldWant {
+    /// `held no` — курсор пуст.
+    Empty,
+    /// `held` — курсор непуст, содержимое не важно.
+    Something,
+    /// `held <подстрока>` — описание предмета курсора содержит подстроку.
+    Contains(String),
 }
 
 /// Фильтр тел `поле=значение` (точное) или `поле~=значение` (подстрока).
@@ -394,9 +426,17 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 )),
             }
         }
-        "press" => Ok(Cmd::Press(parse_key(
-            rest.first().ok_or("press жду клавишу")?,
-        )?)),
+        "press" => {
+            let code = parse_key(rest.first().ok_or("press жду клавишу")?)?;
+            match rest.get(1).map(String::as_str) {
+                None => Ok(Cmd::Press(code)),
+                Some("down") => Ok(Cmd::KeyHold { code, pressed: true }),
+                Some("up") => Ok(Cmd::KeyHold { code, pressed: false }),
+                Some(other) => Err(format!(
+                    "после `press {code:?}` жду `down`/`up` или ничего, а не `{other}`"
+                )),
+            }
+        }
         "wheel" => Ok(Cmd::Wheel(parse_f32(rest.first())?)),
         "wait" => {
             // `wait <n> ticks` -- число идёт ПЕРВЫМ (постфиксная форма спеки).
@@ -535,6 +575,13 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     name: args.first().cloned().ok_or("hp жду <имя>")?,
                     hp: parse_i32(args.get(1))?,
                 })),
+                // ⭐ KDR-88: `sandbox rounds <имя> <n>` — счётчик магазина активного ствола
+                // (`debug_set_rounds` ≙ `sub_5BA990`: меняется счётчик, «обойма — предмет»
+                // жива). Воспроизводит «кончились патроны» (n.log:745-752).
+                "rounds" => Ok(Cmd::Sandbox(SandboxCmd::Rounds {
+                    name: args.first().cloned().ok_or("rounds жду <имя>")?,
+                    value: parse_i32(args.get(1))?,
+                })),
                 "kill" => Ok(Cmd::Sandbox(SandboxCmd::Kill {
                     victim: args.first().cloned().ok_or("kill жду <жертва>")?,
                     killer: args.get(1).cloned(),
@@ -543,7 +590,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     "неизвестная sandbox-команда `{other}` \
                      (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|wisdom|\
                      use_object|freeze_ai|select|board|team|hack|use_body|open_trade|\
-                     open_trade_with|seam_click)"
+                     open_trade_with|seam_click|rounds)"
                 )),
             }
         }
@@ -779,6 +826,34 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             };
             Ok((Cond::Message(value.clone()), 2))
         }
+        // ⭐ KDR-88: `rounds <имя> <cmp> <n>` — счётчик магазина активного ствола.
+        "rounds" => {
+            let (Some(name), Some(cmp_token), Some(value_token)) =
+                (tokens.get(1), tokens.get(2), tokens.get(3))
+            else {
+                return Err("жду `rounds <имя> <cmp> <n>`".to_owned());
+            };
+            let cmp = Cmp::parse(cmp_token).ok_or("жду оператор >=|<=|>|<|==|!=")?;
+            let value: i32 = value_token
+                .parse()
+                .map_err(|_| format!("`{value_token}` — не число"))?;
+            Ok((Cond::Rounds { name: name.clone(), cmp, value }, 4))
+        }
+        // ⭐ KDR-89: `grid on|off` — слой-замена конусов обзора клавиши L.
+        "grid" => match tokens.get(1).map(String::as_str) {
+            Some("on") => Ok((Cond::Grid(true), 2)),
+            Some("off") => Ok((Cond::Grid(false), 2)),
+            _ => Err("жду `grid on` или `grid off`".to_owned()),
+        },
+        // ⭐ KDR-88: `held` / `held no` / `held <подстрока>` — курсор drag&drop.
+        "held" => match tokens.get(1).map(String::as_str) {
+            None => Ok((Cond::Held(HeldWant::Something), 1)),
+            Some("no") => Ok((Cond::Held(HeldWant::Empty), 2)),
+            Some(substring) => Ok((
+                Cond::Held(HeldWant::Contains(substring.to_owned())),
+                2,
+            )),
+        },
         "turn" => {
             let Some(side) = tokens.get(1) else {
                 return Err("turn жду со стороной".to_owned());

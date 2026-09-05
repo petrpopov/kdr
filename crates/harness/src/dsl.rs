@@ -1,7 +1,7 @@
 //! Вычисление условий `expect`/`wait until` над снапшотом мира и накопленной трассой.
 //! Ошибки условия несут КОНТЕКСТ: найденные тела, последние события, что реально на экране.
 use crate::host::{Host, SceneId};
-use crate::scenario::{BodyFilter, BodyPred, Cmp, Cond};
+use crate::scenario::{BodyFilter, BodyPred, Cmp, Cond, HeldWant};
 use kdgame::level::scene::WorldSnapshot;
 
 /// Результат проверки условия.
@@ -212,6 +212,87 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
                     ))
                 }
             }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        // ⭐ KDR-88: счётчик магазина активного ствола — первый подходящий под `имя` живой
+        // тело-носитель ствола (у остальных `debug_rounds` отвечает `None`).
+        Cond::Rounds { name, cmp, value } => {
+            let Some(game) = host.game() else {
+                return Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id()));
+            };
+            let snapshot = game.debug_snapshot();
+            let candidates: Vec<_> = snapshot
+                .bodies
+                .iter()
+                .filter(|body| !body.is_gone)
+                .filter(|body| {
+                    body.sys_name.contains(name.as_str())
+                        || body.display_name.contains(name.as_str())
+                        || body.team == *name
+                        || body.subteam == *name
+                })
+                .collect();
+            if candidates.is_empty() {
+                return Verdict::Fail(format!("ни одного живого тела под `{name}`"));
+            }
+            let mut seen: Vec<(usize, &str, i32)> = Vec::new();
+            for body in &candidates {
+                if let Some(rounds) = game.debug_rounds(body.number) {
+                    seen.push((body.number, &body.sys_name, rounds));
+                }
+            }
+            let Some(&(number, sys_name, rounds)) = seen.first() else {
+                return Verdict::Fail(format!(
+                    "ни у одного тела под `{name}` активный предмет — не ствол"
+                ));
+            };
+            if cmp.check(i64::from(rounds), i64::from(*value)) {
+                Verdict::Pass
+            } else {
+                Verdict::Fail(format!(
+                    "магазин ствола тела #{number} (`{sys_name}`) = {rounds}, ждём {cmp:?}{value}"
+                ))
+            }
+        }
+        // ⭐ KDR-89: слой тактических меток (замена конусов обзора L).
+        Cond::Grid(on) => match host.game() {
+            Some(game) => {
+                let visible = game.debug_grid_overlay_visible();
+                if visible == *on {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(format!(
+                        "слой сетки {} — ждём {}",
+                        if visible { "включён" } else { "выключен" },
+                        if *on { "on" } else { "off" }
+                    ))
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        // ⭐ KDR-88: курсор drag&drop — разрядка обязана положить магазин под курсор.
+        Cond::Held(want) => match host.game().map(|game| game.debug_held_description()) {
+            Some(description) => match want {
+                HeldWant::Empty => match description {
+                    None => Verdict::Pass,
+                    Some(text) => {
+                        Verdict::Fail(format!("курсор несёт {text:?}, а ждём пустой курсор"))
+                    }
+                },
+                HeldWant::Something => match description {
+                    Some(_) => Verdict::Pass,
+                    None => Verdict::Fail("курсор пуст, а ждём предмет".to_owned()),
+                },
+                HeldWant::Contains(substring) => match description {
+                    Some(text) if text.contains(substring.as_str()) => Verdict::Pass,
+                    Some(text) => Verdict::Fail(format!(
+                        "на курсоре {text:?}, а ждём предмет с {substring:?}"
+                    )),
+                    None => Verdict::Fail(format!(
+                        "курсор пуст, а ждём предмет с {substring:?}"
+                    )),
+                },
+            },
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
         Cond::Turn(side) => match host.game().map(|game| game.debug_snapshot()) {

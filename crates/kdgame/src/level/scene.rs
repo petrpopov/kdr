@@ -13704,6 +13704,14 @@ impl GameScene {
              {:?}, emptied {:?}",
             self.level_name, done.ammo, done.before, done.after, done.drawn_from, done.emptied
         );
+        // ⭐ KDR-88: телеметрия headless-прогона — сценарий закрепляет перезарядку по
+        // настоящему пути ввода (`press E` → `HudAction::Reload` → сюда).
+        self.note_trace(
+            "reload",
+            Some(index),
+            None,
+            format!("ammo={} before={} after={} cost={cost}", done.ammo, done.before, done.after),
+        );
         Some(done)
     }
 
@@ -25463,6 +25471,69 @@ impl GameScene {
     #[doc(hidden)]
     pub fn debug_money(&self) -> i32 {
         self.purse.amount()
+    }
+
+    /// ⭐ **KDR-88, порт-онли шов чтения.** Счётчик магазина АКТИВНОГО ствола тела — тот
+    /// предмет, который перезаряжает `E` ([`Self::reload_body`], `sub_516A10` с маской класса
+    /// оружия) и который дегает `AmmoDec`. `None` — тела нет или активный предмет не ствол;
+    /// ствол без магазина и с пустым магазином оба читаются `0`: у оригинала это одно
+    /// состояние «в стволе нет патронов» (`sub_528330` отвечает `aiu_no_ammo` на
+    /// `count == 0`, отчёт KDR-88 §2), а вынутый магазин — предмет на курсоре.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_rounds(&self, index: usize) -> Option<i32> {
+        let placement = self.try_body(index)?;
+        let (slot, _rounds) = Self::active_weapon_slot_of(placement, &self.item_tables)?;
+        match placement.inventory.slot(slot) {
+            Some(carried::Carried::Weapon { ammo, rounds, .. }) => match (ammo, rounds) {
+                // Ствол с журналом — счётчик журнала; ствол без магазина — «0 патронов».
+                (Some(_), count) => *count,
+                (None, _) => Some(0),
+            },
+            _ => None,
+        }
+    }
+
+    /// ⭐ **KDR-88, порт-онли шов записи.** Выставить счётчик магазина активного ствола —
+    /// воспроизвести «кончились патроны» (n.log:745-752) и любое промежуточное значение.
+    /// [`carried::set_rounds`] ≙ `sub_5BA990` (`AmmoDec`): меняется ТОЛЬКО счётчик, сама
+    /// «обойма — предмет» жива; ствол без магазина шов не наполняет — на шипнутых данных
+    /// стволы спавнятся заряженными (`weapon (amc4, standart_shell, 5)`), а «придумать
+    /// калибр» шов не вправе.
+    #[doc(hidden)]
+    pub fn debug_set_rounds(&mut self, index: usize, count: i32) -> bool {
+        let Some(placement) = self.try_body_mut(index) else {
+            return false;
+        };
+        let Some(slot) = Self::active_item_slot_of(placement, carried::class::WEAPON) else {
+            return false;
+        };
+        carried::set_rounds(&mut placement.inventory, slot, count)
+    }
+
+    /// ⭐ **KDR-89, порт-онли шов чтения.** Состояние слоя тактических меток, которым порт
+    /// замещает конусы обзора клавиши L (`oracle/KNOWN_DIVERGENCES.md`): `true`, пока L
+    /// (или тумблер кнопки) держит слой включённым.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_grid_overlay_visible(&self) -> bool {
+        self.grid_overlay_visible
+    }
+
+    /// ⭐ **KDR-88, порт-онли шов чтения.** Что лежит на курсоре drag&drop — имя и счётчик
+    /// предмета в формате шва земли ([`Self::debug_ground_descriptions`]): разрядка
+    /// (`sub_5B2CF0`) обязана оставить вынутый магазин «под курсором».
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_held_description(&self) -> Option<String> {
+        let held = self.held_item.as_ref()?;
+        Some(match &held.item {
+            carried::Carried::Ammo { ammo, count } => match count {
+                Some(count) => format!("{ammo} x{count}"),
+                None => ammo.clone(),
+            },
+            other => other.sys_name().unwrap_or("info").to_owned(),
+        })
     }
 
     /// ⭐ **KDR-77, порт-онли шов выдачи.** Положить предметы НАБОРА `item_sets.txt`: вещи — в

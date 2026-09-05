@@ -1,0 +1,53 @@
+# KDR-88 — перезарядка и разрядка оружия «как в игре»: хоткей E, кнопка «Разрядить».
+#
+# [ДИЗ] sub_56A420 (UsualInputManager, byte_70DB9A = byte_70DB88[0x12] = DIK_E):
+#       E -> sub_566AD0 (предикат) -> sub_568A90 (действие). Кнопка reload панели —
+#       тот же тракт через диспетчер формы sub_56DE20 case 0.
+# [ДАН] gs_tip_reload = «Перезарядить (E)» (str_res.txt:293).
+# [ДИЗ] sub_5B2CF0 (InventoryFormImp3, диспетчер sub_58A560 case 1): курсор пуст +
+#       ствол в группе рук с журналом -> sub_53BCF0(ствол, 0) вынимает магазин и
+#       подаёт его НА КУРСОР; ОД не списываются.
+# [ДАН] InventoryScreen.txt: unload button 571,262,592,283; is_tip_unload «Разрядить».
+#
+# Данные носителя (Spawn/h_house.txt:2): hands = amc4_normal = weapon (amc4,
+# standart_shell, 5) — обойма 5 (weapons.txt basic_quality), калибр 0.4;
+# backpack = add_04_normal = ammo (standart_shell,30) — стопка того же калибра.
+# Блокировка владельца (n.log:745-752): сухой ствол при 30 патронах в рюкзаке;
+# подсказка порта звала перезаряжать на L, а L — слой зон видимости (KDR-89).
+#
+# Загрузку патронов КУРСОРОМ в слот рук (HandsSlotStrategy, sub_5B1300 -> sub_5B1890)
+# закрепляют модульные тесты logic_slot_drag.rs (таблица веток «тот же/другой
+# патрон/без журнала/переполнение/не хватает ОД»): координаты предметов на листе
+# инвентаря заполняются проходом Fill (sub_5B2190) и для сценария не стабилизированы.
+
+launch -level h_house -rngseed 7 -nointro
+wait screen game timeout 1800
+sandbox freeze_ai on
+sandbox select player
+sandbox mp 200 player
+
+# старт: amc4 приходит заряженным (weapon (amc4, standart_shell, 5))
+expect rounds player == 5
+
+# блокировка владельца: сухой ствол при 30 standart_shell в рюкзаке
+sandbox rounds player 0
+expect rounds player == 0
+
+# E — перезарядка: долить до ёмкости 5 из рюкзачной стопки, списать mp2reload=2
+press E
+expect trace has reload
+expect rounds player == 5
+
+# разрядка: экран инвентаря, кнопка «Разрядить» — магазин встаёт ПОД КУРСОР,
+# ствол пустеет; очки хода не трогаются
+press I
+expect screen InventoryScreen
+click ui unload
+expect held standart_shell
+expect rounds player == 0
+expect held standart_shell x5
+
+# курсор переживает закрытие экрана (уровневый синглтон, M8/B3-2)
+press Escape
+expect screen game
+expect held standart_shell
