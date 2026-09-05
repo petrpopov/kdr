@@ -939,6 +939,30 @@ pub struct GameScene {
     /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
     /// `None` most of the time, set for exactly one frame each time a walk ends.
     just_stopped_movement: Option<usize>,
+    /// ⭐ KDR-92: body numbers of hostiles the player's squad has EVER spotted since this
+    /// scene was loaded — «уже видели». The original keeps the same memory as the KEYS of
+    /// the visibility matrix (`sub_554EF0`): a target's row/column key is inserted once,
+    /// at its FIRST sighting (`sub_554FE0`'s insert-on-miss), and the per-step purge
+    /// ([ДИЗ 0x555740..0x5557AE] — binary-search the row, then refresh every CELL via
+    /// `sub_5853B0`) never removes keys; the spotted-enemies icon list is rebuilt from
+    /// ALL matrix keys ([ДИЗ `sub_55DD70`]) — "seen at least once", current visibility
+    /// notwithstanding. `ReactionDrv`'s ctor ([ДИЗ `sub_5BFA80`]) pre-fills its
+    /// already-known set by walking the walker's matrix row, so an enemy already in the
+    /// matrix never blocks or re-blocks anything: the walk-interrupt gate's «new» means
+    /// «first sight this level», not «not in this walk's snapshot» (the n.log defect:
+    /// two stops on the same enemy #5, hexes 552 and 1169).
+    ///
+    /// The memory is per-SCENE on purpose: the original resets it exactly when a level
+    /// loads — `sub_555550` (full matrix reset) runs from `sub_50E610`, whose callers are
+    /// the new-game path `sub_50C4C0` and the save-load path `sub_50EC10`, and the matrix
+    /// is not serialized into any `logic_*` chunk. A fresh [`GameScene`] (per load, per
+    /// exit transition) reproduces that without extra plumbing.
+    ///
+    /// Recorded ONLY from the squad's own eyes ([`squad::PLAYER_TEAM`] walkers): the
+    /// original aggregates the team's sight into ONE shared row (the team spectator,
+    /// `sub_52BB60` — "the player team sees what any of its members sees"), while AI
+    /// walkers hold rows of their own; the AI's sightings are not this set's business.
+    ever_seen_hostiles: std::collections::HashSet<usize>,
     /// M7.1: `sub_557150`'s own seven-slot ring of side players, ticked EVERY FRAME from
     /// [`GpuScene::tick`] -- `crate::logic::turn_ring`'s module doc carries the driver's listing.
     /// Replaces M5.6's discrete `crate::logic::turn::TurnManager::advance_turn`: a side no longer
@@ -1585,6 +1609,11 @@ struct ActiveMovement {
     /// registry `sub_554EF0`; `OpponentViewDrv`'s set starts empty, and a walk never survives
     /// its own first refusal, so the knowns never grow during one). A hostile in here does not
     /// trigger the per-hex gate; one OUTSIDE it does.
+    ///
+    /// ⭐ KDR-92: for a squad walker this is sight-now ∪ [`GameScene::ever_seen_hostiles`]
+    /// — the original's prefill reads the walker's row of the SAME matrix whose keys are
+    /// the ever-spotted enemies ([ДИЗ `sub_5BFA80`]), so «new» means «never seen this
+    /// level», not merely «not in this walk's opening sight».
     known_hostiles: std::collections::HashSet<usize>,
     /// ⭐ KDR-83: how many hexes the per-hex gate has already been asked at — the original asks
     /// the chain's slot 2 once per ENTERED hex (`sub_5BBA40`'s own order: bill, then ask), not
@@ -4227,6 +4256,9 @@ impl GameScene {
             turn_counter: 0,
             autoturn: false,
             just_stopped_movement: None,
+            // ⭐ KDR-92: пусто на каждую загрузку уровня — оригинал сбрасывает память
+            // «видели» ровно там же (`sub_555550` из `sub_50E610`).
+            ever_seen_hostiles: std::collections::HashSet::new(),
             turn_ring: Self::seat_registered_sides(),
             item_tables,
             item_sets,
@@ -12170,19 +12202,32 @@ impl GameScene {
         // The known-hostiles snapshot is the analogue of both drivers' "already known" state at
         // activity build time: a hostile in sight NOW will not interrupt this walk; one that
         // enters sight LATER (per entered hex) will.
+        //
+        // ⭐ KDR-92: for a SQUAD walker the "already known" state also carries the level-long
+        // «уже видели» memory ([`Self::ever_seen_hostiles`]) — the same union the original's
+        // `ReactionDrv` ctor performs when it pre-fills its known set from the walker's row of
+        // the visibility matrix ([ДИЗ `sub_5BFA80`]), whose keys are the enemies ever spotted.
+        // Hostiles in sight NOW are recorded INTO the memory: entering visibility is what
+        // inserts a target's key into the original's matrix, walk interrupted or not.
         let interruptible = mask & activity::DRV_SPOT_INTERRUPT != 0;
         let spot_message = mask & activity::DRV_SPOT_MESSAGE != 0;
         let known_hostiles = if interruptible {
             let placement = self.body(index);
-            self.hostiles_in_sight_of_walk(
-                index,
-                placement.hex,
-                Vec3::from_array(placement.position),
-                placement.facing_degrees,
-                &std::collections::HashSet::new(),
-            )
-            .into_iter()
-            .collect()
+            let mut known: std::collections::HashSet<usize> = self
+                .hostiles_in_sight_of_walk(
+                    index,
+                    placement.hex,
+                    Vec3::from_array(placement.position),
+                    placement.facing_degrees,
+                    &std::collections::HashSet::new(),
+                )
+                .into_iter()
+                .collect();
+            if placement.team == squad::PLAYER_TEAM {
+                self.ever_seen_hostiles.extend(known.iter().copied());
+                known.extend(self.ever_seen_hostiles.iter().copied());
+            }
+            known
         } else {
             std::collections::HashSet::new()
         };
@@ -12396,6 +12441,17 @@ impl GameScene {
             }
             return;
         };
+        // ⭐ KDR-92: the sight that stops the walk also writes the memory — the spotted
+        // enemy joins «уже видели» ([`Self::ever_seen_hostiles`]; the original's matrix
+        // receives the target's key at this same first-sight moment), so the NEXT route
+        // past the same enemy is not interrupted again (the owner's n.log:554/593 defect).
+        // Squad eyes only — see [`Self::ever_seen_hostiles`]'s doc.
+        if self
+            .try_body(walker)
+            .is_some_and(|p| p.team == squad::PLAYER_TEAM)
+        {
+            self.ever_seen_hostiles.insert(enemy);
+        }
         self.interrupt_walk_at_hex(walker, enemy, live_hex);
     }
 
