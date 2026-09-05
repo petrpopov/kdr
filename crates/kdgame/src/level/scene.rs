@@ -47707,6 +47707,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(screen_text(&scene, "JournalSheet", "content"), "");
         assert_eq!(screen_text(&scene, "JournalSheet", "theme_number"), "00/00");
         assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "00/00");
+    }
 
     // ───────── KDR-80: тесты формулы выстрела (влиты после KDR-82) ─────────
 
