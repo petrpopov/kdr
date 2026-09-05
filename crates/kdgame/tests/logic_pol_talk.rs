@@ -317,3 +317,150 @@ fn a_script_line_silences_the_chatter() {
         "очередь актов занята цепочкой триггера -- именно она и глушит болтовню"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 4. KDR-87: условие завершения подхода — ВПЛОТНОСТЬ, не запланированная клетка
+// ---------------------------------------------------------------------------
+
+/// Хелпер: номер тела по `sys_name` среди живых.
+fn body_of(scene: &GameScene, sys_name: &str) -> usize {
+    scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == sys_name)
+        .map(|(number, _)| number)
+        .unwrap_or_else(|| panic!("на карте есть {sys_name}"))
+}
+
+/// Хелпер KDR-83: крутить движение до остановки (обрыв или конец маршрута).
+fn walk_until_stopped(scene: &mut GameScene) {
+    for _ in 0..20_000 {
+        if !scene.is_moving() {
+            return;
+        }
+        scene.debug_advance_movement(Duration::from_millis(50));
+    }
+    panic!("ходьба не остановилась за 20000 тиков");
+}
+
+/// ⭐ **Подход, оборванный обнаружением врага ВПЛОТНУЮ к цели, разговор НЕ теряет.**
+///
+/// [ДИЗ 0x570460] завершение состояния 2 переспрашивает волну (`sub_56DA70`) и ведёт к Accept
+/// (`sub_56FD70`), когда дистанция записи цели равна 1 — на какой клетке ни остановился бы
+/// боец. Прежняя проверка порта «дошёл ровно до запланированной клетки» рвала разговор ровно
+/// здесь — живой случай владельца (`n.log:436-441`, подход к `troll` оборван врагом).
+///
+/// Сцена та же, что у приёмки KDR-83 (`logic_walk_interrupt.rs`): ходок в отряде, враг
+/// (`controller`, подкоманда `police`) на СЛЕДУЮЩЕМ гексе маршрута, враждебность — до первого
+/// шага. `doshi` переносится на стартовый гекс ходока: тогда остановка на `route[0]` —
+/// вплотную к ней, хотя запланированная клетка подхода осталась позади.
+#[test]
+fn an_approach_interrupted_adjacent_to_the_target_still_raises_on_talk() {
+    let Some(mut scene) = level(
+        "china_town",
+        "counter talked = 0.\nstrigger e = on_talk(doshi) : inc(talked).\n",
+    ) else {
+        return;
+    };
+    use kdgame::logic::alignment::Relation;
+
+    let walker = body_of(&scene, "street_trader");
+    let doshi = body_of(&scene, "doshi");
+    let enemy = body_of(&scene, "controller");
+
+    // Полиция нейтральна на время расстановки: ни одного врага не видно на старте.
+    scene.debug_set_relation("player", "police", Relation::Neutral);
+    assert!(scene.debug_set_body_team(walker, 4), "ходок в отряде");
+    assert!(scene.debug_teleport_body(walker, 4938));
+    scene.debug_set_current_mp(walker, 200);
+    assert!(scene.debug_select(walker));
+    assert!(scene.debug_use_body(doshi), "подход к doshi начинается");
+    assert!(scene.is_moving());
+
+    // Настоящий маршрут подхода: [route[0], route[1], ...] к blocker.from старой клетки doshi.
+    let route = scene.debug_active_route();
+    assert!(
+        route.len() >= 2,
+        "маршрут подхода >= 2 гексов, got {route:?}"
+    );
+
+    // Цель — на ВАКУИРУЕМЫЙ стартовый гекс: остановка на route[0] станет вплотную к ней,
+    // хотя запланированная клетка (route's end) осталась на полпути.
+    assert!(scene.debug_teleport_body(doshi, 4938));
+    // Враг — на СЛЕДУЮЩИЙ гекс маршрута, враждебность — пока ходок ещё не пошёл: войдя в
+    // route[0], ходок увидит его в упор и остановится (приёмка KDR-83).
+    assert!(scene.debug_teleport_body(enemy, route[1]));
+    scene.debug_set_relation("player", "police", Relation::Enemy);
+
+    walk_until_stopped(&mut scene);
+    assert_eq!(
+        scene.body(walker).hex,
+        route[0],
+        "ходок обязан остановиться на первом же вступленном гексе"
+    );
+    walk_and_pump(&mut scene);
+
+    assert_eq!(
+        counter("talked"),
+        Some(1),
+        "обрыв подхода ВПЛОТНУЮ к цели разговор не отменяет (sub_570460 -> slot6 Accept)"
+    );
+}
+
+/// И сторож обратного: **обрыв ДАЛЕКО от цели разговора не даёт** — [ДИЗ 0x570460]: при
+/// `slot4 != 0` (волна: цель не вплотную) состояние не продвигается и Accept не вызывается.
+#[test]
+fn an_approach_interrupted_far_from_the_target_does_not_talk() {
+    let Some(mut scene) = level(
+        "china_town",
+        "counter talked = 0.\nstrigger e = on_talk(doshi) : inc(talked).\n",
+    ) else {
+        return;
+    };
+    use kdgame::logic::alignment::Relation;
+
+    let walker = body_of(&scene, "street_trader");
+    let doshi = body_of(&scene, "doshi");
+    let enemy = body_of(&scene, "controller");
+
+    scene.debug_set_relation("player", "police", Relation::Neutral);
+    assert!(scene.debug_set_body_team(walker, 4), "ходок в отряде");
+    assert!(scene.debug_teleport_body(walker, 4938));
+    scene.debug_set_current_mp(walker, 200);
+    // Цель — ДАЛЕКО: остановка на route[0] (шаг от старта) вплотной к ней не будет.
+    let far = farthest_hex_from(&scene, 4938);
+    assert!(scene.debug_teleport_body(doshi, far));
+    assert!(scene.debug_select(walker));
+    assert!(scene.debug_use_body(doshi));
+    assert!(scene.is_moving());
+    let route = scene.debug_active_route();
+    assert!(
+        route.len() >= 2,
+        "маршрут подхода >= 2 гексов, got {route:?}"
+    );
+
+    assert!(scene.debug_teleport_body(enemy, route[1]));
+    scene.debug_set_relation("player", "police", Relation::Enemy);
+
+    walk_until_stopped(&mut scene);
+    assert_eq!(scene.body(walker).hex, route[0]);
+    walk_and_pump(&mut scene);
+
+    assert_eq!(
+        counter("talked"),
+        Some(0),
+        "не вплотную -- разговора нет (Accept не вызывается)"
+    );
+}
+
+/// Самый далёкий достижимый гекс от `start` — тот же приём, что в `logic_walk_interrupt.rs`.
+fn farthest_hex_from(scene: &GameScene, start: usize) -> usize {
+    use kdgame::logic::hex::SealedGrid;
+    use kdgame::logic::path::PassField;
+    let sealed: &SealedGrid = scene.debug_sealed_grid().expect("china_town has a grid");
+    let field = PassField::compute(sealed, start, |_| None);
+    (0..sealed.hexes.len())
+        .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+        .max()
+        .map(|(_, hex)| hex)
+        .expect("a non-empty grid has a reachable hex")
+}

@@ -1537,9 +1537,12 @@ struct PendingUse {
     /// Индекс цели там же. Торговец это или обычный NPC, решается по прибытии — ровно как у
     /// оригинала решает `Accept` ([`GameScene::finish_use_approach`]).
     target: usize,
-    /// Клетка, до которой надо дойти: сама клетка цели, если она свободна (торговец), иначе
-    /// соседняя, с которой волна цель достала ([`GameScene::use_approach_goal`]). Подход считается
-    /// состоявшимся, только если боец дошёл именно до неё.
+    /// Клетка, на которую строился маршрут подхода: сама клетка цели, если она свободна
+    /// (торговец), иначе соседняя, с которой волна цель достала
+    /// ([`GameScene::use_approach_goal`]). ⭐ **KDR-87: в завершении подхода НЕ участвует** —
+    /// `sub_570460` переспрашивает волну ([`GameScene::use_target_adjacent`]), а не сверяет
+    /// клетку; пишется, но не читается, в отличие от [`PendingHack`] (взлом свою клетку
+    /// гейтит честно, `finish_hack_approach`).
     goal_hex: usize,
 }
 
@@ -11815,6 +11818,33 @@ impl GameScene {
         Some(blocker.from)
     }
 
+    /// ⭐ **KDR-87** ≙ `sub_56DA70` (`EntityUseManager` слот 4) на вопрос «цель ВПЛОТНУЮ?»:
+    /// волна от бойца ([`Self::occupancy_by_hex`], та же механика, что в
+    /// [`Self::use_approach_goal`]) и дистанция блокировщик-записи ЦЕЛИ. У оригинала
+    /// `sub_55C270(actor,0,0,3)` + `*sub_55CAA0(target) != 1`: запись `{дистанция, from}`
+    /// пишется волной о каждой занятой клетке, `1` = фронт волны дошёл до цели шагом от
+    /// бойца. Порт: [`crate::logic::path::Blocker::cost`] — стоимость входа в занятую
+    /// клетку (фронт + шаг), `== 1` ⟺ цель в соседней клетке. `false` и тогда, когда волна
+    /// цель не достала вовсе (записи нет — у оригинала запись осталась бы `-1`, см.
+    /// `sub_55CC20`).
+    #[must_use]
+    fn use_target_adjacent(&self, actor: usize, target: usize) -> bool {
+        let Some(actor_hex) = self.try_body(actor).map(|body| body.hex) else {
+            return false;
+        };
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return false;
+        };
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+        let Ok(target) = u32::try_from(target) else {
+            return false;
+        };
+        field
+            .blocker(target)
+            .is_some_and(|blocker| blocker.cost == 1)
+    }
+
     /// ⭐ **E2/E3** ≙ `EntityUseManager`'s слот 6 (`sub_56FD70`) → `Entity::Accept`: подход
     /// кончился — визитор, событие и (для торговца) экран.
     ///
@@ -11831,10 +11861,17 @@ impl GameScene {
     /// первого на нём тело функции и кончается. Поэтому «поговорить» и «торговать» — не
     /// альтернативы, а последовательность одного действия.
     ///
-    /// ⭐ **Шаг 2 (гейт 5) до E3 был записан как «невоспроизводим: сценарного рантайма в порте
-    /// нет».** Рантайм есть с сессии A, а очередь актов — с неё же, так что гейт стоит на месте:
-    /// пока скрипт ведёт игру, прилавок не открывается, и реплики сработавшего `on_talk`-триггера
-    /// не оказываются под чужим экраном.
+    /// ⭐ **KDR-87: условие разговора — ВПЛОТНОСТЬ СЕЙЧАС, не запланированная клетка.**
+    /// [ДИЗ 0x570460] завершение состояния 2 (`sub_56EBC0`) переспрашивает волну — слот 4
+    /// менеджера [ДИЗ 0x56DA70]: `sub_55C270(actor,0,0,3)` и ответ `*sub_55CAA0(target) != 1`,
+    /// то есть дистанция блокировщик-записи ЦЕЛИ. Вплотную (`== 1`) — цепочка 2→3→1 ведёт к
+    /// слоту 6 (Accept → событие 7) [ДИЗ 0x56EBC0, ветка состояния 1]; не вплотную —
+    /// `sub_570460` возвращает 0, состояние не продвигается и Accept не вызывается. Клетка
+    /// `blocker.from`, на которую строился маршрут, в завершении НЕ участвует. Поэтому
+    /// подход, оборванный обнаружением врага (KDR-83) или исчерпанием ОД НЕ вплотную,
+    /// разговора не даёт, а оборванный ВПЛОТНУЮ — даёт, на какой клетке боец ни встал
+    /// (живой случай владельца: `n.log:436-441` — «stopped short» перед вторым кликом).
+    /// Порт задаёт тот же вопрос той же волной: [`Self::use_target_adjacent`].
     ///
     /// Гейт 6 — отношения (`sub_5767A0`). Порт спрашивает их единственным способом, который у него
     /// есть: [`crate::logic::squad::side_of`] на команде торговца. ⚠️ **Эта функция никогда не
@@ -11843,21 +11880,15 @@ impl GameScene {
     /// а `gf_cant_trade` («Ты мой враг! Я с тобой не торгую!») не показывается. Это НЕ значит, что
     /// гейта нет — он стоит там, где стоит у оригинала, и заработает в тот день, когда таблица
     /// сторон найдётся.
-    ///
-    /// ⚠️ **Решение порта, не оригинал:** разговор начинается, только если боец дошёл именно до
-    /// намеченной клетки. Маршрут может оборваться на полпути (очков хода не хватило —
-    /// [`crate::logic::movement::MovingBody`]'s own doc), и тогда `MoveActivity` всё равно
-    /// завершается. Что делает в этом случае оригинал, дизассемблером не прочитано; порт
-    /// отказывается заговаривать через полкарты и говорит об этом строкой в логе.
     fn finish_use_approach(&mut self, pending: PendingUse) {
         let Some(reached) = self.try_body(pending.actor).map(|body| body.hex) else {
             return;
         };
-        if reached != pending.goal_hex {
+        if !self.use_target_adjacent(pending.actor, pending.target) {
             eprintln!(
-                "kdr level {}: body #{} stopped at hex {reached} short of hex {} -- no talk, no \
-                 TradeScreen (port decision, see finish_use_approach)",
-                self.level_name, pending.actor, pending.goal_hex
+                "kdr level {}: body #{} stopped at hex {reached}, not adjacent to body #{} -- \
+                 no talk, no TradeScreen (sub_570460: the wave distance to the target is not 1)",
+                self.level_name, pending.actor, pending.target
             );
             return;
         }
