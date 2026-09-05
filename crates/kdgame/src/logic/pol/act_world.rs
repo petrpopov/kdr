@@ -56,6 +56,10 @@ fn perform_exp(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let squad = ctx.world().squad_size();
     let per_member = split_experience(total, squad);
     ctx.world().grant_experience(&per_member);
+    // ⭐ **KDR-91** — вторая половина `GiveExpAct::Do` (`[ДИЗ 0x630B40]`): raw `N` из скрипта
+    // в открытый отчёт награды (`sub_6244B0`), поверх разделённой на отряд раздачи. Пустого
+    // отчёта молчание — то же, что у оригинала на пустом списке `dword_7115C4`.
+    ctx.report_experience(total);
 }
 
 /// How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.
@@ -145,6 +149,10 @@ fn perform_give(args: &[Arg], ctx: &mut ActCtx<'_>) {
     };
     let to = args.get(1).and_then(Arg::as_ident);
     ctx.world().give(item, to);
+    // ⭐ **KDR-91** — хвост слотов `ThingsGiver` (`[ДИЗ 0x632A50` и девяти соседей`])`: +1 в
+    // снаряжение-счётчик отчёта (`sub_624500`) на каждый исполненный give. Печатается словом
+    // «снаряжение», без числа.
+    ctx.report_equipment();
 }
 
 // ---------------------------------------------------------------------------
@@ -160,6 +168,9 @@ fn perform_give(args: &[Arg], ctx: &mut ActCtx<'_>) {
 fn perform_money(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let amount = int_arg(args.first());
     ctx.world().give_money(amount);
+    // ⭐ **KDR-91** — вторая половина `GiveMoneyAct::Do` (`[ДИЗ 0x631A90]`): сумма в открытый
+    // отчёт (`sub_624520`), частью строки «%i денег» на закрытии.
+    ctx.report_money(amount);
 }
 
 // ---------------------------------------------------------------------------
