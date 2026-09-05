@@ -19342,6 +19342,7 @@ impl GameScene {
     /// вывод печатается абсолютный путь; мусорное имя — диагноз и пропуск; пустые строки
     /// и `#`-комментарии пропускаются. Ничего из этого не паникует.
     fn cheat_give_items(&mut self) {
+        use crate::logic::pol::world::ScriptWorld;
         let path = self.cheats_file_path();
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
@@ -19422,6 +19423,29 @@ impl GameScene {
                 .iter()
                 .map(crate::logic::carried::Carried::from_instance)
                 .collect();
+            // ⭐ KDR-77-стык: деньги у оригинала — СЧЁТЧИК КОШЕЛЬКА отряда
+            // (`sub_628CB0`/`sub_628CE0`), и bring-скан читает только кошелёк —
+            // money-нога набора идёт в [`Self::give_money`] до заёма тела, вещами
+            // остаются рюкзак и слоты.
+            let mut money_sum: i32 = 0;
+            let things: Vec<crate::logic::carried::Carried> = things
+                .into_iter()
+                .filter(|thing| match thing {
+                    crate::logic::carried::Carried::Money(amount) => {
+                        // Голое `money()` без количества у оригинала -- ноль (sub_53D8F0).
+                        money_sum = money_sum.saturating_add(amount.unwrap_or(0));
+                        false
+                    }
+                    _ => true,
+                })
+                .collect();
+            if money_sum != 0 {
+                eprintln!(
+                    "kdr level {}: cheats: набор {name} -- деньги ({money_sum}) идут в кошелёк отряда, не в рюкзак",
+                    level
+                );
+                self.give_money(money_sum);
+            }
             let Some(target) = self.player_body() else {
                 eprintln!(
                     "kdr level {}: cheats: живого бойца отряда нет, набор {name} не выдан",
@@ -26836,15 +26860,11 @@ struct PopulationAssembly {
     /// keeps a `sys_name` (`crate::logic::carried`), and resolving one back to a record needs the
     /// tables alive for the whole level -- they used to die with this function.
     item_tables: ItemTables,
-<<<<<<< HEAD
-    /// ⭐ KDR-76: `item_sets.txt` этого захода, handed up рядом с `item_tables` -- хранилище
-    /// контейнера резолвится через него уже ПОСЛЕ загрузки (см. [`Self::use_object_at_cursor`]).
+    /// ⭐ KDR-76/KDR-77: `item_sets.txt` этого захода, поднятый в сцену рядом с
+    /// [`Self::item_tables`]: хранилище контейнера резолвится через него уже ПОСЛЕ загрузки
+    /// (см. [`Self::use_object_at_cursor`]), и скан носительства bring-квеста разрешает
+    /// имя набора живьём (`crate::logic::bring::resolve_set_checks`).
     item_sets: ItemSets,
-=======
-    /// ⭐ KDR-77: `item_sets.txt` этого захода, поднятый в сцену по той же причине, что
-    /// [`Self::item_tables`]: скан носительства bring-квеста разрешает имя набора живьём.
-    item_sets: crate::logic::item_sets::ItemSets,
->>>>>>> wt/kdr77
     /// ⭐ KDR-9: пороги уровней этого захода (`Scripts/Logic/levelups.txt`), с которыми
     /// созданы все компоненты опыта расстановки; сцена держит их для последующих начислений.
     level_thresholds: crate::logic::experience::LevelThresholds,
@@ -27106,11 +27126,7 @@ fn load_population(
         unit_inv: None,
         stance_pools: Vec::new(),
         item_tables: ItemTables::default(),
-<<<<<<< HEAD
         item_sets: ItemSets::default(),
-=======
-        item_sets: crate::logic::item_sets::ItemSets::default(),
->>>>>>> wt/kdr77
         level_thresholds: crate::logic::experience::LevelThresholds::parse(b"0")
             .expect("порог 0 читается"),
         prop_kinds: BTreeMap::new(),
@@ -46694,10 +46710,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .collect::<Vec<_>>()
         };
         let before = backpack(&scene);
+        let purse_before = scene.purse.amount();
         let path = std::env::temp_dir().join(format!("kdr75_cheats_{}.txt", std::process::id()));
         std::fs::write(
             &path,
-            "notebook\namc4\n# money500 -- закомментирован, не выдаётся\n\nno_such_item_xyz\n",
+            "notebook\nmoney500\namc4\n# закомментировано -- не выдаётся\n\nno_such_item_xyz\n",
         )
         .expect("временный cheats.txt записан");
         scene.debug_set_cheats_path(Some(path.clone()));
@@ -46723,6 +46740,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             carried.iter().any(|item| item.sys_name() == Some("amc4")),
             "одиночное имя ушло скриптовой дверью give и лежит в рюкзаке: {carried:?}"
+        );
+        // ⭐ KDR-77-стык: money-нога набора -- СЧЁТЧИК КОШЕЛЬКА отряда (sub_628CB0/
+        // sub_628CE0), bring-скан читает только кошелёк; предметом в рюкзаке денег нет.
+        assert_eq!(
+            scene.purse.amount(),
+            purse_before + 500,
+            "набор money500 обязан пополнить кошелёк, а не рюкзак"
+        );
+        assert!(
+            !carried
+                .iter()
+                .any(|item| matches!(item, crate::logic::carried::Carried::Money(_))),
+            "деньги не должны лежать в рюкзаке предметом: {carried:?}"
         );
         assert_eq!(
             backpack(&scene).len(),
