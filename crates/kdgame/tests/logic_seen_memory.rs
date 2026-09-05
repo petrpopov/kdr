@@ -116,7 +116,10 @@ fn walk_until_stopped(scene: &mut GameScene) {
         scene.debug_advance_movement(TICK);
         ticks += 1;
     }
-    assert!(!scene.is_moving(), "the walk must stop within {ticks} ticks");
+    assert!(
+        !scene.is_moving(),
+        "the walk must stop within {ticks} ticks"
+    );
 }
 
 /// Подготовить сцену и СДЕЛАТЬ первый ход: маршрут 4938 -> самый дальний гекс, враг
@@ -152,7 +155,7 @@ fn first_walk_interrupts(scene: &mut GameScene, extra_police: &[&str]) -> usize 
     // KDR-83, и враждебность включается на ходу (тот же шов, что скриптовый alignment).
     let route = scene.debug_active_route();
     assert!(
-        route.iter().any(|&hex| hex == MID_HEX),
+        route.contains(&MID_HEX),
         "the route must pass the corridor hex {MID_HEX}, got {route:?}"
     );
     assert!(scene.debug_teleport_body(enemy, ENEMY_HEX));
@@ -259,11 +262,9 @@ fn a_different_enemy_still_stops_the_walk() {
     );
     let trace = scene.debug_drain_trace();
     assert!(
-        trace
-            .iter()
-            .any(|event| event.kind == "enemy_spotted"
-                && event.actor == Some(walker)
-                && event.target == Some(fresh_enemy)),
+        trace.iter().any(|event| event.kind == "enemy_spotted"
+            && event.actor == Some(walker)
+            && event.target == Some(fresh_enemy)),
         "the interruption must be on the fresh enemy: {trace:?}"
     );
 }
@@ -286,7 +287,8 @@ fn seen_memory_does_not_survive_a_level_reload() {
     let walker = body_by_name(&scene, "street_trader");
     let target = first_walk_interrupts(&mut scene, &["controller_n", "controller_w"]);
     assert_ne!(
-        scene.body(walker).hex, target,
+        scene.body(walker).hex,
+        target,
         "after a level reload the same enemy must be spotted as new again"
     );
 }

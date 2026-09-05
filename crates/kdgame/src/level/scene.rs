@@ -12315,7 +12315,10 @@ impl GameScene {
         // receives the target's key at this same first-sight moment), so the NEXT route
         // past the same enemy is not interrupted again (the owner's n.log:554/593 defect).
         // Squad eyes only — see [`Self::ever_seen_hostiles`]'s doc.
-        if self.try_body(walker).is_some_and(|p| p.team == squad::PLAYER_TEAM) {
+        if self
+            .try_body(walker)
+            .is_some_and(|p| p.team == squad::PLAYER_TEAM)
+        {
             self.ever_seen_hostiles.insert(enemy);
         }
         self.interrupt_walk_at_hex(walker, enemy, live_hex);
