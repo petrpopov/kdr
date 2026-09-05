@@ -53,6 +53,12 @@ pub struct ActQueue {
     frame: u64,
     drained: u64,
     ticking: bool,
+    /// ⭐ **KDR-91.** The open reward reports, back = LAST — the port's stand-in for the
+    /// original's own global list `dword_7115C4` (a separate global, which is why it lives beside
+    /// the queue rather than inside an act). Lent to the acts through [`ActCtx`] each tick; a
+    /// report whose act never finishes (a level change mid-hand-in) stays here shadowed by the
+    /// later ones, exactly as the original's unremoved node does.
+    reports: Vec<super::report::QuestReport>,
     /// ⭐ **E1.** Держал ли ПРОШЛЫЙ кадр очередь — то есть сидит ли голова внутри вызова, из
     /// которого оригинал не возвращается (модальное окно реплики). Пишется из
     /// [`ActCtx::is_held`](super::act::ActCtx::is_held).
@@ -117,7 +123,7 @@ impl ActQueue {
         let mut finished = false;
         let mut held = false;
         if let Some(head) = self.queue.front_mut() {
-            let mut ctx = ActCtx::new(frame, time, &mut self.log, world);
+            let mut ctx = ActCtx::new(frame, time, &mut self.log, world, &mut self.reports);
             if head.is_started() {
                 head.update(&mut ctx, effective);
             } else {
@@ -143,7 +149,7 @@ impl ActQueue {
     /// for that decision, and nothing calls it until the decision is made.
     pub fn clear(&mut self, world: &mut dyn ScriptWorld) {
         if let Some(head) = self.queue.front_mut() {
-            let mut ctx = ActCtx::new(self.frame, self.time, &mut self.log, world);
+            let mut ctx = ActCtx::new(self.frame, self.time, &mut self.log, world, &mut self.reports);
             head.stop(&mut ctx);
         }
         self.queue.clear();

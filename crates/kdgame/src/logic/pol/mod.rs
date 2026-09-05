@@ -72,6 +72,7 @@ pub mod lex;
 pub mod parse;
 pub mod quest;
 pub mod registry;
+pub mod report;
 pub mod runtime;
 pub mod sched;
 pub mod signal;
