@@ -37,7 +37,10 @@ fn scene() -> Option<GameScene> {
         .join("h_house.mllev")
         .exists()
     {
-        eprintln!("skip: KDR level corpus unavailable ({})", game_dir().display());
+        eprintln!(
+            "skip: KDR level corpus unavailable ({})",
+            game_dir().display()
+        );
         return None;
     }
     let assets = Rc::new(Assets::new(game_dir()));
@@ -108,10 +111,7 @@ fn same_team_pair(scene: &mut GameScene) -> Option<(usize, usize)> {
 
 /// Куда нацелена камера, или `None` — ни полёта, ни слежения.
 fn flight_target(scene: &GameScene) -> Option<[f32; 3]> {
-    scene
-        .camera()
-        .flight_target()
-        .map(|point| point.to_array())
+    scene.camera().flight_target().map(|point| point.to_array())
 }
 
 fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
