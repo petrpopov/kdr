@@ -149,7 +149,13 @@ impl ActQueue {
     /// for that decision, and nothing calls it until the decision is made.
     pub fn clear(&mut self, world: &mut dyn ScriptWorld) {
         if let Some(head) = self.queue.front_mut() {
-            let mut ctx = ActCtx::new(self.frame, self.time, &mut self.log, world, &mut self.reports);
+            let mut ctx = ActCtx::new(
+                self.frame,
+                self.time,
+                &mut self.log,
+                world,
+                &mut self.reports,
+            );
             head.stop(&mut ctx);
         }
         self.queue.clear();

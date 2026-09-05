@@ -74,7 +74,10 @@ pub fn compose_quest_reward_line(
     let mut out = resolve("gqs_got_bonus");
     if report.money != 0 {
         out.push(' ');
-        out.push_str(&format1(&resolve("gqs_got_money"), &report.money.to_string()));
+        out.push_str(&format1(
+            &resolve("gqs_got_money"),
+            &report.money.to_string(),
+        ));
     }
     if report.experience != 0 {
         if report.money != 0 {

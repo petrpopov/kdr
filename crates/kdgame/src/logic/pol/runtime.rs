@@ -763,8 +763,7 @@ impl PolRuntime {
                         // очередь не проходит через `sub_625870`.
                         if entry.trigger.is_none() {
                             let act = super::act::build(&body, &resolver);
-                            self.queue
-                                .push(Box::new(super::act::ReportAct::new(act)));
+                            self.queue.push(Box::new(super::act::ReportAct::new(act)));
                         } else {
                             self.queue.push_expr(&body, &resolver);
                         }
