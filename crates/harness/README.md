@@ -132,6 +132,10 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
 - ⭐ `R9` `level <имя>` — имя текущей карты (`h_house`, `china_town`, …);
 - ⭐ `R9` `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
   уровень?» (`Enter` на стыке); ответ сценарий даёт клавишами `Y`/`N`;
+- ⭐ KDR-90 `door <имя> <open|shut|moving> [no]` — состояние двери карты: флаг
+  «открыта/закрыта» и окно движения (дедлайн = время клипа двери из дорожек `.mllev`
+  плюс 0.2 с, [ДИЗ 0x426740]; `door X moving no` — окно уже закрылось). Приёмка —
+  `scenarios/kdr90_door_anim.kdr`;
 - ⭐ KDR-71 `game_ended` / `game_ended win` / `game_ended lose` / `game_ended no` — флаг конца
   игры (`wingame`/`loosegame`): поднят ли и с каким исходом. Трасса кладёт событие
   `game_over` (`data` — `win=true/false`); приёмка конца —
