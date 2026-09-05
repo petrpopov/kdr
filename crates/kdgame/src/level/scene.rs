@@ -6965,18 +6965,29 @@ impl GameScene {
     fn usable_object_on_hex(&self, hex: usize) -> Option<String> {
         let grid = self.sealed_grid.as_ref()?;
         let (x, y) = grid.coords(hex)?;
-        let name = self.doors.object_on_cell(x, y)?.to_owned();
-        if !self.doors.is_closed(&name) {
-            return None;
+        // ⭐ KDR-79: тот же источник, что у клика ([`Self::use_object_at_cursor`]): реестр
+        // проходимости первым, а когда гекс ВООБЩЕ не зарегистрирован — размещение по гексу
+        // ([`LevelObjects::usable_on_hex`]). Без добора курсор над незарегистрированным
+        // контейнером (`BMachine` в china_town.grid отсутствует) читал plain ground, менеджер
+        // выбирался `Move`, и ЛКМ по банкомату шёл ходьбой — до «использования» в окне было
+        // не добраться, хотя сам клик KDR-76 добор уже имел. Добор применяется только за
+        // `object_on_cell == None`: открытая дверь остаётся ЗАРЕГИСТРИРОВАННОЙ и не-закрытой,
+        // попадает в `None` ниже, и ходьба через проём не ломается (h_house-тест).
+        if let Some(name) = self.doors.object_on_cell(x, y) {
+            if !self.doors.is_closed(name) {
+                return None;
+            }
+            let use_label = self
+                .level_objects
+                .by_name(name)
+                .find_map(|object| object.use_label.as_deref())
+                .map(str::to_owned);
+            return self
+                .doors
+                .is_usable(name, use_label.as_deref())
+                .then(|| name.to_owned());
         }
-        let use_label = self
-            .level_objects
-            .by_name(&name)
-            .find_map(|object| object.use_label.as_deref())
-            .map(str::to_owned);
-        self.doors
-            .is_usable(&name, use_label.as_deref())
-            .then_some(name)
+        self.level_objects.usable_on_hex(x as i32, y as i32)
     }
 
     /// P1-17: **the original's one gate on player input** -- `GameFormImp::tick`, `sub_569F30`,
@@ -20532,6 +20543,38 @@ impl GameScene {
         };
         self.debug_set_cursor_hex(Some(hex));
         self.use_object_at_cursor()
+    }
+
+    /// ⭐ KDR-79 test/capture seam: ПОЛНЫЙ клик-тракт над объектом карты по имени — курсор
+    /// на гекс размещения (та же замена пикинга меша, что у [`Self::debug_use_object`]),
+    /// затем кадровая цепочка выбора менеджера ([`Self::refresh_cursor_manager`]) и сам
+    /// тактический клик ([`Self::handle_tactical_click`]). Этим отличается от
+    /// [`Self::debug_use_object`], который ведёт сразу в `use_object_at_cursor`: здесь
+    /// проверяется И вход — над контейнером без модификаторов кадровая цепочка обязана
+    /// выбрать `CursorManager::Use` (KDR-79), над банкоматом в hack-режиме — `Hack` с
+    /// отказом. Камеры и луча нет; в окне тот же клик делает ЛКМ по объекту.
+    ///
+    /// `false` — объекта с таким именем на уровне нет. Результат клика сцена печатает в
+    /// лог и в панель сообщений; харнесс проверяет его `expect`-ами.
+    pub fn debug_click_object(&mut self, name: &str) -> bool {
+        let Some(hex) = self.object_hex(name) else {
+            eprintln!(
+                "kdr level {}: object {name:?} not found on this level",
+                self.level_name
+            );
+            return false;
+        };
+        self.debug_set_cursor_hex(Some(hex));
+        self.refresh_cursor_manager(
+            i32::try_from(self.frame_size.0).unwrap_or(1280),
+            i32::try_from(self.frame_size.1).unwrap_or(720),
+        );
+        eprintln!(
+            "kdr level {}: click object {name:?} at hex {hex} -- cursor manager {:?}",
+            self.level_name, self.cursor_manager
+        );
+        self.handle_tactical_click();
+        true
     }
 
     /// M7.6: has this body's HP pool run out?
@@ -41646,6 +41689,189 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.ai_target_for(observer),
             Some(robot),
             "цель ИИ обязана прийти от предиката sub_5767A0 напрямую, а не от группы"
+        );
+    }
+
+    // ⭐ KDR-79: какой вход вскрывает контейнер. Разведка
+    // (`docs/superpowers/specs/2026-09-05-kdr79-atm-hack-mode-window-input.md`):
+    // hack-клик обслуживает ТОЛЬКО сущности (`[ДИЗ 0x562040]`: нет сущности под курсором
+    // → gf_no_ent_4_hack «Нельзя взломать»), контейнер вскрывается ОБЫЧНЫМ использованием
+    // (`[ДИЗ 0x5663A0]`: сначала объект под курсором `vtable+8`, потом сущность `vtable+4`).
+
+    /// Хакер в отряде игрока на гексе банкомата `BMachine` china_town — те же швы, что у
+    /// сценариев харнесса; мудрость выставляется вызывателем.
+    fn a_player_hacker_at_the_atm(scene: &mut GameScene, wisdom: i32) -> usize {
+        let atm_hex = scene
+            .object_hex("bmachine")
+            .expect("BMachine на china_town");
+        let hacker = scene.debug_spawn_at("stormtrooper_2", atm_hex);
+        assert_ne!(hacker, 0, "актёр заспавнился");
+        assert!(scene.debug_set_body_team(hacker, TEAM_PLAYER_SQUAD));
+        assert!(scene.debug_select(hacker), "свой боец выбирается");
+        assert!(scene.debug_set_wisdom(hacker, wisdom));
+        hacker
+    }
+
+    /// КУРСОР (красный ДО): над банкоматом без единого модификатора порт обязан предлагать
+    /// «можно использовать» — `Use`-менеджер, ≙ `[ДИЗ 0x5663A0]`: объект под курсором
+    /// (`vtable+8`) спрашивается ПЕРВЫМ. Дефект порта: `usable_object_on_hex` читала только
+    /// реестр проходимости `.grid`, а `BMachine` там не упомянут (спека KDR-76 §2.3), — курсор
+    /// давал `Move`, и ЛКМ по банкомату шёл ходьбой: до «использования» игрок в окне не
+    /// добирался вовсе.
+    #[test]
+    fn hovering_the_atm_offers_use_without_any_modifier() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        let _hacker = a_player_hacker_at_the_atm(&mut scene, 75);
+        scene.debug_set_frame_size(1280, 720);
+        let atm_hex = scene
+            .object_hex("bmachine")
+            .expect("BMachine на china_town");
+        scene.debug_set_cursor_hex(Some(atm_hex));
+
+        let (manager, kind) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            CursorManager::Use,
+            "над банкоматом без модификаторов курсор обязан предлагать использование"
+        );
+        assert_eq!(
+            kind,
+            Some(CursorKind::CanUse),
+            "`Use`-менеджер пишет картинку «можно использовать» (`sub_561280`-семья)"
+        );
+    }
+
+    /// ЗАКРЕПЛЕНИЕ отказа (порт уже равен оригиналу): клик в режиме взлома по контейнеру —
+    /// «Нельзя взломать», как `[ДИЗ 0x562040]` для любой НЕ-сущности. Бит H кликом снимается
+    /// (`sub_568FB0`), хранилище не открывается.
+    #[test]
+    fn a_hack_mode_click_on_the_atm_is_refused_like_the_original() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        let _hacker = a_player_hacker_at_the_atm(&mut scene, 75);
+        scene.debug_set_frame_size(1280, 720);
+        let atm_hex = scene
+            .object_hex("bmachine")
+            .expect("BMachine на china_town");
+
+        scene.toggle_hack_mode();
+        assert!(scene.debug_hack_mode(), "sub_56B700 raised the bit");
+        scene.debug_set_cursor_hex(Some(atm_hex));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            CursorManager::Hack,
+            "модификатор H сильнее классификации цели (sub_573468)"
+        );
+
+        scene.handle_tactical_click();
+        assert!(
+            !scene.debug_hack_mode(),
+            "клик в hack-режиме снимает бит (sub_568FB0)"
+        );
+        assert_eq!(
+            scene.debug_messages().last().map(String::as_str),
+            Some(scene.strings.get("gf_no_ent_4_hack")),
+            "контейнер -- не сущность: «Нельзя взломать» (gf_no_ent_4_hack)"
+        );
+        assert!(
+            scene.debug_ground_descriptions().is_empty(),
+            "отказ hack-режима ничего не вскрывает"
+        );
+    }
+
+    /// ОБЫЧНЫЙ КЛИК по банкомату — тот вход, которым оригинал контейнер и вскрывает:
+    /// гейт `sub_566F50` по мудрости (строго больше порога), успех — «вскрыто» + money1000
+    /// на гексе + опыт, отказ — gf_no_wisdom + open_fail и пусто.
+    ///
+    /// Красный ДО правки курсора: менеджер над банкоматом resolves `Move`, клик уходил в
+    /// ходьбу, и ни сообщения, ни содержимого не появлялось.
+    #[test]
+    fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        let atm_hex = scene
+            .object_hex("bmachine")
+            .expect("BMachine на china_town");
+
+        // Отказ: мудрость 60 против порога 60 — сравнение СТРОГОЕ (`cmp eax, esi; jle fail`).
+        let _hacker = a_player_hacker_at_the_atm(&mut scene, 60);
+        scene.debug_set_cursor_hex(Some(atm_hex));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            CursorManager::Use,
+            "курсор предлагает использование"
+        );
+        scene.handle_tactical_click();
+        let actor_name = scene
+            .body(scene.selected.expect("выделен"))
+            .sys_name
+            .clone();
+        let messages: Vec<String> = scene.debug_messages().to_vec();
+        assert!(
+            messages
+                .iter()
+                .any(|line| *line
+                    == str_res::format1(scene.strings.get("gf_no_wisdom"), &actor_name)),
+            "отказ гейта называет gf_no_wisdom, есть {messages:?}"
+        );
+        assert!(
+            messages
+                .iter()
+                .any(|line| *line == str_res::format1(scene.strings.get("open_fail"), &actor_name)),
+            "и open_fail (`%s: не поддаётся!`)"
+        );
+        assert!(
+            scene.debug_ground_descriptions().is_empty(),
+            "отказ не высыпает содержимое"
+        );
+        assert!(
+            !scene.doors.was_used("bmachine"),
+            "отказ не отмечает объект использованным"
+        );
+
+        // Успех: мудрость 75 строго больше порога 60 — «вскрыто», деньги, опыт.
+        let hacker = scene.selected.expect("выделен");
+        let experience_before = scene
+            .debug_body_experience(hacker)
+            .expect("у человека есть опыт")
+            .exp;
+        assert!(scene.debug_set_wisdom(hacker, 75));
+        scene.debug_set_cursor_hex(Some(atm_hex));
+        let _ = scene.debug_cursor_over_pick(1280, 720);
+        scene.handle_tactical_click();
+        assert!(
+            scene.debug_messages().iter().any(|line| *line
+                == str_res::format1(
+                    scene.strings.get("open_success"),
+                    scene.body(hacker).sys_name.as_str()
+                )),
+            "успех гейта печатает «вскрыто» (open_success), есть {:?}",
+            scene.debug_messages()
+        );
+        assert_eq!(
+            scene
+                .debug_ground_descriptions()
+                .iter()
+                .filter(|description| *description == "money(1000)")
+                .count(),
+            1,
+            "money1000 лежит на полу после вскрытия"
+        );
+        let experience_after = scene
+            .debug_body_experience(hacker)
+            .expect("у человека есть опыт")
+            .exp;
+        assert_eq!(
+            experience_after - experience_before,
+            100,
+            "storage experience(100) начислен актёру"
         );
     }
 

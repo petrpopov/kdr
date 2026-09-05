@@ -316,6 +316,26 @@ fn execute_step(
             (true, format!("клик по миру: гекс {hex} -> ({point:?})"))
         }
         Cmd::ClickBody { name, alt } => click_body(host, name, *alt),
+        Cmd::ClickObject(name) => {
+            let Some(game) = host.game_mut() else {
+                return (
+                    false,
+                    format!("объект кликается в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            let level = game.debug_level_name().to_owned();
+            if !game.debug_click_object(name) {
+                return (
+                    false,
+                    format!("объект {name:?} на уровне {level:?} не найден"),
+                );
+            }
+            host.tick_frame();
+            (
+                true,
+                format!("клик по объекту {name:?} (курсор на гексе размещения, менеджер по кадровой цепочке)"),
+            )
+        }
         Cmd::ClickIcon(index) => {
             let Some(game) = host.game_mut() else {
                 return (
