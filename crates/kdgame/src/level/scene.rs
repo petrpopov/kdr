@@ -19256,9 +19256,13 @@ impl GameScene {
             let Some(before) = self.try_body(number).and_then(|body| body.health) else {
                 continue;
             };
+            // ⭐ 05.09, по живому логу владельца: первая же пуля зажимала запас
+            // 999 обратно до родного максимума (`HIT … hp 999 -> 20`) — потолок
+            // поднимается вместе с запасом, иначе чит не виден. Родной максимум
+            // возвращается перезагрузкой карты (данные) — для чит-режима приемлемо.
             let after = crate::logic::health::Health {
                 current: current_cheat,
-                max: before.max,
+                max: before.max.max(current_cheat),
             };
             let Some(body) = self.try_body_mut(number) else {
                 continue;
@@ -46595,10 +46599,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         let health = scene.body(fighter).health.expect("пул на месте");
         assert_eq!(health.current, CHEAT_HP, "A обязана поставить 999");
-        assert!(
-            health.current > health.max,
-            "родной кламп 0..=max обойдён ТОЛЬКО в чит-команде: max = {}",
-            health.max
+        assert_eq!(
+            health.max, CHEAT_HP,
+            "потолок поднимается вместе с запасом: иначе первая же пуля зажимает 999 обратно к родному максимуму (живой лог 05.09: hp 999 -> 20)"
+        );
+        // Запас держится: пуля честно отнимает и НЕ зажимается к родному потолку.
+        scene.apply_bullet_arrival(0, cheat_bullet(fighter, 9), "");
+        let health = scene.body(fighter).health.expect("боец жив");
+        assert_eq!(
+            health.current,
+            CHEAT_HP - 9,
+            "урон виден на фоне запаса, запас не сгорает"
         );
         assert_eq!(
             scene.body(enemy).health.expect("враг жив"),
