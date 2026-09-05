@@ -31,7 +31,13 @@ press Escape
 expect screen game
 
 # Чистый старт: полиция нейтральна, ходок -- в отряде, цель далеко, ОД с запасом.
+# Враждебность ставится ВСЕЙ подкоманде police сразу ([ДАН alignment.txt]), а радиус
+# зрения торговца -- 20 при конусе 120 ([ДАН people.txt]): без снятия ДРУГИХ
+# полицейских (controller_n у самого doshi, controller_w у хвоста коридора) второй
+# маршрут поймает взглядом СВЕЖЕГО врага, и проверка «того же самого» не состоится.
 sandbox relation player police neutral
+sandbox kill controller_n
+sandbox kill controller_w
 sandbox team street_trader player
 sandbox teleport street_trader 4938
 sandbox teleport doshi 3536
