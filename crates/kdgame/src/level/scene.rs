@@ -21639,9 +21639,14 @@ impl GameScene {
 
     /// ⭐ KDR-86 test/capture seam: описания предметов НА ПОЛКЕ активного окна-хранилища
     /// (`StoreBoxGround2`) — те же имена, что у [`Self::debug_ground_descriptions`], для
-    /// условия `box <подстрока> count<N>` харнесса. Пусто без активного окна.
+    /// условия `box <подстрока> count<N>` харнесса. Пусто без активного окна: полку
+    /// показывает только [`Self::storebox_open`] (остаток без окна виден повторным
+    /// вскрытием, как у оригинала -- синглтон `StoreBoxGround2` читает открыватель).
     #[must_use]
     pub fn debug_storebox_items(&self) -> Vec<String> {
+        if !self.storebox_open {
+            return Vec::new();
+        }
         self.storebox.as_ref().map_or(Vec::new(), |state| {
             state.items.iter().map(carried_description).collect()
         })
