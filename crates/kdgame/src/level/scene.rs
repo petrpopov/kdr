@@ -4882,8 +4882,11 @@ impl GameScene {
     /// `deadline > game_time`, в самый момент дедлайна уже `false`.
     #[must_use]
     pub fn debug_door_state(&self, name: &str) -> Option<(bool, bool)> {
-        let door = self.doors.get(&name.to_ascii_lowercase())?;
-        Some((door.open, self.clock_seconds < door.moving_until))
+        let open = self
+            .doors
+            .get(&name.to_ascii_lowercase())
+            .map(|door| door.open)?;
+        Some((open, self.doors.moving(name, self.clock_seconds)))
     }
 
     /// Test/capture seam: the pixel size of a loaded interface picture, or `None` if the resources
@@ -18038,7 +18041,6 @@ impl GameScene {
         // `клип + 0.2` ([ДИЗ 0x426740..0x4267E8], константа [ДАН 0x6833C0]); держит его
         // UseActivity ([ДИЗ 0x5BB4CF]) — здесь только записываем. Числа сняты с заёмов
         // заранее: `note_trace` берёт `&mut self` целиком.
-        let move_seconds = move_seconds;
         self.note_trace(
             "door",
             actor_number,

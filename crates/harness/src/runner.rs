@@ -1163,9 +1163,17 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Level(name) => format!("level {name}"),
         Cond::Door { name, open, moving } => {
             let state = if let Some(want) = open {
-                if *want { "open" } else { "shut" }
+                if *want {
+                    "open"
+                } else {
+                    "shut"
+                }
             } else if let Some(want) = moving {
-                if *want { "moving" } else { "moving no" }
+                if *want {
+                    "moving"
+                } else {
+                    "moving no"
+                }
             } else {
                 unreachable!("условие door обязано нести open/shut или moving");
             };

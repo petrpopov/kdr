@@ -230,18 +230,25 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
         // ⭐ KDR-90: `door <имя> <open|shut|moving> [no]`.
-        Cond::Door {
-            name,
-            open,
-            moving,
-        } => match host.game().map(|game| game.debug_door_state(name)) {
+        Cond::Door { name, open, moving } => match host
+            .game()
+            .map(|game| game.debug_door_state(name))
+        {
             Some(Some((door_open, door_moving))) => {
                 if let Some(want) = open {
                     if door_open != *want {
                         return Verdict::Fail(format!(
                             "дверь {name:?} {}, сценарий ждёт {}",
-                            if door_open { "открыта" } else { "закрыта" },
-                            if *want { "открытую" } else { "закрытую" }
+                            if door_open {
+                                "открыта"
+                            } else {
+                                "закрыта"
+                            },
+                            if *want {
+                                "открытую"
+                            } else {
+                                "закрытую"
+                            }
                         ));
                     }
                 }
@@ -256,9 +263,7 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
                 }
                 Verdict::Pass
             }
-            Some(None) => {
-                Verdict::Fail(format!("двери {name:?} нет в дверном реестре этой карты"))
-            }
+            Some(None) => Verdict::Fail(format!("двери {name:?} нет в дверном реестре этой карты")),
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
         Cond::ExitQuestion { raised } => match host.game() {
