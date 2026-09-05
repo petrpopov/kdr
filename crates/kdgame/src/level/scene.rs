@@ -1497,6 +1497,12 @@ pub struct GameScene {
     /// То же самое для ВЗЛОМА: `EntityHackManager` слот 1 построил подход, слот 6 ждёт прибытия.
     /// См. [`GameScene::start_hack_approach`].
     pending_hack: Option<PendingHack>,
+    /// ⭐ KDR-85: то же самое для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`)
+    /// построил подход, слот 2 (`sub_567E20`) ждёт прибытия.
+    /// См. [`GameScene::finish_object_use`].
+    pending_object_use: Option<PendingObjectUse>,
+    /// ⭐ KDR-86: активное окно-хранилище контейнера (`StoreBoxGround2`). См. [`StoreBoxState`].
+    storebox: Option<StoreBoxState>,
     /// ⭐ **`R4e`: чья прогулка идёт по этому номеру — то, чем порт заменяет УКАЗАТЕЛЬ `act+68`.**
     ///
     /// `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start` кладёт в `act+68` УКАЗАТЕЛЬ на ходока
@@ -1541,6 +1547,35 @@ struct PendingUse {
     /// соседняя, с которой волна цель достала ([`GameScene::use_approach_goal`]). Подход считается
     /// состоявшимся, только если боец дошёл именно до неё.
     goal_hex: usize,
+}
+
+/// ⭐ KDR-85: отложённое «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]:
+/// подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, само вскрытие (слот 2,
+/// `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:
+/// на прибытии объект резолвится ПО ИМЕНИ, курсор мог уехать.
+#[derive(Debug, Clone)]
+struct PendingObjectUse {
+    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
+    /// [`ActiveMovement::index`], пока идёт подход.
+    actor: usize,
+    /// Имя объекта карты (`.mllev`, нижний регистр) — ключ реестра объектов.
+    name: String,
+    /// Клетка, до которой надо дойти ([`GameScene::object_use_goal`]): соседняя с
+    /// зарегистрированными клетками объекта или собственная клетка размещения
+    /// (незарегистрированный объект). Подход считается состоявшимся, только если боец
+    /// дошёл именно до неё.
+    goal_hex: usize,
+}
+
+/// ⭐ KDR-86: активное окно-хранилище — порт синглтона `StoreBoxGround2`
+/// (`dword_710C3C` оригинала): имя контейнера и остаток его полки. Заводится хвостом
+/// вскрытия (`sub_5729A0`) и гасится закрытием экрана ([`GameScene::open_screen`]);
+/// пока жив, нижняя полка листа персонажа показывает его, а не пол.
+struct StoreBoxState {
+    /// Имя контейнера — тот же ключ, каким [`GameScene::pending_object_use`] его звал.
+    name: String,
+    /// Вещи полки в порядке набора: взятое уходит, остаток живёт здесь.
+    items: Vec<carried::Carried>,
 }
 
 /// [`GameScene::active_movement`]'s payload: which placement is walking, and its live
@@ -3142,6 +3177,19 @@ fn occupant_lookup(occupancy: &[Option<u32>]) -> impl Fn(usize) -> Option<u32> +
     move |hex: usize| occupancy.get(hex).copied().flatten()
 }
 
+/// Как предмет называет себя в голове — одна форма для пола
+/// ([`GameScene::debug_ground_descriptions`]) и для полки окна-хранилища
+/// ([`GameScene::debug_storebox_items`], KDR-86): `money(1000)`, `key(picklock)`,
+/// `sys_name` записи таблиц, `info` для записок.
+fn carried_description(item: &carried::Carried) -> String {
+    match item {
+        carried::Carried::Money(Some(amount)) => format!("money({amount})"),
+        carried::Carried::Money(None) => "money()".to_owned(),
+        carried::Carried::Key(name) => format!("key({name})"),
+        other => other.sys_name().unwrap_or("info").to_owned(),
+    }
+}
+
 /// What a load inherits from the level the player just LEFT, instead of starting the destination
 /// from nothing.
 ///
@@ -4268,6 +4316,8 @@ impl GameScene {
             trade_with: None,
             pending_use: None,
             pending_hack: None,
+            pending_object_use: None,
+            storebox: None,
             script_move_tickets: BTreeMap::new(),
             next_script_move_ticket: 1,
             strings,
@@ -8041,6 +8091,11 @@ impl GameScene {
     /// dropped-item registry stays in the tens of entries, not thousands).
     #[must_use]
     fn ground_under(&self, placement: &PopulationPlacement) -> Vec<carried::Carried> {
+        // ⭐ KDR-86: пока открыт контейнер, нижняя полка -- ПОЛКА ЯЩИКА (`StoreBoxGround2`
+        // вместо `UsualGround`, `sub_5729A0` -> `sub_550850`), а не пол под ногами.
+        if let Some(state) = &self.storebox {
+            return state.items.clone();
+        }
         self.ground_entries_under(placement)
             .into_iter()
             .map(|(_, item)| item)
@@ -8060,6 +8115,16 @@ impl GameScene {
         &self,
         placement: &PopulationPlacement,
     ) -> Vec<(usize, carried::Carried)> {
+        // ⭐ KDR-86: индексы активной полки ящика -- позиции в [`Self::storebox`], не в
+        // [`Self::world_drops`]; [`Self::take_from_ground`] читает их той же веткой.
+        if let Some(state) = &self.storebox {
+            return state
+                .items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| (index, item.clone()))
+                .collect();
+        }
         let standing =
             crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
         self.world_drops
@@ -11042,6 +11107,34 @@ impl GameScene {
         let Some((entry, ground_item)) = entries.get(ground_index).cloned() else {
             return;
         };
+        // ⭐ KDR-86: активна полка ЯЩИКА -- предмет уходит из [`Self::storebox`], а не из
+        // реестра пола. Деньги и тут не ходят на курсоре: они зачисляются в кошелёк отряда
+        // (`sub_52C360`, тот же исход `TakeOutcome::Money`, что у денег со слотов).
+        if self.storebox.is_some() {
+            let Some(state) = &mut self.storebox else {
+                return;
+            };
+            if let carried::Carried::Money(Some(amount)) = ground_item {
+                state.items.remove(ground_index);
+                let before = self.purse.amount();
+                self.purse.set(before.saturating_add(amount));
+                self.post_message(format!("подобрано {amount} монет"));
+            } else {
+                let taken = state.items.remove(ground_index);
+                let held = crate::logic::slot_drag::Held {
+                    item: taken,
+                    from_group: group,
+                    from_slot: ground_index,
+                    footprint: slot_item.footprint,
+                    icon: slot_item.icon.clone(),
+                    grab: (cursor.0 - slot_item.rect[0], cursor.1 - slot_item.rect[1]),
+                };
+                let icon = held.icon.clone();
+                self.held_item = Some(held);
+                self.post_message(format!("взято из ящика: {icon}"));
+            }
+            return;
+        }
         let held = crate::logic::slot_drag::Held {
             item: ground_item,
             from_group: group,
@@ -11054,6 +11147,105 @@ impl GameScene {
         let icon = held.icon.clone();
         self.held_item = Some(held);
         self.post_message(format!("поднято с земли: {icon}"));
+    }
+
+    /// ⭐ KDR-86: забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая
+    /// цепочка [`Self::pick_up_from_ground`] (`facts_for` -> `can_take` -> `mp_cost` ->
+    /// `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`, как у денег
+    /// со слотов). Клик по полке в окне ведёт предмет на курсор (тот же тракт, что у
+    /// пола — [`Self::take_from_ground`]); этот вход — однобаночный подъём, тот же
+    /// смысл, что `KeyZ` у пола.
+    fn take_from_box(&mut self, index: usize) -> bool {
+        if self.player_input_locked() {
+            return false;
+        }
+        let Some(item) = self
+            .storebox
+            .as_ref()
+            .and_then(|state| state.items.first())
+            .cloned()
+        else {
+            return false;
+        };
+        if let carried::Carried::Money(Some(amount)) = item {
+            let Some(state) = &mut self.storebox else {
+                return false;
+            };
+            state.items.remove(0);
+            let before = self.purse.amount();
+            self.purse.set(before.saturating_add(amount));
+            eprintln!(
+                "kdr level {}: taken from the box: money({amount}) -- purse {before} -> {}",
+                self.level_name,
+                self.purse.amount()
+            );
+            self.post_message(format!("подобрано {amount} монет"));
+            return true;
+        }
+        let Some(placement) = self.try_body(index) else {
+            return false;
+        };
+        let Some(facts) = crate::logic::slots::facts_for(&item, &self.item_tables) else {
+            eprintln!(
+                "kdr level {}: body #{index} cannot weigh {item:?} -- no item-table record",
+                self.level_name
+            );
+            return false;
+        };
+        let taker = crate::logic::slots::Taker {
+            move_points: placement.current_mp.unwrap_or(0),
+            wisdom: placement.wisdom + placement.wisdom_bonus,
+            strength: placement.strength.unwrap_or(0),
+            can_use_scuba: false,
+        };
+        let group = crate::logic::death::Group::Backpack;
+        let refusal = crate::logic::slots::can_take(
+            crate::logic::slots::Source::Ground,
+            &taker,
+            &facts,
+            group.code(),
+            false,
+            self.combat_mode,
+        );
+        if !refusal.allowed() {
+            let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
+            eprintln!(
+                "kdr level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
+                self.level_name
+            );
+            return false;
+        }
+        let cost = crate::logic::slots::mp_cost(
+            crate::logic::slots::Source::Ground,
+            group.code(),
+            facts.kind,
+            facts.weight,
+            facts.equip,
+            false,
+        );
+        let Some(placement) = self.try_body_mut(index) else {
+            return false;
+        };
+        placement.current_mp = placement.current_mp.map(|mp| mp - cost);
+        let slot = match placement.inventory.insert(group, item.clone()) {
+            Ok(slot) => slot,
+            Err(full) => {
+                eprintln!(
+                    "kdr level {}: body #{index} has nowhere to put {item:?}: {full}",
+                    self.level_name
+                );
+                return false;
+            }
+        };
+        if let Some(state) = &mut self.storebox {
+            state.items.remove(0);
+        }
+        eprintln!(
+            "kdr level {}: body #{index} took {item:?} from the box into slot {slot} for {cost} MP \
+             (weight {:.2} kg) -- sub_5275C0",
+            self.level_name, facts.weight
+        );
+        true
     }
 
     /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) as the game calls it: put an in-game screen
@@ -11093,6 +11285,12 @@ impl GameScene {
             GameScreenState::Inventory => self.inventory_cells.clear(),
             GameScreenState::Trade => self.trade_cells.clear(),
             _ => {}
+        }
+        // ⭐ KDR-86: полка ящика живёт, пока открыт ЕЁ экран. Уход с экрана (Esc, любой
+        // другой экран) гасит её -- у оригинала синглтон-окно умирает вместе с формой, и
+        // обычный инвентарь по `I` полку ящика показывать не должен.
+        if state != GameScreenState::Inventory {
+            self.storebox = None;
         }
         // ⭐ Блок F: вместе с раскладкой умирает и «интерес» — он адресует предмет ПАРОЙ
         // `(группа, номер)` внутри неё, и та пара после перестройки означала бы другой предмет.
@@ -12212,6 +12410,26 @@ impl GameScene {
         {
             let pending = self.pending_hack.take().expect("checked above");
             self.finish_hack_approach(pending);
+        }
+        // ⭐ KDR-85: то же место для вскрытия объекта: `sub_56AE20` состояние `2` -> слот 2
+        // `sub_567E20` (`Self::finish_object_use`). Снимается всегда, дошёл боец или нет, --
+        // один клик даёт ровно одну попытку.
+        if self
+            .pending_object_use
+            .as_ref()
+            .is_some_and(|pending| pending.actor == index)
+        {
+            let pending = self.pending_object_use.take().expect("checked above");
+            let (landed, storebox_opened) = self.finish_object_use(pending.clone());
+            if storebox_opened {
+                self.open_storebox_window(&pending.name);
+            }
+            if !landed {
+                eprintln!(
+                    "kdr level {}: the object use at hex {} did not land -- the pane carries the                      gate's refusal",
+                    self.level_name, pending.goal_hex
+                );
+            }
         }
     }
 
@@ -17762,31 +17980,29 @@ impl GameScene {
             sealed_grid: Some(sealed),
             doors,
             level_objects,
-            sound,
-            grid_overlay_dirty,
             level_name,
             entities,
             selected,
-            strings,
-            world_drops,
-            item_sets,
-            item_tables,
-            level_thresholds,
             ..
         } = self
         else {
             return false;
         };
+        // Локальная копия: дальше по входу зовутся методы всей сцены (&mut self), и заём
+        // поля из разбора их не переживёт.
+        let level_name = level_name.clone();
         // B0.2: `sub_566F50` reads the ACTOR (`[this+120]`, the body `ObjectUseManager` was armed
         // with), not the level. No body selected, no actor -- the original's `sub_567E20` bails on
         // exactly the same test (`mov eax,[esi+0x78]; test eax,eax; je`).
-        let Some(actor) = selected.and_then(|number| Self::body_of(entities, number)) else {
+        let Some(&actor_number) = selected.as_ref() else {
             eprintln!("kdr level {level_name}: nobody is selected to use anything");
             return false;
         };
-        let actor_wisdom = actor.wisdom;
-        let grid = sealed.door_edges_mut();
-        let Some((x, y)) = grid.coords(hex) else {
+        let Some(actor_hex) = Self::body_of(entities, actor_number).map(|body| body.hex) else {
+            eprintln!("kdr level {level_name}: nobody is selected to use anything");
+            return false;
+        };
+        let Some((x, y)) = sealed.coords(hex) else {
             return false;
         };
         // ⭐ KDR-76: если реестр проходимости гекса молчит, объект может стоять на гексе и без
@@ -17826,6 +18042,165 @@ impl GameScene {
         if !registered && use_label.is_none() {
             return false;
         }
+        // ⭐ KDR-85: подход перед вскрытием -- слот 1 `ObjectUseManager` (`sub_568640`):
+        // волна по клеткам объекта, минимум `sub_55C9E0`, путь `sub_55C2E0`, ходьба
+        // `sub_5AD870(hero, path, 0x8FBB)` -- та же маска, что у обычного приказа идти и
+        // у подхода к собеседнику. Само вскрытие -- слот 2 (`sub_567E20`): гейт мудрости
+        // `sub_566F50` тоже живёт там, поэтому срабатывает ПО ПРИБЫТИИ, а не в клике
+        // (тем же порядком, каким `Entity::Accept` ждёт конца подхода к телу).
+        let Some(goal) = self.object_use_goal(actor_hex, &name) else {
+            eprintln!(
+                "kdr level {level_name}: object {name:?} is unreachable from hex {actor_hex} -- \
+                 the wave reached none of its cells (sub_55C9E0), gf_out_of_rng"
+            );
+            self.post_str_res("gf_out_of_rng");
+            return true;
+        };
+        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+            let occupancy = self.occupancy_by_hex();
+            let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+            field.path_to(sealed, goal)
+        });
+        let Some(route) = route else {
+            self.post_str_res("gf_out_of_rng");
+            return true;
+        };
+        if !route.is_empty() {
+            if self.start_move_along(actor_number, &route, activity::MASK_MOVE_PLAYER) {
+                eprintln!(
+                    "kdr level {level_name}: body #{actor_number} walks {} hexes to {name:?} \
+                     (goal hex {goal}) -- the opening happens on arrival (sub_568640 -> \
+                     sub_567E20)",
+                    route.len()
+                );
+                self.pending_object_use = Some(PendingObjectUse {
+                    actor: actor_number,
+                    name: name.clone(),
+                    goal_hex: goal,
+                });
+            }
+            // Клик съеден в любом случае: под курсором объект, дальше решает прибытие.
+            return true;
+        }
+        // Боец уже стоит в намеченной клетке: ходьбы нет (`sub_568640` вернул бы ноль --
+        // `sub_55CB60`/пустой путь), слот 2 `sub_567E20` срабатывает сразу.
+        let (landed, storebox_opened) = self.apply_object_use(&name, actor_number, hex);
+        if storebox_opened {
+            self.open_storebox_window(&name);
+        }
+        landed
+    }
+
+    /// Кандидаты-клетки подхода к объекту и минимум волны по ним ≙ `sub_568640`'s вход:
+    /// вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции --
+    /// `sub_55C9E0` («первый строго меньший», скан в порядке вектора); ни одной
+    /// достигнутой клетки -- идти некуда (`sub_55CB60`), `gf_out_of_rng`.
+    ///
+    /// Кандидаты -- СОСЕДНИЕ клетки ([ДИЗ 0x430560], ветка `sub_429C70(+44)` для
+    /// зарегистрированных: 6 направлений `dword_703FB0/703FB4` каждой клетки реестра).
+    /// Для НЕЗАРЕГИСТРИРОВАННОГО объекта (`BMachine`) -- те же соседи клетки его
+    /// размещения: ⚠️ точный источник клеток вещи в этой ветке оригинала не прочитан
+    /// (вторая карта `+68` / список клеток записи `DynObjectOldData`), а замер по
+    /// шипнутой карте решает за него: гекс банкомата (2744) заперт СО ВСЕХ шести
+    /// рёбер -- «киоск», волна из него не выходит, и подход «на собственную клетку»
+    /// невозможен ни у оригинала, ни у порта. Подход к ближайшей достижимой СОСЕДНЕЙ
+    /// клетке -- единое правило для обоих случаев.
+    #[must_use]
+    fn object_use_goal(&self, actor_hex: usize, name: &str) -> Option<usize> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let registered_cells = self.doors.cells().cells(name);
+        let mut cells: Vec<(usize, usize)> = registered_cells.to_vec();
+        if cells.is_empty() {
+            // Клетка размещения -- та же, на которую шов [`Self::object_hex`] ставит курсор.
+            let hex = self.object_hex(name)?;
+            cells = sealed.coords(hex).into_iter().collect();
+        }
+        let mut candidates: Vec<usize> = Vec::new();
+        for &(x, y) in &cells {
+            for direction in 0..6 {
+                if let Some((nx, ny)) = hex::neighbour(x, y, direction) {
+                    if let Some(candidate) = sealed.index(nx, ny) {
+                        candidates.push(candidate);
+                    }
+                }
+            }
+        }
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+        candidates
+            .into_iter()
+            .filter_map(|candidate| field.distance(candidate).map(|dist| (dist, candidate)))
+            .min_by_key(|(dist, _)| *dist)
+            .map(|(_, candidate)| candidate)
+    }
+
+    /// ⭐ KDR-85: подход кончился -- `sub_56AE20` в состоянии «действие» зовёт слот 2
+    /// (`sub_567E20`). Дошёл до намеченной клетки -- гейты и вскрытие заново; не дошёл
+    /// (подход прервали, KDR-83) -- действие отменяется, тем же правилом, каким живёт
+    /// [`Self::finish_use_approach`]. Ответ -- открылось ли окно-хранилище (KDR-86).
+    fn finish_object_use(&mut self, pending: PendingObjectUse) -> (bool, bool) {
+        let Some(reached) = self.try_body(pending.actor).map(|body| body.hex) else {
+            return (false, false);
+        };
+        if reached != pending.goal_hex {
+            eprintln!(
+                "kdr level {}: body #{} stopped at hex {reached} short of hex {} -- the \
+                 container stays shut (slot 2 sub_567E20 never ran)",
+                self.level_name, pending.actor, pending.goal_hex
+            );
+            return (false, false);
+        }
+        // Выделение могло уехать за время ходьбы, а слот 2 читает именно его
+        // (`this+120` менеджера) -- то же перенавешивание, что у [`Self::finish_hack_approach`].
+        if self.selected != Some(pending.actor) {
+            return (false, false);
+        }
+        let object_hex = self.object_hex(&pending.name).unwrap_or(pending.goal_hex);
+        self.apply_object_use(&pending.name, pending.actor, object_hex)
+    }
+
+    /// Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: гейт (`sub_566F50`), ветка
+    /// контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::
+    /// Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за время подхода
+    /// курсор мог уехать, а менеджер оригинала держит имя в `+92`.
+    ///
+    /// Ответ: (клик состоялся, открылось ли окно-хранилище). Экран ставит вызывающий,
+    /// у которого есть `&mut self` целиком (заимствования разбора полей здесь живут
+    /// до конца). «Клик состоялся» -- прежняя семантика ответа: гейт отказа даёт
+    /// `false`, всё прочее -- `true`.
+    fn apply_object_use(&mut self, name: &str, actor_number: usize, hex: usize) -> (bool, bool) {
+        let Self {
+            sealed_grid: Some(sealed),
+            doors,
+            level_objects,
+            sound,
+            grid_overlay_dirty,
+            level_name,
+            entities,
+            strings,
+            item_sets,
+            item_tables,
+            level_thresholds,
+            ..
+        } = self
+        else {
+            return (false, false);
+        };
+        // ⭐ KDR-85: «зарегистрирован» по имени, а не по гексу курсора: на прибытии
+        // курсора нет. Реестр ключован именем, так что «есть клетки в реестре» ≙
+        // «гекс клика отвечал `object_on_cell`».
+        let use_label = level_objects
+            .by_name(name)
+            .find_map(|object| object.use_label.as_deref())
+            .map(str::to_owned);
+        let Some(actor) = Self::body_of(entities, actor_number) else {
+            return (false, false);
+        };
+        let actor_wisdom = actor.wisdom;
+        let grid = sealed.door_edges_mut();
+        let Some((x, y)) = grid.coords(hex) else {
+            return (false, false);
+        };
         // ⭐ B0.2: the gate that four recon passes could not place -- `sub_566F50`, the only thing
         // between the click and `Entity::Toggle`. Its inputs are the `.mllev` record's `usekey`
         // (`+36` of `sub_4315D0`'s view) and `usewisdom` (`+60`), and the actor's keys and wisdom.
@@ -17833,7 +18208,7 @@ impl GameScene {
         // Same "any placement of this name" rule the `use` caption above uses, and for the same
         // reason: the original's record registry is keyed by name.
         let use_key = level_objects
-            .by_name(&name)
+            .by_name(name)
             .find_map(|object| object.use_key.as_deref())
             .map(str::to_owned);
         // `-1` is `sub_5232B0`'s "no record for this name at all", the `js` arm of the gate.
@@ -17842,12 +18217,12 @@ impl GameScene {
         // the duplicates agree (`cybercenter`'s `door_1` twice, both `150`), so this is a
         // tie-break rule rather than a behaviour change -- but it is the original's tie-break.
         let use_wisdom = level_objects
-            .by_name(&name)
+            .by_name(name)
             .map(|object| object.use_wisdom)
             .next()
             .unwrap_or(-1);
         let verdict = doors::use_permission(
-            doors.was_used(&name),
+            doors.was_used(name),
             use_key.as_deref(),
             use_wisdom,
             actor
@@ -17883,13 +18258,13 @@ impl GameScene {
             for line in posted {
                 self.post_message(line);
             }
-            return false;
+            return (false, false);
         }
         // `0x567213 call 0x51F650` unlinks the key from the body and `0x567226 call [eax]` runs its
         // deleting destructor: **the key is spent**, lockpick included (25 of the corpus's 46 locks
         // want `picklock`). Nothing puts it back.
         if let doors::UseVerdict::KeyUsed { slot } = verdict {
-            if let Some(actor) = selected.and_then(|number| Self::body_of_mut(entities, number)) {
+            if let Some(actor) = Self::body_of_mut(entities, actor_number) {
                 actor.inventory.take(slot);
             }
             // `gf_key_used` is `%s: использовали: %s` -- the actor, then the key. The original
@@ -17907,25 +18282,22 @@ impl GameScene {
             // announces itself.
             posted.push(str_res::format1(strings.get("open_success"), &actor_name));
         }
-        // ⭐ KDR-76 (б): хвост успеха для КОНТЕЙНЕРА ≙ `sub_5729A0` (слот 1 второй vtable
-        // `ObjectUseManager`, 0x693B18) -- на завершение использования менеджер отдаётся объекту
-        // как `BoxVisitor`, и свойство контейнера открывает окно-хранилище над `storage
-        // items(<набор>)` (`sub_537C60` + `GetItemSetStr sub_570160`, окна
-        // `StoreBoxAcceptor`/`StoreBoxGround2`/`GroundBin` -- та же оконная семья, что у
-        // торговли) и в хвосте даёт актёру `sub_526650` опыт записи (+64, его же пишет парсер
-        // `storage experience(N)`, [ДИЗ 0x42AE34]).
+        // ⭐ KDR-76 (б) + KDR-86: хвост успеха для КОНТЕЙНЕРА ≙ `sub_5729A0` (слот 1 второй
+        // vtable `ObjectUseManager`, 0x693B18): событие 7 визитором отдаёт объект
+        // `BoxVisitor`, и окно-хранилище строится над `storage items(<набор>)`
+        // (`sub_537C60` + GetItemSetStr `sub_570160`, полка `StoreBoxGround2` -- та же
+        // оконная семья, что у торговли: `sub_550850` с той же парой
+        // `SingleHumanScroller`/`GroundBin`), в хвосте даёт актёру `sub_526650` опыт
+        // записи (+64, его же пишет парсер `storage experience(N)`, [ДИЗ 0x42AE34]).
         //
-        // ⛔ Окна у порта нет: содержимое высыпается на пол гекса объекта ([`WorldDrops`] --
-        // земная половина оригинального окна и есть `GroundBin`), опыт начисляется сразу.
-        // Повторное вскрытие гейт проходит без броска (уже использовано), но хранилище
-        // потреблено ([`LevelObjects::take_container`]) -- нечего высыпать; у оригинала окно
-        // показало бы НЕДОБРАННОЕ, поэтому расхождение "всё сразу" записано в
-        // `oracle/KNOWN_DIVERGENCES.md`.
-        let position = level_objects
-            .by_name(&name)
-            .next()
-            .map(|object| [object.world.0[12], object.world.0[13], object.world.0[14]]);
-        let payload = level_objects.take_container(&name);
+        // Пол содержимое НЕ получает: это и есть закрытое расхождение KDR-76 («всё сразу
+        // на пол»). Остаток живёт в [`Self::storebox`]; повторное вскрытие показывает
+        // окно с остатком (блок чтения хранилища у `sub_5729A0` стоит за множеством
+        // «уже использованных», хвост окна -- вне его), опыт не дублируется
+        // (`sub_5C5130` -- [`LevelObjects::take_container`] отдаёт payload один раз).
+        let mut new_storebox: Option<StoreBoxState> = None;
+        let mut storebox_opened = false;
+        let payload = level_objects.take_container(name);
         if let Some((set_name, container_experience)) = payload {
             match item_sets.get(&set_name) {
                 Some(set) => {
@@ -17936,45 +18308,59 @@ impl GameScene {
                              unresolved item: {unresolved:?}"
                         );
                     }
-                    if let Some(position) = position {
-                        for item in &resolved.items {
-                            world_drops.add(carried::Carried::from_instance(item), position);
-                        }
-                    }
+                    let count = resolved.items.len();
+                    new_storebox = Some(StoreBoxState {
+                        name: name.to_owned(),
+                        items: resolved
+                            .items
+                            .iter()
+                            .map(carried::Carried::from_instance)
+                            .collect(),
+                    });
+                    storebox_opened = true;
                     eprintln!(
                         "kdr level {level_name}: container {name:?} ({}) opened by {actor_name:?} \
-                         -- {} item(s) of set {set_name:?} drop at its hex (sub_5729A0)",
+                         -- window with {count} item(s) of set {set_name:?} (sub_5729A0: \
+                         StoreBoxGround2)",
                         use_label.as_deref().unwrap_or(""),
-                        resolved.items.len(),
                     );
                 }
                 None => {
                     eprintln!(
                         "kdr level {level_name}: container {name:?} names set {set_name:?}, which \
-                         item_sets.txt does not carry -- nothing drops"
+                         item_sets.txt does not carry -- nothing to show"
                     );
                 }
             }
             // Опыт открытия -- тот же узел `sub_526650`/`Experience::give`, что у взлома робота.
             if container_experience != 0 {
-                if let Some(actor_number) = selected {
-                    if let Some(placement) = Self::body_of_mut(entities, *actor_number) {
-                        let thresholds = level_thresholds.clone();
-                        let rise = placement.levelup_rise;
-                        if let Some(experience) = placement.experience.as_mut() {
-                            experience.give(&thresholds, container_experience, rise);
-                        }
+                if let Some(placement) = Self::body_of_mut(entities, actor_number) {
+                    let thresholds = level_thresholds.clone();
+                    let rise = placement.levelup_rise;
+                    if let Some(experience) = placement.experience.as_mut() {
+                        experience.give(&thresholds, container_experience, rise);
                     }
                 }
             }
+        } else if doors.was_used(name)
+            && self
+                .storebox
+                .as_ref()
+                .is_some_and(|state| state.name == name)
+        {
+            storebox_opened = true;
+            eprintln!(
+                "kdr level {level_name}: container {name:?} reopened -- the window shows what is \
+                 left of its shelf (sub_5729A0 skips the used-set storage, the window tail runs)"
+            );
         }
-        doors.mark_used(&name);
-        let was_open = doors.get(&name).is_some_and(|door| door.open);
+        doors.mark_used(name);
+        let was_open = doors.get(name).is_some_and(|door| door.open);
         // ⭐ KDR-76: у объекта БЕЗ регистрации в реестре проходимости (BMachine в
         // china_town.grid отсутствует) флипать нечего -- это не отказ: вскрытие уже случилось
         // (у оригинала его Completion и не содержит бита флипа, маска `0xC0803` против
         // `0x28083` у двери, [ПСК]).
-        let Some(open) = doors.toggle(&name, grid) else {
+        let Some(open) = doors.toggle(name, grid) else {
             eprintln!(
                 "kdr level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
                  opening itself already happened (KDR-76)"
@@ -17982,7 +18368,10 @@ impl GameScene {
             for line in posted {
                 self.post_message(line);
             }
-            return true;
+            if let Some(state) = new_storebox {
+                self.storebox = Some(state);
+            }
+            return (true, storebox_opened);
         };
         let centre = grid.hex(x, y).map(|hex| hex.center);
         *grid_overlay_dirty = true;
@@ -17997,7 +18386,7 @@ impl GameScene {
         // its hardcoded "was shut".
         let slot = sound::object_motion_slot(if was_open { 1.0 } else { 0.0 });
         let cue = level_objects
-            .by_name(&name)
+            .by_name(name)
             .map(|object| object.sounds[slot].as_str())
             .find(|cue| !cue.is_empty());
         if let (Some(group), Some(centre), Some(cue)) =
@@ -18013,13 +18402,30 @@ impl GameScene {
         // object is not usable, the lock refused the key. The original's bus message `kind = 2` is
         // likewise sent by the object once it has actually moved.
         crate::logic::pol::runtime::with(&self.assets, |campaign| {
-            campaign.object_used(&name, Some(&actor_name));
+            campaign.object_used(name, Some(&actor_name));
         });
         // M8.3: the gate's success lines, posted now that the borrow above has ended.
         for line in posted {
             self.post_message(line);
         }
-        true
+        if let Some(state) = new_storebox {
+            self.storebox = Some(state);
+        }
+        (true, storebox_opened)
+    }
+
+    /// ⭐ KDR-86: сам экран окна -- тот же открыватель листа персонажа, что клавиша `I`
+    /// (`sub_550850`); полка ящика подставляется активным [`Self::storebox`]
+    /// (`StoreBoxGround2` вместо `UsualGround`), модальность -- только `camera_input = 0`.
+    fn open_storebox_window(&mut self, name: &str) {
+        self.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        let items = self.storebox.as_ref().map_or(0, |state| state.items.len());
+        self.note_trace(
+            "storebox_open",
+            None,
+            None,
+            format!("name={name} items={items}"),
+        );
     }
 
     /// M8.3 test/capture seam: the message pane's current contents, oldest first.
@@ -21210,13 +21616,35 @@ impl GameScene {
     pub fn debug_ground_descriptions(&self) -> Vec<String> {
         self.world_drops
             .iter()
-            .map(|(_, ground)| match &ground.item {
-                carried::Carried::Money(Some(amount)) => format!("money({amount})"),
-                carried::Carried::Money(None) => "money()".to_owned(),
-                carried::Carried::Key(name) => format!("key({name})"),
-                other => other.sys_name().unwrap_or("info").to_owned(),
-            })
+            .map(|(_, ground)| carried_description(&ground.item))
             .collect()
+    }
+
+    /// ⭐ KDR-86 test/capture seam: описания предметов НА ПОЛКЕ активного окна-хранилища
+    /// (`StoreBoxGround2`) — те же имена, что у [`Self::debug_ground_descriptions`], для
+    /// условия `box <подстрока> count<N>` харнесса. Пусто без активного окна.
+    #[must_use]
+    pub fn debug_storebox_items(&self) -> Vec<String> {
+        self.storebox
+            .as_ref()
+            .map_or(Vec::new(), |state| {
+                state.items.iter().map(carried_description).collect()
+            })
+    }
+
+    /// ⭐ KDR-85 test/capture seam: отложенное вскрытие объекта — (боец, имя, клетка
+    /// цели), по образцу [`Self::debug_pending_hack`]. `None`, пока подход не идёт.
+    #[must_use]
+    pub fn debug_pending_object_use(&self) -> Option<(usize, String, usize)> {
+        self.pending_object_use
+            .as_ref()
+            .map(|pending| (pending.actor, pending.name.clone(), pending.goal_hex))
+    }
+
+    /// ⭐ KDR-86 test/capture seam: подъём ПЕРВОГО предмета полки в рюкзак бойца —
+    /// [`Self::take_from_box`], тот же вход, которым харнесс-сценарий «забирает».
+    pub fn debug_take_from_box(&mut self, index: usize) -> bool {
+        self.take_from_box(index)
     }
 
     /// ⭐ KDR-76: гекс размещения объекта — тот индекс сетки, на который шов
@@ -41611,6 +42039,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let door = "door05";
         let cells = scene.doors.cells().cells(door).to_vec();
         assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
+        // ⭐ KDR-85: использование -- слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; здесь
+        // боец ставится вплотную (ходьбу меряют далёкие проверки контейнера).
+        let actor_number = scene.selected.expect("помощник выделил бойца");
+        assert!(scene.debug_teleport_body(actor_number, a_hex_beside(&scene, &cells)));
         // `door05` names no `usekey` and no `usewisdom`, so its threshold is `0` and the gate's
         // quiet arm (`0x56725E test esi,esi; je`) opens it for anyone with any wisdom at all.
         assert_eq!(
@@ -41751,6 +42183,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .map(|(number, _)| number)
             .expect("h_house places a body of ordinary wisdom");
         scene.selected = Some(actor);
+        // ⭐ KDR-85: использование -- слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; гейт
+        // здесь проверяется вплотную (постановкой на соседнюю клетку), ходьбу меряют
+        // далёкие проверки контейнера.
+        assert!(scene.debug_teleport_body(actor, a_hex_beside(&scene, &cells)));
         let actor_name = scene.body(actor).sys_name.clone();
         let hex = scene
             .sealed_grid
@@ -42524,13 +42960,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     // → gf_no_ent_4_hack «Нельзя взломать»), контейнер вскрывается ОБЫЧНЫМ использованием
     // (`[ДИЗ 0x5663A0]`: сначала объект под курсором `vtable+8`, потом сущность `vtable+4`).
 
-    /// Хакер в отряде игрока на гексе банкомата `BMachine` china_town — те же швы, что у
-    /// сценариев харнесса; мудрость выставляется вызывателем.
+    /// ⭐ KDR-85: уличная клетка ВПЛОТНУЮ к гексу банкомата (`sub_566F50`-проверки
+    /// «вплотную» здесь и в сценариях). Замер по шипнутой карте: гекс банкомата (2744)
+    /// заперт со всех шести рёбер — «киоск», и его сосед 2651 доступен с улицы
+    /// (волна от 2652 достигает его за 1 шаг). Проверка соседства стоит в первой
+    /// проверке, которая этот помощник зовёт.
+    const ATM_ADJACENT_HEX: usize = 2651;
+
+    /// Хакер игрока ВПЛОТНУЮ к банкомату `BMachine` china_town (не НА его гексе: тот
+    /// заперт со всех сторон, см. [`ATM_ADJACENT_HEX`]) — те же швы, что у сценариев
+    /// харнесса; мудрость выставляется вызывателем.
     fn a_player_hacker_at_the_atm(scene: &mut GameScene, wisdom: i32) -> usize {
-        let atm_hex = scene
-            .object_hex("bmachine")
-            .expect("BMachine на china_town");
-        let hacker = scene.debug_spawn_at("stormtrooper_2", atm_hex);
+        let hacker = scene.debug_spawn_at("stormtrooper_2", ATM_ADJACENT_HEX);
         assert_ne!(hacker, 0, "актёр заспавнился");
         assert!(scene.debug_set_body_team(hacker, TEAM_PLAYER_SQUAD));
         assert!(scene.debug_select(hacker), "свой боец выбирается");
@@ -42610,8 +43051,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// ОБЫЧНЫЙ КЛИК по банкомату — тот вход, которым оригинал контейнер и вскрывает:
-    /// гейт `sub_566F50` по мудрости (строго больше порога), успех — «вскрыто» + money1000
-    /// на гексе + опыт, отказ — gf_no_wisdom + open_fail и пусто.
+    /// гейт `sub_566F50` по мудрости (строго больше порога), успех — «вскрыто» + окно
+    /// с money1000 на полке + опыт, отказ — gf_no_wisdom + open_fail и пусто.
+    /// (До KDR-86 успех высыпал money1000 на пол — осознанное изменение поведения.)
     ///
     /// Красный ДО правки курсора: менеджер над банкоматом resolves `Move`, клик уходил в
     /// ходьбу, и ни сообщения, ни содержимого не появлялось.
@@ -42682,13 +43124,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_messages()
         );
         assert_eq!(
+            scene.current_screen(),
+            Some("InventoryScreen"),
+            "⭐ KDR-86: успех открывает окно-хранилище (sub_5729A0 -> sub_550850)"
+        );
+        assert_eq!(
             scene
-                .debug_ground_descriptions()
+                .debug_storebox_items()
                 .iter()
                 .filter(|description| *description == "money(1000)")
                 .count(),
             1,
-            "money1000 лежит на полу после вскрытия"
+            "money1000 лежит НА ПОЛКЕ ОКНА после вскрытия"
+        );
+        assert!(
+            scene.debug_ground_descriptions().is_empty(),
+            "⭐ KDR-86: пол ничего не получает -- окно заменяет высыпание"
         );
         let experience_after = scene
             .debug_body_experience(hacker)
@@ -42699,6 +43150,354 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             100,
             "storage experience(100) начислен актёру"
         );
+    }
+
+    // ⭐ KDR-85/KDR-86: подход к контейнеру и окно содержимого. Разведка
+    // (docs/audit/2026-09-05-kdr85-kdr86-container-approach-storebox.md): клик
+    // «использовать» строит ходьбу слотом 1 `ObjectUseManager` (`sub_568640`: волна по
+    // клеткам объекта, путь, `MoveActivity 0x8FBB`), вскрытие живёт слотом 2
+    // (`sub_567E20`) и срабатывает ПО ПРИБЫТИИ; успех открывает окно-хранилище
+    // (`sub_5729A0`: тот же лист персонажа с полкой `StoreBoxGround2` вместо пола),
+    // пол содержимое НЕ получает. До KDR-85/86 клик вскрывал банкомат с любого
+    // расстояния (n.log:429) и высыпал набор на пол.
+
+    /// Фракции, которым строка `player` таблицы выравниваний объявляет вражду
+    /// ([ДАН] `Scripts/Logic/alignment.txt:1`) — патруль у банкомата рвёт подход
+    /// (KDR-83, n.log:434-436), поэтому в проверках подхода они нейтральны.
+    const PLAYER_HOSTILE_FACTIONS: [&str; 5] =
+        ["police", "mercenaries", "army", "s_service", "crusader"];
+
+    fn neutralize_player_hostiles(scene: &mut GameScene) {
+        for faction in PLAYER_HOSTILE_FACTIONS {
+            scene.debug_set_relation(
+                alignment::PLAYER_FACTION,
+                faction,
+                alignment::Relation::Neutral,
+            );
+        }
+    }
+
+    /// Клетка в 12..=30 шагах волной от `from` — далёкая, но достижимая. В маленькой
+    /// замкнутой комнате (сейф) максимальная дистанция меньше 12 — берётся самая
+    /// дальняя: проверке важна сама ходьба, а не её длина.
+    fn a_far_reachable_hex(scene: &GameScene, from: usize) -> usize {
+        let sealed = scene.sealed_grid.as_ref().expect("карта несёт сетку");
+        let occupancy = scene.occupancy_by_hex();
+        let field = PassField::compute(sealed, from, occupant_lookup(&occupancy));
+        let max_distance = (0..sealed.hexes.len())
+            .filter_map(|hex| field.distance(hex))
+            .max()
+            .expect("от стартовой клетки карта достижима");
+        let target = max_distance.min(30);
+        (0..sealed.hexes.len())
+            .find(|&hex| field.distance(hex) == Some(target))
+            .expect("клетку максимальной дистанции волна обязана дать")
+    }
+
+    /// Уличная клетка ВПЛОТНУЮ к объекту: первый сосед первой его клетки — та клетка,
+    /// в которую подход и приводит бойца (цель волны с нулевой дистанцией, маршрут
+    /// пуст). Постановка сюда делает проверку гейта проверкой гейта: ходьбу меряют
+    /// `a_far_container_is_walked_up_to_before_it_opens` и сценарий kdr85.
+    fn a_hex_beside(scene: &GameScene, cells: &[(usize, usize)]) -> usize {
+        let sealed = scene.sealed_grid.as_ref().expect("карта несёт сетку");
+        for &(x, y) in cells {
+            for direction in 0..6 {
+                if let Some((nx, ny)) = hex::neighbour(x, y, direction) {
+                    if let Some(candidate) = sealed.index(nx, ny) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        panic!("у объекта {cells:?} нет ни одной соседней клетки в сетке");
+    }
+
+    /// Кадры крутятся, пока держится отложенное использование.
+    fn run_out_pending_object_use(scene: &mut GameScene) {
+        let tick = Duration::from_millis(16);
+        for _ in 0..8_000 {
+            if scene.debug_pending_object_use().is_none() {
+                return;
+            }
+            scene.debug_advance_movement(tick);
+        }
+        panic!("подход к контейнеру не завершился за 8000 кадров");
+    }
+
+    /// ДАЛЁКИЙ банкомат: клик строит ходьбу и откладывает вскрытие до прибытия
+    /// (`sub_568640` слот 1 → `sub_5AD870(0x8FBB)` → `sub_567E20` слот 2).
+    #[test]
+    fn a_far_container_is_walked_up_to_before_it_opens() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        neutralize_player_hostiles(&mut scene);
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 500);
+        scene.body_mut(hacker).current_mp = Some(10_000);
+
+        let atm_hex = scene.object_hex("bmachine").expect("BMachine на china_town");
+        {
+            // Соседство 2651 <-> гекс банкомата -- опора замеров этого блока проверок.
+            let sealed = scene.sealed_grid.as_ref().expect("china_town has a grid");
+            let (ax, ay) = sealed.coords(atm_hex).expect("банкомат в сетке");
+            let neighbours: Vec<usize> = (0..6)
+                .filter_map(|d| hex::neighbour(ax, ay, d))
+                .filter_map(|(nx, ny)| sealed.index(nx, ny))
+                .collect();
+            assert!(
+                neighbours.contains(&ATM_ADJACENT_HEX),
+                "2651 обязан быть соседней клеткой банкомата, есть {neighbours:?}"
+            );
+        }
+        let far_hex = a_far_reachable_hex(&scene, ATM_ADJACENT_HEX);
+        assert!(scene.debug_teleport_body(hacker, far_hex));
+        assert_ne!(scene.body(hacker).hex, atm_hex, "боец вдали от банкомата");
+
+        assert!(scene.debug_click_object("bmachine"), "клик съеден");
+        assert!(
+            scene.debug_messages().is_empty(),
+            "в момент клика ничего не вскрывается: {:?}",
+            scene.debug_messages()
+        );
+        let (actor, name, goal) = scene.debug_pending_object_use().expect("подход отложен");
+        assert_eq!(actor, hacker);
+        assert_eq!(name, "bmachine");
+        assert_ne!(goal, scene.body(hacker).hex, "цель подхода -- не текущий гекс");
+
+        run_out_pending_object_use(&mut scene);
+        assert_eq!(
+            scene.body(hacker).hex,
+            goal,
+            "боец дошёл до намеченной клетки -- здесь и только здесь вскрывают"
+        );
+        assert!(
+            scene.debug_messages().iter().any(|line| *line
+                == str_res::format1(
+                    scene.strings.get("open_success"),
+                    scene.body(hacker).sys_name.as_str()
+                )),
+            "по прибытии гейт прошёл: «вскрыто» (open_success), есть {:?}",
+            scene.debug_messages()
+        );
+        assert!(
+            scene
+                .debug_storebox_items()
+                .iter()
+                .any(|item| item == "money(1000)"),
+            "содержимое в окне-хранилище (StoreBoxGround2), есть {:?}",
+            scene.debug_storebox_items()
+        );
+        assert!(
+            scene
+                .debug_ground_descriptions()
+                .iter()
+                .all(|item| item != "money(1000)"),
+            "пол ничего не получает: окно заменяет высыпание"
+        );
+    }
+
+    /// ДАЛЁКИЙ банкомат при малой мудрости: подход всё равно случается, а отказ гейта
+    /// печатается ПО ПРИБЫТИИ (`sub_566F50` живёт в слоте 2, не в клике).
+    #[test]
+    fn a_far_container_walks_first_and_refuses_on_arrival() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        neutralize_player_hostiles(&mut scene);
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 60);
+        scene.body_mut(hacker).current_mp = Some(10_000);
+        let far_hex = a_far_reachable_hex(&scene, ATM_ADJACENT_HEX);
+        assert!(scene.debug_teleport_body(hacker, far_hex));
+
+        assert!(scene.debug_click_object("bmachine"));
+        assert!(
+            scene.debug_pending_object_use().is_some(),
+            "гейт мудрости не отменяет подход -- он снимает только бит открытия"
+        );
+        run_out_pending_object_use(&mut scene);
+
+        let actor_name = scene.body(hacker).sys_name.clone();
+        let messages: Vec<String> = scene.debug_messages().to_vec();
+        assert!(
+            messages.iter().any(|line| *line
+                == str_res::format1(scene.strings.get("gf_no_wisdom"), &actor_name)),
+            "отказ гейта напечатан на месте, есть {messages:?}"
+        );
+        assert!(
+            scene.debug_storebox_items().is_empty(),
+            "отказ не открывает хранилище"
+        );
+        assert!(
+            scene.debug_ground_descriptions().is_empty(),
+            "отказ ничего не высыпает"
+        );
+    }
+
+    /// КОНТЕЙНЕР ВПЛОТНУЮ: окно-хранилище вместо высыпания — экран инвентаря с полкой
+    /// ящика (`sub_5729A0` -> `sub_550850` с `StoreBoxGround2`), забор — в кошелёк
+    /// (деньги, `sub_52C360`), повторное вскрытие показывает остаток и не дублирует
+    /// опыт (`sub_5C5130`).
+    #[test]
+    fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        let experience_before = scene
+            .debug_body_experience(hacker)
+            .expect("у человека есть опыт")
+            .exp;
+
+        assert!(scene.debug_click_object("bmachine"));
+        assert_eq!(
+            scene.current_screen(),
+            Some("InventoryScreen"),
+            "успех открывает лист персонажа с полкой ящика (sub_550850)"
+        );
+        assert!(
+            scene
+                .debug_storebox_items()
+                .iter()
+                .any(|item| item == "money(1000)"),
+            "money1000 лежит НА ПОЛКЕ ОКНА, есть {:?}",
+            scene.debug_storebox_items()
+        );
+        assert!(
+            scene.debug_ground_descriptions().is_empty(),
+            "пол пуст -- окно заменяет высыпание (расхождение KDR-76 закрыто)"
+        );
+        let experience_after_open = scene
+            .debug_body_experience(hacker)
+            .expect("у человека есть опыт")
+            .exp;
+        assert_eq!(
+            experience_after_open - experience_before,
+            100,
+            "storage experience(100) начислен при открытии, как sub_526650 в хвосте визита"
+        );
+
+        // Забор: деньги уходят в кошелёк отряда (тот же `sub_52C360`, что у денег со
+        // слотов: «на курсор не уходят»), полка опустевает.
+        assert!(scene.debug_take_from_box(hacker), "предмет поднялся");
+        assert!(
+            !scene
+                .debug_storebox_items()
+                .iter()
+                .any(|item| item == "money(1000)"),
+            "полка отдала предмет: {:?}",
+            scene.debug_storebox_items()
+        );
+        assert_eq!(
+            scene.debug_money(),
+            1100,
+            "кошелёк отряда 100 + money(1000)"
+        );
+        assert!(scene.debug_ground_descriptions().is_empty());
+
+        // Повторное вскрытие: гейт «уже использовано» проходит без броска, окно
+        // открывается с ОСТАТКОМ, опыт не дублируется.
+        let atm_hex = scene.object_hex("bmachine").expect("BMachine на china_town");
+        scene.debug_set_cursor_hex(Some(atm_hex));
+        assert!(scene.debug_use_object("bmachine"));
+        assert_eq!(
+            scene.current_screen(),
+            Some("InventoryScreen"),
+            "повторное вскрытие снова показывает окно"
+        );
+        assert!(scene.debug_storebox_items().is_empty(), "остаток пуст");
+        let experience_after_reopen = scene
+            .debug_body_experience(hacker)
+            .expect("у человека есть опыт")
+            .exp;
+        assert_eq!(
+            experience_after_reopen, experience_after_open,
+            "опыт один раз (sub_5C5130)"
+        );
+        assert!(scene.debug_ground_descriptions().is_empty());
+    }
+
+    /// ЗАРЕГИСТРИРОВАННЫЙ контейнер (`Safe_06`, `.grid` запирает его гексы): кандидаты
+    /// подхода — СОСЕДИ его клеток ([ДИЗ 0x430560], ветка `sub_429C70(+44)`), поэтому
+    /// боец приходит ВПЛОТНУЮ, но не на сам сейф, и окно показывает penta2_normal.
+    #[test]
+    fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        neutralize_player_hostiles(&mut scene);
+        let safe_cells = scene.doors.cells().cells("safe_06").to_vec();
+        assert!(!safe_cells.is_empty(), "Safe_06 зарегистрирован в china_town.grid");
+        // Стартуем с УЛИЧНОЙ клетки у сейфа: первая соседняя клетка его гексов, из
+        // которой волновая сеть карта достижима (комната сейфа связана с коридором).
+        let near_cell = {
+            let sealed = scene.sealed_grid.as_ref().expect("china_town has a grid");
+            let mut best: Option<(usize, usize)> = None;
+            for &(x, y) in &safe_cells {
+                for direction in 0..6 {
+                    let Some((nx, ny)) = hex::neighbour(x, y, direction) else {
+                        continue;
+                    };
+                    let Some(candidate) = sealed.index(nx, ny) else {
+                        continue;
+                    };
+                    let field = PassField::compute(sealed, candidate, |_| None);
+                    let reached = (0..sealed.hexes.len())
+                        .filter(|&h| field.distance(h).is_some())
+                        .count();
+                    if reached > best.map_or(0, |(_, count)| count) {
+                        best = Some((candidate, reached));
+                    }
+                }
+            }
+            let (candidate, reached) = best.expect("у сейфа есть хоть одна соседняя клетка");
+            assert!(
+                reached > 20,
+                "комната сейфа обязана быть связной с картой, а не карман: {reached}"
+            );
+            eprintln!("PROBE safe near_cell={candidate} reached={reached}");
+            candidate
+        };
+        let hacker = scene.debug_spawn_at("stormtrooper_2", near_cell);
+        assert_ne!(hacker, 0, "актёр заспавнился");
+        assert!(scene.debug_set_body_team(hacker, TEAM_PLAYER_SQUAD));
+        assert!(scene.debug_select(hacker));
+        assert!(scene.debug_set_wisdom(hacker, 500));
+        scene.body_mut(hacker).current_mp = Some(10_000);
+        let far_hex = a_far_reachable_hex(&scene, near_cell);
+        assert!(scene.debug_teleport_body(hacker, far_hex));
+
+        assert!(scene.debug_click_object("safe_06"), "клик съеден");
+        let (actor, name, goal) = scene.debug_pending_object_use().expect("подход отложен");
+        assert_eq!(actor, hacker);
+        assert_eq!(name, "safe_06");
+        let goal_coords = scene
+            .sealed_grid
+            .as_ref()
+            .and_then(|sealed| sealed.coords(goal));
+        assert!(
+            !safe_cells.contains(&goal_coords.expect("цель в сетке")),
+            "подход ведёт в СОСЕДНЮЮ клетку, а не на запертый гекс сейфа ({goal})"
+        );
+
+        run_out_pending_object_use(&mut scene);
+        assert_eq!(scene.body(hacker).hex, goal, "боец дошёл до соседней клетки");
+        assert!(
+            scene
+                .debug_storebox_items()
+                .iter()
+                .any(|item| item.contains("penta2")),
+            "penta2_normal в полке окна, есть {:?}",
+            scene.debug_storebox_items()
+        );
+        assert!(scene.debug_ground_descriptions().is_empty(), "пол пуст");
     }
 
     /// ⭐ **KDR-72 (в): шов инвариантов молчит на шипнутой карте и на правильном взломе, но
