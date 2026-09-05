@@ -17,6 +17,12 @@ pub enum Cmd {
     ClickWorld(u32),
     /// `click body <имя> [alt]` — клик по телу; `alt` держит Alt (курсор «использовать»).
     ClickBody { name: String, alt: bool },
+    /// ⭐ KDR-79: `click object <имя>` — полный клик-тракт над ОБЪЕКТОМ карты: курсор на
+    /// гекс размещения, кадровая цепочка выбора менеджера, тактический клик
+    /// (`GameScene::debug_click_object`). Без камеры и луча — та же замена пикинга меша,
+    /// что у `sandbox use_object`, но с настоящим ВХОДОМ (выбор `Use`/`Hack`-менеджера
+    /// над контейнером).
+    ClickObject(String),
     /// `click icon <n>` — клик по `n`-му значку врага над интерфейсом.
     ClickIcon(u32),
     /// `click screen <x> <y>` — сырой клик в физические пиксели кадра.
@@ -378,8 +384,13 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     name: args.first().cloned().ok_or("click body жду имя тела")?,
                     alt: args.get(1).map(String::as_str) == Some("alt"),
                 }),
+                "object" => Ok(Cmd::ClickObject(
+                    args.first()
+                        .cloned()
+                        .ok_or("click object жду имя объекта")?,
+                )),
                 other => Err(format!(
-                    "неизвестный вид клика `{other}` (ui|world|body|icon|screen)"
+                    "неизвестный вид клика `{other}` (ui|world|body|object|icon|screen)"
                 )),
             }
         }
