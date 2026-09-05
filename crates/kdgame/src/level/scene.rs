@@ -4106,7 +4106,15 @@ impl GameScene {
             // switched off again, and `sub_522910` forces `game.mark_exit_zone` and
             // `game.mark_lands` to `1` before it even reads the config. The port's `false` here,
             // and the `KeyG` toggle that used to lift it, were both inventions.
-            grid_overlay_visible: true,
+            //
+            // ⭐ KDR-89: поле ОТДЕЛЕНО от joint (см. push в `render`): теперь это СОСТОЯНИЕ
+            // СЛОЯ L — второго оверлея мира, `sub_547CC0(0, …)` (`docs/audit/
+            // recon-reload-and-visibility-keys.md` §3). Оригинал перевычисляет его КАЖДЫЙ кадр
+            // из состояния клавиши/кнопки, и на входе в уровень клавиша отпущена ⇒ слой
+            // выключен. Стартовое `true` (наследие KeyG-тумблера) заставляло первое нажатие-
+            // отпускание L выглядеть «сетка исчезла» — рапорт владельца KDR-89. Зоны выхода
+            // (`joint`) при этом остаются зажжёнными, как в оригинале.
+            grid_overlay_visible: false,
             // `game.mark_path` / `game.mark_wave_front` -- the only two of the four the config can
             // actually silence (`docs/audit/recon-tactical-markers.md`).
             marks_path: system_config.flag("game.mark_path"),
@@ -13715,7 +13723,9 @@ impl GameScene {
         Some(done)
     }
 
-    /// M11-fix wave 4 test/capture seam: `KeyL` on a chosen body ([`Self::reload_body`]).
+    /// M11-fix wave 4 test/capture seam for `Self::reload_body` — today the ORIGINAL's own key
+    /// `E` reaches it (`sub_56A420` byte_70DB9A, KDR-88); the seam stays for tests that drive
+    /// the action without the keyboard.
     pub fn debug_reload_body(&mut self, index: usize) -> Option<crate::logic::carried::Reload> {
         self.reload_body(index)
     }
@@ -13742,7 +13752,7 @@ impl GameScene {
     ///    то же решение, что в [`Self::reload_body`]), затем `sub_516F50`
     ///    ([`crate::logic::death::Inventory::insert`]) и освобождение записи реестра.
     ///
-    /// ⚠️ **Клавиша `Z` — добавка порта**, как `KeyK`/`KeyV`/`KeyL`: в оригинале подъём делается
+    /// ⚠️ **Клавиша `Z` — добавка порта**, как `KeyK`/`KeyV`: в оригинале подъём делается
     /// перетаскиванием в экране инвентаря, а экранов у порта пока нет. Записано в
     /// `oracle/KNOWN_DIVERGENCES.md` рядом с ними.
     ///
@@ -16126,10 +16136,14 @@ impl GameScene {
             // A plain refusal, and deliberately NOT a reload: `sub_528330` answers error code `1`
             // (`aiu_no_ammo`, «Магазин пуст») and nothing on the fire path ever reaches
             // `sub_568A90` -- see `shot::has_rounds`'s own doc. The reload is a separate action,
-            // `Self::reload_body` on `KeyL`.
+            // `Self::reload_body` on `KeyE` (`gs_tip_reload` «Перезарядить (E)»; [ДИЗ]
+            // `sub_56A420` byte_70DB9A = byte_70DB88[0x12] —
+            // docs/audit/recon-reload-and-visibility-keys.md §1). ⚠️ KDR-88: раньше шов звал
+            // перезаряжать на `L` — остаток тестового шва M11, к тому времени как L заняла
+            // слой зон видимости, подсказка водила владельца куда-то не туда (n.log:745).
             eprintln!(
                 "kdr level {}: body {shooter_index}'s weapon is empty (aiu_no_ammo) -- reload it \
-                 with `L`; the original does not reload on a dry trigger either",
+                 with `E`; the original does not reload on a dry trigger either",
                 self.level_name
             );
             return false;
@@ -17726,7 +17740,8 @@ impl GameScene {
     /// above it is this port's own input, because the port has no interface (that is M8).
     ///
     /// ⚠️ **The key is this port's own**, on exactly the standing `KeyB` (gait), `KeyC` (stance),
-    /// `KeyM` (fire mode), `KeyH` (medikit), `KeyL` (reload), `KeyX` (shot) and `KeyV` (grenade)
+    /// `KeyM` (fire mode), `KeyH` (medikit), `KeyL` (reload), `KeyX` (shot) and `KeyV` (grenade) --
+    /// the M8 keyboard block later replaced most of these with the original's own bindings
     /// already have, and is recorded in `oracle/KNOWN_DIVERGENCES.md`. The original uses a LEFT
     /// CLICK routed through `ObjectUseManager`, which this port cannot reproduce yet: its click
     /// already belongs to [`Self::handle_tactical_click`]'s manager chain, and the manager that
@@ -31957,7 +31972,19 @@ impl GpuScene for GameScene {
                         .map(|(_, layers)| layers.clone())
                         .unwrap_or_default()
                 } else {
-                    GridOverlayLayers::default()
+                    // ⭐ KDR-89: слой L скрыт, но зоны выхода (`joint`, слой 2) гасить нельзя —
+                    // `sub_547BB0` ставит его в 0 НИ ОДНИМ из своих десяти мест вызова, он
+                    // «горит с загрузки карты, в т.ч. без выделения и в ход компьютера»
+                    // (заметка корпуса 0x547BB0; docs/audit/recon-tactical-markers.md). Путь и
+                    // фронт (слои 0/1) — часть L-замены порта, они живут только при зажатой L.
+                    GridOverlayLayers {
+                        joint: self
+                            .grid_overlay
+                            .as_ref()
+                            .map(|(_, layers)| layers.joint.clone())
+                            .unwrap_or_default(),
+                        ..GridOverlayLayers::default()
+                    }
                 };
                 gpu.set_grid_overlay(layers);
                 self.grid_overlay_dirty = false;
