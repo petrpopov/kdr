@@ -18,6 +18,7 @@ fn kind_title(kind: &str) -> &'static str {
         "shot_done" => "выстрел завершён",
         "walk_start" => "движение началось",
         "walk_end" => "движение закончилось",
+        "enemy_spotted" => "замечен враг, ходьба прервана",
         "turn_start" => "ход начался",
         "turn_end" => "ход завершён",
         "spawn" => "спавн тела",

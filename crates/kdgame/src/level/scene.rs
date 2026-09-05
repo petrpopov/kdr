@@ -1547,6 +1547,25 @@ struct ActiveMovement {
     /// route on the player's screen. It is a per-walk fact, not a scene setting, because in the
     /// original it is an argument of the factory call and nothing else.
     path_shown: bool,
+    /// ⭐ KDR-83: whether this walk can be interrupted at all by a newly seen hostile — the
+    /// order's own flag word carried `crate::logic::activity::DRV_SPOT_INTERRUPT`
+    /// (`OpponentViewDrv` `0x100` + `ReactionDrv` `0x200`). Both drivers sit in EVERY walking
+    /// word except the scripted `0x80020`, whose walks a cutscene must play to the end.
+    interruptible: bool,
+    /// ⭐ KDR-83: whether the spotted-enemy MESSAGE is posted when the walk interrupts — the
+    /// word carried `crate::logic::activity::DRV_SPOT_MESSAGE` (`0x8000`; the player's word
+    /// only). [ДИЗ `sub_5C0FF0`: режим 2 → сообщение `enemy_spotted`].
+    spot_message: bool,
+    /// ⭐ KDR-83: the hostiles already in sight when the walk STARTED — the analogue of both
+    /// drivers' "already known" set (`ReactionDrv`'s ctor pre-fills one from the marker
+    /// registry `sub_554EF0`; `OpponentViewDrv`'s set starts empty, and a walk never survives
+    /// its own first refusal, so the knowns never grow during one). A hostile in here does not
+    /// trigger the per-hex gate; one OUTSIDE it does.
+    known_hostiles: std::collections::HashSet<usize>,
+    /// ⭐ KDR-83: how many hexes the per-hex gate has already been asked at — the original asks
+    /// the chain's slot 2 once per ENTERED hex (`sub_5BBA40`'s own order: bill, then ask), not
+    /// every frame, and so does this.
+    gated_hexes: u32,
 }
 
 /// M8.3: a body turning ON THE SPOT -- the port's `RotateActivity` (vtable `0x697F50`, tick
@@ -11847,11 +11866,36 @@ impl GameScene {
         // layer's content is read live off this mover (`Self::moving_route_hexes`), so there is
         // nothing to copy; what has to be recorded is only whether the bit was in the order at all.
         let path_shown = mask & activity::DRV_PATH_SHOW != 0;
+        // ⭐ KDR-83: the two interrupt drivers (bit `0x100` + bit `0x200`) and the message bit
+        // (`0x8000`) — all read off the SAME word, exactly as `sub_5AD870`'s own gates read them.
+        // The known-hostiles snapshot is the analogue of both drivers' "already known" state at
+        // activity build time: a hostile in sight NOW will not interrupt this walk; one that
+        // enters sight LATER (per entered hex) will.
+        let interruptible = mask & activity::DRV_SPOT_INTERRUPT != 0;
+        let spot_message = mask & activity::DRV_SPOT_MESSAGE != 0;
+        let known_hostiles = if interruptible {
+            let placement = self.body(index);
+            self.hostiles_in_sight_of_walk(
+                index,
+                placement.hex,
+                Vec3::from_array(placement.position),
+                placement.facing_degrees,
+                &std::collections::HashSet::new(),
+            )
+            .into_iter()
+            .collect()
+        } else {
+            std::collections::HashSet::new()
+        };
         self.active_movement = Some(ActiveMovement {
             index,
             body,
             camera_follows,
             path_shown,
+            interruptible,
+            spot_message,
+            known_hostiles,
+            gated_hexes: 0,
         });
         // ⭐ Телеметрия headless-прогона: ходьба НАЧАЛАСЬ.
         self.note_trace(
@@ -11909,6 +11953,10 @@ impl GameScene {
             }
         }
         if !arrived {
+            // ⭐ KDR-83: the walk goes on -- but the chain's slot-2 question is asked once per
+            // ENTERED hex, exactly where `sub_5BBA40` asks it (bill first, then ask), and a
+            // newly seen hostile closes the activity the same way a refused step does.
+            self.interrupt_walk_on_new_enemy();
             return;
         }
         let Some(active) = self.active_movement.as_ref() else {
@@ -11993,6 +12041,313 @@ impl GameScene {
         if self
             .pending_hack
             .is_some_and(|pending| pending.actor == index)
+        {
+            let pending = self.pending_hack.take().expect("checked above");
+            self.finish_hack_approach(pending);
+        }
+    }
+
+    /// ⭐ KDR-83: per-hex gate of an in-flight walk — `OpponentViewDrv`/`ReactionDrv`'s answer to
+    /// the chain's slot-2 question, asked ONCE PER ENTERED HEX (`sub_5BBA40`'s own order: bill,
+    /// then ask; `sub_5BB8B0` asks the same slot before the very first step, which is the moment
+    /// [`Self::start_move_along`] takes its known-hostiles snapshot instead). A walk whose word
+    /// carried neither driver bit — the scripted `0x80020` — is never asked, exactly as the
+    /// original's cutscene walks are never interrupted.
+    ///
+    /// The question itself: does the walker see a HOSTILE that was not in sight when the walk
+    /// started ([`ActiveMovement::known_hostiles`])? For a team-4 walker the original asks the
+    /// TEAM vismap (`OpponentViewDrv`'s ctor subscribes to `sub_52BB60` — what ANY squad member
+    /// sees), for everybody else their own one; the hostile test on the notified body is
+    /// `sub_5767A0(walker, body)` ([`Self::hostile_between`], one-way). The first new hostile
+    /// (smallest body number — a `std::set`'s own `begin()`, which is the order `sub_5C0F20`
+    /// walks its set in) closes the activity: the body parks on the hex it is standing on, the
+    /// route is dropped, and — on the player's `0x8000` bit — the message pane carries the
+    /// `enemy_spotted` line (`sub_5C0FF0`'s mode-2 branch).
+    ///
+    /// ⛔ The original's OTHER half of this moment — `ReactionDrv`'s reaction shot
+    /// (`sub_5BFE50` → `sub_5AE2E0(enemy, …, 0x17087, "shoot at the walker")`) — is NOT
+    /// reproduced here; the stop itself is `OpponentViewDrv`'s doing and is. The shot is a
+    /// separate AI-shoot activity and stays recorded debt, not an invention.
+    fn interrupt_walk_on_new_enemy(&mut self) {
+        let Some(active) = self.active_movement.as_ref() else {
+            return;
+        };
+        if !active.interruptible {
+            return;
+        }
+        let crossed = active.body.hexes_traveled();
+        if crossed == active.gated_hexes {
+            return;
+        }
+        let walker = active.index;
+        let live_hex = active
+            .body
+            .reached_hex()
+            .unwrap_or_else(|| self.body(walker).hex);
+        let live_position = active.body.position();
+        let live_facing = active.body.facing().to_degrees();
+        let known = active.known_hostiles.clone();
+        let enemy = self
+            .hostiles_in_sight_of_walk(walker, live_hex, live_position, live_facing, &known)
+            .into_iter()
+            .next();
+        let Some(enemy) = enemy else {
+            if let Some(active) = self.active_movement.as_mut() {
+                active.gated_hexes = crossed;
+            }
+            return;
+        };
+        self.interrupt_walk_at_hex(walker, enemy, live_hex);
+    }
+
+    /// ⭐ KDR-83: the question the two drivers answer — which hostiles are in sight of THIS walk,
+    /// counting the walker's own eye at its LIVE mid-walk spot. Callers pass the set of already
+    /// known hostiles to subtract (empty for the snapshot, the walk's own set for the per-hex
+    /// gate); the answer is sorted by body number, mirroring the `std::set` order the original's
+    /// `sub_5C0F20` walks.
+    ///
+    /// The squad-level aggregation for a team-4 walker is the same question
+    /// [`Self::icon_frame`]'s enemy column asks ("hostile AND seen by somebody of the squad");
+    /// the difference is the walker's own eye, which here stands on its LIVE hex rather than its
+    /// placement one ([`Self::visible_targets`] reads the placement, which a mid-walk body has
+    /// not caught up with — the original detaches the walking body from the hex grid outright,
+    /// `sub_55D000`/`sub_55CD10`, and its vismap works off the live world position).
+    fn hostiles_in_sight_of_walk(
+        &self,
+        walker: usize,
+        live_hex: usize,
+        live_position: Vec3,
+        live_facing_degrees: f32,
+        known: &std::collections::HashSet<usize>,
+    ) -> Vec<usize> {
+        let Some(grid) = self.sealed_grid.as_ref() else {
+            return Vec::new();
+        };
+        let Some(walker_placement) = self.try_body(walker) else {
+            return Vec::new();
+        };
+        let squad_watch = walker_placement.team == squad::PLAYER_TEAM;
+        let mut spotted: Vec<usize> = Vec::new();
+        for (other, target) in self.bodies() {
+            if other == walker || target.is_gone() || known.contains(&other) {
+                continue;
+            }
+            // `sub_5767A0(ходок, тело)` — ходок считает его врагом; для команды 4 это тот же
+            // вопрос, что [`Self::icon_frame`] задаёт своей колонкой врагов.
+            let hostile = if squad_watch {
+                self.is_hostile_to_player(other)
+            } else {
+                self.hostile_between(walker, other)
+            };
+            if !hostile {
+                continue;
+            }
+            let sees = if squad_watch {
+                self.bodies()
+                    .filter(|&(member, placement)| {
+                        member != walker
+                            && placement.team == squad::PLAYER_TEAM
+                            && !placement.is_gone()
+                    })
+                    .any(|(member, _)| self.walk_eye_sees(member, (other, target), grid))
+                    || self
+                        .live_spectator(walker, live_position, live_facing_degrees)
+                        .is_some_and(|spectator| {
+                            self.walk_eye_trace_sees(
+                                &spectator,
+                                walker,
+                                live_hex,
+                                live_position,
+                                (other, target),
+                                grid,
+                            )
+                        })
+            } else {
+                self.live_spectator(walker, live_position, live_facing_degrees)
+                    .is_some_and(|spectator| {
+                        self.walk_eye_trace_sees(
+                            &spectator,
+                            walker,
+                            live_hex,
+                            live_position,
+                            (other, target),
+                            grid,
+                        )
+                    })
+            };
+            if sees {
+                spotted.push(other);
+            }
+        }
+        spotted.sort_unstable();
+        spotted
+    }
+
+    /// [`Self::hostiles_in_sight_of_walk`]'s one-eye helper for a STANDING squad member: the
+    /// placement's own spectator, hex and eye — [`Self::visible_targets`]' question, asked
+    /// against one target.
+    fn walk_eye_sees(
+        &self,
+        observer: usize,
+        target: (usize, &PopulationPlacement),
+        grid: &SealedGrid,
+    ) -> bool {
+        let Some(spectator) = self.spectator_of(observer) else {
+            return false;
+        };
+        let observer_placement = self.body(observer);
+        let observer_eye = [
+            observer_placement.position[0],
+            observer_placement.position[1],
+            vision::eye_height(
+                observer_placement.position[2],
+                observer_placement.stance.is_crouching(),
+            ),
+        ];
+        vision::body_visible(
+            &spectator,
+            observer_eye,
+            target.1.position,
+            target.1.stance.is_crouching(),
+            grid,
+            observer_placement.hex,
+            target.1.hex,
+            Some(&self.world_trace),
+        )
+    }
+
+    /// The same for the WALKING observer: [`vision::Spectator`] rebuilt off its load-time sight
+    /// snapshot but its LIVE position and facing, the trace running from the live eye.
+    fn walk_eye_trace_sees(
+        &self,
+        spectator: &vision::Spectator,
+        walker: usize,
+        live_hex: usize,
+        live_position: Vec3,
+        target: (usize, &PopulationPlacement),
+        grid: &SealedGrid,
+    ) -> bool {
+        let walker_placement = self.body(walker);
+        let observer_eye = [
+            live_position[0],
+            live_position[1],
+            vision::eye_height(live_position[2], walker_placement.stance.is_crouching()),
+        ];
+        vision::body_visible(
+            spectator,
+            observer_eye,
+            target.1.position,
+            target.1.stance.is_crouching(),
+            grid,
+            live_hex,
+            target.1.hex,
+            Some(&self.world_trace),
+        )
+    }
+
+    /// [`Self::spectator_of`] with the eye and facing handed in — the one shape the walker's own
+    /// live spot needs ([`Self::spectator_of`] itself reads the placement, which mid-walk still
+    /// stands on the route's first hex).
+    fn live_spectator(
+        &self,
+        index: usize,
+        live_position: Vec3,
+        live_facing_degrees: f32,
+    ) -> Option<vision::Spectator> {
+        let placement = self.try_body(index)?;
+        let (sight_radius, sight_angle) = placement.sight?;
+        let eye_xy = [live_position[0], live_position[1]];
+        match placement.section {
+            Section::People => Some(vision::Spectator::for_person(
+                eye_xy,
+                live_facing_degrees.to_radians(),
+                sight_radius,
+                sight_angle,
+            )),
+            Section::Vehicles => Some(vision::Spectator::for_tech(
+                eye_xy,
+                live_facing_degrees.to_radians(),
+                sight_radius,
+                sight_angle,
+            )),
+            Section::Traders => None,
+        }
+    }
+
+    /// ⭐ KDR-83: the interruption itself — what `sub_5BB8B0`/`sub_5BBA40` do on the chain's
+    /// slot-2 refusal: the body RE-ATTACHES to the hex it is standing on (`sub_55CD10`; here its
+    /// own live spot, exact hex centre — the gate runs at the instant a milestone was crossed),
+    /// the activity closes and the route dies with it. Movement points already spent stay spent,
+    /// the balance never being refunded (`sub_5BBA40`'s note); what the route's remaining hexes
+    /// would have cost is never billed. The enemy icon lights the same frame: the parked body's
+    /// placement now carries the detection hex, and [`Self::icon_frame`] answers from live data.
+    fn interrupt_walk_at_hex(&mut self, walker: usize, enemy: usize, hex: usize) {
+        let Some(active) = self.active_movement.take() else {
+            return;
+        };
+        let final_position = active.body.position();
+        let final_facing = active.body.facing();
+        let enemy_name = self
+            .try_body(enemy)
+            .map(|placement| placement.sys_name.clone())
+            .unwrap_or_else(|| "?".to_owned());
+        let name = self
+            .try_body(walker)
+            .map(|placement| placement.display_name.clone())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| {
+                self.try_body(walker)
+                    .map(|placement| placement.sys_name.clone())
+                    .unwrap_or_else(|| "?".to_owned())
+            });
+        // [ДАН str_res.txt `enemy_spotted` = "%s: обнаружен враг!!!"], [ДИЗ sub_5C0FF0: ветка
+        // режима 2 → `sub_56E350`] — только у слова игрока (бит `0x8000`).
+        if active.spot_message {
+            let line = str_res::format1(self.strings.get("enemy_spotted"), &name);
+            self.post_message(line);
+        }
+        eprintln!(
+            "kdr level {}: walk interrupted at hex {hex}: new enemy spotted \
+             (body #{walker} {:?} -> #{enemy} {enemy_name:?}, route dropped)",
+            self.level_name,
+            self.try_body(walker).map_or("?", |p| p.sys_name.as_str()),
+        );
+        self.note_trace(
+            "enemy_spotted",
+            Some(walker),
+            Some(enemy),
+            format!("hex={hex} name={enemy_name:?}"),
+        );
+        // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой
+        // режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
+        self.note_trace(
+            "walk_end",
+            Some(walker),
+            None,
+            format!(
+                "hex={hex} ({:.1},{:.1})",
+                final_position[0], final_position[1]
+            ),
+        );
+        self.just_stopped_movement = Some(walker);
+        if let Some(placement) = self.try_body_mut(walker) {
+            placement.position = final_position.to_array();
+            placement.hex = hex;
+        }
+        self.set_body_facing(walker, final_facing);
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
+        self.refresh_combat_mode();
+        if self
+            .pending_use
+            .is_some_and(|pending| pending.actor == walker)
+        {
+            let pending = self.pending_use.take().expect("checked above");
+            self.finish_use_approach(pending);
+        }
+        if self
+            .pending_hack
+            .is_some_and(|pending| pending.actor == walker)
         {
             let pending = self.pending_hack.take().expect("checked above");
             self.finish_hack_approach(pending);
@@ -12443,6 +12798,29 @@ impl GameScene {
     /// path, not a re-implementation of it" convention.
     pub fn debug_start_move(&mut self) {
         self.start_move_to_cursor();
+    }
+
+    /// ⭐ KDR-83 test seam: the route of the body that is WALKING right now —
+    /// [`Self::moving_route_hexes`]'s own public seam. A test placing a body "on the walker's
+    /// way" must read the route the scene actually built (with real occupancy), not re-predict
+    /// it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_active_route(&self) -> Vec<usize> {
+        self.moving_route_hexes()
+    }
+
+    /// ⭐ KDR-83 test seam: the frame of enemy/vehicle icons exactly as the renderer draws it —
+    /// [`Self::icon_frame`]'s own public seam, minus the screen/curtain/game-over gates the
+    /// render path applies around it. The spotted-enemy marker is this frame's enemy column.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_icon_frame(
+        &self,
+        width: i32,
+        height: i32,
+    ) -> crate::level::enemy_icons::IconFrame {
+        self.icon_frame(width, height)
     }
 
     /// M5.5b test/capture hook: advances [`Self::active_movement`] by `dt` seconds without going
@@ -41846,6 +42224,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             panic!("h_house ships patrol_drone/cyber_spider rows");
         };
         scene.debug_pin_combat_mode(Some(false));
+        // ⭐ KDR-83: в оригинале подход ходока прерывается на первом же НОВОМ враге в поле
+        // зрения (гейт `OpponentViewDrv`/`ReactionDrv`, спека KDR-83), а полиция h_house
+        // (`controller_w_n`, метка `p_p` → подкоманда `police`) открывается по дороге. Само
+        // прерывание меряют `logic_walk_interrupt.rs` и сценарий
+        // `kdr83_walk_interrupt.kdr`; здесь проверяется механика подхода, поэтому полиция на
+        // время проверки нейтральна и ходьба доходит.
+        scene.debug_set_relation(
+            alignment::PLAYER_FACTION,
+            "police",
+            alignment::Relation::Neutral,
+        );
         scene.select(hacker);
         scene.body_mut(hacker).wisdom = 500;
         scene.body_mut(hacker).current_mp = Some(1_000);
