@@ -1,0 +1,45 @@
+# KDR-85 -- контейнер вскрывается только после подхода (как к дронам/NPC).
+#
+# Оригинал: клик «использовать» по объекту строит ходьбу слотом 1 ObjectUseManager
+# ([ДИЗ 0x568640]: волна по клеткам объекта, минимум sub_55C9E0, путь sub_55C2E0,
+# MoveActivity 0x8FBB -- та же маска, что у обычного приказа идти), а вскрытие живёт
+# слотом 2 ([ДИЗ 0x567E20]) и срабатывает ПО ПРИБЫТИИ -- вместе с гейтом мудрости
+# sub_566F50. Порт до KDR-85 вскрывал банкомат с места клика (n.log:429: «opened by
+# player -- drop at its hex» без подхода) -- тот дефект и ловит сценарий.
+#
+# Дорога -- улица в РЕГИОНЕ банкомата: старт 697 (замер волной: ~30-40 гексов до 2652;
+# 4918 из журнала владельца лежит в ДРУГОМ регионе свежей карты -- туда ведёт дверь,
+# которую в том сеансе открыли). Патруль у банкомата рвёт подход новым врагом (KDR-83,
+# n.log:434), поэтому враждебные игроку фракции строки `player` ([ДАН] alignment.txt:1)
+# на время сценария нейтральны.
+#
+# Гекс банкомата (2744) -- «киоск», заперт со всех шести рёбер: подход приводит к
+# соседней уличной клетке (2651). Актёр -- stormtrooper_2 (пустая фаза, spawnz умеет).
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+sandbox relation player police neutral
+sandbox relation player mercenaries neutral
+sandbox relation player army neutral
+sandbox relation player s_service neutral
+sandbox relation player crusader neutral
+sandbox spawn stormtrooper_2 4000
+sandbox team stormtrooper_2 player
+sandbox select stormtrooper_2
+sandbox wisdom stormtrooper_2 500
+# Дорога длинная -- наливаем очки хода, иначе подход упрётся в бюджет (StepLimitDrv).
+sandbox mp 100000 stormtrooper_2
+sandbox teleport stormtrooper_2 697
+# Клик по далёкому банкомату: сначала ХОДЬБА, вскрытие -- только по прибытии.
+click object BMachine
+wait until trace has walk_end within 9000 ticks timeout 10000
+expect screen InventoryScreen timeout 300
+expect message вскрыто
+expect box money(1000) count>=1
+expect ground money(1000) count==0
+press Escape
+expect screen game
+dump trace tail 8

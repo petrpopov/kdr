@@ -274,6 +274,28 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        // ⭐ KDR-86: полка АКТИВНОГО окна-хранилища (`StoreBoxGround2`).
+        Cond::Box {
+            substring,
+            cmp,
+            value,
+        } => match host.game().map(|game| game.debug_storebox_items()) {
+            Some(descriptions) => {
+                let count = descriptions
+                    .iter()
+                    .filter(|description| description.contains(substring.as_str()))
+                    .count();
+                if cmp.check(count as i64, i64::from(*value)) {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(format!(
+                        "на полке {count} предмет(ов) с {substring:?} (ждём {value:?}); вся полка: \
+                         {descriptions:?}"
+                    ))
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         // ⭐ KDR-88: курсор drag&drop — разрядка обязана положить магазин под курсор.
         Cond::Held(want) => match host.game().map(|game| game.debug_held_description()) {
             Some(description) => match want {

@@ -1,0 +1,51 @@
+# KDR-86 -- окно содержимого контейнера (StoreBox): полка ящика в листе персонажа.
+#
+# Оригинал: хвост успеха контейнера -- sub_5729A0 (BoxVisitor, слот 1 vtable 0x693B18):
+# содержимое строится из storage items(<набор>) через item_sets.txt (sub_537C60 +
+# GetItemSetStr sub_570160) и попадает на полку StoreBoxGround2 -- тот же открыватель
+# листа персонажа sub_550850, что у клавиши I, только нижняя полка -- ЯЩИК, а не пол
+# (UsualGround), герой -- SingleHumanScroller, приёмник -- GroundBin. Пол содержимое НЕ
+# получает; взятое игрок уносит, остаток живёт в ящике; повторное вскрытие показывает
+# окно с остатком, опыт не дублируется (sub_5C5130). Порт до KDR-86 высыпал всё на пол
+# (расхождение KDR-76 в KNOWN_DIVERGENCES.md) -- здесь оно и ловится.
+#
+# Актёр -- stormtrooper_2 с мудростью 61 (порог банкомата 60, строго больше):
+# teleport на уличную клетку 2652 -- в гексе от «киоска» банкомата (2744, заперт со всех
+# сторон), подход 2652 -> 2651 -- 1 гекс. «Забрал -- в кошельке»: money(1000) в оригинале
+# деньгами на курсоре не ходит, зачисляется в общий кошелёк отряда (sub_52C360),
+# как и деньги со слотов инвентаря.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+# Вступительный диалог карты держит экран: закрываем, пока он не выскочил посреди окна.
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+sandbox spawn stormtrooper_2 4000
+sandbox team stormtrooper_2 player
+sandbox select stormtrooper_2
+sandbox wisdom stormtrooper_2 61
+sandbox teleport stormtrooper_2 2652
+# Вскрытие полным клик-трактом: подход и окно по прибытии.
+click object BMachine
+wait until trace has walk_end within 900 ticks timeout 1000
+expect screen InventoryScreen timeout 300
+# Предмет В ОКНЕ, пола он не касается.
+expect box money(1000) count>=1
+expect ground money(1000) count==0
+# Забрал: деньги -- в кошелёк отряда (100 стартовых + 1000).
+sandbox take_from_box stormtrooper_2
+expect box money(1000) count==0
+expect money == 1100
+expect ground money(1000) count==0
+# Полка пуста: Esc закрывает окно, обычный мир вернулся.
+press Escape
+expect screen game
+# Повторное вскрытие: окно открывается снова (остаток пуст), дублей нет.
+sandbox use_object BMachine
+expect screen InventoryScreen timeout 300
+expect box money(1000) count==0
+expect ground money(1000) count==0
+press Escape
+expect screen game
+dump trace tail 8

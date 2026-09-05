@@ -1,42 +1,58 @@
-# KDR-76 -- взлом банкомата хакером: гейт по мудрости, содержимое на полу, одноразовость.
+# KDR-76 -- взлом банкомата хакером: гейт по мудрости, окно содержимого, одноразовость.
 #
 # Сюжет: на china_town стоит банкомат BMachine (use=uo_old_bank, «Старый банкомат»)
 # со storage wisdom(60), items(money1000), weight(0), experience(100) [ДАН, карта].
 # У оригинала гейт sub_566F50 читает порог из ТОГО ЖЕ поля записи (+0xb0), куда парсер
-# storage кладёт wisdom(60) ([ДИЗ 0x42AE80]), успех открывает хранилище (окно storebox
-# ~= sub_5729A0) и даёт актёру experience(100). У порта окна нет: содержимое высыпается
-# на пол гекса банкомата (WorldDrops), опыт начисляется тем же Experience::give.
+# storage кладёт wisdom(60) ([ДИЗ 0x42AE80]), успех открывает окно-хранилище
+# (sub_5729A0: полка StoreBoxGround2 в листе персонажа) и даёт актёру experience(100).
+#
+# ⭐ KDR-85/86 (правка поведения, 2026-09-05): вскрытие происходит ПО ПРИБЫТИИ подхода
+# (слот 1 sub_568640 строит ходьбу, слот 2 sub_567E20 вскрывает), а содержимое попадает
+# НА ПОЛКУ ОКНА, не на пол (полка StoreBoxGround2 вместо UsualGround, sub_550850).
+# Прежняя версия сценария ждала money(1000) на полу -- та жизнь закончилась.
+#
+# Гекс банкомата (2744) заперт со всех шести рёбер -- «киоск»: боец подходит к соседней
+# уличной клетке 2651 (волна от 2652 достигает её за 1 шаг; замер -- в юнит-тестах
+# logic_container_use). Стартовый гекс 4000 из прежней версии сценария с подходом
+# не связан вовсе -- оттуда отказ gf_out_of_rng, что и показал красный прогон.
 #
 # Актёра даёт sandbox spawn: stormtrooper_2 -- единственные ЛЮДИ china_town с пустой
-# фазой, которых умеет ставить spawnz (пустая фаза = «только скрипт», строки карты с
-# фазой спавнз не берёт). Швы: spawn -> team player -> select -> wisdom -> use_object.
+# фазой, которых умеет ставить spawnz. Швы: spawn -> team player -> select -> wisdom ->
+# teleport -> клик-тракт.
 #
-# ⭐ KDR-79 (разведка 2026-09-05): приёмка НЕ переводится в режим взлома (H) --
-# оригинал так НЕ делает: клик в hack-режиме обслуживает ТОЛЬКО сущности
-# ([ДИЗ 0x562040]: под курсором не сущность -> gf_no_ent_4_hack «Нельзя взломать»),
-# контейнер вскрывается ОБЫЧНЫМ использованием ([ДИЗ 0x5663A0]: объект под курсором
-# спрашивается первым, сущность -- второй). Отказ hack-клика по банкомату закреплён
-# юнит-тестом a_hack_mode_click_on_the_atm_is_refused_like_the_original; оконный
-# вход -- клик «можно использовать» (курсор KDR-79 добирает объект по гексу
-# размещения) и клавиша U.
+# ⭐ KDR-79: приёмка НЕ переводится в режим взлома (H) -- оригинал так НЕ делает: клик
+# в hack-режиме обслуживает ТОЛЬКО сущности ([ДИЗ 0x562040]), контейнер вскрывается
+# ОБЫЧНЫМ использованием ([ДИЗ 0x5663A0]). Отказ hack-клика закреплён юнит-тестом
+# a_hack_mode_click_on_the_atm_is_refused_like_the_original.
 
 launch -level china_town -rngseed 7 -nointro
 wait screen game timeout 1800
+# Вступительный диалог карты держит экран: закрываем, пока он не выскочил посреди окна.
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
 sandbox spawn stormtrooper_2 4000
 sandbox team stormtrooper_2 player
 sandbox select stormtrooper_2
-sandbox wisdom stormtrooper_2 60
 # 60 == порог: нужно СТРОГО больше (sub_566F50: cmp wisdom, threshold; jle fail).
 # Отказ проверяем юнит-тестом logic_container_use; здесь сразу успешный случай.
 sandbox wisdom stormtrooper_2 61
-# ⭐ KDR-79: вскрытие ПОЛНЫМ клик-трактом — курсор на гекс банкомата, кадровая цепочка
-# обязана выбрать Use-менеджер (до KDR-79 курсор над незарегистрированным в .grid
-# контейнером давал Move, и клик уходил в ходьбу), затем тактический клик.
+sandbox teleport stormtrooper_2 2652
+# Вскрытие ПОЛНЫМ клик-трактом: подход 1 гекс, окно по прибытии.
 click object BMachine
-expect ground money(1000) count>=1
+wait until trace has walk_end within 900 ticks timeout 1000
+expect screen InventoryScreen timeout 300
+expect box money(1000) count>=1
+expect ground money(1000) count==0
 expect message вскрыто
-# Повторное вскрытие: гейт уже использованное пропускает без броска, но хранилище
-# потреблено -- дубликата нет.
+# Повторное вскрытие: гейт «уже использованное» проходит без броска, хранилище
+# потреблено -- окно показывает ОСТАТОК, дубликата на полке нет.
+press Escape
+expect screen game
 sandbox use_object BMachine
-expect ground money(1000) count==1
+expect screen InventoryScreen timeout 300
+expect box money(1000) count==1
+expect ground money(1000) count==0
+press Escape
+expect screen game
 dump trace tail 8

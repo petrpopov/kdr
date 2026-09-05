@@ -1009,6 +1009,29 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 )
             }
         }
+        SandboxCmd::TakeFromBox(name) => {
+            // ⭐ KDR-86: подъём первого предмета полки окна-хранилища. Актёр — названное
+            // тело (не обязательно выделенное): рюкзак, куда падает вещь, и есть смысл
+            // параметра.
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            let taken = game.debug_take_from_box(number);
+            host.tick_frame();
+            if taken {
+                (
+                    true,
+                    format!("`{name}` забрал первый предмет полки окна-хранилища"),
+                )
+            } else {
+                (
+                    false,
+                    "подъём не состоялся: полка пуста, окна нет, телу некуда класть или \
+                     ввод заперт -- см. stderr"
+                        .to_owned(),
+                )
+            }
+        }
         SandboxCmd::Hack { target } => {
             let Some(number) = host_snapshot_number(game, target) else {
                 return (false, format!("тело под `{target}` не найдено"));
@@ -1243,6 +1266,7 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Held(HeldWant::Something) => "held".to_owned(),
         Cond::Held(HeldWant::Contains(substring)) => format!("held {substring}"),
         Cond::Ground { substring, .. } => format!("ground {substring} …"),
+        Cond::Box { substring, .. } => format!("box {substring} …"),
         Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
         Cond::GameEnded {
             raised: true,

@@ -18,7 +18,6 @@ mod shipped_corpus;
 
 use kdgame::level::document::LevelDocument;
 use kdgame::level::scene::GameScene;
-use kdgame::logic::carried;
 use kdgame::logic::hex::world_to_hex_coords;
 use kdgame::logic::objects::LevelObjects;
 use kdgame::logic::registry::TEAM_PLAYER_SQUAD;
@@ -85,13 +84,6 @@ fn named_placement<'a>(
             key.eq_ignore_ascii_case("Name") && value.eq_ignore_ascii_case(name)
         })
     })
-}
-
-/// Сворачивание мировой позиции в ключ клетки — та же формула `world_to_hex_coords`,
-/// которой подъём с земли ([`GameScene::pick_up_from_ground`]) сравнивает «та же клетка».
-fn hex_of(position: [f32; 3]) -> usize {
-    let (gx, gy) = world_to_hex_coords(position[0], position[1]);
-    usize::try_from(i64::from(gy) * 10_000 + i64::from(gx)).unwrap_or(usize::MAX)
 }
 
 /// T1 (данные, весь корпус): у контейнера «use + storage wisdom(N) без usewisdom»
@@ -183,8 +175,8 @@ fn china_towns_bmachine_and_safe_carry_their_authored_thresholds() {
 }
 
 /// T2 (поведение, живая china_town): хакер у банкомата — гейт по wisdom(60), содержимое
-/// money1000 на гексе банкомата, опыт +100; вторая попытка ничего не добавляет;
-/// мудрость ровно 60 (порог не достигнут) — отказ и пусто.
+/// money1000 НА ПОЛКЕ ОКНА (KDR-86: пол ничего не получает), опыт +100; вторая попытка
+/// ничего не добавляет; мудрость ровно 60 (порог не достигнут) — отказ и пусто.
 #[test]
 fn hacking_china_towns_bmachine_yields_its_contents_once() {
     let Some(assets) = assets() else { return };
@@ -193,18 +185,19 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
     let document = LevelDocument::parse("china_town", &bytes).expect("china_town разбирается");
     let atm_placement = named_placement(&document, "BMachine").expect("BMachine на карте");
     let atm_grid_hex = placement_hex(atm_placement);
-    let atm_fold = hex_of([
-        atm_placement.world.0[12],
-        atm_placement.world.0[13],
-        atm_placement.world.0[14],
-    ]);
     let mut scene = GameScene::load(assets, "china_town").expect("china_town грузится");
 
     // Актёр: тело с текущей карты, переведённое в отряд игрока, -- те же швы, что у
     // сценариев харнесса (spawn/team/select/wisdom). `stormtrooper_2` -- единственные
     // ЛЮДИ china_town с пустой фазой, которых умеет ставить spawnz (spawnz ставит только
     // строки без фазы; homeless-строки карты все с фазой -- потому не годятся).
-    let hacker = scene.debug_spawn_at("stormtrooper_2", atm_grid_hex);
+    //
+    // ⭐ KDR-85: боец встаёт на уличную клетку 2651 ВПЛОТНУЮ к банкомату, а не на его
+    // гекс: 2744 заперт со всех шести рёбер («киоск», замер в
+    // docs/audit/2026-09-05-kdr85-kdr86-container-approach-storebox.md), и подход
+    // из кармана невозможен.
+    const ATM_ADJACENT_HEX: usize = 2651;
+    let hacker = scene.debug_spawn_at("stormtrooper_2", ATM_ADJACENT_HEX);
     assert_ne!(hacker, 0, "актёр заспавнился");
     assert!(scene.debug_set_body_team(hacker, TEAM_PLAYER_SQUAD));
     assert!(scene.debug_select(hacker), "свой боец выбирается");
@@ -214,19 +207,23 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
     // Отказ при недостаточной мудрости: 60 == порог, нужно СТРОГО больше (sub_566F50).
     scene.debug_set_wisdom(hacker, 60);
     scene.debug_set_cursor_hex(Some(atm_grid_hex));
-    let drops_on_atm_hex = |scene: &GameScene| {
+    let shelf_money = |scene: &GameScene| {
         scene
-            .debug_world_drops()
+            .debug_storebox_items()
             .iter()
-            .filter(|(_, ground)| hex_of(ground.position) == atm_fold)
+            .filter(|description| description.as_str() == "money(1000)")
             .count()
     };
-    assert_eq!(drops_on_atm_hex(&scene), 0, "до взлома гекс пуст");
+    assert_eq!(shelf_money(&scene), 0, "до взлома полка пуста");
     assert!(
         !scene.debug_use_at_cursor(),
         "мудрость 60 против порога 60 -- гейт отказывает (sub_566F50)"
     );
-    assert_eq!(drops_on_atm_hex(&scene), 0, "отказ не высыпает содержимое");
+    assert_eq!(shelf_money(&scene), 0, "отказ не открывает хранилище");
+    assert!(
+        scene.debug_ground_descriptions().is_empty(),
+        "отказ ничего не высыпает"
+    );
 
     // Успех: мудрость строго больше порога.
     let experience_before = scene
@@ -240,14 +237,12 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
         "мудрость 61 против порога 60 -- вскрыто"
     );
 
-    // Содержимое: money1000 лежит на гексе банкомата.
-    let dropped = scene
-        .debug_world_drops()
-        .iter()
-        .filter(|(_, ground)| hex_of(ground.position) == atm_fold)
-        .filter(|(_, ground)| matches!(ground.item, carried::Carried::Money(Some(1000))))
-        .count();
-    assert_eq!(dropped, 1, "money1000 высыпано на гекс банкомата");
+    // Содержимое: money1000 лежит НА ПОЛКЕ ОКНА (KDR-86), пол пуст.
+    assert_eq!(shelf_money(&scene), 1, "money1000 на полке окна-хранилища");
+    assert!(
+        scene.debug_ground_descriptions().is_empty(),
+        "пол ничего не получает -- окно заменяет высыпание"
+    );
 
     // Опыт: storage experience(100) -- актёру.
     let experience_after = scene
@@ -260,8 +255,9 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
         "storage experience(100) начислен актёру"
     );
 
-    // Вторая попытка: гейт проходит (already used), но содержимое уже высыпано.
+    // Вторая попытка: гейт проходит (already used), окно показывает остаток, дублей нет.
     scene.debug_set_cursor_hex(Some(atm_grid_hex));
     assert!(scene.debug_use_at_cursor());
-    assert_eq!(drops_on_atm_hex(&scene), 1, "повторный взлом не дублирует");
+    assert_eq!(shelf_money(&scene), 1, "повторный взлом не дублирует");
+    assert!(scene.debug_ground_descriptions().is_empty());
 }
