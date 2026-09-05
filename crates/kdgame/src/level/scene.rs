@@ -1722,10 +1722,12 @@ struct ActiveShot {
     trace_effect: String,
     /// `weapons.txt`'s `shot_sound`/`autoshot_sound`, picked by [`Self::fire_mode`] at the factory.
     shot_sound: String,
-    /// `CameramanImp` slot 7's answer for this activity -- see [`ActiveMovement::camera_follows`].
-    /// The original only points the camera at a shot once bit `4` of the activity's flags is up,
-    /// i.e. once a bullet has actually left the barrel.
-    camera_follows: bool,
+    /// ⭐ KDR-84: кого смотрит камера, пока идёт выстрел — ответ `CameramanImp` слота 7
+    /// (`sub_52AD60`, [`Self::shot_camera_watched`]). Обычно это ЦЕЛЬ выстрела; `None` — слот
+    /// ответил `nullptr` (гейт маски либо shoot-чекбоксы), и выстрел играется за кадром.
+    /// Старое поле `camera_follows: bool` не различало «камера едет» от «на кого едет» — ровно
+    /// это и было дефектом KDR-84.
+    watched: Option<usize>,
 }
 
 /// M8 блок 3: чем кончилась попытка подобрать предмет с земли
@@ -15274,6 +15276,18 @@ impl GameScene {
         self.hidden_movement_checkboxes = checkboxes;
     }
 
+    /// ⭐ KDR-84 test seam: поставить МАСКУ КАМЕРЫ (`this+4` камермена) немедленно.
+    ///
+    /// Существует потому, что настоящий писатель маски — конфигуратор скрытых перемещений —
+    /// работает только на смене хода: ход компьютера ставит слово чекбоксов (база 255), ход
+    /// игрока — 0. Проверке слота 7 нужна маска чужого хода БЕЗ прокрутки хода: иначе первым
+    /// выстрелом оказался бы чей-то из настоящего обхода ИИ, и мерить было бы нечего.
+    /// Адресов оригинала здесь нарочно нет — они стоят у конфигуратора и у
+    /// [`Self::pump_turn_ring`] (и в спеке KDR-84).
+    pub fn debug_set_camera_mask(&mut self, mask: hidden_movement::CameraMask) {
+        self.camera_mask = mask;
+    }
+
     /// ⭐ `R4e` test/capture seam: завести настоящий поворот через [`Self::queue_rotation`], тем же
     /// путём, каким его заводит ИИ перед выстрелом, — без подбора цели и без хода стороны.
     ///
@@ -15331,6 +15345,62 @@ impl GameScene {
             hidden_movement::Slot::Move,
             self.hidden_movement_candidate(body),
         )
+    }
+
+    /// ⭐ KDR-84: КОГО смотрит камера на выстреле — `CameramanImp` слот 7, `sub_52AD60`, целиком.
+    ///
+    /// Это НЕ ходовый вопрос [`Self::shows_move_of`] (слот 3): у выстрела свой слот и своё правило.
+    /// Его зовёт фабрика выстрела `sub_5AE2E0` (`v17 = slot7(стрелок, цель)`), а ответ — take на
+    /// выбранное тело или `nullptr` — едет в `ShootActivity` (`sub_5BBA80`, поле `+16`).
+    ///
+    /// ```text
+    /// watched = цель, если она есть и жива; иначе стрелок (если он не «тип 4»)
+    /// if (стрелок типа 4 и с оружием)  ⇒ камера на СТРЕЛКА, маску не спрашиваем
+    /// else if (маска & 0x4) {                        ; SHOT_GATE -- бит из базы 255
+    ///     if (team(watched) != team(стрелок))  ⇒ камера на watched   ; ЧУЖОЙ -- всегда
+    ///     else if (shoot-матчер sub_5285A0 по стрелку) ⇒ камера на watched
+    /// }
+    /// else ⇒ nullptr
+    /// ```
+    ///
+    /// * «тип 4» — всегда показываемая сущность; кандидат порта такой не даёт
+    ///   ([`Self::hidden_movement_candidate`] классифицирует по стороне), ветка держится ради
+    ///   структуры. Оружейная половина условия оригинала на этом пути верна всегда: без оружия
+    ///   фабрика не стреляет.
+    /// * «своя команда» — сравнение ИДЕНТИФИКАТОРОВ команды (`sub_59C750` = `*(this+1)`), то есть
+    ///   строк [`PopulationPlacement::team`], а НЕ сторон: два разных враждебных игроку отряда
+    ///   показывают стрельбу друг в друга безусловно.
+    /// * Гейт `0x4` входит в базу 255 (`sub_50DC20`), поэтому на чужом ходу выстрел по отряду
+    ///   показывается ВСЕГДА, даже при выключенных чекбоксах; на ходу игрока маска 0
+    ///   (`sub_5104A0`) — не показывается ничего.
+    #[must_use]
+    fn shot_camera_watched(&self, shooter: usize, target: Option<usize>) -> Option<usize> {
+        let shooter_always_shown = matches!(
+            self.hidden_movement_candidate(shooter),
+            hidden_movement::Candidate::AlwaysShown
+        );
+        let watched = match target {
+            Some(index) if self.try_body(index).is_some() => Some(index),
+            _ if !shooter_always_shown => Some(shooter),
+            _ => None,
+        };
+        if shooter_always_shown {
+            return Some(shooter);
+        }
+        if self.camera_mask.0 & hidden_movement::SHOT_GATE == 0 {
+            return None;
+        }
+        let watched = watched?;
+        let same_team = match (self.try_body(watched), self.try_body(shooter)) {
+            (Some(watched), Some(shooter)) => watched.team == shooter.team,
+            _ => true,
+        };
+        if !same_team {
+            return Some(watched);
+        }
+        self.camera_mask
+            .matches_shoot(self.hidden_movement_candidate(shooter))
+            .then_some(watched)
     }
 
     /// M8.1: an AI body walks a route. It is walked at NORMAL SPEED whether or not the mask shows
@@ -16005,12 +16075,13 @@ impl GameScene {
             };
             return self.throw_between(shooter_index, aim);
         }
-        // `CameramanImp` slot 7 (`sub_5AE2E0` takes the focus from a DIFFERENT slot than the move
-        // path's `sub_5AD870` does). Asked here, before any field borrow, because it reads `&self`
-        // as a whole.
-        let camera_follows = self.shows_move_of(shooter_index);
-        if camera_follows {
-            self.look_at_shown_activity(shooter_index);
+        // ⭐ KDR-84: вопрос камеры выстрела — слот 7 `sub_52AD60` ([`Self::shot_camera_watched`]),
+        // НЕ ходовый `shows_move_of` (слот 3), как здесь было до 2026-09-05: у оригинала фабрика
+        // выстрела `sub_5AE2E0` зовёт именно слот 7 и с ПАРОЙ (стрелок, цель). Спрашивается до
+        // любых заимствований полей, потому что читает `&self` как целое.
+        let watched = self.shot_camera_watched(shooter_index, Some(target_index));
+        if let Some(watched) = watched {
+            self.look_at_shown_activity(watched);
         }
         // ⭐ Заимствование по частям ([`Self::body_of`]): ниже из этой же сцены берутся таблицы
         // предметов, трасса мира и генератор — целиком её занять здесь нельзя.
@@ -16206,7 +16277,11 @@ impl GameScene {
             formula.cone_angle_degrees,
             formula.accuracy_falloff,
             pull.mp_spent,
-            if camera_follows { "follows" } else { "hidden" },
+            if watched.is_some() {
+                "follows"
+            } else {
+                "hidden"
+            },
         );
         // `sub_5BBA80`: state 5, deadline 0, the manager loaded. Replacing whatever was in the slot
         // is what the state bodies do (`crate::logic::activity::ActivitySlot::queue`).
@@ -16219,7 +16294,7 @@ impl GameScene {
             hit_effect,
             trace_effect,
             shot_sound,
-            camera_follows,
+            watched,
         });
         // ⭐ Телеметрия headless-прогона: выстрел НАЧАЛСЯ.
         self.note_trace(
@@ -16267,10 +16342,11 @@ impl GameScene {
             );
             return false;
         }
-        // `CameramanImp` slot 7, asked before any field borrow -- as in `Self::fire_between`.
-        let camera_follows = self.shows_move_of(shooter_index);
-        if camera_follows {
-            self.look_at_shown_activity(shooter_index);
+        // ⭐ KDR-84: тот же слот 7, что и у [`Self::fire_between`], но с целя-тела НЕТ
+        // (`sub_5B71F0` строит дескриптор из своего же id): watched = стрелок.
+        let watched = self.shot_camera_watched(shooter_index, None);
+        if let Some(watched) = watched {
+            self.look_at_shown_activity(watched);
         }
         let Some(shooter_body) = self.try_body(shooter_index) else {
             // `"bad entity"` (`0x697B94`).
@@ -16382,7 +16458,11 @@ impl GameScene {
             aim[0],
             aim[1],
             aim[2],
-            if camera_follows { "follows" } else { "hidden" },
+            if watched.is_some() {
+                "follows"
+            } else {
+                "hidden"
+            },
         );
         self.active_shot = Some(ActiveShot {
             activity: shoot_activity::ShootActivity::new_at_point(shooter_index, aim, rounds_spent),
@@ -16393,7 +16473,7 @@ impl GameScene {
             hit_effect,
             trace_effect,
             shot_sound,
-            camera_follows,
+            watched,
         });
         // ⭐ Телеметрия headless-прогона: выстрел в ТОЧКУ — цели-тела нет.
         self.note_trace(
@@ -16520,7 +16600,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: SHOT DONE {shooter} -> {target:?} (camera={}, {} fired)",
             self.level_name,
-            if shot.camera_follows {
+            if shot.watched.is_some() {
                 "follows"
             } else {
                 "hidden"
@@ -22494,6 +22574,12 @@ impl GameScene {
     /// the camera then does is the take's own tick (`sub_52AA30`) — see
     /// [`crate::logic::camera_take`] for the whole chain and its disassembly.
     ///
+    /// ⭐ KDR-84: so does the SHOT path — slot 7 (`sub_52AD60`) builds the SAME take
+    /// (`sub_524C30(new, watched, 0)`) on the watched body and hands it to the `ShootActivity`
+    /// (`sub_5BBA80`, field `+16`). Only the DECISION differs
+    /// ([`Self::shot_camera_watched`]); the object and its ride are shared, which is why both
+    /// callers come here.
+    ///
     /// 🔴 **This replaces a doc comment that was wrong in two ways, both corrected 2026-08-13:**
     ///
     /// 1. It described `sub_5B8B80` — `ShockBehaviour`'s slot 2 ([ДАН] `vtables.tsv`:
@@ -22585,7 +22671,8 @@ impl GameScene {
             }
         }
         if let Some(shot) = self.active_shot.as_ref() {
-            if shot.activity.shooter == body && shot.camera_follows {
+            // ⭐ KDR-84: выстрел едет за WATCHED (обычно цель), не за стрелком -- слот 7.
+            if shot.watched == Some(body) {
                 return standing();
             }
         }
