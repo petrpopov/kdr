@@ -940,6 +940,33 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 (false, format!("тела #{number} (`{name}`) нет в реестре"))
             }
         }
+        SandboxCmd::UseObject(name) => {
+            // Актёр — кто выделен (`debug_use_object` читает выделение), тот же порядок,
+            // что у `sandbox hack`.
+            if game.selected().is_none() {
+                return (
+                    false,
+                    "никто не выделен -- перед `sandbox use_object` нужен `sandbox select <имя>`"
+                        .to_owned(),
+                );
+            }
+            let eaten = game.debug_use_object(name);
+            host.tick_frame();
+            if eaten {
+                (
+                    true,
+                    format!("использование объекта `{name}` исполнено выделенным бойцом"),
+                )
+            } else {
+                (
+                    false,
+                    format!(
+                        "использование `{name}` не состоялось (нет объекта на гексе / гейт -- \
+                         см. stderr)"
+                    ),
+                )
+            }
+        }
         SandboxCmd::Hack { target } => {
             let Some(number) = host_snapshot_number(game, target) else {
                 return (false, format!("тело под `{target}` не найдено"));
@@ -1089,6 +1116,7 @@ fn cond_text(cond: &Cond) -> String {
         Cond::ExitQuestion { raised: false } => "exit_question no".to_owned(),
         Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
         Cond::Consistent => "consistent".to_owned(),
+        Cond::Ground { substring, .. } => format!("ground {substring} …"),
         Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
         Cond::GameEnded {
             raised: true,

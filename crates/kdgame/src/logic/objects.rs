@@ -76,8 +76,10 @@ pub struct LevelObject {
     pub use_label: Option<String>,
     /// `usekey` — the key item that opens it.
     pub use_key: Option<String>,
-    /// `usewisdom` — the skill threshold for hacking it open; `0` when unset **and the object
-    /// names no key**, `150` when it names one (see [`LevelObject::from_placement`]).
+    /// `usewisdom` — the skill threshold for hacking it open; `0` when neither key nor
+    /// `storage` authors one **and the object names no key**, `150` when it names one without a
+    /// threshold (see [`LevelObject::from_placement`]). A `storage=` value's own `wisdom(N)`
+    /// lands in the same record field, so a container's threshold usually comes from there.
     pub use_wisdom: i32,
     /// `storage` — container contents and capacity.
     pub storage: Option<StorageSpec>,
@@ -143,6 +145,17 @@ impl LevelObject {
         let authored_wisdom = property("usewisdom")
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
+        // ⭐ KDR-76 (а): the `storage=` value's own `wisdom(N)` lands in the SAME record field
+        // `usewisdom` writes — `sub_42ADC0` stores it at `[edi+0xb0]` (`0x42AE80`), the exact
+        // offset `ReadVars`' `usewisdom` arm writes and whose tail (`0x42BDC7`) then raises to
+        // [`KEY_ONLY_WISDOM`] for keyed objects. Every shipped safe/ATM authors its threshold
+        // this way; no shipped object carries both keys (measured), so "key wins" is exact.
+        let storage = property("storage").map(StorageSpec::parse);
+        let threshold = if authored_wisdom != 0 {
+            authored_wisdom
+        } else {
+            storage.as_ref().map_or(0, |storage| storage.wisdom)
+        };
         let locked_by_key = use_key.as_deref().is_some_and(|key| !key.is_empty());
 
         LevelObject {
@@ -150,13 +163,13 @@ impl LevelObject {
             mesh_name: property("name").unwrap_or_default().to_owned(),
             floor: property("floor").and_then(|value| value.parse().ok()),
             use_label: property("use").map(str::to_owned),
-            use_wisdom: if authored_wisdom == 0 && locked_by_key {
+            use_wisdom: if threshold == 0 && locked_by_key {
                 KEY_ONLY_WISDOM
             } else {
-                authored_wisdom
+                threshold
             },
             use_key,
-            storage: property("storage").map(StorageSpec::parse),
+            storage,
             database: property("database").map(DatabaseSpec::parse),
             hitpoints: property("hitpoints").and_then(|value| value.parse().ok()),
             // `crashtype` is not a typo the port tolerates — `DynObjectOldData::ReadVars` checks
@@ -224,8 +237,44 @@ impl LevelObjects {
             .filter(move |object| object.name.eq_ignore_ascii_case(name))
     }
 
+    /// ⭐ KDR-76: имя используемого объекта, РАЗМЕЩЕНИЕ которого стоит на гексе `(x, y)`, —
+    /// замена пикинга луча по мешу, которым оригинал находит объекты, не упомянутые в реестре
+    /// проходимости `.grid` (банкомат `BMachine` на china_town). Реестр (`DoorCells`) остаётся
+    /// первым источником: у зарегистрированных объектов гексы заперты, и волна к ним подводит
+    /// игрока. Первое размещение с `use` на этом гексе побеждает — то же «первая запись»,
+    /// что и у [`Self::by_name`].
+    #[must_use]
+    pub fn usable_on_hex(&self, x: i32, y: i32) -> Option<String> {
+        self.objects
+            .iter()
+            .filter(|object| object.use_label.is_some())
+            .find(|object| {
+                let (gx, gy) =
+                    super::hex::world_to_hex_coords(object.world.0[12], object.world.0[13]);
+                gx == x && gy == y
+            })
+            .map(|object| object.name.clone())
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &LevelObject> {
         self.objects.iter()
+    }
+
+    /// ⭐ KDR-76 (б): потребить хранилище объекта — вернуть `(имя набора, опыт)` и опустошить
+    /// его `storage`, чтобы повторное использование ничего не высыпало (у оригинала окно
+    /// `sub_5729A0` переоткрывается, но незабранного после полного высыпания нет). `None` —
+    /// объект с этим именем не контейнер или уже потреблён.
+    ///
+    /// Первая запись имени побеждает — то же правило «первой записи», что и у чтения
+    /// `use`/`usewisdom` в сцене.
+    pub fn take_container(&mut self, name: &str) -> Option<(String, i32)> {
+        let storage = self
+            .objects
+            .iter_mut()
+            .find(|object| object.name.eq_ignore_ascii_case(name) && object.is_container())?
+            .storage
+            .take()?;
+        Some((storage.items, storage.experience))
     }
 
     #[must_use]
@@ -330,6 +379,72 @@ mod tests {
         assert!(object.is_container());
         // A container is not automatically usable: that takes a `use` caption.
         assert!(!object.is_usable());
+    }
+
+    #[test]
+    fn a_containers_threshold_comes_from_its_storage_wisdom() {
+        // ⭐ KDR-76 (а) — china_town `Safe_06` дословно: use=uo_safe,
+        // storage=wisdom(20), items(penta2_normal), weight(100), experience(100).
+        let object = LevelObject::from_placement(&placement(&[
+            ("Name", "Safe_06"),
+            ("use", "uo_safe"),
+            (
+                "storage",
+                "wisdom(20), items(penta2_normal), weight(100), experience(100)",
+            ),
+        ]));
+        assert_eq!(object.use_wisdom, 20);
+        assert_eq!(object.crush_type, CrushType::None);
+    }
+
+    #[test]
+    fn an_authored_usewisdom_still_wins_over_storage() {
+        // Ключа `usewisdom` вместе со `storage` в корпусе нет, но оба писателя пишут
+        // одно поле +0xb0, и последний прочитанный побеждает; порядок итерации свойств
+        // ключ/значение держит «usewisdom позже storage» за автором карты.
+        let object = LevelObject::from_placement(&placement(&[
+            ("storage", "wisdom(20), items(money7)"),
+            ("use", "uo_automat"),
+            ("usewisdom", "90"),
+        ]));
+        assert_eq!(object.use_wisdom, 90);
+    }
+
+    #[test]
+    fn a_keyed_container_without_threshold_is_still_key_only() {
+        // Подъём до 150 стоит в хвосте ReadVars, ПОСЛЕ разбора storage, -- значит,
+        // действует и на порог, взятый из storage.
+        let object = LevelObject::from_placement(&placement(&[
+            ("Name", "box"),
+            ("use", "uo_storagebox"),
+            ("usekey", "picklock"),
+            ("storage", "wisdom(0), items(army_box_1), weight(30)"),
+        ]));
+        assert_eq!(object.use_wisdom, KEY_ONLY_WISDOM);
+    }
+
+    #[test]
+    fn take_container_consumes_the_storage_once() {
+        let mut objects = LevelObjects {
+            objects: vec![LevelObject::from_placement(&placement(&[
+                ("Name", "BMachine"),
+                ("use", "uo_old_bank"),
+                (
+                    "storage",
+                    "wisdom(60), items(money1000),weight(0), experience(100)",
+                ),
+            ]))],
+        };
+        assert_eq!(
+            objects.take_container("bmachine"),
+            Some(("money1000".to_owned(), 100)),
+            "первое вскрытие отдаёт набор и опыт"
+        );
+        assert_eq!(
+            objects.take_container("bmachine"),
+            None,
+            "повторное -- хранилище уже пусто"
+        );
     }
 
     #[test]
