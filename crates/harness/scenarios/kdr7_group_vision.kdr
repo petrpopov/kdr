@@ -17,4 +17,8 @@ wait until bodies where subteam=police target!=none timeout 1200
 expect bodies where subteam=police target!=none
 wait until trace has shot_start actor~police distinct>=3 timeout 1200
 expect trace has shot_start actor~police distinct>=3
+# ⭐ KDR-84: камера выстрела (CameramanImp слот 7, sub_52AD60) едет на ЦЕЛЬ — на aaron, по
+# которому стреляет полиция, — а не на стрелка, и не остаётся на месте. На шипнутых умолчаниях
+# ветка «своя команда» (у обоих слово команды enemy) проходит по shoot-биту 0x200.
+expect camera flying to body aaron
 dump trace tail 12
