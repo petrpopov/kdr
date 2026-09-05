@@ -1161,6 +1161,16 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Message(sub) => format!("message {sub}"),
         Cond::Turn(side) => format!("turn {side}"),
         Cond::Level(name) => format!("level {name}"),
+        Cond::Door { name, open, moving } => {
+            let state = if let Some(want) = open {
+                if *want { "open" } else { "shut" }
+            } else if let Some(want) = moving {
+                if *want { "moving" } else { "moving no" }
+            } else {
+                unreachable!("условие door обязано нести open/shut или moving");
+            };
+            format!("door {name} {state}")
+        }
         Cond::ExitQuestion { raised: false } => "exit_question no".to_owned(),
         Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
         Cond::BringQuestion { raised: false } => "bring_question no".to_owned(),

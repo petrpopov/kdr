@@ -229,6 +229,38 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        // ⭐ KDR-90: `door <имя> <open|shut|moving> [no]`.
+        Cond::Door {
+            name,
+            open,
+            moving,
+        } => match host.game().map(|game| game.debug_door_state(name)) {
+            Some(Some((door_open, door_moving))) => {
+                if let Some(want) = open {
+                    if door_open != *want {
+                        return Verdict::Fail(format!(
+                            "дверь {name:?} {}, сценарий ждёт {}",
+                            if door_open { "открыта" } else { "закрыта" },
+                            if *want { "открытую" } else { "закрытую" }
+                        ));
+                    }
+                }
+                if let Some(want) = moving {
+                    if door_moving != *want {
+                        return Verdict::Fail(if *want {
+                            format!("дверь {name:?} не едет — окно движения не открыто")
+                        } else {
+                            format!("дверь {name:?} всё ещё едет — окно движения не закрылось")
+                        });
+                    }
+                }
+                Verdict::Pass
+            }
+            Some(None) => {
+                Verdict::Fail(format!("двери {name:?} нет в дверном реестре этой карты"))
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         Cond::ExitQuestion { raised } => match host.game() {
             Some(game) => {
                 let pending = game.debug_exit_question_pending();

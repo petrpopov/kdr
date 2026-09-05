@@ -77,6 +77,13 @@ pub const OPEN_COST: i32 = 0;
 /// wall to the pathfinder in the same breath.
 pub const SHUT_COST: i32 = 100;
 
+/// ⭐ KDR-90: хвост возврата `DoorProperty::Toggle`/`SetOpen` — «пять кадров запаса» после
+/// того, как все детали доехали. [ДИЗ] `0x4267DB addss xmm0, [0x6833c0]` в `sub_426740`
+/// (и тот же шаг в `sub_426670`); [ДАН] по адресу `0x6833C0` лежит `cd cc 4c 3e` =
+/// `0.20000000298`. Полный дедлайн = `t + max(длительность_детали × |Δфазы|) + 0.2`
+/// (`docs/audit/recon-door-animation.md` §2.1).
+pub const MOVE_TAIL_SECONDS: f32 = 0.2;
+
 /// The unresolved parts of the door mechanism, spelled out so a reader of this module does not
 /// have to infer them from what is missing. Referenced by the module doc.
 pub const LIMITS: &[&str] = &[
@@ -84,10 +91,15 @@ pub const LIMITS: &[&str] = &[
      five str_res lines go to the log (no HUD before M8) and events 0x30/0x31 are not played",
     "when the 'already used' set is written: the original's writer is sub_56FE80 and its caller is \
      unknown, so Doors::mark_used fires on a successful gate pass -- see its own doc",
-    "how long a door takes to open: Entity::Toggle returns the animation deadline (max blend over \
-     the joints, sub_426B50) and UseActivity waits for it; this port has no use activity to wait",
-    "Entity::SetOpen (slot 4) is deliberately absent -- its only caller is the save/load loop \
-     sub_57A810 and this port has no saves",
+    "the door does not VISIBLY move and its phase is not tracked: the per-part keyframe tracks \
+     are parsed only down to the duration (ObjectPlacement::anim_seconds), the per-frame phase \
+     advance (sub_427EE0) and the part transform are the render pipeline the port does not have; \
+     the move window is therefore clip_seconds + 0.2 with the phase delta fixed at 1 (an upper \
+     bound -- the original re-toggles a half-open door faster); who WAITS on the window is in \
+     place for the script act (Timing::Door) but not for the click (UseActivity, M8)",
+    "Entity::SetOpen (slot 4) as a SAVE channel is deliberately absent -- its only save-path \
+     caller is the save/load loop sub_57A810 and this port has no saves; the runtime script path \
+     (PoL::DoorAct) is reproduced by Doors::set_open",
     "the open-path room-id guard in sub_437170 (the parsed .grid has no room id)",
     "the per-object 'a blast may not break this' bit (+401, from object data byte +24 & 0x80)",
 ];
@@ -224,7 +236,10 @@ pub fn write_edges(grid: &mut Grid, cells: &[(usize, usize)], open: bool) {
 
 /// One usable object's runtime state — the fields of the owner class `off_6836D4` that the door
 /// path actually reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// ⭐ KDR-90: без `Eq` — `clip_seconds`/`moving_until` это `f32` (секунды из дорожек и
+/// игровой момент), сравнивать их на точное равенство никто не обязан.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Door {
     /// `+8` of the owner, the key both cell registries are looked up by.
     pub name: String,
@@ -233,6 +248,19 @@ pub struct Door {
     /// The owner's `+400`: the persistent "has been forced" flag. `sub_4368E0` refuses to fire
     /// twice by testing it, and sets it on the way out; it is also what a save restores.
     pub forced: bool,
+    /// ⭐ KDR-90: длительность клипа этой двери в секундах — максимум по деталям имени
+    /// времени последнего ключа дорожки (`sub_4369A0`); дорожки лежат в записи объекта
+    /// `.mllev` ([ДАН], прибавка 2026-09-05 в `docs/audit/recon-door-animation.md`:
+    /// `u32 nTrans; nTrans×{t,xyz}; u32 nAngles; nAngles×{t,quat}`; `Door_02` = 3.3333 с).
+    /// Пишет сцена при загрузке; `0.0` — данных нет (порт тогда едет только хвостовые
+    /// [`MOVE_TAIL_SECONDS`]).
+    pub clip_seconds: f32,
+    /// ⭐ KDR-90: игровой момент, до которого дверь «едет» — дедлайн, который оригинал
+    /// возвращает из `DoorProperty::Toggle`/`SetOpen` и кладёт в `UseActivity+0x18`
+    /// (`sub_5BB470`, [ДИЗ 0x5BB4CF]) и в `PoL::DoorAct+24` (`0x62FFA0`). `0.0` — дверь не
+    /// двигали. Пока часы меньше дедлайна, [`Doors::moving`] отвечает «едет» — ровно как
+    /// `UseActivity` отвечает «занят», пока `deadline > game_time`.
+    pub moving_until: f32,
 }
 
 /// Every door of one level, plus the cells each of them governs.
@@ -277,6 +305,8 @@ impl Doors {
                         name: name.to_owned(),
                         open: false,
                         forced: false,
+                        clip_seconds: 0.0,
+                        moving_until: 0.0,
                     },
                 )
             })
@@ -339,6 +369,26 @@ impl Doors {
     pub fn is_empty(&self) -> bool {
         self.doors.is_empty()
     }
+    /// ⭐ KDR-90: запомнить за именем наибольшую из длительностей клипа. Детали одной двери
+    /// — это несколько placements с одним `Name`, у каждой своя дорожка; оригинал берёт
+    /// МАКСИМУМ по деталям (`sub_426740`: `cmovbe` в цикле), поэтому и здесь `max`.
+    /// Имена вне реестра молча игнорируются: не дверь — не едет.
+    pub fn max_clip_seconds(&mut self, name: &str, seconds: f32) {
+        if let Some(door) = self.doors.get_mut(&name.to_ascii_lowercase()) {
+            door.clip_seconds = door.clip_seconds.max(seconds);
+        }
+    }
+
+    /// ⭐ KDR-90: «дверь едет» — часы ещё не дошли до дедлайна. Ровно предикат
+    /// `UseActivity::Update` (`sub_5BB470`): занят, пока `deadline > game_time`, —
+    /// в самый момент дедлайна уже свободен.
+    #[must_use]
+    pub fn moving(&self, name: &str, now: f32) -> bool {
+        self.doors
+            .get(&name.to_ascii_lowercase())
+            .is_some_and(|door| now < door.moving_until)
+    }
+
 
     /// ≙ `Entity::ForceOpen` (`sub_4368E0`) composed with `DoorProperty::ForceOpen`
     /// (`sub_426660`) and `sub_4370A0`: set the bool, write the cells open, latch the persistent
@@ -351,6 +401,11 @@ impl Doors {
     /// The original has a second condition, `byte(base+401) != 0`, an object-data bit meaning
     /// "a blast may break this one". Its source property is unresolved (see [`LIMITS`]), so this
     /// port opens every door it reaches instead of some of them.
+    ///
+    /// ⭐ KDR-90: окно движения взрыв не заводит — и это оригинал, а не упрощение:
+    /// кадровый обход `Entity::UpdateAnims` пропускает форсированную дверь целиком
+    /// ([ДИЗ 0x43712D: `cmp byte ptr [ebx+0x190], 0; jne` — гейт `+400` стоит ДО цикла]),
+    /// так что `moving_until` здесь не трогается.
     pub fn force_open(&mut self, name: &str, grid: &mut Grid) -> bool {
         let key = name.to_ascii_lowercase();
         let Some(door) = self.doors.get_mut(&key) else {
@@ -385,18 +440,46 @@ impl Doors {
     /// Both end in the same [`write_edges`], because `sub_437170` is the only writer of a hex's
     /// stored edge costs in the whole binary (module doc).
     ///
-    /// **What the original returns and this does not:** a `float`, the moment the door's animation
-    /// finishes (the max blend over its joints, `sub_426B50`), which `UseActivity::Update` stores
-    /// as its own deadline (`0x5BB4CF  fstp dword ptr [esi + 0x18]`) and waits for. This port has
-    /// no use activity and no door animation to wait on, so the state change is instant. Recorded
-    /// in `oracle/KNOWN_DIVERGENCES.md`, not invented.
-    pub fn toggle(&mut self, name: &str, grid: &mut Grid) -> Option<bool> {
+    /// ⭐ KDR-90: как у оригинала, вызов ВОЗВРАЩАЕТ длительность движения — дедлайн
+    /// `t + max(длительность_детали × |Δфазы|) + 0.2` ([ДИЗ 0x4267CF..0x4267E8], хвост
+    /// `0.2` — [ДАН 0x6833C0]) — и этот порт теперь его несёт: `moving_until` получает
+    /// `now + clip_seconds + MOVE_TAIL_SECONDS`, а [`Doors::moving`] отвечает на него до
+    /// истечения. Отличия от оригинала, оба записанные, не выдуманные: порт не ведёт фазу
+    /// детали (`+2200`), поэтому Δ берётся за единицу (верхняя оценка; перезаезд
+    /// недоезжавшей двери у оригинала быстрее), и потребителя дедлайна на КЛИКЕ нет —
+    /// `UseActivity` не портирована (M8), окно видно в [`Doors::moving`] и в трассе.
+    ///
+    /// Порядок операций сохранён буквально ([ДИЗ 0x426754 → 0x4267CA]): флип флага, окно
+    /// движения, рёбра — рёбра НЕ ждут конца окна.
+    pub fn toggle(&mut self, name: &str, grid: &mut Grid, now: f32) -> Option<bool> {
         let key = name.to_ascii_lowercase();
         let door = self.doors.get_mut(&key)?;
         door.open = !door.open;
         let open = door.open;
+        door.moving_until = now + door.clip_seconds + MOVE_TAIL_SECONDS;
         write_edges(grid, self.cells.cells(&key), open);
         Some(open)
+    }
+
+    /// ≙ `DoorProperty::SetOpen` (`sub_426670`, слот 4) — состояние ставится ЯВНО, а не
+    /// инвертируется, и возврат — длительность движения в секундах
+    /// `clip_seconds × Δ + MOVE_TAIL_SECONDS`. Так зовёт скрипт: `PoL::DoorAct::start`
+    /// (`0x62FFA0`) кладёт `возврат − t` в `+24`, и `Timing::Door` его отсчитывает.
+    ///
+    /// `None` — имени нет в реестре (у оригинала `0x62FFA0` тогда не трогает `+24`, и акт
+    /// кончается на первом же update — вызывающий отвечает `0.0`). Рёбра, как и у
+    /// оригинала, переписываются при любом ответе (`sub_4370A0` вне условных веток).
+    /// Уже-в-нужном-состоянии: Δфазы = 0 (`|target − phase| < 0.001` в `sub_426BD0` не
+    /// заводит движение), окно состоит из одного хвоста.
+    pub fn set_open(&mut self, name: &str, grid: &mut Grid, open: bool, now: f32) -> Option<f32> {
+        let key = name.to_ascii_lowercase();
+        let door = self.doors.get_mut(&key)?;
+        let delta = f32::from(door.open != open);
+        door.open = open;
+        let seconds = door.clip_seconds * delta + MOVE_TAIL_SECONDS;
+        door.moving_until = now + seconds;
+        write_edges(grid, self.cells.cells(&key), open);
+        Some(seconds)
     }
 
     /// ≙ the `+32 & 4` half of `Entity::IsUsableAndClosed` (`sub_436BC0`) crossed with this
@@ -879,7 +962,7 @@ mod tests {
         assert_eq!(grid.hexes[centre].costs, [SHUT_COST; EDGES]);
 
         assert_eq!(
-            doors.toggle("Door4", &mut grid),
+            doors.toggle("Door4", &mut grid, 0.0),
             Some(true),
             "lookup is case-insensitive"
         );
@@ -892,15 +975,118 @@ mod tests {
         }
 
         // ...and back. `force_open` cannot do this at all.
-        assert_eq!(doors.toggle("door4", &mut grid), Some(false));
+        assert_eq!(doors.toggle("door4", &mut grid, 0.0), Some(false));
         assert_eq!(grid.hexes[centre].costs, [SHUT_COST; EDGES]);
         assert_eq!(
-            doors.toggle("door4", &mut grid),
+            doors.toggle("door4", &mut grid, 0.0),
             Some(true),
             "no once-only latch"
         );
 
-        assert_eq!(doors.toggle("no such object", &mut grid), None);
+        assert_eq!(doors.toggle("no such object", &mut grid, 0.0), None);
+    }
+
+    /// ⭐ KDR-90: окно движения. Toggle заводит дедлайн `now + клип + 0.2`
+    /// ([ДИЗ 0x4267CF..0x4267E8], константа [ДАН 0x6833C0]); `moving` отвечает «едет»,
+    /// пока часы его не догнали, — предикат занятости `UseActivity` (`sub_5BB470`).
+    #[test]
+    fn toggling_a_door_opens_a_move_window_of_clip_plus_tail() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        doors.max_clip_seconds("door4", 100.0 / 30.0);
+
+        const NOW: f32 = 42.0;
+        assert_eq!(
+            doors.toggle("door4", &mut grid, NOW),
+            Some(true),
+            "lookup is case-insensitive, state flips"
+        );
+        let deadline = NOW + 100.0 / 30.0 + MOVE_TAIL_SECONDS;
+        assert!(doors.moving("door4", NOW + 1.0), "внутри окна — едет");
+        assert!(
+            !doors.moving("door4", deadline),
+            "в самый момент дедлайна уже доехала (deadline > game_time, sub_5BB470)"
+        );
+        assert_eq!(
+            doors.get("door4").map(|door| door.moving_until),
+            Some(deadline)
+        );
+
+        // Перезаезд уже открытой: окно перезаписывается от нового момента.
+        doors.toggle("door4", &mut grid, NOW + 5.0);
+        assert!(doors.moving("door4", NOW + 5.0 + 0.1));
+        assert!(!doors.moving("door4", NOW + 100.0), "окно не навсегда");
+    }
+
+    /// ⭐ KDR-90 [ДИЗ 0x4267CA — рёбра пишутся ВНУТРИ Toggle, до возврата длительности]:
+    /// проходимость переключается в момент toggle и НЕ ждёт конца окна. «Открыта» и
+    /// «едет» — истины одновременно.
+    #[test]
+    fn the_passage_is_open_while_the_door_is_still_moving() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        doors.max_clip_seconds("door4", 100.0 / 30.0);
+        doors.seal_all(&mut grid);
+        let centre = grid.index(1, 1).unwrap();
+
+        doors.toggle("door4", &mut grid, 10.0);
+        assert!(doors.moving("door4", 11.0), "дверь ещё едет");
+        assert_eq!(
+            grid.hexes[centre].costs,
+            [OPEN_COST; EDGES],
+            "рёбра уже открыты -- sub_4370A0 зовётся до возврата длительности"
+        );
+
+        // И в обратную сторону: пока закрытие едет, проход уже заперт.
+        doors.toggle("door4", &mut grid, 20.0);
+        assert!(doors.moving("door4", 21.0), "закрытие едет");
+        assert_eq!(
+            grid.hexes[centre].costs,
+            [SHUT_COST; EDGES],
+            "рёбра уже заперты"
+        );
+    }
+
+    /// ⭐ KDR-90: `set_open` — слот 4 (`sub_426670`), путь скрипта. Состояние ставится явно,
+    /// возврат — секунды `клип × Δ + 0.2`; Δ = 1 на перемену состояния и 0, когда дверь уже
+    /// в нём; неизвестное имя — `None`.
+    #[test]
+    fn set_open_returns_the_seconds_the_script_act_counts_down() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        doors.max_clip_seconds("door4", 100.0 / 30.0);
+        let centre = grid.index(1, 1).unwrap();
+
+        assert_eq!(
+            doors.set_open("door4", &mut grid, true, 5.0),
+            Some(100.0 / 30.0 + MOVE_TAIL_SECONDS),
+            "открытие закрытой: весь клип плюс хвост"
+        );
+        assert_eq!(doors.get("door4").map(|door| door.open), Some(true));
+        assert!(doors.moving("door4", 6.0));
+        assert_eq!(
+            doors.set_open("door4", &mut grid, true, 50.0),
+            Some(MOVE_TAIL_SECONDS),
+            "уже открыта: Δфазы = 0, остаётся хвост"
+        );
+        assert_eq!(
+            doors.set_open("нет такой", &mut grid, true, 5.0),
+            None,
+            "неизвестное имя -- PoL::DoorAct::start оставляет +24 нулём"
+        );
+        assert_eq!(grid.hexes[centre].costs, [OPEN_COST; EDGES]);
+    }
+
+    /// Взрыв не заводит окно: форсированная дверь в оригинале не анимируется вовсе
+    /// ([ДИЗ 0x43712D — гейт `+400` до цикла `UpdateAnims`]).
+    #[test]
+    fn forcing_a_door_does_not_start_a_move_window() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        doors.max_clip_seconds("door4", 100.0 / 30.0);
+        assert!(doors.force_open("door4", &mut grid));
+        assert_eq!(doors.get("door4").map(|door| door.moving_until), Some(0.0));
+        assert!(!doors.moving("door4", 0.0));
     }
 
     /// The one difference from [`Doors::force_open`] a reader is most likely to get wrong:
@@ -909,13 +1095,13 @@ mod tests {
     fn using_a_door_neither_reads_nor_writes_the_forced_flag() {
         let mut grid = walled_grid();
         let mut doors = Doors::from_grid(&grid);
-        assert_eq!(doors.toggle("door4", &mut grid), Some(true));
+        assert_eq!(doors.toggle("door4", &mut grid, 0.0), Some(true));
         assert_eq!(doors.get("door4").map(|door| door.forced), Some(false));
         // A door the player opened by hand is still a door a blast can force.
-        assert_eq!(doors.toggle("door4", &mut grid), Some(false));
+        assert_eq!(doors.toggle("door4", &mut grid, 0.0), Some(false));
         assert!(doors.force_open("door4", &mut grid));
         // ...and a FORCED door is still usable: the latch stops `force_open`, not `toggle`.
-        assert_eq!(doors.toggle("door4", &mut grid), Some(false));
+        assert_eq!(doors.toggle("door4", &mut grid, 0.0), Some(false));
         assert_eq!(doors.get("door4").map(|door| door.forced), Some(true));
     }
 
@@ -941,7 +1127,7 @@ mod tests {
         // An OPEN door is still usable -- `sub_436BC0`'s `IsClosed` conjunct gates the cursor
         // caption, not the click, and a door you cannot use while it is open is a door you can
         // never shut.
-        assert_eq!(doors.toggle("door4", &mut grid), Some(true));
+        assert_eq!(doors.toggle("door4", &mut grid, 0.0), Some(true));
         assert!(doors.is_usable("door4", Some("uo_wooddoor")));
     }
 

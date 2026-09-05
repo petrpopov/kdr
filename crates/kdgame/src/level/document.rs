@@ -72,6 +72,14 @@ pub struct ObjectPlacement {
     pub shared_mesh_index: usize,
     /// Row-vector world transform decoded from the static prefix.
     pub world: Matrix3,
+    /// ⭐ KDR-90: длительность клипа детали в секундах — время последнего ключа её
+    /// дорожки (`sub_4369A0` = `DynObject::AnimDuration`, [ДИЗ]); `0.0`, когда обе
+    /// дорожки пустые. Дорожки лежат прямо в записи объекта ПОСЛЕ матрицы
+    /// ([ДАН], прибавка 2026-09-05 в `docs/audit/recon-door-animation.md`):
+    /// `u32 nTrans; nTrans × {f32 t; f32 x, y, z}`; `u32 nAngles;
+    /// nAngles × {f32 t; f32 w, x, y, z}`. Сама выборка ключей (движение створки в кадре)
+    /// портом не воспроизводится — см. `logic::doors::LIMITS`.
+    pub anim_seconds: f32,
     /// The record's property strings, in archive order.
     ///
     /// M2 read past these because a renderer needs none of them. They are what makes an object an
@@ -850,6 +858,74 @@ fn read_object_u32(
     Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
+/// ⭐ KDR-90: длительность инлайновой `KeyAnimation` записи объекта — время последнего
+/// ключа (`sub_4369A0` = `DynObject::AnimDuration`, [ДИЗ]). Формат снят с шипнутых
+/// `.mllev` ([ДАН], прибавка 2026-09-05 в `docs/audit/recon-door-animation.md`); СНАЧАЛА
+/// идёт дорожка перемещения, у каждой дорожки свой счётчик:
+///
+/// ```text
+/// u32 nTrans;   nTrans × { f32 t; f32 x, y, z; }      // TransKey, 16 байт
+/// u32 nAngles;  nAngles × { f32 t; f32 w, x, y, z; }  // AngleKey,  20 байт
+/// ```
+///
+/// (`sub_426800` ctor `DynObject`: вектор TransKey по 2172/2176, AngleKey по 2184/2188 —
+/// те же векторы, которые читают `sub_426BD0`/`sub_427EE0`.) Возвращает
+/// `max(t последнего TransKey, t последнего AngleKey)`; пустые дорожки дают `0.0`.
+/// Значения `t` вне диапазона конечных чисел — порча данных, ошибка.
+fn parse_key_animation(
+    payload: &[u8],
+    pos: &mut usize,
+    level: &str,
+    section: &str,
+    payload_start: usize,
+) -> Result<f32, LevelError> {
+    // Самый слабый корректный расклад — два нулевых счётчика (8 байт); меньший хвост
+    // значит, что перед нами не KeyAnimation, и разбирать нечего.
+    if payload.len().saturating_sub(*pos) < 8 {
+        return Ok(0.0);
+    }
+    let read_key = |pos: &mut usize, len: usize| -> Result<f32, LevelError> {
+        let bytes = read_object_bytes(payload, pos, len, level, section, payload_start)?;
+        let t = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        if !t.is_finite() {
+            return Err(LevelError {
+                level: level.into(),
+                section: section.into(),
+                offset: payload_start,
+                kind: LevelErrorKind::NonFiniteObjectTransform,
+            });
+        }
+        Ok(t)
+    };
+    let read_track = |pos: &mut usize, key_len: usize| -> Result<f32, LevelError> {
+        let count = read_object_u32(payload, pos, level, section, payload_start)?;
+        // Счётчик обязан помещаться в остаток записи: инлайновая дорожка не может
+        // ссылаться дальше собственного хвоста.
+        if count as usize > (payload.len().saturating_sub(*pos)) / key_len {
+            return Err(LevelError {
+                level: level.into(),
+                section: section.into(),
+                offset: payload_start,
+                kind: LevelErrorKind::ResourceLimit {
+                    resource: "object key animation track",
+                    limit: (payload.len().saturating_sub(*pos)) / key_len,
+                },
+            });
+        }
+        let mut last = 0.0_f32;
+        for index in 0..count {
+            let t = read_key(pos, key_len)?;
+            if index + 1 == count {
+                last = t;
+            }
+        }
+        Ok(last)
+    };
+    let last_trans = read_track(pos, 16)?;
+    let last_angle = read_track(pos, 20)?;
+    Ok(last_trans.max(last_angle))
+}
+
 /// Advances past one NUL-terminated property string, returning its bytes without the terminator.
 ///
 /// The object reader discards the return value (its properties carry no meaning it uses); the
@@ -1469,6 +1545,16 @@ impl<'a> Parser<'a> {
                 kind: LevelErrorKind::NonFiniteObjectTransform,
             });
         }
+        // ⭐ KDR-90: сразу за матрицей лежит инлайновая `KeyAnimation` детали ([ДАН],
+        // прибавка в `docs/audit/recon-door-animation.md`) — две счётчик-дорожки ключей;
+        // берём из неё только длительность. Что следует за ней, порт не читает.
+        let anim_seconds = parse_key_animation(
+            payload,
+            &mut pos,
+            self.cursor.level,
+            path,
+            payload_start,
+        )?;
         let tail_bytes = payload.len() - pos;
         let _tail = read_object_bytes(
             payload,
@@ -1500,8 +1586,9 @@ impl<'a> Parser<'a> {
         }
         Ok(Ok(ObjectPlacement {
             path: path.into(),
-            shared_mesh_index,
+            shared_mesh_index: index as usize,
             world,
+            anim_seconds,
             properties,
         }))
     }

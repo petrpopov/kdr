@@ -566,6 +566,7 @@ mod tests {
                 0.0, 0.0, 1.0, 0.0, //
                 0.0, 0.0, 0.0, 1.0,
             ]),
+            anim_seconds: 0.0,
             properties: properties
                 .iter()
                 .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
