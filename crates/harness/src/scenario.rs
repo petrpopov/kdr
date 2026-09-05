@@ -813,12 +813,15 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 .get(1)
                 .cloned()
                 .ok_or("door жду с именем двери и состоянием (open|shut|moving)")?;
-            let (open, moving) = match tokens.get(2).map(String::as_str) {
-                Some("open") => (Some(true), None),
-                Some("shut") => (Some(false), None),
+            // review KDR-90: съеденное — точное число токенов условия, а не
+            // `tokens.len().min(4)`: на `door X open timeout 600` то выражение
+            // проглатывало `timeout` и оставляло `parse_timeout_flag` голый `600`.
+            let (open, moving, used) = match tokens.get(2).map(String::as_str) {
+                Some("open") => (Some(true), None, 3),
+                Some("shut") => (Some(false), None, 3),
                 Some("moving") => match tokens.get(3).map(String::as_str) {
-                    None => (None, Some(true)),
-                    Some("no") => (None, Some(false)),
+                    None => (None, Some(true), 3),
+                    Some("no") => (None, Some(false), 4),
                     Some(other) => {
                         return Err(format!(
                             "после `door … moving` жду `no` или ничего, а не `{other}`"
@@ -832,7 +835,7 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 }
                 None => return Err("door жду с состоянием (open|shut|moving)".to_owned()),
             };
-            Ok((Cond::Door { name, open, moving }, tokens.len().min(4)))
+            Ok((Cond::Door { name, open, moving }, used))
         }
         "game_ended" => match tokens.get(1).map(String::as_str) {
             None => Ok((

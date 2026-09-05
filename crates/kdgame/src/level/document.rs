@@ -1581,7 +1581,7 @@ impl<'a> Parser<'a> {
         }
         Ok(Ok(ObjectPlacement {
             path: path.into(),
-            shared_mesh_index: index as usize,
+            shared_mesh_index,
             world,
             anim_seconds,
             properties,

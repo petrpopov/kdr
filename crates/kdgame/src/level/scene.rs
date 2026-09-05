@@ -4877,9 +4877,11 @@ impl GameScene {
             .is_some_and(|door| door.open)
     }
 
-    /// ⭐ KDR-90 test/capture seam: состояние двери — `(открыта, едет)`. «Едет» — тот же
-    /// предикат, которым `UseActivity::Update` (`sub_5BB470`) отвечает «занят»:
-    /// `deadline > game_time`, в самый момент дедлайна уже `false`.
+    /// ⭐ KDR-90 test/capture seam: состояние двери — `(открыта, едет)`. «Едет» — предикат
+    /// занятости `UseActivity::Update` оригинала (адрес и разбор —
+    /// `docs/audit/recon-door-animation.md`, §3: занят, пока дедлайн строго больше
+    /// игрового времени), в самый момент дедлайна уже `false`. Сам `UseActivity`
+    /// портом не воспроизведён (M8) — шов занимает только его предикат.
     #[must_use]
     pub fn debug_door_state(&self, name: &str) -> Option<(bool, bool)> {
         let open = self
