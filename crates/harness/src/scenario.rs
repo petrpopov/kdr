@@ -117,6 +117,10 @@ pub enum SandboxCmd {
     /// ⭐ `R9`: `sandbox hp <имя> <n>` — выставить живое HP тела (максимум не трогается) — чтобы
     /// сценарий мог РАНИТЬ бойца и проверить лечение выходом из боя.
     Hp { name: String, hp: i32 },
+    /// ⭐ KDR-77: `sandbox give_set <набор> [кому]` — положить предметы НАБОРА
+    /// `item_sets.txt` (вещи — в рюкзак адресата, `money(N)` — в кошелёк отряда).
+    /// Без `кому` — телу игрока, как у `give` сцены.
+    GiveSet { name: String, to: Option<String> },
     /// ⭐ KDR-9: `sandbox kill <жертва> [убийца]` — штатная дверь гибели
     /// ([`kdgame::level::scene::GameScene::debug_kill_body`], тот же путь, которым доходит
     /// смерть от выстрела): тело снимается, оповещение `3` шины менеджера уходит грузом
@@ -181,6 +185,14 @@ pub enum Cond {
     /// GameScene::debug_game_ended`]): поднят ли (`wingame`/`loosegame`), с уточнением исхода;
     /// `no` — игра ещё идёт.
     GameEnded { raised: bool, win: Option<bool> },
+    /// ⭐ KDR-77: `bring_question` / `bring_question no` — поднят ли модальный вопрос
+    /// «Вы желаете отдать предметы?» (`debug_bring_question_pending`).
+    BringQuestion { raised: bool },
+    /// ⭐ KDR-77: `quest <имя> <состояние>` — состояние квеста в реестре кампании
+    /// (`NotStarted|Started|ReadyToPass|Passed|Failed|TaskDone|Completed`).
+    Quest { name: String, state: String },
+    /// ⭐ KDR-77: `money <cmp> <n>` — кошелёк отряда (`debug_money`).
+    Money { cmp: Cmp, value: i32 },
     /// ⭐ KDR-72: `consistent` — шесть инвариантов целостности состояния
     /// ([`kdgame::level::scene::GameScene::debug_consistency_violations`]); провал несёт сам
     /// список нарушений.
@@ -453,6 +465,10 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 ))),
                 "hack" => Ok(Cmd::Sandbox(SandboxCmd::Hack {
                     target: args.first().cloned().ok_or("hack жду <цель>")?,
+                })),
+                "give_set" => Ok(Cmd::Sandbox(SandboxCmd::GiveSet {
+                    name: args.first().cloned().ok_or("give_set жду <набор>")?,
+                    to: args.get(1).cloned(),
                 })),
                 "wisdom" => Ok(Cmd::Sandbox(SandboxCmd::Wisdom {
                     name: args.first().cloned().ok_or("wisdom жду <имя>")?,
@@ -766,10 +782,35 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
                 "после game_ended жду `win`, `lose`, `no` или ничего, а не `{other}`"
             )),
         },
+        "bring_question" => match tokens.get(1).map(String::as_str) {
+            // `timeout 300` не наш: его съедает parse_timeout_flag по числу потреблённых.
+            None | Some("timeout") => Ok((Cond::BringQuestion { raised: true }, 1)),
+            Some("no") => Ok((Cond::BringQuestion { raised: false }, 2)),
+            Some(other) => Err(format!(
+                "после bring_question жду `no` или ничего, а не `{other}`"
+            )),
+        },
+        "quest" => {
+            let Some(name) = tokens.get(1) else {
+                return Err("quest жду с именем квеста".to_owned());
+            };
+            let Some(state) = tokens.get(2) else {
+                return Err("quest жду с состоянием (Started|Completed|...)".to_owned());
+            };
+            Ok((Cond::Quest { name: name.clone(), state: state.clone() }, 3))
+        }
+        "money" => {
+            let cmp = tokens
+                .get(1)
+                .and_then(|token| Cmp::parse(token))
+                .ok_or("money жду оператор >= <= > < == !=")?;
+            let value = parse_i32(tokens.get(2))?;
+            Ok((Cond::Money { cmp, value }, 3))
+        }
         "consistent" => Ok((Cond::Consistent, 1)),
         other => Err(format!(
             "неизвестное условие `{other}` \
-             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|game_ended|consistent)"
+             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|bring_question|quest|money|game_ended|consistent)"
         )),
     }
 }
@@ -1192,6 +1233,55 @@ mod tests {
         );
         assert!(
             parse("expect exit_question yes").is_err(),
+            "жду `no` или ничего"
+        );
+    }
+
+    // -- KDR-77: bring-квесты по именам наборов item_sets ----------------------------------
+
+    #[test]
+    fn bring_quest_and_money_conditions_parse() {
+        assert_eq!(
+            parse_one("expect bring_question"),
+            Cmd::Expect(Cond::BringQuestion { raised: true })
+        );
+        assert_eq!(
+            parse_one("wait until bring_question no timeout 300"),
+            Cmd::WaitUntil {
+                cond: Cond::BringQuestion { raised: false },
+                timeout: 300,
+            }
+        );
+        assert_eq!(
+            parse_one("expect quest samlee___0 Completed"),
+            Cmd::Expect(Cond::Quest {
+                name: "samlee___0".to_owned(),
+                state: "Completed".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_one("expect money <= 100"),
+            Cmd::Expect(Cond::Money {
+                cmp: Cmp::Le,
+                value: 100,
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox give_set notebook"),
+            Cmd::Sandbox(SandboxCmd::GiveSet {
+                name: "notebook".to_owned(),
+                to: None,
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox give_set money500 soldier_b"),
+            Cmd::Sandbox(SandboxCmd::GiveSet {
+                name: "money500".to_owned(),
+                to: Some("soldier_b".to_owned()),
+            })
+        );
+        assert!(
+            parse("expect bring_question yes").is_err(),
             "жду `no` или ничего"
         );
     }

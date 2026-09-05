@@ -224,6 +224,47 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        Cond::BringQuestion { raised } => match host.game() {
+            Some(game) => {
+                let pending = game.debug_bring_question_pending();
+                if pending == *raised {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(if *raised {
+                        "вопрос «Вы желаете отдать предметы?» не поднят (отряд не несёт предмет набора или разговор не доиграл)"
+                            .to_owned()
+                    } else {
+                        "вопрос «Вы желаете отдать предметы?» всё ещё поднят".to_owned()
+                    })
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        Cond::Quest { name, state } => match host.game() {
+            Some(_) => {
+                let current = kdgame::logic::pol::runtime::peek(|campaign| {
+                    campaign.registry().quest_state(name)
+                })
+                .flatten();
+                let shown = format!("{:?}", current.unwrap_or_default());
+                if shown.eq_ignore_ascii_case(state) {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(format!(
+                        "квест `{name}` сейчас {:?}, сценарий ждёт `{state}`",
+                        current
+                    ))
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        Cond::Money { cmp, value } => match host.game().map(|game| game.debug_money()) {
+            Some(purse) if cmp.check(i64::from(purse), i64::from(*value)) => Verdict::Pass,
+            Some(purse) => Verdict::Fail(format!(
+                "кошелёк отряда {purse}, сценарий ждёт {cmp:?}{value}"
+            )),
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         Cond::Consistent => match host.game().map(|game| game.debug_consistency_violations()) {
             Some(violations) if violations.is_empty() => Verdict::Pass,
             Some(violations) => Verdict::Fail(format!(

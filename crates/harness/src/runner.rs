@@ -989,6 +989,34 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 )
             }
         }
+        SandboxCmd::GiveSet { name, to } => {
+            let recipient = match to {
+                Some(who) => match host_snapshot_number(game, who) {
+                    Some(number) => {
+                        let sys = game.body(number).sys_name.clone();
+                        Some(sys)
+                    }
+                    None => return (false, format!("адресат `{who}` не найден")),
+                },
+                None => None,
+            };
+            let given = game.debug_give_set_to(name, recipient.as_deref());
+            host.tick_frame();
+            if given {
+                (
+                    true,
+                    format!(
+                        "набор `{name}` выдан ({})",
+                        match recipient.as_deref() {
+                            Some(who) => format!("рюкзак/кошелёк адресата `{who}`"),
+                            None => "телу игрока / кошельку".to_owned(),
+                        }
+                    ),
+                )
+            } else {
+                (false, format!("набор `{name}` не выдан: имя не разрешилось в item_sets.txt или адресату некуда положить (см. stderr)"))
+            }
+        }
         SandboxCmd::Kill { victim, killer } => {
             let Some(victim_number) = host_snapshot_number(game, victim) else {
                 return (false, format!("жертва под `{victim}` не найдена"));
@@ -1088,6 +1116,20 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Level(name) => format!("level {name}"),
         Cond::ExitQuestion { raised: false } => "exit_question no".to_owned(),
         Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
+        Cond::BringQuestion { raised: false } => "bring_question no".to_owned(),
+        Cond::BringQuestion { raised: true } => "bring_question".to_owned(),
+        Cond::Quest { name, state } => format!("quest {name} {state}"),
+        Cond::Money { cmp, value } => format!(
+            "money {}{value}",
+            match cmp {
+                crate::scenario::Cmp::Lt => "<",
+                crate::scenario::Cmp::Le => "<=",
+                crate::scenario::Cmp::Gt => ">",
+                crate::scenario::Cmp::Ge => ">=",
+                crate::scenario::Cmp::Eq => "==",
+                crate::scenario::Cmp::Ne => "!=",
+            }
+        ),
         Cond::Consistent => "consistent".to_owned(),
         Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
         Cond::GameEnded {
