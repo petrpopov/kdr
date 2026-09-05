@@ -94,6 +94,10 @@ pub enum SandboxCmd {
     /// [`kdgame::level::scene::GameScene::debug_set_wisdom`]; `n >= 100` гарантирует успех
     /// броска взлома при закреплённом зерне.
     Wisdom { name: String, value: i32 },
+    /// ⭐ KDR-76: `sandbox use_object <имя>` — шов
+    /// [`kdgame::level::scene::GameScene::debug_use_object`]: щелчок-«использовать» по
+    /// ОБЪЕКТУ карты (дверь, банкомат, сейф) без камеры и луча; актёр — кто выделен.
+    UseObject(String),
     /// `sandbox open_trade` — capture-шов [`kdgame::level::scene::GameScene::debug_open_screen`]
     /// с экраном торговли (диагностика: называет первого торговца С ТОВАРОМ).
     OpenTrade,
@@ -185,6 +189,14 @@ pub enum Cond {
     /// ([`kdgame::level::scene::GameScene::debug_consistency_violations`]); провал несёт сам
     /// список нарушений.
     Consistent,
+    /// ⭐ KDR-76: `ground <подстрока> count<CMP><n>` — на полу лежит столько предметов, чьё
+    /// описание содержит подстроку (`money(1000)`, `penta2_normal`, …); описания
+    /// [`kdgame::level::scene::GameScene::debug_ground_descriptions`].
+    Ground {
+        substring: String,
+        cmp: Cmp,
+        value: i32,
+    },
 }
 
 /// Фильтр тел `поле=значение` (точное) или `поле~=значение` (подстрока).
@@ -458,6 +470,11 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     name: args.first().cloned().ok_or("wisdom жду <имя>")?,
                     value: parse_i32(args.get(1))?,
                 })),
+                "use_object" => Ok(Cmd::Sandbox(SandboxCmd::UseObject(
+                    args.first()
+                        .cloned()
+                        .ok_or("use_object жду <имя объекта>")?,
+                ))),
                 "open_trade" => Ok(Cmd::Sandbox(SandboxCmd::OpenTrade)),
                 "open_trade_with" => Ok(Cmd::Sandbox(SandboxCmd::OpenTradeWith(
                     args.first().cloned().ok_or("open_trade_with жду имя")?,
@@ -498,8 +515,8 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 other => Err(format!(
                     "неизвестная sandbox-команда `{other}` \
                      (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|wisdom|\
-                     freeze_ai|select|board|team|hack|use_body|open_trade|open_trade_with|\
-                     seam_click)"
+                     use_object|freeze_ai|select|board|team|hack|use_body|open_trade|\
+                     open_trade_with|seam_click)"
                 )),
             }
         }
@@ -708,6 +725,27 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             Ok((Cond::Trade { partner }, consumed))
         }
         "say" => Ok((Cond::Say, 1)),
+        // ⭐ KDR-76: `ground <подстрока> count<CMP><n>`.
+        "ground" => {
+            let Some(substring) = tokens.get(1) else {
+                return Err("ground жду подстроку описания предмета".to_owned());
+            };
+            let Some(count) = tokens.get(2) else {
+                return Err("жду `ground <подстрока> count<CMP><n>`".to_owned());
+            };
+            let Some(rest) = count.strip_prefix("count") else {
+                return Err(format!("второй токен ground жду `count<CMP><n>`, а не `{count}`"));
+            };
+            let (cmp, value) = parse_cmp_value(rest)?;
+            Ok((
+                Cond::Ground {
+                    substring: substring.clone(),
+                    cmp,
+                    value,
+                },
+                3,
+            ))
+        }
         "message" => {
             let Some(value) = tokens.get(1) else {
                 return Err("message жду подстроку".to_owned());

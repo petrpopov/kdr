@@ -52,6 +52,7 @@ use crate::logic::hex::{self, SealedGrid};
 use crate::logic::hidden_movement;
 use crate::logic::hold;
 use crate::logic::implants;
+use crate::logic::inventory;
 use crate::logic::item_sets::ItemSets;
 use crate::logic::items::ItemTables;
 use crate::logic::levels::LevelTable;
@@ -953,6 +954,11 @@ pub struct GameScene {
     /// M7.8: the shipped item tables, alive for the whole level. Every carried item names its
     /// record by `sys_name` (`crate::logic::carried`) and is resolved back through these.
     item_tables: ItemTables,
+    /// ⭐ KDR-76: `Scripts/Logic/item_sets.txt` этого захода — хранилище контейнера
+    /// (`storage items(<набор>)`) резолвится через него в хвосте вскрытия; см.
+    /// [`Self::use_object_at_cursor`]. Живёт уровнем рядом с [`Self::item_tables`] по той же
+    /// причине: расстановка их читает только при спавне, а вскрытие банкомата случается потом.
+    item_sets: ItemSets,
     /// ⭐ KDR-9: пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`;
     /// читаются один раз при загрузке населения и живут уровнем.
     level_thresholds: crate::logic::experience::LevelThresholds,
@@ -3663,6 +3669,8 @@ impl GameScene {
         let mut unit_inv = None;
         // M7.8: empty when no grid was loaded at all -- then no body exists to hold an item either.
         let mut item_tables = ItemTables::default();
+        // ⭐ KDR-76: likewise -- `item_sets.txt` этого захода, хозяин хранилищ контейнеров.
+        let mut item_sets = ItemSets::default();
         // ⭐ KDR-9: пороги уровней; настоящий читается вместе с населением ниже, деградация —
         // единственный порог 0 (у всех уровень 0, повышение не приходит никогда).
         let mut level_thresholds =
@@ -3850,6 +3858,7 @@ impl GameScene {
                 .collect();
             unit_inv = population.unit_inv;
             item_tables = population.item_tables;
+            item_sets = population.item_sets;
             level_thresholds = population.level_thresholds;
             alignment_graph = population.alignment;
             panic_table = population.panic_table;
@@ -4134,6 +4143,7 @@ impl GameScene {
             just_stopped_movement: None,
             turn_ring: Self::seat_registered_sides(),
             item_tables,
+            item_sets,
             level_thresholds,
             prop_kinds,
             sound: sound::SoundBridge::default(),
@@ -17041,6 +17051,10 @@ impl GameScene {
             entities,
             selected,
             strings,
+            world_drops,
+            item_sets,
+            item_tables,
+            level_thresholds,
             ..
         } = self
         else {
@@ -17058,9 +17072,21 @@ impl GameScene {
         let Some((x, y)) = grid.coords(hex) else {
             return false;
         };
-        let Some(name) = doors.object_on_cell(x, y).map(str::to_owned) else {
-            eprintln!("kdr level {level_name}: hex {hex} carries no usable object");
-            return false;
+        // ⭐ KDR-76: если реестр проходимости гекса молчит, объект может стоять на гексе и без
+        // регистрации: банкомат `BMachine` на china_town в `.grid` не упомянут вовсе. Оригинал
+        // находит его пикингом луча по мешу (расхождение за этим швом записано ещё с B0.2);
+        // порт добирает объект по гексу его же размещения. Реестр — первым: у зарегистрированных
+        // (Safe_06) гексы заперты и волне видны.
+        let registered = doors.object_on_cell(x, y).is_some();
+        let name = match doors.object_on_cell(x, y) {
+            Some(name) => name.to_owned(),
+            None => {
+                let Some(name) = level_objects.usable_on_hex(x as i32, y as i32) else {
+                    eprintln!("kdr level {level_name}: hex {hex} carries no usable object");
+                    return false;
+                };
+                name
+            }
         };
         // `sub_436BC0`'s `+32 & 4`: the `use` string in the `.mllev` is what makes an object
         // clickable at all, and its value is the caption key (`uo_wooddoor` → «Деревянная дверь»).
@@ -17070,11 +17096,17 @@ impl GameScene {
             .by_name(&name)
             .find_map(|object| object.use_label.as_deref())
             .map(str::to_owned);
-        if !doors.is_usable(&name, use_label.as_deref()) {
+        // ⭐ KDR-76: `Doors::is_usable` требует ещё и регистрации в реестре проходимости — для
+        // незарегистрированного контейнера (BMachine) «используемость» даёт сам `use`, который
+        // [`LevelObjects::usable_on_hex`] уже проверил.
+        if registered && !doors.is_usable(&name, use_label.as_deref()) {
             eprintln!(
                 "kdr level {level_name}: object {name:?} has no `use` property -- \
                  it is scenery that blocks its hexes, not something to open"
             );
+            return false;
+        }
+        if !registered && use_label.is_none() {
             return false;
         }
         // ⭐ B0.2: the gate that four recon passes could not place -- `sub_566F50`, the only thing
@@ -17158,10 +17190,82 @@ impl GameScene {
             // announces itself.
             posted.push(str_res::format1(strings.get("open_success"), &actor_name));
         }
+        // ⭐ KDR-76 (б): хвост успеха для КОНТЕЙНЕРА ≙ `sub_5729A0` (слот 1 второй vtable
+        // `ObjectUseManager`, 0x693B18) -- на завершение использования менеджер отдаётся объекту
+        // как `BoxVisitor`, и свойство контейнера открывает окно-хранилище над `storage
+        // items(<набор>)` (`sub_537C60` + `GetItemSetStr sub_570160`, окна
+        // `StoreBoxAcceptor`/`StoreBoxGround2`/`GroundBin` -- та же оконная семья, что у
+        // торговли) и в хвосте даёт актёру `sub_526650` опыт записи (+64, его же пишет парсер
+        // `storage experience(N)`, [ДИЗ 0x42AE34]).
+        //
+        // ⛔ Окна у порта нет: содержимое высыпается на пол гекса объекта ([`WorldDrops`] --
+        // земная половина оригинального окна и есть `GroundBin`), опыт начисляется сразу.
+        // Повторное вскрытие гейт проходит без броска (уже использовано), но хранилище
+        // потреблено ([`LevelObjects::take_container`]) -- нечего высыпать; у оригинала окно
+        // показало бы НЕДОБРАННОЕ, поэтому расхождение "всё сразу" записано в
+        // `oracle/KNOWN_DIVERGENCES.md`.
+        let position = level_objects
+            .by_name(&name)
+            .next()
+            .map(|object| [object.world.0[12], object.world.0[13], object.world.0[14]]);
+        let payload = level_objects.take_container(&name);
+        if let Some((set_name, container_experience)) = payload {
+            match item_sets.get(&set_name) {
+                Some(set) => {
+                    let resolved = inventory::instantiate(&set.script, item_tables);
+                    for unresolved in &resolved.unresolved {
+                        eprintln!(
+                            "kdr level {level_name}: container {name:?} set {set_name:?} has an \
+                             unresolved item: {unresolved:?}"
+                        );
+                    }
+                    if let Some(position) = position {
+                        for item in &resolved.items {
+                            world_drops.add(carried::Carried::from_instance(item), position);
+                        }
+                    }
+                    eprintln!(
+                        "kdr level {level_name}: container {name:?} ({}) opened by {actor_name:?} \
+                         -- {} item(s) of set {set_name:?} drop at its hex (sub_5729A0)",
+                        use_label.as_deref().unwrap_or(""),
+                        resolved.items.len(),
+                    );
+                }
+                None => {
+                    eprintln!(
+                        "kdr level {level_name}: container {name:?} names set {set_name:?}, which \
+                         item_sets.txt does not carry -- nothing drops"
+                    );
+                }
+            }
+            // Опыт открытия -- тот же узел `sub_526650`/`Experience::give`, что у взлома робота.
+            if container_experience != 0 {
+                if let Some(actor_number) = selected {
+                    if let Some(placement) = Self::body_of_mut(entities, *actor_number) {
+                        let thresholds = level_thresholds.clone();
+                        let rise = placement.levelup_rise;
+                        if let Some(experience) = placement.experience.as_mut() {
+                            experience.give(&thresholds, container_experience, rise);
+                        }
+                    }
+                }
+            }
+        }
         doors.mark_used(&name);
         let was_open = doors.get(&name).is_some_and(|door| door.open);
+        // ⭐ KDR-76: у объекта БЕЗ регистрации в реестре проходимости (BMachine в
+        // china_town.grid отсутствует) флипать нечего -- это не отказ: вскрытие уже случилось
+        // (у оригинала его Completion и не содержит бита флипа, маска `0xC0803` против
+        // `0x28083` у двери, [ПСК]).
         let Some(open) = doors.toggle(&name, grid) else {
-            return false;
+            eprintln!(
+                "kdr level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
+                 opening itself already happened (KDR-76)"
+            );
+            for line in posted {
+                self.post_message(line);
+            }
+            return true;
         };
         let centre = grid.hex(x, y).map(|hex| hex.center);
         *grid_overlay_dirty = true;
@@ -19370,12 +19474,27 @@ impl GameScene {
     /// ⭐ Шов headless-прогона: заспавнить тело `sys_id` и посадить его на `hex` — тот же
     /// [`Self::script_spawn`], что зовёт скриптовый `spawnz`, плюс телепорт выше. `0` —
     /// имя не разродилось телом (диагностику уже напечатал [`Self::script_spawn`]).
+    ///
+    /// ⭐ KDR-76: возвращаемый номер — номер НОВОГО тела в реестре сцены. Прежде шов возвращал
+    /// значение [`Self::script_spawn`] НАРУЖУ — а тот отвечает, СКОЛЬКО тел посажено, — и
+    /// телепортировал тело #1 к чужому `hex`: на china_town шов двигал патрульный дрон вместо
+    /// свежего штурмовика. Номер нового тела здесь честно вычисляется разностью реестра до/после.
     #[doc(hidden)]
     pub fn debug_spawn_at(&mut self, sys_id: &str, hex: usize) -> usize {
-        let number = self.script_spawn(sys_id);
-        if number != 0 {
-            self.debug_teleport_body(number, hex);
+        let before: std::collections::BTreeSet<usize> = self.body_numbers().collect();
+        let placed = self.script_spawn(sys_id);
+        if placed == 0 {
+            return 0;
         }
+        let Some(number) = self.body_numbers().find(|number| !before.contains(number)) else {
+            eprintln!(
+                "kdr level {}: spawnz({sys_id}) seated {placed} body(ies) but the registry grew \
+                 by none -- nothing to teleport",
+                self.level_name
+            );
+            return 0;
+        };
+        self.debug_teleport_body(number, hex);
         number
     }
 
@@ -20336,6 +20455,50 @@ impl GameScene {
     #[must_use]
     pub fn debug_world_drops(&self) -> &crate::logic::death::WorldDrops<carried::Carried> {
         &self.world_drops
+    }
+
+    /// ⭐ KDR-76 test/capture seam: описание КАЖДОГО предмета на полу — для условия
+    /// `ground <подстрока> count>=<n>` харнесса. Описание — то же имя, которым предмет
+    /// называет себя в голове: `money(1000)`, `key(picklock)`, либо `sys_name` записи
+    /// таблиц (`penta2_normal`, …), `info` для записок.
+    #[must_use]
+    pub fn debug_ground_descriptions(&self) -> Vec<String> {
+        self.world_drops
+            .iter()
+            .map(|(_, ground)| match &ground.item {
+                carried::Carried::Money(Some(amount)) => format!("money({amount})"),
+                carried::Carried::Money(None) => "money()".to_owned(),
+                carried::Carried::Key(name) => format!("key({name})"),
+                other => other.sys_name().unwrap_or("info").to_owned(),
+            })
+            .collect()
+    }
+
+    /// ⭐ KDR-76: гекс размещения объекта — тот индекс сетки, на который шов
+    /// [`Self::debug_use_object`] ставит курсор. Позиция читается так же, как её читает
+    /// `ScriptWorld::object_position`: первая запись имени, элементы 12/13/14.
+    fn object_hex(&self, name: &str) -> Option<usize> {
+        let object = self.level_objects.by_name(name).next()?;
+        let position = [object.world.0[12], object.world.0[13], object.world.0[14]];
+        let (gx, gy) = crate::logic::hex::world_to_hex_coords(position[0], position[1]);
+        let grid = self.grid.as_ref()?;
+        grid.index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
+    }
+
+    /// ⭐ KDR-76 test/capture seam: использовать ОБЪЕКТ карты по имени — тот же
+    /// [`Self::use_object_at_cursor`], но курсор ставится на гекс размещения объекта
+    /// (замена пикинга меша, та же, что у `U`). Актёр — выделенный. `false` — объекта с
+    /// таким именем нет или гейт отказал.
+    pub fn debug_use_object(&mut self, name: &str) -> bool {
+        let Some(hex) = self.object_hex(name) else {
+            eprintln!(
+                "kdr level {}: object {name:?} not found on this level",
+                self.level_name
+            );
+            return false;
+        };
+        self.debug_set_cursor_hex(Some(hex));
+        self.use_object_at_cursor()
     }
 
     /// M7.6: has this body's HP pool run out?
@@ -26512,6 +26675,9 @@ struct PopulationAssembly {
     /// keeps a `sys_name` (`crate::logic::carried`), and resolving one back to a record needs the
     /// tables alive for the whole level -- they used to die with this function.
     item_tables: ItemTables,
+    /// ⭐ KDR-76: `item_sets.txt` этого захода, handed up рядом с `item_tables` -- хранилище
+    /// контейнера резолвится через него уже ПОСЛЕ загрузки (см. [`Self::use_object_at_cursor`]).
+    item_sets: ItemSets,
     /// ⭐ KDR-9: пороги уровней этого захода (`Scripts/Logic/levelups.txt`), с которыми
     /// созданы все компоненты опыта расстановки; сцена держит их для последующих начислений.
     level_thresholds: crate::logic::experience::LevelThresholds,
@@ -26773,6 +26939,7 @@ fn load_population(
         unit_inv: None,
         stance_pools: Vec::new(),
         item_tables: ItemTables::default(),
+        item_sets: ItemSets::default(),
         level_thresholds: crate::logic::experience::LevelThresholds::parse(b"0")
             .expect("порог 0 читается"),
         prop_kinds: BTreeMap::new(),
@@ -28270,6 +28437,7 @@ fn load_population(
         unit_inv,
         stance_pools,
         item_tables,
+        item_sets,
         level_thresholds,
         prop_kinds,
         alignment: alignment_graph,

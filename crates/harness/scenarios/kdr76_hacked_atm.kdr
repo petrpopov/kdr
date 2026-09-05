@@ -1,0 +1,30 @@
+# KDR-76 -- взлом банкомата хакером: гейт по мудрости, содержимое на полу, одноразовость.
+#
+# Сюжет: на china_town стоит банкомат BMachine (use=uo_old_bank, «Старый банкомат»)
+# со storage wisdom(60), items(money1000), weight(0), experience(100) [ДАН, карта].
+# У оригинала гейт sub_566F50 читает порог из ТОГО ЖЕ поля записи (+0xb0), куда парсер
+# storage кладёт wisdom(60) ([ДИЗ 0x42AE80]), успех открывает хранилище (окно storebox
+# ~= sub_5729A0) и даёт актёру experience(100). У порта окна нет: содержимое высыпается
+# на пол гекса банкомата (WorldDrops), опыт начисляется тем же Experience::give.
+#
+# Актёра даёт sandbox spawn: stormtrooper_2 -- единственные ЛЮДИ china_town с пустой
+# фазой, которых умеет ставить spawnz (пустая фаза = «только скрипт», строки карты с
+# фазой спавнз не берёт). Швы: spawn -> team player -> select -> wisdom -> use_object.
+
+launch -level china_town -rngseed 7 -nointro
+wait screen game timeout 1800
+sandbox spawn stormtrooper_2 4000
+sandbox team stormtrooper_2 player
+sandbox select stormtrooper_2
+sandbox wisdom stormtrooper_2 60
+# 60 == порог: нужно СТРОГО больше (sub_566F50: cmp wisdom, threshold; jle fail).
+# Отказ проверяем юнит-тестом logic_container_use; здесь сразу успешный случай.
+sandbox wisdom stormtrooper_2 61
+sandbox use_object BMachine
+expect ground money(1000) count>=1
+expect message вскрыто
+# Повторное вскрытие: гейт уже использованное пропускает без броска, но хранилище
+# потреблено -- дубликата нет.
+sandbox use_object BMachine
+expect ground money(1000) count==1
+dump trace tail 8
