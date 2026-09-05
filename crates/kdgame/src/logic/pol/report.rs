@@ -178,7 +178,7 @@ mod tests {
         );
     }
 
-    /// Zero experience is a hole in a otherwise-paid line: only `!= 0` parts print.
+    /// Zero experience is a hole in an otherwise-paid line: only `!= 0` parts print.
     #[test]
     fn a_zero_part_is_skipped_between_paid_parts() {
         let report = QuestReport {

@@ -56514,7 +56514,7 @@
   {
    "rva_fn": "sub_57CBF0",
    "ours": "logic::pol::runtime::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:900",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:899",
    "role": "The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`",
    "verified": "none",
    "wired": true,
@@ -71348,7 +71348,7 @@
   {
    "rva_fn": "sub_5C1E80",
    "ours": "logic::pol::sched::ActQueue::drained_count",
-   "at": "crates/kdgame/src/logic/pol/sched.rs:215",
+   "at": "crates/kdgame/src/logic/pol/sched.rs:221",
    "role": "How many times the queue has gone from non-empty to empty — every one of these is a call to",
    "verified": "test",
    "wired": false,
@@ -71459,7 +71459,7 @@
   {
    "rva_fn": "sub_5C2750",
    "ours": "logic::pol::runtime::PolRuntime::drain_pre_success",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:842",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:841",
    "role": "Honour `on pre_success`: a quest that is waiting for its handler act BLOCKS until that act",
    "verified": "none",
    "wired": true,
@@ -71525,7 +71525,7 @@
   {
    "rva_fn": "sub_5C27D0",
    "ours": "logic::pol::runtime::PolRuntime::drain_pre_success",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:842",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:841",
    "role": "Honour `on pre_success`: a quest that is waiting for its handler act BLOCKS until that act",
    "verified": "none",
    "wired": true,
@@ -78208,7 +78208,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::runtime::PolRuntime::drain_pre_success",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:842",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:841",
    "role": "Honour `on pre_success`: a quest that is waiting for its handler act BLOCKS until that act",
    "verified": "none",
    "wired": true,
@@ -78461,7 +78461,7 @@
   {
    "rva_fn": "sub_626060",
    "ours": "logic::pol::runtime::PolRuntime::apply_new_effects",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:789",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:788",
    "role": "Apply the effects of every act event logged since the last pass. See this module's own doc",
    "verified": "none",
    "wired": true,
@@ -79827,7 +79827,7 @@
   {
    "rva_fn": "sub_6308C0",
    "ours": "logic::pol::runtime::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:900",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:899",
    "role": "The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`",
    "verified": "none",
    "wired": true,
@@ -79915,7 +79915,7 @@
   {
    "rva_fn": "sub_630A00",
    "ours": "logic::pol::runtime::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:900",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:899",
    "role": "The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`",
    "verified": "none",
    "wired": true,
@@ -79959,7 +79959,7 @@
   {
    "rva_fn": "sub_630A31",
    "ours": "logic::pol::runtime::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:900",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:899",
    "role": "The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`",
    "verified": "none",
    "wired": true,
@@ -80003,7 +80003,7 @@
   {
    "rva_fn": "sub_630A47",
    "ours": "logic::pol::runtime::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:900",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:899",
    "role": "The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`",
    "verified": "none",
    "wired": true,
@@ -80069,7 +80069,7 @@
   {
    "rva_fn": "sub_630AD0",
    "ours": "logic::pol::runtime::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:900",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:899",
    "role": "The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`",
    "verified": "none",
    "wired": true,
@@ -81521,7 +81521,7 @@
   {
    "rva_fn": "sub_634770",
    "ours": "logic::pol::runtime::PolRuntime::apply_new_effects",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:789",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:788",
    "role": "Apply the effects of every act event logged since the last pass. See this module's own doc",
    "verified": "none",
    "wired": true,
@@ -86115,7 +86115,7 @@
   {
    "rva_fn": "sub_69A860",
    "ours": "logic::pol::runtime::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime.rs:900",
+   "at": "crates/kdgame/src/logic/pol/runtime.rs:899",
    "role": "The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`",
    "verified": "none",
    "wired": true,
