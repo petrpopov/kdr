@@ -1302,6 +1302,16 @@ pub struct GameScene {
     /// to the last [`MESSAGE_LINES`] and never expire, which is the smaller invention of the two
     /// (a made-up timeout would be a made-up NUMBER; a fixed window is visibly a port decision).
     messages: Vec<String>,
+    /// ⭐ **KDR-81** ≙ `dword_710F20`: this form's SNAPSHOT of the diary change counter
+    /// ([`crate::logic::pol::runtime::PolRuntime::journal_stamp`], ≙ `dword_710F24`). Taken the
+    /// moment [`Self::poll_journal`] decides the pane must be told — the same split the original
+    /// has: the counter belongs to the diary, the snapshot to `GameFormImp` (`sub_57CC60` writes
+    /// its own global).
+    journal_stamp: u64,
+    /// ⭐ **KDR-81** ≙ `GameFormImp+84`: the level-clock reading the next diary poll is due at.
+    /// Re-armed to `clock + [`JOURNAL_POLL_PERIOD`]` on every poll, exactly as `sub_569F30`'s
+    /// `this+84 = this+85 + dword_70D960` does.
+    journal_poll_due: f32,
     /// M7.8: the scene's own generator. The original keeps two global states and draws from them
     /// for every combat decision; this port had none outside level generation at all, so a shot
     /// fired from the running game had nothing to roll against.
@@ -2997,6 +3007,12 @@ const CHEAT_MP: i32 = 999;
 /// `MessageWindow.txt`'s own `message_box` (`270,240,595,470`) at `smallest`'s line height.
 const MESSAGE_LINES: usize = 8;
 
+/// ⭐ **KDR-81**: how often the level form polls the diary for changes, in seconds. ≙
+/// `GameFormImp+85`, written by the form's own constructor as `1051931443` = `0x3EB33333` =
+/// `0.35f32` (`[ДИЗ 0x55DE70]`); the poll itself is the head of `GameFormImp::Do` (`sub_569F30`),
+/// gated on the level clock (`dword_70D960`) passing the next due moment (`this+84`).
+const JOURNAL_POLL_PERIOD: f32 = 0.35;
+
 /// The face the message pane draws in — the shipped set's small message font, and the one 51 of
 /// the corpus's 74 `text_font` cells name.
 const MESSAGE_FACE: &str = "msg_s";
@@ -4241,6 +4257,8 @@ impl GameScene {
             random_phrases,
             say_screen_before: crate::logic::screens::GameScreenState::None,
             messages: Vec::new(),
+            journal_stamp: 0,
+            journal_poll_due: 0.0,
             // ⭐ 2026-08-21: тот самый генератор, что уже отработал расстановку выше —
             // один поток на весь запуск, а не второй объект со своим зерном.
             rng: engine_rng,
@@ -14635,7 +14653,45 @@ impl GameScene {
             // `impl ScriptWorld for GameScene`. Before this line every one of the sixteen verbs went
             // into `NoWorld`, i.e. nowhere.
             campaign.tick(dt, self);
+            // ⭐ KDR-81: the diary poll lives in the same frame — in the original it is the head of
+            // `GameFormImp::Do` (`sub_569F30`), the form whose per-frame update also drives the act
+            // scheduler (`sub_46B900`). The borrow this needs is `&PolRuntime` only, so it sits
+            // inside the same `with`.
+            self.poll_journal(campaign);
         });
+    }
+
+    /// ⭐ **KDR-81** ≙ the head of `GameFormImp::Do` (`sub_569F30`, vtable `0x693868` slot 2): every
+    /// [`JOURNAL_POLL_PERIOD`] seconds of level clock, ask whether any `addrec` has actually added
+    /// diary records since our last snapshot, and if so post `gf_journal_updated`
+    /// («В журнал добавлена запись», `[ДАН str_res.txt:104]`) to the message pane through
+    /// [`Self::post_message`] (≙ `sub_5230E0` + `sub_56E350`). Recon:
+    /// `docs/audit/2026-09-05-kdr81-journal-message-pane.md` §2.
+    ///
+    /// * `eraserec` never reads as a change (`Diary::Remove` carries no increment), so erasing a
+    ///   quest stays silent — the original's own behaviour.
+    /// * The original's second gate — `sub_54F5D0` → `sub_54F640` → slot 5, "the game form is the
+    ///   active one" — holds structurally here: this poll runs inside the level scene, so it cannot
+    ///   fire while another screen owns the frame. When KDR-82's `JournalScreen` lands, its own
+    ///   "don't post while the journal is open" question must be re-checked against that gate.
+    /// * ⚠️ The poll's ORDER against the act scheduler's tick WITHIN one frame is NOT proven: the
+    ///   original polls in the form branch (`sub_569F30`), the acts tick from elsewhere
+    ///   (`sub_510260`), and which of the two runs first in a frame is unestablished. The port
+    ///   ticks first, polls second; a divergence can only move the line by one poll (≤ 0.35 s),
+    ///   never lose it.
+    /// * The UI chime (`SndPlayerImp` cue 27) is NOT reproduced: the cue-id → file table
+    ///   (`dword_705DC8`) has not been reconstructed; see the recon report §5.
+    fn poll_journal(&mut self, campaign: &crate::logic::pol::runtime::PolRuntime) {
+        if self.clock_seconds < self.journal_poll_due {
+            return;
+        }
+        self.journal_poll_due = self.clock_seconds + JOURNAL_POLL_PERIOD;
+        if !campaign.journal_changed_since(self.journal_stamp) {
+            return;
+        }
+        // ≙ `sub_57CC60`: take the snapshot, then tell the player.
+        self.journal_stamp = campaign.journal_stamp();
+        self.post_message(self.strings.get("gf_journal_updated").to_owned());
     }
 
     fn pump_turn_ring(&mut self) {
@@ -33672,6 +33728,51 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .into_iter()
                 .any(|entry| entry.code == EntityEvent::ENTRY_FAILED.raw()),
             "код 0x33 ушёл, хотя в машине никого нет"
+        );
+    }
+
+    /// ⭐ **KDR-81** — читатель дневника в ленте справа. Вход в уровень зажигает `strigger
+    /// start_game`, чей акт открывается тремя `addrec`; каждый `addrec` — это два `Diary::Add`
+    /// с инкрементом счётчика (`sub_52C780` → `sub_57CBF0`), и кадровая ветка игровой формы
+    /// (`GameFormImp::Do`, `sub_569F30`, опрос каждые 0.35 c) печатает в ленту строку
+    /// `gf_journal_updated` («В журнал добавлена запись», `str_res.txt:104`). Разведка:
+    /// `docs/audit/2026-09-05-kdr81-journal-message-pane.md` §2.
+    ///
+    /// ⛔ Краснеет на реализации без опроса (записи видны только в логе) и на «пишем каждый
+    /// кадр» (второй прогон кадров без новых `addrec` надует ленту дубликатами).
+    #[test]
+    fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let want = scene.strings.get("gf_journal_updated").to_owned();
+        assert!(
+            !want.is_empty(),
+            "gf_journal_updated обязан резолвиться из str_res shipped-данных"
+        );
+
+        // Кадры кампании: старт-сцена с её тремя addrec доигрывает первые же тики. Часы уровня
+        // (`set_clock_seconds`, шов теста ≙ `dword_70D960`) идут — опрос срабатывает, когда
+        // `clock` переваливает очередной `+0.35 c`, как у `sub_569F30`.
+        for frame in 0..40 {
+            scene.set_clock_seconds(frame as f32 * 0.1);
+            scene.debug_pump_campaign(std::time::Duration::from_millis(100));
+        }
+        assert!(
+            scene.messages.contains(&want),
+            "в ленте нет «{want}», хотя addrec стартовой сцены прошёл; лента: {:?}",
+            scene.debug_messages()
+        );
+
+        // Без новых записей дневника строка не повторяется.
+        for frame in 40..50 {
+            scene.set_clock_seconds(frame as f32 * 0.1);
+            scene.debug_pump_campaign(std::time::Duration::from_millis(100));
+        }
+        let seen = scene.messages.iter().filter(|line| **line == want).count();
+        assert_eq!(
+            seen, 1,
+            "строка «{want}» должна появиться один раз, а не на каждый опрос"
         );
     }
 

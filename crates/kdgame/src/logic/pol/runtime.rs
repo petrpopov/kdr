@@ -184,6 +184,15 @@ pub struct PolRuntime {
     level: Option<String>,
     /// ≙ `DiaryManagerImp` (`0x70FC04`) + the key map `dword_711340`.
     journal: QuestLog,
+    /// ⭐ **KDR-81** ≙ `dword_710F24`: the "the diary changed" counter. `Diary::Add`
+    /// (`sub_52C780`) ends in the notification + `sub_57CBF0()` — `++dword_710F24` — and one
+    /// `addrec` makes exactly two `Add`s (`sub_5CB7C0`), so a fired `addrec` moves this by 2;
+    /// `Diary::Remove` (`sub_529770`) carries no increment, so `eraserec` leaves it alone. The
+    /// reader is the level form (`GameFormImp::Do`, `sub_569F30`): every 0.35 s it compares this
+    /// against its snapshot (`sub_57CBD0` over `dword_710F20`) and posts «В журнал добавлена
+    /// запись» to the message pane. Recon:
+    /// `docs/audit/2026-09-05-kdr81-journal-message-pane.md` §2–3.
+    journal_stamp: u64,
     /// ≙ `NewsInfoPoolImp` (`0x70FBE8`).
     news: NewsPool,
     /// ≙ the three dictionaries the verbs above read. Empty until [`PolRuntime::load_data`] runs.
@@ -288,6 +297,7 @@ impl PolRuntime {
             fired: Vec::new(),
             level: None,
             journal: QuestLog::new(),
+            journal_stamp: 0,
             news: NewsPool::new(),
             data: ScriptData::default(),
             talks: 0,
@@ -317,6 +327,22 @@ impl PolRuntime {
     #[must_use]
     pub fn journal(&self) -> &QuestLog {
         &self.journal
+    }
+
+    /// ⭐ **KDR-81** ≙ reading `dword_710F24`: how many `Diary::Add`s have happened. The snapshot
+    /// is the reader's business — in the original `sub_57CC60` writes the level form's own
+    /// `dword_710F20`, and here the scene keeps its copy of this number.
+    #[must_use]
+    pub fn journal_stamp(&self) -> u64 {
+        self.journal_stamp
+    }
+
+    /// ≙ `sub_57CBD0`: has any `addrec` actually added records since `stamp`? The pane reader
+    /// asks this every 0.35 s; `eraserec` never makes the answer yes (see
+    /// [`Self::journal_stamp`]).
+    #[must_use]
+    pub fn journal_changed_since(&self, stamp: u64) -> bool {
+        self.journal_stamp != stamp
     }
 
     /// The news the campaign has handed out — what the `NewsSheet` tab will draw.
@@ -753,13 +779,18 @@ impl PolRuntime {
         for event in &events {
             eprintln!("kdr pol: act {}", event.text);
             apply_counter_verb(&mut self.registry, event.verb, &event.args);
-            apply_journal_verb(
+            if apply_journal_verb(
                 &mut self.journal,
                 &mut self.news,
                 &self.data,
                 event.verb,
                 &event.args,
-            );
+            ) {
+                // ≙ `Diary::Add`'s own `sub_57CBF0()`: two Adds, two increments. The duplicate
+                // case adds nothing and `eraserec` adds nothing — the applier returns whether
+                // the log actually grew.
+                self.journal_stamp += 2;
+            }
         }
         self.registry.quest_apply_act_log(self.queue.log(), from);
     }
@@ -849,13 +880,16 @@ fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) 
 /// ⭐ **The locale is asked HERE, twice, and the journal is handed TEXT** — see this module's own
 /// doc and `[ДИЗ]` `sub_630A00` `0x630a31`/`0x630a47`. Getting that boundary wrong is invisible in
 /// a unit test of either half and glaring on screen.
+///
+/// Returns whether the QUEST LOG actually grew — only `addrec` on a new key does, and that is
+/// what moves [`PolRuntime::journal_stamp`] (≙ `Diary::Add`'s `sub_57CBF0`).
 fn apply_journal_verb(
     journal: &mut QuestLog,
     news: &mut NewsPool,
     data: &ScriptData,
     verb: ActVerbKind,
     args: &[Arg],
-) {
+) -> bool {
     match verb {
         // `[ДИЗ]` `sub_630A00`: `addrec(<key>, <header key>, <entry key>)`. A key already in the
         // index makes the whole call a no-op (`0x5cb7f2`/`0x5cb7f9`), which shipped data leans on.
@@ -865,7 +899,7 @@ fn apply_journal_verb(
                 args.get(1).and_then(Arg::as_ident),
                 args.get(2).and_then(Arg::as_ident),
             ) else {
-                return;
+                return false;
             };
             let header_text = data.locale.string(header);
             let entry_text = data.locale.string(entry);
@@ -874,37 +908,44 @@ fn apply_journal_verb(
                 .is_some()
             {
                 eprintln!("kdr pol: journal + {key} -- {header_text}");
+                true
+            } else {
+                false
             }
         }
         // `[ДИЗ]` `sub_5CBCA0`: a miss does nothing whatsoever, no diagnostic and no throw.
+        // A hit removes records but runs no `Diary::Add`, so the change stamp stays put
+        // (`sub_529770` has no `sub_57CBF0`) and the pane says nothing.
         ActVerbKind::EraseRec => {
             let Some(key) = args.first().and_then(Arg::as_ident) else {
-                return;
+                return false;
             };
             if journal.erase_rec(key) {
                 eprintln!("kdr pol: journal - {key}");
             }
+            false
         }
         // `[ДИЗ]` `sub_6308C0` `0x6308c9`/`0x6308d1`: the EMPTY name is filtered by the act, before
         // the pool is touched at all. The pool itself has no duplicate check (`sub_52EA50`), so
         // `add_news(x)` twice really does file `x` twice.
         ActVerbKind::AddNews => {
             let Some(name) = args.first().and_then(Arg::as_ident) else {
-                return;
+                return false;
             };
             if name.is_empty() {
-                return;
+                return false;
             }
             let Some(table) = data.news.as_ref() else {
                 eprintln!("kdr pol: add_news({name}) with no news.txt loaded");
-                return;
+                return false;
             };
             match news.add(table, &data.locale2, name) {
                 Ok(item) => eprintln!("kdr pol: news + {} ({})", item.sys_name, item.channel),
                 Err(error) => eprintln!("kdr pol: {error}"),
             }
+            false
         }
-        _ => {}
+        _ => false,
     }
 }
 
