@@ -1548,13 +1548,8 @@ impl<'a> Parser<'a> {
         // ⭐ KDR-90: сразу за матрицей лежит инлайновая `KeyAnimation` детали ([ДАН],
         // прибавка в `docs/audit/recon-door-animation.md`) — две счётчик-дорожки ключей;
         // берём из неё только длительность. Что следует за ней, порт не читает.
-        let anim_seconds = parse_key_animation(
-            payload,
-            &mut pos,
-            self.cursor.level,
-            path,
-            payload_start,
-        )?;
+        let anim_seconds =
+            parse_key_animation(payload, &mut pos, self.cursor.level, path, payload_start)?;
         let tail_bytes = payload.len() - pos;
         let _tail = read_object_bytes(
             payload,

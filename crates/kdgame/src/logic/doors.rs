@@ -389,7 +389,6 @@ impl Doors {
             .is_some_and(|door| now < door.moving_until)
     }
 
-
     /// ≙ `Entity::ForceOpen` (`sub_4368E0`) composed with `DoorProperty::ForceOpen`
     /// (`sub_426660`) and `sub_4370A0`: set the bool, write the cells open, latch the persistent
     /// flag.
@@ -1032,8 +1031,7 @@ mod tests {
         doors.toggle("door4", &mut grid, 10.0);
         assert!(doors.moving("door4", 11.0), "дверь ещё едет");
         assert_eq!(
-            grid.hexes[centre].costs,
-            [OPEN_COST; EDGES],
+            grid.hexes[centre].costs, [OPEN_COST; EDGES],
             "рёбра уже открыты -- sub_4370A0 зовётся до возврата длительности"
         );
 
@@ -1041,8 +1039,7 @@ mod tests {
         doors.toggle("door4", &mut grid, 20.0);
         assert!(doors.moving("door4", 21.0), "закрытие едет");
         assert_eq!(
-            grid.hexes[centre].costs,
-            [SHUT_COST; EDGES],
+            grid.hexes[centre].costs, [SHUT_COST; EDGES],
             "рёбра уже заперты"
         );
     }

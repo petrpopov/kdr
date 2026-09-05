@@ -99,7 +99,10 @@ fn opening_a_door_starts_a_move_window_lasting_clip_plus_tail() {
     );
     let (open, moving) = scene.debug_door_state("door05").expect("дверь в реестре");
     assert!(open, "состояние перевёрнуто в момент toggle (0x426754)");
-    assert!(moving, "окно движения открыто сразу (дедлайн = возврат Toggle)");
+    assert!(
+        moving,
+        "окно движения открыто сразу (дедлайн = возврат Toggle)"
+    );
     assert!(
         open && moving,
         "«открыта» и «едет» -- одновременно: проходимость не ждёт анимации"
