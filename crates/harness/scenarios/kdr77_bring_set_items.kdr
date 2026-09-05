@@ -34,6 +34,10 @@ expect screen game
 wait 100 ticks
 expect quest samlee___0 Started
 expect quest samlee_notebook Started
+# ⭐ KDR-81: каждый addrec поднимает счётчик дневника (sub_57CBF0), и кадровый опрос
+# игровой формы (sub_569F30, раз в 0.35 c) пишет в ленту справа строку
+# `gf_journal_updated` («В журнал добавлена запись», str_res.txt) — живой шов ленты.
+expect message журнал
 
 # -- разговор 2: деньги -- вопрос поднимается, «да» снимает ровно сумму ---------------------
 sandbox give_set money500

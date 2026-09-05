@@ -22,6 +22,7 @@ use kdgame::logic::pol::journal::{
     key_hash, Diary, NewsPool, QuestEntry, QuestLog, SCRIPT_FLAG, THEME_PARENT,
 };
 use kdgame::logic::pol::parse;
+use kdgame::logic::pol::runtime::PolRuntime;
 use kdgame::logic::table::Table;
 use shipped_corpus::{game_dir, shipped_files};
 use std::path::PathBuf;
@@ -496,4 +497,108 @@ fn every_shipped_add_news_names_a_real_profile_with_real_text() {
         assert!(!item.channel.is_empty(), "{} has no channel", item.sys_name);
         assert!(!item.image.is_empty(), "{} has no image", item.sys_name);
     }
+}
+
+// ---------------------------------------------------------------------------
+// the change stamp -- what the message pane's «В журнал добавлена запись» reads
+// ---------------------------------------------------------------------------
+
+/// A campaign of exactly the two verbs one test needs: `give` adds a journal record the way
+/// `_samlee.act`'s `on_talk` does, `take` erases it. Named acts are declared the shipped way,
+/// `<name> = <body>.` (`__sys.act`'s `job_join_act = sscene(...)`), with no keyword.
+fn stamp_campaign() -> PolRuntime {
+    PolRuntime::from_sources(vec![(
+        "kdr81.act".to_owned(),
+        concat!(
+            "give_rec = addrec(kdr81_probe, kdr81_header, kdr81_entry).\n",
+            "take_rec = eraserec(kdr81_probe).\n",
+            "strigger give_on_turn = on_start_turn : give_rec.\n",
+            "strigger give_again = on_end_turn : give_rec.\n",
+            "strigger take_on_level = context(nowhere,0) : take_rec.\n",
+        )
+        .as_bytes()
+        .to_vec(),
+    )])
+}
+
+/// ⭐ KDR-81: the change counter behind the message pane's «В журнал добавлена запись».
+///
+/// `[ДИЗ]` the increment (`sub_57CBF0`, `++dword_710F24`) lives at the end of `Diary::Add`
+/// (`sub_52C780`), and one `addrec` makes exactly TWO `Add`s (`sub_5CB7C0`) — so a fired
+/// `addrec` moves the stamp by exactly 2. A repeated `addrec` on the same key runs neither
+/// `Add` (`0x5cb7f2`/`0x5cb7f9`), and `eraserec` runs only `Remove`s (`sub_529770`), which
+/// carries no increment — so neither moves it. The reader is
+/// `GameFormImp::Do` (`sub_569F30`): every 0.35 s it asks [`PolRuntime::journal_changed_since`]
+/// and, on a change, posts the line — recon
+/// `docs/audit/2026-09-05-kdr81-journal-message-pane.md` §2–3.
+///
+/// Driven the way the game drives it — a signal, then a frame of the scheduler — and never by
+/// touching [`QuestLog`] directly.
+#[test]
+fn a_fired_addrec_raises_the_stamp_and_nothing_else_does() {
+    use kdgame::logic::pol::world::NoWorld;
+
+    let mut campaign = stamp_campaign();
+    assert_eq!(
+        campaign.journal_stamp(),
+        0,
+        "a fresh campaign wrote nothing"
+    );
+    assert!(!campaign.journal_changed_since(0));
+    assert_eq!(
+        campaign.stats().declarations_skipped,
+        0,
+        "the test campaign must parse whole: {:?}",
+        campaign.stats()
+    );
+
+    // The quest is taken: the trigger fires, the act runs on the frame AFTER it was queued (the
+    // queue's head starts on one tick and finishes on the next, `sub_5C27D0`'s own rhythm).
+    campaign.start_turn();
+    assert!(
+        campaign.fired().iter().any(|name| name == "give_on_turn"),
+        "on_start_turn must fire the trigger; fired: {:?}",
+        campaign.fired()
+    );
+    campaign.tick(0.1, &mut NoWorld);
+    campaign.tick(0.1, &mut NoWorld);
+    assert_eq!(
+        campaign.journal_stamp(),
+        2,
+        "addrec = two Diary::Add calls, each +1"
+    );
+    assert!(campaign.journal_changed_since(0));
+
+    // The reader takes its snapshot: the same state must stop reading as "changed".
+    let stamp = campaign.journal_stamp();
+    campaign.tick(0.1, &mut NoWorld);
+    assert!(
+        !campaign.journal_changed_since(stamp),
+        "a frame with no journal writes must not look like a change"
+    );
+
+    // A repeated addrec on the same key is a no-op in the log AND to the pane.
+    campaign.end_turn();
+    campaign.tick(0.1, &mut NoWorld);
+    campaign.tick(0.1, &mut NoWorld);
+    assert_eq!(
+        campaign.journal_stamp(),
+        stamp,
+        "a repeated addrec runs no Diary::Add, so the pane must stay quiet"
+    );
+
+    // eraserec removes records but posts nothing: `Diary::Remove` has no increment.
+    campaign.enter_level("nowhere", 0, &[]);
+    campaign.tick(0.1, &mut NoWorld);
+    campaign.tick(0.1, &mut NoWorld);
+    assert_eq!(
+        campaign.journal_stamp(),
+        stamp,
+        "eraserec never increments; «В журнал добавлена запись» must not appear for it"
+    );
+    assert!(
+        !campaign.journal_changed_since(stamp),
+        "nothing since the snapshot changed"
+    );
+    assert_eq!(campaign.journal().len(), 0, "the key really was erased");
 }
