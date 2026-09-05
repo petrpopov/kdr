@@ -17966,10 +17966,12 @@ impl GameScene {
     ///   to end and IS the consumer of `usekey`/`usewisdom`; it runs here, as
     ///   [`crate::logic::doors::use_permission`], and a refusal returns `false` without toggling
     ///   anything. What is still missing of it is only what needs subsystems this port has not
-    ///   built: the original walks the body to the object first (the refused mask `0x8083` keeps
-    ///   the whole walk-and-turn preamble and drops only the toggle bit), prints five `str_res`
-    ///   lines through a HUD that does not exist before M8, and plays sound events `0x30`/`0x31`
-    ///   plus the key item's own use sound. Those go to the log instead.
+    ///   built: prints five `str_res` lines through a HUD that does not exist before M8, and
+    ///   plays sound events `0x30`/`0x31` plus the key item's own use sound. Those go to the
+    ///   log instead. (The walk to the object, once on this list too, is no longer missing:
+    ///   KDR-85 builds it before the gate — `sub_568640` → `sub_567E20`, see the approach
+    ///   block below; the refused mask `0x8083` keeps the whole walk-and-turn preamble and
+    ///   drops only the toggle bit.)
     ///
     /// Returns `false` when nothing happened: no grid, the cursor is not over a hex, no
     /// passage-blocking object is registered on that hex, or that object carries no `use` property
