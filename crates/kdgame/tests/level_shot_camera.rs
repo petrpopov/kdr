@@ -149,7 +149,7 @@ fn a_shot_at_another_team_moves_the_camera_onto_the_target_even_without_checkbox
         "пара, найденная перебором, обязана выстрелить"
     );
 
-    let aimed = flight_target(&mut scene).expect("камера не полетела к выстрелу по отряду");
+    let aimed = flight_target(&scene).expect("камера не полетела к выстрелу по отряду");
     assert!(
         distance(aimed, aim_at) < 1.5,
         "камера нацелена в {aimed:?}, а выстрел {shooter} -> {target} прошёл по цели в {aim_at:?} \
@@ -176,7 +176,7 @@ fn a_shot_at_the_same_team_without_checkboxes_is_not_shown() {
         "пара, найденная перебором, обязана выстрелить"
     );
     assert!(
-        flight_target(&mut scene).is_none(),
+        flight_target(&scene).is_none(),
         "свой выстрел без чекбоксов обязан остаться за кадром"
     );
 }
@@ -197,7 +197,7 @@ fn during_the_player_turn_no_shot_moves_the_camera() {
     scene.body_mut(shooter).current_mp = Some(500);
     assert!(scene.debug_fire_between(shooter, target));
     assert!(
-        flight_target(&mut scene).is_none(),
+        flight_target(&scene).is_none(),
         "на ходу игрока выстрел не переносит камеру -- маска 0, слот 7 отвечает nullptr"
     );
 }
