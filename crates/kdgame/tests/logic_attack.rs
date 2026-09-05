@@ -59,7 +59,7 @@ fn weapon(
         flash_effect_name: String::new(),
         barrel: None,
         shell: None,
-        max_scatter: 0,
+        max_scatter: 1,
     }
 }
 
@@ -79,7 +79,7 @@ fn ammo(basic_damage: i32, basic_damage_type: DamageType) -> AmmoInfo {
         basic_damage_type,
         additional_damage_type: DamageType::None,
         range: 100,
-        falloff_level: 0,
+        falloff_level: 1,
         damage_falloff: 0,
         basic_quality: 0,
         damage_radius: 0.0,
@@ -155,9 +155,6 @@ fn mode_unavailable_does_not_advance_rng() {
         &shooter,
         &target,
         FireMode::Autoshot,
-        1.0,
-        0.0,
-        5.0,
         None,
         &[],
         &mut rng,
@@ -199,9 +196,6 @@ fn exactly_enough_mp_allows_the_shot_but_one_less_rejects() {
         &shooter_ok,
         &target,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        5.0,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -214,9 +208,6 @@ fn exactly_enough_mp_allows_the_shot_but_one_less_rejects() {
         &shooter_short,
         &target,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        5.0,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -262,9 +253,6 @@ fn blocked_line_of_fire_spends_no_mp() {
         &shooter,
         &target,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        5.0,
         None,
         &[bystander],
         &mut rng,
@@ -309,9 +297,6 @@ fn a_hit_removes_exact_damage_without_armour() {
         &shooter,
         &target,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -355,9 +340,6 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
         &shooter,
         &target_lethal,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -381,9 +363,6 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
         &shooter,
         &target_alive,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -531,9 +510,6 @@ fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
         &shooter,
         &target,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        1.0,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -597,9 +573,6 @@ fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
         &shooter,
         &target,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -608,21 +581,26 @@ fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
 
     assert!(result.hit);
     let block = result.damage.expect("a hit carries a damage block");
-    // Base slot: 6 + 15, typed by the ammunition.
-    assert_eq!(block.slots[0].scaled, 21);
+    // The flame ADDITIONAL type of the cartridge doubles as the damage falloff coefficient
+    // (KDR-80): code 6, so every slot pays `dist * 6 / 10` -- 0.6 at this 1-unit range, and the
+    // per-slot truncation bites before the routing.
+    assert_eq!(
+        block.slots[0].scaled, 20,
+        "21 raw, minus the 0.6 flame falloff, truncated"
+    );
     assert_eq!(block.slots[0].damage_type, DamageType::Strike);
     // Weapon's additional slot: shock, halved by resistance, into a pool the port does not model.
     assert_eq!(block.slots[1].damage_type, DamageType::Shock);
     // Ammunition's additional slot: flame, unresisted here, straight to HP.
     assert_eq!(block.slots[2].damage_type, DamageType::Flame);
-    // HP loses base + flame and nothing of the shock.
-    assert_eq!(block.health_lost, 41);
-    assert_eq!(result.health_after.current, 59);
+    // HP loses base + flame and nothing of the shock: 20 + 19.
+    assert_eq!(block.health_lost, 39);
+    assert_eq!(result.health_after.current, 61);
     // The rejected reading -- the one that shipped before this fix: the weapon's own base type is
     // `none`, so a port reading it deals ZERO.
     assert_ne!(result.health_after.current, 100);
-    // Only the base slot counts toward the total, so this 41-point hit is still the LIGHT reaction.
-    assert_eq!(block.total, 21);
+    // Only the base slot counts toward the total, so this hit is still the LIGHT reaction.
+    assert_eq!(block.total, 20);
     assert_eq!(
         result.reaction,
         Some(kdgame::logic::damage::HitReaction::Light)
@@ -656,9 +634,6 @@ fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
         &shooter,
         &target,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -716,9 +691,6 @@ fn a_five_round_burst_deals_five_blocks_of_damage() {
         &target,
         FireMode::Autoshot,
         5,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -774,9 +746,6 @@ fn a_burst_is_charged_once_however_many_rounds_it_sends() {
             &target,
             FireMode::Autoshot,
             rounds,
-            1.0,
-            0.0,
-            0.5,
             None,
             &[],
             &mut Lehmer::new(1),
@@ -827,9 +796,6 @@ fn a_burst_spends_exactly_as_many_draws_as_it_has_bullets() {
         &target,
         FireMode::Autoshot,
         4,
-        1.0,
-        0.0,
-        1.0,
         None,
         &[],
         &mut burst_rng,
@@ -900,9 +866,6 @@ fn a_landing_bullet_costs_two_draws_and_a_missing_one_costs_one() {
         &target,
         FireMode::Autoshot,
         3,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut burst_rng,
@@ -935,9 +898,6 @@ fn a_landing_bullet_costs_two_draws_and_a_missing_one_costs_one() {
         &target,
         FireMode::Autoshot,
         3,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut again_rng,
@@ -977,9 +937,6 @@ fn one_round_through_the_pull_is_the_same_event_as_a_single_shot() {
         &target,
         FireMode::Aimed,
         1,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut pull_rng,
@@ -992,9 +949,6 @@ fn one_round_through_the_pull_is_the_same_event_as_a_single_shot() {
         &shooter,
         &target,
         FireMode::Aimed,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut shot_rng,
@@ -1047,9 +1001,6 @@ fn a_burst_that_kills_mid_way_still_resolves_every_round() {
         &target,
         FireMode::Autoshot,
         5,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut Lehmer::new(1),
@@ -1102,9 +1053,6 @@ fn a_zero_round_pull_resolves_nothing_and_draws_nothing() {
         &target,
         FireMode::Aimed,
         0,
-        1.0,
-        0.0,
-        0.5,
         None,
         &[],
         &mut rng,
@@ -1115,4 +1063,72 @@ fn a_zero_round_pull_resolves_nothing_and_draws_nothing() {
     assert!(!pull.died);
     assert_eq!(pull.mp_spent, 20);
     assert_eq!(rng, untouched, "no bullet, no draw");
+}
+
+/// The owner's «бывает так, что с первого раза убивает в любой броне насмерть или даже до
+/// разрыва на части»: a powerful cartridge, a bare body (the `base` armour row the original
+/// substitutes), a HEAD hit (roll ≤ 0.1) -- and one bullet takes 60 * 1.5 = 90 points off, which
+/// is past the 70-point tear-apart threshold, so the body dies AND vanishes instead of leaving a
+/// corpse. Fixed grain: accuracy 100 short-circuits (no hit draw), the zone draw is seeded to the
+/// head bucket.
+#[test]
+fn a_head_shot_on_a_bare_body_with_a_heavy_cartridge_tears_it_apart() {
+    let inv = shipped_inv();
+    let w = weapon(20, 1, 60, DamageType::Strike, 70);
+    let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
+    let shooter = Shooter {
+        muzzle: Vec3::ZERO,
+        weapon: &w,
+        ammo: Some(&a),
+        unit_accuracy: 50.0,
+        sitting: false,
+        current_mp: 100,
+    };
+    // No suit at all: the original still prices the hit through `armors.txt`'s `base` row, which
+    // is what `damage::bare_body_armor` reproduces.
+    let bare = kdgame::logic::damage::bare_body_armor();
+    let target = Target {
+        aim: Vec3::new(1.0, 0.0, 0.0),
+        armor: Some(&bare),
+        from_rear: false,
+        resistances: Resistances::default(),
+        // 80 points: the 90-point headshot empties the pool AND clears the tear-apart threshold.
+        health: Health::full(80),
+    };
+
+    // The zone draw must land in the head bucket (roll <= 0.1). Hunt a seed instead of hacking
+    // the formula: the same generator drives real shots.
+    let mut seed = 1u32;
+    let (result, _rng) = loop {
+        let mut rng = Lehmer::new(seed);
+        let shot = resolve_shot(
+            &inv,
+            &shooter,
+            &target,
+            FireMode::Aimed,
+            None,
+            &[],
+            &mut rng,
+        )
+        .expect("point blank always resolves");
+        if shot.zone == Some(kdgame::logic::damage::HitZone::Head) {
+            break (shot, rng);
+        }
+        seed += 1;
+        assert!(seed < 1000, "no head-bucket seed found in 999 draws?");
+    };
+
+    assert!(result.hit);
+    assert_eq!(
+        result.zone,
+        Some(kdgame::logic::damage::HitZone::Head),
+        "seeded into the head bucket"
+    );
+    let block = result.damage.expect("a hit always carries its block");
+    assert_eq!(block.health_lost, 90, "60 raw * 1.5 bare-head column");
+    assert!(result.died, "90 off an 80-point pool is lethal");
+    assert!(
+        kdgame::logic::damage::tears_the_body_apart(block.total, &inv),
+        "total 90 clears the 70-point tear-apart threshold: no corpse, no loot"
+    );
 }

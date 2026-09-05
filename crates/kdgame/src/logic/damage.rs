@@ -189,10 +189,14 @@ pub const FALLOFF_DIVISOR: f32 = 10.0;
 
 /// Step 2: distance falloff, `amount - distance * coefficient / 10.0`.
 ///
-/// `coefficient` is a PARAMETER because its source is unresolved: `ammunition.txt` carries both
-/// `falloff_level` and `damage_falloff`, and recon did not follow the constructor that fills
-/// `sub_584750`'s `this+52` to say which of the two lands there. Guessing would put the wrong column
-/// into every ranged damage figure in the game with nothing to notice it.
+/// The coefficient is the ammunition's additional-damage TYPE code travelling as a float:
+/// `sub_5BA9C0` parks the pair (`sub_537780(info) = info+0x6C` = additional value/type) at
+/// manager+48/+52, the bullet record and `sub_521550`'s descriptor carry the type unchanged,
+/// `sub_584980` copies it into the damager, and `sub_584750` feeds it here. A `none` cartridge
+/// therefore has no range falloff at all; the accessor is
+/// [`crate::logic::attack::damage_falloff`]. (The `damage_falloff` column of `ammunition.txt`
+/// is loaded by the tables but does NOT reach this term -- tracing found no second writer of
+/// the damager's field.)
 #[must_use]
 pub fn after_falloff(amount: f32, distance: f32, coefficient: f32) -> f32 {
     amount - distance * coefficient / FALLOFF_DIVISOR
@@ -228,12 +232,13 @@ pub fn amount_after_armour_and_range(
                 base_damage
             }
         }
-        // ⚠️ DIVERGENCE, unchanged by the type gate: the original has no unarmoured case. When the
-        // slot is empty `sub_584750` reads a built-in `base` row instead (`sub_5349E0` into
-        // `dword_711028`, once), and `armors.txt`'s `base` row is `type=strike` with columns
-        // `1.0 / 0.9 / 0.8 / 1.5` and `rear_amplify 2.0` -- so in the original a bare body takes
-        // MORE than the raw figure in the head and from behind, and exactly the raw figure only in
-        // the body. Wiring that row is a loader change, and this module may not reach one.
+        // The original has no unarmoured case: when the slot is empty `sub_584750` reads a
+        // built-in `base` row instead (`sub_5349E0` into `dword_711028`, once), and `armors.txt`'s
+        // `base` row is `type=strike` with columns `1.0 / 0.9 / 0.8 / 1.5` and `rear_amplify 2.0`
+        // -- so a bare body takes MORE than the raw figure in the head and from behind, and
+        // exactly the raw figure only in the body. KDR-80: the CALLER now substitutes
+        // [`bare_body_armor`] for an empty slot, so this arm stays for callers that pass `None`
+        // on purpose (the unit tests) and means "no scaling".
         None => base_damage,
     };
     after_falloff(armoured, distance, falloff_coefficient).clamp(0.0, AMOUNT_CEILING)
@@ -379,6 +384,9 @@ pub const fn contributes_to_total(damage_type: DamageType) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotOutcome {
     pub damage_type: DamageType,
+    /// The amount BEFORE armour, falloff and the clamp -- the raw figure the slot carried. Kept so
+    /// the trace log can show `before -> after` and armour is visible per slot.
+    pub base: i32,
     /// The amount after armour, falloff and the `[0, 1e10]` clamp, truncated to an integer the way
     /// `sub_584750` writes it back into the slot. `0` also means "this slot was skipped".
     pub scaled: i32,
@@ -427,9 +435,10 @@ pub struct BlockOutcome {
 /// pass untouched in slots 2 and 3 -- which is the normal case, since the shipped suits are only
 /// ever `strike` or `energy`.
 ///
-/// ⚠️ **Still divergent: the unarmoured fallback.** The original substitutes a built-in `base` row
-/// for an empty armour slot; this port treats no armour as no scaling. See
-/// [`amount_after_armour_and_range`].
+/// The unarmoured fallback is the CALLER's duty since KDR-80: a scene passes
+/// [`bare_body_armor`] (the `armors.txt` `base` line) for a target without a suit, exactly like
+/// the original's `sub_584750` substitution. `None` here means "no scaling", which is what the
+/// unit tests want.
 pub fn apply_block(
     slots: [DamageSlot; 3],
     armor: Option<&ArmorInfo>,
@@ -461,6 +470,7 @@ pub fn apply_block(
         (
             SlotOutcome {
                 damage_type: scaled[0].damage_type,
+                base: slots[0].amount,
                 scaled: scaled[0].amount,
                 outcome: DamageOutcome::Nothing,
                 counted: 0,
@@ -471,6 +481,7 @@ pub fn apply_block(
         (
             SlotOutcome {
                 damage_type: scaled[0].damage_type,
+                base: slots[0].amount,
                 scaled: scaled[0].amount,
                 outcome: DamageOutcome::Health(scaled[0].amount),
                 counted: scaled[0].amount,
@@ -491,6 +502,7 @@ pub fn apply_block(
         if slot.is_skipped() {
             out[index] = SlotOutcome {
                 damage_type: slot.damage_type,
+                base: slots[index].amount,
                 scaled: slot.amount,
                 outcome: DamageOutcome::Nothing,
                 counted: 0,
@@ -509,6 +521,7 @@ pub fn apply_block(
         }
         out[index] = SlotOutcome {
             damage_type: slot.damage_type,
+            base: slots[index].amount,
             scaled: slot.amount,
             outcome,
             counted,
@@ -589,6 +602,50 @@ pub fn tears_the_body_apart(total_damage: i32, inv: &UnitInv) -> bool {
         inv.explosion_damage_base,
         EXPLOSION_DAMAGE_FACTOR,
     )
+}
+
+/// The armour row the original substitutes when the target carries NO suit -- `armors.txt`'s own
+/// `base` line.
+///
+/// `[ДИЗ 0x58475A..0x58476F]`: on `sub_584750`'s first run the guard `dword_711040 & 1` loads
+/// `dword_711028 ← sub_5349E0("base")` once, and the record lookup
+/// (`sub_520630`/`sub_520720`) falls back to `dword_711028` whenever the target's own armour slot
+/// is empty. So the original has no unarmoured case at all: a bare body takes the `base` row's
+/// zone multipliers.
+///
+/// `[ДАН armors.txt` `base`]`: `type=strike`, `body 1.0`, `legs 0.9`, `hands 0.8`, `head 1.5`,
+/// `rear_amplify 2.0` -- a bare head takes HALF AGAIN the raw figure, and a shot from behind
+/// doubles it.
+///
+/// This is a [ДАН]-copy of the shipped line rather than a table lookup so that a data overlay
+/// which drops the `base` row cannot break the damage formula; the shipped row is what the
+/// original's once-lazy load pins forever (the guard never reloads it).
+#[must_use]
+pub fn bare_body_armor() -> ArmorInfo {
+    ArmorInfo {
+        common: super::items::ItemCommon {
+            sys_name: "base".to_owned(),
+            name: String::new(),
+            basic_cost: 0,
+            item_model: String::new(),
+            item_shader: String::new(),
+            item_width: 0,
+            item_height: 0,
+            description: String::new(),
+        },
+        weight: 0.0,
+        min_rank: 0,
+        armor_type: "strike".to_owned(),
+        strength: 0,
+        slots: 0,
+        body: 1.0,
+        legs: 0.9,
+        hands: 0.8,
+        head: 1.5,
+        rear_amplify: 2.0,
+        mp_to_activate: 0,
+        suit: String::new(),
+    }
 }
 
 #[cfg(test)]
@@ -1506,5 +1563,62 @@ mod tests {
         assert_eq!(HitReaction::Heavy.code(), 7);
         assert_ne!(HitReaction::Light.code(), 3);
         assert_ne!(HitReaction::Heavy.code(), 3);
+    }
+
+    /// The bare-body fallback is `armors.txt`'s `base` line, field for field
+    /// (`[ДАН]`: strike 1.0/0.9/0.8/1.5, rear 2.0). A port that "simplifies" it to no armour
+    /// at all erases the original's bare-head penalty.
+    #[test]
+    fn the_bare_body_row_is_the_shipped_base_line() {
+        let bare = bare_body_armor();
+        assert_eq!(bare.armor_type, "strike");
+        assert_eq!(
+            (bare.body, bare.legs, bare.hands, bare.head),
+            (1.0, 0.9, 0.8, 1.5)
+        );
+        assert_eq!(bare.rear_amplify, 2.0);
+    }
+
+    /// The fallback in action: a bare body takes HALF AGAIN a strike in the head, and double
+    /// from behind -- the original's `sub_584750` `base` substitution, which is what makes the
+    /// owner's «убивает с первого раза в любую броню» headshots real.
+    #[test]
+    fn a_bare_body_takes_amplified_damage_in_the_head_and_from_behind() {
+        let bare = bare_body_armor();
+        let empty = || DamageSlot {
+            amount: 0,
+            damage_type: DamageType::None,
+        };
+        let slots = [
+            DamageSlot {
+                amount: 10,
+                damage_type: DamageType::Strike,
+            },
+            empty(),
+            empty(),
+        ];
+
+        let front = apply_block(
+            slots,
+            Some(&bare),
+            HitZone::Head,
+            false,
+            0.0,
+            0.0,
+            Resistances::default(),
+        );
+        assert_eq!(front.health_lost, 15, "10 * 1.5 in a bare head");
+        assert_eq!(front.slots[0].base, 10, "the raw figure stays visible");
+
+        let rear = apply_block(
+            slots,
+            Some(&bare),
+            HitZone::Head,
+            true,
+            0.0,
+            0.0,
+            Resistances::default(),
+        );
+        assert_eq!(rear.health_lost, 30, "10 * 1.5 * 2.0 from behind");
     }
 }

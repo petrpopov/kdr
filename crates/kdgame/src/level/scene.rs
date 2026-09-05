@@ -15726,15 +15726,27 @@ impl GameScene {
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
             current_mp: mp_at_pull,
         };
-        let armor = target_body
+        // ⭐ KDR-80: у оригинала «голого» случая нет — при пустом слоте брони `sub_584750`
+        // подставляет строку `base` из `armors.txt` (`[ДИЗ 0x58475A..0x58476F]`, [ДАН] `base`:
+        // strike 1.0/0.9/0.8/1.5, rear 2.0), поэтому голова непокрытой цели принимает ×1.5, а
+        // выстрел со спины ×2.0. [`damage::bare_body_armor`] — её [ДАН]-копия.
+        let worn_armor = target_body
             .inventory
             .iter_group(crate::logic::death::Group::Body)
             .find_map(|(_, item)| item.armor(&self.item_tables));
+        let bare_armor;
+        let armor = match worn_armor {
+            Some(armor) => armor,
+            None => {
+                bare_armor = damage::bare_body_armor();
+                &bare_armor
+            }
+        };
         // M11-fix: computed, not hardcoded -- `Self::shot_from_rear`.
         let from_rear = Self::shot_from_rear(target_body.facing_degrees, muzzle, aim);
         let target = attack::Target {
             aim,
-            armor,
+            armor: Some(armor),
             from_rear,
             resistances: target_body.resistances,
             health,
@@ -15772,12 +15784,6 @@ impl GameScene {
             &target,
             fire_mode,
             0,
-            // Both falloff terms are unresolved in recon (`accuracy::ShotInputs::falloff` and
-            // `damage::after_falloff`), so the neutral values are passed deliberately rather than
-            // a guessed column being wired in silently.
-            1.0,
-            0.0,
-            SHOT_CONE_ANGLE_DEGREES,
             Some(&self.world_trace),
             &bystanders,
             &mut self.rng,
@@ -15796,6 +15802,10 @@ impl GameScene {
         // `Self::last_shot_from_rear`'s own doc. Written at the PULL, because that is where the
         // original computes it once for the whole burst.
         self.last_shot_from_rear = Some(from_rear);
+        // The three data terms, spelled out in the SHOOT line below: an accuracy number the owner
+        // cannot trace back to the weapon and cartridge is a number he has to trust blind.
+        // Computed here, off the still-borrowed records.
+        let formula = shot_formula(weapon, ammo);
         // The price, once for the pull. `shot::mp_cost` prices the MODE, not the round.
         if let Some(body) = self.try_body_mut(shooter_index) {
             body.current_mp = body.current_mp.map(|mp| mp - pull.mp_spent);
@@ -15810,11 +15820,13 @@ impl GameScene {
         );
         eprintln!(
             "kdr level {}: SHOOT {shooter_index} ({shooter_name}) -> {target_index} \
-             ({target_name}): {rounds_spent} round(s) of {fire_mode:?} at {:.1} units, acc {}%, \
-             {} MP (camera={})",
+             ({target_name}): {rounds_spent} round(s) of {fire_mode:?} at {:.1} units, acc {}% \
+             (cone {:.0}\u{b0}, falloff {:.0}), {} MP (camera={})",
             self.level_name,
             pull.distance,
             pull.accuracy_percent,
+            formula.cone_angle_degrees,
+            formula.accuracy_falloff,
             pull.mp_spent,
             if camera_follows { "follows" } else { "hidden" },
         );
@@ -16221,14 +16233,24 @@ impl GameScene {
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
             current_mp: shot.mp_at_pull,
         };
-        let armor = target_body
+        // ⭐ KDR-80: та же подстановка `base`-строки для голой цели, что и в [`Self::fire_at_cursor`]
+        // (`[ДИЗ 0x58475A..0x58476F]`, [ДАН] `armors.txt base`).
+        let worn_armor = target_body
             .inventory
             .iter_group(crate::logic::death::Group::Body)
             .find_map(|(_, item)| item.armor(&self.item_tables));
+        let bare_armor;
+        let armor = match worn_armor {
+            Some(armor) => armor,
+            None => {
+                bare_armor = damage::bare_body_armor();
+                &bare_armor
+            }
+        };
         let from_rear = Self::shot_from_rear(target_body.facing_degrees, muzzle, aim);
         let target = attack::Target {
             aim,
-            armor,
+            armor: Some(armor),
             from_rear,
             resistances: target_body.resistances,
             health,
@@ -16266,9 +16288,6 @@ impl GameScene {
             &target,
             shot.fire_mode,
             1,
-            1.0,
-            0.0,
-            SHOT_CONE_ANGLE_DEGREES,
             Some(&self.world_trace),
             &bystanders,
             &mut self.rng,
@@ -16361,6 +16380,10 @@ impl GameScene {
             target: None,
             outcome: attack::BulletResolved {
                 roll: None,
+                // A point shot has no target to roll against; the numbers are placeholders the
+                // arrival path never reads (`target: None` returns before the log).
+                accuracy_percent: 0,
+                distance: 0.0,
                 hit: false,
                 zone: None,
                 damage: None,
@@ -16421,13 +16444,19 @@ impl GameScene {
                 .after_health_change(after.current - health.current, after);
             body.health = Some(after);
         }
-        // ⭐ Телеметрия headless-прогона: пуля ДОЛЕТЕЛА (попала или прошла мимо).
+        // ⭐ Телеметрия headless-прогона: пуля ДОЛЕТЕЛА (попала или прошла мимо). acc/roll/dist
+        // едут на самой пуле ([`attack::BulletResolved`]) — состояние менеджера `+0x58` оригинала.
+        let roll_note = bullet
+            .roll
+            .map_or("certain".to_owned(), |roll| format!("roll {roll:.3}"));
         self.note_trace(
             "shot_hit",
             Some(shooter),
             Some(target_index),
             format!(
-                "landed={} zone={:?} hp={} -> {}{}",
+                "acc={}% {roll_note} dist={:.1} landed={} zone={:?} hp={} -> {}{}",
+                bullet.accuracy_percent,
+                bullet.distance,
                 bullet.hit,
                 bullet.zone,
                 health.current,
@@ -16435,24 +16464,49 @@ impl GameScene {
                 if died { " DEAD" } else { "" }
             ),
         );
+        // ⭐ Разрыв на части (`tears_the_body_apart`, бит `0x200000`) считается ДО печати, чтобы
+        // владелец видел его в той же строке, что и смерть.
+        let torn_apart = died
+            && bullet
+                .damage
+                .is_some_and(|block| damage::tears_the_body_apart(block.total, &inv));
         let damage_note = bullet.damage.map_or(String::new(), |block| {
+            // `тип(до->после)`: база — колонки таблиц, «после» — то, что прошло броню и фаллофф;
+            // на равенстве броня цели против этого слота не сыграла.
             let slots: Vec<String> = block
                 .slots
                 .iter()
-                .map(|slot| format!("{:?}({})", slot.damage_type, slot.scaled))
+                .map(|slot| format!("{:?}({}->{})", slot.damage_type, slot.base, slot.scaled))
                 .collect();
             format!(", dmg [{} -> hp -{}]", slots.join(" + "), block.health_lost)
         });
-        eprintln!(
-            "kdr level {}: HIT {shooter} -> {target_index}: {}{damage_note}, zone {:?}, \
-             hp {} -> {}{}",
-            self.level_name,
-            if bullet.hit { "landed" } else { "missed" },
-            bullet.zone,
-            health.current,
-            after.current,
-            if died { ", DEAD" } else { "" },
-        );
+        if bullet.hit {
+            eprintln!(
+                "kdr level {}: HIT {shooter} -> {target_index}: acc {}% {}{}, zone {:?}, \
+                 hp {} -> {}{}",
+                self.level_name,
+                bullet.accuracy_percent,
+                roll_note,
+                damage_note,
+                bullet.zone,
+                health.current,
+                after.current,
+                if died {
+                    if torn_apart {
+                        ", DEAD (torn apart)"
+                    } else {
+                        ", DEAD"
+                    }
+                } else {
+                    ""
+                },
+            );
+        } else {
+            eprintln!(
+                "kdr level {}: MISS {shooter} -> {target_index}: acc {}% vs {}, zone -",
+                self.level_name, bullet.accuracy_percent, roll_note,
+            );
+        }
         if bullet.hit {
             // M7.3: being shot is what makes a body panic here.
             if !died {
@@ -16502,13 +16556,9 @@ impl GameScene {
         if died {
             // M11-fix (audit F7): the entity bit `sub_584D60` sets when ONE event takes
             // `explosion_damage_base` points or more -- per BULLET, because the original's bit is
-            // set by one damage EVENT clearing the threshold.
-            let torn_apart = bullet
-                .damage
-                .is_some_and(|block| damage::tears_the_body_apart(block.total, &inv));
-            // The killer is the body that pulled the trigger: `sub_518BC0(victim, killer_entity)`
-            // is reached from the damage path with the shooter's entity id, and that id is what
-            // `sub_5D0020` looks the side up by.
+            // set by one damage EVENT clearing the threshold. The killer is the body that pulled
+            // the trigger: `sub_518BC0(victim, killer_entity)` is reached from the damage path
+            // with the shooter's entity id, and that id is what `sub_5D0020` looks the side up by.
             self.retire_dead_body(target_index, torn_apart, Some(shooter));
         }
     }
@@ -27187,12 +27237,34 @@ const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_MOVE
     | hidden_movement::TECH_CREWED
     | hidden_movement::TECH_EMPTY;
 
-/// The cone angle `fire_at_cursor` prices its shots at.
+/// The three data-driven terms a shot's formula reads, resolved off the shooter's own records.
 ///
-/// ⚠️ The port's own number. `accuracy::shot_accuracy`'s cone gate takes it, and where the ORIGINAL
-/// reads it from is unresolved -- a narrow cone is the honest neutral choice, because a wide one
-/// makes `cone_radius` negative and silently disables the gate.
-const SHOT_CONE_ANGLE_DEGREES: f32 = 1.0;
+/// `sub_527930` reads all three itself -- the cone angle out of `WeaponInfo+0x98` (`0x527985
+/// movss xmm0,[eax+0x98]`, the loader fills it from the `max_scatter` column, default `10.0f`),
+/// the accuracy falloff out of the cartridge's `falloff_level` (`ammo+0x7C`, loader
+/// `sub_53DE10`), and the damage falloff is the ammunition's additional-damage type code
+/// travelling through manager+52 / bullet+52 into `sub_584750`'s coefficient. The full chains
+/// and the shipped value ranges are in
+/// `docs/superpowers/specs/2026-09-05-kdr80-shot-damage-full-tract.md` §2.
+struct ShotFormula {
+    cone_angle_degrees: f32,
+    accuracy_falloff: f32,
+}
+
+/// Resolves [`ShotFormula`] off the weapon and the loaded cartridge.
+///
+/// Without a cartridge the original never reaches the formula (`sub_528330` refuses an empty
+/// magazine), so the neutral pair (1.0 accuracy falloff, 0.0 damage falloff) only keeps the
+/// formula meaningful; the cone still comes off the weapon, exactly like the original.
+fn shot_formula(
+    weapon: &crate::logic::items::WeaponInfo,
+    ammo: Option<&crate::logic::items::AmmoInfo>,
+) -> ShotFormula {
+    ShotFormula {
+        cone_angle_degrees: attack::cone_angle_degrees(weapon),
+        accuracy_falloff: attack::accuracy_falloff(ammo),
+    }
+}
 
 /// ⛔ **Больше НЕ используется игрой** — оставлено только для проверок, которым нужен известный
 /// поток на конкретной карте (`Lehmer::new(level_population_seed("h_house"))`).
@@ -38577,15 +38649,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 continue;
             }
             for target in numbers.iter().copied() {
-                if shooter == target || scene.body(target).health.is_none() {
+                if shooter == target
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
                     continue;
                 }
                 let full = scene.body(target).health;
                 scene.body_mut(shooter).current_mp = Some(500);
                 let fired = scene.fire_between(shooter, target);
                 scene.debug_finish_shot();
-                scene.body_mut(target).health = full;
-                if fired {
+                // ⭐ KDR-80: формула стала настоящей, и выстрел может УБИТЬ цель — умершее тело
+                // уходит с карты (`retire_dead_body`), а хвост теста читает `body(target)`. Пара
+                // годится, только если цель пережила пробный выстрел.
+                if fired && scene.try_body(target).is_some() {
+                    scene.body_mut(target).health = full;
                     pair = Some((shooter, target));
                     break 'search;
                 }
@@ -38643,13 +38722,55 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         scene.fire_between(shooter, target);
         scene.debug_finish_shot();
-        scene.body_mut(target).health = full;
+        // ⭐ KDR-80: контрольный выстрел теперь бьёт по-настоящему и может убить цель; умершее
+        // тело уходит с карты, восстанавливать нечего.
+        if scene.try_body(target).is_some() {
+            scene.body_mut(target).health = full;
+        }
         assert_eq!(
             carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables),
             Some((hands_slot, Some(100))),
             "a refused shot spends nothing"
         );
 
+        // ⭐ KDR-80: контрольный бросок гранаты из ветки 1 теперь РЕАЛЬНО взрывается и может
+        // убить цель — умершее тело уходит с карты. Для второй ветки нужна ЖИВАЯ цель с чистой
+        // линией огня: перебираем, как это делает search-цикл, пробным выстрелом из того же
+        // рюкзачного ствола.
+        // Пробные выстрелы перевыбора идут из РЮКЗАЧНОГО ствола, чтобы не трогать магазин
+        // в руках (его неизменность ветка проверяет ниже).
+        scene.body_mut(shooter).fast_access = true;
+        scene.body_mut(shooter).fast_access_slot = Some(spare_slot);
+        let target = match scene.try_body(target) {
+            Some(_) => target,
+            None => numbers
+                .iter()
+                .copied()
+                .find(|&number| {
+                    number != shooter
+                        && scene
+                            .try_body(number)
+                            .and_then(|placement| placement.health)
+                            .is_some_and(|health| health.current > 0)
+                        && {
+                            scene.body_mut(shooter).current_mp = Some(500);
+                            let ok = scene.fire_between(shooter, number);
+                            scene.debug_finish_shot();
+                            if ok && scene.try_body(number).is_some() {
+                                let full = scene.body(number).health;
+                                scene.body_mut(number).health = full;
+                            }
+                            ok
+                        }
+                })
+                .expect("prison keeps a living body with a clear line of fire"),
+        };
+        // Пробный выстрел перевыбора списал патрон; магазин для проверки ставим заново.
+        assert!(carried::set_rounds(
+            &mut scene.body_mut(shooter).inventory,
+            spare_slot,
+            100
+        ));
         // 2. Active item = the spare weapon in the BACKPACK: it fires, and it is that magazine
         // which is debited.
         scene.body_mut(shooter).fast_access_slot = Some(spare_slot);
@@ -38665,7 +38786,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let full = scene.body(target).health;
         assert!(scene.fire_between(shooter, target));
         scene.debug_finish_shot();
-        scene.body_mut(target).health = full;
+        if scene.try_body(target).is_some() {
+            scene.body_mut(target).health = full;
+        }
         let rounds_of =
             |scene: &GameScene, slot: usize| match scene.body(shooter).inventory.slot(slot) {
                 Some(carried::Carried::Weapon { rounds, .. }) => *rounds,
@@ -43830,7 +43953,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut pair = None;
         'search: for shooter in numbers.iter().copied() {
             for target in numbers.iter().copied() {
-                if shooter == target || scene.body(target).health.is_none() {
+                if shooter == target
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
                     continue;
                 }
                 let full = scene.body(target).health;
@@ -45333,7 +45460,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 continue;
             }
             for target in numbers.iter().copied() {
-                if shooter == target || scene.body(target).health.is_none() {
+                if shooter == target
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
                     continue;
                 }
                 let full = scene.body(target).health;
@@ -45426,14 +45557,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 continue;
             }
             for target in numbers.iter().copied() {
-                if shooter == target || scene.body(target).health.is_none() {
+                if shooter == target
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
                     continue;
                 }
                 let full = scene.body(target).health;
                 scene.body_mut(shooter).current_mp = Some(500);
                 let fired = scene.fire_between(shooter, target);
                 scene.debug_finish_shot();
-                scene.body_mut(target).health = full;
+                // ⭐ KDR-80: пробный выстрел может убить цель; умершее тело с карты ушло.
+                if scene.try_body(target).is_some() {
+                    scene.body_mut(target).health = full;
+                }
                 if fired {
                     pair = Some((shooter, target));
                     break 'search;
@@ -45529,7 +45667,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut pair = None;
         'search: for shooter in numbers.iter().copied() {
             for target in numbers.iter().copied() {
-                if shooter == target || scene.body(target).health.is_none() {
+                if shooter == target
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
                     continue;
                 }
                 let full = scene.body(target).health;
@@ -45621,7 +45763,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let mut wounded = None;
         'search: for shooter in numbers.iter().copied() {
             for target in numbers.iter().copied() {
-                if shooter == target || scene.body(target).health.is_none() {
+                if shooter == target
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
                     continue;
                 }
                 scene.body_mut(shooter).current_mp = Some(5000);
@@ -46896,6 +47042,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 target: Some(target),
                 outcome: attack::BulletResolved {
                     roll: None,
+                    accuracy_percent: 100,
+                    distance: 0.0,
                     hit: true,
                     zone: None,
                     damage: None,
@@ -46919,6 +47067,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 target: Some(target),
                 outcome: attack::BulletResolved {
                     roll: None,
+                    accuracy_percent: 100,
+                    distance: 0.0,
                     hit: false,
                     zone: None,
                     damage: None,
@@ -46962,24 +47112,29 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             target: Some(target),
             outcome: attack::BulletResolved {
                 roll: None,
+                accuracy_percent: 100,
+                distance: 0.0,
                 hit: true,
                 zone: None,
                 damage: Some(BlockOutcome {
                     slots: [
                         SlotOutcome {
                             damage_type: DamageType::Strike,
+                            base: lost,
                             scaled: lost,
                             outcome: crate::logic::damage::DamageOutcome::Health(lost),
                             counted: lost,
                         },
                         SlotOutcome {
                             damage_type: DamageType::None,
+                            base: 0,
                             scaled: 0,
                             outcome: crate::logic::damage::DamageOutcome::Health(0),
                             counted: 0,
                         },
                         SlotOutcome {
                             damage_type: DamageType::None,
+                            base: 0,
                             scaled: 0,
                             outcome: crate::logic::damage::DamageOutcome::Health(0),
                             counted: 0,
@@ -47552,5 +47707,185 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(screen_text(&scene, "JournalSheet", "content"), "");
         assert_eq!(screen_text(&scene, "JournalSheet", "theme_number"), "00/00");
         assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "00/00");
+
+    // ───────── KDR-80: тесты формулы выстрела (влиты после KDR-82) ─────────
+
+    /// ⭐ KDR-80: три числа формулы выстрела читаются из ЗАПИСЕЙ оружия и патрона, а не стоят
+    /// константами. `k16` несёт `max_scatter 14` и `basic_accuracy 72%`, `standart_army_shell` —
+    /// `falloff_level 7`, `fiery_army_shell` — доп-тип `flame` (код 6, он же коэффициент фаллоффа
+    /// урона). Красное ДО было `(cone 1.0, falloff 1.0, 0.0)` — порт-константы.
+    #[test]
+    fn the_shot_formula_reads_the_weapon_and_cartridge_rows() {
+        let Some(scene) = real_h_house() else { return };
+        let weapon = scene
+            .item_tables
+            .weapons
+            .get("k16")
+            .expect("shipped k16 row");
+        let army = scene
+            .item_tables
+            .ammunition
+            .get("standart_army_shell")
+            .expect("shipped army cartridge");
+        let fiery = scene
+            .item_tables
+            .ammunition
+            .get("fiery_army_shell")
+            .expect("shipped flame cartridge");
+
+        let plain = shot_formula(weapon, Some(army));
+        assert_eq!(
+            plain.cone_angle_degrees, 14.0,
+            "k16 max_scatter, NOT the port's 1.0"
+        );
+        assert_eq!(
+            plain.accuracy_falloff, 7.0,
+            "army shell falloff_level, NOT the port's 1.0"
+        );
+        assert_eq!(
+            attack::damage_falloff(Some(army)),
+            0.0,
+            "army shell adds `none` damage: no falloff"
+        );
+
+        assert_eq!(
+            attack::damage_falloff(Some(fiery)),
+            6.0,
+            "the flame TYPE code doubles as the damage falloff coefficient"
+        );
+    }
+
+    /// ⭐ KDR-80: сквозная проводка — выстрел на настоящей карте пишет в трейс `acc=`, и это
+    /// число сходится с `accuracy::shot_accuracy` на ТЕХ ЖЕ данных оружия/патрона и дистанции
+    /// из трейса. Красное ДО падало: конус-константа 1.0 давала 100% везде ближе 17 юнитов,
+    /// формула с `max_scatter`/`falloff_level` — нет.
+    #[test]
+    fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Пара, чей выстрел заводится по-настоящему: стрелок с оружием в инвентаре, живая цель.
+        let numbers: Vec<usize> = scene.body_numbers().collect();
+        let mut pair = None;
+        'search: for shooter in numbers.iter().copied() {
+            if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+                continue;
+            }
+            for target in numbers.iter().copied() {
+                if shooter == target
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
+                    continue;
+                }
+                let full = scene.body(target).health;
+                scene.body_mut(shooter).current_mp = Some(5000);
+                let fired = scene.fire_between(shooter, target);
+                scene.debug_finish_shot();
+                // ⭐ KDR-80: пробный выстрел может убить цель; умершее тело с карты ушло.
+                if scene.try_body(target).is_some() {
+                    scene.body_mut(target).health = full;
+                }
+                if fired {
+                    pair = Some((shooter, target));
+                    break 'search;
+                }
+            }
+        }
+        let (shooter, target) =
+            pair.expect("h_house must offer one pair whose shot the factory accepts");
+        // Владельцы-ссылки живут в таблицах, а не в теле, поэтому до мутаций снимаем имена
+        // записей, а записи переищем по имени — те же строки таблиц, то же содержимое.
+        let names = {
+            let body = scene.body(shooter);
+            let (weapon, ammo) = GameScene::body_weapon(body, &scene.item_tables)
+                .expect("the shooter resolves a weapon record");
+            (
+                weapon.common.sys_name.clone(),
+                ammo.map(|a| a.common.sys_name.clone()),
+                body.accuracy.unwrap_or(0.0),
+                body.stance == movepoints::Stance::Crouch,
+                body.fire_mode,
+            )
+        };
+        let inv = scene.unit_inv.expect("h_house ships unit_inv constants");
+        // Копии записей: ссылки на таблицы сцены переживают мутации сцены только по значению.
+        let weapon = scene
+            .item_tables
+            .weapons
+            .get(names.0.as_str())
+            .expect("the resolved weapon is a shipped row")
+            .clone();
+        let ammo = names.1.as_deref().map(|name| {
+            scene
+                .item_tables
+                .ammunition
+                .get(name)
+                .expect("the resolved cartridge is a shipped row")
+                .clone()
+        });
+
+        scene.debug_drain_trace();
+        scene.body_mut(shooter).current_mp = Some(5000);
+        assert!(scene.fire_between(shooter, target));
+        scene.debug_finish_shot();
+        let hit = scene
+            .debug_drain_trace()
+            .into_iter()
+            .find(|event| event.kind == "shot_hit")
+            .expect("the fired bullet must reach the arrival trace");
+        let data = hit.data;
+
+        // `acc=84% roll 0.731 dist=22.6 landed=true zone=Body hp=16 -> 4`
+        let parse = |key: &str| {
+            let start = data.find(key).expect("the trace line carries the key") + key.len();
+            let rest = &data[start..];
+            let end = rest
+                .find(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
+                .unwrap_or(rest.len());
+            rest[..end].parse::<f32>().expect("a plain number")
+        };
+        let traced_acc = parse("acc=");
+        let traced_dist = parse("dist=");
+
+        let inputs = crate::logic::accuracy::ShotInputs {
+            unit_accuracy: names.2,
+            weapon_accuracy: weapon.basic_accuracy_percent as f32,
+            falloff: attack::accuracy_falloff(ammo.as_ref()),
+            distance: traced_dist,
+            sitting: names.3,
+            mode: names.4,
+        };
+        let expected = accuracy::shot_accuracy(&inv, inputs, attack::cone_angle_degrees(&weapon));
+        assert_eq!(
+            traced_acc as i32, expected,
+            "the trace's acc must be the formula on the weapon's cone and the cartridge falloff \
+             (trace: {data})"
+        );
+        // Содержательность: дистанция выстрела такова, что конус-константа 1.0 дала бы 100
+        // (`radius = dist*tan(1°) < min_scatter`), а формула с данными — нет. Если пара встала
+        // слишком близко, тест ничего не доказывает — мерить, а не подгонять.
+        let as_old_port = accuracy::shot_accuracy(
+            &inv,
+            crate::logic::accuracy::ShotInputs {
+                falloff: 1.0,
+                ..inputs
+            },
+            1.0,
+        );
+        assert!(
+            expected == 100 || as_old_port != expected,
+            "at dist {traced_dist} the data-driven cone must differ from the 1.0-degree constant"
+        );
+        // И анти-регрессия: резолвер, вернувшийся к константам (конус 1.0°, falloff 1.0), дал бы
+        // в трейсе СТАРУЮ цену -- на дистанции, где цены различны, это падение.
+        if expected != as_old_port {
+            assert_ne!(
+                traced_acc as i32, as_old_port,
+                "the trace shows the 1.0-degree-constant price -- the resolver stopped reading \
+                 the weapon's cone and the cartridge falloff (trace: {data})"
+            );
+        }
     }
 }
