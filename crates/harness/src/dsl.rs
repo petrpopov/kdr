@@ -214,6 +214,27 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        Cond::Box {
+            substring,
+            cmp,
+            value,
+        } => match host.game().map(|game| game.debug_storebox_items()) {
+            Some(descriptions) => {
+                let count = descriptions
+                    .iter()
+                    .filter(|description| description.contains(substring.as_str()))
+                    .count();
+                if cmp.check(count as i64, i64::from(*value)) {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(format!(
+                        "на полке {count} предмет(ов) с {substring:?} (ждём {value:?}); вся полка: \
+                         {descriptions:?}"
+                    ))
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         Cond::Turn(side) => match host.game().map(|game| game.debug_snapshot()) {
             Some(snapshot) => match snapshot.turn_side {
                 Some(current) if current == side => Verdict::Pass,
