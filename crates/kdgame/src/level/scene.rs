@@ -12439,7 +12439,8 @@ impl GameScene {
             }
             if !landed {
                 eprintln!(
-                    "kdr level {}: the object use at hex {} did not land -- the pane carries the                      gate's refusal",
+                    "kdr level {}: the object use at hex {} did not land -- the actor never \
+                     reached the goal, slot 2 (sub_567E20) never ran, nothing opens",
                     self.level_name, pending.goal_hex
                 );
             }
