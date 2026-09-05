@@ -1,0 +1,49 @@
+# KDR-83: ходьба прерывается, когда по пути открывается видимость на НОВОГО врага,
+# и красный значок с сообщением «обнаружен враг!!!» появляются немедленно.
+#
+# Схема та же, что у приёмочного теста crates/kdgame/tests/logic_walk_interrupt.rs,
+# только через настоящий ввод прогонщика:
+#
+#   полиция нейтральна -> street_trader вводится в отряд (команда 4: у оригинала
+#   OpponentViewDrv такого ходока подписан на ОБЩУЮ vismap отряда, sub_52BB60)
+#   -> Alt-клик по doshi: подход ходьбой, маршрут 4938 -> 4936 (2 гекса)
+#   -> ПОКА он идёт: тело с подкомандой police (controller, метка p_p) ставится на
+#   ЦЕЛЕВОЙ гекс (ходок увидит его с соседнего гекса, в упор -- конус не спрашивается)
+#   и полиция снова становится враждебной (тот же шов, что скриптовый alignment)
+#   -> на вступленном гексе ходок видит НОВОГО врага: ходьба ОСТАНАВЛИВАЕТСЯ,
+#   в трассе enemy_spotted + walk_end, в панели «обнаружен враг!!!».
+#
+# [ДИЗ] гейт -- слот 2 цепочки Drv (OpponentViewDrv 0x100 / ReactionDrv 0x200),
+# sub_5BBA40 спрашивает его после каждого вступленного гекса; [ДАН str_res.txt]
+# enemy_spotted = "%s: обнаружен враг!!!".
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+
+# Чистый старт: полиция нейтральна, ходок -- в отряде, ОД с запасом.
+sandbox relation player police neutral
+sandbox teleport street_trader 4938
+sandbox team street_trader player
+sandbox mp 200 street_trader
+sandbox select street_trader
+press Space
+wait 30 ticks
+expect screen game
+
+# Порядок: Alt-клик по doshi (подход ходьбой -- маршрут 4938 -> 4936 строится по СВОБОДНОЙ
+# карте; это тот же ввод, что в walk_to_trader.kdr), затем враг на ЦЕЛЕВОЙ гекс подхода
+# (маршрутизатор его клетку уже не обойдёт, а с соседнего гекса ходок видит его в упор),
+# затем враждебность -- пока ходок идёт.
+click body doshi alt
+sandbox teleport controller 4936
+sandbox relation player police enemy
+
+# Остановка с обнаружением: событие трассы и сообщение панели. У непрерываемой
+# ходьбы (дефект KDR-83) ни того, ни другого не бывает.
+wait until trace has enemy_spotted actor~street_trader timeout 900
+expect trace has walk_end actor~street_trader
+expect message "обнаружен враг"
+expect screen game

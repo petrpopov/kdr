@@ -184,6 +184,37 @@ pub const DRV_STEP_LIMIT: u32 = 0x8;
 /// them before carries fewer now.
 pub const DRV_MOVE_POINT_LIMITERS: u32 = DRV_MP_LIMIT | DRV_STEP_LIMIT;
 
+/// ⭐ **KDR-83.** `sub_5AD870`'s two decorator bits for the drivers that INTERRUPT a walk the
+/// moment a new hostile enters sight — `0x100` builds `OpponentViewDrv` (ctor `sub_5C0CF0`,
+/// `[ДИЗ 0x5AD870: (a3 & 0x100) != 0` → `operator new(0x24)` + `call 0x5C0CF0`]`; subscribed via
+/// `sub_5AD6D0` to the TEAM vismap (`sub_52BB60`) for a team-4 walker and to the walker's own
+/// marker-keyed one otherwise), `0x200` builds `ReactionDrv` (ctor `sub_5BFA80`,
+/// `[ДИЗ 0x5AD870: (a3 & 0x200) != 0` → `operator new(0x34)` + `call 0x5BFA80`]`; subscribed via
+/// three `sub_514900` to the walker's entity bus codes 1/5/6 and via `sub_5ACAE0` to its own
+/// marker bus). Both answer the chain's slot-2 "may the next hex be entered" question
+/// (`sub_5C0F20` / `sub_5BFE10`) with a REFUSAL while their set of newly seen hostiles is
+/// non-empty — the same slot `sub_5BBA40` asks after every entered hex, so the check is PER HEX,
+/// and the refusal parks the body on the hex it is standing on
+/// (`sub_5BB8B0`/`sub_5BBA40` close the activity on a `0`).
+///
+/// **Every walking word carries both bits EXCEPT the scripted one**: `0x8FBB` (player),
+/// `0x3A7` (AI) and `0x227` (remembered position) all have `0x100|0x200`; `0x80020`
+/// ([`MASK_MOVE_SCRIPT`]) has neither — a cutscene walk is never interrupted.
+pub const DRV_SPOT_INTERRUPT: u32 = 0x100 | 0x200;
+
+/// ⭐ **KDR-83.** `sub_5AD870`'s bit that turns the spotted-enemy MESSAGE on:
+/// `[ДИЗ 0x5AD870: (a3 & 0x100) != 0 && (a3 & 0x8000) != 0 → mode 2]` — the mode word handed to
+/// `OpponentViewDrv`'s ctor — and the driver's vismap handler posts the message only when that
+/// mode carries bit 2 (`[ДИЗ sub_5C0FF0: if ((mode & 2) != 0)]` builds the `"enemy_spotted"`
+/// line and calls `sub_56E350`). The string table resolves the key to `"%s: обнаружен враг!!!"`
+/// ([ДАН] `Scripts/Logic/str_res.txt`), the `%s` being the WALKER's own name (the driver's
+/// `+32`, the entity its ctor stored).
+///
+/// Of the walking words only the PLAYER's carries it: `0x8FBB & 0x8000 != 0`, every AI word and
+/// the scripted word lack the bit — an enemy patrol stops silently, your fighter's walk comes
+/// with the message.
+pub const DRV_SPOT_MESSAGE: u32 = 0x8000;
+
 /// `sub_5AD870`'s LAST argument rather than a decorator — `MoveActivity+76`
 /// (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, filled with `(mask & 0x80000) != 0`), the "forced
 /// mover" flag that picks the entity's slot 7 instead of slot 8.
@@ -846,6 +877,18 @@ mod tests {
         assert_eq!(MASK_MOVE_SCRIPT & DRV_FORCED_MOVER, DRV_FORCED_MOVER);
         assert_eq!(MASK_MOVE_PLAYER & DRV_FORCED_MOVER, 0);
         assert_eq!(MASK_MOVE & DRV_FORCED_MOVER, 0);
+        // ⭐ KDR-83: both interrupt drivers ride every walking word EXCEPT the scripted one, and
+        // the spotted-enemy message is the PLAYER's bit alone ([ДИЗ 0x5AD870, слова из
+        // docs/audit/recon-path-preview.md §2.5]).
+        assert_eq!(MASK_MOVE_PLAYER & DRV_SPOT_INTERRUPT, DRV_SPOT_INTERRUPT);
+        assert_eq!(MASK_MOVE & DRV_SPOT_INTERRUPT, DRV_SPOT_INTERRUPT);
+        // The remembered-position word carries ReactionDrv only (`0x227` has no `0x100`) -- the
+        // walk stays interruptible through the other driver, which is why the port asks the OR.
+        assert_eq!(MASK_MOVE_REMEMBERED & DRV_SPOT_INTERRUPT, 0x200);
+        assert_eq!(MASK_MOVE_SCRIPT & DRV_SPOT_INTERRUPT, 0);
+        assert_ne!(MASK_MOVE_PLAYER & DRV_SPOT_MESSAGE, 0);
+        assert_eq!(MASK_MOVE & DRV_SPOT_MESSAGE, 0);
+        assert_eq!(MASK_MOVE_SCRIPT & DRV_SPOT_MESSAGE, 0);
     }
 
     #[test]
