@@ -1503,6 +1503,11 @@ pub struct GameScene {
     pending_object_use: Option<PendingObjectUse>,
     /// ⭐ KDR-86: активное окно-хранилище контейнера (`StoreBoxGround2`). См. [`StoreBoxState`].
     storebox: Option<StoreBoxState>,
+    /// ⭐ KDR-86: показано ли ПРЯМО СЕЙЧАС окно-хранилище (полка ящика в листе
+    /// персонажа). У оригинала открыватель `sub_550850` получает `StoreBoxGround2`
+    /// АРГУМЕНТОМ: обычный инвентарь по `I` полку ящика не показывает, даже пока
+    /// [`Self::storebox`] с остатком жив; закрытие экрана гасит флаг, но не остаток.
+    storebox_open: bool,
     /// ⭐ **`R4e`: чья прогулка идёт по этому номеру — то, чем порт заменяет УКАЗАТЕЛЬ `act+68`.**
     ///
     /// `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start` кладёт в `act+68` УКАЗАТЕЛЬ на ходока
@@ -4318,6 +4323,7 @@ impl GameScene {
             pending_hack: None,
             pending_object_use: None,
             storebox: None,
+            storebox_open: false,
             script_move_tickets: BTreeMap::new(),
             next_script_move_ticket: 1,
             strings,
@@ -8091,10 +8097,13 @@ impl GameScene {
     /// dropped-item registry stays in the tens of entries, not thousands).
     #[must_use]
     fn ground_under(&self, placement: &PopulationPlacement) -> Vec<carried::Carried> {
-        // ⭐ KDR-86: пока открыт контейнер, нижняя полка -- ПОЛКА ЯЩИКА (`StoreBoxGround2`
-        // вместо `UsualGround`, `sub_5729A0` -> `sub_550850`), а не пол под ногами.
-        if let Some(state) = &self.storebox {
-            return state.items.clone();
+        // ⭐ KDR-86: пока открыто ОКНО контейнера, нижняя полка -- ПОЛКА ЯЩИКА
+        // (`StoreBoxGround2` вместо `UsualGround`, `sub_5729A0` -> `sub_550850`), а не
+        // пол под ногами. Сам остаток ([`Self::storebox`)] живёт дольше экрана.
+        if self.storebox_open {
+            if let Some(state) = &self.storebox {
+                return state.items.clone();
+            }
         }
         self.ground_entries_under(placement)
             .into_iter()
@@ -8117,13 +8126,15 @@ impl GameScene {
     ) -> Vec<(usize, carried::Carried)> {
         // ⭐ KDR-86: индексы активной полки ящика -- позиции в [`Self::storebox`], не в
         // [`Self::world_drops`]; [`Self::take_from_ground`] читает их той же веткой.
-        if let Some(state) = &self.storebox {
-            return state
-                .items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| (index, item.clone()))
-                .collect();
+        if self.storebox_open {
+            if let Some(state) = &self.storebox {
+                return state
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| (index, item.clone()))
+                    .collect();
+            }
         }
         let standing =
             crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
@@ -11110,7 +11121,7 @@ impl GameScene {
         // ⭐ KDR-86: активна полка ЯЩИКА -- предмет уходит из [`Self::storebox`], а не из
         // реестра пола. Деньги и тут не ходят на курсоре: они зачисляются в кошелёк отряда
         // (`sub_52C360`, тот же исход `TakeOutcome::Money`, что у денег со слотов).
-        if self.storebox.is_some() {
+        if self.storebox_open && self.storebox.is_some() {
             let Some(state) = &mut self.storebox else {
                 return;
             };
@@ -11286,11 +11297,13 @@ impl GameScene {
             GameScreenState::Trade => self.trade_cells.clear(),
             _ => {}
         }
-        // ⭐ KDR-86: полка ящика живёт, пока открыт ЕЁ экран. Уход с экрана (Esc, любой
-        // другой экран) гасит её -- у оригинала синглтон-окно умирает вместе с формой, и
-        // обычный инвентарь по `I` полку ящика показывать не должен.
+        // ⭐ KDR-86: полка ящика показывается, пока открыт ЕЁ экран. Уход с экрана
+        // (Esc, любой другой экран) гасит ФЛАГ -- у оригинала открыватель получает
+        // `StoreBoxGround2` аргументом, и обычный инвентарь по `I` полку ящика не
+        // показывает. Сам остаток ([`Self::storebox`]) живёт: содержимое ящика не
+        // исчезает от закрытия окна, повторное вскрытие его снова покажет.
         if state != GameScreenState::Inventory {
-            self.storebox = None;
+            self.storebox_open = false;
         }
         // ⭐ Блок F: вместе с раскладкой умирает и «интерес» — он адресует предмет ПАРОЙ
         // `(группа, номер)` внутри неё, и та пара после перестройки означала бы другой предмет.
@@ -18419,6 +18432,7 @@ impl GameScene {
     /// (`StoreBoxGround2` вместо `UsualGround`), модальность -- только `camera_input = 0`.
     fn open_storebox_window(&mut self, name: &str) {
         self.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        self.storebox_open = true;
         let items = self.storebox.as_ref().map_or(0, |state| state.items.len());
         self.note_trace(
             "storebox_open",
@@ -21625,11 +21639,9 @@ impl GameScene {
     /// условия `box <подстрока> count<N>` харнесса. Пусто без активного окна.
     #[must_use]
     pub fn debug_storebox_items(&self) -> Vec<String> {
-        self.storebox
-            .as_ref()
-            .map_or(Vec::new(), |state| {
-                state.items.iter().map(carried_description).collect()
-            })
+        self.storebox.as_ref().map_or(Vec::new(), |state| {
+            state.items.iter().map(carried_description).collect()
+        })
     }
 
     /// ⭐ KDR-85 test/capture seam: отложенное вскрытие объекта — (боец, имя, клетка
@@ -43237,7 +43249,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let hacker = a_player_hacker_at_the_atm(&mut scene, 500);
         scene.body_mut(hacker).current_mp = Some(10_000);
 
-        let atm_hex = scene.object_hex("bmachine").expect("BMachine на china_town");
+        let atm_hex = scene
+            .object_hex("bmachine")
+            .expect("BMachine на china_town");
         {
             // Соседство 2651 <-> гекс банкомата -- опора замеров этого блока проверок.
             let sealed = scene.sealed_grid.as_ref().expect("china_town has a grid");
@@ -43264,7 +43278,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let (actor, name, goal) = scene.debug_pending_object_use().expect("подход отложен");
         assert_eq!(actor, hacker);
         assert_eq!(name, "bmachine");
-        assert_ne!(goal, scene.body(hacker).hex, "цель подхода -- не текущий гекс");
+        assert_ne!(
+            goal,
+            scene.body(hacker).hex,
+            "цель подхода -- не текущий гекс"
+        );
 
         run_out_pending_object_use(&mut scene);
         assert_eq!(
@@ -43323,8 +43341,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let actor_name = scene.body(hacker).sys_name.clone();
         let messages: Vec<String> = scene.debug_messages().to_vec();
         assert!(
-            messages.iter().any(|line| *line
-                == str_res::format1(scene.strings.get("gf_no_wisdom"), &actor_name)),
+            messages
+                .iter()
+                .any(|line| *line
+                    == str_res::format1(scene.strings.get("gf_no_wisdom"), &actor_name)),
             "отказ гейта напечатан на месте, есть {messages:?}"
         );
         assert!(
@@ -43402,7 +43422,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // Повторное вскрытие: гейт «уже использовано» проходит без броска, окно
         // открывается с ОСТАТКОМ, опыт не дублируется.
-        let atm_hex = scene.object_hex("bmachine").expect("BMachine на china_town");
+        let atm_hex = scene
+            .object_hex("bmachine")
+            .expect("BMachine на china_town");
         scene.debug_set_cursor_hex(Some(atm_hex));
         assert!(scene.debug_use_object("bmachine"));
         assert_eq!(
@@ -43434,7 +43456,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_pin_combat_mode(Some(false));
         neutralize_player_hostiles(&mut scene);
         let safe_cells = scene.doors.cells().cells("safe_06").to_vec();
-        assert!(!safe_cells.is_empty(), "Safe_06 зарегистрирован в china_town.grid");
+        assert!(
+            !safe_cells.is_empty(),
+            "Safe_06 зарегистрирован в china_town.grid"
+        );
         // Стартуем с УЛИЧНОЙ клетки у сейфа: первая соседняя клетка его гексов, из
         // которой волновая сеть карта достижима (комната сейфа связана с коридором).
         let near_cell = {
@@ -43488,7 +43513,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         run_out_pending_object_use(&mut scene);
-        assert_eq!(scene.body(hacker).hex, goal, "боец дошёл до соседней клетки");
+        assert_eq!(
+            scene.body(hacker).hex,
+            goal,
+            "боец дошёл до соседней клетки"
+        );
         assert!(
             scene
                 .debug_storebox_items()
