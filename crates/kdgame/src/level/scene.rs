@@ -18721,7 +18721,6 @@ impl GameScene {
             .get(&name.to_ascii_lowercase())
             .map_or(0.0, |door| door.clip_seconds)
             + doors::MOVE_TAIL_SECONDS;
-        let actor_number = *selected;
         let centre = grid.hex(x, y).map(|hex| hex.center);
         *grid_overlay_dirty = true;
         eprintln!(
@@ -18752,7 +18751,7 @@ impl GameScene {
         // заранее: `note_trace` берёт `&mut self` целиком.
         self.note_trace(
             "door",
-            actor_number,
+            Some(actor_number),
             None,
             format!("name={name} open={open} move_seconds={move_seconds:.3}"),
         );

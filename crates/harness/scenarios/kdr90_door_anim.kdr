@@ -16,19 +16,32 @@
 # Сюжет: china_town, дверь к торговцу Сам-Ли — та самая, из живого прогона владельца
 # (n.log: «used door_02 -- now OPEN»). Актёр — sandbox spawn, как в KDR-76.
 
-launch -level china_town -rngseed 7 -nointro
+launch -level china_town -rngseed 7 -nointro -possess-any
 wait screen game timeout 1800
+# Стартовый диалог карты закрываем, как в kdr85/92: пока он открыт, ввод заперт.
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
 sandbox spawn stormtrooper_2 4000
 sandbox team stormtrooper_2 player
 sandbox select stormtrooper_2
 # Порог usewisdom этой двери не важен: 0 = откроется молча (Unlocked), больше —
 # взломом (Hacked); 100 мудрости гарантирует второй вариант.
 sandbox wisdom stormtrooper_2 100
+# ⭐ Слияние с KDR-85: использование объекта теперь начинается с ПОДХОДА, и из 4000
+# (другой регион) волна соседей двери не достигает -- честный gf_out_of_rng, как у
+# оригинала ([ДИЗ 0x561280]). Телепорт в павильон Сам-Ли (4910 -- тот же гекс, с
+# которого kdr77 разговаривает с samlee): дверь достижима в несколько гексов.
+sandbox mp 1000 stormtrooper_2
+sandbox teleport stormtrooper_2 4910
 # Полный клик-тракт над дверью (KDR-79): курсор на гекс размещения, выбор менеджера, клик.
 click object Door_02
+# ⭐ Слияние с KDR-85: дверь перевернётся, когда боец дойдёт (слот 1 -> ходьба ->
+# слот 2 по прибытии).
+wait until door Door_02 open timeout 1200
 # Состояние перевернулось в момент toggle…
 expect door Door_02 open
-# …и окно движения ОТКРЫТО в тот же момент — проходимость уже не препятствие.
+# …и окно движения ОТКРЫТО — проходимость уже не препятствие.
 expect door Door_02 moving
 # Окно длится время клипа + 0.2 (для Door_02 ~3.53 игровых секунды, ~220 тиков).
 wait until door Door_02 moving no timeout 600
