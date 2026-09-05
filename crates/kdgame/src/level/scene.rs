@@ -21910,6 +21910,12 @@ impl GameScene {
     /// the camera then does is the take's own tick (`sub_52AA30`) — see
     /// [`crate::logic::camera_take`] for the whole chain and its disassembly.
     ///
+    /// ⭐ KDR-84: so does the SHOT path — slot 7 (`sub_52AD60`) builds the SAME take
+    /// (`sub_524C30(new, watched, 0)`) on the watched body and hands it to the `ShootActivity`
+    /// (`sub_5BBA80`, field `+16`). Only the DECISION differs
+    /// ([`Self::shot_camera_watched`]); the object and its ride are shared, which is why both
+    /// callers come here.
+    ///
     /// 🔴 **This replaces a doc comment that was wrong in two ways, both corrected 2026-08-13:**
     ///
     /// 1. It described `sub_5B8B80` — `ShockBehaviour`'s slot 2 ([ДАН] `vtables.tsv`:
