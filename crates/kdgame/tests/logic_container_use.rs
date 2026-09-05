@@ -86,13 +86,6 @@ fn named_placement<'a>(
     })
 }
 
-/// Сворачивание мировой позиции в ключ клетки — та же формула `world_to_hex_coords`,
-/// которой подъём с земли ([`GameScene::pick_up_from_ground`]) сравнивает «та же клетка».
-fn hex_of(position: [f32; 3]) -> usize {
-    let (gx, gy) = world_to_hex_coords(position[0], position[1]);
-    usize::try_from(i64::from(gy) * 10_000 + i64::from(gx)).unwrap_or(usize::MAX)
-}
-
 /// T1 (данные, весь корпус): у контейнера «use + storage wisdom(N) без usewisdom»
 /// порог взлома — N, а не 0. На неперенесённой половине все такие объекты читают 0,
 /// то есть «открывается молча кем угодно», — тест красный.
