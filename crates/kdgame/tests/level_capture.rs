@@ -965,3 +965,111 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
     );
     assert!(visible <= 24);
 }
+
+/// ⭐ KDR-100: убитый роняет вещи, и они ДОХОДЯТ до нарисованного кадра по настоящей цепочке
+/// `GameScene` -> `debug_scattered_frame` -> `GpuLevel::set_scattered_items` -> `render`:
+/// `scattered_item_stats` обязан показать и построенные виды (скины по `item_model`), и
+/// нарисованные модели. Оригинал рисует лежащие вещи тем же скиновым конвейером, что и тела
+/// (`ScatteredItem`, `[ДИЗ 0x40F350]`); до задачи порт дроп только хранил.
+#[test]
+fn a_kill_scatters_models_that_reach_the_rendered_frame() {
+    let base = game_dir();
+    let maps = maps_dir();
+    if !base.is_dir() || !maps.is_dir() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let Some((device, queue)) = test_device() else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    let assets = Rc::new(Assets::new(base));
+    let level = "china_town";
+    let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
+    let mut scene = GameScene::load_from_bytes(assets, level, &bytes)
+        .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
+    scene.debug_set_frame_size(WIDTH, HEIGHT);
+    scene.debug_pin_combat_mode(Some(false));
+
+    let actor = scene.debug_spawn_at("stormtrooper_2", 2652);
+    scene.debug_kill_body(actor, None);
+    let (kinds, items) = scene.debug_scattered_frame();
+    assert!(
+        !items.is_empty(),
+        "дроп с убитого не построил ни одной модели -- рендеру нечего рисовать"
+    );
+    assert!(
+        !kinds.is_empty(),
+        "модели есть, а видов нет -- скины item_model не разрешаются"
+    );
+    assert!(
+        items
+            .iter()
+            .any(|item| item.kind.contains("standart_rifle_shell")),
+        "модели патронов с трупа нет в списке рисуемого: {items:?}"
+    );
+
+    let prepared = scene.prepared();
+    let camera = Camera::from_bounds(&prepared.bounds);
+    let color = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("scattered-capture-color"),
+        size: wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = color.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut gpu = {
+        let frame = GpuFrame {
+            device: &device,
+            queue: &queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        GpuLevel::create(&frame, prepared).expect("create GPU level")
+    };
+    gpu.set_scattered_items(kinds, items.clone());
+    {
+        let mut frame = GpuFrame {
+            device: &device,
+            queue: &queue,
+            encoder: &mut encoder,
+            color: &view,
+            format: FORMAT,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        gpu.render(
+            &mut frame,
+            prepared,
+            &camera,
+            FloorVisibility::All,
+            0.0,
+            1.0,
+        )
+        .expect("render");
+    }
+    queue.submit([encoder.finish()]);
+
+    let (drawn, built) = gpu.scattered_item_stats().expect("population pass exists");
+    assert_eq!(
+        drawn,
+        items.len(),
+        "в кадр вошли не все модели лежащих предметов"
+    );
+    assert!(
+        built >= 1,
+        "ни один вид лежащих предметов не построился на GPU"
+    );
+}

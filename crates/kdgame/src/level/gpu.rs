@@ -531,6 +531,67 @@ pub struct CharacterKind {
     pub materials: Vec<SkinPieceMaterial>,
 }
 
+/// ⭐ KDR-100: материал одного куска скина ЛЕЖАЩЕГО ПРЕДМЕТА — то же, что
+/// [`SkinPieceMaterial`], но текстура несёт СВОИ байты (`Arc`), а не индекс в пуле уровня:
+/// скины предметов заводятся лениво, во время игры (дроп с трупа), в неизменяемый слепок
+/// [`PreparedLevel`] их не положить.
+#[derive(Clone, Debug)]
+pub struct ScatteredItemMaterial {
+    /// Имя материала куска — только для подписи GPU-объектов и диагностики.
+    pub name: String,
+    pub texture: Arc<DecodedTexture>,
+    pub blend: BlendMode,
+    pub alpha_test: Option<f32>,
+}
+
+/// ⭐ KDR-100: один вид лежащего предмета — скин `Animations/skins/items/<item_model>.skin`
+/// (`[ДИЗ 0x40F350]`: ScatteredItem::ctor грузит его тем же загрузчиком `sub_43BF40`, что и
+/// проп в руке; скелет `Animations/anims/items/item.skel` общий, промах — fallback
+/// `What_is.skin`). Предметы на shipped-скинах однотонные, так что геометрия — rest-позиции
+/// меша под одной матрицей, ровно как у пропа в руке; отдельного скиннинга нет.
+#[derive(Clone)]
+pub struct ScatteredItemKind {
+    /// Ключ дедупликации — разрешённый логический путь скина в нижнем регистре.
+    pub key: String,
+    pub mesh: Arc<SkinMesh>,
+    /// Parallel to `mesh.pieces()`, same order and length.
+    pub materials: Vec<ScatteredItemMaterial>,
+}
+
+impl PartialEq for ScatteredItemKind {
+    /// По ключу: одна и та же цель — не перестраивать GPU-ресурсы дважды.
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl std::fmt::Debug for ScatteredItemKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScatteredItemKind")
+            .field("key", &self.key)
+            .field("pieces", &self.mesh.pieces().len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// ⭐ KDR-100: ОДНА нарисованная модель лежащего предмета этого кадра — точная копия
+/// оригинального `ScatteredItem` (`+0x08..+0x18`, `[ДИЗ 0x40F350..0x40F632]`): позиция
+/// (z посажен на «пол + 0.1»), случайный поворот `rand01()*100` и случайный масштаб
+/// `1.0 + rand01()` (оба броска — ГПСЧ сцены при первом рисовании предмета; у оригинала
+/// те же формулы на `rand()` CRT, значения расходятся бросок в бросок — `KNOWN_DIVERGENCES`).
+/// Смысл полей `+0x14`/`+0x18` («поворот», «масштаб») — [ВЫВ] разведки: формулы сняты
+/// дизассемблером, но потребитель полей не найден (UNRESOLVED аудита); других float-полей
+/// у `ScatteredItem` нет.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScatteredItemDraw {
+    /// Ключ вида ([`ScatteredItemKind::key`]); вид, которого в кадре нет, рисуется первым
+    /// появившимся (сцена разрешает ключи в виды до пуша).
+    pub kind: String,
+    pub position: [f32; 3],
+    pub rotation_degrees: f32,
+    pub scale: f32,
+}
+
 /// One placed, animated body (M4.6): one entry of `crate::logic::spawn_runtime::populate`'s
 /// result, resolved to a drawable skin/clip-pool by `crate::level::scene::load_population`.
 #[derive(Clone, Debug, PartialEq)]
@@ -2721,6 +2782,12 @@ pub struct GpuLevel {
     /// анимируемые детали КАЖДЫЙ кадр, так что после пересборки карта восстанавливается
     /// сама, как и персонажные пуши.
     draw_model_overrides: BTreeMap<usize, [f32; 16]>,
+    /// ⭐ KDR-100: `set_scattered_items` положил, [`Self::render`] зальёт в [`SkinPass`] — тот
+    /// же контракт «вызывающий кладёт, `render` заливает», что у дверей и подсветки. Виды
+    /// едут `Arc`'ами (клонирование дёшево, ресурсы строит только [`SkinPass`]), список —
+    /// КАЖДЫЙ кадр: содержимое `[GameScene::world_drops]` — живое состояние игры, слепок
+    /// загрузки его не видит.
+    pending_scattered_items: Option<(Vec<Arc<ScatteredItemKind>>, Vec<ScatteredItemDraw>)>,
     /// M5.5c: `(character index, action)` pairs [`Self::set_character_action_override`] queued but
     /// [`Self::render`] has not yet applied -- same "caller sets, `render` applies" contract as
     /// [`Self::pending_character_overrides`]. Unlike a transform override (which stays applied
@@ -3301,6 +3368,7 @@ impl GpuLevel {
             pending_curtain: false,
             pending_character_overrides: Vec::new(),
             pending_draw_model_overrides: Vec::new(),
+            pending_scattered_items: None,
             draw_model_overrides: BTreeMap::new(),
             pending_character_action_overrides: Vec::new(),
             pending_character_action_clip_overrides: Vec::new(),
@@ -3669,6 +3737,15 @@ impl GpuLevel {
                 characters.set_held_kind(frame.device, index, kind);
             }
         }
+        // ⭐ KDR-100: слить очередь моделей лежащих предметов ДО обновления населения — тот же
+        // контракт «вызывающий кладёт, `render` заливает», что у оверрайдов выше. Список
+        // пересылается целиком каждый кадр, но `SkinPass::set_scattered_items` сам пропускает
+        // кадр, в котором ничего не изменилось, так что неподвижный дроп буферов не перестаивает.
+        if let Some((kinds, items)) = self.pending_scattered_items.take() {
+            if let Some(characters) = self.character_pass.as_mut() {
+                characters.set_scattered_items(frame.device, frame.queue, &kinds, &items);
+            }
+        }
         // The population (M4.6) advances on the same level clock: a pinned-clock capture gets the
         // same poses every run, the same determinism halos/particles already have.
         if let Some(characters) = self.character_pass.as_mut() {
@@ -4001,6 +4078,31 @@ impl GpuLevel {
     /// чужой кусок геометрии.
     pub fn set_draw_model_override(&mut self, draw_index: usize, model: [f32; 16]) {
         self.pending_draw_model_overrides.push((draw_index, model));
+    }
+
+    /// ⭐ KDR-100: модели лежащих предметов ЭТОГО кадра — тот же контракт «вызывающий кладёт,
+    /// [`Self::render`] заливает», что у дверей и подсветки. Сцена зовёт КАЖДЫЙ кадр (содержимое
+    /// `[GameScene::world_drops]` — живое состояние), поэтому пересборка уровня ничего не теряет.
+    ///
+    /// `kinds` — виды, на которые ссылаются `items` (по [`ScatteredItemDraw::kind`]); повторная
+    /// посылка уже известного вида (`Arc::ptr_eq`) бесплатна, GPU-ресурсы строит только
+    /// [`SkinPass`], при первом появлении вида в кадре — как у оригинала: скин предмета грузится
+    /// при создании `ScatteredItem` (`[ДИЗ 0x40F350]`).
+    pub fn set_scattered_items(
+        &mut self,
+        kinds: Vec<Arc<ScatteredItemKind>>,
+        items: Vec<ScatteredItemDraw>,
+    ) {
+        self.pending_scattered_items = Some((kinds, items));
+    }
+
+    /// ⭐ KDR-100 диагностический шов: сколько моделей лежащих предметов и сколько их видов
+    /// вошло в ПОСЛЕДНИЙ нарисованный кадр. `None` — кадр ещё не рисовался.
+    #[must_use]
+    pub fn scattered_item_stats(&self) -> Option<(usize, usize)> {
+        self.character_pass
+            .as_ref()
+            .map(|characters| characters.scattered_item_stats())
     }
 
     /// ⭐ KDR-97 диагностический шов: какая матрица сейчас ОВЕРРАЙЖЕНА у дроу

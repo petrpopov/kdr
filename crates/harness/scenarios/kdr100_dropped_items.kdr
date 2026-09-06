@@ -1,0 +1,66 @@
+# KDR-100 -- выпавшие предметы РИСУЮТСЯ в 3D-мире, подъём убирает их из кадра.
+#
+# Оригинал: запись реестра дропа (sub_53DD60) и её 3D-модель рождаются ОДНИМ жестом --
+# sub_546160 создаёт ScatteredItem: скин Animations/skins/items/<item_model>.skin на общем
+# скелете Animations/anims/items/item.skel, позиция = центр гекса + разброс ±0.45,
+# z = земля + 0.1, случайные поворот rand*100 и масштаб 1+rand ([ДИЗ 0x40F350..0x40F632]).
+# Подъём (sub_545B60 -> sub_401720) стирает модель вместе с записью.
+#
+# Порт до задачи: дроп жил только в реестре (world_drops) и на полке S_GROUND листа
+# персонажа (KDR-93); в 3D-мире модели не было никогда.
+#
+# Новый шов видимого слоя: `expect scatter <подстрока> count<CMP><n>` читает список
+# НАРИСОВАННЫХ моделей этого кадра (debug_scattered_items -- тот же построитель, что
+# кормит GpuLevel::set_scattered_items). Условие `ground` мерит СОСТОЯНИЕ и было бы
+# зелёным и без рендера -- дефект, из-за которого дрожал владелец, он не поймал бы.
+#
+# Сюжет и вводные -- те же, что у kdr93 (china_town, киоск банкомата, гекс 2652):
+# жертва -- второй stormtrooper_2 на 2652; убийство по НОМЕРУ (62 при этом зерне --
+# тем же путём, каким kdr85 адресует заспавненных), чтобы не убить актёра-тёзку.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# Актёр -- свой боец с запасом очков хода на подъёмы.
+sandbox spawn stormtrooper_2 4000
+sandbox team stormtrooper_2 player
+sandbox select stormtrooper_2
+sandbox mp 1000 stormtrooper_2
+
+# Жертва на соседнем гексе и смерть: с трупа падает ~8 предметов (гриф с обоймой,
+# броня, аптечка...), всё -- на гекс 2652 с разбросом ±0.45.
+sandbox spawn stormtrooper_2 2652
+sandbox kill 62
+
+# ⭐ НАРИСОВАННЫЙ слой: на гексе смерти стоят модели дропа, и патроны -- СВОЕЙ моделью
+# (item_model `shells_new/standart_rifle_shell`). КРАСНАЯ до KDR-100.
+expect ground standart_rifle_shell count>=1
+expect scatter skins/items count>=1
+expect scatter standart_rifle_shell count>=1
+
+# Подъём трактом ИГРОКА: боец встаёт НА гекс трупа и жмёт Z, пока гекс не опустеет
+# (PickUp::Nothing на пустом поле безвреден). Каждое поднятие уносит ОДНУ модель.
+sandbox teleport stormtrooper_2 2652
+sandbox pick_ground stormtrooper_2
+expect scatter skins/items count>=7
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+sandbox pick_ground stormtrooper_2
+# Гекс пуст -- и патронов в кадре нет. ⚠️ Разброс ±0.45 может занести предмет ЗА границу
+# гекса (у оригинала то же: полка S_GROUND и клавиша Z видят предметы СВОЕГО гекса,
+# sub_546900 переводит позицию предмета в гекс), поэтому весь список допускает максимум
+# одну такую пограничную модель.
+expect ground standart_rifle_shell count==0
+expect scatter standart_rifle_shell count==0
+expect scatter skins/items count<=1
+dump trace tail 8

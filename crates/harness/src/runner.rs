@@ -828,6 +828,20 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             host.tick_frame();
             (true, format!("seam-клик в ({x}, {y}) выполнен"))
         }
+        SandboxCmd::PickGround(name) => {
+            // ⭐ KDR-100: клавиша `Z` названного бойца — поднять ПЕРВЫЙ предмет СВОЕГО гекса
+            // (`debug_pick_up_from_ground`). Приёмка уносит модель из кадра тем же жестом,
+            // каким чистится реестр дропа.
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            let taken = game.debug_pick_up_from_ground(number);
+            host.tick_frame();
+            (
+                true,
+                format!("`{name}` поднял предмет с пола гекса: {taken:?}"),
+            )
+        }
         SandboxCmd::OpenTradeWith(name) => {
             let Some(number) = host_snapshot_number(game, name) else {
                 return (false, format!("тело под `{name}` не найдено"));
@@ -1301,6 +1315,7 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Ground { substring, .. } => format!("ground {substring} …"),
         Cond::Box { substring, .. } => format!("box {substring} …"),
         Cond::Picture { substring, .. } => format!("picture {substring} …"),
+        Cond::Scatter { substring, .. } => format!("scatter {substring} …"),
         Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
         Cond::GameEnded {
             raised: true,
