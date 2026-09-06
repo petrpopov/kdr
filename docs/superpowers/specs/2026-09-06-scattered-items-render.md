@@ -35,10 +35,15 @@
 
 `carried::Carried` → таблица по варианту (Weapon→weapons, Ammo→ammunition, Grenade→grenades,
 Armor→armors, Key/Implant/Camera/Shield/Scanner/Medikit→equipment) → `ItemCommon.item_model`.
-У `Carried::Money`/`Carried::Info` записи в таблицах нет — скин не resolvится, предмет
-рисуется fallback'ом `What_is` (у оригинала то же поведение загрузки скина; заметка 0x40F350).
-Каждый непрорезолвленный или негрузящийся скин — диагностическая строка, уровень не валится
-(та же деградация, что у скинов тел).
+`Carried::Money`/`Carried::Info` ссылку на строку таблицы не несут — скин не resolvится.
+⚠️ (исправлено проверкой 2026-09-06) «записи в таблицах нет» было неверно: строка `money`
+в `equipment.txt` ЕСТЬ (`item_model = equipment/money`), у оригинала выпавшие деньги —
+вещь с этой строкой и рисуются её мешем; порт рисует деньги `What_is`'ом. Сейчас и это
+не достигается: скины старого формата `SKIN\0` (8 шт., включая сам `What_is` из
+`kdr_animations`) порт не читает — такие предметы не рисуются вовсе; расход и долг —
+`KNOWN_DIVERGENCES` KDR-100 п.4 и `docs/backlog.md`. Каждый непрорезолвленный или
+негрузящийся скин — диагностическая строка, уровень не валится (та же деградация, что у
+скинов тел).
 
 ## Чего НЕ делаем
 
@@ -53,6 +58,7 @@ Armor→armors, Key/Implant/Camera/Shield/Scanner/Medikit→equipment) → `Item
 
 Тест (реальные данные, класс `logic_registry_wiring`): убили тело (`debug_kill_body`) →
 в `debug_scattered_items()` появились модели на гексе трупа (скин из `item_model`,
-z ≈ земля+0.1); забрали швом `take_from_ground` → модель ушла из кадра. До правки — красный
-(списка нет). Харнесс-сценарий `kdr100_dropped_items.kdr`: спавн жертвы, `sandbox kill`,
+z ≈ земля+0.1); забрали швом `take_from_ground` → модель ушла из кадра. До правки —
+структурная краснота: шва `debug_scattered_items` не существовало, тест не собирался.
+Харнесс-сценарий `kdr100_dropped_items.kdr`: спавн жертвы, `sandbox kill`,
 `expect scatter <item_model> count>=1` на гексе, подъём, `count==0`.

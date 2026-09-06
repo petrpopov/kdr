@@ -20,11 +20,30 @@
 * `item_model` уже несёт подкаталог: `weapons/maca`, `shells_new/grenade`, `equipment/…`
   (`[ДАН]` колонки `weapons.txt`/`ammunition.txt`/`grenades.txt`/`equipment.txt`/`armors.txt`).
 
-`[ДАН]` замер на шипнутом дереве: 118 файлов скинов в `Skins/items/{weapons,equipment*,
-Shells*}` — **115** из них (97 %) проходят `Skin::parse` + `SkinMesh::build` порта,
-все однотонные (`Bip01 R Hand`), т.е. рисуются «rest-позиции × одна матрица» — ровно как
-пропы в руках. Три непарсящихся (`amc_mk4`, `bull…kdr`, `gann_gun`) — старый текстовый
-формат `SKIN` (магия `SKIN\0`), скином SKN2 не являются.
+`[ДАН]` замер на шипнутом дереве (исправлен проверкой KDR-100 2026-09-06, был неверен —
+реестр ошибок №13): читаются `item_model` ВСЕХ строк пяти таблиц предметов
+(`weapons`/`ammunition`/`grenades`/`equipment`/`armors`, 85 уникальных значений), путь
+`Animations/skins/items/<item_model>.skin` ищется по оверлеям, как его индексирует порт
+(`kdr_animations` старше `datavz`, первый выигрывает). Итог: **76** скинов — `SKN2\0`,
+парсятся `Skin::parse`+`SkinMesh::build` порта (все однотонные, `Bip01 R Hand`, т.е.
+рисуются «rest-позиции × одна матрица» — ровно как пропы в руках); **8** лежат старым
+форматом `SKIN\0` (магия `SKIN\0`, не SKN2) и портом НЕ читаются:
+`equipment/case`, `equipment/money`, `equipment/moneycase`, `equipment/notebook`,
+`equipment/old_key`, `equipment/old_weapon`, `equipment/sapper_armor` (строки
+`equipment.txt`), `shells/reactor_small` (строка `high_energy` в `ammunition.txt`); **1**
+не существует ни в одном оверлее — `weap/brooklin` (строка `base` в `armors.txt`; промах
+и у оригинала, там тоже `What_is` — расхождения нет). Файлы `weapons/amc_mk4.SKIN`,
+`weapons/bull____________________kdr.SKIN`, `weapons/gann_gun.SKIN` (старый формат) ни
+одной колонкой `item_model` не ссылаются — мёртвые данные, не рисуются никем.
+
+⚠️ **Fallback `What_is` в порту мёртв на текущих данных** (проверяющий, 2026-09-06):
+`What_is.SKIN` в `kdr_animations` — тоже старый формат `SKIN\0`, оверлеем он старше
+датавзевского SKN2-экземпляра и выигрывает индекс, `Skin::parse` его отвергает ⇒ для всех
+8 староформатных скинов (и для `weap/brooklin`, и для денег/записок без `item_model`)
+`resolve_scattered_kind` даёт `None` — предмет не рисуется ВОВСЕ, а не боксом `What_is`.
+У оригинала читатель имеет легаси-ветку (`sub_456280`, см. шапку `model/skn2.rs`) и эти
+меши рисует. Долг: легаси-читатель `SKIN\0` (или согласованное правило выбора оверлея) —
+`docs/backlog.md`, расход записан в `KNOWN_DIVERGENCES`.
 
 Поля ScatteredItem (`[ДИЗ]`, константы из PE):
 
