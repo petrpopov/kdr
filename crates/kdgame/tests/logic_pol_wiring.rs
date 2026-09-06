@@ -906,3 +906,188 @@ fn news_names() -> Vec<String> {
     })
     .unwrap_or_default()
 }
+
+// ---------------------------------------------------------------------------
+// give: имя в `give(X)` — имя НАБОРА `Scripts/Logic/item_sets.txt` (KDR-103)
+// ---------------------------------------------------------------------------
+
+use kdgame::logic::carried::Carried;
+
+/// Уровень с подставленной кампанией из одного источника. `None`, когда файлов игры нет.
+fn level_with_campaign(source: &str) -> Option<GameScene> {
+    let base = game_dir();
+    if !corpus_available(&base) {
+        return None;
+    }
+    runtime::reset();
+    runtime::install(campaign(source));
+    let assets = Rc::new(Assets::new(base));
+    let options = kdgame::level::scene::DebugOptions {
+        sandbox: true,
+        ..kdgame::level::scene::DebugOptions::default()
+    };
+    GameScene::load_debug(
+        assets,
+        "h_house",
+        &options,
+        &kdgame::core::config::SystemConfig::default(),
+    )
+    .ok()
+}
+
+/// Всё, что несёт сторона игрока: инвентари всех тел команды, в кратких описаниях.
+fn player_things(scene: &GameScene) -> Vec<String> {
+    fn describe(thing: &Carried) -> String {
+        match thing {
+            Carried::Weapon {
+                weapon,
+                ammo,
+                rounds,
+            } => format!("weapon {weapon}/{ammo:?}/{rounds:?}"),
+            Carried::Ammo { ammo, count } => format!("ammo {ammo}/{count:?}"),
+            Carried::Info { category, key } => format!("info {category:?}/{key}"),
+            Carried::Medikit {
+                equipment,
+                charge: None,
+            } => format!("medikit {equipment}/set"),
+            Carried::Medikit { equipment, .. } => format!("medikit {equipment}/spawn"),
+            other => format!("{other:?}"),
+        }
+    }
+    scene
+        .bodies()
+        .filter(|(_, body)| {
+            kdgame::logic::squad::side_of(&body.team)
+                == kdgame::logic::cursor_manager::TargetSide::Player
+        })
+        .flat_map(|(_, body)| body.inventory.iter_items().map(|(_, thing)| thing))
+        .map(describe)
+        .collect()
+}
+
+/// Сколько предметов с таким описанием несёт отряд.
+fn tally(things: &[String], wanted: &str) -> usize {
+    things
+        .iter()
+        .filter(|thing| thing.as_str() == wanted)
+        .count()
+}
+
+/// ⭐ KDR-103: награды живых квестов. `give(mac15c_normal)`, `give(add_04_normal)` — «Сам Ли,
+/// money500» (`acts/_samlee.act:21`), `give(database_00)` — «кристалл» Тролля
+/// (`acts/__sys.act:234`), `give(standart_medikit)` — та же строка акта. Все четыре имени —
+/// строки `Scripts/Logic/item_sets.txt`, и ровно ТАМ у оригинала читатель: `PoL::GiveItemsAct`
+/// (`sub_5C6E70`) разрешает имя через `sub_537C60`, читающий `scripts/logic/item_sets.txt`
+/// (указатель `off_7040DC`), и сравнивает ПЕРВУЮ колонку. Оружие и патроны Сам Ли
+/// материализуются; «кристалл» инвентарной вещи не создаёт ([ДИЗ 0x53C890 case 11 → 0x53D3F0]:
+/// слот приёмщика вещей для info не зовётся). Оговорка (ревью): в оригинале
+/// `info(organization,*)` при цели-бойце ПИШЕТ в глобальный реестр знаний (`dword_70F5C4`,
+/// Acceptor-слот 2 = `sub_632830`); порт реестр не моделирует — расхождение записано в
+/// `KNOWN_DIVERGENCES.md`; в ИНВЕНТАРЕ у обеих сторон пусто, что здесь и сверяется.
+///
+/// Триггер формы реального акта (`on success : … & give(X) & …`) — контекст триггера входа, даль
+/// ше настоящие кадры. Считается ПРИБЫЛЬ каждого вида: стартовый набор игрока на `h_house` и так
+/// несёт часть тех же патронов и медкит, поэтому «найдётся после» ничего бы не доказало.
+#[test]
+fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
+    let Some(mut scene) = level_with_campaign(
+        "strigger reward = context(h_house,0) : give(mac15c_normal) & give(add_04_normal) & \
+         give(database_00) & give(standart_medikit);\n",
+    ) else {
+        return;
+    };
+    // Триггер к этому моменту ВЫСТРЕЛИЛ, но его акт ещё не бежал (планировщик двигается
+    // кадрами) — снимок «до» честный.
+    let before = player_things(&scene);
+    assert!(
+        !before.iter().any(|thing| thing.starts_with("info ")),
+        "info-записей у отряда на входе не бывает: {before:?}"
+    );
+
+    run_level_frames(&mut scene, 200);
+    let after = player_things(&scene);
+
+    // `mac15c_normal	weapon (mac15c,standart_shell,5)` — item_sets.txt:12.
+    assert_eq!(
+        tally(&after, "weapon mac15c/Some(\"standart_shell\")/Some(5)"),
+        tally(&before, "weapon mac15c/Some(\"standart_shell\")/Some(5)") + 1,
+        "give(mac15c_normal) должен ДОБАВИТЬ weapon(mac15c, standart_shell, 5); {before:?} -> {after:?}"
+    );
+
+    // `add_04_normal	ammo (standart_shell,30) ammo (electric_shell,10) ammo (advanced_shell,10)`
+    // — item_sets.txt:142, три ОТДЕЛЬНЫХ предмета.
+    for (name, count) in [
+        ("standart_shell", 30),
+        ("electric_shell", 10),
+        ("advanced_shell", 10),
+    ] {
+        let described = format!("ammo {name}/Some({count})");
+        assert_eq!(
+            tally(&after, &described),
+            tally(&before, &described) + 1,
+            "give(add_04_normal) должен ДОБАВИТЬ ammo({name},{count}); {before:?} -> {after:?}"
+        );
+    }
+
+    // `database_00` — пять `info(organization,*)` (item_sets.txt:242). ⭐ [ДИЗ 0x53C890
+    // case 11 → 0x53D3F0]: слот приёмщика вещей для info не зовётся — инвентарного предмета
+    // «кристалл» не появляется НИ у оригинала, НИ у порта (глобальный реестр знаний
+    // dword_70F5C4 порт не моделирует — см. KNOWN_DIVERGENCES). Ни одной новой
+    // info-записи в инвентаре быть не должно.
+    for key in [
+        "syndicate",
+        "freehunters",
+        "trade_coalition",
+        "htpd",
+        "goverment",
+    ] {
+        let described = format!("info Organization/{key}");
+        assert_eq!(
+            tally(&after, &described),
+            tally(&before, &described),
+            "give(database_00) НЕ должен материализовать info(organization,{key}): \
+             у оригинала слот приёмщика вещей для info не зовётся — {before:?} -> {after:?}"
+        );
+    }
+    assert_eq!(
+        after
+            .iter()
+            .filter(|thing| thing.starts_with("info "))
+            .count(),
+        before
+            .iter()
+            .filter(|thing| thing.starts_with("info "))
+            .count(),
+        "give(info-набора) не меняет инвентарь"
+    );
+
+    // `standart_medikit	medikit (standart_medikit)` — item_sets.txt:121; работает и сейчас,
+    // но через НАБОР, а не прямым именем в equipment.txt (спавновый медкит живёт с зарядом).
+    assert_eq!(
+        tally(&after, "medikit standart_medikit/set"),
+        tally(&before, "medikit standart_medikit/set") + 1,
+        "give(standart_medikit) должен ДОБАВИТЬ medikit из набора; {before:?} -> {after:?}"
+    );
+}
+
+/// Имя, которого нет в `item_sets.txt`, у оригинала — одна строка в журнале и НИЧЕГО:
+/// `parseThingScript: нет набора предметов <…> в item_set.xls` (`sub_5C6E70`, строка
+/// `unk_698334`). `ann_letter` — такой живой give из `acts/ann.act`: набора нет ни в
+/// item_sets, ни в пяти таблицах (таких имён в актах 52). Ничего не падает, инвентарь
+/// не меняется.
+#[test]
+fn give_with_a_name_item_sets_does_not_carry_gives_nothing() {
+    let Some(scene) =
+        level_with_campaign("strigger reward = context(h_house,0) : give(ann_letter);\n")
+    else {
+        return;
+    };
+    let before = player_things(&scene).len();
+    let mut scene = scene;
+    run_level_frames(&mut scene, 200);
+    assert_eq!(
+        player_things(&scene).len(),
+        before,
+        "give с неизвестным именем не меняет инвентарь"
+    );
+}

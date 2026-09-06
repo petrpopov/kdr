@@ -21333,8 +21333,12 @@ impl GameScene {
     ///    bring-имена владельца (`notebook`, `money500`) — имена наборов, в пяти
     ///    предметных таблицах их нет, и оригинальный `ThingsFinder` разрешает
     ///    bring-имя именно по `item_sets.txt` (`recon-bring-tract` §1);
-    /// 2. одиночное имя пяти таблиц — та же дверь, что скриптовый `give`
-    ///    ([`Self::give`] ≙ `sub_5C6E70`) со всеми её диагнозами.
+    /// 2. одиночное имя пяти таблиц — порт-онли удобство чита (спека KDR-75 §4.4).
+    ///    ⚠️ KDR-103: скриптовый `give` ([`Self::give`] ≙ `sub_5C6E70`) одиночные имена
+    ///    больше НЕ понимает — у оригинала резолвер `sub_537C60` читает только
+    ///    `item_sets.txt` (фолбэк на несуществующий `scripts/spawn/item_sets.txt` ничего
+    ///    не добавляет) — поэтому чит резолвит одиночное имя сам, через
+    ///    [`ItemTables::kind_of`] + [`carried::Carried::from_kind`].
     ///
     /// Файла нет — создаётся шаблон с двумя закомментированными примерами и в отладочный
     /// вывод печатается абсолютный путь; мусорное имя — диагноз и пропуск; пустые строки
@@ -21402,10 +21406,48 @@ impl GameScene {
         let level = self.level_name.clone();
         for name in names {
             let Some(set) = sets.get(name) else {
-                // Не набор -- одиночное имя пяти таблиц, та же дверь, что скриптовый
-                // `give`; её диагноз назовёт, чего именно не было ни в одной таблице.
-                use crate::logic::pol::world::ScriptWorld;
-                self.give(name, None);
+                // Не набор -- одиночное имя пяти таблиц, порт-онли удобство чита
+                // (KDR-103: у оригинала `give` одиночных имён не бывает -- `sub_537C60`
+                // читает только item_sets.txt, поэтому через [`Self::give`] имя не идёт).
+                let resolved = self.item_tables.kind_of(name).and_then(|kind| {
+                    crate::logic::carried::Carried::from_kind(name, kind, &self.item_tables)
+                });
+                let Some(thing) = resolved else {
+                    eprintln!(
+                        "kdr level {}: cheats: {name} -- ни в item_sets.txt, ни в пяти таблицах \
+                         предметов такого имени нет; пропущено",
+                        level
+                    );
+                    continue;
+                };
+                let Some(target) = self.player_body() else {
+                    eprintln!(
+                        "kdr level {}: cheats: живого бойца отряда нет, {name} не выдан",
+                        level
+                    );
+                    continue;
+                };
+                let owner = self
+                    .try_body(target)
+                    .map(|body| body.sys_name.clone())
+                    .unwrap_or_default();
+                let Some(body) = self.try_body_mut(target) else {
+                    continue;
+                };
+                let what = format!("{thing:?}");
+                match body
+                    .inventory
+                    .insert(crate::logic::death::Group::Backpack, thing)
+                {
+                    Ok(slot) => eprintln!(
+                        "kdr level {}: cheats: {name} -> {owner}, рюкзак, слот {slot} ({what})",
+                        level
+                    ),
+                    Err(_) => eprintln!(
+                        "kdr level {}: cheats: {name} -> {owner}: рюкзак отказал",
+                        level
+                    ),
+                }
                 continue;
             };
             // Дверь спавна рюкзаков: мгновенный снимок набора -> свои (`Carried`) вещи.
@@ -25825,19 +25867,56 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// ≙ `PoL::GiveItemsAct` `0x6331D0` → `sub_5C6E70`: resolve the name against the item database
-    /// (`sub_537C60`) and put the thing in the target's inventory (`sub_53C890`).
+    /// ≙ `PoL::GiveItemsAct` `0x6331D0` → `sub_5C6E70`: resolve the name and apply the found
+    /// record to the target's things (`sub_53C890`).
     ///
-    /// The name is resolved exactly the way every other live item of this port is
-    /// ([`ItemTables::kind_of`] then [`carried::Carried::from_kind`]), so a `give` puts the same
-    /// value in a pocket that a spawn column would. A name no table carries is diagnosed and
-    /// nothing happens — the original is equally quiet.
+    /// ⭐ **[ДИЗ 0x5C6E70] the name has exactly ONE reader — `Scripts/Logic/item_sets.txt`.**
+    /// The act calls `sub_537C60(name, out, &index)`, whose table filename is the pointer
+    /// `off_7040DC` = `"scripts/logic/item_sets.txt"` (data read at that address in kdgame.exe);
+    /// it walks the rows comparing the FIRST column exactly (`char_traits<char>::compare`) and
+    /// copies the SECOND column out. The only other filename in the function is an SEH catch
+    /// funclet (0x537E09, `push off_7040E0` = `"scripts/spawn/item_sets.txt"`, resume 0x537CF1)
+    /// — a fallback to a file the shipped data does not carry, so on live data the reader is
+    /// Logic/item_sets.txt alone. None of the five item tables (weapons/ammunition/armors/
+    /// equipment/grenades) is opened anywhere in this tract — `give(standart_medikit)` works
+    /// because THAT NAME IS ALSO A SET (`item_sets.txt:121` → `medikit (standart_medikit)`).
+    /// A miss logs `parseThingScript: нет набора предметов <name> в item_set.xls` (string
+    /// `unk_698334`) and the act ends — the original gives nothing and raises nothing. A set
+    /// whose CONTENT does not parse logs `ошибочный набор предметов` + the row number + the
+    /// position (`unk_698360`, `unk_698390`, `unk_6983A8`) and also ends quietly; the port keeps
+    /// both message classes (`ItemSets` keeps unparseable rows as diagnostics, [`ItemSets::get`]
+    /// misses them).
     ///
-    /// ⚠️ **Which POCKET the original fills is not established.** `sub_53C890` is not disassembled
-    /// anywhere in the recon, and `recon-script-06` §3 п.4 additionally records as UNRESOLVED
-    /// whether `sub_537C60` also resolves the SET names of `Scripts/item_sets.txt`. The port puts
-    /// the item in [`crate::logic::death::Group::Backpack`] — the port's own choice of the one
-    /// unbounded pocket, stated here rather than dressed up as a recovered fact, and named in
+    /// The found content is the thing script (`sub_53C890`: tolower the whole line, then one
+    /// factory call per item — the `UsualThingFactory` slots the ThingsGiver vtable 0x69AAB4
+    /// forwards to). The port runs the same line through
+    /// [`crate::logic::inventory::instantiate`] and hands each item to the target:
+    /// things go to [`crate::logic::death::Group::Backpack`], `money(N)` goes to the squad purse —
+    /// money is a COUNTER in the original, never an inventory item (KDR-77 spec §5, and the same
+    /// route [`Self::debug_give_set_to`] already takes).
+    ///
+    /// ⭐ **[ДИЗ 0x53C890 case 11 → 0x53D3F0] `info(...)` creates no INVENTORY item — but it is
+    /// not a no-op in the original.** The keyword `info` is lexer token 11 ([ДИЗ 0x5385D0]) and
+    /// dispatches to `sub_53D3F0` with `v9 = nullptr` — the thing-acceptor slot never fires, so
+    /// nothing is put into the target's things. Inside `sub_53D3F0` the SECOND token is the info
+    /// KIND (`organization`=15, `human`/`trader`/`vehicle`=12..14, thing kinds 0..10; kind 1/11
+    /// throw ParseError). Its jump table (`0x53D664`) covers 0..10 (Acceptor slot 4), 12..14
+    /// (slot 3) and 15 (slot 2) — for `info(organization, X)` case 15 (0x53D61D) copies `X` and
+    /// calls Acceptor slot 2 = `sub_632830`, which — when the give target is a fighter
+    /// (`sub_516670(target) == 4`) — writes `{X, flag=1}` into the GLOBAL knowledge registry
+    /// `dword_70F5C4` (`sub_5155F0` + `sub_56E5C0`; readers such as `sub_590DB0` clear the
+    /// flag). So the original's `give(database_00)` (the Troll quest reward, `__sys.act:234`,
+    /// five `info(organization,*)`) hands over no item, yet DOES flag five organization entries
+    /// in that registry. The port does not model the registry yet and skips `info` — a named
+    /// divergence (`KNOWN_DIVERGENCES.md`), not original behavior; the inventory assertions of
+    /// the KDR-103 test still match the original (no item appears there either). The reward
+    /// report counters (`sub_624500`/`sub_624520`, KDR-91) sit in the FACTORY forwarders, so
+    /// `info` never reaches the feed either — `exp(100)` remains the visible reward.
+    ///
+    /// ⚠️ **Which POCKET the original fills is not established** (`sub_53C890`'s holder layout is
+    /// not disassembled far enough to name it). The port puts the items in
+    /// [`crate::logic::death::Group::Backpack`] — the port's own choice of the one unbounded
+    /// pocket, stated here rather than dressed up as a recovered fact, and named in
     /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
     fn give(&mut self, item: &str, to: Option<&str>) {
         let target = match to {
@@ -25852,34 +25931,73 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return;
         };
-        let resolved = self
-            .item_tables
-            .kind_of(item)
-            .and_then(|kind| carried::Carried::from_kind(item, kind, &self.item_tables));
-        let Some(thing) = resolved else {
-            eprintln!(
-                "kdr level {}: give({item}) -- no such item in weapons/ammunition/armors/\
-                 equipment/grenades; nothing given",
-                self.level_name
-            );
+        // [ДАН] the resolver reads item_sets.txt (verified against kdgame.exe, see the doc
+        // above): 62 of the 90 distinct give(...) names of the shipped acts are set names, and
+        // NONE of the remaining 28 (dead data — `ann_letter`, `order_1`, `database_security`, …)
+        // is carried by the five item tables either, so a table fallback would never fire where
+        // the original is silent.
+        let Some(set) = self.item_sets.get(item) else {
+            let broken = self.item_sets.diagnostics().iter().any(|d| d.name == item);
+            if broken {
+                eprintln!(
+                    "kdr level {}: give({item}) -- parseThingScript: ошибочный набор предметов \
+                     <{item}> в item_sets.txt; nothing given",
+                    self.level_name
+                );
+            } else {
+                eprintln!(
+                    "kdr level {}: give({item}) -- parseThingScript: нет набора предметов <{item}> \
+                     в item_sets.txt; nothing given",
+                    self.level_name
+                );
+            }
             return;
         };
+        let script = set.script.clone();
+        let instantiated = crate::logic::inventory::instantiate(&script, &self.item_tables);
+        let mut things = Vec::with_capacity(instantiated.items.len());
+        let mut money = 0i32;
+        for instance in &instantiated.items {
+            match instance {
+                // [ДИЗ 0x53C890 case 11 → 0x53D3F0 switch default]: info ничего не создаёт.
+                crate::logic::inventory::ItemInstance::Info { .. } => {}
+                other => match carried::Carried::from_instance(other) {
+                    carried::Carried::Money(amount) => money += amount.unwrap_or(0),
+                    thing => things.push(thing),
+                },
+            }
+        }
+        drop(instantiated);
+        if money != 0 {
+            let before = self.purse.amount();
+            self.purse.set(before.saturating_add(money));
+            eprintln!(
+                "kdr level {}: give({item}) -- purse {before} -> {}",
+                self.level_name,
+                self.purse.amount()
+            );
+        }
+        let level = self.level_name.clone();
+        let owner = self
+            .try_body(index)
+            .map_or_else(String::new, |body| body.sys_name.clone());
         let Some(placement) = self.try_body_mut(index) else {
             return;
         };
-        let owner = placement.sys_name.clone();
-        match placement
-            .inventory
-            .insert(crate::logic::death::Group::Backpack, thing)
-        {
-            Ok(slot) => eprintln!(
-                "kdr level {}: give({item}) -> {owner}, backpack slot {slot}",
-                self.level_name
-            ),
-            Err(_) => eprintln!(
-                "kdr level {}: give({item}) -> {owner}: the backpack refused it",
-                self.level_name
-            ),
+        for thing in things {
+            match placement
+                .inventory
+                .insert(crate::logic::death::Group::Backpack, thing)
+            {
+                Ok(slot) => eprintln!(
+                    "kdr level {}: give({item}) -> {owner}, backpack slot {slot}",
+                    level
+                ),
+                Err(_) => eprintln!(
+                    "kdr level {}: give({item}) -> {owner}: the backpack refused it",
+                    level
+                ),
+            }
         }
     }
 
