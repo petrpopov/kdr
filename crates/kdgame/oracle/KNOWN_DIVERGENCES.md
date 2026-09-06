@@ -4281,6 +4281,38 @@ retracted outright.
   cartridge `+136` = `damage_falloff`, stored through `operator>>(float&)` at `[0x681844]`;
   `ai[+416]` = `people.txt`'s `ai_min_damage / 100`, `ai[+420]` = `ai_min_accuracy`.
 
+### Closed at KDR-108 — the patrol in-range gate is LIFTED, and the entry that guarded it
+
+- **A `patrol` body that can already hit from where it stands now re-picks a cell here, as the
+  engine's does.** The gate `sub_5B6130` used to be applied to the walking classes as a port
+  decision ("this port runs ONE leaf machine"), with the caveat that lifting it needs
+  `PatrolEnemyNode`'s state machine. The machine has now been read whole, and the gate is not in
+  it — three sites:
+  `sub_59FD00` (the pick-a-cell itself, 969 bytes, read whole) contains no `sub_5B6130` call at
+  all; `sub_5A13D0` (`thinkPatrol`) calls it directly on the spotting turn, right after
+  `|P|thinkPatrol: я увидел врага!` (`0x696124`) and the `sub_596A40(..., 22.0)` broadcast, with
+  `state = 1; phase = 2`; `sub_5A00D0` (`thinkAttack`) calls it under
+  `|P|thinkAttack: выбираем лучшую точку и идем в нее` (`0x696318`) in the `*(this+12) == 1`
+  block, which re-opens EVERY turn. The gate's only caller in the image is still `sub_59D950`,
+  the STATIONARY leaf's `thinkBase`, and the fixed branch keeps it. Pinned by
+  `logic::ai_turn::tests::a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn`
+  and `level::scene::tests::an_in_range_patrol_enemy_walks_during_its_own_turn` (red before the
+  lift: `reposition_calls == []` / no `walk_start` by the staged body). This was the port-side
+  cause of the owner's `h_house` report — five enemy bodies, every one a `patrol` row
+  (`ss_p`/`p_p`/`sst_p`), that only TURNED and SHOOTed.
+- **What reading `PatrolEnemyNode` showed that is STILL not ported** (the shared-leaf stand-in
+  remains, and these are its remaining known gaps, both out of the gate's way):
+  the `|P|thinkAttack: подойдем поближе` branch (`0x6963F8`, interrupt `1` — every target
+  ignored for want of a line of fire → walk to the first REACHABLE enemy, route truncated to its
+  first half by `sub_530FD0`, or a random reachable cell within `6` of the last-seen position),
+  and state `6` `thinkPursuit` (`sub_5A1E80`) with its three triggers
+  (`|P|thinkPatrol: в меня стреляли` disc radius `3` around the shooter; `мне сообщили` radius
+  `1`; `врагов нет - будем преследовать последнего` chasing `+92/+96`). The port feeds interrupt
+  `1` to the ASSAULT class only, and the fixed leaf it shares with the patrol has no pursuit
+  state — so a patrol body with NO line of fire stands instead of approaching. Untouched here:
+  `h_house`'s five all HAVE their line of fire, and `PatrolEnemyNode` as a separate machine is
+  milestone-scale.
+
 ### Retracted — an earlier claim of this project that was wrong
 
 - **`sub_527930` is a plain `__cdecl`, not the `__usercall` with an `edi` mix-up the P1-11 note
@@ -4304,16 +4336,6 @@ answer is discarded every time — almost certainly a 1.64 bug (the guard reads 
 
 ### Deliberately absent / knowingly different
 
-- **A `patrol` body that can already hit from where it stands does not re-pick a cell here, and the
-  engine's does.** The gate is `sub_5B6130`, and it has exactly ONE caller in the image
-  (`tools/recon_query.py callers sub_5B6130` → `sub_59D950`, the STATIONARY leaf's `thinkBase`).
-  It is applied to the walking classes anyway because this port runs ONE leaf machine and that
-  machine is `FixedEnemyNode`'s — `PatrolEnemyNode`'s own five states, and which of them reaches
-  `sub_59FD00` with a live target, are unread. **Measured, not feared:** without the gate,
-  `h_house` body #4 (`specops`, the `patrol` row that shoots the player from 18.4 units)
-  repositioned six hexes, lost line of sight from the new cell, spent the rest of its turn on a
-  patrol draw and never fired. `level::scene::tests::an_enemy_turn_shoots_the_player` is the oracle
-  for that one line. Lifting it needs `PatrolEnemyNode`'s state machine.
 - **`sub_527160`, the ladder's early exit, is not reproduced.** `sub_59FD00`'s ladder loop breaks
   out when it answers non-zero (`0x59FDAC`); it is a distance-vs-`damage_falloff` predicate of the
   `sub_527130` family (it loads the cartridge's `+136` at `0x5271FE`) that was not read to its end.
