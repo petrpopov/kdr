@@ -21284,8 +21284,11 @@ impl GameScene {
     ///    bring-имена владельца (`notebook`, `money500`) — имена наборов, в пяти
     ///    предметных таблицах их нет, и оригинальный `ThingsFinder` разрешает
     ///    bring-имя именно по `item_sets.txt` (`recon-bring-tract` §1);
-    /// 2. одиночное имя пяти таблиц — та же дверь, что скриптовый `give`
-    ///    ([`Self::give`] ≙ `sub_5C6E70`) со всеми её диагнозами.
+    /// 2. одиночное имя пяти таблиц — порт-онли удобство чита (спека KDR-75 §4.4).
+    ///    ⚠️ KDR-103: скриптовый `give` ([`Self::give`] ≙ `sub_5C6E70`) одиночные имена
+    ///    больше НЕ понимает — у оригинала резолвер `sub_537C60` читает только
+    ///    `item_sets.txt` — поэтому чит резолвит одиночное имя сам, через
+    ///    [`ItemTables::kind_of`] + [`carried::Carried::from_kind`].
     ///
     /// Файла нет — создаётся шаблон с двумя закомментированными примерами и в отладочный
     /// вывод печатается абсолютный путь; мусорное имя — диагноз и пропуск; пустые строки
@@ -21353,10 +21356,49 @@ impl GameScene {
         let level = self.level_name.clone();
         for name in names {
             let Some(set) = sets.get(name) else {
-                // Не набор -- одиночное имя пяти таблиц, та же дверь, что скриптовый
-                // `give`; её диагноз назовёт, чего именно не было ни в одной таблице.
-                use crate::logic::pol::world::ScriptWorld;
-                self.give(name, None);
+                // Не набор -- одиночное имя пяти таблиц, порт-онли удобство чита
+                // (KDR-103: у оригинала `give` одиночных имён не бывает -- `sub_537C60`
+                // читает только item_sets.txt, поэтому через [`Self::give`] имя не идёт).
+                let resolved = self
+                    .item_tables
+                    .kind_of(name)
+                    .and_then(|kind| crate::logic::carried::Carried::from_kind(name, kind, &self.item_tables));
+                let Some(thing) = resolved else {
+                    eprintln!(
+                        "kdr level {}: cheats: {name} -- ни в item_sets.txt, ни в пяти таблицах \
+                         предметов такого имени нет; пропущено",
+                        level
+                    );
+                    continue;
+                };
+                let Some(target) = self.player_body() else {
+                    eprintln!(
+                        "kdr level {}: cheats: живого бойца отряда нет, {name} не выдан",
+                        level
+                    );
+                    continue;
+                };
+                let owner = self
+                    .try_body(target)
+                    .map(|body| body.sys_name.clone())
+                    .unwrap_or_default();
+                let Some(body) = self.try_body_mut(target) else {
+                    continue;
+                };
+                let what = format!("{thing:?}");
+                match body
+                    .inventory
+                    .insert(crate::logic::death::Group::Backpack, thing)
+                {
+                    Ok(slot) => eprintln!(
+                        "kdr level {}: cheats: {name} -> {owner}, рюкзак, слот {slot} ({what})",
+                        level
+                    ),
+                    Err(_) => eprintln!(
+                        "kdr level {}: cheats: {name} -> {owner}: рюкзак отказал",
+                        level
+                    ),
+                }
                 continue;
             };
             // Дверь спавна рюкзаков: мгновенный снимок набора -> свои (`Carried`) вещи.
