@@ -50221,7 +50221,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .expect("экран открыт")
                 .groups
                 .iter()
-                .any(|group| group.items.iter().any(|item| item.icon.contains("picklock"))),
+                .any(|group| group
+                    .items
+                    .iter()
+                    .any(|item| item.icon.contains("picklock"))),
             "ключ с полки ушёл на курсор"
         );
     }

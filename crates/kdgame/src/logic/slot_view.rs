@@ -491,12 +491,9 @@ pub fn icon_path(item: &Carried, tables: &ItemTables) -> Option<String> {
     // совпадают только иногда (`picklock`). Имени без строки -- `None` ([`WRONG_IMAGE`]),
     // пустой стем -- `None`: те же ветки, что у табличных предметов ниже.
     if let Carried::Key(name) = item {
-        let Some(row) = tables.equipment.get(name.as_str()) else {
-            return None;
-        };
+        let row = tables.equipment.get(name.as_str())?;
         let stem = row.common.item_shader.trim();
-        return (!stem.is_empty())
-            .then(|| format!("pictures/interface/inventory/{stem}.tga"));
+        return (!stem.is_empty()).then(|| format!("pictures/interface/inventory/{stem}.tga"));
     }
     let common = match (
         item.weapon(tables),
