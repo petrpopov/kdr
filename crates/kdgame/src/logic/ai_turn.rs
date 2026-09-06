@@ -2908,6 +2908,68 @@ mod tests {
         );
     }
 
+    /// KDR-108: an IN-RANGE patrol body is asked all the same, and on EVERY turn.
+    ///
+    /// This is the exact spot where the port used to diverge from the engine: `comparator_for`
+    /// answered `None` for a patrol body that could already shoot, so the body stood and shot
+    /// forever (`h_house`: loris at 2 units, the controllers at 15-16 -- five patrol rows that
+    /// never took a step).
+    ///
+    /// The engine has no such gate. PROVED BY DISASSEMBLER, three sites:
+    ///
+    /// * `sub_59FD00` (`PatrolEnemyNode`'s pick-a-firing-cell, read whole) contains no
+    ///   `sub_5B6130` call at all -- it floods the pass field, builds the budget disc around the
+    ///   body's CURRENT cell, reduces with `sub_5B31A0` (the patrol comparator) and queues the
+    ///   walk when the winner is not the body's own cell;
+    /// * `sub_5A13D0` (`thinkPatrol`) calls it directly on the spotting turn --
+    ///   `|P|thinkPatrol: я увидел врага!` (`0x696124`) is followed by `sub_596A40(..., 22.0)`
+    ///   and then `sub_59FD00`, with state 1 / phase 2;
+    /// * `sub_5A00D0` (`thinkAttack`) calls it in the `*(this+12) == 1` block --
+    ///   `|P|thinkAttack: выбираем лучшую точку и идем в нее` (`0x696318`) -- which re-opens
+    ///   every turn, so the re-pick is a per-turn habit, not a one-off.
+    ///
+    /// The gate itself (`sub_5B6130`) has exactly one caller in the image --
+    /// `sub_59D950`, the STATIONARY leaf's `thinkBase` -- and the fixed class keeps it; see
+    /// `comparator_for`'s own doc for the split.
+    #[test]
+    fn a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.sensed.entry(1).and_modify(|s| s.patrols = true);
+        // `target_in_weapon_range` stays TRUE -- that is the whole point: in range, and the
+        // engine's patrol node still re-picks its cell.
+        world.offer_reposition.insert(1);
+        let mut side = AiSide::new(2);
+
+        let first = side.tick(&mut world);
+        assert_eq!(
+            world.reposition_calls,
+            vec![(1, 5)],
+            "an in-range patrol body must still be asked where to stand"
+        );
+        assert_eq!(
+            world.reposition_kinds,
+            vec![HexComparatorKind::Patrol],
+            "sub_59FD00 installs sub_5B31A0, whatever the range"
+        );
+        assert_eq!(
+            first.acted,
+            Some(Act::Reposition { body: 1, target: 5 }),
+            "the walk is this frame's act -- it precedes the shot"
+        );
+
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(
+            world.reposition_calls,
+            vec![(1, 5), (1, 5)],
+            "sub_5A00D0's phase-1 block re-opens every turn"
+        );
+        assert_eq!(
+            world.reposition_kinds,
+            vec![HexComparatorKind::Patrol, HexComparatorKind::Patrol]
+        );
+    }
+
     /// An UNARMED body plays out instead of parking in `WeaponSearch` forever -- the trap a live
     /// run walked into, with the whole civilian side held by the frame budget.
     #[test]

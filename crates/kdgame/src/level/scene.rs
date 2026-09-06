@@ -42968,6 +42968,106 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-108: an enemy `patrol` body IN weapon range of a seen target walks on its turn.
+    ///
+    /// The whole of the owner's `h_house` report: five enemy bodies, every one a `patrol` row
+    /// (`h_house.txt`: loris `ss_p`, three controllers `p_p`, the drone `sst_p`), all seeing the
+    /// squad and none taking a step -- only TURNED and SHOOT lines. The engine's answer is
+    /// `sub_59FD00`, which has no in-range gate (see the unit test
+    /// `logic::ai_turn::tests::a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn`
+    /// for the three disassembler sites); this is the same claim through the REAL scene: real grid,
+    /// real weapons, real vision, the enemy's own turn played out by the ring.
+    ///
+    /// Staged, because a fresh `h_house` load parks its five controllers 21+ units out: the test
+    /// puts one of them a couple of hexes off the player -- inside his weapon's range by a wide
+    /// margin -- and asserts the body's OWN walk (`walk_start` with its actor number, and the hex
+    /// really changing) before the side's turn is over.
+    #[test]
+    fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let player = scene
+            .bodies()
+            .find(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
+            .map(|(number, _)| number)
+            .expect("h_house places a player body");
+        let enemy = scene
+            .bodies()
+            .find(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && !placement.is_vehicle
+                    && placement.movement.is_some()
+                    && matches!(
+                        placement.behaviour,
+                        ai_table::Behaviour::Patrol | ai_table::Behaviour::PatrolTech
+                    )
+            })
+            .map(|(number, _)| number)
+            .expect("h_house seats patrol-row controllers at load");
+
+        // A real cell two or three hexes off the player: inside any long arm's range, and
+        // reachable, so the reposition route has something to cross.
+        let sealed = scene.sealed_grid.clone().expect("h_house has a grid");
+        let occupancy = scene.occupancy_by_hex();
+        let field = PassField::compute(
+            &sealed,
+            scene.body(player).hex,
+            occupant_lookup(&occupancy),
+        );
+        let near = (0..sealed.hexes.len())
+            .filter(|&hex| hex != scene.body(enemy).hex)
+            .find(|&hex| {
+                field
+                    .distance(hex)
+                    .is_some_and(|distance| (2..=3).contains(&distance))
+            })
+            .expect("a walkable cell two hexes off the player exists on h_house");
+        assert!(scene.debug_teleport_body(enemy, near), "the cell is real");
+        let before = scene.body(enemy).hex;
+        assert_eq!(before, near);
+
+        scene.combat_mode = true;
+        scene.debug_drain_trace();
+        scene.debug_end_turn();
+        assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
+
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let frame = std::time::Duration::from_millis(16);
+        let mut frames = 0;
+        while scene.current_turn_side() != Some(turn::Side::Player) {
+            scene.tick(frame, &mut ctx);
+            frames += 1;
+            assert!(
+                frames < 12000,
+                "the ring never came back to the player: stuck on {:?}",
+                scene.current_turn_side()
+            );
+        }
+
+        let walked = scene
+            .debug_drain_trace()
+            .iter()
+            .any(|event| event.kind == "walk_start" && event.actor == Some(enemy));
+        assert!(
+            walked,
+            "an in-range patrol enemy must re-pick its firing cell and walk \
+             (sub_59FD00 has no in-range gate)"
+        );
+        assert_ne!(
+            scene.body(enemy).hex,
+            before,
+            "the walk must have moved the body off its teleported cell"
+        );
+    }
+
     /// ⭐ M12 (P1-17), part C: the three `CivilianNode` seams `8708e88` left on their defaults.
     ///
     /// `AiWorld::civilian_set_gait`, `civilian_has_weapon` and `civilian_reload` were defined,
