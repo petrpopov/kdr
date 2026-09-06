@@ -3666,10 +3666,16 @@ a_used_door_gives_h_house_its_map_back` pins all three numbers.
   (`Doors::object_on_cell`). Same registry, opposite direction — the port has no per-object pick
   geometry. Consequence: a door has to be hovered ON ITS OWN HEX, and an object whose cells are
   several hexes wide answers to any of them;
-- **the door opens instantly.** `Entity::Toggle` returns a `float` — the moment the door's animation
-  ends, a max blend over its joints (`sub_426B50`) — and `UseActivity::Update` stores it as its own
-  deadline (`0x5BB4CF  fstp [esi+0x18]`) and waits. This port has no use activity and no door
-  animation, so there is nothing to wait for and nothing was invented;
+- ~~**the door opens instantly.**~~ **Partially closed 2026-09-06 (KDR-97), partially still true.**
+  The port now carries the move window (`Doors::toggle`/`set_open`, KDR-90), the door PHASE
+  (`Door::phase_at` ≙ `sub_427EE0`'s linear advance), the whole key tracks
+  (`ObjectPlacement::anim`, `level::keyanim` — lerp/slerp/`sub_4B0EA0` matrix), and the scene
+  pushes the sampled part matrix into the frame every tick (`GpuLevel::set_draw_model_override`;
+  acceptance: `scenarios/kdr97_door_leaf.kdr`, `door <имя> phase<CMP><n>`). STILL TRUE: there is no
+  `UseActivity`, so nobody WAITS on the window — the click's own path (slot-2 manager) does not
+  bill the approach deadline the original stores at `[esi+0x18]`; and a forced door's in-flight
+  move is not frozen mid-frame the way `sub_437120`'s `+400` gate freezes it — the port simply
+  keeps drawing the load-time closed matrix;
 - **no move points are charged and no walk-up happens.** The original's `UseActivity` first brings
   the body to the object; this port toggles from wherever the cursor is, with no selected body
   required at all;
