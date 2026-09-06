@@ -26,7 +26,7 @@ fn cmp_value_text(cmp: Cmp, value: usize) -> String {
 }
 
 /// Проверить условие немедленно (без тиков).
-pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
+pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
     match cond {
         Cond::Screen { name, present } => {
             let verdict = evaluate_screen(host, name);
@@ -302,6 +302,32 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
                     Verdict::Fail(format!(
                         "на полке {count} предмет(ов) с {substring:?} (ждём {value:?}); вся полка: \
                          {descriptions:?}"
+                    ))
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
+        // ⭐ KDR-93: НАРИСОВАННЫЙ кадр интерфейса — то, что игрок и видит. Состояние
+        // (`ground`/`box`) может быть зелёным при невидимой полке: банкомат china_town
+        // показывал пустое окно при лежащих в хранилище деньгах.
+        Cond::Picture {
+            substring,
+            cmp,
+            value,
+        } => match host
+            .game_mut()
+            .map(|game| game.debug_interface_picture_keys())
+        {
+            Some(keys) => {
+                let count = keys
+                    .iter()
+                    .filter(|key| key.contains(substring.as_str()))
+                    .count();
+                if cmp.check(count as i64, i64::from(*value)) {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(format!(
+                        "в нарисованном кадре {count} картинок с {substring:?} (ждём {value:?});                          весь кадр: {keys:?}"
                     ))
                 }
             }

@@ -22107,6 +22107,28 @@ impl GameScene {
         })
     }
 
+    /// ⭐ KDR-93 test/capture seam: ключи КАЖДОЙ картинки НАРИСОВАННОГО кадра интерфейса —
+    /// тот слой, который игрок и видит. Состояние (`world_drops`, [`Self::storebox`]) и видимость
+    /// расходились на банкомате china_town: предмет лежит в хранилище, а на полке окна не
+    /// нарисован (нет табличного футпринта — [`crate::logic::slots::footprint`] отвечал `None`,
+    /// и [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow). Состояние при этом
+    /// оставалось зелёным в [`Self::debug_storebox_items`] — ровно слепая зона, из-за которой
+    /// дефект дошёл до владельца. Шов строит кадр тем же [`Self::interface_overlay`], что и
+    /// [`GpuScene::render`], поэтому условие харнесса `picture` мерит ИМЕННО отрисованный слой.
+    #[must_use]
+    pub fn debug_interface_picture_keys(&mut self) -> Vec<String> {
+        let (width, height) = self.frame_size;
+        let frame = self.interface_overlay(width.max(1), height.max(1));
+        // По одному ключу на КАЖДУЮ нарисованную картинку, без дедупликации: шесть
+        // одинаковых патронов на полке и есть шесть нарисованных картинок -- условие
+        // харнесса `picture` считает именно их.
+        frame
+            .quads
+            .iter()
+            .filter_map(|quad| frame.textures.get(quad.texture).map(|t| t.key.clone()))
+            .collect()
+    }
+
     /// ⭐ KDR-85 test/capture seam: отложенное вскрытие объекта — (боец, имя, клетка
     /// цели), по образцу [`Self::debug_pending_hack`]. `None`, пока подход не идёт.
     #[must_use]
@@ -49899,5 +49921,144 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                  the weapon's cone and the cartridge falloff (trace: {data})"
             );
         }
+    }
+
+    /// ⭐ KDR-93: полка окна банкомата обязана РИСОВАТЬ деньги и отдавать их КЛИКОМ по полке —
+    /// тот вход, которым игрок и уносит содержимое. Регресс 2026-09-06 (n.log 550): состояние
+    /// (`storebox` = `money(1000)`, ожидание `box` харнесса) было зелёным, а окно у владельца
+    /// ПУСТОЕ — [`crate::logic::slots::footprint`] отвечал `None` для `Carried::Money`,
+    /// [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow, и ни иконки, ни клика
+    /// не существовало. У оригинала вид предмета (`SEItemView`, `sub_4834C0`) занимает свою
+    /// ячейку всегда: нет картинки — рисуется `wrong_image.tga` [аннотация 0x4834C0], полка
+    /// предметов не теряет.
+    ///
+    /// Красный ДО правки: иконки `equipment/money` в нарисованном кадре нет, клик по полке
+    /// нечем попасть, кошелёк не растёт.
+    #[test]
+    fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let _hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+
+        assert!(scene.debug_click_object("bmachine"));
+        assert_eq!(scene.current_screen(), Some("InventoryScreen"));
+
+        // ВИДИМЫЙ слой: иконка денег в кадре окна. `box money(1000)` здесь зелёный и до правки --
+        // он мерит состояние, а не картинку (урок этого дефекта).
+        let keys = scene.debug_interface_picture_keys();
+        assert!(
+            keys.iter().any(|key| key.contains("equipment/money")),
+            "иконки денег нет в нарисованном кадре окна банкомата: {keys:?}"
+        );
+        let layout = scene
+            .inventory_layout()
+            .expect("экран открыт -- раскладка строится");
+        let ground = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_GROUND")
+            .expect("S_GROUND в раскладке инвентаря");
+        assert_eq!(
+            ground.items.len(),
+            1,
+            "money(1000) обязан стоять на полке окна, overflow {:?}",
+            ground.overflow
+        );
+        assert!(
+            ground.items[0].icon.contains("equipment/money"),
+            "иконка полки -- money.tga, а не заглушка: {}",
+            ground.items[0].icon
+        );
+
+        // КЛИК по полке -- «клик взял»: деньги зачисляются в кошелёк отряда (sub_52C360),
+        // на курсор не ходят.
+        let [left, top, right, bottom] = ground.items[0].rect;
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+        assert!(
+            scene.held_item.is_none(),
+            "деньги на курсоре не ходят (sub_52C360)"
+        );
+        assert_eq!(
+            scene.debug_money(),
+            1100,
+            "кошелёк 100 + money(1000) с полки окна"
+        );
+        let keys = scene.debug_interface_picture_keys();
+        assert!(
+            !keys.iter().any(|key| key.contains("equipment/money")),
+            "полка отдала предмет -- иконка ушла из кадра"
+        );
+    }
+
+    /// ⭐ KDR-93, СТРАЖ половины дефекта: дроп с убитого ВИДЕН на полке `S_GROUND`, когда боец
+    /// стоит на гексе смерти, и поднимается КЛИКОМ по полке («клик взял», `sub_5B0FB0`). Порт не
+    /// рисует предметы в мире (долг рендера, n.log 654/676/698) -- лист персонажа здесь
+    /// единственные «глаза», поэтому полка обязана показывать ровно то, что лежит под ногами.
+    /// Сегодня зелёный: половину пола волна KDR-85/86 не ломала; тест держит её красной при
+    /// любой будущей правке полки.
+    #[test]
+    fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        scene.open_screen(crate::logic::screens::GameScreenState::None);
+
+        // Жертва в соседнем гексе: тот же «киоск» банкомата, его 2652 -- уличная клетка.
+        let victim = scene.debug_spawn_at("stormtrooper_2", 2652);
+        assert_ne!(victim, 0, "жертва заспавнилась");
+        scene.debug_kill_body(victim, Some(hacker));
+        let dropped = scene.debug_ground_descriptions();
+        assert_eq!(
+            dropped.len(),
+            8,
+            "with трупа выпало 8 предметов: {dropped:?}"
+        );
+
+        // Игрок встаёт НА гекс трупа и открывает лист по I -- «пол под ногами» (UsualGround).
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+        scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+        let keys = scene.debug_interface_picture_keys();
+        assert!(
+            keys.iter().any(|key| key.contains("armors/storm")),
+            "иконок брони с трупа нет в кадре листа: {keys:?}"
+        );
+        let layout = scene
+            .inventory_layout()
+            .expect("экран открыт -- раскладка строится");
+        let ground = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_GROUND")
+            .expect("S_GROUND в раскладке инвентаря");
+        assert!(
+            !ground.items.is_empty() && ground.items.len() <= dropped.len(),
+            "полка показывает предметы СВОЕГО гекса (часть рассыпания уходит соседям):              полка {}, выпало {}; overflow {:?}",
+            ground.items.len(),
+            dropped.len(),
+            ground.overflow
+        );
+        assert!(
+            ground.overflow.is_empty(),
+            "табличные предметы с пола не должны теряться: overflow {:?}",
+            ground.overflow
+        );
+
+        // КЛИК по первому предмету полки -- предмет на курсор, с пола исчезает.
+        let [left, top, right, bottom] = ground.items[0].rect;
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+        assert!(scene.held_item.is_some(), "предмет с пола встал на курсор");
+        assert_eq!(
+            scene.debug_ground_descriptions().len(),
+            dropped.len() - 1,
+            "поднятый предмет исчез с пола"
+        );
     }
 }
