@@ -25832,6 +25832,15 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// money is a COUNTER in the original, never an inventory item (KDR-77 spec §5, and the same
     /// route [`Self::debug_give_set_to`] already takes).
     ///
+    /// ⭐ **[ДИЗ 0x53C890 case 11 → 0x53D3F0 switch default] `info(...)` materializes NOTHING.**
+    /// The dispatch switch has cases for key=0..medikit=10 and passes `info`=11 to `sub_53D3F0`,
+    /// whose own jump table covers kinds 0..10 and 12..15 (`human`/`trader`/`vehicle`/
+    /// `organization`) but NOT 11 — its `default: break` swallows every `info(…)` call. So the
+    /// original's `give(database_00)` (the Troll quest reward, `__sys.act:234`, five
+    /// `info(organization,*)`) hands over NO item at all — the "crystal" is flavor text, the
+    /// quest's real reward is `exp(100)`. The port skips `info` the same way (bring already
+    /// does: `bring::resolve_set_checks`).
+    ///
     /// ⚠️ **Which POCKET the original fills is not established** (`sub_53C890`'s holder layout is
     /// not disassembled far enough to name it). The port puts the items in
     /// [`crate::logic::death::Group::Backpack`] — the port's own choice of the one unbounded
@@ -25876,9 +25885,13 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let mut things = Vec::with_capacity(instantiated.items.len());
         let mut money = 0i32;
         for instance in &instantiated.items {
-            match carried::Carried::from_instance(instance) {
-                carried::Carried::Money(amount) => money += amount.unwrap_or(0),
-                thing => things.push(thing),
+            match instance {
+                // [ДИЗ 0x53C890 case 11 → 0x53D3F0 switch default]: info ничего не создаёт.
+                crate::logic::inventory::ItemInstance::Info { .. } => {}
+                other => match carried::Carried::from_instance(other) {
+                    carried::Carried::Money(amount) => money += amount.unwrap_or(0),
+                    thing => things.push(thing),
+                },
             }
         }
         drop(instantiated);

@@ -979,6 +979,8 @@ fn tally(things: &[String], wanted: &str) -> usize {
 /// строки `Scripts/Logic/item_sets.txt`, и ровно ТАМ у оригинала читатель: `PoL::GiveItemsAct`
 /// (`sub_5C6E70`) разрешает имя ЕДИНСТВЕННЫМ способом — `sub_537C60` читает
 /// `scripts/logic/item_sets.txt` (указатель `off_7040DC`) и сравнивает ПЕРВУЮ колонку.
+/// Оружие и патроны Сам Ли материализуются; «кристалл» — нет: у оригинала `info(...)`
+/// в тракте выдачи доходит до default ([ДИЗ 0x53D3F0]) и не создаёт предмета.
 ///
 /// Триггер формы реального акта (`on success : … & give(X) & …`) — контекст триггера входа, даль
 /// ше настоящие кадры. Считается ПРИБЫЛЬ каждого вида: стартовый набор игрока на `h_house` и так
@@ -1024,8 +1026,10 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
         );
     }
 
-    // `database_00` — пять `info(organization,*)` (item_sets.txt:242): «кристалл с информацией»
-    // доходит до инвентаря как пять записей энциклопедии.
+    // `database_00` — пять `info(organization,*)` (item_sets.txt:242). ⭐ [ДИЗ 0x53C890
+    // case 11 → 0x53D3F0 switch default]: info-вызовы НИЧЕГО не материализуют — «кристалл»
+    // Тролля пустышка и У ОРИГИНАЛА, реальная награда квеста = exp(100). Ни одной новой
+    // info-записи в инвентаре быть не должно.
     for key in [
         "syndicate",
         "freehunters",
@@ -1036,10 +1040,16 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
         let described = format!("info Organization/{key}");
         assert_eq!(
             tally(&after, &described),
-            tally(&before, &described) + 1,
-            "give(database_00) должен ДОБАВИТЬ info(organization,{key}); {before:?} -> {after:?}"
+            tally(&before, &described),
+            "give(database_00) НЕ должен материализовать info(organization,{key}): \
+             у оригинала case 11 доходит до default — {before:?} -> {after:?}"
         );
     }
+    assert_eq!(
+        after.iter().filter(|thing| thing.starts_with("info ")).count(),
+        before.iter().filter(|thing| thing.starts_with("info ")).count(),
+        "give(info-набора) не меняет инвентарь"
+    );
 
     // `standart_medikit	medikit (standart_medikit)` — item_sets.txt:121; работает и сейчас,
     // но через НАБОР, а не прямым именем в equipment.txt (спавновый медкит живёт с зарядом).
