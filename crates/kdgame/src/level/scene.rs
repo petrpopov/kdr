@@ -596,13 +596,19 @@ pub struct GameScene {
     /// table set this scene throws away after [`load_population`] has to be kept alive alongside it.
     /// `None` exactly when every placement's `movement` is `None` (`PopulationAssembly::unit_inv`).
     unit_inv: Option<unit_inv::UnitInv>,
-    /// Whether the tactical marker layers are drawn at all (`level/grid_pass.rs`).
+    /// ⭐ **KDR-95: липкий бит ЗОН ВИДИМОСТИ (белые контуры обзора), НЕ сетка.** ≙ бит 2 слова
+    /// `GameForm+40`: кнопка панели 9 его переключает ([ДИЗ] `sub_56B670` `0x56B670`:
+    /// `*(this+10) ^= 2`, затем `sub_466610(widgets, 9, бит)` — нажатое состояние кнопки), а
+    /// пролог `sub_56A420` складывает его по ИЛИ с удержанием `L` и КАЖДЫЙ кадр пишет
+    /// `sub_547CC0(0, …)` — флаг `ParadiseWorld+617`
+    /// (`docs/audit/kdr95-grid-vs-visibility-zones.md` §2–3).
     ///
-    /// ⛔ `PLAN.md` F8: this was an M5.3 debug toggle on `KeyG`, defaulting to OFF. **The original
-    /// has no such switch** — the four layers are contextual, not a "grid", and two of the four
-    /// cannot be silenced even from the config. Kept as a field only because the capture/test seams
-    /// use it; the running game never clears it.
-    grid_overlay_visible: bool,
+    /// ⛔ КОНУСОВ В ПОРТУ НЕТ (слот 22 `sub_443FA0` — белая дуга `sinf/cosf` материалом
+    /// `purewhite` — не перенесён): бит моделируется, но ничего не рисует; расхождение
+    /// записано в `oracle/KNOWN_DIVERGENCES.md`. От сетки тактических меток бит отделён
+    /// (KDR-95): у той ни клавиши, ни выключателя нет вообще, она рисуется всегда
+    /// ([ДИЗ] `docs/audit/recon-tactical-markers.md` §3, §6).
+    visibility_zones_sticky: bool,
     /// `game.mark_path` (`sub_522910` index 0) — the route of the body that is WALKING, `path_grid`.
     ///
     /// ⛔ This doc used to read «the route preview under the cursor», which described an invention of
@@ -636,9 +642,9 @@ pub struct GameScene {
     /// handles the upload half; this field is what avoids recomputing the CPU side at all).
     grid_overlay: Option<(GridOverlayKey, GridOverlayLayers)>,
     /// M5.3: `true` whenever [`Self::render`] has not yet pushed the CURRENT desired overlay
-    /// content (`Self::grid_overlay_visible`'s value combined with whatever
-    /// [`Self::grid_overlay`] holds) to [`GpuLevel::set_grid_overlay`] -- set on every event that
-    /// could change what should be drawn (`KeyG`, a cache-key miss), cleared once `render` acts on
+    /// content (whatever [`Self::grid_overlay`] holds; since KDR-95 it is drawn ALWAYS -- no
+    /// visibility gate) to [`GpuLevel::set_grid_overlay`] -- set on every event that
+    /// could change what should be drawn (a cache-key miss, any layer-content change), cleared once `render` acts on
     /// it. Exists so the GameScene <-> GpuLevel boundary has an explicit "there is new content
     /// waiting" signal instead of `render` re-pushing unconditionally every frame (harmless today,
     /// since `GridPass::update` already no-ops on unchanged content, but the review that asked for
@@ -4208,20 +4214,21 @@ impl GameScene {
             player_turn_walk: registry::Cursor::end(),
             pending_stance_pools: Vec::new(),
             unit_inv,
-            // `PLAN.md` F8 ≙ `sub_547BB0`: the original has NO way to turn the markers off. Layer 2
-            // (`joint_grid`) is switched on at level entry (`sub_50E610`/`sub_50EC10`) and never
-            // switched off again, and `sub_522910` forces `game.mark_exit_zone` and
-            // `game.mark_lands` to `1` before it even reads the config. The port's `false` here,
-            // and the `KeyG` toggle that used to lift it, were both inventions.
+            // ⭐ KDR-95: общего гейта тактических слоёв («сетки хексов») больше НЕТ — она
+            // рисуется ВСЕГДА. [ДИЗ] у оригинала ни клавиши, ни выключателя: все 10 мест
+            // записи флагов слоёв (`sub_547BB0`) — вход в уровень (`0x50E61B`, `0x50F5E4`),
+            // выделение (`0x52700B..0x52C62B`) и `PathShowDrv` (`0x5C0208..0x5C0379`), ни
+            // одного из ввода; `sub_522910` форсит `mark_exit_zone`/`mark_lands` в 1, а
+            // `joint` включается при входе в уровень и не гасится ничему
+            // (`docs/audit/recon-tactical-markers.md` §3, §6;
+            // docs/audit/kdr95-grid-vs-visibility-zones.md §1, §4). Выдумка F8 (`KeyG`-тумблер
+            // со стартом «выключен») и склейка KDR-89 (слой = L-hold, старт off — сетка
+            // исчезла из игры, рапорт владельца) обе сняты.
             //
-            // ⭐ KDR-89: поле ОТДЕЛЕНО от joint (см. push в `render`): теперь это СОСТОЯНИЕ
-            // СЛОЯ L — второго оверлея мира, `sub_547CC0(0, …)` (`docs/audit/
-            // recon-reload-and-visibility-keys.md` §3). Оригинал перевычисляет его КАЖДЫЙ кадр
-            // из состояния клавиши/кнопки, и на входе в уровень клавиша отпущена ⇒ слой
-            // выключен. Стартовое `true` (наследие KeyG-тумблера) заставляло первое нажатие-
-            // отпускание L выглядеть «сетка исчезла» — рапорт владельца KDR-89. Зоны выхода
-            // (`joint`) при этом остаются зажжёнными, как в оригинале.
-            grid_overlay_visible: false,
+            // Полю ниже остаётся липкий бит конусной подсистемы (кнопка 9): на входе в
+            // уровень клавиша L отпущена и кнопка не нажата ⇒ бит выключен ([ВЫВ]; конусов
+            // у порта всё равно нет — поле только моделирует бит `GameForm+40`).
+            visibility_zones_sticky: false,
             // `game.mark_path` / `game.mark_wave_front` -- the only two of the four the config can
             // actually silence (`docs/audit/recon-tactical-markers.md`).
             marks_path: system_config.flag("game.mark_path"),
@@ -9088,7 +9095,7 @@ impl GameScene {
             monitors,
             in_combat: self.combat_mode,
             roofs_hidden: self.floor_visibility == FloorVisibility::GroundOnly,
-            visibility_shown: self.grid_overlay_visible,
+            visibility_shown: self.visibility_zones_sticky,
             messages: self.messages.clone(),
         }
     }
@@ -10281,9 +10288,13 @@ impl GameScene {
             HudAction::ToggleEyes => self.toggle_person_camera(),
             // `sub_570080`, the same code the `Home` key runs.
             HudAction::ToggleRoof => self.toggle_roofs(),
+            // ⭐ KDR-95: ≙ `sub_56B670` — переключить ЛИПКИЙ БИТ конусов (`GameForm+40` бит 2);
+            // нажатое состояние кнопки 9 обновит `sync` через `HudState::visibility_shown`
+            // (оригинал передаёт тот же бит в `sub_466610(…, 9, …)`). Конусов в порту пока
+            // нет — бит ничего не рисует (поле `Self::visibility_zones_sticky`'s doc); к
+            // сетке тактических меток бит отношения не имеет: у той выключателя нет вообще.
             HudAction::ToggleVisibility => {
-                self.grid_overlay_visible = !self.grid_overlay_visible;
-                self.grid_overlay_dirty = true;
+                self.visibility_zones_sticky = !self.visibility_zones_sticky;
             }
             // ⭐ Не `end_turn_current` напрямую: конец хода — это ещё и «уйти с карты», см.
             // [`Self::request_end_turn`]. Кнопка панели и `Enter` обязаны идти одним путём: в
@@ -26315,13 +26326,23 @@ impl GameScene {
         carried::set_rounds(&mut placement.inventory, slot, count)
     }
 
-    /// ⭐ **KDR-89, порт-онли шов чтения.** Состояние слоя тактических меток, которым порт
-    /// замещает конусы обзора клавиши L (`oracle/KNOWN_DIVERGENCES.md`): `true`, пока L
-    /// (или тумблер кнопки) держит слой включённым.
+    /// ⭐ **Порт-онли шов чтения (KDR-89 → KDR-95).** «Видна ли сетка» — по устройству
+    /// оригинала ответ ВСЕГДА «да»: у слоёв тактических меток нет ни клавиши, ни
+    /// глобального выключателя — все 10 мест записи флагов слоёв не из ввода, а `joint`
+    /// горит с загрузки карты ([ДИЗ] `docs/audit/recon-tactical-markers.md` §3, §6).
+    /// Шов оставлен
+    /// сценарию харнесса (`expect grid`). Честно о его силе: за швом больше НЕТ состояния,
+    /// поэтому, пока его никто не вернул, проверка упасть не может — «L сетку не меняет»
+    /// держится отсутствием ветки ввода, а не этим швом. Смысл шва — единственная
+    /// назначенная точка чтения видимости сетки: возврат состояния-выключателя (как было
+    /// в KDR-89) вновь делает сценарий осмысленным — на базе d12ab62 он красный через
+    /// этот же шов (`expect grid on` при старте «off»). Липкий бит конусной подсистемы
+    /// (кнопка 9) — [`Self::visibility_zones_sticky`].
     #[doc(hidden)]
     #[must_use]
     pub fn debug_grid_overlay_visible(&self) -> bool {
-        self.grid_overlay_visible
+        let _ = self; // слои неотключаемы — ответ не зависит от состояния сцены
+        true
     }
 
     /// ⭐ **KDR-88, порт-онли шов чтения.** Что лежит на курсоре drag&drop — имя и счётчик
@@ -32053,22 +32074,22 @@ impl GpuScene for GameScene {
                 // `/`↔`,`; the shipped data has no such file, so the default column is what runs
                 // and the flag is not modelled.
 
-                // `L` HELD is the second world overlay -- `sub_547CC0(0, on)` writes
-                // `ParadiseWorld+617`, and the tip says «Заж. L» rather than a press.
+                // ⛔ `L` (DIK 0x26) здесь НЕ обрабатывается — и это чтение оригинала, а не
+                // пробел: [ДИЗ] пролог `sub_56A420` складывает удержание L (`0x70DC88+0x26`)
+                // с липким битом кнопки 9 (`GameForm+40` бит 2) и каждый кадр пишет
+                // `sub_547CC0(0, …)` — флаг БЕЛЫХ КОНТУРОВ ОБЗОРА: слот 22 сущности
+                // (`sub_443FA0`) строит дугу поля зрения `sinf/cosf` материалом
+                // `purewhite` («Зоны видимости (Заж. L)», str_res:297). К тактическим
+                // слоям-меткам («сетка хексов») L отношения не имеет — у тех клавиши нет
+                // вообще (`docs/audit/kdr95-grid-vs-visibility-zones.md` §1–4).
                 //
-                // ⛔ **Что оригинал под этой клавишей рисует, теперь известно, и это НЕ сетка**:
-                // `sub_401950` зовёт слот 22 каждой сущности, а слот 22 (`sub_443FA0`) строит
-                // КОНУС ОБЗОРА -- 36-вершинную дугу материалом `purewhite` на углы `entity+32`/
-                // `entity+36` и радиус `entity+40`
-                // (`docs/audit/recon-voice-on-weapon-and-highlight.md` §3.4). Шестигранная сетка
-                // порта -- приём порта, оставленный намеренно: конус требует своей геометрии, и
-                // это отдельная задача. Записано в `oracle/KNOWN_DIVERGENCES.md`.
-                // Парная клавиша `Tab` (`+616`, слот 21) уже перенесена буквально --
-                // [`GameScene::banner_overlays`].
-                if code == KeyCode::KeyL && !repeat {
-                    self.grid_overlay_visible = pressed;
-                    self.grid_overlay_dirty = true;
-                }
+                // ⛔ KDR-89 привязывала к L слой меток (hold, старт «выключен») — регресс:
+                // сетка исчезала из игры, показываясь только при зажатой L (рапорт
+                // владельца). KDR-95 развязала: слои рисуются всегда, а конусов у порта
+                // пока нет (oracle/KNOWN_DIVERGENCES.md) ⇒ L не рисует НИЧЕГО. Когда
+                // придут честные конусы, сюда вернётся hold-половина бита; липкая
+                // половина (кнопка 9) уже смоделирована —
+                // [`Self::visibility_zones_sticky`].
 
                 // ⭐ E1: пока висит реплика, четыре клавиши закрывают ЕЁ и никуда дальше не идут.
                 // `[ПСК]` `sub_45F6F0` гасит сработавший флаг, поэтому нажатие «съедается»: иначе
@@ -32709,7 +32730,8 @@ impl GpuScene for GameScene {
         // `Self::cursor_target_hex`) disagrees with whatever `Self::grid_overlay` was last cached
         // under -- see `GridOverlayKey`'s own doc for why this is a named key rather than an
         // ever-Some-after-the-first-call cache. A key miss also marks the overlay dirty: the
-        // CONTENT changed, so the GPU needs the new content regardless of `grid_overlay_visible`.
+        // CONTENT changed, so the GPU needs the new content; since KDR-95 the layers are
+        // drawn unconditionally (no visibility gate).
         let current_key = GridOverlayKey {
             anchor: self.overlay_anchor_hex(),
             cursor: self.cursor_target_hex(),
@@ -32750,31 +32772,25 @@ impl GpuScene for GameScene {
         let mut event_sprites = self.effects.sprites_by_material(self.clock_seconds);
         event_sprites.extend(self.selection_ring_sprites());
         if let Some(gpu) = &mut self.gpu {
-            // Pushed only when `Self::grid_overlay_dirty` -- set by `KeyG` and by the cache-key
-            // miss above, cleared here once acted on. `GpuLevel::set_grid_overlay` only records
+            // Pushed only when `Self::grid_overlay_dirty` -- set by the cache-key miss above
+            // and by every layer-content change, cleared here once acted on.
+            // `GpuLevel::set_grid_overlay` only records
             // the content; `GpuLevel::render`'s own next call is what actually uploads and draws
             // it (that method's own "caller sets, `render` uploads" doc).
             if self.grid_overlay_dirty {
-                let layers = if self.grid_overlay_visible {
-                    self.grid_overlay
-                        .as_ref()
-                        .map(|(_, layers)| layers.clone())
-                        .unwrap_or_default()
-                } else {
-                    // ⭐ KDR-89: слой L скрыт, но зоны выхода (`joint`, слой 2) гасить нельзя —
-                    // `sub_547BB0` ставит его в 0 НИ ОДНИМ из своих десяти мест вызова, он
-                    // «горит с загрузки карты, в т.ч. без выделения и в ход компьютера»
-                    // (заметка корпуса 0x547BB0; docs/audit/recon-tactical-markers.md). Путь и
-                    // фронт (слои 0/1) — часть L-замены порта, они живут только при зажатой L.
-                    GridOverlayLayers {
-                        joint: self
-                            .grid_overlay
-                            .as_ref()
-                            .map(|(_, layers)| layers.joint.clone())
-                            .unwrap_or_default(),
-                        ..GridOverlayLayers::default()
-                    }
-                };
+                // ⭐ KDR-95: слои меток рисуются ВСЕГДА — гейта видимости больше нет.
+                // [ДИЗ] у оригинала ни клавиши, ни общего выключателя: все 10 мест
+                // `sub_547BB0` — вход в уровень/выделение/`PathShowDrv`, `joint` горит с
+                // загрузки карты (`docs/audit/recon-tactical-markers.md` §3, §6);
+                // гейт KDR-89 «слой L, старт off» — снятая склейка двух подсистем
+                // (`docs/audit/kdr95-grid-vs-visibility-zones.md` §4). Погашение
+                // path/front при чужой форме и наполнение каждого слоя — внутри
+                // [`Self::grid_overlay_layers`], как у оригинала ПОСЛОЙНО.
+                let layers = self
+                    .grid_overlay
+                    .as_ref()
+                    .map(|(_, layers)| layers.clone())
+                    .unwrap_or_default();
                 gpu.set_grid_overlay(layers);
                 self.grid_overlay_dirty = false;
             }

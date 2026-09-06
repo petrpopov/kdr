@@ -12,9 +12,11 @@
 //!       [width height] [all|ground] [gamma] [clock] [grid] [select=HEX] [cursor=HEX] [possess] \
 //!       [give=SYS_NAME] [effect=SYSTEM] [at=X,Y,Z]
 //!
-//! The trailing `grid` flag forces the M5.3 tactical hex overlay (`level/grid_pass.rs`) on for
-//! this capture -- `GameScene::grid_overlay_visible` otherwise starts `false`, and this example
-//! never drives `on_event`'s `KeyG`. A dedicated `shoot_grid` example used to carry this instead;
+//! The trailing `grid` flag builds and pushes the M5.3 tactical hex overlay
+//! (`level/grid_pass.rs`) content for this capture directly into `GpuLevel` -- the example
+//! never goes through `GameScene::render`, which is what pushes the layers in the live game
+//! (since KDR-95 they are drawn ALWAYS there; no visibility gate). A dedicated `shoot_grid`
+//! example used to carry this instead;
 //! it was ~85% identical to this file (device setup, readback, PNG encode, pose parsing), so a
 //! review folded it into one optional flag here rather than keeping two near-duplicate examples.
 //!
