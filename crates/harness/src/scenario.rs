@@ -223,6 +223,11 @@ pub enum Cond {
     Quest { name: String, state: String },
     /// ⭐ KDR-77: `money <cmp> <n>` — кошелёк отряда (`debug_money`).
     Money { cmp: Cmp, value: i32 },
+    /// ⭐ KDR-94: `icons <cmp> <n>` — сколько значков ЗАМЕЧЕННЫХ ВРАГОВ в кадре сейчас
+    /// (колонка врагов [`kdgame::level::scene::GameScene::debug_icon_frame`] — список-
+    /// состояние [`kdgame::level::scene::GameScene::enemy_icon_roster`], а не «видимые
+    /// сейчас»: у меню-condition тот же смысл, что у счётчика, который смотрит владелец).
+    Icons { cmp: Cmp, value: i32 },
     /// ⭐ KDR-72: `consistent` — шесть инвариантов целостности состояния
     /// ([`kdgame::level::scene::GameScene::debug_consistency_violations`]); провал несёт сам
     /// список нарушений.
@@ -1079,10 +1084,18 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let value = parse_i32(tokens.get(2))?;
             Ok((Cond::Money { cmp, value }, 3))
         }
+        "icons" => {
+            let cmp = tokens
+                .get(1)
+                .and_then(|token| Cmp::parse(token))
+                .ok_or("icons жду оператор >= <= > < == !=")?;
+            let value = parse_i32(tokens.get(2))?;
+            Ok((Cond::Icons { cmp, value }, 3))
+        }
         "consistent" => Ok((Cond::Consistent, 1)),
         other => Err(format!(
             "неизвестное условие `{other}` \
-             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|bring_question|quest|money|game_ended|consistent)"
+             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|bring_question|quest|money|icons|game_ended|consistent)"
         )),
     }
 }
@@ -1626,6 +1639,13 @@ mod tests {
             Cmd::Expect(Cond::Money {
                 cmp: Cmp::Le,
                 value: 100,
+            })
+        );
+        assert_eq!(
+            parse_one("expect icons >= 1"),
+            Cmd::Expect(Cond::Icons {
+                cmp: Cmp::Ge,
+                value: 1,
             })
         );
         assert_eq!(
