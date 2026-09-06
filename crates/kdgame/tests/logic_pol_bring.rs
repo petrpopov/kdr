@@ -294,6 +294,49 @@ fn a_no_keeps_the_item_and_the_quest_open() {
     );
 }
 
+/// ⭐ KDR-99: вопрос «Вы желаете отдать предметы?» обязан быть ВИДИМ, пока ждёт ответ.
+///
+/// У оригинала форма `qqs_want_give_item` (`sub_550A90` внутри `sub_629330`) — модальное окно
+/// поверх всего: игрок видит его, отвечает, и только потом игра идёт дальше. Порт держит вопрос
+/// состоянием ([`GameScene::bring_question`]) и кормит его вводом ПЕРВЫМ
+/// ([`Self::pump_bring_question`]) — но не раскладывал и не рисовал его: форма получалась
+/// НЕВИДИМЫМ модальным окном, съедавшим Esc и клики. Живой регресс владельца 2026-09-06:
+/// «повторный разговор с Троллем — окно не закрывается ни мышью, ни клавиатурой» — второе
+/// разговорное окно открывается вместе с вопросом выдачи (задача `bring(money72,troll)`,
+/// кошелёк ≥ 72), и всё нажатое уходит в невидимую форму.
+///
+/// Урок KDR-93: зелёное СОСТОЯНИЕ (`debug_bring_question_pending`) не значит «видно» — мерим
+/// НАРИСОВАННЫЙ кадр: фон вопроса `MessageBox/ask.tga` обязан лежать в ключах картинки.
+#[test]
+fn the_give_question_is_drawn_while_it_waits_for_the_answer() {
+    let Some(mut scene) = level(CAMPAIGN) else {
+        return;
+    };
+    scene.debug_set_frame_size(1280, 720);
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker));
+
+    // Разговор 1: квест выдан, предмет в отряде.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(carried_count(&scene, "k52"), 1);
+
+    // Разговор 2: вопрос поднят и ДОЛЖЕН быть в кадре.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(scene.debug_bring_question_pending());
+    let keys = scene.debug_interface_picture_keys();
+    assert!(
+        keys.iter().any(|key| key.contains("MessageBox/ask")),
+        "вопрос «отдать предметы?» поднят, но не нарисован: ввод ест невидимая форма \
+         (регресс KDR-99); в кадре только {keys:?}"
+    );
+}
+
 /// Без предмета вопроса не бывает вовсе (порт-решение, `docs/audit/recon-bring-tract.md` §5):
 /// кампания без `give` -- разговор не поднимает вопрос и квест не двигает.
 #[test]
