@@ -427,3 +427,124 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
         "an open corridor, in range, facing each other, must be mutually visible"
     );
 }
+
+/// **KDR-107 (red step)**: the owner's h_house report -- "хакер видит врагов из-за здания;
+/// Лорис стреляла из здания". Positions are the `selected body` entries of that very run
+/// (`nnn.log`, the second h_house load): the player entered the ambush house through
+/// `door05` and stood at hex 2027 (26.5, 21.7, z 0.455); the street west of the house at
+/// (20.0, 21.7, z 0.1) is behind the house's west wall, straight across it.
+///
+/// The test asks TODAY's production composition: [`GameScene::world_trace`] (the gameplay
+/// trace `GameScene::visible_targets` feeds `vision::body_visible`) at the production eye
+/// height [`vision::eye_height`]. It MUST answer "not visible" through the building.
+///
+/// **This test is RED on purpose at this commit** (measured, not assumed -- a pair matrix
+/// probe over this very scene said `current=true` for this pair): the gameplay trace
+/// excludes floor>1 ("roof cap") and transparent/nonsolid faces, and on `h_house` that
+/// removed every wall face above ~2 world units, while the eye height carries a +2.0
+/// misread ([ДИЗ sub_581870]: the +1.2/+1.8 arms ARE the whole person branch; the +2.0 is
+/// the no-proto arm -- the port stacked both). At the production eye the sight line clears
+/// the low remnant walls, so the pair answers visible. The next commit adds the vision's
+/// own trace (`vision_trace_geometry`, mask rule [ДИЗ sub_425B50]/[ДИЗ sub_581CA0]: vision
+/// ignores only bit-0 faces) and corrects the eye height, and turns this test green
+/// THROUGH the production path.
+#[test]
+fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
+    let Some(assets) = assets() else { return };
+    let assets = Rc::new(assets);
+    let Ok(scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        eprintln!("skip h_house: GameScene::load failed");
+        return;
+    };
+    let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
+        eprintln!("skip h_house: no .grid");
+        return;
+    };
+    let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
+    let sealed = SealedGrid::seal(grid);
+
+    // A 360-degree spectator of the same shape both log bodies have (people.txt humans):
+    // the CONE is not what this test measures -- the wall between the two is.
+    let observer_xy = [26.5, 21.7];
+    let observer_z = 0.455_f32;
+    let spectator = Spectator::for_person(observer_xy, 0.0, 20.0, 360.0);
+    let observer_eye = [
+        observer_xy[0],
+        observer_xy[1],
+        vision::eye_height(observer_z, false),
+    ];
+
+    // Straight west across the house body, same y, street-level enemy on the far side.
+    let target_position = [20.0, 21.7, 0.1];
+    let from = sealed
+        .index(26, 21)
+        .unwrap_or_else(|| panic!("hex (26,21) must exist on h_house"));
+    let to = sealed
+        .index(19, 21)
+        .unwrap_or_else(|| panic!("hex (19,21) must exist on h_house"));
+
+    let visible = vision::body_visible(
+        &spectator,
+        observer_eye,
+        target_position,
+        false,
+        &sealed,
+        from,
+        to,
+        Some(scene.world_trace()),
+    );
+    assert!(
+        !visible,
+        "an enemy on the street straight behind the house's west wall must not be \
+         visible from inside it (owner's KDR-107 report); the gameplay trace is \
+         missing the house walls"
+    );
+}
+
+/// **KDR-107 control**: a street-level pair with nothing between it stays visible -- the
+/// occlusion fix must never flip the OPEN answer. Both points are south of the ambush
+/// house on open street (verified against the same trace the blocked pair asks).
+#[test]
+fn kdr107_an_open_street_pair_stays_visible() {
+    let Some(assets) = assets() else { return };
+    let assets = Rc::new(assets);
+    let Ok(scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        eprintln!("skip h_house: GameScene::load failed");
+        return;
+    };
+    let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
+        eprintln!("skip h_house: no .grid");
+        return;
+    };
+    let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
+    let sealed = SealedGrid::seal(grid);
+
+    let observer_xy = [29.0, 27.5];
+    let spectator = Spectator::for_person(observer_xy, 0.0, 20.0, 360.0);
+    let observer_eye = [
+        observer_xy[0],
+        observer_xy[1],
+        vision::eye_height(0.1, false),
+    ];
+    let from = sealed
+        .index(29, 27)
+        .unwrap_or_else(|| panic!("hex (29,27) must exist on h_house"));
+    let to = sealed
+        .index(33, 27)
+        .unwrap_or_else(|| panic!("hex (33,27) must exist on h_house"));
+
+    let visible = vision::body_visible(
+        &spectator,
+        observer_eye,
+        [33.0, 27.5, 0.0],
+        false,
+        &sealed,
+        from,
+        to,
+        Some(scene.world_trace()),
+    );
+    assert!(
+        visible,
+        "an open street pair with nothing between must stay visible"
+    );
+}
