@@ -54,26 +54,11 @@ expect quest samlee___0 Completed
 expect money == 600
 
 # -- прилавок ПОСЛЕ сдачи: товары на месте ---------------------------------------------------
-# После «да» в очередь встают три реплики (samlee___0_success, samlee___1_start,
-# pre_success samlee_notebook_start) -- игрок закрывает их по одной, и после последней
-# снова виден прилавок (партнёр снят открытием диалога) -- закрываем и заходим заново.
+# ⭐ После слияния KDR-104 порядок новый: после «да» звучит ОДНА реплика успеха
+# (samlee___0_success); ноутбучная фраза pre_success больше не приходит без предмета
+# (гейт Finder) и samlee___1_start не вклинивается в этот разговор. Закрываем
+# реплику -- автовозврат ведёт на прилавок (finish_say_window), мерим полку на месте.
 wait screen DialogScreen timeout 600
-press Escape
-wait screen DialogScreen timeout 600
-press Escape
-wait screen DialogScreen timeout 600
-press Escape
-wait screen TradeScreen timeout 300
-press Escape
-expect screen game
-sandbox mp 200 soldier_b
-sandbox teleport soldier_b 4910
-sandbox select soldier_b
-sandbox use_body samlee
-wait 250 ticks
-# Разговор открыл прилавок, поверх легла реплика ноутбука (pre_success) -- закрываем,
-# прилавок снова текущий, и мерим полку.
-wait until say line~"Сам Ли" timeout 600
 press Escape
 wait screen TradeScreen timeout 300
 dump trade
