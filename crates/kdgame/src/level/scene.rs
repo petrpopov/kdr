@@ -8636,6 +8636,13 @@ impl GameScene {
         if let Some(pending) = self.recruit_question.as_mut() {
             pending.question.layout(width_px, height_px);
         }
+        // ⭐ KDR-99: вопрос выдачи «отдать предметы?» — ТА ЖЕ модальная форма `sub_550A90`, что
+        // у «выйти на уровень?» и вербовки (`sub_629330` показывает её внутри обхода подписчиков,
+        // `docs/audit/recon-bring-tract.md` §3), поэтому и раскладка у неё та же. Без этого он
+        // кормился вводом ([`Self::pump_bring_question`]) и оставался невидимым.
+        if let Some(pending) = self.bring_question.as_mut() {
+            pending.question.layout(width_px, height_px);
+        }
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width_px, height_px);
             hud.sync(&state);
@@ -8958,6 +8965,14 @@ impl GameScene {
         // ⭐ V1b: «Взять %s в команду?» — тот же слой. Одновременно с «выйти на уровень?» висеть не
         // может: вопрос вербовки задаётся из акта, а акт не крутится, пока идёт конец хода.
         if let Some(pending) = self.recruit_question.as_ref() {
+            pending.question.render_ui(&mut builder, clip);
+        }
+        // ⭐ KDR-99: «Вы желаете отдать предметы?» — тот же слой, и рисуется ПОСЛЕДНИМ из
+        // вопросов: он может сосуществовать с открытым окном реплики или прилавком (вопрос
+        // поднимает кадровая выдача ([`Self::pump_bring_deliveries`]), пока `SayAct` держит
+        // очередь), и у игрока должна быть возможность на него ответить. У оригинала форма
+        // видима ровно так же: `sub_550A90(qqs_want_give_item)` внутри `sub_629330`.
+        if let Some(pending) = self.bring_question.as_ref() {
             pending.question.render_ui(&mut builder, clip);
         }
         // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
@@ -10012,6 +10027,11 @@ impl GameScene {
             pending.question.layout(width, height);
         }
         if let Some(pending) = self.recruit_question.as_mut() {
+            pending.question.layout(width, height);
+        }
+        // ⭐ KDR-99: вопрос выдачи раскладывается вместе с остальными модальными формами —
+        // ввод ([`Self::pump_bring_question`]) попадает по кнопкам только после раскладки.
+        if let Some(pending) = self.bring_question.as_mut() {
             pending.question.layout(width, height);
         }
     }
