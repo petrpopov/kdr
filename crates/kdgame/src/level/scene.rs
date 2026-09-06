@@ -10646,6 +10646,15 @@ impl GameScene {
     /// screen, so the HUD and the world under it stop answering the mouse.
     fn screen_click(&mut self, x: i32, y: i32, width: i32, height: i32, was_double: bool) -> bool {
         if let Some(name) = self.screens.current_name() {
+            // ⭐ KDR-98: клик обязан видеть актуальную раскладку листа, даже если он пришёл
+            // раньше первого нарисованного кадра. В живом окне раскладку каждый тик обновляет
+            // отрисовка, поэтому расхождение было видно только headless-прогону -- но у
+            // оригинала «клик по ещё не нарисованному окну» вообще не существует: форма листа
+            // создаётся при открытии (`sub_550850` -> `sub_589A80` -> ctor `sub_5892F0`), и её
+            // координаты всегда деверные. [`Self::debug_screen_click`] уже делал это; обычный
+            // путь ввода делал нет -- и клик с неприменёнными якорями (origin (0,0)) попадал
+            // мимо сетки слотов молча.
+            self.layout_in_game_screens(width, height);
             let screen = self.in_game_screens.get(name);
             let hit = screen
                 .and_then(|screen| screen.hit_test(x, y))
@@ -11693,6 +11702,23 @@ impl GameScene {
         // ([`crate::logic::screens::Screens::open`]), and they are what modality actually IS in
         // this engine.
         self.screens.open(state);
+        // ⭐ KDR-98: таблицы слотов грузятся при ОТКРЫТИИ экрана, не позже. У оригинала
+        // загрузчик `InventorySlots.txt`/`TradeSlots.txt` -- одноразовый, флаг `dword_71120C`
+        // (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]` в глобал `dword_7111F0`), а форму листа
+        // открыватель создаёт в момент открытия (`[ДИЗ 0x550850 -> 0x589A80 -> ctor
+        // 0x5892F0]`); что загрузка сидит на жизни формы, а не в кадровом цикле рисования, --
+        // ВЫВ (аннотация `0x589DE0` в `kdgame-kdr98.jsonl`: у слота 6 прямых вызывающих нет).
+        // Порт наполнял таблицу только в кадровом сборщике интерфейса, и клик раньше первого
+        // кадра находил `inventory_layout` пустым -- сетка слотов молча не отвечала; здесь
+        // грузим при открытии -- не позже оригинала ни в одном достижимом состоянии.
+        match state {
+            GameScreenState::Inventory => self.ensure_inventory_slot_table(),
+            GameScreenState::Trade => {
+                self.ensure_trade_slot_table();
+                self.ensure_trader_table();
+            }
+            _ => {}
+        }
         // ⭐ Телеметрия headless-прогона: ЭКРАН открылся/закрылся (`None` = plain HUD).
         self.note_trace(
             "screen",
@@ -50246,6 +50272,37 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     .iter()
                     .any(|item| item.icon.contains("picklock"))),
             "ключ с полки ушёл на курсор"
+        );
+    }
+
+    /// ⭐ KDR-98, СТРАЖ живого клика: клик по полке обязан работать СРАЗУ после открытия окна,
+    /// БЕЗ единого нарисованного кадра. У оригинала таблица слотов (`dword_7111F0`) -- одноразовая
+    /// загрузка (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]`, флаг `dword_71120C & 1`), а форма
+    /// листа живёт с момента открытия (`[ДИЗ 0x550850` -> `sub_589A80` -> ctor `sub_5892F0]`);
+    /// что и загрузка сидит на жизни формы, а не на рисовании, -- ВЫВ (аннотация `0x589DE0`).
+    /// Порт строил таблицу только в кадровом сборщике интерфейса, и
+    /// клик, пришедший раньше первого кадра, умирал молча: `inventory_layout` отвечал `None`.
+    /// Красный ДО правки: клик по деньгам полки не зачисляет кошелёк.
+    #[test]
+    fn the_shelf_click_works_before_the_first_drawn_frame() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let _hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+
+        assert!(scene.debug_click_object("bmachine"));
+        assert_eq!(scene.current_screen(), Some("InventoryScreen"));
+
+        // СОЗНАТЕЛЬНО ни одного кадра интерфейса: ни `debug_interface_picture_keys`, ни
+        // `screenshot` -- клик идёт по «ещё не нарисованному» окну, как у живого игрока,
+        // чей клик успел прийти между открытием окна и отрисовкой.
+        let _ = scene.debug_screen_click(656, 496, 1280, 720);
+        assert_eq!(
+            scene.debug_money(),
+            1100,
+            "клик по деньгам полки до первого кадра обязан пополнить кошелёк (sub_52C360)"
         );
     }
 
