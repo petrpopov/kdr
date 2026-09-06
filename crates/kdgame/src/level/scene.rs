@@ -43011,11 +43011,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // reachable, so the reposition route has something to cross.
         let sealed = scene.sealed_grid.clone().expect("h_house has a grid");
         let occupancy = scene.occupancy_by_hex();
-        let field = PassField::compute(
-            &sealed,
-            scene.body(player).hex,
-            occupant_lookup(&occupancy),
-        );
+        let field =
+            PassField::compute(&sealed, scene.body(player).hex, occupant_lookup(&occupancy));
         let near = (0..sealed.hexes.len())
             .filter(|&hex| hex != scene.body(enemy).hex)
             .find(|&hex| {
