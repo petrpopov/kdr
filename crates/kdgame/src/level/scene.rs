@@ -29679,10 +29679,25 @@ fn load_population(
                 // first and `tech` second, matching every other row lookup in this literal; a
                 // missing key yields an empty biography, which is what the original shows too
                 // (`Locale2::field` has no fallback by design).
+                //
+                // ⭐ KDR-96: третьим — торговцы, по тем же [ДИЗ], что у `display_name` ниже:
+                // traders-загрузчик `sub_57D900` кладёт «traders.»+sys+«.description» в те же
+                // +28 записи вида ([ДИЗ] 0x57dad1: `push 0x694404` («traders.»), `push
+                // 0x6905a4` (».description") → `operator=` на `[esi+0x1c]`).
                 description: {
                     let from_people = locale2.field("people", &body.person, "description");
+                    let from_people = if from_people.is_empty() {
+                        locale2.field("tech", &body.person, "description")
+                    } else {
+                        from_people
+                    };
                     if from_people.is_empty() {
-                        locale2.field_owned("tech", &body.person, "description")
+                        people
+                            .traders
+                            .traders
+                            .get(&body.person)
+                            .map(|trader| trader.description.clone())
+                            .unwrap_or_default()
                     } else {
                         from_people.to_owned()
                     }
@@ -29690,11 +29705,33 @@ fn load_population(
                 // ⭐ E1: имя для строки реплики. Берётся из УЖЕ локализованных таблиц (`load`
                 // зовёт `localize`), `people` первым и `tech` вторым — тот же порядок, что у
                 // строки выше и у всякого другого поиска в этом литерале.
+                //
+                // ⭐ KDR-96: четвёртым — таблица торговцев. У оригинала запись вида одна на все
+                // три вида тел (`EntityInfo`, строки на +4 sys_name / +16 имя / +28 описание,
+                // `HumanInfo`/`TraderInfo` — её наследники [RTTI]), и КАЖДЫЙ загрузчик кладёт
+                // локализованное имя в одни и те же +16: people-загрузчик `sub_5193A0`
+                // ([ДИЗ] 0x519625: `call 0x5c31a0` (locale2::get «people.»+sys+«.name») →
+                // `lea ecx,[ebx+0x10]` → `operator=`), tech-загрузчик `sub_51A610`, traders-
+                // загрузчик `sub_57D900` ([ДИЗ] 0x57da97: locale2::get «traders.»+sys+«.name»
+                // → `lea ecx,[esi+0x10]` → `operator=`). `sub_52B5B0` возвращает те же +16
+                // (`return this+16`), и реплика всегда «имя + ": " + текст» ([ДИЗ]
+                // 0x550FFD…0x55102A, разделитель 0x692BCC) — в том числе для тела секции
+                // Traders. Пропуск traders-поиска давал пустое имя (« : текст») всем
+                // говорящим торговцам: samlee, toru, doshi, toshi, tom, mila, chris, mary,
+                // rob. Пересечений имён торговцев с people.txt/tech.txt нет (проверено по
+                // 166+59 шипнутым строкам), поэтому хвост цепочки меняет ответ только им.
                 display_name: people
                     .people
                     .get(&body.person)
                     .map(|person| person.name.clone())
                     .or_else(|| people.tech.get(&body.person).map(|tech| tech.name.clone()))
+                    .or_else(|| {
+                        people
+                            .traders
+                            .traders
+                            .get(&body.person)
+                            .map(|trader| trader.name.clone())
+                    })
                     .unwrap_or_default(),
             }
         })
