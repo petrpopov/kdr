@@ -30,9 +30,11 @@ pub enum Cmd {
     /// `press <клавиша>` — нажать и отпустить.
     Press(winit::keyboard::KeyCode),
     /// ⭐ KDR-89: `press <клавиша> down|up` — нажать БЕЗ отпускания / отпустить. Для
-    /// клавиш-удержаний оригинала (`gs_tip_visibility` «Зоны видимости (Заж. L)»):
-    /// слой оригинала перевычисляется каждый кадр из состояния клавиши, полный `press`
-    /// держит её один кадр.
+    /// клавиш-удержаний оригинала: слой оригинала перевычисляется каждый кадр из состояния
+    /// клавиши, полный `press` держит её один кадр.
+    /// (KDR-95: `gs_tip_visibility` «Зоны видимости (Заж. L)» у оригинала — hold БЕЛЫХ
+    /// КОНУСОВ, которых у порта нет; сценарием kdr89_hexgrid down/up закрепляется, что L
+    /// НЕ трогает сетку тактических меток — у той клавиши нет вообще.)
     KeyHold {
         code: winit::keyboard::KeyCode,
         pressed: bool,
@@ -236,8 +238,10 @@ pub enum Cond {
     Rounds { name: String, cmp: Cmp, value: i32 },
     /// ⭐ KDR-88: что ждать от курсора drag&drop ([`Cond::Held`]).
     Held(HeldWant),
-    /// ⭐ KDR-89: `grid on|off` — слой тактических меток, которым порт замещает конусы
-    /// обзора L ([`kdgame::level::scene::GameScene::debug_grid_overlay_visible`]).
+    /// ⭐ KDR-89 → KDR-95: `grid on|off` — сетка тактических меток
+    /// ([`kdgame::level::scene::GameScene::debug_grid_overlay_visible`]). Слои рисуются
+    /// всегда (выключателя в оригинале нет), поэтому шов отвечает `on`; команда
+    /// закрепляет, что ввод — прежде всего L — сетку не меняет.
     Grid(bool),
     /// ⭐ KDR-90: `door <имя> <open|shut|moving> [no]` — состояние двери карты
     /// ([`kdgame::level::scene::GameScene::debug_door_state`]). `open`/`shut` — флаг

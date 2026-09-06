@@ -202,7 +202,11 @@ pub enum HudAction {
     EndTurn,
     /// `k = 8`, `sub_56B350`.
     OpenMenu,
-    /// `k = 9`, `sub_56B670`.
+    /// `k = 9`, `sub_56B670` — переключает липкий бит конусов обзора (`GameForm+40` бит 2).
+    ///
+    /// ⭐ KDR-95: этот бит — из КОНУСНОЙ подсистемы (белые контуры, `sub_547CC0(0, …)`), а
+    /// не из слоёв тактических меток; порт моделирует бит полем, конусов пока нет —
+    /// ничего не рисует (`GameScene::visibility_zones_sticky`'s doc).
     ToggleVisibility,
     /// `k = 10`, `sub_56B440`.
     SelectAutoshot,
