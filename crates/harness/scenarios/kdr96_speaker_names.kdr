@@ -1,0 +1,77 @@
+# KDR-96 — строка реплики начинается с ИМЕНИ спикера, у всех трёх видов записей.
+#
+# Владелец (nn.log:509, :601): «у некоторых персонажей не отображается имя в диалоге —
+# текст идёт просто " : тут дальше текст персонажа"». Дефект порта: сборщик расстановки
+# (load_population) снимал display_name только с people.txt и tech.txt; тела секции
+# Traders получали пустое имя. У оригинала запись вида одна на все виды (EntityInfo,
+# имя на +16), и загрузчики кладут туда locale2: people.<sys>.name ([ДИЗ] 0x519625),
+# tech.<sys>.name, traders.<sys>.name ([ДИЗ] 0x57da97: lea ecx,[esi+0x10] после
+# locale2::get). Строка реплики = имя + ": " + текст ([ДИЗ] 0x550FFD…0x55102A,
+# разделитель 0x692BCC = ": ").
+#
+# Задетые спикеры — секция Traders, говорящие в актах: doshi, samlee, toru, toshi, tom,
+# mila, chris, mary, rob ([ДАН] traders.txt × Scripts/acts/*.act). troll — НЕ задет
+# (people.troll.name = «Троль» есть в locale2) и остаётся регрессионной страховкой.
+#
+# Геометрия — из KDR-87 (прогоны KDR-70/KDR-83/KDR-87): 4938 <-> 5030 <-> 4936;
+# troll стоит на 2554, сосед — 2555 (ростер nn.log:366, разговор #5 оттуда).
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+
+# Чистый старт (кдр87): полиция нейтральна, ходок в отряде, ОД с запасом, ИИ спит.
+sandbox relation player police neutral
+sandbox team street_trader player
+sandbox mp 200 street_trader
+sandbox freeze_ai on
+sandbox teleport street_trader 4938
+sandbox select street_trader
+press Space
+wait 30 ticks
+expect screen game
+
+# -- (1) troll — имя из people.txt-ветки, не должно было сломаться ---------------------------
+# Тролль телепортируется ВПЛОТНУЮ к ходоку (5030 — сосед 4938, геометрия KDR-87):
+# клик — пустой маршрут, Accept сразу (sub_570460: дистанция волны до цели 1), on_talk.
+sandbox teleport troll 5030
+click body troll
+wait until say line~"Троль" timeout 300
+press Escape
+expect screen game
+wait 50 ticks
+expect screen game
+
+# -- (2) samlee — секция Traders: имя «Сам Ли» из traders.samlee.name ------------------------
+# Тролль уводится с 5030 (приёмка KDR-87: наложенные тела сбивают пик), samlee — на его
+# место, соседний с ходоком (4938) гекс: разговор сразу.
+sandbox teleport troll 6923
+sandbox teleport samlee 5030
+wait 30 ticks
+expect screen game
+click body samlee
+wait until say line~"Сам Ли" timeout 300
+press Escape
+expect screen game
+wait 50 ticks
+expect screen game
+
+# -- (3) toru — секция Traders, издалека: имя «Тору» после подхода ----------------------------
+# Ходок — на 4936, toru — на 4938 (2 гекса, маршрут [5030]; diag KDR-87). 5030 пуст:
+# samlee уводится на дальний 6923, чтобы не стоять на маршруте.
+sandbox teleport street_trader 4936
+sandbox select street_trader
+press Space
+sandbox teleport samlee 6923
+sandbox teleport toru 4938
+wait 30 ticks
+expect screen game
+click body toru
+wait until trace has walk_end within 600 ticks timeout 700
+wait until say line~"Тору" timeout 300
+press Escape
+expect screen game
+wait 50 ticks
+expect screen game
