@@ -231,6 +231,16 @@ pub enum Cond {
         cmp: Cmp,
         value: i32,
     },
+    /// ⭐ KDR-93: `picture <подстрока> count<CMP><n>` — столько картинок с подстрокой в ключе
+    /// НАРИСОВАНО на текущем кадре интерфейса
+    /// ([`kdgame::level::scene::GameScene::debug_interface_picture_keys`]). Это условие про
+    /// ВИДИМЫЙ слой: состояние может лежать в `world_drops`/`storebox`, но если иконки в кадре
+    /// нет — игрок её не видит, и условие красное.
+    Picture {
+        substring: String,
+        cmp: Cmp,
+        value: i32,
+    },
     /// ⭐ KDR-88: `rounds <имя> <cmp> <n>` — счётчик магазина активного ствола тела
     /// ([`kdgame::level::scene::GameScene::debug_rounds`]).
     Rounds { name: String, cmp: Cmp, value: i32 },
@@ -864,6 +874,27 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let (cmp, value) = parse_cmp_value(rest)?;
             Ok((
                 Cond::Box {
+                    substring: substring.clone(),
+                    cmp,
+                    value,
+                },
+                3,
+            ))
+        }
+        // ⭐ KDR-93: `picture <подстрока> count<CMP><n>` — картинки нарисованного кадра.
+        "picture" => {
+            let Some(substring) = tokens.get(1) else {
+                return Err("picture жду подстроку ключа картинки".to_owned());
+            };
+            let Some(count) = tokens.get(2) else {
+                return Err("жду `picture <подстрока> count<CMP><n>`".to_owned());
+            };
+            let Some(rest) = count.strip_prefix("count") else {
+                return Err(format!("второй токен picture жду `count<CMP><n>`, а не `{count}`"));
+            };
+            let (cmp, value) = parse_cmp_value(rest)?;
+            Ok((
+                Cond::Picture {
                     substring: substring.clone(),
                     cmp,
                     value,

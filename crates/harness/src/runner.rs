@@ -1267,6 +1267,7 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Held(HeldWant::Contains(substring)) => format!("held {substring}"),
         Cond::Ground { substring, .. } => format!("ground {substring} …"),
         Cond::Box { substring, .. } => format!("box {substring} …"),
+        Cond::Picture { substring, .. } => format!("picture {substring} …"),
         Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
         Cond::GameEnded {
             raised: true,
