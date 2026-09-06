@@ -1,0 +1,101 @@
+# KDR-104 — порядок bring-разговора = порядок оригинала: фразы и вопрос в ОДНОМ разговоре,
+# без нагромождения и без таймаута pre_success.
+#
+# [ДИЗ] обход подписчиков on_talk: половина «нашёл» (sub_629260 → импульс → sub_625B00 →
+# sub_625B20) стоит в списке РАНЬШЕ подписчика remind, и sub_625B20 КАЧАЕТ очередь до
+# завершения акта (for(s=isFinished(); !s;) sub_5C2750()) — начальная сцена квеста доигрывает
+# (inc включает квест), затем звучит реплика on pre_success, и только потом sub_629330 задаёт
+# вопрос «Вы желаете отдать предметы?» ([ДИЗ 0x6293e8: флаг Finder-акта гейтит и импульс
+# 0x6292fb, и вопрос]). say-акт модален (sub_45D720 → ModalLoop::run) — обход ждёт закрытия
+# окна игроком. Вне прокачки очередь тикает ОДИН шаг за кадр ([ДИЗ sub_46B900]).
+#
+# [ДИЗ sub_625CF0] remind-реплика подавлена в том же разговоре, где импульс уже прошёл:
+# sub_625B20 пишет Quest+100 = счётчик рассылок (sub_5D04B0: ++[+148] под флагом [+144]=1),
+# remind играется только при Quest+100 != счётчик. ⇒ несем предмет — фраза pre_success +
+# вопрос (БЕЗ remind); не несем — remind-реплика, без вопроса.
+#
+# [ДАН] __sys.act:226 quest troll_money = bring(money72,troll),
+# on pre_success : say(troll,troll_money_success) («О, у тебя есть деньги… Займи мне…»),
+# on remind : say(troll,troll_money_remind) («Черт, что же делать?»);
+# [ДАН] _samlee.act quest samlee_notebook = bring(notebook,samlee),
+# on pre_success : say(samlee,samlee_notebook_start) («Вот это да, у тебя есть мой ноутбук…»).
+#
+# Дефекты, которые здесь сторожатся (живой лог владельца nnn.log 442–571):
+#   * вопрос переезжал на ВТОРОЙ разговор (заявка снималась на импульсе, пока inc ещё в
+#     очереди), pre_success ждал очередь с потолком 100000 тиков, срывался таймаутом — вопрос
+#     поднимался поверх открытого окна реплики, а реплика доигрывала ПОСЛЕ «да»;
+#   * импульс pre_success не гейтился флагом Finder-акта — «у тебя есть мой ноутбук» звучало
+#     на каждом разговоре без предмета.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# -- нога А: ПЕРВЫЙ разговор с Троллем (кошелёк 100 >= 72) — весь квест в одном разговоре ----
+sandbox teleport soldier_b 2555
+sandbox select soldier_b
+sandbox use_body troll
+wait screen DialogScreen timeout 900
+press Escape
+# ⭐ второго клика НЕ делаем: прокачка sub_625B20 доигрывает начальную сцену (inc) и ставит
+# реплику on pre_success — «О, у тебя есть деньги… Займи мне, всего 72 кредита…»
+wait screen DialogScreen timeout 300
+expect say line~"Троль: О, у тебя"
+press Escape
+wait until bring_question timeout 300
+# «нет» — квест остаётся открытым для ноги Б
+press N
+wait 100 ticks
+expect bring_question no
+expect quest troll_money Started
+expect money == 100
+
+# -- нога Б: повторный разговор — remind подавлен, снова фраза pre_success и вопрос ----------
+sandbox select soldier_b
+sandbox use_body troll
+# ⭐ БЕЗ болтовни (множество «уже говорил», +152/sub_5CECF0: фраза выдачи её подавляет) и
+# БЕЗ remind-реплики («Черт, что же делать?», [ДИЗ sub_625CF0]: Quest+100 == счётчик
+# рассылки) — окно открывается сразу с фразой pre_success.
+wait until say line~"Троль: О, у тебя" timeout 300
+press Escape
+wait until bring_question timeout 300
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest troll_money Completed
+expect money == 28
+
+# -- нога В: Сам Ли — ноутбучная реплика не спамится -----------------------------------------
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait until trace has walk_end within 900 ticks timeout 1000
+wait screen DialogScreen timeout 300
+press Escape
+wait 100 ticks
+expect quest samlee___0 Started
+expect quest samlee_notebook Started
+# разговор 2: НЕ НЕСЁМ ничего — ни реплики, ни вопроса; прилавок
+sandbox use_body samlee
+wait 150 ticks
+expect screen DialogScreen no
+expect bring_question no
+expect screen TradeScreen
+press Escape
+expect screen game
+# разговор 3: ключ notebook в отряде — фраза pre_success, вопрос, «да»
+sandbox team soldier_b player
+sandbox give_set notebook soldier_b
+sandbox select soldier_b
+sandbox use_body samlee
+wait screen DialogScreen timeout 300
+expect say line~"Сам Ли: Вот это да"
+press Escape
+wait until bring_question timeout 300
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest samlee_notebook Completed
+expect money == 28

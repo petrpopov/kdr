@@ -563,25 +563,39 @@ impl PolRuntime {
     /// порт может проверить: «очередь актов пуста», то есть скрипт на этот разговор промолчал.
     /// Показывает её вызывающий, потому что показ — это уровень
     /// ([`crate::level::scene::GameScene`]'s `play_random_phrase`).
-    pub fn talk(&mut self, target_sys_name: &str) -> bool {
+    ///
+    /// ⭐ **KDR-104.** `carried` — флаг Finder-акта для набора (деньги — «сумма <= кошелёк»,
+    /// вещь — скан хранилищ, [`crate::logic::bring`]). Оригиналу он нужен ВНУТРИ обхода:
+    /// подписчик BringSignal стоит в списке раньше remind-подписчика, и его импульс (через
+    /// `sub_625B20`) записывает в `Quest+100` номер ЭТОЙ рассылки, чем подавляет remind этого же
+    /// разговора (`sub_625CF0`). Порт зовёт половину «нашёл» здесь же, по позиции подписчика —
+    /// [`Registry::note_bring_finder`].
+    pub fn talk(&mut self, target_sys_name: &str, carried: &mut dyn FnMut(&str) -> bool) -> bool {
         self.talks += 1;
         eprintln!(
             "kdr pol: on_talk({target_sys_name}) -- разговор #{}",
             self.talks
         );
+        // ≙ `sub_5D04B0`: флаг «идёт рассылка» (+144) и счётчик рассылок (+148) живут, пока
+        // обходит подписчиков; гейт remind (`sub_625CF0`) читает оба.
+        self.registry.talk_context = Some(self.talks);
+        // ⭐ Половина «нашёл» — по позиции подписчика BringSignal: раньше триггера remind.
+        self.registry.note_bring_finder(target_sys_name, carried);
         self.registry.signal(SignalKind::Talk, target_sys_name);
         self.pump();
+        self.registry.talk_context = None;
         // ⭐ N5: вторая половина тракта разговора. У оригинала подписки `bring` висят на том же
         // сигнале `on_talk(<who>)` (`sub_628740` → `sub_5CED20(…, who, 3)`), и их обработчик
-        // `sub_629330` спрашивает игрока модально ПРЯМО ВНУТРИ обхода подписчиков. Порт не может
-        // блокировать обход, поэтому заявка уходит в очередь [`Self::bring_pending`], а доводит её
-        // до ответа [`Self::pump_bring_deliveries`] в кадре.
-        let claims = self.registry.take_bring_claims();
-        self.enqueue_bring_claims(claims);
-        // ⭐ Порядок обязателен: сигнал уже поднят и его триггеры уже поставили свои акты в
-        // очередь, поэтому «очередь пуста» и значит «скрипт промолчал». Спросить ДО `pump` —
-        // получить болтовню поверх сюжетной реплики.
-        !self.script_holds_the_game()
+        // `sub_629330` спрашивает игрока модально ПРЯМО ВНУТРИ обхода подписчиков. Заявка не
+        // снимается здесь: прокачка `sub_625B20` играет акты ранних подписчиков (начальная сцена
+        // с её `inc`) ДО гейтов `sub_629330`, поэтому заявки снимает
+        // [`Self::pump_bring_deliveries`] — когда очередь разговора опустела.
+        // ⭐ KDR-104: болтовня молчит и когда этот разговор заведёт реплику выдачи/вопрос
+        // (заявка есть, предмет несем) — ≙ множеству «уже говорил» `QuestServer+152`
+        // (`sub_62FCD0` → `sub_5CECF0` вставляет say-акт, `sub_5CF9F0` читает, `sub_473D30`
+        // чистит в конце `sub_5D04B0`): без этого болтовня открывала окно реплики, и фраза
+        // pre_success упиралась в занятое окно.
+        !self.script_holds_the_game() && !self.registry.bring_claim_carried(carried)
     }
 
     /// ≙ `sub_5C2060()` — «в очереди планировщика есть хотя бы один акт», прикладной смысл:
@@ -663,13 +677,41 @@ impl PolRuntime {
     /// встают друг за другом.
     fn pump_bring_deliveries(&mut self, world: &mut dyn ScriptWorld) {
         loop {
+            if self.bring_pending.is_empty() {
+                // ⭐ **KDR-104.** Заявки разговора снимаются, когда ОЧЕРЕДЬ РАЗГОВОРА ОПУСТЕЛА:
+                // у оригинала прокачка `sub_625B20` внутри обхода играет акты ранних подписчиков
+                // (начальная сцена с её `inc`) до того, как обход дойдёт до гейтов `sub_629330` —
+                // поэтому квест успевает включиться и вопрос звучит В ТОМ ЖЕ разговоре. Снимать
+                // заявки на импульсе (как раньше) значило читать гейты до прокачки: квест ещё
+                // NotStarted, вопрос уезжал на следующий разговор.
+                if !self.queue.is_empty() {
+                    return;
+                }
+                let claims = self.registry.take_bring_claims();
+                if claims.is_empty() {
+                    return;
+                }
+                self.enqueue_bring_claims(claims);
+            }
             let Some(head) = self.bring_pending.first().cloned() else {
                 return;
             };
             match head.stage {
                 BringStage::Found => {
                     // ≙ `sub_629260` (половина «нашёл»): импульс конкретного `BringSignal`
-                    // задачи. Один раз — дальше стадия [`BringStage::FoundWait`].
+                    // задачи. Гейт — флаг Finder-акта (`[ДИЗ 0x6292fb]`): не несём — ни
+                    // импульса (реплики `on pre_success` нет), ни вопроса.
+                    if !world.squad_carries(&head.item) {
+                        eprintln!(
+                            "kdr pol: bring {} -> {} -- предмета у отряда нет, импульса и \
+                             вопроса нет",
+                            head.item, head.who
+                        );
+                        self.registry.bring_resume_walk(false);
+                        self.bring_pending.remove(0);
+                        self.take_resumed_claims();
+                        continue;
+                    }
                     self.registry.quest_pre_success(head.task);
                     self.bring_pending[0].stage = BringStage::FoundWait;
                     if !self.registry.quest_pre_success_pending().is_empty() {
@@ -682,10 +724,24 @@ impl PolRuntime {
                     }
                 }
                 BringStage::Ask => {
+                    // Гейты `sub_629330`, перечитанные на позиции обхода: enabled && не решена
+                    // и флаг Finder-акта ещё раз (`[ДИЗ 0x6293e8]` — свой скан своей половины).
+                    if !self.registry.bring_claim_alive(head.task)
+                        || !world.squad_carries(&head.item)
+                    {
+                        eprintln!(
+                            "kdr pol: bring {} -> {} -- задача вне игры, вопроса нет",
+                            head.item, head.who
+                        );
+                        self.registry.bring_resume_walk(false);
+                        self.bring_pending.remove(0);
+                        self.take_resumed_claims();
+                        continue;
+                    }
                     let Some(answer) = world.bring_answer() else {
                         return; // игрок ещё думает -- очередь и мир ждут
                     };
-                    let (item, who) = (head.item, head.who);
+                    let (item, who) = (head.item.clone(), head.who.clone());
                     if answer {
                         // ≙ `ThingsTaker` (`sub_628FA0`): один экземпляр уходит из хранилищ
                         // стороны игрока. Оригинал завершает задачу и когда изымать нечего —
@@ -703,38 +759,33 @@ impl PolRuntime {
                     }
                     self.registry.bring_resume_walk(answer);
                     self.bring_pending.remove(0);
-                    let claims = self.registry.take_bring_claims();
-                    self.enqueue_bring_claims(claims);
+                    self.take_resumed_claims();
                     self.pump();
                     continue;
                 }
             }
             // Сюда попадаем только из `Found`/`FoundWait` с опустевшим pre_success: пора спросить.
-            // Вопрос ставится только стороне, которая НЕСЁТ предмет: флаг Finder-акта гейтит
-            // вопрос у самого `sub_629330` (`[ДИЗ 0x6293e8: cmp [ebp+var_1D8],0 … jz]` — то,
-            // что разведка N5 §5 снимала как «порт-решение», подтверждено дизассемблером,
-            // UNRESOLVED §7.3 закрыт: `v11` — флаг Finder-акта; спека KDR-77 §2).
-            let (item, who) = (head.item.clone(), head.who.clone());
-            if !world.squad_carries(&item) {
-                eprintln!("kdr pol: bring {item} -> {who} -- предмета у отряда нет, вопроса нет");
-                self.registry.bring_resume_walk(false);
-                self.bring_pending.remove(0);
-                let claims = self.registry.take_bring_claims();
-                self.enqueue_bring_claims(claims);
-                continue;
-            }
-            if !world.bring_ask(&item, &who) {
+            if !world.bring_ask(&head.item, &head.who) {
                 // Спросить не на чем: ≙ ответ «нет», выдача снимается, а приостановленный
                 // обход продолжается мимо незавершённой задачи.
-                eprintln!("kdr pol: bring {item} -> {who} -- нечем спросить, выдача снята");
+                eprintln!(
+                    "kdr pol: bring {} -> {} -- нечем спросить, выдача снята",
+                    head.item, head.who
+                );
                 self.registry.bring_resume_walk(false);
                 self.bring_pending.remove(0);
-                let claims = self.registry.take_bring_claims();
-                self.enqueue_bring_claims(claims);
+                self.take_resumed_claims();
                 continue;
             }
             self.bring_pending[0].stage = BringStage::Ask;
         }
+    }
+
+    /// Продолжение приостановленного обхода ставит следующие bring-заявки В ОЧЕРЕДЬ выдач сразу
+    /// (≙ обход, продолженный сразу после модального ответа).
+    fn take_resumed_claims(&mut self) {
+        let claims = self.registry.take_bring_claims();
+        self.enqueue_bring_claims(claims);
     }
 
     /// Drain [`Registry::take_fired`] into the scheduler, resolving `REF_ACT` names as it goes.
@@ -822,48 +873,29 @@ impl PolRuntime {
     /// [`Registry::quest_pre_success_pending`] and this — the only object that owns both — is what
     /// drains them.
     ///
-    /// The port pumps until the QUEUE is empty rather than until one act reports finished. That is
-    /// the same instant: the act was pushed at the back of a FIFO whose head is the only thing that
-    /// runs (`sub_5C27D0`), so "everything ahead of it, then it" is exactly "the queue drained".
-    ///
-    /// ⚠️ **The iteration cap is a port decision, and it is here because our clock can stall while
-    /// the original's cannot.** `sub_5C27D0` reads real seconds off `dword_70D960`, so a `wait(2)`
-    /// inside a `pre_success` scene always runs out; [`ActQueue::tick`] is fed the caller's `dt`,
-    /// and a frame that hands us `0.0` would spin here for ever. The cap turns a hang into a
-    /// diagnostic. `[ДАН]` The nine live `on pre_success` fields are one `say(...)` each — one act,
-    /// two ticks — so the budget is four orders of magnitude of headroom.
-    ///
-    /// ⛔ Nothing reached this before N5, and that was honest rather than hidden: the only route
-    /// into [`Registry::quest_pre_success`] was [`Registry::task_bring_taken`]'s found half, and
-    /// the port had no carried-item delivery to call it. N5 wired the delivery
-    /// ([`Self::pump_bring_deliveries`]); what is unchanged is the POLL — every frame, on every
-    /// map.
+    /// ⭐ **KDR-104.** The original's pump has NO cap: the say act of a `pre_success` field runs
+    /// its own modal loop (`sub_45D720`) and finishes when the player closes the phrase window —
+    /// the walk waits as long as the reader needs. The port has no modal loop, so the wait spreads
+    /// over frames: one act-manager step per frame (≙ the frame's own step, `[ДИЗ sub_46B900]:
+    /// if (sub_5C2060()) sub_5C2750();`) and the pending list stands until the queue has REALLY
+    /// drained. The previous shape — 100 000 ticks inside one frame, then give up and clear —
+    /// lifted the block while the phrase window was still open: the give-question piled up on top
+    /// of it, and the pre_success line played only after «да» (живой лог владельца, nnn.log
+    /// 456–472).
     fn drain_pre_success(&mut self, dt: f32, world: &mut dyn ScriptWorld) {
         if self.registry.quest_pre_success_pending().is_empty() {
             return;
         }
-        let waiting = self.registry.quest_pre_success_pending().len();
-        let mut ticks = 0;
-        while !self.queue.is_empty() {
-            if ticks >= PRE_SUCCESS_MAX_TICKS {
-                eprintln!(
-                    "kdr pol: on pre_success did not finish in {PRE_SUCCESS_MAX_TICKS} ticks \
-                     ({waiting} quest(s) waiting); giving control back"
-                );
-                break;
-            }
-            ticks += 1;
+        if !self.queue.is_empty() {
             self.queue.tick(dt, world);
             self.apply_new_effects();
             self.pump();
         }
-        self.registry.quest_pre_success_clear();
+        if self.queue.is_empty() {
+            self.registry.quest_pre_success_clear();
+        }
     }
 }
-
-/// See [`PolRuntime::drain_pre_success`]. Not a number of the original — the original has no cap
-/// and freezes instead.
-const PRE_SUCCESS_MAX_TICKS: usize = 100_000;
 
 /// The five verbs that write a counter — the whole of what task A5 takes out of stub state.
 ///

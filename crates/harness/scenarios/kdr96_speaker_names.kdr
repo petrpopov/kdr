@@ -40,6 +40,15 @@ sandbox teleport troll 5030
 click body troll
 wait until say line~"Троль" timeout 300
 press Escape
+# ⭐ KDR-104: следом за старт-репликой прокачка sub_625B20 ставит реплику on pre_success
+# («О, у тебя есть деньги…», __sys.act:233), за ней -- вопрос выдачи (кошелёк 100 >= 72).
+# Закрываем и то, и другое («нет» -- вопрос не решает квест), чтобы окна не протекли в ногу 2.
+wait screen DialogScreen timeout 300
+expect say line~"Троль: О, у тебя"
+press Escape
+wait until bring_question timeout 300
+press N
+wait 30 ticks
 expect screen game
 wait 50 ticks
 expect screen game

@@ -263,6 +263,11 @@ pub struct QuestNode {
     pub acts: [Option<ActId>; QUEST_HOOKS],
     /// `+96` — "a short-circuit handler has run". The one thing that stops a double reward.
     pub short_circuit: bool,
+    /// ⭐ **KDR-104.** `+100` — номер рассылки разговора, в которой импульс «нашёл» последний раз
+    /// прошёл. ≙ `Quest+100`: конструктор пишет `-1` (`[ДИЗ sub_6247C0: *(this+25) = -1]`), a
+    /// `sub_625B20` при каждом импульсе переписывает его счётчиком рассылок
+    /// (`if (byte[singleton+144]) *(this+100) = dword[singleton+148]`). `None` ≙ `-1`.
+    pub pre_success_talk: Option<u64>,
 }
 
 impl QuestNode {
@@ -675,10 +680,14 @@ impl Registry {
     /// The `remind` condition published. ≙ `sub_625CD0`:
     /// `if (value && state(start) == Completed && state(task) == NotCompleted) onRemind()`.
     ///
-    /// ⚠️ `sub_625CF0` then adds `if (!ctx[144] || quest[100] != ctx[148])` — "the report flag is
-    /// off, or the context has changed since the quest started". The port has no such context
-    /// object, so the flag is off and the act always plays; recon §2.8 marks what `ctx[148]` even
-    /// is as partial.
+    /// ⭐ **KDR-104.** `sub_625CF0` then adds the talk gate:
+    /// `if (byte[singleton+144] != 0 && Quest+100 == dword[singleton+148]) return;` — «внутри
+    /// этой же рассылки импульс „нашёл“ уже прошёл» (`sub_625B20` записал `Quest+100` ЭТОЙ
+    /// рассылкой). Правило одного разговора: несём предмет — реплика pre_success и вопрос,
+    /// remind молчит; не несём — remind-реплика. Вне рассылки (+144 == 0,
+    /// `self.talk_context == None`) remind играет всегда. Прежнее чтение («контекст изменился
+    /// с момента старта», recon-script-03 §2.2) неверно: писатель `Quest+100` — `sub_625B20`,
+    /// не старт квеста; поправлено в спеке KDR-104.
     pub(super) fn quest_on_remind(&mut self, id: QuestId, value: bool) {
         if !value {
             return;
@@ -687,6 +696,9 @@ impl Registry {
         if node.task_state(QuestTaskSlot::Start) != TaskState::Completed
             || node.task_state(QuestTaskSlot::Main) != TaskState::NotCompleted
         {
+            return;
+        }
+        if self.talk_context.is_some() && node.pre_success_talk == self.talk_context {
             return;
         }
         self.quest_queue_act(id, QuestHook::Remind);
@@ -701,6 +713,12 @@ impl Registry {
     /// the BLOCKING half is what
     /// [`Registry::quest_pre_success_pending`] reports: the delivery seam is expected to wait for
     /// the queue to drain before calling [`Registry::task_bring_taken`].
+    ///
+    /// ⭐ **KDR-104:** the `Quest+100` recording that `sub_625B20` does before the act check lives
+    /// in [`Registry::note_bring_finder`] — in the port the finder half runs at talk time, at the
+    /// walk position of the BringSignal subscriber (before the remind subscriber), which is what
+    /// makes the recording able to suppress the remind of the SAME talk. This method keeps only
+    /// the act half.
     pub(super) fn quest_pre_success(&mut self, task: TaskNodeId) {
         let owners: Vec<QuestId> = (0..self.quest_count())
             .map(|index| QuestId(index as u32))

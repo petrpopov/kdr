@@ -12646,8 +12646,14 @@ impl GameScene {
             return;
         };
         let assets = std::rc::Rc::clone(&self.assets);
-        let chatter_allowed =
-            crate::logic::pol::runtime::with(&assets, |campaign| campaign.talk(&target_name));
+        // ⭐ KDR-104: флаг Finder-акта уходит в разговор (порт-образ подписчика BringSignal,
+        // который в обходе `on_talk` стоит раньше remind-подписчика: `sub_629260` → `sub_625B20`).
+        let chatter_allowed = crate::logic::pol::runtime::with(&assets, |campaign| {
+            campaign.talk(&target_name, &mut |item| {
+                use crate::logic::pol::world::ScriptWorld as _;
+                self.squad_carries(item)
+            })
+        });
         // ⭐ E4 ≙ вторая половина `sub_5D04B0`: скрипт промолчал -- отвечает сам NPC. Стоит ЗДЕСЬ,
         // то есть внутри события 7 и ДО гейтов торговли, ровно как у оригинала.
         //

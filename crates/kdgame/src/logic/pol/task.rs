@@ -583,11 +583,19 @@ impl Registry {
         // (samlee carries three bring quests at once: after the first is delivered, the next talk
         // must stop at the second, not sweep it done). On a `Talk` impulse only — that is the one
         // signal a `BringTask` subscribes to (`sub_628740` → `sub_5CED20(…, who, 3)`, [ДИЗ]).
+        //
+        // ⭐ **KDR-104:** the walk reaches the bring handler only AFTER the in-walk pump
+        // (`sub_625B20`) has played the acts queued by the earlier subscribers — and it is that
+        // pump which runs the hand-out scene's `inc` and switches the quest on. So the ENABLED
+        // gate of `sub_629330` is read at the delivery, not at the impulse: the walk parks on the
+        // first NOT-YET-SOLVED bring regardless of enabled, and
+        // [`Registry::bring_claim_alive`] re-checks the gate when the claim is processed (the
+        // port's stand-in for the walk position). Without this, the whole bring tract slipped to
+        // the NEXT conversation: the claim never existed while the quest was still NotStarted.
         if kind == SignalKind::Talk {
             let position = listeners.iter().position(|id| {
                 let node = &self.task_nodes[id.index()];
                 matches!(node.kind, TaskKind::Bring { .. })
-                    && node.enabled()
                     && node.internal() == TaskState::NotCompleted
             });
             if let Some(position) = position {
@@ -616,6 +624,13 @@ impl Registry {
                     }
                 }
                 for id in after {
+                    // ⭐ KDR-104: следующая bring НЕ «пролетает» решённой — она не отвечала
+                    // ни на этот импульс, ни на приостановленный; её заявка встанет, когда до
+                    // неё дойдёт очередь выдач. Без этого повторный импульс при висящей
+                    // заявке сметал следующую живую bring (регресс теста «sweep»).
+                    if matches!(self.task_nodes[id.index()].kind, TaskKind::Bring { .. }) {
+                        continue;
+                    }
                     self.task_mark_completed(id);
                 }
                 return;
@@ -637,16 +652,89 @@ impl Registry {
         std::mem::take(&mut self.bring_claims)
     }
 
+    /// ⭐ **KDR-104.** По хотя бы одной из заявок отряд НЕСЁТ предмет — значит, этот разговор ещё
+    /// заведёт реплику `on pre_success` или вопрос выдачи, и болтовне места нет.
+    ///
+    /// ≙ гейт болтовни `sub_5D04B0`: `sub_5CF9F0(target)` — «уже говорил в этом событии».
+    /// У оригинала говорившего вставляет в множество `QuestServer+152` сам say-акт при
+    /// исполнении (`sub_62FCD0` → `sub_5CECF0`, под флагом `+145`), а чистит множество
+    /// `sub_473D30` в конце `sub_5D04B0`; прокачка `sub_625B20` исполняет реплику ДО гейта,
+    /// поэтому фраза выдачи болтовню подавляет. Порт ставит реплику выдачи позже кадра, так что
+    /// подавление — по предсказанию «фраза/вопрос будут»: заявка есть и предмет несем.
+    #[must_use]
+    pub(super) fn bring_claim_carried(&self, carried: &mut dyn FnMut(&str) -> bool) -> bool {
+        self.bring_claims.iter().any(|claim| carried(&claim.item))
+    }
+
+    /// ⭐ **KDR-104.** The finder half of the talk walk, at the position the original gives it:
+    /// the `BringSignal` subscriber (`sub_629260`) is connected by the task-field constructor
+    /// BEFORE the remind condition is built, so for every `bring(item, <who>)` of this recipient
+    /// the finder flag is scanned before the remind subscriber can fire.
+    ///
+    /// `carried` answers the Finder-act flag: money — «сумма <= кошелёк»
+    /// (`[ДИЗ sub_628CB0 setle]`), a thing — the seven-slot scan. The flag gates the impulse
+    /// (`[ДИЗ 0x6292fb: cmp [ebp+var_F0],0 … jz]`); the impulse's only listener is the quest's
+    /// `sub_625B00` (mirror gate: start == Completed && main == NotCompleted), whose `sub_625B20`
+    /// body RECORDS the raise counter into `Quest+100` before it looks at the act field
+    /// (`[ДИЗ sub_625B20: if (byte[+144]) *(this+100) = dword[+148]]`) — the recording the
+    /// remind gate (`sub_625CF0`) then reads. Only the act half is deferred to the delivery
+    /// ([`Registry::quest_pre_success`], called by the delivery walk once the talk's own acts
+    /// have played — the shape of the original's in-walk pump).
+    pub(super) fn note_bring_finder(&mut self, who: &str, carried: &mut dyn FnMut(&str) -> bool) {
+        let brings: Vec<(TaskNodeId, String)> = self
+            .task_nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, node)| match &node.kind {
+                TaskKind::Bring {
+                    item,
+                    who: want_who,
+                } if want_who.eq_ignore_ascii_case(who) => {
+                    Some((TaskNodeId(index as u32), item.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        for (task, item) in brings {
+            if !carried(&item) {
+                continue;
+            }
+            let owners: Vec<QuestId> = (0..self.quest_count())
+                .map(|index| QuestId(index as u32))
+                .filter(|id| {
+                    let node = self.quest(*id);
+                    node.tasks[super::quest::QuestTaskSlot::Main.index()] == Some(task)
+                        && node.task_state(super::quest::QuestTaskSlot::Start)
+                            == TaskState::Completed
+                        && node.task_state(super::quest::QuestTaskSlot::Main)
+                            == TaskState::NotCompleted
+                })
+                .collect();
+            for id in owners {
+                self.quest_node_mut(id).pre_success_talk = self.talk_context;
+            }
+        }
+    }
+
+    /// The opening gate of `sub_629330`, re-read when the delivery reaches the question:
+    /// `if (байт 24 == 0 || dword 16 != 0) return;` — switched-off or already solved.
+    #[must_use]
+    pub(super) fn bring_claim_alive(&self, task: TaskNodeId) -> bool {
+        let node = &self.task_nodes[task.index()];
+        node.enabled() && node.internal() == TaskState::NotCompleted
+    }
+
     /// The walk a claim suspended, continued. `delivered` answers the give-question the original
     /// blocks on: `true` ≙ the player pressed «да», so the bring completes AT ITS WALK POSITION
     /// (the tail of `sub_629330` — the body of `0x628340`) before the listeners after it run;
-    /// `false` ≙ «нет» or nothing to ask with — the handler returns without completing, and the
+    /// `false` ≙ «нет» или «неспросить» — the handler returns without completing, and the
     /// walk goes on exactly as it does in the original.
     ///
-    /// A second `bring` met among the remaining listeners emits a fresh claim (the original asks
-    /// for each bring task in turn, one modal question after another) instead of suspending again:
-    /// the port's asks are already sequential through the claim queue, and the only listeners that
-    /// could tell the two shapes apart are themselves brings.
+    /// ⭐ **KDR-104:** the walk stops at the NEXT alive bring the same way the original's does —
+    /// its handler becomes the new suspension point with its own tail, and the listeners BETWEEN
+    /// (в частности `end_task` сданного квеста) завершаются СЕЙЧАС, на позиции обхода, а не
+    /// когда-нибудь потом. Без этого `samlee_notebook` (вторая bring после `samlee___0`) стоял
+    /// вечно в `TaskDone`: его `end_task : talk(samlee)` не завершался никогда.
     pub(super) fn bring_resume_walk(&mut self, delivered: bool) {
         let Some(suspended) = self.bring_suspended.take() else {
             return;
@@ -654,17 +742,25 @@ impl Registry {
         if delivered {
             self.task_mark_completed(suspended.task);
         }
-        for id in suspended.remaining {
+        let mut remaining = suspended.remaining.into_iter();
+        while let Some(id) = remaining.next() {
             let node = &self.task_nodes[id.index()];
             let alive = node.enabled() && node.internal() == TaskState::NotCompleted;
             if let TaskKind::Bring { item, who } = self.task_nodes[id.index()].kind.clone() {
                 if alive {
+                    // Новая точка остановки обхода: вопрос встанет по этой заявке, а хвост
+                    // после неё продолжится её ответом.
                     self.bring_claims.push(BringClaim {
                         task: id,
-                        item,
+                        item: item.clone(),
                         who,
                     });
-                    continue;
+                    self.bring_suspended = Some(SuspendedBring {
+                        task: id,
+                        item,
+                        remaining: remaining.collect(),
+                    });
+                    return;
                 }
             }
             self.task_mark_completed(id);
