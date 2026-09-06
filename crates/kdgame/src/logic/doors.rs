@@ -91,12 +91,13 @@ pub const LIMITS: &[&str] = &[
      five str_res lines go to the log (no HUD before M8) and events 0x30/0x31 are not played",
     "when the 'already used' set is written: the original's writer is sub_56FE80 and its caller is \
      unknown, so Doors::mark_used fires on a successful gate pass -- see its own doc",
-    "the door does not VISIBLY move and its phase is not tracked: the per-part keyframe tracks \
-     are parsed only down to the duration (ObjectPlacement::anim_seconds), the per-frame phase \
-     advance (sub_427EE0) and the part transform are the render pipeline the port does not have; \
-     the move window is therefore clip_seconds + 0.2 with the phase delta fixed at 1 (an upper \
-     bound -- the original re-toggles a half-open door faster); who WAITS on the window is in \
-     place for the script act (Timing::Door) but not for the click (UseActivity, M8)",
+    "the door's VISUAL half is fed but not yet drawn: KDR-97 tracks the phase (Door::phase_at, \
+     sub_427EE0's linear advance) and the per-part key tracks are stored whole \
+     (ObjectPlacement::anim, sampled by level::keyanim), and the scene pushes the sampled part \
+     matrix into the frame through GpuLevel::set_draw_model_override; what is NOT reproduced is \
+     the mid-move RESTART the way the original freezes it (a forced door's in-flight move is \
+     never advanced: 0x43712D gates UpdateAnims before the loop, the port simply stops pushing \
+     and leaves the load-time closed matrix)",
     "Entity::SetOpen (slot 4) as a SAVE channel is deliberately absent -- its only save-path \
      caller is the save/load loop sub_57A810 and this port has no saves; the runtime script path \
      (PoL::DoorAct) is reproduced by Doors::set_open",
@@ -261,6 +262,66 @@ pub struct Door {
     /// двигали. Пока часы меньше дедлайна, [`Doors::moving`] отвечает «едет» — ровно как
     /// `UseActivity` отвечает «занят», пока `deadline > game_time`.
     pub moving_until: f32,
+    /// ⭐ KDR-97: фаза, с которой стартовало текущее движение — `+2200` оригинала в момент
+    /// `SetAnim` (`sub_426BD0`). Вместе с [`Door::target`]/[`Door::move_started`]/[`Door::move_seconds`]
+    /// делает фазу ФУНКЦИЕЙ игрового времени ([`Door::phase_at`]) — оригинал доводит её
+    /// кадровым `sub_427EE0`, у порта тот же линейный ход свёрнут в формулу.
+    pub phase_from: f32,
+    /// ⭐ KDR-97: целевая фаза `+2204` (`sub_426BD0`), `0.0` — закрыто, `1.0` — открыто.
+    pub target: f32,
+    /// ⭐ KDR-97: игровой момент старта движения `+2208` (`sub_426BD0`).
+    pub move_started: f32,
+    /// ⭐ KDR-97: сколько фаза едет РЕАЛЬНЫМ временем — `|Δфазы| × длительность клипа`
+    /// ([ДИЗ `sub_426BD0`: возврат `duration × |target − phase|`]; [ПСК `sub_427EE0`],
+    /// подтверждён дизассемблером 0x427F5F..0x427F70: `u = (now − start) / (|Δ|·duration)`).
+    pub move_seconds: f32,
+}
+
+impl Door {
+    /// ⭐ KDR-97 ≙ фаза `+2200` такой, какой её доводит кадровый `sub_427EE0` ([ПСК],
+    /// подтверждён дизассемблером 0x427F5F..0x428019): фаза линейно идёт от `phase_from`
+    /// к `target` за `move_seconds` игровых секунд и в момент `u ≥ 1` защёлкивается в
+    /// цель. Формула — тот же линейный ход без покадровой записи; расхождение меньше
+    /// кадра: оригинал отвечает фазой последнего тика, эта — точным значением на `now`.
+    #[must_use]
+    pub fn phase_at(&self, now: f32) -> f32 {
+        if self.move_seconds <= 0.0 || now >= self.move_started + self.move_seconds {
+            self.target
+        } else {
+            let u = (now - self.move_started) / self.move_seconds;
+            self.phase_from + u * (self.target - self.phase_from)
+        }
+    }
+
+    /// ⭐ KDR-97 ≙ `DynObject::SetAnim` (`sub_426BD0`): поставить цель фазы с момента
+    /// `now`. Гейты те же: клип короче `0.001` — движения нет (у оригинала такой объект
+    /// вообще перестаёт быть дверью, `sub_4364D0`; у порта остаётся хвостовое окно
+    /// KDR-90, а фаза встаёт в ноль — `else *(this+2200) = 0`), `|Δфазы| ≤ 0.001` —
+    /// движение не заводится и состояние фазы не трогается. Возврат — сколько ехать,
+    /// `|Δ| × клип` (тот же возврат, из которого `sub_426740` собирает дедлайн
+    /// `t + … + 0.2`).
+    fn start_move(&mut self, target: f32, now: f32) -> f32 {
+        let phase = self.phase_at(now);
+        let delta = (target - phase).abs();
+        let mut ride = 0.0_f32;
+        if self.clip_seconds >= 0.001 {
+            if delta > 0.001 {
+                ride = delta * self.clip_seconds;
+                self.phase_from = phase;
+                self.target = target;
+                self.move_seconds = ride;
+                self.move_started = now;
+            }
+        } else {
+            // `sub_426BD0`: дорожки нет — фаза мгновенно в ноль.
+            self.phase_from = 0.0;
+            self.target = 0.0;
+            self.move_seconds = 0.0;
+            self.move_started = now;
+        }
+        self.moving_until = now + ride + MOVE_TAIL_SECONDS;
+        ride
+    }
 }
 
 /// Every door of one level, plus the cells each of them governs.
@@ -307,6 +368,10 @@ impl Doors {
                         forced: false,
                         clip_seconds: 0.0,
                         moving_until: 0.0,
+                        phase_from: 0.0,
+                        target: 0.0,
+                        move_started: 0.0,
+                        move_seconds: 0.0,
                     },
                 )
             })
@@ -442,11 +507,12 @@ impl Doors {
     /// ⭐ KDR-90: как у оригинала, вызов ВОЗВРАЩАЕТ длительность движения — дедлайн
     /// `t + max(длительность_детали × |Δфазы|) + 0.2` ([ДИЗ 0x4267CF..0x4267E8], хвост
     /// `0.2` — [ДАН 0x6833C0]) — и этот порт теперь его несёт: `moving_until` получает
-    /// `now + clip_seconds + MOVE_TAIL_SECONDS`, а [`Doors::moving`] отвечает на него до
-    /// истечения. Отличия от оригинала, оба записанные, не выдуманные: порт не ведёт фазу
-    /// детали (`+2200`), поэтому Δ берётся за единицу (верхняя оценка; перезаезд
-    /// недоезжавшей двери у оригинала быстрее), и потребителя дедлайна на КЛИКЕ нет —
-    /// `UseActivity` не портирована (M8), окно видно в [`Doors::moving`] и в трассе.
+    /// `now + |Δ|·клип + MOVE_TAIL_SECONDS`, а [`Doors::moving`] отвечает на него до
+    /// истечения. ⭐ KDR-97: Δ теперь НАСТОЯЩАЯ фазовая дистанция — `toggle` ≙
+    /// `sub_426B50` (`SetAnim(1 − round(фаза), t)`), так что перезаезд недоезжавшей двери
+    /// (фаза 0.5) занимает полклипа, как у оригинала; KDR-90-овская Δ=1 осталась верной
+    /// только для хода с края. Потребителя дедлайна на КЛИКЕ нет — `UseActivity` не
+    /// портирована (M8), окно видно в [`Doors::moving`] и в трассе.
     ///
     /// Порядок операций сохранён буквально ([ДИЗ 0x426754 → 0x4267CA]): флип флага, окно
     /// движения, рёбра — рёбра НЕ ждут конца окна.
@@ -454,16 +520,19 @@ impl Doors {
         let key = name.to_ascii_lowercase();
         let door = self.doors.get_mut(&key)?;
         door.open = !door.open;
-        let open = door.open;
-        door.moving_until = now + door.clip_seconds + MOVE_TAIL_SECONDS;
-        write_edges(grid, self.cells.cells(&key), open);
-        Some(open)
+        // ≙ sub_426B50: `SetAnim(1.0 - round(фаза), t)` — флаг состояния на фазу не влияет.
+        let target = 1.0 - door.phase_at(now).round();
+        door.start_move(target, now);
+        write_edges(grid, self.cells.cells(&key), door.open);
+        Some(door.open)
     }
 
     /// ≙ `DoorProperty::SetOpen` (`sub_426670`, слот 4) — состояние ставится ЯВНО, а не
     /// инвертируется, и возврат — длительность движения в секундах
-    /// `clip_seconds × Δ + MOVE_TAIL_SECONDS`. Так зовёт скрипт: `PoL::DoorAct::start`
+    /// `|Δфазы| × clip_seconds + MOVE_TAIL_SECONDS`. Так зовёт скрипт: `PoL::DoorAct::start`
     /// (`0x62FFA0`) кладёт `возврат − t` в `+24`, и `Timing::Door` его отсчитывает.
+    /// ⭐ KDR-97: Δ — настоящая фазовая дистанция до цели (`sub_426BD0`), так что вызов
+    /// на полупереезде даёт полклипа.
     ///
     /// `None` — имени нет в реестре (у оригинала `0x62FFA0` тогда не трогает `+24`, и акт
     /// кончается на первом же update — вызывающий отвечает `0.0`). Рёбра, как и у
@@ -473,12 +542,21 @@ impl Doors {
     pub fn set_open(&mut self, name: &str, grid: &mut Grid, open: bool, now: f32) -> Option<f32> {
         let key = name.to_ascii_lowercase();
         let door = self.doors.get_mut(&key)?;
-        let delta = f32::from(door.open != open);
         door.open = open;
-        let seconds = door.clip_seconds * delta + MOVE_TAIL_SECONDS;
-        door.moving_until = now + seconds;
+        let seconds = door.start_move(f32::from(open), now) + MOVE_TAIL_SECONDS;
         write_edges(grid, self.cells.cells(&key), open);
         Some(seconds)
+    }
+
+    /// ⭐ KDR-97 диагностический шов: фаза двери `0..1` на показание `now` — то, чем
+    /// `sub_427EE0` оригинала двигает дорожку (`время в дорожке = фаза × длительность`,
+    /// [ДИЗ 0x428090/0x42805A..0x428069]). Фаза растёт по [`Door::phase_at`]; Consumer
+    /// визуальной части — сцена, выбирающая ключи дорожки этим значением.
+    #[must_use]
+    pub fn phase(&self, name: &str, now: f32) -> Option<f32> {
+        self.doors
+            .get(&name.to_ascii_lowercase())
+            .map(|door| door.phase_at(now))
     }
 
     /// ≙ the `+32 & 4` half of `Entity::IsUsableAndClosed` (`sub_436BC0`) crossed with this
@@ -1084,6 +1162,52 @@ mod tests {
         assert!(doors.force_open("door4", &mut grid));
         assert_eq!(doors.get("door4").map(|door| door.moving_until), Some(0.0));
         assert!(!doors.moving("door4", 0.0));
+    }
+
+    /// ⭐ KDR-97: фаза едет 0→1 за окно движения и защёлкивается в цели — функциональный
+    /// эквивалент кадрового `sub_427EE0` (u = (now − start)/(|Δ|·duration); при u ≥ 1
+    /// фаза = цель). Перезаезд недоезжавшей двери (фаза 0.5) едет ПОЛКЛИПА — Δ теперь
+    /// настоящая, `sub_426B50` (`1 − round(фаза)`).
+    #[test]
+    fn the_phase_advances_linearly_and_a_half_open_retoggle_rides_half_the_clip() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        let clip = 100.0 / 30.0;
+        doors.max_clip_seconds("door4", clip);
+
+        assert_eq!(doors.phase("door4", 0.0), Some(0.0), "начало: закрыта");
+        doors.toggle("door4", &mut grid, 10.0);
+        // Середина окна: фаза 0.5 (10 + clip/2); ровно в момент дедлайна движения фаза
+        // защёлкнута в 1.0, и дальше стоит.
+        let mid = 10.0 + clip * 0.5;
+        assert!((doors.phase("door4", mid).unwrap() - 0.5).abs() < 1e-4);
+        assert_eq!(doors.phase("door4", 10.0 + clip), Some(1.0));
+        assert_eq!(doors.phase("door4", 10.0 + clip + 50.0), Some(1.0));
+
+        // Перезаезд из середины: цель 1 − round(0.5) = 0, Δ = 0.5, окно = полклипа + хвост.
+        let half_open = 10.0 + clip * 0.5;
+        doors.toggle("door4", &mut grid, half_open);
+        let door = doors.get("door4").expect("door4");
+        assert!((door.move_seconds - clip * 0.5).abs() < 1e-4, "Δ = 0.5");
+        assert!((door.target - 0.0).abs() < 1e-4, "цель — закрыть");
+        assert!((door.moving_until - (half_open + clip * 0.5 + MOVE_TAIL_SECONDS)).abs() < 1e-4);
+        assert_eq!(doors.phase("door4", half_open + clip * 0.5), Some(0.0));
+    }
+
+    /// ⭐ KDR-97 [ПСК sub_426BD0, подтверждено дизассемблером]: у двери без дорожки
+    /// (клип 0) движения нет вовсе — фаза мгновенно в ноль, окно хвостовое.
+    #[test]
+    fn a_door_without_a_track_never_moves_its_phase() {
+        let mut grid = walled_grid();
+        let mut doors = Doors::from_grid(&grid);
+        doors.toggle("door4", &mut grid, 5.0);
+        assert_eq!(doors.get("door4").map(|door| door.open), Some(true));
+        assert_eq!(doors.phase("door4", 5.5), Some(0.0), "фазы нет — всегда 0");
+        assert_eq!(
+            doors.get("door4").map(|door| door.moving_until),
+            Some(5.0 + MOVE_TAIL_SECONDS),
+            "окно остаётся хвостовым (расхождение KDR-90: у оригинала такой объект вообще не дверь)"
+        );
     }
 
     /// The one difference from [`Doors::force_open`] a reader is most likely to get wrong:
