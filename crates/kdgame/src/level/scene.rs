@@ -50460,7 +50460,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// из шипнутого `item_sets.txt` [ДАН].
     #[test]
     fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
-
         let Some(mut scene) = real_level("china_town") else {
             return;
         };
@@ -50532,7 +50531,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// уходит в рендер этим кадром, поэтому проверка мерит кадр, а не реестр.
     #[test]
     fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
-
         let Some(mut scene) = real_level("china_town") else {
             return;
         };
