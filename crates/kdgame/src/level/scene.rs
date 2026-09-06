@@ -21287,7 +21287,8 @@ impl GameScene {
     /// 2. одиночное имя пяти таблиц — порт-онли удобство чита (спека KDR-75 §4.4).
     ///    ⚠️ KDR-103: скриптовый `give` ([`Self::give`] ≙ `sub_5C6E70`) одиночные имена
     ///    больше НЕ понимает — у оригинала резолвер `sub_537C60` читает только
-    ///    `item_sets.txt` — поэтому чит резолвит одиночное имя сам, через
+    ///    `item_sets.txt` (фолбэк на несуществующий `scripts/spawn/item_sets.txt` ничего
+    ///    не добавляет) — поэтому чит резолвит одиночное имя сам, через
     ///    [`ItemTables::kind_of`] + [`carried::Carried::from_kind`].
     ///
     /// Файла нет — создаётся шаблон с двумя закомментированными примерами и в отладочный
@@ -25811,10 +25812,13 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// record to the target's things (`sub_53C890`).
     ///
     /// ⭐ **[ДИЗ 0x5C6E70] the name has exactly ONE reader — `Scripts/Logic/item_sets.txt`.**
-    /// The act calls `sub_537C60(name, out, &index)`, whose only table filename is the pointer
+    /// The act calls `sub_537C60(name, out, &index)`, whose table filename is the pointer
     /// `off_7040DC` = `"scripts/logic/item_sets.txt"` (data read at that address in kdgame.exe);
     /// it walks the rows comparing the FIRST column exactly (`char_traits<char>::compare`) and
-    /// copies the SECOND column out. None of the five item tables (weapons/ammunition/armors/
+    /// copies the SECOND column out. The only other filename in the function is an SEH catch
+    /// funclet (0x537E09, `push off_7040E0` = `"scripts/spawn/item_sets.txt"`, resume 0x537CF1)
+    /// — a fallback to a file the shipped data does not carry, so on live data the reader is
+    /// Logic/item_sets.txt alone. None of the five item tables (weapons/ammunition/armors/
     /// equipment/grenades) is opened anywhere in this tract — `give(standart_medikit)` works
     /// because THAT NAME IS ALSO A SET (`item_sets.txt:121` → `medikit (standart_medikit)`).
     /// A miss logs `parseThingScript: нет набора предметов <name> в item_set.xls` (string
@@ -25832,14 +25836,23 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// money is a COUNTER in the original, never an inventory item (KDR-77 spec §5, and the same
     /// route [`Self::debug_give_set_to`] already takes).
     ///
-    /// ⭐ **[ДИЗ 0x53C890 case 11 → 0x53D3F0 switch default] `info(...)` materializes NOTHING.**
-    /// The dispatch switch has cases for key=0..medikit=10 and passes `info`=11 to `sub_53D3F0`,
-    /// whose own jump table covers kinds 0..10 and 12..15 (`human`/`trader`/`vehicle`/
-    /// `organization`) but NOT 11 — its `default: break` swallows every `info(…)` call. So the
-    /// original's `give(database_00)` (the Troll quest reward, `__sys.act:234`, five
-    /// `info(organization,*)`) hands over NO item at all — the "crystal" is flavor text, the
-    /// quest's real reward is `exp(100)`. The port skips `info` the same way (bring already
-    /// does: `bring::resolve_set_checks`).
+    /// ⭐ **[ДИЗ 0x53C890 case 11 → 0x53D3F0] `info(...)` creates no INVENTORY item — but it is
+    /// not a no-op in the original.** The keyword `info` is lexer token 11 ([ДИЗ 0x5385D0]) and
+    /// dispatches to `sub_53D3F0` with `v9 = nullptr` — the thing-acceptor slot never fires, so
+    /// nothing is put into the target's things. Inside `sub_53D3F0` the SECOND token is the info
+    /// KIND (`organization`=15, `human`/`trader`/`vehicle`=12..14, thing kinds 0..10; kind 1/11
+    /// throw ParseError). Its jump table (`0x53D664`) covers 0..10 (Acceptor slot 4), 12..14
+    /// (slot 3) and 15 (slot 2) — for `info(organization, X)` case 15 (0x53D61D) copies `X` and
+    /// calls Acceptor slot 2 = `sub_632830`, which — when the give target is a fighter
+    /// (`sub_516670(target) == 4`) — writes `{X, flag=1}` into the GLOBAL knowledge registry
+    /// `dword_70F5C4` (`sub_5155F0` + `sub_56E5C0`; readers such as `sub_590DB0` clear the
+    /// flag). So the original's `give(database_00)` (the Troll quest reward, `__sys.act:234`,
+    /// five `info(organization,*)`) hands over no item, yet DOES flag five organization entries
+    /// in that registry. The port does not model the registry yet and skips `info` — a named
+    /// divergence (`KNOWN_DIVERGENCES.md`), not original behavior; the inventory assertions of
+    /// the KDR-103 test still match the original (no item appears there either). The reward
+    /// report counters (`sub_624500`/`sub_624520`, KDR-91) sit in the FACTORY forwarders, so
+    /// `info` never reaches the feed either — `exp(100)` remains the visible reward.
     ///
     /// ⚠️ **Which POCKET the original fills is not established** (`sub_53C890`'s holder layout is
     /// not disassembled far enough to name it). The port puts the items in
@@ -25859,10 +25872,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return;
         };
-        // [ДАН] the resolver reads item_sets.txt and NOTHING else: 70 of the 122 distinct
-        // give(...) names of the shipped acts are set names, and NONE of the remaining 52
-        // (dead data — `ann_letter`, `order_1`, `database_security`, …) is carried by the five
-        // item tables either, so a table fallback would never fire where the original is silent.
+        // [ДАН] the resolver reads item_sets.txt (verified against kdgame.exe, see the doc
+        // above): 62 of the 90 distinct give(...) names of the shipped acts are set names, and
+        // NONE of the remaining 28 (dead data — `ann_letter`, `order_1`, `database_security`, …)
+        // is carried by the five item tables either, so a table fallback would never fire where
+        // the original is silent.
         let Some(set) = self.item_sets.get(item) else {
             let broken = self.item_sets.diagnostics().iter().any(|d| d.name == item);
             if broken {

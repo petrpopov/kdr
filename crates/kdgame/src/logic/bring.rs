@@ -46,7 +46,9 @@ pub enum CarryCheck {
 /// `None` — имени в `item_sets.txt` нет: у оригинала это промах `sub_537C60`, и тогда ни
 /// импульса «нашёл», ни вопроса «отдать?» не бывает вовсе (`sub_629330`: `[ДИЗ 0x6293e0]`).
 /// `info(...)` пропускается: при владельце 0 (у bring-актов он всегда 0,
-/// `[ДИЗ 0x629386: push 0]`) jump table `sub_53D3F0` доходит до default и ничего не делает.
+/// `[ДИЗ 0x629386: push 0]`) гейт `*this != 0` в `sub_53D3F0` закрывает весь свитч целиком —
+/// ни предмета, ни записи в реестре знаний (`dword_70F5C4`, см. ревью KDR-103 в
+/// `KNOWN_DIVERGENCES.md`).
 #[must_use]
 pub fn resolve_set_checks(sets: &ItemSets, name: &str) -> Option<Vec<CarryCheck>> {
     let script = &sets.get(name)?.script;
@@ -278,7 +280,7 @@ encyclopedia\tinfo(weapon, database_06)\t\t
     #[test]
     fn info_calls_are_skipped() {
         let sets = sets();
-        // Владелец bring-акта 0: `sub_53D3F0`'s jump table доходит до default — пусто.
+        // Владелец bring-акта 0: гейт `*this != 0` в `sub_53D3F0` закрывает свитч — пусто.
         assert_eq!(resolve_set_checks(&sets, "encyclopedia"), Some(vec![]));
     }
 
