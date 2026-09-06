@@ -117,6 +117,11 @@ pub enum SandboxCmd {
     /// ⭐ KDR-86: подъём первого предмета полки окна-хранилища в рюкзак названного тела
     /// ([`kdgame::level::scene::GameScene::debug_take_from_box`]); деньги — в кошелёк.
     TakeFromBox(String),
+    /// ⭐ KDR-100: `sandbox pick_ground <имя>` — клавиша `Z` названного бойца: поднять
+    /// ПЕРВЫЙ предмет СВОЕГО гекса ([`kdgame::level::scene::GameScene::debug_pick_up_from_ground`],
+    /// `sub_5B0FB0`). Подъём обязан уносить модель из кадра тем же жестом, что и запись
+    /// реестра (`sub_545B60` -> `sub_401720`).
+    PickGround(String),
     /// `sandbox open_trade` — capture-шов [`kdgame::level::scene::GameScene::debug_open_screen`]
     /// с экраном торговли (диагностика: называет первого торговца С ТОВАРОМ).
     OpenTrade,
@@ -246,6 +251,16 @@ pub enum Cond {
     /// ВИДИМЫЙ слой: состояние может лежать в `world_drops`/`storebox`, но если иконки в кадре
     /// нет — игрок её не видит, и условие красное.
     Picture {
+        substring: String,
+        cmp: Cmp,
+        value: i32,
+    },
+    /// ⭐ KDR-100: `scatter <подстрока> count<CMP><n>` — столько моделей лежащих предметов
+    /// с подстрокой в ключе скина НАРИСОВАНО в 3D-мире этим кадром
+    /// ([`kdgame::level::scene::GameScene::debug_scattered_items`]). Тот же принцип
+    /// «мерить нарисованный слой», что у [`Cond::Picture`], но для мира: дроп с трупа у
+    /// оригинала рисуется моделью `ScatteredItem` (`Animations/skins/items/<item_model>.skin`).
+    Scatter {
         substring: String,
         cmp: Cmp,
         value: i32,
@@ -598,6 +613,10 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                         .cloned()
                         .ok_or("take_from_box жду <имя тела: кто забирает>")?,
                 ))),
+                // ⭐ KDR-100: `sandbox pick_ground <имя>` — клавиша `Z`, подъём с пола гекса.
+                "pick_ground" => Ok(Cmd::Sandbox(SandboxCmd::PickGround(
+                    args.first().cloned().ok_or("pick_ground жду <имя>")?,
+                ))),
                 "open_trade" => Ok(Cmd::Sandbox(SandboxCmd::OpenTrade)),
                 "open_trade_with" => Ok(Cmd::Sandbox(SandboxCmd::OpenTradeWith(
                     args.first().cloned().ok_or("open_trade_with жду имя")?,
@@ -923,6 +942,29 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let (cmp, value) = parse_cmp_value(rest)?;
             Ok((
                 Cond::Picture {
+                    substring: substring.clone(),
+                    cmp,
+                    value,
+                },
+                3,
+            ))
+        }
+        // ⭐ KDR-100: `scatter <подстрока> count<CMP><n>` — модели лежащих предметов в мире.
+        "scatter" => {
+            let Some(substring) = tokens.get(1) else {
+                return Err("scatter жду подстроку ключа скина".to_owned());
+            };
+            let Some(count) = tokens.get(2) else {
+                return Err("жду `scatter <подстрока> count<CMP><n>`".to_owned());
+            };
+            let Some(rest) = count.strip_prefix("count") else {
+                return Err(format!(
+                    "второй токен scatter жду `count<CMP><n>`, а не `{count}`"
+                ));
+            };
+            let (cmp, value) = parse_cmp_value(rest)?;
+            Ok((
+                Cond::Scatter {
                     substring: substring.clone(),
                     cmp,
                     value,

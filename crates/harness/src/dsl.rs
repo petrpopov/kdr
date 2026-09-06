@@ -333,6 +333,30 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        // ⭐ KDR-100: модели лежащих предметов в 3D-мире — нарисованный слой, а не реестр
+        // (`ground` мерит состояние). Дроп с трупа у оригинала рисуется моделью ScatteredItem,
+        // подъём модель из кадра убирает.
+        Cond::Scatter {
+            substring,
+            cmp,
+            value,
+        } => match host.game_mut().map(|game| game.debug_scattered_items()) {
+            Some(items) => {
+                let count = items
+                    .iter()
+                    .filter(|item| item.kind.contains(substring.as_str()))
+                    .count();
+                if cmp.check(count as i64, i64::from(*value)) {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(format!(
+                        "в кадре {count} моделей с {substring:?} (ждём {value:?}); весь список: \
+                         {items:?}"
+                    ))
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         // ⭐ KDR-88: курсор drag&drop — разрядка обязана положить магазин под курсор.
         Cond::Held(want) => match host.game().map(|game| game.debug_held_description()) {
             Some(description) => match want {
