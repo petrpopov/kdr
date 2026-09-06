@@ -1494,9 +1494,13 @@ pub fn footprint(item: &Carried, tables: &ItemTables) -> Option<(i32, i32)> {
     // `lea eax,[ebx+ebx*4]; lea eax,[esi+eax*2]` — умножение на 10); родственная авторская
     // иконка `moneycase.tga` — РОВНО 40×20 px = 4×2 ячейки [ДАН, ресурсы КДР], сама
     // `money.tga` — 43×21 px: бокс 4×2 при 1:1-центровке `sub_4834C0` она перекрывает
-    // на 3 px, что штатно. ⚠️ ThingInfo денег в бинарнике не прочитано (w/h недоказаны
-    // напрямую) — правило порта, поставленное на данные; см. kdgame-kdr93.jsonl
-    // (unresolved по ThingInfo).
+    // на 3 px, что штатно. Пропорции — оригинальной эпохи, а не модовой перерисовки:
+    // рядом в `kdr_pictures.pak` лежат `moneycase.tga.old` (2002) и `money.tga.old`
+    // (2001) с ТЕМИ ЖЕ 40×20 и 43×21 [ДАН]; в стоковом Pictures.pak 1.64 иконки денег
+    // нет вовсе (единственный «money» — текстура мебельной модели
+    // `Textures/Power_of_Law/Furniture/MoneyCase.DDS`). ⚠️ ThingInfo денег в бинарнике
+    // не прочитано (w/h недоказаны напрямую) — правило порта, поставленное на данные;
+    // см. kdgame-kdr93.jsonl (unresolved по ThingInfo).
     if matches!(item, Carried::Money(_)) {
         return Some((4, 2));
     }
