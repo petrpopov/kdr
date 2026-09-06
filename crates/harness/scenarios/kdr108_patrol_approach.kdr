@@ -1,0 +1,67 @@
+# KDR-108 — патрульный враг В ЗОНЕ ОРУЖИЯ идёт в свой ход, а не только стреляет.
+#
+# Симптом владельца (nnn.log, TURN 2 Enemy, строки 883+): на h_house враги только
+# ПОВОРАЧИВАЛИСЬ и стреляли, к отряду никто не шёл; Лорис застряла у игрока.
+# Причина порта: все пять врагов h_house — patrol-строки ([ДАН Spawn/h_house.txt]:
+# loris ss_p, controller/controller_n/controller_w p_p, patrol_drone_1 sst_p), а
+# comparator_for отвечал None для patrol в зоне оружия («port decision» P1-17).
+# [ДИЗ] PatrolEnemyNode гейта не имеет: sub_59FD00 (выбор огневой клетки) не зовёт
+# sub_5B6130 вовсе; sub_5A13D0 (thinkPatrol) зовёт его на ходу обнаружения
+# (|P|thinkPatrol: я увидел врага! 0x696124), sub_5A00D0 (thinkAttack) — в блоке
+# phase==1 под |P|thinkAttack: выбираем лучшую точку и идем в нее (0x696318),
+# открывающемся КАЖДЫЙ ход.
+#
+# Карта-исход china_town, а не h_house: стартовые акты h_house сами ведут отряд на
+# china_town (_bartolomiu.act, см. kdr8_exit) и держат ввод репликами; у china_town
+# те же контролёры p_p с командой enemy ([ДАН Spawn/china_town.txt:25-27], mac15c/
+# eagle6 в руках). Игрока на голой china_town нет (вход с 0 героями), поэтому пара
+# «патрульный + цель» собирается из двух вражеских подкоманд: контролёр police
+# против солдата syndicate — тем же швом alignment, каким kdr7 сталкивал crusader
+# с police. Раскладка закреплена зерном; номера тел сняты с прогона и убивают
+# ПОСТОРОННИЙ гарнизон, чтобы ход стороны не съели чужие перестрелки (с ними
+# очередь до controller_w доходила дольше 2400 тиков).
+#
+# ЗЕЛЁНЫЙ исход — в ход врага есть walk_start тел #57 (controller_w пере-выбрал
+# огневую позицию и пошёл). КРАСНЫЙ (прежнее поведение): только TURNED/SHOT.
+
+launch -level china_town -rngseed 4242 -nointro
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+sandbox kill 1
+sandbox kill 2
+sandbox kill 3
+sandbox kill 4
+sandbox kill 27
+sandbox kill 28
+sandbox kill 34
+sandbox kill 35
+sandbox kill 36
+sandbox kill 37
+sandbox kill 38
+sandbox kill 39
+sandbox kill 40
+sandbox kill 41
+sandbox kill 42
+sandbox kill 43
+sandbox kill 45
+sandbox kill 46
+sandbox kill 47
+sandbox kill 48
+sandbox kill 49
+sandbox kill 50
+sandbox kill 51
+sandbox kill 52
+sandbox kill 53
+sandbox kill 54
+sandbox kill 55
+sandbox kill 56
+sandbox relation syndicate police enemy
+sandbox god soldier on
+sandbox teleport_near controller_w soldier
+end_turn
+wait until turn enemy timeout 600
+wait until trace has walk_start actor~controller_w timeout 2400
+expect trace has walk_start actor~controller_w
+dump trace tail 12
