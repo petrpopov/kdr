@@ -980,9 +980,14 @@ pub struct GameScene {
     ///
     /// Maintained by [`Self::memorize_sighted`] (append) and [`Self::observe_squad_sight`]
     /// (append + honest removals); per-scene for the same reason [`Self::ever_seen_hostiles`]
-    /// is. Bodies that stopped being hostile keep their slot until the next observation
-    /// pass prunes them — a sub-case of "hostility returned re-appends at the end", where
-    /// the original's removal-then-append is approximated, not copied.
+    /// is. Hostility regained returns the icon WITHOUT a fresh sighting — `sub_56C300` asks
+    /// only "not listed yet" and "hostile", no visibility term ([ДИЗ `0x56C3CA..0x56C3E3`]),
+    /// the relations observer adds on the up-event ([ДИЗ `sub_5738A0`: `0x5738FA` →
+    /// `0x57390C`]) and the form-ctor restore runs over matrix keys ([ДИЗ `sub_55DD70`:
+    /// `0x55DE32..0x55DE53`]) — so the pass keeps "ever seen ∩ hostile ∩ alive". The one
+    /// approximated corner is ordering: a down-and-up hostility flip INSIDE one observation
+    /// gap keeps the old slot, while the original's remove-then-append moved the icon to
+    /// the end.
     enemy_icon_roster: Vec<usize>,
     /// M7.1: `sub_557150`'s own seven-slot ring of side players, ticked EVERY FRAME from
     /// [`GpuScene::tick`] -- `crate::logic::turn_ring`'s module doc carries the driver's listing.
@@ -9213,8 +9218,15 @@ impl GameScene {
     /// * тело умерло/исчезло — ключи умершего с матрицы снимают `sub_5553C0`/`sub_555470`
     ///   ([ДИЗ sub_582180], [ДИЗ sub_5C6960]), значок снимает событие 2 → `sub_466260`;
     /// * тело перестало быть враждебным — [ДИЗ sub_5738A0: `sub_576130(entity) != 1` →
-    ///   `sub_56E6F0`]. Возврат враждебности возвращает значок при следующем наблюдении
-    ///   ([ДИЗ sub_5738A0 вверх → sub_56C300]).
+    ///   `sub_56E6F0`].
+    ///
+    /// Возврат враждебности значок ВОЗВРАЩАЕТ и БЕЗ повторной видимости: добавление
+    /// `sub_56C300` спрашивает только «ещё нет в списке» ([ДИЗ `0x56C3CA..0x56C3D1`]) и
+    /// «враждебна» ([ДИЗ `0x56C3DB..0x56C3E3`]), обработчик отношений добавляет СОБЫТИЕМ
+    /// вверх ([ДИЗ sub_5738A0: `0x5738FA` → `0x57390C`]), восстановление из ключей матрицы
+    /// ([ДИЗ sub_55DD70: `0x55DE32..0x55DE53`]) — тоже без видимости. Все три ветки
+    /// сходятся в «когда-то виденный ∩ враждебный ∩ живой», поэтому пополнение идёт по
+    /// [`Self::ever_seen_hostiles`] (≙ ключи матрицы), а не по одному `seen_now`.
     ///
     /// Потеря видимости значок НЕ снимает: формула значения ([ДИЗ sub_585720]) не содержит
     /// «виден сейчас», событию 2 неоткуда взяться на одной потере ЛОС.
@@ -9244,14 +9256,18 @@ impl GameScene {
             // Первая встреча — одно событие на оба потребителя: и память гейта хода
             // (KDR-92), и список значков (KDR-94).
             self.ever_seen_hostiles.extend(seen_now.iter().copied());
-            let roster = &self.enemy_icon_roster;
-            let mut fresh: Vec<usize> = seen_now
-                .into_iter()
-                .filter(|index| !roster.contains(index))
-                .collect();
-            fresh.sort_unstable();
-            self.enemy_icon_roster.extend(fresh);
         }
+        // Пополнение из ПАМЯТИ, а не из кадра: возврат враждебности (или глобальное
+        // включение {4,0}) возвращает значок и невидимому врагу — у всех трёх ветвей
+        // добавления оригинала слагаемого видимости нет (см. док выше).
+        let mut fresh: Vec<usize> = self
+            .ever_seen_hostiles
+            .iter()
+            .copied()
+            .filter(|index| hostile.contains(index) && !self.enemy_icon_roster.contains(index))
+            .collect();
+        fresh.sort_unstable();
+        self.enemy_icon_roster.extend(fresh);
         let dimmed: Vec<usize> = self
             .enemy_icon_roster
             .iter()
