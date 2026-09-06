@@ -1,0 +1,108 @@
+# KDR-99 — ПОВТОРНЫЕ окна реплики и торговли закрываются всеми штатными способами.
+#
+# Живой регресс владельца 2026-09-06: первый цикл открыть/закрыть работает, а ПОВТОРНЫЙ
+# разговор с Троллем оставляет окно, которое не закрывается ни кликом, ни Esc; повторная
+# торговля с Сам Ли — так же. Причина: со вторым разговором поднимается вопрос выдачи
+# «Вы желаете отдать предметы?» (задача квеста bring(money72,troll), кошелёк ≥ суммы) —
+# порт кормил его вводом ([Диз] sub_629330 -> sub_550A90, форма qqs_want_give_item),
+# но НЕ РИСОВАЛ: невидимая модальная форма съедала всё нажатое. Урок KDR-93: состояние
+# (`bring_question`) зелёное — окно всё равно могло отсутствовать в кадре, поэтому каждая
+# нога мерит НАРИСОВАННЫЙ кадр (`expect picture MessageBox/ask`) и только потом отвечает.
+#
+# Геометрия — проверенная KDR-87: улица 4938 <-> 5030 (пик у гекса Тролля на его месте
+# спрования уходит в крышу z=4.0, поэтому Тролль переносится на открытую улицу; то же
+# делали kdr87 с toru/doshi/samlee). Зерно закреплено: раскладка повторяется.
+#
+# Ноги:
+#   1. Тролль, разговор 1 (строка квеста) — открылось/закрылось Esc;
+#   2. Тролль, разговор ПОВТОРНЫЙ (строка remind) + вопрос выдачи money72 — вопрос
+#      ВИДЕН, «нет» (клавиша N), окно закрылось Esc;
+#   3. Сам Ли, торговля 1: строка квеста -> Esc -> прилавок -> Esc;
+#   4. Сам Ли, торговля ПОВТОРНАЯ с кошельком ≥ 500 (sandbox give_set): прилавок +
+#      вопрос выдачи money500 — вопрос ВИДЕН, «нет», прилавок закрылся Esc.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen none
+sandbox relation player police neutral
+sandbox freeze_ai on
+sandbox teleport street_trader 4938
+sandbox teleport troll 5030
+sandbox select street_trader
+press Space
+wait 30 ticks
+expect screen none
+
+# --- нога 1: первый разговор с Троллем, закрытие Esc -----------------------------------
+click body troll alt
+wait screen DialogScreen timeout 300
+press Escape
+expect screen none
+wait 30 ticks
+expect screen none
+
+# --- нога 2: ПОВТОРНЫЙ разговор — окно remind + вопрос выдачи ---------------------------
+click body troll alt
+wait screen DialogScreen timeout 300
+# Вопрос выдачи поднят (задача bring(money72,troll), кошелёк 100 >= 72) и ОБЯЗАН быть в кадре.
+wait until bring_question timeout 300
+expect picture MessageBox/ask count>=1
+# Ответ «нет» -- вопрос снят, окно реплики закрывается Esc, plain HUD вернулся.
+press N
+wait 30 ticks
+expect bring_question no
+press Escape
+expect screen none
+# Возобновлённый обход доводит сигнал: за отказом играет третья строка (troll_money_success).
+wait screen DialogScreen timeout 300
+press Escape
+expect screen none
+wait 30 ticks
+expect screen none
+
+# --- нога 3: торговля с Сам Ли, цикл 1 --------------------------------------------------
+sandbox teleport samlee 5030
+sandbox teleport troll 6923
+wait 10 ticks
+click body samlee alt
+wait screen DialogScreen timeout 300
+press Escape
+expect screen none
+wait 30 ticks
+expect screen none
+click body samlee alt
+wait screen TradeScreen timeout 600
+expect trade partner~samlee
+press Escape
+expect screen none
+# pre_success квеста Сам Ли доигрывает строкой «ноутбук» поверх закрытого прилавка.
+wait screen DialogScreen timeout 300
+press Escape
+expect screen none
+wait 30 ticks
+expect screen none
+
+# --- нога 4: ПОВТОРНАЯ торговля с кошельком >= 500 — прилавок + вопрос выдачи -----------
+sandbox give_set money500
+expect money >= 600
+click body samlee alt
+wait screen TradeScreen timeout 600
+expect trade partner~samlee
+# Вопрос money500 поднят (кошелёк 600 >= 500) и обязан быть ВИДЕН поверх прилавка.
+wait until bring_question timeout 300
+expect picture MessageBox/ask count>=1
+press N
+wait 30 ticks
+expect bring_question no
+# Строка «ноутбук» (pre_success) доигрывает ПОВЕРХ прилавка: её снимает Esc, а say-финиш
+# возвращает прилавок (вложенная модальность оригинала) -- прилавок закрывается вторым Esc.
+wait screen DialogScreen timeout 300
+press Escape
+expect screen TradeScreen
+press Escape
+expect screen none
+wait 30 ticks
+expect screen none
+expect consistent
