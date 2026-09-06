@@ -182,11 +182,14 @@ fn talk_to(scene: &mut GameScene, target: usize) {
 }
 
 /// Кампания живого примера (`crazy_mary_1` из `_mary.act`), перенос на `h_house`:
-/// `bring(k52, bartolomiu)`. Раздача предмета — тем же триггером, что выдаёт квест: в данных
+/// `bring(k52_normal, bartolomiu)`. Раздача предмета — тем же триггером, что выдаёт квест: в данных
 /// герой добывает предмет отдельным путём, а суть тракта «второй разговор» не меняет.
+/// ⭐ KDR-103: `give` зовётся именем НАБОРА `k52_normal` (`weapon (k52,standart_army_shell,10)`,
+/// `item_sets.txt:34`) — все give-имена живых актов суть имена наборов, одиночного имени таблицы
+/// оригинальный `give` не понимает ([ДИЗ 0x5C6E70 → 0x537C60: читатель один — item_sets.txt]).
 const CAMPAIGN: &str = "\
 counter bring_started = 0.
-strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & give(k52).
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & give(k52_normal).
 quest bring_me =
 \tdepends_on\t:\tbring_started = 1;
 \ttask\t\t:\tbring(k52_normal,bartolomiu);
@@ -220,7 +223,7 @@ fn a_yes_on_the_give_question_completes_the_bring_quest_in_the_same_conversation
     assert_eq!(
         carried_count(&scene, "k52"),
         1,
-        "`give(k52)` триггера выдачи обязан был положить предмет в инвентарь"
+        "`give(k52_normal)` триггера выдачи обязан был положить предмет в инвентарь"
     );
 
     // -- разговор 2: несём предмет, вопрос поднят, отвечаем «да» ---------------------------
@@ -384,7 +387,7 @@ fn a_resolved_bring_does_not_sweep_the_next_one_done() {
     let source = "\
 counter bring_c1 = 0.
 counter bring_c2 = 0.
-strigger t1 = on_talk(bartolomiu) & bring_c1 = 0 : inc(bring_c1) & give(k52).
+strigger t1 = on_talk(bartolomiu) & bring_c1 = 0 : inc(bring_c1) & give(k52_normal).
 strigger t2 = on_talk(bartolomiu) & bring_c2 = 0 : inc(bring_c2).
 quest q1 =
 \tdepends_on\t:\tbring_c1 = 1;
