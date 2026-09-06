@@ -8783,6 +8783,13 @@ impl GameScene {
         if let Some(pending) = self.recruit_question.as_mut() {
             pending.question.layout(width_px, height_px);
         }
+        // ⭐ KDR-99: вопрос выдачи «отдать предметы?» — ТА ЖЕ модальная форма `sub_550A90`, что
+        // у «выйти на уровень?» и вербовки (`sub_629330` показывает её внутри обхода подписчиков,
+        // `docs/audit/recon-bring-tract.md` §3), поэтому и раскладка у неё та же. Без этого он
+        // кормился вводом ([`Self::pump_bring_question`]) и оставался невидимым.
+        if let Some(pending) = self.bring_question.as_mut() {
+            pending.question.layout(width_px, height_px);
+        }
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width_px, height_px);
             hud.sync(&state);
@@ -9105,6 +9112,14 @@ impl GameScene {
         // ⭐ V1b: «Взять %s в команду?» — тот же слой. Одновременно с «выйти на уровень?» висеть не
         // может: вопрос вербовки задаётся из акта, а акт не крутится, пока идёт конец хода.
         if let Some(pending) = self.recruit_question.as_ref() {
+            pending.question.render_ui(&mut builder, clip);
+        }
+        // ⭐ KDR-99: «Вы желаете отдать предметы?» — тот же слой, и рисуется ПОСЛЕДНИМ из
+        // вопросов: он может сосуществовать с открытым окном реплики или прилавком (вопрос
+        // поднимает кадровая выдача ([`Self::pump_bring_deliveries`]), пока `SayAct` держит
+        // очередь), и у игрока должна быть возможность на него ответить. У оригинала форма
+        // видима ровно так же: `sub_550A90(qqs_want_give_item)` внутри `sub_629330`.
+        if let Some(pending) = self.bring_question.as_ref() {
             pending.question.render_ui(&mut builder, clip);
         }
         // ⭐ Блок B: САМЫМ ПОСЛЕДНИМ квадом кадра -- курсор в оригинале рисует не экран и не HUD,
@@ -10159,6 +10174,11 @@ impl GameScene {
             pending.question.layout(width, height);
         }
         if let Some(pending) = self.recruit_question.as_mut() {
+            pending.question.layout(width, height);
+        }
+        // ⭐ KDR-99: вопрос выдачи раскладывается вместе с остальными модальными формами —
+        // ввод ([`Self::pump_bring_question`]) попадает по кнопкам только после раскладки.
+        if let Some(pending) = self.bring_question.as_mut() {
             pending.question.layout(width, height);
         }
     }
@@ -50431,6 +50451,76 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-101, приёмка того же класса, что KDR-93: ключ ВИДЕН на полке рюкзака
+    /// НАРИСОВАННЫМ (иконка `equipment/picklock` в кадре листа) и КЛИКАЕТСЯ (встаёт на
+    /// курсор). Красный до правки: у [`crate::logic::Carried::Key`] не было ни футпринта
+    /// ([`crate::logic::slots::footprint`]), ни иконки ([`crate::logic::slot_view::icon_path`])
+    /// -- предмет уходил в overflow, картинки в кадре не было, кликать было нечего.
+    /// Ключ выдаётся швом `debug_give_set("picklock")` -- набору `picklock = key(picklock)`
+    /// из шипнутого `item_sets.txt` [ДАН].
+    #[test]
+    fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
+
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        scene.open_screen(crate::logic::screens::GameScreenState::None);
+
+        assert!(
+            scene.debug_give_set("picklock"),
+            "ключ выдан швом give_set (набор picklock из item_sets.txt)"
+        );
+        scene.debug_select(hacker);
+        scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+        let keys = scene.debug_interface_picture_keys();
+        assert!(
+            keys.iter().any(|key| key.contains("equipment/picklock")),
+            "иконки ключа нет в нарисованном кадре листа: {keys:?}"
+        );
+
+        let layout = scene
+            .inventory_layout()
+            .expect("экран открыт -- раскладка строится");
+        let backpack = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_BACKPACK")
+            .expect("S_BACKPACK в раскладке инвентаря");
+        let key = backpack
+            .items
+            .iter()
+            .find(|item| item.icon.contains("picklock"))
+            .expect("ключ стоит на полке рюкзака, а не в overflow");
+        // [ДАН equipment.txt: picklock 2×6] × ячейка 10 px [ДИЗ 0x486129] = 20×60.
+        assert_eq!(key.footprint, (2, 6), "бокс ключа -- его строка таблицы");
+        assert_eq!(
+            [key.rect[2] - key.rect[0], key.rect[3] - key.rect[1]],
+            [20, 60],
+            "прямоугольник полки -- бокс в пикселях"
+        );
+
+        // КЛИК по полке -- ключ на курсор, с полки исчезает (sub_5B0FB0-семья).
+        let [left, top, right, bottom] = key.rect;
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+        assert!(scene.held_item.is_some(), "ключ встал на курсор");
+        assert!(
+            !scene
+                .inventory_layout()
+                .expect("экран открыт")
+                .groups
+                .iter()
+                .any(|group| group
+                    .items
+                    .iter()
+                    .any(|item| item.icon.contains("picklock"))),
+            "ключ с полки ушёл на курсор"
+        );
+    }
+
     /// ⭐ KDR-100: выпавшие предметы РИСУЮТСЯ в 3D-мире. У оригинала запись реестра дропа
     /// (`sub_53DD60`) тем же жестом рождает `ScatteredItem` -- модель `Animations/skins/
     /// items/<item_model>.skin` на скелете `item.skel`, посаженную на «пол + 0.1»
@@ -50442,6 +50532,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// уходит в рендер этим кадром, поэтому проверка мерит кадр, а не реестр.
     #[test]
     fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
+
         let Some(mut scene) = real_level("china_town") else {
             return;
         };

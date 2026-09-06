@@ -1504,6 +1504,27 @@ pub fn footprint(item: &Carried, tables: &ItemTables) -> Option<(i32, i32)> {
     if matches!(item, Carried::Money(_)) {
         return Some((4, 2));
     }
+    // ⭐ KDR-101: ключ получает бокс СВОЕЙ строки `equipment.txt`. У оригинала запись ключа
+    // -- `KeyInfo` (класс 128 [ДИЗ sub_534D60 @ 0x534D60: `push 0x80` в общий init
+    // sub_535240, затем vtable 0x691ABC]), живёт в реестре записей по паре (класс, имя)
+    // [ДИЗ sub_52B060 @ 0x52B060: `sub_4FB390` = `[rec+0x14]` + strcmp имени из `[rec+8]`].
+    // Бокс полки -- пара ThingInfo+0x1C/+0x20 в ЯЧЕЙКАХ по 10 px: вид предмета (`SEItemView`,
+    // sub_4834C0) строит бокс `10*w × 10*h` и центрирует картинку 1:1 [ДИЗ sub_4834C0 @
+    // 0x4834C0: `(10*w - imgW)/2`; пара берётся из записи вещи [ДИЗ sub_5164E0 @ 0x5164E0:
+    // `return *(this+4)` -- запись из вещи; sub_516330 @ 0x516330: `return this + 28`]].
+    // Значения пары -- [ДАН] колонки `item_width`/`item_height` его же строки таблицы
+    // (имена колонок в exe: 0x691F88/0x691F94, их читает инициализатор индексов колонок
+    // sub_540CE0-семья): picklock 2×6, keylock/old_key/security_pass 3×2,
+    // passkey/samlee_key/electronic_key_1 2×2 -- все 25 `key()` имён скриптов строки имеют.
+    // ⚠️ Писателя пары +0x1C/+0x20 в ThingInfo корпусом не найдено (греп дизасма
+    // 0x515000-0x5A0000 пуст) -- решение стоит на [ДАН]-колонках таблицы; см.
+    // kdgame-kdr101.jsonl. Имени без строки отвечаем None -- бокс не выдумывается.
+    if let Carried::Key(name) = item {
+        return tables
+            .equipment
+            .get(name.as_str())
+            .map(|row| (row.common.item_width, row.common.item_height));
+    }
     let common = match (
         item.weapon(tables),
         item.ammo(tables),
@@ -1543,6 +1564,43 @@ S_HANDS\t430\t220\t16\t4\t1\t1\t0\tpictures/interface/InventoryScreen/hands_s.tg
             footprint(&Carried::Money(Some(1000)), &tables),
             Some((4, 2)),
             "money(1000) обязана стоять на полке окна, а не уходить в overflow"
+        );
+    }
+
+    /// ⭐ KDR-101: ключ получает бокс СВОЕЙ строки `equipment.txt`. [ДАН] у ключей он
+    /// разный (picklock 2×6 против passkey 2×2 -- те же числа, что в шипнутой таблице),
+    /// одной константой на весь класс его не поставить. Имени без строки бокс не
+    /// выдумывается -- как у любого предмета, которого таблица не знает.
+    #[test]
+    fn key_footprint_is_its_own_equipment_row() {
+        use crate::logic::items::EquipmentInfo;
+
+        let mut tables = ItemTables::default();
+        let mut picklock = EquipmentInfo::default();
+        picklock.common.sys_name = "picklock".to_owned();
+        picklock.common.item_width = 2;
+        picklock.common.item_height = 6;
+        tables.equipment.insert("picklock".to_owned(), picklock);
+        let mut passkey = EquipmentInfo::default();
+        passkey.common.sys_name = "passkey".to_owned();
+        passkey.common.item_width = 2;
+        passkey.common.item_height = 2;
+        tables.equipment.insert("passkey".to_owned(), passkey);
+
+        assert_eq!(
+            footprint(&Carried::Key("picklock".to_owned()), &tables),
+            Some((2, 6)),
+            "футпринт ключа -- item_width×item_height его строки equipment.txt"
+        );
+        assert_eq!(
+            footprint(&Carried::Key("passkey".to_owned()), &tables),
+            Some((2, 2)),
+            "другой ключ -- другой бокс: одной константой класс не покрыть"
+        );
+        assert_eq!(
+            footprint(&Carried::Key("нет такого".to_owned()), &tables),
+            None,
+            "имени без строки таблицы бокс не выдумывается"
         );
     }
 
