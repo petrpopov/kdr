@@ -747,7 +747,8 @@ impl SkinPass {
                 Some((existing, _)) if Arc::ptr_eq(existing, kind) => continue,
                 _ => self.build_scatter_kind(device, queue, kind),
             };
-            self.scatter_kinds.insert(kind.key.clone(), (kind.clone(), built));
+            self.scatter_kinds
+                .insert(kind.key.clone(), (kind.clone(), built));
         }
         let mut scatter_items = Vec::with_capacity(items.len());
         for item in items {

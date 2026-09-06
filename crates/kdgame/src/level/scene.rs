@@ -1443,8 +1443,7 @@ pub struct GameScene {
     /// ⭐ KDR-100: разрешённые виды лежащих предметов по ключу скина. `None` -- «не открылся
     /// даже What_is» (диагностика дана один раз на ключ); кэш живёт на сцене, чтобы вид
     /// грузился один раз, как скин у оригинала грузится один раз на предмет.
-    scattered_kinds:
-        BTreeMap<String, Option<std::sync::Arc<super::gpu::ScatteredItemKind>>>,
+    scattered_kinds: BTreeMap<String, Option<std::sync::Arc<super::gpu::ScatteredItemKind>>>,
     /// ⭐ **`R4b`: дом трупа** — всё, что от погибшего тела осталось после того, как `R4c` сняла его
     /// запись из общего списка.
     ///
@@ -5244,7 +5243,10 @@ impl GameScene {
             .collect();
         // 4. Виды, ещё не разрешённые на GPU-вход: грузятся лениво, один раз на ключ;
         // промах (файла нет и What_is не открылся) кэшируется тоже — диагностика один раз.
-        let mut unique = primaries.iter().map(|(_, key)| key.clone()).collect::<Vec<_>>();
+        let mut unique = primaries
+            .iter()
+            .map(|(_, key)| key.clone())
+            .collect::<Vec<_>>();
         unique.sort();
         unique.dedup();
         for key in &unique {
@@ -28126,22 +28128,19 @@ fn scattered_skin_path(item: &carried::Carried, tables: &ItemTables) -> Option<S
         carried::Carried::Weapon { weapon, .. } => {
             tables.weapons.get(weapon).map(|w| &w.common.item_model)
         }
-        carried::Carried::Ammo { ammo, .. } => tables
-            .ammunition
-            .get(ammo)
-            .map(|a| &a.common.item_model),
-        carried::Carried::Grenade(name) => {
-            tables.grenades.get(name).map(|g| &g.common.item_model)
+        carried::Carried::Ammo { ammo, .. } => {
+            tables.ammunition.get(ammo).map(|a| &a.common.item_model)
         }
+        carried::Carried::Grenade(name) => tables.grenades.get(name).map(|g| &g.common.item_model),
         carried::Carried::Armor(name) => tables.armors.get(name).map(|a| &a.common.item_model),
         carried::Carried::Key(name)
         | carried::Carried::Implant(name)
         | carried::Carried::Camera(name)
         | carried::Carried::Shield(name)
         | carried::Carried::Scanner(name)
-        | carried::Carried::Medikit { equipment: name, .. } => {
-            tables.equipment.get(name).map(|e| &e.common.item_model)
-        }
+        | carried::Carried::Medikit {
+            equipment: name, ..
+        } => tables.equipment.get(name).map(|e| &e.common.item_model),
         // Денег и записок в пяти таблицах предметов нет -- скином будет `What_is`.
         carried::Carried::Money(_) | carried::Carried::Info { .. } => None,
     }?;
@@ -28167,12 +28166,9 @@ fn resolve_scattered_kind(
         skin_logical: &str,
         key: &str,
     ) -> Option<super::gpu::ScatteredItemKind> {
-        let units_shader = ShaderFile::parse_bytes(
-            &assets
-                .environment_shader_bytes(UNITS_SHADER_PATH)
-                .ok()?,
-        )
-        .ok()?;
+        let units_shader =
+            ShaderFile::parse_bytes(&assets.environment_shader_bytes(UNITS_SHADER_PATH).ok()?)
+                .ok()?;
         let skin_bytes = assets.asset_bytes(skin_logical).ok()?;
         let skin = Skin::parse(skin_logical, &skin_bytes).ok()?;
         let mesh = SkinMesh::build(&skin).ok()?;
@@ -28210,9 +28206,8 @@ fn resolve_scattered_kind(
     }
     // Промах `item_model`-скина -- НЕ «предмета нет», а «скин What_is» (см. доку).
     // Ключ вида -- путь, КОТОРЫЙ ЗАГРУЗИЛСЯ, чтобы все промахи делили один What_is.
-    let loaded = build(assets, primary, primary).or_else(|| {
-        build(assets, WHAT_IS_SKIN_KEY, WHAT_IS_SKIN_KEY)
-    })?;
+    let loaded = build(assets, primary, primary)
+        .or_else(|| build(assets, WHAT_IS_SKIN_KEY, WHAT_IS_SKIN_KEY))?;
     Some(Arc::new(loaded))
 }
 
@@ -50485,13 +50480,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // (`[ДИЗ 0x40F5B5..0x40F5CA]`); x/y -- тот самый разброс ±0.45.
         let drops = scene.debug_world_drops();
         for item in &drawn {
-            let laid = drops
-                .iter()
-                .any(|(_, ground)| {
-                    (ground.position[0] - item.position[0]).abs() < 1e-4
-                        && (ground.position[1] - item.position[1]).abs() < 1e-4
-                        && (item.position[2] - (ground.position[2] + 0.1)).abs() < 1e-4
-                });
+            let laid = drops.iter().any(|(_, ground)| {
+                (ground.position[0] - item.position[0]).abs() < 1e-4
+                    && (ground.position[1] - item.position[1]).abs() < 1e-4
+                    && (item.position[2] - (ground.position[2] + 0.1)).abs() < 1e-4
+            });
             assert!(
                 laid,
                 "модель {item:?} не стоит ни на одной записи дропа (пол + 0.1)"
