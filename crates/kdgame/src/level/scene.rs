@@ -963,6 +963,27 @@ pub struct GameScene {
     /// `sub_52BB60` — "the player team sees what any of its members sees"), while AI
     /// walkers hold rows of their own; the AI's sightings are not this set's business.
     ever_seen_hostiles: std::collections::HashSet<usize>,
+    /// ⭐ KDR-94: the spotted-enemy ICON LIST as ORDER — the port's rendition of the
+    /// original's linked list on the game form, `GameScreen+148` ([ДИЗ] ctor `sub_55DD70`
+    /// restores it from all visibility-matrix keys; `sub_464BE0` APPENDS a new icon and
+    /// stamps `"%d", len+1` as its on-screen number; `sub_466260` removes a node and
+    /// re-lays the grid; `sub_4646D0` clears it). The order is the spotting order, and it
+    /// is what makes Ctrl+digit stable ("jump to the N-th SPOTTED enemy", `sub_56B830`).
+    ///
+    /// The original's own dimming rules, each proven: an icon is REMOVED when the enemy
+    /// dies/disappears (the matrix drops the dead body's keys — [ДИЗ sub_582180 →
+    /// sub_5553C0/sub_555470], [ДИЗ sub_5C6960]) or stops being hostile ([ДИЗ
+    /// `sub_5738A0`: `sub_576130(entity) != 1` → `sub_56E6F0`); losing LINE OF SIGHT does
+    /// NOT remove it — the cell value ([ДИЗ `sub_585720`]) has no "visible right now"
+    /// term at all, so the "target lost" event cannot fire on a mere LOS break, and the
+    /// owner's nn.log defect («счёт до одного») never happens in the original.
+    ///
+    /// Maintained by [`Self::memorize_sighted`] (append) and [`Self::observe_squad_sight`]
+    /// (append + honest removals); per-scene for the same reason [`Self::ever_seen_hostiles`]
+    /// is. Bodies that stopped being hostile keep their slot until the next observation
+    /// pass prunes them — a sub-case of "hostility returned re-appends at the end", where
+    /// the original's removal-then-append is approximated, not copied.
+    enemy_icon_roster: Vec<usize>,
     /// M7.1: `sub_557150`'s own seven-slot ring of side players, ticked EVERY FRAME from
     /// [`GpuScene::tick`] -- `crate::logic::turn_ring`'s module doc carries the driver's listing.
     /// Replaces M5.6's discrete `crate::logic::turn::TurnManager::advance_turn`: a side no longer
@@ -4312,6 +4333,10 @@ impl GameScene {
             // ⭐ KDR-92: пусто на каждую загрузку уровня — оригинал сбрасывает память
             // «видели» ровно там же (`sub_555550` из `sub_50E610`).
             ever_seen_hostiles: std::collections::HashSet::new(),
+            // ⭐ KDR-94: список значков пуст на каждую загрузку уровня — у оригинала его
+            // чистит событие спавнера 4 (`sub_5705C0` → `sub_4646D0`), а восстанавливает
+            // ctor формы из ключей матрицы (`sub_55DD70`), которые там же сброшены.
+            enemy_icon_roster: Vec::new(),
             turn_ring: Self::seat_registered_sides(),
             item_tables,
             item_sets,
@@ -9135,20 +9160,106 @@ impl GameScene {
     ///   `0x51F950` → событие `11` → `sub_570CE0`). Признаком «взломана» это быть не может:
     ///   не-взломанных в списке нет по построению, и флаг был бы константой.
     ///
-    /// ⚠️ **Подсветка врага и его наличие в списке — РАЗНЫЕ условия.** Иконка появляется, пока
-    /// врага видит хоть кто-то из отряда, а жёлтой рамкой обводится, только пока его видит именно
-    /// [`Self::selected`].
+    /// ⚠️ **Подсветка врага и его наличие в списке — РАЗНЫЕ условия.** Наличие в списке
+    /// держится с момента первого замечания до смерти/смены враждебности (KDR-94,
+    /// [`Self::enemy_icon_roster`]), а жёлтой рамкой значок обводится, только когда врага
+    /// видит именно [`Self::selected`] сейчас.
     ///
     /// ⛔ Мёртвые тела исключены из ОБОИХ списков — это решение порта, а не находка: ни один из
     /// двух разобранных критериев про смерть не говорит, но оригинал ведёт списки по СОБЫТИЯМ
-    /// (спавн/деспавн), а порт пересобирает их перебором и иначе оставил бы иконку на трупе.
+    /// (спавн/деспавн), а порт техники пересобирает перебором и иначе оставил бы иконку на трупе.
+    /// Для ВРАГОВ с KDR-94 так больше не считается: колонка строится из
+    /// [`Self::enemy_icon_roster`] — списка-состояния, который живёт событиями замечания
+    /// ([`Self::memorize_sighted`], [`Self::observe_squad_sight`]) и сам вычитает мёртвых и
+    /// невраждебных; фильтр ниже — страховка кадра (в оригинале мёртвый не попал бы в кадр,
+    /// потому что ctor-восстановление `sub_55DD70` идёт по ключам матрицы, а ключи умершего
+    /// снимают `sub_5553C0`/`sub_555470`).
     ///
     /// ⛔ **Расхождение, записанное в `oracle/KNOWN_DIVERGENCES.md`**: у порта нет событийной
     /// модели видимости — [`Self::visible_bodies`] считается заново на каждый вызов, кеша и тумана
-    /// войны нет. ⇒ этот метод пересобирает оба списка КАЖДЫЙ КАДР, оригинал — по событию (вход и
-    /// выход из поля зрения, смена отношений, спавн). Поведение то же, стоимость выше. Для
-    /// техники расхождение сильнее, чем «дороже»: оригинал ведёт СПИСОК (см. модульный
+    /// войны нет. Для колонки врагов расхождение УСТРАНЕНО (KDR-94): список значков держится
+    /// между кадрами по правилам оригинала, теряется только видимость — значок остаётся. Для
+    /// ТЕХНИКИ расхождение прежнее и более сильное: оригинал ведёт СПИСОК (см. модульный
     /// докомментарий [`crate::level::enemy_icons`]), порт — предикат. Следствия названы там же.
+    /// Подсветка `seen_by_selected` — живая видимость выбранного, тогда как оригинал читает
+    /// ячейку строки выделенного (тот же ленивый кэш, [ДИЗ sub_56EF20]); у порта нет
+    /// пофайловых строк тумана, расхождение записано там же.
+    /// ⭐ KDR-94: дописать замеченных врагов в список значков ([`Self::enemy_icon_roster`])
+    /// — порт-эквивалент события «цель появилась» командного спектатора ([ДИЗ sub_570650:
+    /// код 1 → sub_56C300]) с его двумя условиями: «ещё нет в списке» (sub_465100) и
+    /// «враждебна» (sub_576130; враждебность здесь гарантирована — все точки входа
+    /// передают только что увиденных врагов). Порядок = порядок замечания, номер на
+    /// значке — порядковый в списке ([ДИЗ sub_464BE0: `sprintf("%d", len+1)`]).
+    ///
+    /// Несколько появившихся одним кадром дописываются сортировкой номеров тел —
+    /// единственный детерминированный порядок для группового события: в оригинале
+    /// события приходят по одному, порядок задавала бы шина.
+    fn memorize_sighted(&mut self, sighted: impl IntoIterator<Item = usize>) {
+        for index in sighted {
+            if !self.enemy_icon_roster.contains(&index) {
+                self.enemy_icon_roster.push(index);
+            }
+        }
+    }
+
+    /// ⭐ KDR-94: кадровое наблюдение «что отряд видит» — держит список значков и память
+    /// «уже видели» ([`Self::ever_seen_hostiles`]) в согласии с видимой картиной БЕЗ
+    /// ходьбы: враг, вошедший в поле зрения отряда сам (патруль), замечается так же, как
+    /// замеченный на маршруте — в оригинале оба случая стреляют одним событием
+    /// «ячейка стала 1» ([ДИЗ sub_5853B0: события 1/2 только при смене значения], ключ
+    /// цели вставляется при первой встрече, `sub_554FE0`).
+    ///
+    /// Вычитание из списка — только честные гашения оригинала:
+    /// * тело умерло/исчезло — ключи умершего с матрицы снимают `sub_5553C0`/`sub_555470`
+    ///   ([ДИЗ sub_582180], [ДИЗ sub_5C6960]), значок снимает событие 2 → `sub_466260`;
+    /// * тело перестало быть враждебным — [ДИЗ sub_5738A0: `sub_576130(entity) != 1` →
+    ///   `sub_56E6F0`].
+    /// Потеря видимости значок НЕ снимает: формула значения ([ДИЗ sub_585720]) не содержит
+    /// «виден сейчас», событию 2 неоткуда взяться на одной потере ЛОС.
+    ///
+    /// Зовётся из [`Self::tick`] раз в кадр; стоимость — один проход видимости отряда,
+    /// тот же вопрос, который [`Self::icon_frame`] и так задаёт на отрисовке.
+    fn observe_squad_sight(&mut self) {
+        let hostile: HashSet<usize> = self
+            .bodies()
+            .map(|(index, _)| index)
+            .filter(|index| self.is_hostile_to_player(*index))
+            .collect();
+        let mut seen_now: HashSet<usize> = HashSet::new();
+        if !hostile.is_empty() {
+            for (index, _) in self
+                .bodies()
+                .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+            {
+                if let Some(targets) =
+                    self.visible_bodies_matching(index, |other| hostile.contains(&other))
+                {
+                    seen_now.extend(targets);
+                }
+            }
+        }
+        if !seen_now.is_empty() {
+            // Первая встреча — одно событие на оба потребителя: и память гейта хода
+            // (KDR-92), и список значков (KDR-94).
+            self.ever_seen_hostiles.extend(seen_now.iter().copied());
+            let roster = &self.enemy_icon_roster;
+            let mut fresh: Vec<usize> = seen_now
+                .into_iter()
+                .filter(|index| !roster.contains(index))
+                .collect();
+            fresh.sort_unstable();
+            self.enemy_icon_roster.extend(fresh);
+        }
+        let dimmed: Vec<usize> = self
+            .enemy_icon_roster
+            .iter()
+            .copied()
+            .filter(|index| self.is_gone(*index) || !self.is_hostile_to_player(*index))
+            .collect();
+        self.enemy_icon_roster
+            .retain(|index| !dimmed.contains(index));
+    }
+
     #[must_use]
     fn icon_frame(&self, width: i32, height: i32) -> crate::level::enemy_icons::IconFrame {
         use crate::level::enemy_icons as icons;
@@ -9195,15 +9306,33 @@ impl GameScene {
             })
             .map(|list| list.into_iter().collect())
             .unwrap_or_default();
-        let enemies: Vec<icons::EnemyEntry> = self
-            .bodies()
-            .filter(|(index, _)| seen_by_squad.contains(index))
-            .map(|(index, placement)| icons::EnemyEntry {
-                body: index,
-                seen_by_selected: seen_by_selected.contains(&index),
-                name: placement.sys_name.clone(),
-            })
-            .collect();
+        let enemies: Vec<icons::EnemyEntry> = {
+            // ⭐ KDR-94: список-СОСТОЯНИЕ ([`Self::enemy_icon_roster`], ≙ форма +148):
+            // порядок = порядок замечания (`sub_464BE0` дописывает в конец, номер на
+            // значке — порядковый), значок держится без текущей видимости — значение
+            // ячейки ([ДИЗ sub_585720]) «виден сейчас» не спрашивает. «Виден сейчас, но
+            // ещё не в списке» добавляется в хвост: в оригинале значок ставится событием
+            // в момент появления (`sub_570650` код 1), кадр ждать тика не обязан.
+            let mut order: Vec<usize> = self.enemy_icon_roster.clone();
+            let mut fresh: Vec<usize> = seen_by_squad
+                .iter()
+                .copied()
+                .filter(|index| !order.contains(index))
+                .collect();
+            fresh.sort_unstable();
+            order.extend(fresh);
+            order
+                .into_iter()
+                // Честные гашения ([ДИЗ sub_5738A0], [ДИЗ sub_5C6960]): умер/исчез или
+                // перестал быть враждебным — значка в кадре нет.
+                .filter(|index| !self.is_gone(*index) && hostile.contains(index))
+                .map(|index| icons::EnemyEntry {
+                    body: index,
+                    seen_by_selected: seen_by_selected.contains(&index),
+                    name: self.body(index).sys_name.clone(),
+                })
+                .collect()
+        };
         let vehicles: Vec<icons::HackEntry> = self
             .bodies()
             .filter(|(index, placement)| {
@@ -12436,6 +12565,9 @@ impl GameScene {
                 .collect();
             if placement.team == squad::PLAYER_TEAM {
                 self.ever_seen_hostiles.extend(known.iter().copied());
+                // ⭐ KDR-94: то же событие первой встречи держит список значков формы
+                // (+148) — [`Self::memorize_sighted`].
+                self.memorize_sighted(known.iter().copied());
                 known.extend(self.ever_seen_hostiles.iter().copied());
             }
             known
@@ -12683,6 +12815,9 @@ impl GameScene {
             .is_some_and(|p| p.team == squad::PLAYER_TEAM)
         {
             self.ever_seen_hostiles.insert(enemy);
+            // ⭐ KDR-94: значок замеченного врага ставится ЭТИМ ЖЕ событием
+            // ([ДИЗ sub_570650: код 1 → sub_56C300]), а не пересборкой кадра.
+            self.memorize_sighted([enemy]);
         }
         self.interrupt_walk_at_hex(walker, enemy, live_hex);
     }
@@ -31684,6 +31819,11 @@ impl GpuScene for GameScene {
         // reason the other two are: in the original all three sit in the node's slot `+0x10` and
         // `sub_5B8750` ticks whatever is there, once per frame, without caring which class it is.
         self.advance_active_shot(dt.as_secs_f32());
+        // ⭐ KDR-94: событийная жизнь списка значков замеченных врагов — пополнение
+        // («враг вошёл в поле зрения отряда сам, без ходьбы») и честные вычитания
+        // (смерть/исчезновение, потеря враждебности). После тика активностей: замеченным
+        // считается тот, кто виден УЖЕ ЭТОГО кадра.
+        self.observe_squad_sight();
         // ⭐ Блок E ≙ `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`), which `Cameraman` ticks
         // with slot 1 every frame: while a watched activity runs, re-issue `LookAt(body + z 1.0,
         // 0.2)` once every 0.2 s. AFTER the three activity ticks, so it aims at where the body got
