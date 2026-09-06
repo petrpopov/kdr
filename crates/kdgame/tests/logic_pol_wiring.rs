@@ -1046,8 +1046,14 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
         );
     }
     assert_eq!(
-        after.iter().filter(|thing| thing.starts_with("info ")).count(),
-        before.iter().filter(|thing| thing.starts_with("info ")).count(),
+        after
+            .iter()
+            .filter(|thing| thing.starts_with("info "))
+            .count(),
+        before
+            .iter()
+            .filter(|thing| thing.starts_with("info "))
+            .count(),
         "give(info-набора) не меняет инвентарь"
     );
 
