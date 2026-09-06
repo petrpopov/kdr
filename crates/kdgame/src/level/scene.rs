@@ -1428,10 +1428,23 @@ pub struct GameScene {
     /// [`Self::bodies`] -- but the loot has to leave the body, and a registry keyed
     /// by its own index is exactly how the original stores it.
     ///
-    /// ⚠️ **Nothing picks an item back up, and nothing DRAWS one.** `WorldDrops::take` exists and is
-    /// the original's own "pick it up" seam; this port has no inventory screen and no ground-item
-    /// model, so what a drop produces today is a registry entry and a log line.
+    /// ⚠️ **Nothing picks an item back up.** `WorldDrops::take` exists and is the original's own
+    /// "pick it up" seam; this port has no inventory screen, so what a drop produces today is a
+    /// registry entry and a log line.
+    /// ⭐ KDR-100: рисовать дроп СТАЛО -- модели лежащих предметов строит
+    /// [`Self::scattered_item_frame`] из этого реестра (у оригинала запись и модель тоже
+    /// рождаются одним жестом, `[ДИЗ 0x53DD60]`).
     world_drops: crate::logic::death::WorldDrops<carried::Carried>,
+    /// ⭐ KDR-100: случайные угол и масштаб каждой лежащей вещи, по одному броску на предмет
+    /// (`[ДИЗ 0x40F5CF..0x40F604]`). Ключ -- номер записи реестра; записи, которых больше нет,
+    /// выгляд вместе с моделью (`sub_545B60` -> `sub_401720`), что и делает
+    /// [`Self::scattered_item_frame`]'s `retain`.
+    scattered_looks: BTreeMap<usize, ScatteredLook>,
+    /// ⭐ KDR-100: разрешённые виды лежащих предметов по ключу скина. `None` -- «не открылся
+    /// даже What_is» (диагностика дана один раз на ключ); кэш живёт на сцене, чтобы вид
+    /// грузился один раз, как скин у оригинала грузится один раз на предмет.
+    scattered_kinds:
+        BTreeMap<String, Option<std::sync::Arc<super::gpu::ScatteredItemKind>>>,
     /// ⭐ **`R4b`: дом трупа** — всё, что от погибшего тела осталось после того, как `R4c` сняла его
     /// запись из общего списка.
     ///
@@ -4509,6 +4522,9 @@ impl GameScene {
             combat_mode_override: None,
             last_shot_from_rear: None,
             world_drops: crate::logic::death::WorldDrops::new(),
+            // ⭐ KDR-100: ни одного лежащего предмета при загрузке -- ни видов, ни бросков.
+            scattered_looks: BTreeMap::new(),
+            scattered_kinds: BTreeMap::new(),
             // ⭐ `R4b`: на свежей карте трупов нет. Дом живёт ровно одну карту, как и сама сцена.
             corpses: crate::logic::death::Corpses::new(),
             // M8 block 8: the mode bit starts DOWN -- `GameForm`'s own `+40` is zeroed by its
@@ -5140,6 +5156,123 @@ impl GameScene {
             }
         }
         pushes
+    }
+
+    /// ⭐ KDR-100 диагностический шов: модели лежащих предметов, нарисованные ЭТИМ кадром.
+    /// Строит ТОТ ЖЕ список, что уходит в рендер ([`Self::scattered_item_frame`]), тем же
+    /// приёмом «шов строит кадр», что у [`Self::debug_interface_picture_keys`] (KDR-93):
+    /// проверка мерит нарисованный слой, а не реестр.
+    pub fn debug_scattered_items(&mut self) -> Vec<super::gpu::ScatteredItemDraw> {
+        self.scattered_item_frame().1
+    }
+
+    /// ⭐ KDR-100: модели лежащих предметов ЭТОГО кадра — список для
+    /// [`super::gpu::GpuLevel::set_scattered_items`] и источник [`Self::debug_scattered_items`].
+    ///
+    /// # Откуда зовётся
+    ///
+    /// [`Self::render`], каждый кадр, до `&mut self.gpu` (тот же порядок, что у дверей и
+    /// событийных эффектов); список пушится целиком КАЖДЫЙ кадр, так что пересборка уровня
+    /// его не теряет.
+    ///
+    /// # Как устроено (разведка `docs/audit/2026-09-06-kdr100-scattered-items-render.md`)
+    ///
+    /// `[ДИЗ 0x53DD60]`: запись реестра дропа и модель рождаются ОДНИМ жестом —
+    /// `sub_546160` создаёт `ScatteredItem` рядом с записью, `[ДИЗ 0x545B60]`/`sub_401720`:
+    /// подъём стирает модель вместе с записью. Здесь то же отношение «реестр — хозяин»:
+    /// список строится обходом [`Self::world_drops`], выгляд снятых записей больше нет.
+    ///
+    /// `[ДИЗ 0x40F350..0x40F632]`: ScatteredItem несёт позицию (z = земля + 0.1,
+    /// `sub_40E580` + `[0x682D40]`), случайный поворот `rand01()*100` (`[0x682AC4]`) и
+    /// случайный масштаб `1.0 + rand01()` (`[0x68210C]`). Броски делаются ОДИН раз на предмет
+    /// (при первом рисовании записи — `[ВЫВ]` решение порта: у оригинала те же формулы в
+    /// конструкторе; значения случайны и не совпадают бросок в бросок в любом случае).
+    fn scattered_item_frame(
+        &mut self,
+    ) -> (
+        Vec<std::sync::Arc<super::gpu::ScatteredItemKind>>,
+        Vec<super::gpu::ScatteredItemDraw>,
+    ) {
+        // 1. Записи, которых больше нет (подъём, `take_from_ground`), выгляд с собой уносят —
+        // как `sub_545B60` -> `sub_401720` у оригинала.
+        self.scattered_looks
+            .retain(|index, _| self.world_drops.get(*index).is_some());
+        // 2. Свежим записям — их случайные угол и масштаб, по одному броску на предмет.
+        let fresh: Vec<usize> = self
+            .world_drops
+            .iter()
+            .map(|(index, _)| index)
+            .filter(|index| !self.scattered_looks.contains_key(index))
+            .collect();
+        for index in fresh {
+            let rotation_degrees = self.rng.next_f32() * SCATTERED_ROTATION_DEGREES;
+            let scale = 1.0 + self.rng.next_f32();
+            self.scattered_looks.insert(
+                index,
+                ScatteredLook {
+                    rotation_degrees,
+                    scale,
+                },
+            );
+        }
+        // 3. Ключ скина каждой записи: `item_model` её табличной строки — то самое
+        // `ThingInfo+0x58`, которое оригинал кладёт в имя скина (`sub_537C50`,
+        // `[ДИЗ 0x40F350]` + `[ДИЗ 0x537C50]`); у записей без таблицы (деньги, записки)
+        // имени нет — сразу fallback `What_is`.
+        let primaries: Vec<(usize, String)> = self
+            .world_drops
+            .iter()
+            .map(|(index, ground)| {
+                (
+                    index,
+                    scattered_skin_path(&ground.item, &self.item_tables)
+                        .unwrap_or_else(|| WHAT_IS_SKIN_KEY.to_owned()),
+                )
+            })
+            .collect();
+        // 4. Виды, ещё не разрешённые на GPU-вход: грузятся лениво, один раз на ключ;
+        // промах (файла нет и What_is не открылся) кэшируется тоже — диагностика один раз.
+        let mut unique = primaries.iter().map(|(_, key)| key.clone()).collect::<Vec<_>>();
+        unique.sort();
+        unique.dedup();
+        for key in &unique {
+            if self.scattered_kinds.contains_key(key) {
+                continue;
+            }
+            let kind = resolve_scattered_kind(&self.assets, key);
+            if kind.is_none() {
+                eprintln!("kdr scattered item: skin {key:?} не загрузился -- предмет без модели");
+            }
+            self.scattered_kinds.insert(key.clone(), kind);
+        }
+        // 5. Сам список: позиция записи (z на «пол + 0.1»), угол и масштаб из вида записи.
+        let mut kinds: Vec<std::sync::Arc<super::gpu::ScatteredItemKind>> = Vec::new();
+        let mut items = Vec::with_capacity(primaries.len());
+        for (index, primary) in &primaries {
+            let Some(kind) = self.scattered_kinds.get(primary).and_then(Option::as_ref) else {
+                continue;
+            };
+            if !kinds.iter().any(|seen| Arc::ptr_eq(seen, kind)) {
+                kinds.push(kind.clone());
+            }
+            let Some(look) = self.scattered_looks.get(index) else {
+                continue;
+            };
+            let Some(ground) = self.world_drops.get(*index) else {
+                continue;
+            };
+            items.push(super::gpu::ScatteredItemDraw {
+                kind: kind.key.clone(),
+                position: [
+                    ground.position[0],
+                    ground.position[1],
+                    ground.position[2] + SCATTERED_GROUND_LIFT,
+                ],
+                rotation_degrees: look.rotation_degrees,
+                scale: look.scale,
+            });
+        }
+        (kinds, items)
     }
 
     /// Test/capture seam: the pixel size of a loaded interface picture, or `None` if the resources
@@ -27947,6 +28080,130 @@ fn load_skybox(
 /// level it stands on, same reasoning as [`EFFECT_SHADER_PATH`].
 const UNITS_SHADER_PATH: &str = "shaders.sys/units.shader";
 
+/// ⭐ KDR-100: случайный поворот лежащего предмета, градусы — `[0x682AC4] = 100.0`
+/// (`[ДИЗ 0x40F5DC]` `mulss xmm0, [0x682ac4]` между `call sub_4FAB30` и записью `+0x14`).
+const SCATTERED_ROTATION_DEGREES: f32 = 100.0;
+
+/// ⭐ KDR-100: на сколько предмет посажен над землёй — `[0x682D40] = 0.1`
+/// (`[ДИЗ 0x40F5C2]` `addss xmm0, [0x682d40]` между `call sub_40E580` и записью `+0x10`).
+const SCATTERED_GROUND_LIFT: f32 = 0.1;
+
+/// ⭐ KDR-100: случайный облик одной лежащей вещи — поворот и масштаб из её
+/// `ScatteredItem` (`+0x14`/`+0x18`, `[ДИЗ 0x40F350..0x40F632]`). Бросаются один раз на
+/// запись реестра и живут, пока запись жива.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ScatteredLook {
+    rotation_degrees: f32,
+    scale: f32,
+}
+
+/// ⭐ KDR-100: fallback-скин лежащего предмета — `What_is.skin`. У оригинала это второй
+/// вызов `sub_43BF40` в `ScatteredItem::ctor` при промахе первого (`[ДИЗ 0x40F4CE..0x40F4F9]`,
+/// префикс `unk_70BE38 = "Animations/skins/items/"` — `[ДИЗ 0x6793F0]`); файл существует
+/// в обоих деревьях поставки (`Animations/Skins/items/What_is.SKIN`, `[ДАН]`).
+const WHAT_IS_SKIN_KEY: &str = "animations/skins/items/what_is.skin";
+
+/// Скин ЛЕЖАЩЕГО предмета по его табличной записи: `item_model` — ровно то поле
+/// (`ThingInfo+0x58`, геттер `sub_537C50`), которое оригинал подставляет в имя скина
+/// `Animations/skins/items/<item_model>.skin` (`[ДИЗ 0x40F350..0x40F4F9]`; колонка есть во
+/// всех пяти таблицах предметов, `[ДАН]`). `None` — записи в таблицах нет вовсе (деньги,
+/// записки): скин решает fallback `What_is`. Отличие от предмета В РУКЕ принципиально: там
+/// колонка `hold_model` (`sub_449850`, `unk_70C3AC`), тут — `item_model`.
+fn scattered_skin_path(item: &carried::Carried, tables: &ItemTables) -> Option<String> {
+    let item_model = match item {
+        carried::Carried::Weapon { weapon, .. } => {
+            tables.weapons.get(weapon).map(|w| &w.common.item_model)
+        }
+        carried::Carried::Ammo { ammo, .. } => tables
+            .ammunition
+            .get(ammo)
+            .map(|a| &a.common.item_model),
+        carried::Carried::Grenade(name) => {
+            tables.grenades.get(name).map(|g| &g.common.item_model)
+        }
+        carried::Carried::Armor(name) => tables.armors.get(name).map(|a| &a.common.item_model),
+        carried::Carried::Key(name)
+        | carried::Carried::Implant(name)
+        | carried::Carried::Camera(name)
+        | carried::Carried::Shield(name)
+        | carried::Carried::Scanner(name)
+        | carried::Carried::Medikit { equipment: name, .. } => {
+            tables.equipment.get(name).map(|e| &e.common.item_model)
+        }
+        // Денег и записок в пяти таблицах предметов нет -- скином будет `What_is`.
+        carried::Carried::Money(_) | carried::Carried::Info { .. } => None,
+    }?;
+    let item_model = item_model.trim();
+    if item_model.is_empty() || item_model == "-" {
+        return None;
+    }
+    Some(format!("animations/skins/items/{item_model}.skin").to_lowercase())
+}
+
+/// ⭐ KDR-100: GPU-вход одного вида лежащего предмета — тот же конвейер, что у скинов тел
+/// (`resolve_character_kind`), с двумя отличиями. Текстура едет `Arc`'ом (вид заводится
+/// лениво, во время игры, мимо неизменяемого слепка [`PreparedLevel`]); промах
+/// `item_model`-скина падает на `What_is` — точное поведение `ScatteredItem::ctor`
+/// (`[ДИЗ 0x40F4CE..0x40F4F9]`). `None` — не открылся даже `What_is` (в поставке он есть):
+/// предмет рисуется не будет.
+fn resolve_scattered_kind(
+    assets: &Assets,
+    primary: &str,
+) -> Option<std::sync::Arc<super::gpu::ScatteredItemKind>> {
+    fn build(
+        assets: &Assets,
+        skin_logical: &str,
+        key: &str,
+    ) -> Option<super::gpu::ScatteredItemKind> {
+        let units_shader = ShaderFile::parse_bytes(
+            &assets
+                .environment_shader_bytes(UNITS_SHADER_PATH)
+                .ok()?,
+        )
+        .ok()?;
+        let skin_bytes = assets.asset_bytes(skin_logical).ok()?;
+        let skin = Skin::parse(skin_logical, &skin_bytes).ok()?;
+        let mesh = SkinMesh::build(&skin).ok()?;
+        let mut materials = Vec::with_capacity(mesh.pieces().len());
+        for piece in mesh.pieces() {
+            let definition = units_shader.definition(&piece.material);
+            let material_state =
+                definition.map_or_else(MaterialState::default, ShaderDef::material_state);
+            let base = definition.and_then(ShaderDef::base_material);
+            let (name, texture) = match base {
+                Some(base) => match assets.texture_rgba(&base.texture) {
+                    Ok(texture) => (base.texture.clone(), Arc::new(texture)),
+                    Err(_) => (
+                        "__kdr_checkerboard__".to_owned(),
+                        Arc::new(DecodedTexture::checkerboard()),
+                    ),
+                },
+                None => (
+                    "__kdr_checkerboard__".to_owned(),
+                    Arc::new(DecodedTexture::checkerboard()),
+                ),
+            };
+            materials.push(super::gpu::ScatteredItemMaterial {
+                name,
+                texture,
+                blend: material_state.blend,
+                alpha_test: material_state.alpha_test,
+            });
+        }
+        Some(super::gpu::ScatteredItemKind {
+            key: key.to_owned(),
+            mesh: Arc::new(mesh),
+            materials,
+        })
+    }
+    // Промах `item_model`-скина -- НЕ «предмета нет», а «скин What_is» (см. доку).
+    // Ключ вида -- путь, КОТОРЫЙ ЗАГРУЗИЛСЯ, чтобы все промахи делили один What_is.
+    let loaded = build(assets, primary, primary).or_else(|| {
+        build(assets, WHAT_IS_SKIN_KEY, WHAT_IS_SKIN_KEY)
+    })?;
+    Some(Arc::new(loaded))
+}
+
 /// Reads and parses `Models/<level>.grid`, once, into the shape both [`load_population`] and
 /// [`GameScene::aim_camera_at_entry`] need. Every failure is reported through the returned
 /// `String` rather than propagated: a level with no usable grid places nobody and cannot answer
@@ -33188,6 +33445,9 @@ impl GpuScene for GameScene {
         // ⭐ KDR-97: матрицы анимируемых деталей (створок дверей) на этот кадр — снятые до
         // `&mut self.gpu` по той же причине борроу-чекера, что и спрайты выше.
         let door_part_pushes = self.door_part_pushes();
+        // ⭐ KDR-100: модели лежащих предметов на этот кадр — до `&mut self.gpu` по той же
+        // причине (построитель берёт `&mut self`: разрешение новых скинов грузит ресурсы).
+        let (scattered_kinds, scattered_items) = self.scattered_item_frame();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by the cache-key miss above
             // and by every layer-content change, cleared here once acted on.
@@ -33244,6 +33504,10 @@ impl GpuScene for GameScene {
             for (draw_index, model) in door_part_pushes {
                 gpu.set_draw_model_override(draw_index, model);
             }
+            // ⭐ KDR-100: модели лежащих предметов — тот же контракт «вызывающий кладёт,
+            // `render` заливает»; список КАЖДЫЙ кадр, потому что это живое содержимое
+            // реестра дропа (подъём должен уйти из кадра тем же жестом, что из реестра).
+            gpu.set_scattered_items(scattered_kinds, scattered_items);
             // M8.4 ⭐ the HUD and the message pane, over the finished frame. The pictures and
             // glyph atlases are uploaded on first sight and cached by key; the quad list is
             // re-sent every frame, the same "caller sets, render uploads" contract every mutable
@@ -50157,6 +50421,94 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             !keys.iter().any(|key| key.contains("equipment/money")),
             "полка отдала предмет -- иконка ушла из кадра"
+        );
+    }
+
+    /// ⭐ KDR-100: выпавшие предметы РИСУЮТСЯ в 3D-мире. У оригинала запись реестра дропа
+    /// (`sub_53DD60`) тем же жестом рождает `ScatteredItem` -- модель `Animations/skins/
+    /// items/<item_model>.skin` на скелете `item.skel`, посаженную на «пол + 0.1»
+    /// (`[ДИЗ 0x40F350]`, разведка `docs/audit/2026-09-06-kdr100-scattered-items-render.md`);
+    /// подъём (`sub_545B60` -> `sub_401720`) модель из кадра убирает. До задачи порт держал
+    /// дроп только в реестре (KDR-93 -- полка листа), в 3D-мире моделей не было никогда.
+    ///
+    /// Шов -- НАРИСОВАННЫЙ слой: [`Self::debug_scattered_items`] строит тот же список, который
+    /// уходит в рендер этим кадром, поэтому проверка мерит кадр, а не реестр.
+    #[test]
+    fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        scene.open_screen(crate::logic::screens::GameScreenState::None);
+
+        // Жертва и гекс -- те же, что у полки `S_GROUND` (corpse_drops...): 2652.
+        let victim = scene.debug_spawn_at("stormtrooper_2", 2652);
+        assert_ne!(victim, 0, "жертва заспавнилась");
+        scene.debug_kill_body(victim, Some(hacker));
+        let dropped = scene.debug_ground_descriptions();
+        assert!(
+            !dropped.is_empty(),
+            "с трупа ничего не выпало -- тест мерил бы пустоту"
+        );
+
+        // КАЖДОЙ записи реестра отвечает нарисованная модель.
+        let drawn = scene.debug_scattered_items();
+        assert_eq!(
+            drawn.len(),
+            dropped.len(),
+            "выпало {}, а нарисовано {} -- порт не рисует выпавшие предметы: {drawn:?}",
+            dropped.len(),
+            drawn.len()
+        );
+        // Патроны с трупа стоят СВОЕЙ моделью: item_model `shells_new/standart_rifle_shell`.
+        assert!(
+            drawn
+                .iter()
+                .any(|item| item.kind.contains("standart_rifle_shell")),
+            "модели патронов нет в кадре: {drawn:?}"
+        );
+        // Позиция модели -- позиция записи дропа, посаженная на «пол + 0.1»
+        // (`[ДИЗ 0x40F5B5..0x40F5CA]`); x/y -- тот самый разброс ±0.45.
+        let drops = scene.debug_world_drops();
+        for item in &drawn {
+            let laid = drops
+                .iter()
+                .any(|(_, ground)| {
+                    (ground.position[0] - item.position[0]).abs() < 1e-4
+                        && (ground.position[1] - item.position[1]).abs() < 1e-4
+                        && (item.position[2] - (ground.position[2] + 0.1)).abs() < 1e-4
+                });
+            assert!(
+                laid,
+                "модель {item:?} не стоит ни на одной записи дропа (пол + 0.1)"
+            );
+        }
+
+        // Подъём ОДНОГО предмета трактом игрока (клик по полке, `sub_5B0FB0`) -- модель ушла.
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+        scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+        let _ = scene.debug_interface_picture_keys();
+        let layout = scene
+            .inventory_layout()
+            .expect("экран открыт -- раскладка строится");
+        let ground = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_GROUND")
+            .expect("S_GROUND в раскладке инвентаря");
+        assert!(!ground.items.is_empty(), "полка пуста -- поднимать нечего");
+        let [left, top, right, bottom] = ground.items[0].rect;
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+        assert!(scene.held_item.is_some(), "предмет с пола встал на курсор");
+        let after = scene.debug_scattered_items();
+        assert_eq!(
+            after.len(),
+            drawn.len() - 1,
+            "поднятый предмет обязан исчезнуть из кадра: было {drawn:?}, стало {after:?}"
         );
     }
 

@@ -127,7 +127,7 @@ use glam::{Mat4, Quat, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
-use super::gpu::{blend_state, pipeline_blend};
+use super::gpu::{blend_state, pipeline_blend, ScatteredItemDraw, ScatteredItemKind};
 use super::shader::BlendMode;
 use crate::logic::idle::{self, DispatchOutcome};
 use crate::logic::rng::Lehmer;
@@ -332,6 +332,27 @@ pub struct SkinPassSetup<'a> {
     pub depth_format: wgpu::TextureFormat,
 }
 
+/// ⭐ KDR-100: то, что нужно для постройки НОВОГО вида лежащего предмета уже ПОСЛЕ `create` —
+/// раньше всё это жили локалами конструктора и умирали в нём. Скины предметов заводятся лениво,
+/// во время игры (дроп с трупа рождает `ScatteredItem`, `[ДИЗ 0x40F350]` — там скин грузится
+/// при создании), поэтому конвейер обязан переживать собственный конструктор.
+struct SkinResources {
+    shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
+    material_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    color_format: wgpu::TextureFormat,
+    depth_format: wgpu::TextureFormat,
+}
+
+/// ⭐ KDR-100: одна нарисованная модель лежащего предмета — буферы под rest-геометрию вида
+/// (`Kind::rest`), уже переведённую в мир его матрицей, и сама матрица (`position` ×
+/// поворот вокруг вертикали × масштаб, `[ДИЗ 0x40F350..0x40F632]`: поля `+0x08..+0x18`).
+struct ScatterInstance {
+    kind_key: String,
+    pieces: Vec<InstancePiece>,
+}
+
 /// One `(kind, piece)`'s shared GPU resources: the bind group (texture + sampler + alpha-test
 /// uniform) and index buffer every body of this kind reuses unchanged, plus which
 /// [`SkinPass::pipelines`] entry to draw it with. `vertex_count` is this piece's STATIC topology
@@ -476,6 +497,17 @@ pub struct SkinPass {
     kinds: Vec<Kind>,
     /// Parallel to the `instances` slice [`Self::create`] was given.
     instances: Vec<Instance>,
+    /// ⭐ KDR-100: виды лежащих предметов, уже построенные на GPU, по ключу скина. Отдельный
+    /// список (не `kinds`): индексы `kinds` — нумерация ТЕЛ, на неё опирается вся логика
+    /// (`drawn_body` и пуши), и сдвигать её появлением предмета нельзя.
+    scatter_kinds: HashMap<String, (Arc<ScatteredItemKind>, Kind)>,
+    /// ⭐ KDR-100: модели лежащих предметов текущего списка ([`Self::scatter_signature`]).
+    scatter_items: Vec<ScatterInstance>,
+    /// ⭐ KDR-100: список позиций прошлого `set_scattered_items` — кадр с тем же списком
+    /// (неподвижный дроп) буферов не перестаивает.
+    scatter_signature: Vec<ScatteredItemDraw>,
+    /// ⭐ KDR-100: конвейер для постройки новых видов после `create` ([`SkinResources`]).
+    resources: SkinResources,
     /// `game.anispeed` — the live playback multiplier every clip time in this pass is scaled by
     /// ([`Instance::update`]'s `raw_time`), i.e. this port's field-shaped stand-in for the
     /// original's `[0x6F1EAC]` global.
@@ -656,10 +688,23 @@ impl SkinPass {
             })
             .collect();
 
+        let resources = SkinResources {
+            shader,
+            pipeline_layout,
+            material_layout,
+            sampler,
+            color_format,
+            depth_format,
+        };
+
         Self {
             pipelines,
             kinds: gpu_kinds,
             instances: gpu_instances,
+            scatter_kinds: HashMap::new(),
+            scatter_items: Vec::new(),
+            scatter_signature: Vec::new(),
+            resources,
             anispeed: DEFAULT_ANISPEED,
         }
     }
@@ -675,6 +720,129 @@ impl SkinPass {
         if anispeed.is_finite() && anispeed > 0.0 {
             self.anispeed = anispeed;
         }
+    }
+
+    /// ⭐ KDR-100: залить модели лежащих предметов этого кадра. Сцена зовёт КАЖДЫЙ кадр, поэтому
+    /// первым делом — сравнение с прошлым списком: неподвижный дроп (общий случай) здесь ровно
+    /// ничего не делает, перестройка буферов случается только на появление/изъятие предмета.
+    ///
+    /// Виды, которых ещё нет, строятся здесь же — конвейер лежит в [`Self::resources`], потому
+    /// что после `create` это единственное место, где у прохода ещё есть всё для новой pipeline/
+    /// бинд-группы. Геометрия предмета — [`rest_vertices`] вида, переведённая в мир ОДНОЙ
+    /// матрицей `позиция × поворот(Z) × масштаб` — тот же приём, что у пропа в руке
+    /// ([`Instance::update_held`]), потому что shipped-скины предметов однотонные
+    /// (`Bip01 R Hand`, замер в разведке KDR-100).
+    pub fn set_scattered_items(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        kinds: &[Arc<ScatteredItemKind>],
+        items: &[ScatteredItemDraw],
+    ) {
+        if items == self.scatter_signature {
+            return;
+        }
+        for kind in kinds {
+            let built = match self.scatter_kinds.get(&kind.key) {
+                Some((existing, _)) if Arc::ptr_eq(existing, kind) => continue,
+                _ => self.build_scatter_kind(device, queue, kind),
+            };
+            self.scatter_kinds.insert(kind.key.clone(), (kind.clone(), built));
+        }
+        let mut scatter_items = Vec::with_capacity(items.len());
+        for item in items {
+            let Some((_, kind)) = self.scatter_kinds.get(&item.kind) else {
+                // Вид не разрешился на стороне сцены (нет ни item_model-скина, ни What_is):
+                // предмет не рисуется, как у оригинала не рисуется предмет с негрузящимся
+                // скином. Диагностику даёт сцена, один раз на ключ.
+                continue;
+            };
+            let Some(rest) = kind.rest.as_ref() else {
+                continue;
+            };
+            let matrix = Mat4::from_translation(Vec3::from(item.position))
+                * Mat4::from_rotation_z(item.rotation_degrees.to_radians())
+                * Mat4::from_scale(Vec3::splat(item.scale));
+            let mut pieces = staging_pieces(device, &kind.mesh, "scattered item vertices");
+            for (piece, local) in pieces.iter_mut().zip(rest) {
+                piece.vertices.clear();
+                for vertex in local {
+                    piece.vertices.push(SkinVertex {
+                        position: matrix
+                            .transform_point3(Vec3::from(vertex.position))
+                            .to_array(),
+                        uv: vertex.uv,
+                    });
+                }
+                queue.write_buffer(&piece.vertex, 0, bytemuck::cast_slice(&piece.vertices));
+            }
+            scatter_items.push(ScatterInstance {
+                kind_key: item.kind.clone(),
+                pieces,
+            });
+        }
+        self.scatter_items = scatter_items;
+        self.scatter_signature = items.to_vec();
+    }
+
+    /// ⭐ KDR-100: постройка GPU-ресурсов одного НОВОГО вида лежащего предмета — тот же цикл,
+    /// что в [`Self::create_with_idle_pools`] для видов населения, плюс сразу построенный
+    /// [`Kind::rest`] (предмет не анимируется, deformed-поз у него нет и не будет).
+    fn build_scatter_kind(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        kind: &ScatteredItemKind,
+    ) -> Kind {
+        let SkinResources {
+            shader,
+            pipeline_layout,
+            material_layout,
+            sampler,
+            color_format,
+            depth_format,
+        } = &self.resources;
+        let mut pieces = Vec::with_capacity(kind.materials.len());
+        for (piece, material) in kind.mesh.pieces().iter().zip(kind.materials.iter()) {
+            self.pipelines.entry(material.blend).or_insert_with(|| {
+                build_pipeline(
+                    device,
+                    shader,
+                    pipeline_layout,
+                    *color_format,
+                    *depth_format,
+                    blend_state(pipeline_blend(material.blend)),
+                )
+            });
+            pieces.push(KindPiece::create(
+                device,
+                queue,
+                material_layout,
+                sampler,
+                piece.indices.clone(),
+                piece.uvs.len(),
+                &SkinMaterialSetup {
+                    name: &material.name,
+                    texture: material.texture.as_ref(),
+                    blend: material.blend,
+                    alpha_test: material.alpha_test,
+                },
+            ));
+        }
+        let mut built = Kind {
+            mesh: Arc::clone(&kind.mesh),
+            pieces,
+            rest: None,
+        };
+        built.rest = Some(rest_vertices(&built.mesh));
+        built
+    }
+
+    /// ⭐ KDR-100 диагностический шов: `(моделей в кадре, видов построено)` — оффскрин-прогон
+    /// проверяет им, что дроп дошёл до рисованного списка, а не только до реестра.
+    #[must_use]
+    pub fn scattered_item_stats(&self) -> (usize, usize) {
+        (self.scatter_items.len(), self.scatter_kinds.len())
     }
 
     /// The population size and, summed across every body's every piece, the total vertex count
@@ -1092,6 +1260,16 @@ impl SkinPass {
             if let Some(held) = instance.held.as_ref().filter(|held| held.visible) {
                 self.draw_pieces(pass, &self.kinds[held.kind], &held.pieces);
             }
+        }
+        // ⭐ KDR-100: модели лежащих предметов — после всех тел, в том же проходе и с теми же
+        // pipeline'ами (у оригинала скин ScatteredItem грузится тем же `sub_43BF40`, что и проп).
+        // Обычная непрозрачная глубино-пишущая геометрия: соседний порядок с телами значения
+        // не имеет, глубина всё разрулит.
+        for scatter in &self.scatter_items {
+            let Some((_, kind)) = self.scatter_kinds.get(&scatter.kind_key) else {
+                continue;
+            };
+            self.draw_pieces(pass, kind, &scatter.pieces);
         }
     }
 
