@@ -1623,6 +1623,28 @@ impl AiSide {
     /// [`Sensed::target_in_weapon_range`] here, whose own doc records how much less it asks than
     /// the engine does.
     ///
+    /// # KDR-108: the walking classes are asked WITHOUT the `sub_5B6130` gate
+    ///
+    /// Until this task the patrol branch answered `None` for a body that could already shoot --
+    /// the gate applied "because this port runs ONE leaf machine". `PatrolEnemyNode`'s own machine
+    /// has since been read whole, and the gate is not in it:
+    ///
+    /// * `sub_59FD00` (the patrol pick-a-firing-cell, read whole, 969 bytes) contains no call of
+    ///   `sub_5B6130` at all -- flood, budget disc around the CURRENT cell, keep reachable,
+    ///   reduce with `sub_5B31A0`, queue the walk if the winner is not the body's own cell;
+    /// * `sub_5A13D0` (`thinkPatrol`, state 0) calls it directly on the spotting turn: after
+    ///   `|P|thinkPatrol: я увидел врага!` (`0x696124`) and the `sub_596A40(..., 22.0)` broadcast
+    ///   it writes `*(this+40) = 1; *(this+12) = 2;` and falls into `sub_59FD00`;
+    /// * `sub_5A00D0` (`thinkAttack`, state 1) calls it in the `*(this+12) == 1` block under
+    ///   `|P|thinkAttack: выбираем лучшую точку и идем в нее` (`0x696318`) -- and the phase-1
+    ///   block re-opens EVERY turn, so the re-pick is a per-turn habit, not a one-off.
+    ///
+    /// The gate's only caller in the whole image remains `sub_59D950`, the STATIONARY leaf's
+    /// `thinkBase` (`tools/recon_query.py callers sub_5B6130`), and the fixed branch below keeps
+    /// it. So the split the port used to fear -- "a different pipeline for a different class" --
+    /// is real, and it is exactly the one expressed here: the fixed leaf asks `sub_5B6130` on its
+    /// `from_base` turn, the walking classes never ask it.
+    ///
     /// # P1-17: `Patrol` and `WalkingTech` are wired, and `fixedtech` still is not
     ///
     /// Their PREDICATES were ported and disassembler-proved at P1-11
@@ -1652,29 +1674,10 @@ impl AiSide {
     /// (`attack_chain` returns early otherwise) and the split is exactly "me or the group".
     #[must_use]
     fn comparator_for(sensed: &Sensed, from_base: bool) -> Option<HexComparatorKind> {
-        // P1-17. The two walking classes come first because they are decided by the BODY, not by
-        // which of the stationary leaf's two sites is asking.
+        // KDR-108. The two walking classes come first because they are decided by the BODY, not by
+        // which of the stationary leaf's two sites is asking -- and because the engine's patrol
+        // path has no in-range gate anywhere on it (the three `sub_59FD00` call sites above).
         if sensed.patrols {
-            if sensed.target_in_weapon_range {
-                // ⚠️ **A PORT DECISION, and it is the one judgement call of P1-17.** The gate is
-                // `sub_5B6130`, and `tools/recon_query.py callers sub_5B6130` answers with exactly
-                // ONE caller: `sub_59D950`, the STATIONARY leaf's `thinkBase`. `PatrolEnemyNode`
-                // does not ask it, so the engine's patrolling body really does re-pick a cell on a
-                // turn it could have fired from where it stood.
-                //
-                // It is applied here anyway because this port runs ONE leaf machine and that
-                // machine is `FixedEnemyNode`'s: `PatrolEnemyNode`'s own five states, and which of
-                // them reaches `sub_59FD00` with a live target, are unread. Letting the patrol
-                // predicate drive the stationary machine WITHOUT its gate is the "different
-                // pipeline" mistake P1-11 recorded, and it was MEASURED again here: on `h_house`
-                // body #4 (`specops`, a `patrol` row that shoots the player from 18.4 units)
-                // repositioned six hexes, lost line of sight from the new cell, spent the rest of
-                // its turn on a patrol draw and never fired --
-                // `level::scene::tests::an_enemy_turn_shoots_the_player`, which is the oracle for
-                // this line. Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; lifting it
-                // needs `PatrolEnemyNode`'s state machine, not another look at the comparator.
-                return None;
-            }
             // `patrol` -> `sub_5B31A0`; `patroltech` -> `sub_5B31C0`. Both centre their disc on the
             // body's current cell (`sub_59FD00` for the first, `sub_5A9000` &co for the second).
             return Some(if sensed.tech {
@@ -2905,6 +2908,68 @@ mod tests {
             world.reposition_kinds,
             vec![HexComparatorKind::Assault, HexComparatorKind::Patrol],
             "the guard rates cells like an assault one; the patrol like a patrol"
+        );
+    }
+
+    /// KDR-108: an IN-RANGE patrol body is asked all the same, and on EVERY turn.
+    ///
+    /// This is the exact spot where the port used to diverge from the engine: `comparator_for`
+    /// answered `None` for a patrol body that could already shoot, so the body stood and shot
+    /// forever (`h_house`: loris at 2 units, the controllers at 15-16 -- five patrol rows that
+    /// never took a step).
+    ///
+    /// The engine has no such gate. PROVED BY DISASSEMBLER, three sites:
+    ///
+    /// * `sub_59FD00` (`PatrolEnemyNode`'s pick-a-firing-cell, read whole) contains no
+    ///   `sub_5B6130` call at all -- it floods the pass field, builds the budget disc around the
+    ///   body's CURRENT cell, reduces with `sub_5B31A0` (the patrol comparator) and queues the
+    ///   walk when the winner is not the body's own cell;
+    /// * `sub_5A13D0` (`thinkPatrol`) calls it directly on the spotting turn --
+    ///   `|P|thinkPatrol: я увидел врага!` (`0x696124`) is followed by `sub_596A40(..., 22.0)`
+    ///   and then `sub_59FD00`, with state 1 / phase 2;
+    /// * `sub_5A00D0` (`thinkAttack`) calls it in the `*(this+12) == 1` block --
+    ///   `|P|thinkAttack: выбираем лучшую точку и идем в нее` (`0x696318`) -- which re-opens
+    ///   every turn, so the re-pick is a per-turn habit, not a one-off.
+    ///
+    /// The gate itself (`sub_5B6130`) has exactly one caller in the image --
+    /// `sub_59D950`, the STATIONARY leaf's `thinkBase` -- and the fixed class keeps it; see
+    /// `comparator_for`'s own doc for the split.
+    #[test]
+    fn a_patrol_body_that_already_covers_the_target_repicks_its_cell_every_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.sensed.entry(1).and_modify(|s| s.patrols = true);
+        // `target_in_weapon_range` stays TRUE -- that is the whole point: in range, and the
+        // engine's patrol node still re-picks its cell.
+        world.offer_reposition.insert(1);
+        let mut side = AiSide::new(2);
+
+        let first = side.tick(&mut world);
+        assert_eq!(
+            world.reposition_calls,
+            vec![(1, 5)],
+            "an in-range patrol body must still be asked where to stand"
+        );
+        assert_eq!(
+            world.reposition_kinds,
+            vec![HexComparatorKind::Patrol],
+            "sub_59FD00 installs sub_5B31A0, whatever the range"
+        );
+        assert_eq!(
+            first.acted,
+            Some(Act::Reposition { body: 1, target: 5 }),
+            "the walk is this frame's act -- it precedes the shot"
+        );
+
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(
+            world.reposition_calls,
+            vec![(1, 5), (1, 5)],
+            "sub_5A00D0's phase-1 block re-opens every turn"
+        );
+        assert_eq!(
+            world.reposition_kinds,
+            vec![HexComparatorKind::Patrol, HexComparatorKind::Patrol]
         );
     }
 

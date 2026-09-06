@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 8182,
-  "distinct_addresses": 3809,
+  "entries": 8188,
+  "distinct_addresses": 3813,
   "distinct_symbols": 2301,
   "wired_false": 92,
   "verified_gold": 479,
   "verified_test": 3889,
-  "verified_none": 3814,
+  "verified_none": 3820,
   "unwired_logic_modules": [
    "flags",
    "hotline"
@@ -49876,7 +49876,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -62763,6 +62763,17 @@
   },
   {
    "rva_fn": "sub_596A40",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_596A40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_596A40",
    "ours": "logic::ai_turn::alert_allies",
    "at": "crates/kdgame/src/logic/ai_turn.rs:628",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- tell every ALLY within `22.0` units that",
@@ -64595,7 +64606,7 @@
   {
    "rva_fn": "sub_59C760",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -64760,7 +64771,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -64837,7 +64848,7 @@
   {
    "rva_fn": "sub_59D950",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -64925,7 +64936,7 @@
   {
    "rva_fn": "sub_59FD00",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -65000,6 +65011,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5A00D0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5A00D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5A0BB0",
    "ours": "logic::treatment",
    "at": "crates/kdgame/src/logic/treatment.rs:1",
@@ -65052,6 +65074,17 @@
    "wired": true,
    "cited_as": "sub_5A13D0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5A13D0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5A13D0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -65508,7 +65541,7 @@
   {
    "rva_fn": "sub_5A5730",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -65563,7 +65596,7 @@
   {
    "rva_fn": "sub_5A5B10",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -65860,7 +65893,7 @@
   {
    "rva_fn": "sub_5A9000",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -68329,7 +68362,7 @@
   {
    "rva_fn": "sub_5B30D0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -68362,7 +68395,7 @@
   {
    "rva_fn": "sub_5B30F0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -68423,6 +68456,17 @@
    "wired": true,
    "cited_as": "sub_5B3110",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B31A0",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B31A0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -68989,7 +69033,7 @@
   {
    "rva_fn": "sub_5B48A0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -69077,7 +69121,7 @@
   {
    "rva_fn": "sub_5B4AC0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -69440,7 +69484,7 @@
   {
    "rva_fn": "sub_5B56C0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -69803,7 +69847,7 @@
   {
    "rva_fn": "sub_5B6130",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -70288,7 +70332,7 @@
   {
    "rva_fn": "sub_5B81B0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -87278,7 +87322,7 @@
   {
    "rva_fn": "sub_695BA0",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -87333,11 +87377,33 @@
   {
    "rva_fn": "sub_6960B8",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
    "cited_as": "0x6960B8",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_696124",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x696124",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_696318",
+   "ours": "logic::ai_turn::AiSide::comparator_for",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
+   "role": "The attack chain, which is NOT the same for the two leaf classes.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x696318",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -87388,7 +87454,7 @@
   {
    "rva_fn": "sub_696E78",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -87399,7 +87465,7 @@
   {
    "rva_fn": "sub_69709C",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
@@ -87410,7 +87476,7 @@
   {
    "rva_fn": "sub_6974AC",
    "ours": "logic::ai_turn::AiSide::comparator_for",
-   "at": "crates/kdgame/src/logic/ai_turn.rs:1654",
+   "at": "crates/kdgame/src/logic/ai_turn.rs:1676",
    "role": "The attack chain, which is NOT the same for the two leaf classes.",
    "verified": "none",
    "wired": true,
