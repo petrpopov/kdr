@@ -341,12 +341,10 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             open,
             moving,
             phase,
-        } => match host.game().map(|game| {
-            (
-                game.debug_door_state(name),
-                game.debug_door_part(name),
-            )
-        }) {
+        } => match host
+            .game()
+            .map(|game| (game.debug_door_state(name), game.debug_door_part(name)))
+        {
             Some((Some((door_open, door_moving)), part)) => {
                 if let Some(want) = open {
                     if door_open != *want {

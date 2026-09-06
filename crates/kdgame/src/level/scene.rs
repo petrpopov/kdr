@@ -6,7 +6,6 @@ use super::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
-use super::keyanim::KeyTracks;
 use super::gpu::{
     camera_clearance_geometry, gameplay_trace_geometry, CharacterKindInput,
     CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel, GridLayerMaterial,
@@ -15,6 +14,7 @@ use super::gpu::{
 };
 use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
+use super::keyanim::KeyTracks;
 use super::load_progress::LoadStage;
 use super::particles::ParticleSystem;
 use super::shader::{
@@ -3623,9 +3623,11 @@ impl GameScene {
                 // объектов — отдельный вызов, и фаза обязана стоять ровно перед ним.
                 enter_load_stage(load_trace, progress, LoadStage::Objects)?;
                 let objects = project_placed_objects(&document);
-                let bounds = objects.iter().fold(basis_bounds(basis), |bounds, (_, render, _)| {
-                    obb_union(&bounds, &render.bounds)
-                });
+                let bounds = objects
+                    .iter()
+                    .fold(basis_bounds(basis), |bounds, (_, render, _)| {
+                        obb_union(&bounds, &render.bounds)
+                    });
                 let mut pieces: Vec<(RenderPiece, Floor, Option<PartTag>)> =
                     project_basis_geometry(basis)?
                         .into_iter()
@@ -3657,15 +3659,16 @@ impl GameScene {
                 // стадии, а полоса замерла бы на левом крае геометрии.
                 enter_load_stage(load_trace, progress, LoadStage::Objects)?;
                 let renders = project_static_and_placed_meshes(&document);
-                let bounds = renders.iter().fold(Obb3::empty(), |bounds, (render, _)| {
-                    obb_union(&bounds, &render.bounds)
+                let bounds = renders.iter().fold(Obb3::empty(), |bounds, placed| {
+                    obb_union(&bounds, &placed.render.bounds)
                 });
                 // This fallback path carries no floor classification of its own (see
                 // `project_basis_geometry`'s doc comment); its geometry is `Unassigned` too, so it
                 // stays visible under every `FloorVisibility` setting.
                 // ⭐ KDR-97: метки анимируемых деталей — как в главной ветке выше.
                 let mut pieces: Vec<(RenderPiece, Floor, Option<PartTag>)> = Vec::new();
-                for (render, tag) in renders {
+                for placed in renders {
+                    let (render, tag) = (placed.render, &placed.animated);
                     for (index, piece) in render.pieces.into_iter().enumerate() {
                         let part = tag.as_ref().and_then(|(placement, worlds)| {
                             worlds.get(index).map(|local| PartTag {
@@ -5059,9 +5062,15 @@ impl GameScene {
     /// ⭐ KDR-97 test/capture seam: ВИДИМАЯ половина двери — `(фаза, [x, y, z])`, где
     /// `фаза` — то, чем движется дорожка ([`crate::logic::doors::Doors::phase`]), а тройка —
     /// интерполированная трансляция СТВОРКИ в момент `фаза × длительность`
-    /// ([`super::keyanim::KeyTracks::sample_translation`] ≙ `sub_440100` в `sub_4282E0`).
-    /// Ключи абсолютны ([ДИЗ 0x43290E: матрица записи перезаписывается выборкой]), так что
-    /// тройка — мировая позиция детали; до toggle она равна позиции размещения.
+    /// ([`super::keyanim::KeyTracks::sample_translation`]). Ключи абсолютны — матрица
+    /// записи перезаписывается выборкой при сборке (разбор и адреса:
+    /// `docs/audit/recon-door-animation.md`, прибавка KDR-97) — так что тройка это
+    /// мировая позиция детали, и до toggle она равна позиции размещения.
+    ///
+    /// ⚠️ Намеренно не цитирует адресов `sub_` — адресация принадлежит
+    /// [`super::keyanim`] и аудиту, повторять её здесь значило бы завести вторую
+    /// запись в реестре для одной функции оригинала (тот же образец, что у
+    /// [`Self::debug_cursor_over_pick`]).
     #[must_use]
     pub fn debug_door_part(&self, name: &str) -> Option<(f32, [f32; 3])> {
         let key = name.to_ascii_lowercase();
@@ -5087,9 +5096,7 @@ impl GameScene {
                 continue;
             }
             let phase = door.phase_at(self.clock_seconds);
-            let matrix = part
-                .tracks
-                .sample_matrix(phase * part.tracks.duration());
+            let matrix = part.tracks.sample_matrix(phase * part.tracks.duration());
             for (draw_index, local) in &part.draws {
                 let world = mat_mul(&matrix, local);
                 pushes.push((*draw_index, engine_matrix3_to_glam(world).to_cols_array()));
@@ -26515,26 +26522,30 @@ impl GameScene {
 /// coordinates; the safe object subset instances `shared_meshes` by applying its serialized
 /// row-vector placement in map space before the shared asset's root transform.
 /// Фолбэк-версия [`Self::project_placed_objects`]-пути: статические хранилища плюс
-/// размещения. Каждый элемент — рендер и, для анимируемой детали, пара
+/// размещения. Каждый элемент — [`PlacedMeshes`]: рендер и, для анимируемой детали,
 /// `(индекс размещения, локальные матрицы кусков)` — см. KDR-97 у `project_placed_objects`.
-fn project_static_and_placed_meshes(
-    document: &LevelDocument,
-) -> Vec<(RenderMesh, Option<(usize, Vec<Matrix3>)>)> {
+#[derive(Debug)]
+struct PlacedMeshes {
+    render: RenderMesh,
+    /// `Some` у размещения с непустой дорожкой ключей.
+    animated: Option<(usize, Vec<Matrix3>)>,
+}
+
+fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<PlacedMeshes> {
     let mut renders = Vec::with_capacity(
         document
             .static_meshes
             .len()
             .saturating_add(document.object_placements.len()),
     );
-    renders.extend(
-        document
-            .static_meshes
-            .iter()
-            .map(|mesh| (mesh.render_mesh(), None)),
-    );
+    renders.extend(document.static_meshes.iter().map(|mesh| PlacedMeshes {
+        render: mesh.render_mesh(),
+        animated: None,
+    }));
     renders.extend(project_placed_objects(document).into_iter().map(
-        |(placement, render, local_worlds)| {
-            (render, local_worlds.map(|worlds| (placement, worlds)))
+        |(placement, render, local_worlds)| PlacedMeshes {
+            render,
+            animated: local_worlds.map(|worlds| (placement, worlds)),
         },
     ));
     renders
@@ -33268,14 +33279,16 @@ mod tests {
         let renders = project_static_and_placed_meshes(&document);
         assert_eq!(renders.len(), 1);
         // ⭐ KDR-97: рендер несёт кортеж; у статичного предмета дорожки нет — метки нет.
-        let (render, tag) = &renders[0];
-        assert!(tag.is_none(), "нет дорожки — нет метки анимируемой детали");
+        assert!(
+            renders[0].animated.is_none(),
+            "нет дорожки — нет метки анимируемой детали"
+        );
         assert_eq!(
-            render.pieces[0].world,
+            renders[0].render.pieces[0].world,
             mat_mul(&placement_world, &shared_root_world)
         );
-        assert_eq!(render.bounds.center, [15.0, 13.0, 24.0]);
-        assert_eq!(render.bounds.half, [1.0, 2.0, 0.0]);
+        assert_eq!(renders[0].render.bounds.center, [15.0, 13.0, 24.0]);
+        assert_eq!(renders[0].render.bounds.half, [1.0, 2.0, 0.0]);
     }
 
     #[test]
@@ -33412,7 +33425,11 @@ mod tests {
         .expect("fixture shader parses");
         let assembly = assemble_static_level(
             &assets,
-            vec![(triangle_piece("billboard", Vec::new()), Floor::Unassigned, None)],
+            vec![(
+                triangle_piece("billboard", Vec::new()),
+                Floor::Unassigned,
+                None,
+            )],
             Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]),
             &shader,
             Some(dark_atlas()),

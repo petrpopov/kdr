@@ -302,5 +302,8 @@ fn the_leaf_rides_its_keys_as_the_phase_advances() {
     }
     // И дальше не едет: перезапуск часов вперёд ничего не меняет.
     scene.set_clock_seconds(now + clip + 10.0);
-    assert_eq!(scene.debug_door_part("door_02").map(|(phase, _)| phase), Some(1.0));
+    assert_eq!(
+        scene.debug_door_part("door_02").map(|(phase, _)| phase),
+        Some(1.0)
+    );
 }

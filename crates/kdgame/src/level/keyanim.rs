@@ -85,10 +85,7 @@ impl KeyTracks {
             // Past the last key (or no keys at all): the original answers the LAST key --
             // reading `[end-12..end]`. An empty track has no last key; the zero answer is
             // this port's own for that case (the original reads unallocated memory there).
-            return self
-                .trans
-                .last()
-                .map_or([0.0; 3], |key| key.pos);
+            return self.trans.last().map_or([0.0; 3], |key| key.pos);
         };
         let Some(prev) = self.trans.iter().rev().find(|key| key.t <= time) else {
             // Before the first key: the first key's position (`0x440166` branch).
@@ -109,7 +106,10 @@ impl KeyTracks {
     #[must_use]
     pub fn sample_rotation(&self, time: f32) -> [f32; 4] {
         let Some(next) = self.angles.iter().find(|key| key.t > time) else {
-            return self.angles.last().map_or([1.0, 0.0, 0.0, 0.0], |key| key.rot);
+            return self
+                .angles
+                .last()
+                .map_or([1.0, 0.0, 0.0, 0.0], |key| key.rot);
         };
         let Some(prev) = self.angles.iter().rev().find(|key| key.t <= time) else {
             return next.rot;
@@ -174,7 +174,10 @@ fn slerp(prev: [f32; 4], mut next: [f32; 4], s: f32) -> [f32; 4] {
     } else {
         let omega = dot.abs().min(1.0).acos();
         let inverse_sin = 1.0 / omega.sin();
-        (((1.0 - s) * omega).sin() * inverse_sin, (s * omega).sin() * inverse_sin)
+        (
+            ((1.0 - s) * omega).sin() * inverse_sin,
+            (s * omega).sin() * inverse_sin,
+        )
     };
     [
         prev[0] * weight_prev + next[0] * weight_next,
@@ -224,14 +227,8 @@ mod tests {
                     t: 0.0,
                     pos: [0.0; 3],
                 },
-                TransKey {
-                    t: 1.0,
-                    pos: low,
-                },
-                TransKey {
-                    t: 3.0,
-                    pos: high,
-                },
+                TransKey { t: 1.0, pos: low },
+                TransKey { t: 3.0, pos: high },
             ],
             angles: vec![],
         };
@@ -264,7 +261,8 @@ mod tests {
     /// long way round to the same orientation.
     #[test]
     fn rotation_takes_the_short_arc_to_the_negated_quaternion() {
-        let quat = [0.70710678_f32, 0.0, 0.0, 0.70710678];
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let quat = [s, 0.0, 0.0, s];
         let negated = quat.map(|value| -value);
         let tracks = KeyTracks {
             trans: vec![],
@@ -311,7 +309,11 @@ mod tests {
             ],
         };
         let start = tracks.sample_matrix(0.0);
-        assert_eq!(start.0[12..15], [7.0, 8.0, 9.0], "translation from the track");
+        assert_eq!(
+            start.0[12..15],
+            [7.0, 8.0, 9.0],
+            "translation from the track"
+        );
         assert_eq!(start.0[3], 0.0, "affine last column, top");
         assert_eq!(start.0[15], 1.0, "affine last column, bottom");
         let mid = tracks.sample_matrix(0.5);
