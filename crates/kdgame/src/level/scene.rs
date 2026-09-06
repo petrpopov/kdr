@@ -21359,10 +21359,9 @@ impl GameScene {
                 // Не набор -- одиночное имя пяти таблиц, порт-онли удобство чита
                 // (KDR-103: у оригинала `give` одиночных имён не бывает -- `sub_537C60`
                 // читает только item_sets.txt, поэтому через [`Self::give`] имя не идёт).
-                let resolved = self
-                    .item_tables
-                    .kind_of(name)
-                    .and_then(|kind| crate::logic::carried::Carried::from_kind(name, kind, &self.item_tables));
+                let resolved = self.item_tables.kind_of(name).and_then(|kind| {
+                    crate::logic::carried::Carried::from_kind(name, kind, &self.item_tables)
+                });
                 let Some(thing) = resolved else {
                     eprintln!(
                         "kdr level {}: cheats: {name} -- ни в item_sets.txt, ни в пяти таблицах \
@@ -25856,11 +25855,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // (dead data — `ann_letter`, `order_1`, `database_security`, …) is carried by the five
         // item tables either, so a table fallback would never fire where the original is silent.
         let Some(set) = self.item_sets.get(item) else {
-            let broken = self
-                .item_sets
-                .diagnostics()
-                .iter()
-                .any(|d| d.name == item);
+            let broken = self.item_sets.diagnostics().iter().any(|d| d.name == item);
             if broken {
                 eprintln!(
                     "kdr level {}: give({item}) -- parseThingScript: ошибочный набор предметов \
@@ -25896,7 +25891,6 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 self.purse.amount()
             );
         }
-        let level = self.level_name.clone();
         let level = self.level_name.clone();
         let owner = self
             .try_body(index)

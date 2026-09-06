@@ -967,7 +967,10 @@ fn player_things(scene: &GameScene) -> Vec<String> {
 
 /// Сколько предметов с таким описанием несёт отряд.
 fn tally(things: &[String], wanted: &str) -> usize {
-    things.iter().filter(|thing| thing.as_str() == wanted).count()
+    things
+        .iter()
+        .filter(|thing| thing.as_str() == wanted)
+        .count()
 }
 
 /// ⭐ KDR-103: награды живых квестов. `give(mac15c_normal)`, `give(add_04_normal)` — «Сам Ли,
@@ -1023,7 +1026,13 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
 
     // `database_00` — пять `info(organization,*)` (item_sets.txt:242): «кристалл с информацией»
     // доходит до инвентаря как пять записей энциклопедии.
-    for key in ["syndicate", "freehunters", "trade_coalition", "htpd", "goverment"] {
+    for key in [
+        "syndicate",
+        "freehunters",
+        "trade_coalition",
+        "htpd",
+        "goverment",
+    ] {
         let described = format!("info Organization/{key}");
         assert_eq!(
             tally(&after, &described),
@@ -1048,9 +1057,9 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
 /// не меняется.
 #[test]
 fn give_with_a_name_item_sets_does_not_carry_gives_nothing() {
-    let Some(scene) = level_with_campaign(
-        "strigger reward = context(h_house,0) : give(ann_letter);\n",
-    ) else {
+    let Some(scene) =
+        level_with_campaign("strigger reward = context(h_house,0) : give(ann_letter);\n")
+    else {
         return;
     };
     let before = player_things(&scene).len();
