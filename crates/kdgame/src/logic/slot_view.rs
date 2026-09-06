@@ -478,6 +478,26 @@ pub fn icon_path(item: &Carried, tables: &ItemTables) -> Option<String> {
     if matches!(item, Carried::Money(_)) {
         return Some("pictures/interface/inventory/equipment/money.tga".to_owned());
     }
+    // ⭐ KDR-101: стем иконки ключа -- колонка `item_shader` ЕГО строки `equipment.txt`,
+    // не имя ключа. У оригинала путь вида строится из строки записи ThingInfo
+    // (`SEItemView`, [аннотация 0x4834C0]: путь получает строку записи -- то, что вернул
+    // `sub_537FC0` = запись+0x40 [ДИЗ 0x537FC0: `return this + 64`], заполненную
+    // читателем таблицы записей `sub_544730` -- строки "equipment." /
+    // "EquipmentInfoReader: " в нём же). [ВЫВ] колонка на записи+0x40 -- `item_shader`:
+    // единственная иконная строка таблицы, и стемы всех ключей вида
+    // `equipment/<файл>`, где `<файл>.tga` в ресурсах существует. [ДАН] ключи делят
+    // иконки: `activity_key_1`/`activity_key_2` -> `equipment/crystall_key_1`,
+    // `gann_key`/`troy_key`/`cybercenter_pass` -> `equipment/keylock`; имя и стем
+    // совпадают только иногда (`picklock`). Имени без строки -- `None` ([`WRONG_IMAGE`]),
+    // пустой стем -- `None`: те же ветки, что у табличных предметов ниже.
+    if let Carried::Key(name) = item {
+        let Some(row) = tables.equipment.get(name.as_str()) else {
+            return None;
+        };
+        let stem = row.common.item_shader.trim();
+        return (!stem.is_empty())
+            .then(|| format!("pictures/interface/inventory/{stem}.tga"));
+    }
     let common = match (
         item.weapon(tables),
         item.ammo(tables),

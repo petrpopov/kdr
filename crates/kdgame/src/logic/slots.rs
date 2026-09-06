@@ -1504,6 +1504,27 @@ pub fn footprint(item: &Carried, tables: &ItemTables) -> Option<(i32, i32)> {
     if matches!(item, Carried::Money(_)) {
         return Some((4, 2));
     }
+    // ⭐ KDR-101: ключ получает бокс СВОЕЙ строки `equipment.txt`. У оригинала запись ключа
+    // -- `KeyInfo` (класс 128 [ДИЗ sub_534D60 @ 0x534D60: `push 0x80` в общий init
+    // sub_535240, затем vtable 0x691ABC]), живёт в реестре записей по паре (класс, имя)
+    // [ДИЗ sub_52B060 @ 0x52B060: `sub_4FB390` = `[rec+0x14]` + strcmp имени из `[rec+8]`].
+    // Бокс полки -- пара ThingInfo+0x1C/+0x20 в ЯЧЕЙКАХ по 10 px: вид предмета (`SEItemView`,
+    // sub_4834C0) строит бокс `10*w × 10*h` и центрирует картинку 1:1 [ДИЗ sub_4834C0 @
+    // 0x4834C0: `(10*w - imgW)/2`; пара берётся из записи вещи [ДИЗ sub_5164E0 @ 0x5164E0:
+    // `return *(this+4)` -- запись из вещи; sub_516330 @ 0x516330: `return this + 28`]].
+    // Значения пары -- [ДАН] колонки `item_width`/`item_height` его же строки таблицы
+    // (имена колонок в exe: 0x691F88/0x691F94, их читает инициализатор индексов колонок
+    // sub_540CE0-семья): picklock 2×6, keylock/old_key/security_pass 3×2,
+    // passkey/samlee_key/electronic_key_1 2×2 -- все 25 `key()` имён скриптов строки имеют.
+    // ⚠️ Писателя пары +0x1C/+0x20 в ThingInfo корпусом не найдено (греп дизасма
+    // 0x515000-0x5A0000 пуст) -- решение стоит на [ДАН]-колонках таблицы; см.
+    // kdgame-kdr101.jsonl. Имени без строки отвечаем None -- бокс не выдумывается.
+    if let Carried::Key(name) = item {
+        return tables
+            .equipment
+            .get(name.as_str())
+            .map(|row| (row.common.item_width, row.common.item_height));
+    }
     let common = match (
         item.weapon(tables),
         item.ammo(tables),
