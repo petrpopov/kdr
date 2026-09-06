@@ -2196,9 +2196,12 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
     WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND))
 }
 
-/// The level's solid geometry for `logic::pick::pick_ray_world`/`logic::vision::body_visible`'s own
-/// real-ray trace (M5.4/M5.6 -- replaces the height-field ground march and the hex-edge LOS walk
-/// those two previously fell back to; `oracle/KNOWN_DIVERGENCES.md`'s M5.4/M5.6 entries).
+/// The level's solid geometry for `logic::pick::pick_ray_world`'s own real-ray trace (M5.4 --
+/// replaces the height-field ground march that picker previously fell back to;
+/// `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry). **The vision line-of-sight check no longer
+/// traces against this set**: KDR-107 settled the vision query's own face rule
+/// ([ДИЗ sub_581CA0]/[ДИЗ sub_425B50], [`vision_trace_geometry`]'s doc) and it is NOT this
+/// mask's rule -- vision now builds [`vision_trace_geometry`] instead.
 ///
 /// **Deliberately its own, SEPARATE [`WorldTrace`], not a share of [`occlusion_geometry`]'s** --
 /// [`GpuLevel`] (where [`occlusion_geometry`] lives) only exists once a render device does, while
@@ -2225,10 +2228,9 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
 /// click against decorative clutter/uneven ground the height field never modeled at all, only
 /// ~3k triangles' worth of level on `cybercenter` but dense enough at ground level to shift many
 /// picks by less than one hex, which the "changed hex at all" metric still counts). Otherwise identical to
-/// [`occlusion_geometry`] (opaque, solid, non-sky only) -- there is no recovered fact
-/// distinguishing how the cursor/vision masks treat transparency or `nonsolid` either, so this
-/// port applies the SAME rule it already uses for halos rather than inventing a second, unverified
-/// one.
+/// [`occlusion_geometry`] (opaque, solid, non-sky only) -- the CURSOR's own treatment of
+/// transparency and `nonsolid` is still this port's shared-with-halos reading; the VISION
+/// query's rule is no longer guessed here at all, see [`vision_trace_geometry`].
 pub fn gameplay_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
     WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND))
 }
@@ -2275,10 +2277,13 @@ pub fn camera_clearance_geometry(prepared: &PreparedLevel) -> WorldTrace {
 struct TraceMask {
     /// Skip `surfaceparam nonsolid` and transparent/additive draws. Set for the halo and gameplay
     /// traces (this port's own reading of masks `23`/`103`, unchanged), CLEAR for the camera --
-    /// see [`camera_clearance_geometry`] for the disassembly that settles the camera's `4`.
+    /// see [`camera_clearance_geometry`] for the disassembly that settles the camera's `4` --
+    /// and CLEAR for the vision trace, whose own query mask is `1`
+    /// ([`vision_trace_geometry`]'s doc).
     opaque_only: bool,
     /// Skip `general/basis` faces tagged floor index `> 1` -- the original's flag bit `4`, which
-    /// every one of the three masks in this crate contains.
+    /// the halo, gameplay and camera masks all contain and the vision mask deliberately does
+    /// not ([ДИЗ sub_581CA0]/[ДИЗ sub_425B50], [`vision_trace_geometry`]'s doc).
     exclude_upper_floors: bool,
 }
 
@@ -2293,10 +2298,52 @@ impl TraceMask {
         opaque_only: false,
         exclude_upper_floors: true,
     };
+    /// The vision line-of-sight trace's own mask ([`vision_trace_geometry`]'s doc has the
+    /// disassembly): the original's vision query mask is `1` and a face BLOCKS unless its
+    /// flag byte has bit 0 -- so neither the transparent/nonsolid skip nor the upper-floor
+    /// skip that the halo/cursor masks apply applies here. Everything level-shaped blocks.
+    const VISION: Self = Self {
+        opaque_only: false,
+        exclude_upper_floors: false,
+    };
 }
 
-/// The shared triangle-collection walk [`occlusion_geometry`], [`gameplay_trace_geometry`] and
-/// [`camera_clearance_geometry`] build their own [`WorldTrace`] from; `mask` is the only difference
+/// The level's solid geometry for `logic::vision::body_visible`'s own real-ray trace (KDR-107).
+/// The gameplay trace the vision consumers used before answered "visible" through the `h_house`
+/// ambush house: [`gameplay_trace_geometry`]'s own exclusions (floor `> 1`,
+/// transparent/nonsolid) are the HALO/CURSOR masks' rules, not the vision query's.
+///
+/// **Its own trace, separate from [`gameplay_trace_geometry`]'s** -- the same reason that one
+/// is separate from [`camera_clearance_geometry`]: the vision query's face rule differs from
+/// both.
+///
+/// ```text
+/// [ДИЗ sub_581CA0] запрос видимости: kind = 1 (v9[0] = 1); kind уходит маской в уровень
+/// [ДИЗ sub_425B50] грань блокирует, когда флаг==0 || (флаг & маска)==0 -- маска перечисляет
+///                  КАТЕГОРИИ, которые луч ИГНОРИРУЕТ
+/// [ДИЗ sub_41DB40] флаг грани: бит0 = шейдер[+1841]!=0, бит1 = (char)шейдер[+1848]<0,
+///                  бит2 = грань[+12]>1 (этаж), бит3 = слово[шейдер+1848]&0x400
+/// ```
+///
+/// With mask `1` only bit-0 faces pass through: roof caps and upper-floor faces (bit 2),
+/// transparent faces (bit 1) and `nonsolid` faces (bit 3) ALL block vision. Hence the empty
+/// exclusions here -- everything level-shaped stays in, and the only faces the port drops are
+/// its own skybox construction (`Floor::Sky`), which is not level data at all.
+///
+/// **Recorded divergence**: the bit-0 exception itself is NOT modeled -- which shipped shader
+/// directive drives `+1841` was never resolved (corpus note 2026-07-31, still unresolved; the
+/// writer is `sub_4B2E00`, `+1841` = stage 0's own flag byte). If some sight-relevant faces
+/// turn out to be bit-0 (window glass is the candidate), the original sees through them and
+/// this trace still blocks -- the conservative direction for the KDR-107 complaint ("видно
+/// сквозь стены"), never the opposite.
+#[must_use]
+pub fn vision_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
+    WorldTrace::build(opaque_triangles(prepared, TraceMask::VISION))
+}
+
+/// The shared triangle-collection walk [`occlusion_geometry`], [`gameplay_trace_geometry`],
+/// [`vision_trace_geometry`] and [`camera_clearance_geometry`] build their own [`WorldTrace`]
+/// from; `mask` is the only difference
 /// between the three callers.
 fn opaque_triangles(prepared: &PreparedLevel, mask: TraceMask) -> Vec<[[f32; 3]; 3]> {
     let mut triangles = Vec::new();

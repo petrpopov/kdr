@@ -428,26 +428,25 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
     );
 }
 
-/// **KDR-107 (red step)**: the owner's h_house report -- "хакер видит врагов из-за здания;
+/// **KDR-107 acceptance**: the owner's h_house report -- "хакер видит врагов из-за здания;
 /// Лорис стреляла из здания". Positions are the `selected body` entries of that very run
 /// (`nnn.log`, the second h_house load): the player entered the ambush house through
 /// `door05` and stood at hex 2027 (26.5, 21.7, z 0.455); the street west of the house at
 /// (20.0, 21.7, z 0.1) is behind the house's west wall, straight across it.
 ///
-/// The test asks TODAY's production composition: [`GameScene::world_trace`] (the gameplay
-/// trace `GameScene::visible_targets` feeds `vision::body_visible`) at the production eye
-/// height [`vision::eye_height`]. It MUST answer "not visible" through the building.
+/// The test asks the production composition SINCE the KDR-107 fix:
+/// [`GameScene::vision_world_trace`] (the trace `GameScene::visible_targets` feeds
+/// `vision::body_visible`) at the corrected eye height [`vision::eye_height`]
+/// ([ДИЗ sub_581870]: `z + 1.8` standing). It MUST answer "not visible" through the building.
 ///
-/// **This test is RED on purpose at this commit** (measured, not assumed -- a pair matrix
-/// probe over this very scene said `current=true` for this pair): the gameplay trace
-/// excludes floor>1 ("roof cap") and transparent/nonsolid faces, and on `h_house` that
-/// removed every wall face above ~2 world units, while the eye height carries a +2.0
-/// misread ([ДИЗ sub_581870]: the +1.2/+1.8 arms ARE the whole person branch; the +2.0 is
-/// the no-proto arm -- the port stacked both). At the production eye the sight line clears
-/// the low remnant walls, so the pair answers visible. The next commit adds the vision's
-/// own trace (`vision_trace_geometry`, mask rule [ДИЗ sub_425B50]/[ДИЗ sub_581CA0]: vision
-/// ignores only bit-0 faces) and corrects the eye height, and turns this test green
-/// THROUGH the production path.
+/// **History**: at the red commit this same pair, asked through the then-production
+/// composition (`GameScene::world_trace` at the old `z + 3.8` eye), answered VISIBLE --
+/// measured, not assumed (a pair matrix probe over this very scene agreed). Two causes, both
+/// fixed: the gameplay trace's halo/cursor mask rule excludes floor>1 ("roof cap") and
+/// transparent/nonsolid faces, which on `h_house` removed every wall face above ~2 world
+/// units; and the eye height stacked `sub_581870`'s two mutually-exclusive arms into
+/// `z + 3.8`. The vision trace's own rule is [ДИЗ sub_425B50]/[ДИЗ sub_581CA0]: mask `1`
+/// ignores only bit-0 faces, so the walls stay in.
 #[test]
 fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
     let Some(assets) = assets() else { return };
@@ -491,13 +490,14 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
         &sealed,
         from,
         to,
-        Some(scene.world_trace()),
+        // The PRODUCTION path since the KDR-107 fix: the vision query's own trace.
+        Some(scene.vision_world_trace()),
     );
     assert!(
         !visible,
         "an enemy on the street straight behind the house's west wall must not be \
-         visible from inside it (owner's KDR-107 report); the gameplay trace is \
-         missing the house walls"
+         visible from inside it (owner's KDR-107 report); the vision trace carries the \
+         house walls the gameplay trace drops"
     );
 }
 
@@ -541,7 +541,8 @@ fn kdr107_an_open_street_pair_stays_visible() {
         &sealed,
         from,
         to,
-        Some(scene.world_trace()),
+        // The PRODUCTION path since the KDR-107 fix: the vision query's own trace.
+        Some(scene.vision_world_trace()),
     );
     assert!(
         visible,
