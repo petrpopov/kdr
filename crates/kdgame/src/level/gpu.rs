@@ -2712,6 +2712,15 @@ pub struct GpuLevel {
     /// `crate::level::scene::GameScene` only ever queues one entry per frame (at most one body
     /// walks at a time, that scene's own `ActiveMovement` doc).
     pending_character_overrides: Vec<(usize, Vec3, f32)>,
+    /// ⭐ KDR-97: `(индекс дроу, матрица)` пары [`Self::set_draw_model_override`],
+    /// поставленные в очередь до следующего [`Self::render`] — тот же контракт «вызывающий
+    /// кладёт, `render` заливает», что у [`Self::pending_character_overrides`].
+    pending_draw_model_overrides: Vec<(usize, [f32; 16])>,
+    /// ⭐ KDR-97: приживлённые оверрайды матриц дроу (из [`Self::pending_draw_model_overrides`],
+    /// слитых на входе [`Self::render`]). Живут до пересоздания [`GpuLevel`]; сцена пушит
+    /// анимируемые детали КАЖДЫЙ кадр, так что после пересборки карта восстанавливается
+    /// сама, как и персонажные пуши.
+    draw_model_overrides: BTreeMap<usize, [f32; 16]>,
     /// M5.5c: `(character index, action)` pairs [`Self::set_character_action_override`] queued but
     /// [`Self::render`] has not yet applied -- same "caller sets, `render` applies" contract as
     /// [`Self::pending_character_overrides`]. Unlike a transform override (which stays applied
@@ -3291,6 +3300,8 @@ impl GpuLevel {
             pending_ui: super::ui::UiFrame::default(),
             pending_curtain: false,
             pending_character_overrides: Vec::new(),
+            pending_draw_model_overrides: Vec::new(),
+            draw_model_overrides: BTreeMap::new(),
             pending_character_action_overrides: Vec::new(),
             pending_character_action_clip_overrides: Vec::new(),
             pending_character_action_restores: Vec::new(),
@@ -3504,17 +3515,27 @@ impl GpuLevel {
         // race to overwrite each other's write with a stale value -- every other stage's uniform
         // was written once at `create` and is intentionally left alone.
         let sky_model = Mat4::from_translation(camera.position()).to_cols_array();
+        // ⭐ KDR-97: слить очередь оверрайдов матриц ДО цикла юниформ — контракт «вызывающий
+        // кладёт, `render` заливает»; повторные пуши одного и того же дроу безвредны
+        // (побеждает последний), и сцена пушит каждый кадр только свои анимируемые детали.
+        for (draw_index, model) in self.pending_draw_model_overrides.drain(..) {
+            self.draw_model_overrides.insert(draw_index, model);
+        }
         for (draw_index, draw) in self.draws.iter().enumerate() {
             let prepared_draw = &prepared.draws[draw_index];
             let is_sky = draw.floor == Floor::Sky;
+            // ⭐ KDR-97: оверрайд матрицы детали тоже причина писать юниформ в этом кадре.
+            let overridden = self.draw_model_overrides.get(&draw_index);
             for (stage_index, stage) in draw.stages.iter().enumerate() {
                 let prepared_stage = &prepared_draw.stages[stage_index];
                 let animated = prepared_stage.has_per_frame_animation();
-                if !is_sky && !animated {
+                if !is_sky && !animated && overridden.is_none() {
                     continue;
                 }
                 let model = if is_sky {
                     sky_model
+                } else if let Some(model) = overridden {
+                    *model
                 } else {
                     prepared_draw.model
                 };
@@ -3963,6 +3984,30 @@ impl GpuLevel {
     ) {
         self.pending_character_overrides
             .push((index, Vec3::from_array(position), facing_degrees));
+    }
+
+    /// ⭐ KDR-97: ставит в очередь матрицу модели для дроу `draw_index` — визуальная
+    /// половина анимации детали уровня (створка двери). Матрица — в представлении
+    /// `PreparedDraw::model` (engine `Matrix3`, прогнанный через
+    /// [`super::camera::engine_matrix3_to_glam`]). [`Self::render`]'s NEXT call applies it
+    /// to EVERY stage of that draw, same "caller sets, `render` applies" contract as
+    /// [`Self::set_character_transform_override`]; the override survives until another call
+    /// for the same index — the scene pushes animated parts EVERY frame, so a level rebuild
+    /// (which drops this [`GpuLevel`]) re-arms itself on the next frame.
+    ///
+    /// `draw_index` индексирует `prepared.draws` ровно так, как их пронумеровала сборка
+    /// уровня (legacy-пакеты, затем multipass, затем смежные `merge`-приложения); переводчик
+    /// один — `crate::level::scene`'s статическая сборка, зовущий минуя её значит двигать
+    /// чужой кусок геометрии.
+    pub fn set_draw_model_override(&mut self, draw_index: usize, model: [f32; 16]) {
+        self.pending_draw_model_overrides.push((draw_index, model));
+    }
+
+    /// ⭐ KDR-97 диагностический шов: какая матрица сейчас ОВЕРРАЙЖЕНА у дроу
+    /// `draw_index` — то, что Applied в прошлом `render`'е, а не поставлено в очередь.
+    #[must_use]
+    pub fn draw_model_override(&self, draw_index: usize) -> Option<&[f32; 16]> {
+        self.draw_model_overrides.get(&draw_index)
     }
 
     /// M5.5c: queues a request for body `index` to switch to `action` right now
