@@ -10626,6 +10626,15 @@ impl GameScene {
     /// screen, so the HUD and the world under it stop answering the mouse.
     fn screen_click(&mut self, x: i32, y: i32, width: i32, height: i32, was_double: bool) -> bool {
         if let Some(name) = self.screens.current_name() {
+            // ⭐ KDR-98: клик обязан видеть актуальную раскладку листа, даже если он пришёл
+            // раньше первого нарисованного кадра. В живом окне раскладку каждый тик обновляет
+            // отрисовка, поэтому расхождение было видно только headless-прогону -- но у
+            // оригинала «клик по ещё не нарисованному окну» вообще не существует: форма листа
+            // создаётся при открытии (`sub_550850` -> `sub_589A80` -> ctor `sub_5892F0`), и её
+            // координаты всегда деверные. [`Self::debug_screen_click`] уже делал это; обычный
+            // путь ввода делал нет -- и клик с неприменёнными якорями (origin (0,0)) попадал
+            // мимо сетки слотов молча.
+            self.layout_in_game_screens(width, height);
             let screen = self.in_game_screens.get(name);
             let hit = screen
                 .and_then(|screen| screen.hit_test(x, y))
@@ -11673,6 +11682,21 @@ impl GameScene {
         // ([`crate::logic::screens::Screens::open`]), and they are what modality actually IS in
         // this engine.
         self.screens.open(state);
+        // ⭐ KDR-98: таблицы слотов грузятся на ЖИЗНИ формы, а не на первом рисовании.
+        // У оригинала загрузчик `InventorySlots.txt`/`TradeSlots.txt` сидит в слотах самой
+        // формы (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]`, одноразовый флаг `dword_71120C`),
+        // а форму открыватель создаёт в момент открытия (`[ДИЗ 0x550850 -> 0x589A80 -> ctor
+        // 0x5892F0]`) -- то есть к первому же клику таблица есть, рисование ни при чём. Порт
+        // наполнял её только в кадровом сборщике интерфейса, и клик раньше первого кадра
+        // находил `inventory_layout` пустым -- сетка слотов молча не отвечала.
+        match state {
+            GameScreenState::Inventory => self.ensure_inventory_slot_table(),
+            GameScreenState::Trade => {
+                self.ensure_trade_slot_table();
+                self.ensure_trader_table();
+            }
+            _ => {}
+        }
         // ⭐ Телеметрия headless-прогона: ЭКРАН открылся/закрылся (`None` = plain HUD).
         self.note_trace(
             "screen",
