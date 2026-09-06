@@ -14812,11 +14812,7 @@ impl GameScene {
         };
         // ⭐ KDR-106: тот же предикт полки (`UsualGround`), а не своя копия «своего гекса»:
         // поднимается ПЕРВАЯ запись в радиусе 2.0 от центра гекса бойца, в порядке реестра.
-        let Some((entry, item)) = self
-            .ground_entries_under(placement)
-            .into_iter()
-            .next()
-        else {
+        let Some((entry, item)) = self.ground_entries_under(placement).into_iter().next() else {
             return PickUp::Nothing;
         };
         let Some(facts) = crate::logic::slots::facts_for(&item, &self.item_tables) else {
@@ -50801,7 +50797,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_ne!(victim, 0, "жертва заспавнилась");
         scene.debug_kill_body(victim, Some(hacker));
         let dropped = scene.debug_ground_descriptions();
-        assert!(!dropped.is_empty(), "с трупа ничего не выпало -- нечего мерить");
+        assert!(
+            !dropped.is_empty(),
+            "с трупа ничего не выпало -- нечего мерить"
+        );
 
         // Соседство -- не на словах: дроп обязан лежать внутри радиуса 2.0 от бойца.
         let here = scene.body(hacker).position;
@@ -50844,7 +50843,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // КЛИК по первому предмету полки -- предмет на курсор, запись ушла с земли.
         let [left, top, right, bottom] = ground.items[0].rect;
         scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
-        assert!(scene.held_item.is_some(), "предмет с соседнего гекса встал на курсор");
+        assert!(
+            scene.held_item.is_some(),
+            "предмет с соседнего гекса встал на курсор"
+        );
         assert_eq!(
             scene.debug_ground_descriptions().len(),
             dropped.len() - 1,
@@ -50883,8 +50885,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             ],
         );
         // center(30,48) - center(28,48) = (2.0, 0.0): ровно радиус -- НЕ проходит.
-        let on_edge =
-            scene.debug_add_world_drop(shell(), [center[0] + 2.0, center[1], center[2]]);
+        let on_edge = scene.debug_add_world_drop(shell(), [center[0] + 2.0, center[1], center[2]]);
 
         let entries: Vec<usize> = scene
             .ground_entries_under(&placement)
