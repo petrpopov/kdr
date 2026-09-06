@@ -1,0 +1,85 @@
+# KDR-98 — квест-деньги сдаются живым путём: вскрытие банкомата полным клик-трактом,
+# забор денег КЛИКОМ ПО ПОЛКЕ окна (не sandbox-швом), разговор поднимает
+# «Вы желаете отдать предметы?», «да» снимает ровно сумму набора. Две bring-ноги
+# на одном кошельке: Тролль (troll_money = bring(money72,troll)) и Сам Ли
+# (samlee___0 = bring(money500,samlee)) -- обе из шипнутых актов (__sys.act/_samlee.act).
+#
+# Дефект, который здесь сторожится: клик по полке умирал молча, пока интерфейс не
+# нарисовал свой первый кадр (таблица слотов и раскладка листа строились только
+# кадровым сборщиком), поэтому взятый «вживую» кошелёк оставался пустым и
+# bring-вопрос честно не поднимался (gate Finder-акта: сумма <= кошелёк,
+# sub_628CB0 / 0x6293e8). Деньги полки зачисляются в КОШЕЛЁК отряда (sub_52C360),
+# как и деньги со слотов.
+#
+# Клик по деньгам: лист 800x600 стоит по центру кадра 1280x720 (origin 240,60);
+# полка S_GROUND [ДАН] InventorySlots.txt: (410,430), предмет money(1000) в ячейке
+# (410..450, 430..450) листа -> экран (650..690, 490..510); кликуем (656,496).
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# -- разговор 1 с Троллем: квест troll_money выдан -------------------------------------------
+sandbox teleport soldier_b 2555
+sandbox select soldier_b
+sandbox use_body troll
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+wait 50 ticks
+expect quest troll_money Started
+
+# -- разговор 1 с Сам Ли: квест samlee___0 выдан (bring(money500,samlee)) --------------------
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+wait 100 ticks
+expect quest samlee___0 Started
+expect money == 100
+
+# -- банкомат: вскрытие кликом, окно, ЗАБОР ДЕНЕГ КЛИКОМ ПО ПОЛКЕ ---------------------------
+sandbox wisdom soldier_b 61
+sandbox teleport soldier_b 2652
+sandbox select soldier_b
+click object BMachine
+wait screen InventoryScreen timeout 900
+expect box money(1000) count>=1
+# ⚠️ `expect picture` здесь СОЗНАТЕЛЬНО НЕТ: он строит кадровый слой интерфейса и тем
+# самым маскирует дефект клик-тракта. Видимость денег на полке сторожит kdr93_visible_shelf.
+click screen 656 496
+wait 10 ticks
+expect money == 1100
+expect box money(1000) count==0
+press Escape
+expect screen game
+
+# -- разговор 2 с Троллем: pre_success-реплика, вопрос, «да» -- ровно -72 --------------------
+sandbox mp 200 soldier_b
+sandbox teleport soldier_b 2555
+sandbox select soldier_b
+sandbox use_body troll
+wait screen DialogScreen timeout 900
+press Escape
+wait until bring_question timeout 900
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest troll_money Completed
+expect money == 1028
+
+# -- разговор 2 с Сам Ли: вопрос, «да» -- ровно -500 -----------------------------------------
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait until bring_question timeout 1200
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest samlee___0 Completed
+expect money == 528
+dump bodies

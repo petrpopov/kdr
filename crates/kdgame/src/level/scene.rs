@@ -50160,6 +50160,37 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-98, СТРАЖ живого клика: клик по полке обязан работать СРАЗУ после открытия окна,
+    /// БЕЗ единого нарисованного кадра. У оригинала таблица слотов (`dword_7111F0`) наполняется
+    /// на жизни формы листа -- `sub_550850` создаёт её ленивый одиночку (`sub_589A80` -> ctor
+    /// `sub_5892F0`) в момент открытия, а загрузчик `InventorySlots.txt` сидит слотом 6 самой
+    /// формы (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]`, одноразовый флаг `dword_71120C & 1`) --
+    /// рисование тут ни при чём. Порт строил таблицу только в кадровом сборщике интерфейса, и
+    /// клик, пришедший раньше первого кадра, умирал молча: `inventory_layout` отвечал `None`.
+    /// Красный ДО правки: клик по деньгам полки не зачисляет кошелёк.
+    #[test]
+    fn the_shelf_click_works_before_the_first_drawn_frame() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let _hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+
+        assert!(scene.debug_click_object("bmachine"));
+        assert_eq!(scene.current_screen(), Some("InventoryScreen"));
+
+        // СОЗНАТЕЛЬНО ни одного кадра интерфейса: ни `debug_interface_picture_keys`, ни
+        // `screenshot` -- клик идёт по «ещё не нарисованному» окну, как у живого игрока,
+        // чей клик успел прийти между открытием окна и отрисовкой.
+        let _ = scene.debug_screen_click(656, 496, 1280, 720);
+        assert_eq!(
+            scene.debug_money(),
+            1100,
+            "клик по деньгам полки до первого кадра обязан пополнить кошелёк (sub_52C360)"
+        );
+    }
+
     /// ⭐ KDR-93, СТРАЖ половины дефекта: дроп с убитого ВИДЕН на полке `S_GROUND`, когда боец
     /// стоит на гексе смерти, и поднимается КЛИКОМ по полке («клик взял», `sub_5B0FB0`). Порт не
     /// рисует предметы в мире (долг рендера, n.log 654/676/698) -- лист персонажа здесь
