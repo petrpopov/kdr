@@ -1,0 +1,45 @@
+# KDR-97 — СТВОРКА ДВЕРИ ЕДЕТ: у анимации появляется видимая половина.
+#
+# Оригинал: фаза детали (`DynObject+2200`) ведётся кадровым `sub_427EE0`
+# (u = (now − start)/(|Δ|·длительность), при u ≥ 1 — защёлкивание и звук конца),
+# а в кадре `sub_4282E0` выбирает дорожку ключей на `фаза × длительность`
+# ([ДИЗ 0x428090]) и строит из неё матрицу детали (`+2380`): поворот — slerp
+# кватернионов (`sub_440010`→`sub_4B0B70`), позиция — lerp (`sub_440100`).
+# Ключи АБСОЛЮТНЫ — строитель объекта перезаписывает матрицу записи выборкой
+# ([ДИЗ 0x43290E]), что на Door_02 подтверждено данными ([ДАН]: первый ключ
+# == трансляция записи, створка уезжает по x на ~1.62 м = box_size.x).
+#
+# Порт: фаза едет в `Doors` (`Door::phase_at` ≙ sub_427EE0), дорожки хранит
+# размещение `.mllev` (`level::keyanim`), сцена каждый кадр кладёт выборку в
+# рендер (`GpuLevel::set_draw_model_override`). Шов `door <имя> phase<CMP><n>`
+# читает фазу в процентах через `GameScene::debug_door_part`.
+#
+# Сюжет — тот же, что в KDR-90: china_town, дверь к торговцу Сам-Ли (та самая,
+# «used door_02 -- now OPEN» из живого прогона владельца). Актёр — sandbox
+# spawn, как в KDR-76/90.
+
+launch -level china_town -rngseed 7 -nointro -possess-any
+wait screen game timeout 1800
+# Стартовый диалог карты закрываем, как в kdr85/90/92: пока он открыт, ввод заперт.
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+sandbox spawn stormtrooper_2 4000
+sandbox team stormtrooper_2 player
+sandbox select stormtrooper_2
+sandbox wisdom stormtrooper_2 100
+sandbox mp 1000 stormtrooper_2
+sandbox teleport stormtrooper_2 4910
+# Полный клик-тракт над дверью (KDR-79); перевернётся, когда боец дойдёт (KDR-85).
+click object Door_02
+wait until door Door_02 open timeout 1200
+expect door Door_02 open
+expect door Door_02 moving
+# ⭐ KDR-97: фаза растёт — створка ЕДЕТ по ключам (у порта раньше стояла на месте).
+wait until door Door_02 phase>=40 timeout 5000
+# …и окно ещё не кончилось: фаза не дошла до защёлкивания (sub_427EE0, u < 1).
+expect door Door_02 phase<95
+# Окно закрывается, фаза защёлкивается в 100 — створка стоит в открытой позиции.
+wait until door Door_02 moving no timeout 5000
+expect door Door_02 phase>=100
+dump trace tail 8
