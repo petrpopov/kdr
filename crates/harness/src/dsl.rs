@@ -435,10 +435,7 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
         Cond::Icons { cmp, value } => match host.game() {
             Some(game) => {
                 let count = game
-                    .debug_icon_frame(
-                        crate::host::SURFACE.0 as i32,
-                        crate::host::SURFACE.1 as i32,
-                    )
+                    .debug_icon_frame(crate::host::SURFACE.0 as i32, crate::host::SURFACE.1 as i32)
                     .enemies
                     .len();
                 if cmp.check(i64::from(count as u32), i64::from(*value)) {

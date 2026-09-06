@@ -195,8 +195,12 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
     );
 
     // 3. ТРЕТИЙ враг (свежий, никогда не виденный) подходит вплотную — счёт растёт,
-    //    прежний значок держит своё место в списке.
-    let third = scene.debug_spawn_at("controller_w", scene.body(walker).hex);
+    //    прежний значок держит своё место в списке. `cyber_spider_2` — единственный на
+    //    china_town spawnz-способный враг, которого тут можно поставить: строка с ПУСТОЙ
+    //    фазой ([ДАН china_town.txt], spawnz сажает только их) и подкомандой `police`
+    //    (секция ИИ `pt_a` → `police`, [ДАН ai.txt]); у контролёров фаза `0.1.2.3`, их
+    //    spawnz не сажает вовсе.
+    let third = scene.debug_spawn_at("cyber_spider_2", scene.body(walker).hex);
     assert!(
         scene.debug_teleport_body_beside(third, walker),
         "the fresh enemy must be placed next to the walker"
