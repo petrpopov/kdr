@@ -196,8 +196,10 @@ pub enum Cond {
     /// `trade [partner~<подстрока>]` — торговля открыта; с `partner~` — ещё и партнёр по
     /// подстроке имени (⭐ KDR-70-соседство: экран открылся на ТОМ торговце, к которому подошли).
     Trade { partner: Option<String> },
-    /// `say` — открыто окно реплики.
-    Say,
+    /// `say` — открыто окно реплики. ⭐ KDR-96: `say line~<префикс>` — окно открыто И строка
+    /// реплики начинается с `<префикса>` (у оригинала реплика всегда «Имя: текст»,
+    /// [ДИЗ] `0x550FFD…0x55102A`: `запись+16` → `<< имя` → `push 0x692bcc` (`": "`) → `<< текст`).
+    Say { line: Option<String> },
     /// `message <подстрока>` — подстрока в последних сообщениях экрана (панель сообщений).
     Message(String),
     /// `turn <player|enemy|civilian>` — чей ход.
@@ -829,7 +831,20 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let consumed = 1 + usize::from(partner.is_some());
             Ok((Cond::Trade { partner }, consumed))
         }
-        "say" => Ok((Cond::Say, 1)),
+        "say" => {
+            // `say` или `say line~<префикс>` — тем же стилем, что `trade partner~<подстрока>`.
+            let line = match tokens.get(1) {
+                None => None,
+                Some(tok) => {
+                    let Some(prefix) = tok.strip_prefix("line~") else {
+                        return Err("жду `say` или `say line~<префикс>`".to_owned());
+                    };
+                    Some(prefix.to_owned())
+                }
+            };
+            let consumed = 1 + usize::from(line.is_some());
+            Ok((Cond::Say { line }, consumed))
+        }
         // ⭐ KDR-76: `ground <подстрока> count<CMP><n>`.
         "ground" => {
             let Some(substring) = tokens.get(1) else {
@@ -1386,6 +1401,39 @@ mod tests {
             Cmd::Expect(Cond::Trade {
                 partner: Some("doshi".to_owned())
             })
+        );
+    }
+
+    // -- KDR-96: `say line~<префикс>` — строка реплики начинается с имени спикера --------------
+
+    #[test]
+    fn say_condition_parses_with_and_without_line_prefix() {
+        // голая форма — «окно открыто», как прежде.
+        assert_eq!(
+            parse_one("expect say"),
+            Cmd::Expect(Cond::Say { line: None })
+        );
+        // форма KDR-96: префикс строки реплики. Пробел внутри — в кавычках токенизатора
+        // («Сам Ли»), как и всюду в DSL.
+        assert_eq!(
+            parse_one("expect say line~\"Сам Ли\""),
+            Cmd::Expect(Cond::Say {
+                line: Some("Сам Ли".to_owned())
+            })
+        );
+        assert_eq!(
+            parse_one("wait until say line~Троль timeout 300"),
+            Cmd::WaitUntil {
+                cond: Cond::Say {
+                    line: Some("Троль".to_owned())
+                },
+                timeout: 300,
+            }
+        );
+        // чужой ключ — ошибка разбора, а не молчаливое «окно открыто».
+        assert!(
+            parse("expect say contains~Сам").is_err(),
+            "ключ только line~"
         );
     }
 

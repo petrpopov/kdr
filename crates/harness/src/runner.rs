@@ -1221,7 +1221,10 @@ fn cond_text(cond: &Cond) -> String {
             None => "trade".to_owned(),
             Some(want) => format!("trade partner~{want}"),
         },
-        Cond::Say => "say".to_owned(),
+        Cond::Say { line } => match line {
+            None => "say".to_owned(),
+            Some(prefix) => format!("say line~{prefix}"),
+        },
         Cond::Message(sub) => format!("message {sub}"),
         Cond::Turn(side) => format!("turn {side}"),
         Cond::Level(name) => format!("level {name}"),

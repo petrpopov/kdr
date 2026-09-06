@@ -172,11 +172,20 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
                 "торговля не открыта (партнёр/прилавок/кошелёк: {partner_note:?})"
             )),
         },
-        Cond::Say => match host
+        Cond::Say { line } => match host
             .game()
             .map(|game| game.debug_say_line().map(str::to_owned))
         {
-            Some(Some(_)) => Verdict::Pass,
+            Some(Some(say_line)) => match line {
+                // ⭐ KDR-96: реплика оригинала всегда «Имя: текст» — префикс сверяется с НАЧАЛА
+                // строки, а не `contains`: пустое имя проявляется ровно тем, что строка начинается
+                // с разделителя «: ».
+                None => Verdict::Pass,
+                Some(prefix) if say_line.starts_with(prefix.as_str()) => Verdict::Pass,
+                Some(prefix) => Verdict::Fail(format!(
+                    "строка реплики {say_line:?} не начинается с {prefix:?}"
+                )),
+            },
             Some(None) => Verdict::Fail("окно реплики закрыто".to_owned()),
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
