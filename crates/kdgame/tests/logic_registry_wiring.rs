@@ -25,6 +25,7 @@ use kdgame::logic::registry::{
 };
 use kdgame::logic::spawn::Section;
 use kdgame::logic::squad::PLAYER_TEAM;
+use kdgame::logic::vision::PERSON_INNER_RADIUS;
 use kdgame::model::species::Action;
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
@@ -2136,86 +2137,115 @@ fn a_civilian_never_takes_the_guard_stance() {
 /// карты видимости — свой ключ `контекст+0x24`, — а значение клетки считает объект-строка про
 /// объект-столбец.
 ///
-/// На шипнутых картах обе гипотезы дают один ответ (видимость там взаимна), поэтому расхождение
-/// строится: тело разворачивается спиной к тем, кого видело, — оно перестаёт видеть кого бы то ни
-/// было, а его самого враждебные видят по-прежнему.
+/// ⭐ KDR-107: случай построен РАЗВОРОТОМ К НАБЛЮДАТЕЛЮ. Прежняя постройка («развернуть спиной
+/// тех, кого тело видело») опиралась на стенослепую видимость, при которой на `redhot`
+/// находилась изолированная взаимно видимая пара; при честной трассе вокруг тел тесно, и
+/// разворот опустошает список видимых не у каждого. Обратная постройка сильнее: тело A, которое
+/// само НЕ видит ни одного врага, разворачивается к наблюдателю B, который видит A уже сейчас.
+/// «Меня видит враждебный» при этом истинно ДО разворота, и настороженность всё равно не
+/// взводится — она взводится ровно в кадр, когда A САМ увидел B. Это и есть ответ на вопрос
+/// «кого вижу Я».
 ///
 /// ⛔ **Реализация «меня видит враждебный» обязана красить этот тест.** Проверено мутацией:
-/// замена `sees_any_matching(number, …)` на обход «кто видит меня» оставляет телу `alert == true`
-/// после разворота, и `assert_eq!` ниже падает.
+/// замена `sees_any_matching(number, …)` на обход «кто видит меня» взводит подрежим телу A ещё
+/// ДО разворота (наблюдатель B видит его с самого начала), и `assert_eq!` о `Some(false)`
+/// падает.
 #[test]
 fn the_guard_stance_asks_who_i_see_not_who_sees_me() {
     let Some(mut scene) = map("redhot") else {
         return;
     };
 
-    // Тело, которое сейчас видит враждебного и само видимо враждебному, — иначе разворот ничего
-    // не покажет.
-    let Some(subject) = scene
-        .entities()
-        .walk(
-            KIND_PEOPLE,
-            u32::from(TEAM_ENEMY | TEAM_PLAYER_SQUAD),
-            ANY_PLACE,
-        )
-        .map(|(number, _)| number)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .find(|&number| {
-            let sees = scene
-                .debug_visible_bodies(number)
+    // Пара: B (враг или боец отряда) видит A, враждебны друг другу; A само не видит НИКОГО
+    // враждебного; A дальше от B, чем внутренний радиус (`sub_5800B0`: внутри 3.0 конус не
+    // проверяется, разворот был бы бессмыслен), и после разворота к B конус ДОЛЖЕН накрыть B —
+    // проба разворота это проверяет и возвращает ракурс.
+    fn farther_than_inner_radius(scene: &GameScene, subject: usize, other: usize) -> bool {
+        let a = scene.body(subject).position;
+        let b = scene.body(other).position;
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        dx * dx + dy * dy > PERSON_INNER_RADIUS * PERSON_INNER_RADIUS
+    }
+
+    let mut chosen: Option<(usize, usize)> = None;
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    'outer: for watcher in &numbers {
+        let watcher = *watcher;
+        for watched in &numbers {
+            let watched = *watched;
+            if watcher == watched {
+                continue;
+            }
+            if !scene.debug_hostile_between(watcher, watched)
+                || !scene.debug_hostile_between(watched, watcher)
+            {
+                continue;
+            }
+            if !scene.debug_visible_bodies(watcher).contains(&watched) {
+                continue; // B должен видеть A уже сейчас
+            }
+            if !farther_than_inner_radius(&scene, watched, watcher) {
+                continue;
+            }
+            let sees_nobody = scene
+                .debug_visible_bodies(watched)
                 .into_iter()
-                .any(|other| scene.debug_hostile_between(number, other));
-            let seen = scene.body_numbers().any(|other| {
-                other != number
-                    && scene.debug_hostile_between(other, number)
-                    && scene.debug_visible_bodies(other).contains(&number)
-            });
-            sees && seen
-        })
-    else {
-        panic!("на redhot нет ни одной взаимно видимой враждебной пары -- мерить нечего");
+                .all(|other| !scene.debug_hostile_between(watched, other));
+            if !sees_nobody {
+                continue;
+            }
+            // Проба разворота: A смотрит на B — конус должен накрыть B.
+            let (a, b) = (scene.body(watched).position, scene.body(watcher).position);
+            let toward = f32::atan2(b[1] - a[1], b[0] - a[0]).to_degrees() + 90.0;
+            let facing = scene.body(watched).facing_degrees;
+            scene
+                .try_body_mut(watched)
+                .expect("тело из обхода")
+                .facing_degrees = toward;
+            let now_sees = scene.debug_visible_bodies(watched).contains(&watcher);
+            scene
+                .try_body_mut(watched)
+                .expect("тело из обхода")
+                .facing_degrees = facing;
+            if now_sees {
+                chosen = Some((watched, watcher));
+                break 'outer;
+            }
+        }
+    }
+    let Some((subject, watcher)) = chosen else {
+        panic!("на redhot не нашлось пары «наблюдатель видит цель, цель сама никого не видит» -- мерить нечего");
     };
 
+    // «Меня видит враждебный» истинно уже сейчас — а подрежима НЕТ.
+    assert!(
+        scene.debug_hostile_between(watcher, subject)
+            && scene.debug_visible_bodies(watcher).contains(&subject),
+        "пара построена так, что наблюдатель видит субъекта"
+    );
     assert_eq!(
         scene.debug_alert(subject),
-        Some(true),
-        "тело {subject} видит враждебного, а подрежим не взведён"
+        Some(false),
+        "тело {subject} само не видит ни одного врага, но насторожено -- это ответ на вопрос          «кто видит меня», то есть перевёрнутое направление"
     );
 
-    // Развернуть спиной: конус зрения узкий, обзор назад у людей нулевой.
-    let facing = scene
-        .try_body(subject)
-        .expect("тело только что найдено обходом")
-        .facing_degrees;
+    // Развернуть К наблюдателю: теперь тело само видит врага.
+    let (a, b) = (scene.body(subject).position, scene.body(watcher).position);
+    let toward = f32::atan2(b[1] - a[1], b[0] - a[0]).to_degrees() + 90.0;
     scene
         .try_body_mut(subject)
         .expect("тело только что найдено обходом")
-        .facing_degrees = facing + 180.0;
-
+        .facing_degrees = toward;
     assert!(
-        scene
-            .debug_visible_bodies(subject)
-            .into_iter()
-            .all(|other| !scene.debug_hostile_between(subject, other)),
-        "после разворота тело {subject} всё ещё видит враждебного -- случай не построен"
-    );
-    let still_seen = scene.body_numbers().any(|other| {
-        other != subject
-            && scene.debug_hostile_between(other, subject)
-            && scene.debug_visible_bodies(other).contains(&subject)
-    });
-    assert!(
-        still_seen,
-        "после разворота тело {subject} перестали видеть -- разница между гипотезами исчезла"
+        scene.debug_visible_bodies(subject).contains(&watcher),
+        "после разворота к наблюдателю тело {subject} должно видеть его -- случай не построен"
     );
 
     scene.debug_recompute_alert_stances();
     assert_eq!(
         scene.debug_alert(subject),
-        Some(false),
-        "тело {subject} никого враждебного не видит, но осталось насторожено -- это ответ на вопрос \
-         «кто видит меня», то есть перевёрнутое направление"
+        Some(true),
+        "тело {subject} само увидело враждебного -- настороженность обязана взвестись"
     );
 }
 

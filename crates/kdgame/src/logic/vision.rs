@@ -171,7 +171,7 @@ pub const PERSON_INNER_RADIUS: f32 = 3.0;
 /// `sub_5800B0`'s hardcoded `inner_radius` for a `tech.txt` spectator -- see the module doc.
 pub const TECH_INNER_RADIUS: f32 = 1.5;
 
-/// [`eye_height`]'s own additive constants -- the three arms of `sub_581870` itself, kept as
+/// [`eye_height`]'s own additive constants -- the arms of `sub_581870` itself, kept as
 /// named constants rather than bare literals so a reader does not have to re-derive "why 1.8"
 /// from the formula every time it is read.
 ///
@@ -179,12 +179,12 @@ pub const TECH_INNER_RADIUS: f32 = 1.5;
 /// [ДИЗ sub_581870] if (слот4(тело) != 0)  { z += (+48 == 1 ? 1.2 : 1.8); }  // поза тела
 ///                  else                   { z += 2.0; }                     // прототипа нет
 /// ```
+///
+/// The `+2.0` no-proto arm is deliberately NOT a constant here: no body this crate builds a
+/// spectator for ever takes that arm (each carries its stance/proto), and an unread constant
+/// would be exactly the "written, proved, never called" shape the wiring gate exists for.
 const EYE_HEIGHT_CROUCH: f32 = 1.2;
 const EYE_HEIGHT_STAND: f32 = 1.8;
-/// The no-proto arm of `sub_581870` (the entity's slot-4 query returned null). Kept for the
-/// record: every body this crate builds a spectator for today carries its stance/proto, so
-/// [`eye_height`] never takes this arm; it is not wired anywhere else either.
-pub const EYE_HEIGHT_NO_PROTO: f32 = 2.0;
 
 /// `sub_5800B0`'s own eye getter (`sub_581870`): a body's eye Z, given its own (ground-level)
 /// `z` and whether it is currently crouched. The FIRST revision of this port read the

@@ -7,10 +7,10 @@ use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
-    camera_clearance_geometry, gameplay_trace_geometry, vision_trace_geometry,
-    CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
-    GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance,
-    PlacedParticles, PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
+    camera_clearance_geometry, gameplay_trace_geometry, vision_trace_geometry, CharacterKindInput,
+    CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel, GridLayerMaterial,
+    GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles,
+    PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
 };
 use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
