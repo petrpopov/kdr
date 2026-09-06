@@ -243,10 +243,14 @@ pub enum Cond {
     /// ([`kdgame::level::scene::GameScene::debug_door_state`]). `open`/`shut` — флаг
     /// состояния; `moving` — окно движения (дедлайн `клип + 0.2` из возврата
     /// `DoorProperty::Toggle`, [ДИЗ 0x426740]); `no` после `moving` — окно уже закрылось.
+    /// ⭐ KDR-97: `door <имя> phase<CMP><n>` — фаза створки в ПРОЦЕНТАХ 0..100
+    /// ([`kdgame::level::scene::GameScene::debug_door_part`], фаза ≙ `+2200` оригинала,
+    /// её ведёт `sub_427EE0`): створка едет по ключам, пока фаза растёт.
     Door {
         name: String,
         open: Option<bool>,
         moving: Option<bool>,
+        phase: Option<(Cmp, i32)>,
     },
     /// ⭐ KDR-86: `box <подстрока> count<CMP><n>` — на полке АКТИВНОГО окна-хранилища
     /// (`StoreBoxGround2`) столько предметов с такой подстрокой; описания
@@ -933,26 +937,39 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             // review KDR-90: съеденное — точное число токенов условия, а не
             // `tokens.len().min(4)`: на `door X open timeout 600` то выражение
             // проглатывало `timeout` и оставляло `parse_timeout_flag` голый `600`.
-            let (open, moving, used) = match tokens.get(2).map(String::as_str) {
-                Some("open") => (Some(true), None, 3),
-                Some("shut") => (Some(false), None, 3),
+            let (open, moving, phase, used) = match tokens.get(2).map(String::as_str) {
+                Some("open") => (Some(true), None, None, 3),
+                Some("shut") => (Some(false), None, None, 3),
                 Some("moving") => match tokens.get(3).map(String::as_str) {
-                    None => (None, Some(true), 3),
-                    Some("no") => (None, Some(false), 4),
+                    None => (None, Some(true), None, 3),
+                    Some("no") => (None, Some(false), None, 4),
                     Some(other) => {
                         return Err(format!(
                             "после `door … moving` жду `no` или ничего, а не `{other}`"
                         ))
                     }
                 },
+                // ⭐ KDR-97: `door <имя> phase<CMP><n>` — фаза створки в процентах.
+                Some(state) if state.starts_with("phase") => {
+                    let (cmp, value) = parse_cmp_value(state.strip_prefix("phase").expect("phase"))?;
+                    (None, None, Some((cmp, value)), 3)
+                }
                 Some(other) => {
                     return Err(format!(
-                        "после door <имя> жду open|shut|moving, а не `{other}`"
+                        "после door <имя> жду open|shut|moving|phase<CMP><n>, а не `{other}`"
                     ))
                 }
-                None => return Err("door жду с состоянием (open|shut|moving)".to_owned()),
+                None => return Err("door жду с состоянием (open|shut|moving|phase…)".to_owned()),
             };
-            Ok((Cond::Door { name, open, moving }, used))
+            Ok((
+                Cond::Door {
+                    name,
+                    open,
+                    moving,
+                    phase,
+                },
+                used,
+            ))
         }
         "game_ended" => match tokens.get(1).map(String::as_str) {
             None => Ok((
@@ -1225,6 +1242,63 @@ mod tests {
             parse_one(r#"click ui "новая игра""#),
             Cmd::ClickUi("новая игра".to_owned())
         );
+    }
+
+    /// ⭐ KDR-97: `door <имя> phase<CMP><n>` — фаза створки в процентах; прежние
+    /// формы (`open|shut|moving [no]`) не сломаны, `timeout` не проглатывается.
+    #[test]
+    fn door_phase_condition_parses_and_keeps_the_timeout() {
+        let scenario = parse(
+            "wait until door Door_02 phase>=40 timeout 5000\n\
+             expect door Door_02 phase<95\n\
+             expect door Door_02 open\n\
+             expect door Door_02 moving no\n",
+        )
+        .expect("разбор");
+        let mut steps = scenario.steps.into_iter();
+        match steps.next().expect("шаг 1").cmd {
+            Cmd::WaitUntil {
+                cond:
+                    Cond::Door {
+                        name,
+                        open: None,
+                        moving: None,
+                        phase: Some((cmp, value)),
+                    },
+                timeout,
+            } => {
+                assert_eq!(name, "Door_02");
+                assert!(cmp.check(50, 40) && !cmp.check(30, 40));
+                assert_eq!(value, 40);
+                assert!(timeout > 0, "timeout не проглочен: {timeout}");
+            }
+            other => panic!("шаг 1: {other:?}"),
+        }
+        match steps.next().expect("шаг 2").cmd {
+            Cmd::Expect(Cond::Door {
+                phase: Some((_, value)),
+                ..
+            }) => assert_eq!(value, 95),
+            other => panic!("шаг 2: {other:?}"),
+        }
+        match steps.next().expect("шаг 3").cmd {
+            Cmd::Expect(Cond::Door {
+                open: Some(true),
+                moving: None,
+                phase: None,
+                ..
+            }) => {}
+            other => panic!("шаг 3: {other:?}"),
+        }
+        match steps.next().expect("шаг 4").cmd {
+            Cmd::Expect(Cond::Door {
+                open: None,
+                moving: Some(false),
+                phase: None,
+                ..
+            }) => {}
+            other => panic!("шаг 4: {other:?}"),
+        }
     }
 
     /// Пример условия из ТЗ владельца — он же контракт парсера.

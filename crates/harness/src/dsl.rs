@@ -334,12 +334,20 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
-        // ⭐ KDR-90: `door <имя> <open|shut|moving> [no]`.
-        Cond::Door { name, open, moving } => match host
-            .game()
-            .map(|game| game.debug_door_state(name))
-        {
-            Some(Some((door_open, door_moving))) => {
+        // ⭐ KDR-90: `door <имя> <open|shut|moving> [no]`; ⭐ KDR-97: `phase<CMP><n>` —
+        // фаза створки в процентах, вместе с ней в шове едет и её мировая позиция.
+        Cond::Door {
+            name,
+            open,
+            moving,
+            phase,
+        } => match host.game().map(|game| {
+            (
+                game.debug_door_state(name),
+                game.debug_door_part(name),
+            )
+        }) {
+            Some((Some((door_open, door_moving)), part)) => {
                 if let Some(want) = open {
                     if door_open != *want {
                         return Verdict::Fail(format!(
@@ -366,9 +374,24 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
                         });
                     }
                 }
+                if let Some((cmp, value)) = phase {
+                    let Some((door_phase, leaf)) = part else {
+                        return Verdict::Fail(format!(
+                            "у двери {name:?} нет детали с дорожкой — створке нечего двигать"
+                        ));
+                    };
+                    let percent = (door_phase * 100.0) as i64;
+                    if !cmp.check(percent, i64::from(*value)) {
+                        return Verdict::Fail(format!(
+                            "дверь {name:?} в фазе {door_phase:.3} ({percent}% против ждём {value:?});                              створка в {leaf:?}"
+                        ));
+                    }
+                }
                 Verdict::Pass
             }
-            Some(None) => Verdict::Fail(format!("двери {name:?} нет в дверном реестре этой карты")),
+            Some((None, _)) => {
+                Verdict::Fail(format!("двери {name:?} нет в дверном реестре этой карты"))
+            }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
         Cond::ExitQuestion { raised } => match host.game() {

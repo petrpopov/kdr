@@ -1225,23 +1225,42 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Message(sub) => format!("message {sub}"),
         Cond::Turn(side) => format!("turn {side}"),
         Cond::Level(name) => format!("level {name}"),
-        Cond::Door { name, open, moving } => {
-            let state = if let Some(want) = open {
-                if *want {
-                    "open"
-                } else {
-                    "shut"
-                }
-            } else if let Some(want) = moving {
-                if *want {
-                    "moving"
-                } else {
-                    "moving no"
-                }
+        Cond::Door {
+            name,
+            open,
+            moving,
+            phase,
+        } => {
+            if let Some((cmp, value)) = phase {
+                format!(
+                    "door {name} phase{}{value}",
+                    match cmp {
+                        crate::scenario::Cmp::Lt => "<",
+                        crate::scenario::Cmp::Le => "<=",
+                        crate::scenario::Cmp::Gt => ">",
+                        crate::scenario::Cmp::Ge => ">=",
+                        crate::scenario::Cmp::Eq => "==",
+                        crate::scenario::Cmp::Ne => "!=",
+                    }
+                )
             } else {
-                unreachable!("условие door обязано нести open/shut или moving");
-            };
-            format!("door {name} {state}")
+                let state = if let Some(want) = open {
+                    if *want {
+                        "open"
+                    } else {
+                        "shut"
+                    }
+                } else if let Some(want) = moving {
+                    if *want {
+                        "moving"
+                    } else {
+                        "moving no"
+                    }
+                } else {
+                    unreachable!("условие door обязано нести open/shut, moving или phase");
+                };
+                format!("door {name} {state}")
+            }
         }
         Cond::ExitQuestion { raised: false } => "exit_question no".to_owned(),
         Cond::ExitQuestion { raised: true } => "exit_question".to_owned(),
