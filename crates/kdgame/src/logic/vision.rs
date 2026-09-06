@@ -53,18 +53,20 @@
 //! that override is not modeled -- every [`Spectator`] this module can build today uses the
 //! `people.txt`/`tech.txt` base numbers only.
 //!
-//! # Eye height (`sub_5800B0`'s own caller)
+//! # Eye height (`sub_581870`, the eye getter `sub_5800B0` itself calls)
 //!
-//! [`eye_height`]: `z + 2.0`, plus `1.2` while crouched, `1.8` otherwise (`z + 3.2` / `z + 3.8`
-//! total) -- a literal, disassembled fact, not derived from any visible body-height column this
-//! crate's tables carry. Because every range/angle test above is strictly 2D, this height plays NO
-//! part in [`Spectator::point_in_cone`] or [`grid_line_of_sight`] as this module implements them
-//! today; it exists here because [`sample_points`] (a TARGET's own eye position, one of the two
-//! samples a caller tests against) is exactly this same formula applied to the person being looked
-//! AT, and because a future session adding a real 3D trace (see the module's closing section) will
-//! need the observer's own eye Z too. This port has no live crouch/stance state yet (`logic::
-//! movepoints`'s own "what this module does NOT track" section, still true) -- every caller in this
-//! crate passes `crouching = false` today.
+//! [`eye_height`]: `z + 1.8` standing, `z + 1.2` crouched ([ДИЗ `sub_581870`]: the +1.2/+1.8
+//! arms ARE the whole person branch, selected by the body's pose field `+48 == 1`; the `+2.0`
+//! is a separate arm for a body whose slot-4 query returns null -- [`EYE_HEIGHT_NO_PROTO`]).
+//! The FIRST revision of this port stacked the two arms ("`z + 2.0`, plus 1.2/1.8" =
+//! `z + 3.8` standing) and looked straight over the `h_house` house walls at eye height --
+//! the KDR-107 report's "видит из-за здания". Because every range/angle test above is
+//! strictly 2D, this height plays NO part in [`Spectator::point_in_cone`] or
+//! [`grid_line_of_sight`]; it exists here because [`sample_points`] (a TARGET's own eye
+//! position, one of the two samples a caller tests against) is exactly this same formula
+//! applied to the person being looked AT, and because the real 3D trace below needs the
+//! observer's own eye Z too. The live crouch/stance state this needs has existed since M5.9
+//! (`PopulationPlacement::stance`).
 //!
 //! # Units: `sight_angle` is a FULL cone in DEGREES, `sight_radius` is world units == hexes
 //!
@@ -94,26 +96,33 @@
 //! not a reconstruction of whatever silhouette-vertex sampling the original actually performs; see
 //! `oracle/KNOWN_DIVERGENCES.md`'s M5.6 entry.
 //!
-//! # The world ray trace: now a real triangle trace, hex-grid LOS kept as the fallback
+//! # The world ray trace: the vision query has its OWN face rule -- and now its own trace
 //!
-//! The original's last check traces a real ray through `general/basis`'s triangle geometry (the
-//! same trace the line-of-fire code shares, per `CLAUDE.md`'s own aim-bug section) --
-//! `sub_581D80`/`sub_581CA0`. [`body_visible`] now does the SAME thing when a
-//! [`crate::logic::world_trace::WorldTrace`] is supplied: it traces `observer_eye ->` each
-//! candidate [`sample_points`] entry directly (`WorldTrace::occluded`), CHECKED PER SAMPLE rather
-//! than once for the pair -- unlike [`grid_line_of_sight`] below, a real 3D trace genuinely can
-//! see over a low wall to a target's raised eye sample while the SAME wall blocks its ground
-//! sample, so collapsing the two into one shared answer would throw that real distinction away.
-//! `WorldTrace` is the exact CPU triangle BVH over `general/basis` the halo pass already built in
-//! M2 ([`crate::logic::world_trace`]'s own module doc has the "one primitive, three callers"
-//! reasoning) and [`super::pick::pick_ray_world`] now shares for the SAME reason M5.4's own cursor
-//! picker needed it (that module's doc, "Level geometry picking now has TWO paths"); building it
-//! was the actual M5.6-followup unblock, not new to this module. **The observer's own eye Z is a
-//! new, explicit parameter (`observer_eye: [f32; 3]`)** -- [`Spectator`] itself is UNCHANGED and
-//! stays strictly 2D (module doc, "Everything here is 2D"; that invariant is about the CONE test
-//! specifically, and stays true), so the trace's own third dimension is threaded through as a
-//! plain argument instead, exactly what the "Eye height" section below already anticipated
-//! needing.
+//! The original's last check traces a real ray through the level's triangle geometry --
+//! `sub_581D80`/`sub_581CA0` build a request whose `kind` field is `1` and hand it to the
+//! level's octree query, where `sub_425B50` applies the face rule "a face BLOCKS when
+//! `flag == 0 || (flag & mask) == 0`" ([ДИЗ sub_581CA0]/[ДИЗ sub_425B50]). Mask bits name the
+//! face categories the ray IGNORES, and mask `1` ignores only bit-0 faces (shader field
+//! `+1841`, unresolved -- see below): upper floors and roof caps (bit 2), transparent faces
+//! (bit 1) and `nonsolid` faces (bit 3) all BLOCK vision. That is a DIFFERENT rule from the
+//! halo/cursor masks this port's [`crate::level::gpu::gameplay_trace_geometry`] was built
+//! with, which is why vision could once answer "visible" straight through the `h_house`
+//! ambush house (KDR-107). The vision consumers therefore trace against
+//! [`crate::level::gpu::vision_trace_geometry`] -- everything level-shaped stays in, only the
+//! port's own skybox construction is dropped, and the unresolved bit-0 exception is recorded
+//! as a conservative divergence (that function's own doc).
+//!
+//! [`body_visible`] traces `observer_eye ->` each candidate [`sample_points`] entry directly
+//! (`WorldTrace::occluded`), CHECKED PER SAMPLE rather than once for the pair -- unlike
+//! [`grid_line_of_sight`] below, a real 3D trace genuinely can see over a low wall to a
+//! target's raised eye sample while the SAME wall blocks its ground sample, so collapsing the
+//! two into one shared answer would throw that real distinction away. `WorldTrace` is the CPU
+//! triangle BVH over `general/basis` the halo pass already built in M2
+//! ([`crate::logic::world_trace`]'s own module doc has the "one primitive, three callers"
+//! reasoning). **The observer's own eye Z is an explicit parameter (`observer_eye: [f32; 3]`)**
+//! -- [`Spectator`] itself is UNCHANGED and stays strictly 2D (module doc, "Everything here is
+//! 2D"; that invariant is about the CONE test specifically, and stays true), so the trace's
+//! own third dimension is threaded through as a plain argument instead.
 //!
 //! [`grid_line_of_sight`] is KEPT, not deleted, as the explicit fallback [`body_visible`] falls
 //! back to whenever no [`crate::logic::world_trace::WorldTrace`] is supplied, or the one supplied
@@ -162,24 +171,34 @@ pub const PERSON_INNER_RADIUS: f32 = 3.0;
 /// `sub_5800B0`'s hardcoded `inner_radius` for a `tech.txt` spectator -- see the module doc.
 pub const TECH_INNER_RADIUS: f32 = 1.5;
 
-/// [`eye_height`]'s own two additive constants -- kept as named constants rather than bare literals
-/// so a reader does not have to re-derive "why 2.0" from the formula every time it is read.
-const EYE_HEIGHT_BASE: f32 = 2.0;
+/// [`eye_height`]'s own additive constants -- the arms of `sub_581870` itself, kept as
+/// named constants rather than bare literals so a reader does not have to re-derive "why 1.8"
+/// from the formula every time it is read.
+///
+/// ```text
+/// [ДИЗ sub_581870] if (слот4(тело) != 0)  { z += (+48 == 1 ? 1.2 : 1.8); }  // поза тела
+///                  else                   { z += 2.0; }                     // прототипа нет
+/// ```
+///
+/// The `+2.0` no-proto arm is deliberately NOT a constant here: no body this crate builds a
+/// spectator for ever takes that arm (each carries its stance/proto), and an unread constant
+/// would be exactly the "written, proved, never called" shape the wiring gate exists for.
 const EYE_HEIGHT_CROUCH: f32 = 1.2;
 const EYE_HEIGHT_STAND: f32 = 1.8;
 
-/// `sub_5800B0`'s own caller: a body's eye Z, given its own (ground-level) `z` and whether it is
-/// currently crouched. See the module doc's "Eye height" section for the exact disassembled
-/// literals and for why this crate's own tests all pass `crouching = false` today (no live
-/// crouch/stance state exists yet).
+/// `sub_5800B0`'s own eye getter (`sub_581870`): a body's eye Z, given its own (ground-level)
+/// `z` and whether it is currently crouched. The FIRST revision of this port read the
+/// pseudocode's two arms as ONE stack -- "`z + 2.0`, plus 1.2 crouched / 1.8 standing" -- and
+/// looked over the house walls of `h_house` at a +2.0-too-high eye (KDR-107); the
+/// disassembly has the +1.2/+1.8 and +2.0 values as MUTUALLY EXCLUSIVE branches, so a
+/// standing person's eye is `z + 1.8`, not `z + 3.8`.
 #[must_use]
 pub fn eye_height(z: f32, crouching: bool) -> f32 {
-    z + EYE_HEIGHT_BASE
-        + if crouching {
-            EYE_HEIGHT_CROUCH
-        } else {
-            EYE_HEIGHT_STAND
-        }
+    z + if crouching {
+        EYE_HEIGHT_CROUCH
+    } else {
+        EYE_HEIGHT_STAND
+    }
 }
 
 /// This module's own two-point stand-in for `sub_5801B0`'s "vector of sample points" -- see the
@@ -559,22 +578,26 @@ mod tests {
     // eye_height / sample_points
     // -----------------------------------------------------------------------------------------
 
+    /// KDR-107: the eye constants were re-derived straight off [ДИЗ sub_581870] -- the
+    /// +1.2/+1.8 arms ARE the whole person branch and the +2.0 is the no-proto arm, so a
+    /// standing person's eye is `z + 1.8` (the first revision stacked the arms into
+    /// `z + 3.8` and looked straight over the `h_house` house walls).
     #[test]
-    fn standing_eye_height_is_z_plus_three_point_eight() {
-        assert_eq!(eye_height(0.0, false), 3.8);
-        assert_eq!(eye_height(10.0, false), 13.8);
+    fn standing_eye_height_is_z_plus_one_point_eight() {
+        assert_eq!(eye_height(0.0, false), 1.8);
+        assert_eq!(eye_height(10.0, false), 11.8);
     }
 
     #[test]
-    fn crouching_eye_height_is_z_plus_three_point_two() {
-        assert_eq!(eye_height(0.0, true), 3.2);
+    fn crouching_eye_height_is_z_plus_one_point_two() {
+        assert_eq!(eye_height(0.0, true), 1.2);
     }
 
     #[test]
     fn sample_points_are_the_ground_position_and_the_eye_position() {
         let samples = sample_points([1.0, 2.0, 3.0], false);
         assert_eq!(samples[0], [1.0, 2.0, 3.0]);
-        assert_eq!(samples[1], [1.0, 2.0, 3.0 + 2.0 + 1.8]);
+        assert_eq!(samples[1], [1.0, 2.0, 3.0 + 1.8]);
     }
 
     // -----------------------------------------------------------------------------------------
@@ -987,15 +1010,17 @@ mod tests {
     /// it"), which checking the trace once for the whole pair (the way the grid fallback still
     /// does) could not express at all. The observer's own eye sits near ground level here
     /// (`observer_eye = [0, 0, 0.2]`, not a recovered fact -- just what makes the two sight lines
-    /// through the SAME `x = 2` wall diverge: the low, near-flat line to the target's ground sample
-    /// stays inside the wall's `0..=1` band at the crossing, while the steeply climbing line to the
-    /// target's `z = 3.8` eye sample is already well above it by then).
+    /// through the SAME `x = 2.5` wall diverge: the low, near-flat line to the target's ground
+    /// sample stays inside the wall's `0..=1` band at the crossing, while the climbing line to the
+    /// target's `z = 1.8` eye sample crosses at `z = 1.2`, above the top edge. (KDR-107 note:
+    /// with the OLD stacked eye `z + 3.8` the crossing was `2.0` and comfortably clear; the
+    /// corrected eye made `x = 2` land EXACTLY on the top edge, so the wall moved instead.)
     #[test]
     fn a_low_wall_that_clears_the_eye_sample_still_leaves_the_target_visible() {
         let sealed = SealedGrid::seal(open_grid(5, 1));
         let low_wall = vec![
-            [[2.0, -1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 1.0, 1.0]],
-            [[2.0, -1.0, 0.0], [2.0, 1.0, 1.0], [2.0, -1.0, 1.0]],
+            [[2.5, -1.0, 0.0], [2.5, 1.0, 0.0], [2.5, 1.0, 1.0]],
+            [[2.5, -1.0, 0.0], [2.5, 1.0, 1.0], [2.5, -1.0, 1.0]],
         ];
         let trace = WorldTrace::build(low_wall);
         let spectator = Spectator::new([0.0, 0.0], 0.0, 20.0, 360.0, 3.0);

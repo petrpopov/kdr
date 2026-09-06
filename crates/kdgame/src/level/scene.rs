@@ -7,7 +7,7 @@ use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
-    camera_clearance_geometry, gameplay_trace_geometry, CharacterKindInput,
+    camera_clearance_geometry, gameplay_trace_geometry, vision_trace_geometry, CharacterKindInput,
     CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel, GridLayerMaterial,
     GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles,
     PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
@@ -422,13 +422,22 @@ pub struct GameScene {
     /// The level's static geometry as a CPU-walkable triangle trace ([`gameplay_trace_geometry`]),
     /// built ONCE at load time (CPU-only, no GPU device needed -- unlike [`Self::gpu`]'s own
     /// `occlusion_geometry`-derived halo trace, which only exists once a render actually happens)
-    /// and shared by [`Self::update_cursor_pick`] ([`pick::pick_ray_world`]) and
-    /// [`Self::visible_bodies`] ([`vision::body_visible`]) -- see `crate::logic::world_trace`'s own
-    /// module doc for why one primitive now backs both M5.4's cursor pick and M5.6's line of sight
-    /// (previously two independent, coarser approximations; `oracle/KNOWN_DIVERGENCES.md`'s M5.4/
-    /// M5.6 entries). Deliberately its OWN [`WorldTrace`], not [`GpuLevel`]'s halo occlusion
-    /// geometry -- see [`gameplay_trace_geometry`]'s own doc for why the two must not be shared.
+    /// and shared by [`Self::update_cursor_pick`] ([`pick::pick_ray_world`]) and the line-of-fire
+    /// checks -- see `crate::logic::world_trace`'s own module doc for why one primitive backs
+    /// M5.4's cursor pick and the shot path's segment checks. Deliberately its OWN
+    /// [`WorldTrace`], not [`GpuLevel`]'s halo occlusion geometry -- see
+    /// [`gameplay_trace_geometry`]'s own doc for why the two must not be shared. **Line of
+    /// sight is NOT on this trace any more** (KDR-107): the vision query's face rule is a
+    /// different mask, see [`Self::vision_world_trace`].
     world_trace: WorldTrace,
+    /// ⭐ KDR-107: the vision line-of-sight trace ([`vision_trace_geometry`]) -- the vision
+    /// query's own face rule ([ДИЗ sub_581CA0] mask `1`, [ДИЗ sub_425B50]: a face blocks
+    /// unless its flag byte has bit 0) keeps the upper-floor/roof-cap and transparent/
+    /// `nonsolid` faces that [`Self::world_trace`]'s halo/cursor-mask rule drops, so the two
+    /// cannot share one trace. Built at the same moment and from the same `assembly.prepared`
+    /// as [`Self::world_trace`]. Consumers: [`Self::visible_targets`], [`Self::walk_eye_sees`],
+    /// [`Self::walk_eye_trace_sees`].
+    vision_world_trace: WorldTrace,
     /// ⭐ L7-в: the SEPARATE, wider trace the camera's focus search measures clearance against
     /// ([`camera_clearance_geometry`], the original's tracer mask `4`). Not a share of
     /// [`Self::world_trace`] because the two masks genuinely differ -- `4` skips only the roof cap,
@@ -4250,9 +4259,13 @@ impl GameScene {
         // ⭐ L7-в: built here for the same reason and at the same moment -- CPU-only, from the same
         // `assembly.prepared`, before it moves into `Self::prepared`.
         let camera_trace = camera_clearance_geometry(&assembly.prepared);
+        // ⭐ KDR-107: the vision query's own trace -- same moment, same source, its own mask
+        // (`vision_trace_geometry`'s doc).
+        let vision_world_trace = vision_trace_geometry(&assembly.prepared);
         eprintln!(
-            "kdr level {level_name}: gameplay_trace_triangles={} camera_trace_triangles={}",
+            "kdr level {level_name}: gameplay_trace_triangles={} vision_trace_triangles={} camera_trace_triangles={}",
             world_trace.triangle_count(),
+            vision_world_trace.triangle_count(),
             camera_trace.triangle_count()
         );
         load_trace.level_leave(true).map_err(GameLoadError::Trace)?;
@@ -4282,6 +4295,7 @@ impl GameScene {
             level_name: level_name.to_owned(),
             prepared: assembly.prepared,
             world_trace,
+            vision_world_trace,
             camera_trace,
             camera,
             pressed: PressedKeys::default(),
@@ -5353,11 +5367,23 @@ impl GameScene {
     /// The level's real-triangle gameplay trace ([`Self::world_trace`]'s own doc) -- exposed for
     /// a caller (in practice, a corpus test measuring how much [`pick::pick_ray_world`]/
     /// [`vision::body_visible`]'s answers changed once this replaced their own coarser
-    /// approximations) that wants the SAME trace this scene's own cursor pick and vision queries
-    /// use, without duplicating [`gameplay_trace_geometry`]'s own call.
+    /// approximations) that wants the SAME trace this scene's own cursor pick uses, without
+    /// duplicating [`gameplay_trace_geometry`]'s own call. **Line of sight has its own trace**,
+    /// see [`Self::vision_world_trace`] (KDR-107).
     #[must_use]
     pub fn world_trace(&self) -> &WorldTrace {
         &self.world_trace
+    }
+
+    /// The level's real-triangle VISION trace ([`Self::vision_world_trace`]'s own doc) -- the
+    /// same [`WorldTrace`] type, built from [`vision_trace_geometry`]'s own mask rule
+    /// (KDR-107): upper floors/roof caps and transparent/`nonsolid` faces stay in, because the
+    /// vision query's mask ([ДИЗ sub_581CA0] = `1`, [ДИЗ sub_425B50]) ignores only bit-0
+    /// faces. Exposed for the same kind of caller as [`Self::world_trace`] (corpus tests
+    /// measuring what the production vision path actually answers).
+    #[must_use]
+    pub fn vision_world_trace(&self) -> &WorldTrace {
+        &self.vision_world_trace
     }
 
     #[must_use]
@@ -13314,7 +13340,9 @@ impl GameScene {
             grid,
             observer_placement.hex,
             target.1.hex,
-            Some(&self.world_trace),
+            // KDR-107: line of sight asks the vision query's OWN trace (its mask keeps the
+            // upper-floor/roof-cap and transparent faces this gameplay trace drops).
+            Some(&self.vision_world_trace),
         )
     }
 
@@ -13343,7 +13371,8 @@ impl GameScene {
             grid,
             live_hex,
             target.1.hex,
-            Some(&self.world_trace),
+            // KDR-107: the vision query's own trace, same as `walk_eye_sees`.
+            Some(&self.vision_world_trace),
         )
     }
 
@@ -15245,7 +15274,9 @@ impl GameScene {
                         grid,
                         from_hex,
                         target.hex,
-                        Some(&self.world_trace),
+                        // KDR-107: the vision query's own trace (its mask keeps the faces the
+                        // gameplay trace drops -- see `Self::vision_world_trace`).
+                        Some(&self.vision_world_trace),
                     )
                 })
                 .map(|(other_index, _)| other_index),
@@ -17794,17 +17825,16 @@ impl GameScene {
         // СНЯТ, то есть пуля бьёт и по телу, из глаз которого смотрит камера
         // ([`shot::TracerMask::skips_camera_body`]).
         //
-        // ⚠️⚠️ **СЕГОДНЯ ЭТО СУЖЕНИЕ НАБЛЮДАЕМОГО ПОВЕДЕНИЯ НЕ МЕНЯЕТ, и сказать об этом надо
-        // вслух.** Дуло здесь строится на «уровне глаз» (`vision::eye_height` = `z + 3.8` стоя) —
-        // и точно так же его строят ещё три места, спрашивающие «кто на линии»
-        // ([`Self::fire_between`], [`Self::shoot_at_point`], [`Self::ai_can_fire`]). У трёх из
-        // четырёх ОБА конца отрезка стоят на уровне глаз, значит луч идёт `3.8` над землёй на всём
-        // пути, а цилиндр наведения тела — `pick::BODY_PICK_HEIGHT` = `1.9` от ступней. ⇒ на ровной
-        // земле `shot::line_of_fire` не находит на линии НИКОГО: ни пешего, ни пассажира. Дверь
-        // сужена правильно, но входить в неё пока некому. (Четвёртое место, `shoot_at_point`, целит
-        // в ТОЧКУ, поэтому его луч снижается; его единственный вызывающий у игры — робот-ремонтник,
-        // стреляющий себе под ноги.) Расхождение записано в `oracle/KNOWN_DIVERGENCES.md` и в
-        // долги `R6`; задачей `R6` не чинится — это геометрия, а не маска обхода.
+        // ⚠️ **Геометрия луча выстрела: «уровень глаз» теперь ЧЕСТНЫЙ.** Дуло здесь строится на
+        // [`vision::eye_height`] — `z + 1.8` стоя ([ДИЗ sub_581870]; до KDR-107 порт читал
+        // ветки псевдокода как сумму и стрелял с `z + 3.8`, из-за чего луч шёл НАД цилиндром
+        // наведения `pick::BODY_PICK_HEIGHT` = `1.9` и `shot::line_of_fire` на ровной земле не
+        // находило на линии никого — расхождение `R6`, теперь снятое самой правкой глаза).
+        // Те же три места спрашивают «кто на линии» ([`Self::fire_between`],
+        // [`Self::shoot_at_point`], [`Self::ai_can_fire`]); у трёх из четырёх оба конца отрезка
+        // на уровне глаз, луч идёт на `1.8`, цилиндр до `1.9` — прохожие на линии теперь
+        // находятся. (Четвёртое место, `shoot_at_point`, целит в ТОЧКУ; его единственный
+        // вызывающий у игры — робот-ремонтник, стреляющий себе под ноги.)
         let bystanders: Vec<BodyCandidate> = self
             .bodies_on_map()
             .filter(|&(index, _)| index != shooter_index && index != target_index)
@@ -38399,18 +38429,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// Поставить `blocker` ровно посреди отрезка «стрелок — цель», так чтобы его цилиндр
     /// наведения ДЕЙСТВИТЕЛЬНО пересекал луч.
     ///
-    /// ⚠️ **Высоту приходится задавать руками, и это порт-сторонняя странность, а не поза ради
-    /// удобства.** Луч выстрела порт ведёт на «уровне глаз» [`vision::eye_height`], то есть
-    /// `z + 3.8`, а цилиндр наведения тела ([`pick::BODY_PICK_HEIGHT`]) высотой всего `1.9` от
-    /// СТУПНЕЙ. ⇒ на ровной земле луч проходит НАД любым телом, и ни одно тело выстрелу не мешает
-    /// вовсе. Проверкам этой задачи нужна помеха, которую трассировка видит, поэтому помеха
-    /// поднимается на высоту луча.
-    ///
-    /// ⛔ **Отсюда прямо следует то, чего проверки этой задачи НЕ доказывают: сужение маски у
-    /// ПУЛИ сегодня наблюдаемого поведения игры не меняет.** Дверь сузили верно, но пока
-    /// геометрия не починена, входить в неё некому — на ровной земле трассировка не находит на
-    /// линии ни пешего, ни пассажира. Здесь помеха поднята РУКАМИ, поэтому проверка эту немоту и
-    /// не ловит. Расхождение записано в `oracle/KNOWN_DIVERGENCES.md` и в долги `R6`.
+    /// ⚠️ **Высоту задаём руками, чтобы проверка была честной при любой позы стрелка и цели:**
+    /// луч выстрела порт ведёт на «уровне глаз» [`vision::eye_height`] (`z + 1.8` стоя,
+    /// `z + 1.2` сидя — [ДИЗ sub_581870]), а цилиндр наведения тела
+    /// ([`pick::BODY_PICK_HEIGHT`]) высотой `1.9` от СТУПНЕЙ. До KDR-107 глаз был `z + 3.8`
+    /// (перепутанные ветки `sub_581870`), луч шёл над любым телом, и помеху приходилось
+    /// поднимать на высоту луча; после исправления лучший пересекает цилиндр и без ручного
+    /// подъёма, но проверка оставляет явную постановку — она задаёт ПОЗИЦИЮ помехи, а не
+    /// высоту глаза.
     fn r6_block_the_line(scene: &mut GameScene, shooter: usize, target: usize, blocker: usize) {
         let (from, from_crouch) = {
             let body = scene.body(shooter);
