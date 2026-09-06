@@ -53,8 +53,15 @@ expect quest samlee___0 Completed
 # РОВНО 100: изъятие money-набора частичное (снято 500 из 600); «<=» пропустил бы
 # и баг «изъять всё» (кошелёк 0).
 expect money == 100
+# ⭐ KDR-104: `on success` начинается с реплики («О, слава Богу!…») — окно ждёт закрытия.
+wait screen DialogScreen timeout 300
+expect say line~"Сам Ли: О, слава Богу"
+press Escape
 
-# -- разговор 3: ключ notebook -- вопрос, «да» -- второй квест закрыт ------------------------
+# -- разговор 3: ключ notebook -- фраза pre_success, вопрос, «да» -- второй квест закрыт ---------
+# ⭐ KDR-104: у квеста samlee_notebook есть `on pre_success : say(...)` («Вот это да, у тебя
+# есть мой ноутбук…», _samlee.act) — реплика играется ДО вопроса (прокачка sub_625B20 внутри
+# обхода), её надо закрыть, прежде чем поднимется «Вы желаете отдать предметы?».
 # Носитель обязан быть СТОРОНЫ ИГРОКА (фильтр скана [акт+4] = 4) -- вербуем soldier_b тем же
 # швом, каким вербует оригинал (sub_528A3C, приём kdr8_exit).
 sandbox team soldier_b player
@@ -62,6 +69,14 @@ sandbox give_set notebook soldier_b
 sandbox select soldier_b
 sandbox use_body samlee
 wait until trace has walk_end within 900 ticks timeout 1000
+# Первой доиграет on start-реплика samlee___1 (её start_task talk(samlee) закрылся этим же
+# разговором; очередь = порядок оригинала), затем -- фраза pre_success ноутбука.
+wait screen DialogScreen timeout 300
+expect say line~"Сам Ли: Этот Синдикат"
+press Escape
+wait screen DialogScreen timeout 300
+expect say line~"Сам Ли: Вот это да"
+press Escape
 wait until bring_question timeout 300
 press Y
 wait 100 ticks

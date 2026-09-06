@@ -4,6 +4,11 @@
 # на одном кошельке: Тролль (troll_money = bring(money72,troll)) и Сам Ли
 # (samlee___0 = bring(money500,samlee)) -- обе из шипнутых актов (__sys.act/_samlee.act).
 #
+# ⭐ KDR-104: порядок разговора = порядок оригинала -- весь квест сдаётся В ОДНОМ разговоре
+# (прокачка sub_625B20 внутри обхода доигрывает начальную сцену и реплику on pre_success
+# ДО вопроса sub_629330), поэтому Тролль сдаёт деньги в ПЕРВОМ же разговоре (кошелёк
+# 100 >= 72), а Сам Ли -- во втором, после банкомата (28 < 500 не несётся).
+#
 # Дефект, который здесь сторожится: клик по полке умирал молча, пока интерфейс не
 # нарисовал свой первый кадр (таблица слотов и раскладка листа строились только
 # кадровым сборщиком), поэтому взятый «вживую» кошелёк оставался пустым и
@@ -21,26 +26,33 @@ wait screen DialogScreen timeout 900
 press Escape
 expect screen game
 
-# -- разговор 1 с Троллем: квест troll_money выдан -------------------------------------------
+# -- разговор 1 с Троллем: квест troll_money выдан и СДАН тем же разговором -------------------
+# старт-фраза -> pre_success-фраза («О, у тебя есть деньги…», __sys.act:233) -> вопрос -> «да»:
+# ровно -72 (100 -> 28).
 sandbox teleport soldier_b 2555
 sandbox select soldier_b
 sandbox use_body troll
 wait screen DialogScreen timeout 900
 press Escape
-expect screen game
-wait 50 ticks
-expect quest troll_money Started
+wait screen DialogScreen timeout 300
+expect say line~"Троль: О, у тебя"
+press Escape
+wait until bring_question timeout 900
+press Y
+wait 100 ticks
+expect bring_question no
+expect quest troll_money Completed
+expect money == 28
 
-# -- разговор 1 с Сам Ли: квест samlee___0 выдан (bring(money500,samlee)) --------------------
+# -- разговор 1 с Сам Ли: квест samlee___0 выдан (bring(money500,samlee)); 28 < 500 -- вопроса нет
 sandbox teleport soldier_b 4910
 sandbox select soldier_b
 sandbox use_body samlee
 wait screen DialogScreen timeout 900
 press Escape
-expect screen game
 wait 100 ticks
 expect quest samlee___0 Started
-expect money == 100
+expect money == 28
 
 # -- банкомат: вскрытие кликом, окно, ЗАБОР ДЕНЕГ КЛИКОМ ПО ПОЛКЕ ---------------------------
 sandbox wisdom soldier_b 61
@@ -53,26 +65,13 @@ expect box money(1000) count>=1
 # самым маскирует дефект клик-тракта. Видимость денег на полке сторожит kdr93_visible_shelf.
 click screen 656 496
 wait 10 ticks
-expect money == 1100
+expect money == 1028
 expect box money(1000) count==0
 press Escape
 expect screen game
 
-# -- разговор 2 с Троллем: pre_success-реплика, вопрос, «да» -- ровно -72 --------------------
+# -- разговор 2 с Сам Ли: вопрос, «да» -- ровно -500 (1028 -> 528) ---------------------------
 sandbox mp 200 soldier_b
-sandbox teleport soldier_b 2555
-sandbox select soldier_b
-sandbox use_body troll
-wait screen DialogScreen timeout 900
-press Escape
-wait until bring_question timeout 900
-press Y
-wait 100 ticks
-expect bring_question no
-expect quest troll_money Completed
-expect money == 1028
-
-# -- разговор 2 с Сам Ли: вопрос, «да» -- ровно -500 -----------------------------------------
 sandbox teleport soldier_b 4910
 sandbox select soldier_b
 sandbox use_body samlee

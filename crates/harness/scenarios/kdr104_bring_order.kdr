@@ -55,9 +55,9 @@ expect money == 100
 # -- нога Б: повторный разговор — remind подавлен, снова фраза pre_success и вопрос ----------
 sandbox select soldier_b
 sandbox use_body troll
-wait screen DialogScreen timeout 300
-press Escape
-# ⭐ БЕЗ remind-реплики («Черт, что же делать?»): [ДИЗ sub_625CF0]
+# ⭐ БЕЗ болтовни (множество «уже говорил», +152/sub_5CECF0: фраза выдачи её подавляет) и
+# БЕЗ remind-реплики («Черт, что же делать?», [ДИЗ sub_625CF0]: Quest+100 == счётчик
+# рассылки) — окно открывается сразу с фразой pre_success.
 wait until say line~"Троль: О, у тебя" timeout 300
 press Escape
 wait until bring_question timeout 300

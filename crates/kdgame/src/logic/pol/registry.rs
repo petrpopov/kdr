@@ -365,6 +365,12 @@ pub struct Registry {
     pub(super) quest_draining: bool,
     /// Quests whose `on pre_success` is queued and whose delivery is meant to wait for it.
     pub(super) quest_pre_success_pending: Vec<QuestId>,
+    /// ⭐ **KDR-104.** The talk context, ≙ the pair `TaskDatabase+144` (a raise is walking its
+    /// subscribers) / `+148` (the raise counter) of the one singleton `dword_7112C0` == `sub_5CF9E0()`:
+    /// `sub_5D04B0` sets `+144 = 1` and increments `+148` before the walk and clears `+144` after;
+    /// `sub_625B20` records the counter into `Quest+100` under the flag, `sub_625CF0` compares.
+    /// `Some(n)` ≙ «идёт рассылка разговора №n»; `None` ≙ `+144 == 0`.
+    pub(super) talk_context: Option<u64>,
     /// `completed(X)` / `passed(X)` / … nodes, by the lower-cased quest name they name. ≙ the
     /// `QuestRef` map at the server's `+128`, which exists for exactly the same reason: a predicate
     /// may name a quest declared later, or in another file.
