@@ -1483,6 +1483,23 @@ pub fn facts_for(item: &Carried, tables: &ItemTables) -> Option<ItemFacts> {
 /// пара, которую сетка слота резервирует под иконку.
 #[must_use]
 pub fn footprint(item: &Carried, tables: &ItemTables) -> Option<(i32, i32)> {
+    // ⭐ KDR-93: деньги — полноценный тип оригинала (`kind == 64`, `sub_52D0E0` отвергает
+    // их до таблицы переходов), они лежат в окнах-хранилищах (`storage items(money1000)`,
+    // банкомат china_town) и обязаны занимать ячейку полки: вид предмета оригинала
+    // (`SEItemView`, `sub_4834C0`) занимает свой бокс всегда — нет картинки, рисуется
+    // `wrong_image.tga` [аннотация 0x4834C0]. Без футпринта раскладка уводила предмет
+    // в overflow, и окно банкомата было пустым НАРИСОВАННО при полном состоянии.
+    //
+    // ⭐ (4, 2) — с ДАННЫХ, не с головы: ячейка = 10 px ([ДИЗ 0x486129]:
+    // `lea eax,[ebx+ebx*4]; lea eax,[esi+eax*2]` — умножение на 10); родственная авторская
+    // иконка `moneycase.tga` — РОВНО 40×20 px = 4×2 ячейки [ДАН, ресурсы КДР], сама
+    // `money.tga` — 43×21 px: бокс 4×2 при 1:1-центровке `sub_4834C0` она перекрывает
+    // на 3 px, что штатно. ⚠️ ThingInfo денег в бинарнике не прочитано (w/h недоказаны
+    // напрямую) — правило порта, поставленное на данные; см. kdgame-kdr93.jsonl
+    // (unresolved по ThingInfo).
+    if matches!(item, Carried::Money(_)) {
+        return Some((4, 2));
+    }
     let common = match (
         item.weapon(tables),
         item.ammo(tables),
@@ -1511,6 +1528,18 @@ S_HANDS\t430\t220\t16\t4\t1\t1\t0\tpictures/interface/InventoryScreen/hands_s.tg
 
     fn slots() -> SlotTable {
         SlotTable::parse("InventorySlots.txt", INVENTORY_SLOTS).expect("таблица слотов")
+    }
+
+    /// ⭐ KDR-93: деньги занимают авторский бокс 4×2 ячейки (moneycase.tga ровно 40×20,
+    /// ячейка = 10 px) -- без этого окно-хранилище банкомата пусто нарисованным.
+    #[test]
+    fn money_has_the_authored_shelf_footprint() {
+        let tables = ItemTables::default();
+        assert_eq!(
+            footprint(&Carried::Money(Some(1000)), &tables),
+            Some((4, 2)),
+            "money(1000) обязана стоять на полке окна, а не уходить в overflow"
+        );
     }
 
     #[test]

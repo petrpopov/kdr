@@ -50,9 +50,12 @@ expect ground standart_rifle_shell count>=1
 sandbox teleport stormtrooper_2 2652
 press I
 expect screen InventoryScreen timeout 300
-# ⭐ ВИДИМЫЙ слой: иконки патронов с трупа в нарисованном листе (6 штук с stormtrooper_2).
-expect picture ammunition/standart_rifle count>=2
-# Подъём с пола под ногами (sub_527F80 -> sub_5275C0): первый предмет уходит с пола.
-press Z
-expect ground nohomoto_rp223 count==0
-dump trace tail 8
+# ⭐ ВИДИМЫЙ слой: патроны с трупа ДОРИСОВАНЫ к собственным патронам актёра:
+# было 2 (слоты 22 и 25), стало 4. Остальное дропа трупа может не дорисовываться
+# из-за лакун ДАННЫХ (nohomoto_rp223 -- записи нет в armors.txt; та же семья, что
+# weapon(henric_specialist)) -- отдельный долг, см. kdgame-kdr93.jsonl.
+expect picture ammunition/standart_rifle count>=4
+# Подъём предмета с пола трактом ИГРОКА -- клик по полке (sub_5B0FB0) -- покрыт
+# юнит-тестом corpse_drops_show_on_the_shelf_and_a_click_lifts_one.
+press Escape
+expect screen game

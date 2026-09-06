@@ -469,6 +469,15 @@ pub fn item_rect(origin: (i32, i32), cell: Placed, footprint: (i32, i32)) -> [i3
 /// all, or when its `item_shader` cell is empty; a caller draws [`WRONG_IMAGE`] then.
 #[must_use]
 pub fn icon_path(item: &Carried, tables: &ItemTables) -> Option<String> {
+    // ⭐ KDR-93: у денег в ресурсах КДР есть своя иконка
+    // `Pictures/Interface/Inventory/equipment/money.tga` [ДАН] (рядом — родственная
+    // `moneycase.tga`); строки `equipment/` в `kdgame.exe` нет — стем приходит из
+    // ThingInfo, чьё построение для денег корпусом не прочитано, поэтому стем порта
+    // поставлен прямо на файл ресурса. Промах загрузки закрывает [`WRONG_IMAGE`] —
+    // та же ветка «картинки нет», что у `sub_4834C0` [аннотация 0x4834C0].
+    if matches!(item, Carried::Money(_)) {
+        return Some("pictures/interface/inventory/equipment/money.tga".to_owned());
+    }
     let common = match (
         item.weapon(tables),
         item.ammo(tables),
@@ -725,6 +734,18 @@ mod tests {
                 &tables
             ),
             None
+        );
+    }
+
+    /// ⭐ KDR-93: у денег в ресурсах КДР есть собственная иконка -- полка окна банкомата
+    /// рисует её, а не теряет предмет. (Ключи по-прежнему без ответа: их ThingInfo в корпусе
+    /// не прочитано -- см. kdgame-kdr93.jsonl.)
+    #[test]
+    fn money_icons_from_the_shipped_equipment_picture() {
+        let tables = ItemTables::default();
+        assert_eq!(
+            icon_path(&Carried::Money(Some(1000)), &tables),
+            Some("pictures/interface/inventory/equipment/money.tga".to_owned()),
         );
     }
 

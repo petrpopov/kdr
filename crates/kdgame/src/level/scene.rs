@@ -22006,14 +22006,14 @@ impl GameScene {
     pub fn debug_interface_picture_keys(&mut self) -> Vec<String> {
         let (width, height) = self.frame_size;
         let frame = self.interface_overlay(width.max(1), height.max(1));
-        let mut keys: Vec<String> = frame
-            .textures
+        // По одному ключу на КАЖДУЮ нарисованную картинку, без дедупликации: шесть
+        // одинаковых патронов на полке и есть шесть нарисованных картинок -- условие
+        // харнесса `picture` считает именно их.
+        frame
+            .quads
             .iter()
-            .map(|texture| texture.key.clone())
-            .collect();
-        keys.sort();
-        keys.dedup();
-        keys
+            .filter_map(|quad| frame.textures.get(quad.texture).map(|t| t.key.clone()))
+            .collect()
     }
 
     /// ⭐ KDR-85 test/capture seam: отложенное вскрытие объекта — (боец, имя, клетка
@@ -49664,8 +49664,6 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
     }
 
-
-
     /// ⭐ KDR-93: полка окна банкомата обязана РИСОВАТЬ деньги и отдавать их КЛИКОМ по полке —
     /// тот вход, которым игрок и уносит содержимое. Регресс 2026-09-06 (n.log 550): состояние
     /// (`storebox` = `money(1000)`, ожидание `box` харнесса) было зелёным, а окно у владельца
@@ -49757,7 +49755,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_ne!(victim, 0, "жертва заспавнилась");
         scene.debug_kill_body(victim, Some(hacker));
         let dropped = scene.debug_ground_descriptions();
-        assert_eq!(dropped.len(), 8, "with трупа выпало 8 предметов: {dropped:?}");
+        assert_eq!(
+            dropped.len(),
+            8,
+            "with трупа выпало 8 предметов: {dropped:?}"
+        );
 
         // Игрок встаёт НА гекс трупа и открывает лист по I -- «пол под ногами» (UsualGround).
         assert!(scene.debug_teleport_body(hacker, 2652));
