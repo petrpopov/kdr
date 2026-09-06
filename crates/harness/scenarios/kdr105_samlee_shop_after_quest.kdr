@@ -1,0 +1,82 @@
+# KDR-105 — прилавок Сам Ли пустеет после сдачи квеста money500 (nnn.log 493-563).
+#
+# Владелец: разговор #6 сдаёт money500 (TradeScreen открывается, вопрос «Вы желаете
+# отдать предметы?» поверх), после успеха квеста прилавок Сам Ли ПУСТ глазами —
+# сами окна торговли открываются и позже (#7-#9 того же лога), но полка пуста.
+#
+# Сценарий: живой путь kdr98 (банкомат кликом по полке -> разговор -> «да»),
+# вокруг сдачи — два захода на прилавок. «Что рисует полка торговли» — класс KDR-93:
+# иконка выделенного товара рисуется кодом в виджет `commodity_item` (sub_488BD0 ->
+# sub_488AD0), у пустой полки иконки в нарисованном кадре нет. У Сам Ли первый ряд
+# `guns` — amc4, ячейка "1;0.6;1;1-2" (вероятность 1 — в наличии всегда), иконка
+# amc4 -> weapons/amcmk4 [ДАН weapons.txt::item_shader].
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# -- деньги на сдачу: банкомат полным клик-трактом kdr98 ------------------------------------
+sandbox wisdom soldier_b 61
+sandbox teleport soldier_b 2652
+sandbox select soldier_b
+click object BMachine
+wait screen InventoryScreen timeout 900
+click screen 656 496
+wait 10 ticks
+expect money == 1100
+press Escape
+expect screen game
+
+# -- разговор 1 с Сам Ли: квест samlee___0 выдан --------------------------------------------
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+wait 100 ticks
+expect quest samlee___0 Started
+
+# -- разговор 2: прилавок ДО сдачи -- товар вкладки нарисован --------------------------------
+sandbox mp 200 soldier_b
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait screen TradeScreen timeout 900
+expect picture weapons/amcmk4 count>=1
+dump trade
+wait until bring_question timeout 900
+press Y
+wait 100 ticks
+expect quest samlee___0 Completed
+expect money == 600
+
+# -- прилавок ПОСЛЕ сдачи: товары на месте ---------------------------------------------------
+# После «да» в очередь встают три реплики (samlee___0_success, samlee___1_start,
+# pre_success samlee_notebook_start) -- игрок закрывает их по одной, и после последней
+# снова виден прилавок (партнёр снят открытием диалога) -- закрываем и заходим заново.
+wait screen DialogScreen timeout 600
+press Escape
+wait screen DialogScreen timeout 600
+press Escape
+wait screen DialogScreen timeout 600
+press Escape
+wait screen TradeScreen timeout 300
+press Escape
+expect screen game
+sandbox mp 200 soldier_b
+sandbox teleport soldier_b 4910
+sandbox select soldier_b
+sandbox use_body samlee
+wait 250 ticks
+# Разговор открыл прилавок, поверх легла реплика ноутбука (pre_success) -- закрываем,
+# прилавок снова текущий, и мерим полку.
+wait until say line~"Сам Ли" timeout 600
+press Escape
+wait screen TradeScreen timeout 300
+dump trade
+expect picture weapons/amcmk4 count>=1
+press Escape
+expect screen game

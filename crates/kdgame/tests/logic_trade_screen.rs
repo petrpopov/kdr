@@ -589,3 +589,64 @@ fn closing_the_screen_forgets_the_partner() {
     scene.debug_open_screen(GameScreenState::None);
     assert_eq!(scene.debug_trade_partner(), None);
 }
+
+/// ⭐ **KDR-105:** реплика поверх прилавка сессию торговли НЕ гасит — ни партнёра, ни полку.
+///
+/// [ДИЗ 0x550E9A] форма торговли создаётся ОДИН РАЗ и живёт в слоте держателя (`+0xC`, врата
+/// `cmp [esi+0xC],0`; ctor `sub_586EA0` через `sub_5876A0`, `new(0x40)`): повторное открытие НЕ
+/// создаёт её заново, а ДОПОЛНЯЕТ слотом 4 (`call [eax+0x10]`, аргументы `{a2,a3,a6,a4,a5}` —
+/// среди них торговец) и показывает заново слотом 1 (`call [eax+4]`). Окно реплики — из другой
+/// семьи: `sub_550FB0` (`0x550FB0`) держит свой объект `dword_70D7B8` (ctor `sub_481690`) и во
+/// всех 540 байтах тела к `70FDB4`/`70FDB8` не обращается — по всем пользователям
+/// `70FDB4`/`70FDB8` в корпусе (550490/550850/550960/550B40/550E90/54F5xx/54FDD0) реплик среди
+/// них нет.
+///
+/// Дефект владельца (nnn.log 493-563): сдача money500 Сам Ли репликой успеха гасила партнёра —
+/// `open_screen(Dialog)` стирал `trade_with`, и после закрытия реплики прилавок показывался
+/// с пустой полкой. Инвентарь здесь для контраста: он сменяет ТЕКУЩУЮ форму семьи
+/// (`0x550850`, `*this = форма`) — прилавок уходит с экрана, и порт по контракту Блока C
+/// забывает партнёра; настоящее открытие торговли всегда подводит его заново.
+#[test]
+fn a_line_of_dialog_over_the_counter_keeps_the_partner_and_the_shelf() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    // ⚠️ Не capture-фолбэк `debug_open_screen(Trade)`: он берёт ПЕРВОГО торговца с прилавком,
+    // а «Some(пусто)» у toru тоже `is_some` -- на зерне этого файла первым выходит именно он
+    // ([ДАН] traders.txt: все ячейки toru "1;0.5;0", вероятность 0), и тест мерил бы пустую
+    // полку. Сам Ли -- прилавок с товаром: ячейка amc4 "1;0.6;1;1-2", вероятность 1.
+    let partner = traders_of(&scene)
+        .into_iter()
+        .find(|&index| scene.body(index).sys_name == "samlee")
+        .expect("china_town ships samlee");
+    scene.debug_open_trade_with(partner);
+    assert_eq!(scene.debug_trade_partner(), Some(partner));
+    let shelf = scene.debug_trade_tab_stock();
+    assert!(
+        shelf.0 > 0,
+        "у Сам Ли должен быть товар на текущей вкладке, иначе тест ничего не мерит"
+    );
+
+    // Реплика легла ПОВЕРХ прилавка (≈ `show_say_window` -> `open_screen(Dialog)`).
+    scene.debug_open_screen(GameScreenState::Dialog);
+    assert_eq!(
+        scene.debug_trade_partner(),
+        Some(partner),
+        "окно реплики держателя формы торговли не трогает ([ДИЗ 0x550FB0] vs 0x550E90)"
+    );
+
+    // Реплику закрыли (≈ `finish_say_window` -> `open_screen(say_screen_before=Trade)`):
+    // прилавок вернулся с тем же торговцем и тем же полком.
+    scene.debug_open_screen(GameScreenState::Trade);
+    assert_eq!(scene.debug_trade_partner(), Some(partner));
+    assert_eq!(scene.debug_trade_tab_stock(), shelf);
+
+    // Контраст — инвентарь: он сменяет ТЕКУЩУЮ форму семьи (0x550850, `*this = форма`),
+    // прилавок уходит с экрана, и порт по контракту Блока C забывает партнёра.
+    scene.debug_open_screen(GameScreenState::Inventory);
+    assert_eq!(
+        scene.debug_trade_partner(),
+        None,
+        "инвентарь (0x550850) сменяет текущую форму семьи — прилавок закрыт"
+    );
+}
