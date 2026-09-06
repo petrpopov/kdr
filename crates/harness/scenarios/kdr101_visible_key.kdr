@@ -1,0 +1,32 @@
+# KDR-101 -- класс KDR-93 на ключах: ключ в отряде ЕСТЬ, а на полке листа его НЕ ВИДНО
+# (иконки в нарисованном кадре нет, кликать нечего): у Carried::Key не было ни футпринта,
+# ни иконки -- раскладка уводила предмет в overflow.
+#
+# Устройство оригинала: бокс полки -- пара ThingInfo+0x1C/+0x20 в ячейках по 10 px
+# [ДИЗ sub_516330 @ 0x516330: this+28; sub_4834C0: (10*w - img)/2]; значения ключа --
+# его собственная строка equipment.txt [ДАН: picklock 2x6, item_shader
+# equipment/picklock]. Клик подъёма покрыт юнит-тестом
+# a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor (scene.rs).
+#
+# Актёр -- тот же шов, что у kdr93 (stormtrooper_2 на 4000, вербовка team);
+# ключ выдаётся швом give_set набором picklock = key(picklock) из item_sets.txt [ДАН].
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+# Вступительный диалог карты держит экран: закрываем, пока он не выскочил посреди окна.
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+sandbox spawn stormtrooper_2 4000
+sandbox team stormtrooper_2 player
+sandbox select stormtrooper_2
+# Ключ в рюкзак носителя (набор picklock = key(picklock), item_sets.txt:219 [ДАН]);
+# адресат -- по имени, тем же швом, каким kdr77 выдаёт notebook.
+sandbox give_set picklock stormtrooper_2
+press I
+expect screen InventoryScreen timeout 300
+# ⭐ ВИДИМЫЙ слой: иконка ключа обязана стоять в нарисованном листе. КРАСНАЯ до правки --
+# ключ лежал в рюкзаке, но в кадре его картинки не было вовсе (overflow).
+expect picture equipment/picklock count>=1
+press Escape
+expect screen game
