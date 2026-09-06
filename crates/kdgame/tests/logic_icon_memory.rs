@@ -166,7 +166,8 @@ fn spot_enemy_by_walk(scene: &mut GameScene) -> (usize, usize) {
 
 /// Замеченный враг даёт значок, ПОКИНУВ поле зрения, значок НЕ теряет, и счёт только
 /// растёт: третий, никогда не виденный враг вплотную добавляется. Честные гашения —
-/// смерть и потеря враждебности — значок снимают.
+/// смерть и потеря враждебности — значок снимают; ВОЗВРАТ враждебности значок возвращает
+/// и без повторной видимости (у добавления sub_56C300 слагаемого видимости нет).
 #[test]
 fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
     if !corpus_available() {
@@ -187,6 +188,7 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
     // 2. Враг ПОКИДАЕТ поле зрения (уведён «домой», жив и враждебен) — по [ДИЗ sub_585720]
     //    значение ячейки «виден сейчас» не спрашивает, значок гаснуть не должен.
     assert!(scene.debug_teleport_body(enemy, HOME_HEX));
+    scene.debug_observe_squad_sight();
     let frame = scene.debug_icon_frame(1280, 720);
     assert_eq!(
         enemy_bodies(&frame),
@@ -205,6 +207,7 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
         scene.debug_teleport_body_beside(third, walker),
         "the fresh enemy must be placed next to the walker"
     );
+    scene.debug_observe_squad_sight();
     let frame = scene.debug_icon_frame(1280, 720);
     assert_eq!(
         enemy_bodies(&frame),
@@ -215,6 +218,7 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
     // 4. Честное гашение N1: смерть замеченного врага снимает его значок
     //    ([ДИЗ sub_5C6960/sub_582180] — ключи умершего снимаются с матрицы).
     scene.debug_kill_body(third, None);
+    scene.debug_observe_squad_sight();
     let frame = scene.debug_icon_frame(1280, 720);
     assert_eq!(
         enemy_bodies(&frame),
@@ -223,11 +227,28 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
     );
 
     // 5. Честное гашение N2: потеря враждебности снимает значок
-    //    ([ДИЗ sub_5738A0]: sub_576130(entity) != 1 -> sub_56E6F0).
+    //    ([ДИЗ sub_5738A0]: sub_576130(entity) != 1 -> sub_56E6F0) — СОСТОЯНИЕМ списка
+    //    (один проход наблюдателя), а не пересборкой кадра.
     scene.debug_set_relation("player", "police", Relation::Neutral);
+    scene.debug_observe_squad_sight();
     let frame = scene.debug_icon_frame(1280, 720);
     assert!(
         enemy_bodies(&frame).is_empty(),
         "an enemy that stopped being hostile must lose its icon"
+    );
+
+    // 6. Враждебность вернулась, пока враг НЕ в поле зрения (он «дома», за радиусом
+    //    зрения) — значок ВОЗВРАЩАЕТСЯ: добавление sub_56C300 спрашивает только «ещё нет
+    //    в списке» ([ДИЗ 0x56C3CA..0x56C3D1]) и «враждебна» ([ДИЗ 0x56C3DB..0x56C3E3]),
+    //    видимость не спрашивает; обработчик отношений добавляет событием вверх
+    //    ([ДИЗ sub_5738A0: 0x5738FA -> 0x57390C]); восстановление из ключей sub_55DD70 —
+    //    тоже. Значок возвращается в конец списка (в списке он один).
+    scene.debug_set_relation("player", "police", Relation::Enemy);
+    scene.debug_observe_squad_sight();
+    let frame = scene.debug_icon_frame(1280, 720);
+    assert_eq!(
+        enemy_bodies(&frame),
+        vec![enemy],
+        "hostility regained WITHOUT sight must bring the icon back (sub_5738A0 up -> sub_56C300)"
     );
 }
