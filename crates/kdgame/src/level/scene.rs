@@ -8452,8 +8452,9 @@ impl GameScene {
     }
 
     /// M8/B3-1: `S_GROUND`'s own source — what [`Self::pick_up_from_ground`] would find under
-    /// `placement`, by the exact same rule (same hex,
-    /// [`crate::logic::hex::world_to_hex_coords`] on both positions).
+    /// `placement`, by the exact same rule (⭐ KDR-106: предметы в радиусе 2.0 мировых
+    /// единицы от центра гекса бойца, `UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0` --
+    /// не только гекс под ногами).
     ///
     /// ⚠️ Not the WHOLE of what a real `S_GROUND` would ever show: the market's own `S_TRADE`
     /// counter is a later task ([`crate::logic::slots::TRADE_SLOT_BINDINGS`]'s `None`-group row
@@ -8511,6 +8512,43 @@ impl GameScene {
             })
             .map(|(entry, ground)| (entry, ground.item.clone()))
             .collect()
+    }
+
+    /// ⭐ KDR-106: центр гекса бойца для полки пола — у оригинала он читается из
+    /// геометрической таблицы карты (`sub_546900` -> гекс владельца -> `sub_546BE0` берёт
+    /// центр из таблицы, stride 56, поля +0/+4). Порт берёт ТАБЛИЧНЫЙ центр из своей
+    /// копии `.grid` (`Hex::center`); без сетки (уровень без `.grid`, который оригинал
+    /// вовсе не грузит) — формулу `hex_to_world`, корпусно совпадающую с табличными
+    /// центрами. `standing` вне карты даёт формульный центр без паники на отрицательных
+    /// координатах.
+    fn standing_hex_center(&self, standing: (i32, i32)) -> [f32; 3] {
+        if let (Ok(x), Ok(y)) = (usize::try_from(standing.0), usize::try_from(standing.1)) {
+            if let Some(hex) = self.sealed_grid.as_ref().and_then(|grid| grid.hex(x, y)) {
+                return hex.center;
+            }
+        }
+        let odd_row_shift = if standing.1 & 1 == 1 { 0.5 } else { 0.0 };
+        [
+            standing.0 as f32 + odd_row_shift,
+            standing.1 as f32 * crate::logic::hex::HEX_STEP_Y,
+            0.0,
+        ]
+    }
+
+    /// ⭐ KDR-106: предикат полки пола — «предмет в радиусе 2.0 мировых единицы от центра
+    /// гекса бойца», строго (`[ДИЗ 0x546C31] comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`,
+    /// ровно 2.0 не проходит), в плоскости x/y. Радиус и маску классов 2047 в предикат
+    /// пишет инициализация итератора `UsualGroundItor` — `sub_569660`: `push 0x7ff`,
+    /// `mov dword ptr [esp], 0x40000000` (=2.0f) перед `sub_545330`; сам предикат —
+    /// `ThingDetails::CircleIterateCondition` (`sub_53BC50`), позиция предмета — позиция
+    /// его сценического объекта, то есть РАССЕЯННОЕ место, где модель реально лежит
+    /// (`sub_5469C0`; рассеяние ±0.45 — `sub_546160`). Проверяется точный f32-квадрат,
+    /// как в оригинале, без `sqrt`.
+    fn within_ground_shelf_radius(center: [f32; 3], position: [f32; 3]) -> bool {
+        let dx = position[0] - center[0];
+        let dy = position[1] - center[1];
+        const GROUND_SHELF_RADIUS: f32 = 2.0;
+        GROUND_SHELF_RADIUS * GROUND_SHELF_RADIUS > dx * dx + dy * dy
     }
 
     /// M8/B3-3: memoizes [`Self::trade_slot_table`] — `TradeSlots.txt`, the same load-once
@@ -14742,8 +14780,10 @@ impl GameScene {
     /// Три шага — те же, что у оригинала, и в его порядке:
     ///
     /// 1. **Что под ногами.** Оригинал показывает слот `S_GROUND` инвентаря, а тот заполняется из
-    ///    реестра `sub_53DD60` по позиции; здесь это самый близкий предмет, лежащий на ТОМ ЖЕ
-    ///    гексе, что и боец ([`crate::logic::hex::world_to_hex_coords`] от обеих позиций).
+    ///    реестра `sub_53DD60` радиусом 2.0 от центра гекса (`sub_569660`/`sub_53BC50`/
+    ///    `sub_546BE0`); здесь это первый предмет полки — та же
+    ///    [`Self::ground_entries_under`], что рисует `S_GROUND` (⭐ KDR-106: радиус, а не
+    ///    «свой гекс»).
     /// 2. **Предикат.** [`crate::logic::slots::can_take`] с [`slots::Source::Ground`] и группой
     ///    [`Group::Backpack`] — ровно та ветка `sub_527F80`, которую drag&drop проходит при
     ///    перетаскивании с земли в рюкзак, `extra = 0` (и `sub_5B0720`, и `sub_5B06C0` передают
@@ -14772,6 +14812,8 @@ impl GameScene {
         let Some(placement) = self.try_body(index) else {
             return PickUp::Nothing;
         };
+        // ⭐ KDR-106: тот же предикт полки (`UsualGround`), а не своя копия «своего гекса»:
+        // поднимается ПЕРВАЯ запись в радиусе 2.0 от центра гекса бойца, в порядке реестра.
         let standing =
             crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
         let Some((entry, item)) = self
@@ -22433,6 +22475,15 @@ impl GameScene {
     #[must_use]
     pub fn debug_world_drops(&self) -> &crate::logic::death::WorldDrops<carried::Carried> {
         &self.world_drops
+    }
+
+    /// ⭐ KDR-106 test/capture seam: положить предмет на пол в ТОЧКУ `position` — номер
+    /// записи реестра. Для проверок радиуса полки, где важно расстояние до сантиметров:
+    /// естественные пути (смерть, дроп с рук) рассыпают вокруг центра гекса и не достают
+    /// до границы радиуса 2.0 (`sub_53DD60` кладёт запись тем же жестом, что и модель).
+    #[doc(hidden)]
+    pub fn debug_add_world_drop(&mut self, item: carried::Carried, position: [f32; 3]) -> usize {
+        self.world_drops.add(item, position)
     }
 
     /// ⭐ KDR-76 test/capture seam: описание КАЖДОГО предмета на полу — для условия
@@ -50714,7 +50765,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("S_GROUND в раскладке инвентаря");
         assert!(
             !ground.items.is_empty() && ground.items.len() <= dropped.len(),
-            "полка показывает предметы СВОЕГО гекса (часть рассыпания уходит соседям):              полка {}, выпало {}; overflow {:?}",
+            "полка показывает весь дроп в радиусе 2.0 от центра гекса (KDR-106):              полка {}, выпало {}; overflow {:?}",
             ground.items.len(),
             dropped.len(),
             ground.overflow
@@ -50733,6 +50784,129 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_ground_descriptions().len(),
             dropped.len() - 1,
             "поднятый предмет исчез с пола"
+        );
+    }
+
+    /// ⭐ **KDR-106, КРАСНЫЙ до правки: лут на СОСЕДНЕМ гексе стоит на полке и поднимается.**
+    ///
+    /// Полка пола оригинала -- радиус 2.0 мировых единицы от центра гекса владельца
+    /// (`sub_569660` пишет 0x40000000=2.0f и маску 0x7ff в `sub_545330`; предикт
+    /// `sub_53BC50`/`sub_546BE0`), а не «только свой гекс». Хакер спавнится на 2651 --
+    /// диагональном соседе гекса смерти 2652 (центры ровно в 1.0 друг от друга); весь дроп
+    /// лежит в 1.0±0.45 от центра 2652, то есть заведомо внутри 2.0. До правки фильтр
+    /// «свой гекс» оставлял полку пустой.
+    #[test]
+    fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        // Хакер -- на 2651, СОСЕДНЕМ к будущему гексу смерти 2652. НЕ телепортируем.
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        scene.open_screen(crate::logic::screens::GameScreenState::None);
+
+        let victim = scene.debug_spawn_at("stormtrooper_2", 2652);
+        assert_ne!(victim, 0, "жертва заспавнилась");
+        scene.debug_kill_body(victim, Some(hacker));
+        let dropped = scene.debug_ground_descriptions();
+        assert!(!dropped.is_empty(), "с трупа ничего не выпало -- нечего мерить");
+
+        // Соседство -- не на словах: дроп обязан лежать внутри радиуса 2.0 от бойца.
+        let here = scene.body(hacker).position;
+        let there = scene
+            .debug_world_drops()
+            .iter()
+            .next()
+            .map(|(_, ground)| ground.position)
+            .expect("дроп на земле есть");
+        let dx = there[0] - here[0];
+        let dy = there[1] - here[1];
+        assert!(
+            dx * dx + dy * dy < 4.0,
+            "дроп обязан лежать в радиусе 2.0 от бойца (соседний гекс), а лежит в {}",
+            (dx * dx + dy * dy).sqrt()
+        );
+
+        scene.debug_select(hacker);
+        scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+        let _ = scene.debug_interface_picture_keys();
+        let layout = scene
+            .inventory_layout()
+            .expect("экран открыт -- раскладка строится");
+        let ground = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_GROUND")
+            .expect("S_GROUND в раскладке инвентаря");
+        assert_eq!(
+            ground.items.len() + ground.overflow.len(),
+            dropped.len(),
+            "лут СОСЕДНЕГО гекса обязан стоять на полке целиком: полка {}, выпало {}, \
+             overflow {:?}",
+            ground.items.len(),
+            dropped.len(),
+            ground.overflow
+        );
+
+        // КЛИК по первому предмету полки -- предмет на курсор, запись ушла с земли.
+        let [left, top, right, bottom] = ground.items[0].rect;
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+        assert!(scene.held_item.is_some(), "предмет с соседнего гекса встал на курсор");
+        assert_eq!(
+            scene.debug_ground_descriptions().len(),
+            dropped.len() - 1,
+            "поднятый с соседнего гекса предмет исчез с пола"
+        );
+    }
+
+    /// ⭐ **KDR-106, граница радиуса: строго 2.0, без `sqrt` -- как `[ДИЗ 0x546C31]`
+    /// (`comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`).**
+    ///
+    /// Дроп в кольце 2 ПО ДИАГОНАЛИ (центры в √3 ≈ 1.73 -- два гекса, но внутри радиуса)
+    /// обязан стоять на полке; дроп ровно НА 2.0 (два гекса по прямой) -- обязан быть
+    /// отсеян строгим знаком. До правки не было видно ни того, ни другого (оба -- чужие
+    /// гексы для фильтра «свой гекс»).
+    #[test]
+    fn the_ground_shelf_radius_is_two_world_units_strict() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        let placement = scene.body(hacker).clone();
+        let center = placement.position; // табличный центр гекса 2652 (debug_teleport_body)
+
+        let shell = || crate::logic::carried::Carried::Ammo {
+            ammo: "standart_rifle_shell".to_owned(),
+            count: Some(20),
+        };
+        // center(29,47) - center(28,48) = (1.5, -0.866...): sqrt(1.5²+0.75) = sqrt(3) < 2.0.
+        let diagonal = scene.debug_add_world_drop(
+            shell(),
+            [
+                center[0] + 1.5,
+                center[1] - crate::logic::hex::HEX_STEP_Y,
+                center[2],
+            ],
+        );
+        // center(30,48) - center(28,48) = (2.0, 0.0): ровно радиус -- НЕ проходит.
+        let on_edge =
+            scene.debug_add_world_drop(shell(), [center[0] + 2.0, center[1], center[2]]);
+
+        let entries: Vec<usize> = scene
+            .ground_entries_under(&placement)
+            .into_iter()
+            .map(|(entry, _)| entry)
+            .collect();
+        assert!(
+            entries.contains(&diagonal),
+            "дроп кольца 2 по диагонали (1.73 < 2.0) обязан быть на полке: {entries:?}"
+        );
+        assert!(
+            !entries.contains(&on_edge),
+            "дроп ровно на радиусе 2.0 отсеяется строгим знаком (seta), а не поплывёт: {entries:?}"
         );
     }
 }
