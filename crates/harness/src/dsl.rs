@@ -429,6 +429,28 @@ pub fn evaluate(host: &Host, cond: &Cond) -> Verdict {
             )),
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        // ⭐ KDR-94: колонка значков замеченных врагов — список-состояние
+        // (`enemy_icon_roster`): гаснет только по смерти/смене враждебности, потеря
+        // видимости значок не снимает.
+        Cond::Icons { cmp, value } => match host.game() {
+            Some(game) => {
+                let count = game
+                    .debug_icon_frame(
+                        crate::host::SURFACE.0 as i32,
+                        crate::host::SURFACE.1 as i32,
+                    )
+                    .enemies
+                    .len();
+                if cmp.check(i64::from(count as u32), i64::from(*value)) {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(format!(
+                        "значков замеченных врагов {count}, сценарий ждёт {cmp:?}{value}"
+                    ))
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         Cond::Consistent => match host.game().map(|game| game.debug_consistency_violations()) {
             Some(violations) if violations.is_empty() => Verdict::Pass,
             Some(violations) => Verdict::Fail(format!(

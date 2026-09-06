@@ -1259,6 +1259,17 @@ fn cond_text(cond: &Cond) -> String {
                 crate::scenario::Cmp::Ne => "!=",
             }
         ),
+        Cond::Icons { cmp, value } => format!(
+            "icons {}{value}",
+            match cmp {
+                crate::scenario::Cmp::Lt => "<",
+                crate::scenario::Cmp::Le => "<=",
+                crate::scenario::Cmp::Gt => ">",
+                crate::scenario::Cmp::Ge => ">=",
+                crate::scenario::Cmp::Eq => "==",
+                crate::scenario::Cmp::Ne => "!=",
+            }
+        ),
         Cond::Consistent => "consistent".to_owned(),
         Cond::Rounds { name, .. } => format!("rounds {name} …"),
         Cond::Grid(on) => format!("grid {}", if *on { "on" } else { "off" }),

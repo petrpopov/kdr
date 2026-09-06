@@ -1,0 +1,70 @@
+# KDR-94: значки замеченных врагов — список-СОСТОЯНИЕ, не пересборка кадра.
+#
+# Симптом владельца (nn.log, china_town/h_house): «счётчик врагов живёт своей жизнью и
+# даже УМЕНЬШАЕТСЯ: хакер бежит, видит врага, потом двух, потом вплотную к третьему
+# прибегает — а счёт до одного». В оригинале список значков на форме (+148) живёт
+# СОБЫТИЯМИ: дописывание при первом появлении цели (sub_56C300), удаление узла при
+# смерти/исчезновении (sub_466260) или потере враждебности (sub_5738A0); значение ячейки
+# видимости (sub_585720) НЕ спрашивает «виден сейчас» — потеря ЛОС значок не гаснет.
+#
+# Схема на china_town — та же вводная, что у kdr92_seen_memory.kdr:
+#
+#   полиция нейтральна -> street_trader в отряде (команда 4) идёт 4938 -> 3536 через
+#   коридор 4191 -> ПОКА идёт, controller ставится на 4284 и полиция становится
+#   враждебной -> ход прерывается на виде нового врага (KDR-83), значок появляется
+#   -> expect icons >= 1 (замеченный и видимый)
+#   -> врага уводят «домой» (475), он покидает поле зрения
+#   -> expect icons >= 1  <-- КРАСНЫЙ ДО ПРАВКИ: значок исчезал, счёт падал до нуля
+#   -> третий враг (свежий cyber_spider_2: пустая фаза в china_town.txt, spawnz сажает;
+#      секция ИИ pt_a -> subteam police, [ДАН ai.txt]) ставится вплотную к ходоку
+#   -> expect icons >= 2  счёт РАСТЁТ, прежний значок держится
+#   -> полиция снова нейтральна: честное гашение — значки снимаются (sub_5738A0)
+#   -> expect icons == 0
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 300
+press Escape
+expect screen game
+
+# Чистый старт: полиция нейтральна, ходок -- в отряде, цель далеко, ОД с запасом.
+# controller_n/controller_w снимаются, чтобы прерывание было детерминированно на
+# `controller` (враждебность ставится ВСЕЙ подкоманде police, [ДАН alignment.txt]).
+sandbox relation player police neutral
+sandbox kill controller_n
+sandbox kill controller_w
+sandbox team street_trader player
+sandbox teleport street_trader 4938
+sandbox teleport doshi 3536
+sandbox mp 200 street_trader
+sandbox select street_trader
+press Space
+wait 30 ticks
+expect screen game
+
+# ХОД 1: подход к doshi, враг у коридора и враждебность -- пока ходок идёт.
+click body doshi alt
+wait 30 ticks
+sandbox teleport controller 4284
+sandbox relation player police enemy
+wait until trace has enemy_spotted actor~street_trader timeout 900
+expect trace has walk_end actor~street_trader
+expect message "обнаружен враг"
+expect icons >= 1
+
+# Враг покидает поле зрения (жив и враждебен): значок ДЕРЖИТСЯ [ДИЗ sub_585720 --
+# значение ячейки не содержит «виден сейчас»].
+sandbox teleport controller 475
+wait 30 ticks
+expect icons >= 1
+
+# Третий, никогда не виденный враг -- вплотную: счёт растёт.
+sandbox spawn cyber_spider_2 4938
+sandbox teleport_near cyber_spider_2 street_trader
+wait 30 ticks
+expect icons >= 2
+
+# Честное гашение: потеря враждебности снимает значки ([ДИЗ sub_5738A0]).
+sandbox relation player police neutral
+wait 30 ticks
+expect icons == 0
