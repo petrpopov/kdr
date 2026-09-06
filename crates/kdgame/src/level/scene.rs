@@ -8504,12 +8504,10 @@ impl GameScene {
         }
         let standing =
             crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
+        let center = self.standing_hex_center(standing);
         self.world_drops
             .iter()
-            .filter(|(_, ground)| {
-                crate::logic::hex::world_to_hex_coords(ground.position[0], ground.position[1])
-                    == standing
-            })
+            .filter(|(_, ground)| Self::within_ground_shelf_radius(center, ground.position))
             .map(|(entry, ground)| (entry, ground.item.clone()))
             .collect()
     }
@@ -14814,16 +14812,9 @@ impl GameScene {
         };
         // ⭐ KDR-106: тот же предикт полки (`UsualGround`), а не своя копия «своего гекса»:
         // поднимается ПЕРВАЯ запись в радиусе 2.0 от центра гекса бойца, в порядке реестра.
-        let standing =
-            crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
         let Some((entry, item)) = self
-            .world_drops
-            .iter()
-            .filter(|(_, ground)| {
-                crate::logic::hex::world_to_hex_coords(ground.position[0], ground.position[1])
-                    == standing
-            })
-            .map(|(entry, ground)| (entry, ground.item.clone()))
+            .ground_entries_under(placement)
+            .into_iter()
             .next()
         else {
             return PickUp::Nothing;
