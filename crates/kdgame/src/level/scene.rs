@@ -5166,6 +5166,18 @@ impl GameScene {
         self.scattered_item_frame().1
     }
 
+    /// ⭐ KDR-100: тот же кадр целиком — виды вместе со списком, как их принимает
+    /// [`super::gpu::GpuLevel::set_scattered_items`]. Оффскрин-прогон проверяет им всю цепочку
+    /// до нарисованного кадра ([`super::gpu::GpuLevel::scattered_item_stats`]).
+    pub fn debug_scattered_frame(
+        &mut self,
+    ) -> (
+        Vec<std::sync::Arc<super::gpu::ScatteredItemKind>>,
+        Vec<super::gpu::ScatteredItemDraw>,
+    ) {
+        self.scattered_item_frame()
+    }
+
     /// ⭐ KDR-100: модели лежащих предметов ЭТОГО кадра — список для
     /// [`super::gpu::GpuLevel::set_scattered_items`] и источник [`Self::debug_scattered_items`].
     ///
