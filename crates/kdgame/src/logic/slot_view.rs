@@ -478,6 +478,23 @@ pub fn icon_path(item: &Carried, tables: &ItemTables) -> Option<String> {
     if matches!(item, Carried::Money(_)) {
         return Some("pictures/interface/inventory/equipment/money.tga".to_owned());
     }
+    // ⭐ KDR-101: стем иконки ключа -- колонка `item_shader` ЕГО строки `equipment.txt`,
+    // не имя ключа. У оригинала путь вида строится из строки записи ThingInfo
+    // (`SEItemView`, [аннотация 0x4834C0]: путь получает строку записи -- то, что вернул
+    // `sub_537FC0` = запись+0x40 [ДИЗ 0x537FC0: `return this + 64`], заполненную
+    // читателем таблицы записей `sub_544730` -- строки "equipment." /
+    // "EquipmentInfoReader: " в нём же). [ВЫВ] колонка на записи+0x40 -- `item_shader`:
+    // единственная иконная строка таблицы, и стемы всех ключей вида
+    // `equipment/<файл>`, где `<файл>.tga` в ресурсах существует. [ДАН] ключи делят
+    // иконки: `activity_key_1`/`activity_key_2` -> `equipment/crystall_key_1`,
+    // `gann_key`/`troy_key`/`cybercenter_pass` -> `equipment/keylock`; имя и стем
+    // совпадают только иногда (`picklock`). Имени без строки -- `None` ([`WRONG_IMAGE`]),
+    // пустой стем -- `None`: те же ветки, что у табличных предметов ниже.
+    if let Carried::Key(name) = item {
+        let row = tables.equipment.get(name.as_str())?;
+        let stem = row.common.item_shader.trim();
+        return (!stem.is_empty()).then(|| format!("pictures/interface/inventory/{stem}.tga"));
+    }
     let common = match (
         item.weapon(tables),
         item.ammo(tables),
@@ -738,14 +755,56 @@ mod tests {
     }
 
     /// ⭐ KDR-93: у денег в ресурсах КДР есть собственная иконка -- полка окна банкомата
-    /// рисует её, а не теряет предмет. (Ключи по-прежнему без ответа: их ThingInfo в корпусе
-    /// не прочитано -- см. kdgame-kdr93.jsonl.)
+    /// рисует её, а не теряет предмет.
     #[test]
     fn money_icons_from_the_shipped_equipment_picture() {
         let tables = ItemTables::default();
         assert_eq!(
             icon_path(&Carried::Money(Some(1000)), &tables),
             Some("pictures/interface/inventory/equipment/money.tga".to_owned()),
+        );
+    }
+
+    /// ⭐ KDR-101: стем иконки ключа -- колонка `item_shader` ЕГО строки `equipment.txt`.
+    /// [ДАН] ключи делят иконки: `activity_key_1`/`activity_key_2` несут
+    /// `equipment/crystall_key_1`, `gann_key`/`troy_key`/`cybercenter_pass` --
+    /// `equipment/keylock`; имя ключа и стем совпадают только иногда (`picklock`).
+    /// Имя без строки -- `None`, пустой стем -- `None`.
+    #[test]
+    fn key_icon_is_the_shader_of_its_own_equipment_row() {
+        use crate::logic::items::EquipmentInfo;
+
+        let mut tables = ItemTables::default();
+        let mut picklock = EquipmentInfo::default();
+        picklock.common.sys_name = "picklock".to_owned();
+        picklock.common.item_shader = "equipment/picklock".to_owned();
+        tables.equipment.insert("picklock".to_owned(), picklock);
+        let mut gann = EquipmentInfo::default();
+        gann.common.sys_name = "gann_key".to_owned();
+        gann.common.item_shader = "equipment/keylock".to_owned();
+        tables.equipment.insert("gann_key".to_owned(), gann);
+        let mut bare = EquipmentInfo::default();
+        bare.common.sys_name = "bare".to_owned();
+        tables.equipment.insert("bare".to_owned(), bare);
+
+        assert_eq!(
+            icon_path(&Carried::Key("picklock".to_owned()), &tables),
+            Some("pictures/interface/inventory/equipment/picklock.tga".to_owned()),
+        );
+        assert_eq!(
+            icon_path(&Carried::Key("gann_key".to_owned()), &tables),
+            Some("pictures/interface/inventory/equipment/keylock.tga".to_owned()),
+            "иконка берётся из item_shader строки, а не из имени ключа"
+        );
+        assert_eq!(
+            icon_path(&Carried::Key("нет такого".to_owned()), &tables),
+            None,
+            "имени без строки таблицы иконки нет -- рисуется wrong_image"
+        );
+        assert_eq!(
+            icon_path(&Carried::Key("bare".to_owned()), &tables),
+            None,
+            "пустой item_shader -- None, а не путь с пустым стемом"
         );
     }
 

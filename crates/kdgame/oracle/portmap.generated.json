@@ -7411,7 +7411,7 @@
   {
    "rva_fn": "sub_449A90",
    "ours": "logic::items::hit_effect_at_impact",
-   "at": "crates/kdgame/src/logic/items.rs:352",
+   "at": "crates/kdgame/src/logic/items.rs:356",
    "role": "M11-fix: the `hit_effect` particle name a landed shot plays -- the CARTRIDGE's own when the gun",
    "verified": "test",
    "wired": true,
@@ -15097,7 +15097,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/slot_view.rs:517",
+   "at": "crates/kdgame/src/logic/slot_view.rs:534",
    "role": "⭐ Блок F: какой из ЧЕТЫРЁХ готовых растров иконки показан.",
    "verified": "gold",
    "wired": true,
@@ -15163,7 +15163,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/slot_view.rs:517",
+   "at": "crates/kdgame/src/logic/slot_view.rs:534",
    "role": "⭐ Блок F: какой из ЧЕТЫРЁХ готовых растров иконки показан.",
    "verified": "gold",
    "wired": true,
@@ -15207,7 +15207,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/slot_view.rs:517",
+   "at": "crates/kdgame/src/logic/slot_view.rs:534",
    "role": "⭐ Блок F: какой из ЧЕТЫРЁХ готовых растров иконки показан.",
    "verified": "gold",
    "wired": true,
@@ -15669,7 +15669,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/slot_view.rs:517",
+   "at": "crates/kdgame/src/logic/slot_view.rs:534",
    "role": "⭐ Блок F: какой из ЧЕТЫРЁХ готовых растров иконки показан.",
    "verified": "gold",
    "wired": true,
@@ -15680,7 +15680,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::IconVariant::index",
-   "at": "crates/kdgame/src/logic/slot_view.rs:541",
+   "at": "crates/kdgame/src/logic/slot_view.rs:558",
    "role": "Номер слота в четвёрке текстур — то, что `sub_486360` пишет в `[+0x6C]`.",
    "verified": "gold",
    "wired": true,
@@ -15691,7 +15691,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::icon_variant",
-   "at": "crates/kdgame/src/logic/slot_view.rs:646",
+   "at": "crates/kdgame/src/logic/slot_view.rs:663",
    "role": "⭐ `sub_486360` (`0x486360`) — какой из четырёх растров показать для `item`.",
    "verified": "test",
    "wired": true,
@@ -15702,7 +15702,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/slot_view.rs:599",
+   "at": "crates/kdgame/src/logic/slot_view.rs:616",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на этот предмет.",
    "verified": "none",
    "wired": true,
@@ -15713,7 +15713,7 @@
   {
    "rva_fn": "sub_48638F",
    "ours": "logic::slot_view::IconVariant",
-   "at": "crates/kdgame/src/logic/slot_view.rs:517",
+   "at": "crates/kdgame/src/logic/slot_view.rs:534",
    "role": "⭐ Блок F: какой из ЧЕТЫРЁХ готовых растров иконки показан.",
    "verified": "gold",
    "wired": true,
@@ -31979,7 +31979,7 @@
   {
    "rva_fn": "sub_518FB0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/items.rs:406",
+   "at": "crates/kdgame/src/logic/items.rs:410",
    "role": "Overwrite every `name`/`description` with the `Scripts/pol/locale2.txt` cell for that row.",
    "verified": "test",
    "wired": true,
@@ -35061,7 +35061,7 @@
   {
    "rva_fn": "sub_524CC0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/items.rs:406",
+   "at": "crates/kdgame/src/logic/items.rs:410",
    "role": "Overwrite every `name`/`description` with the `Scripts/pol/locale2.txt` cell for that row.",
    "verified": "test",
    "wired": true,
@@ -37372,7 +37372,7 @@
   {
    "rva_fn": "sub_528780",
    "ours": "logic::slot_view::ammo_fits",
-   "at": "crates/kdgame/src/logic/slot_view.rs:627",
+   "at": "crates/kdgame/src/logic/slot_view.rs:644",
    "role": "`sub_52D030` (`0x52D030`) над предметами порта — «эти двое совместимая пара патрон/ствол».",
    "verified": "test",
    "wired": true,
@@ -39044,7 +39044,7 @@
   {
    "rva_fn": "sub_52CC20",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/slot_view.rs:599",
+   "at": "crates/kdgame/src/logic/slot_view.rs:616",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на этот предмет.",
    "verified": "none",
    "wired": true,
@@ -39121,7 +39121,7 @@
   {
    "rva_fn": "sub_52CC90",
    "ours": "logic::slot_view::requirements_met",
-   "at": "crates/kdgame/src/logic/slot_view.rs:599",
+   "at": "crates/kdgame/src/logic/slot_view.rs:616",
    "role": "`sub_52CC90` + `sub_52CC20` вместе — хватает ли бойцу силы И интеллекта на этот предмет.",
    "verified": "none",
    "wired": true,
@@ -39231,7 +39231,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::slot_view::ammo_fits",
-   "at": "crates/kdgame/src/logic/slot_view.rs:627",
+   "at": "crates/kdgame/src/logic/slot_view.rs:644",
    "role": "`sub_52D030` (`0x52D030`) над предметами порта — «эти двое совместимая пара патрон/ствол».",
    "verified": "test",
    "wired": true,
@@ -39242,7 +39242,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::slot_view::kind_and_caliber",
-   "at": "crates/kdgame/src/logic/slot_view.rs:611",
+   "at": "crates/kdgame/src/logic/slot_view.rs:628",
    "role": "Тип и калибр предмета так, как их прочитал бы `sub_52D030`: `[info+0x14]` и `f80`/`f94`.",
    "verified": "none",
    "wired": true,
@@ -62257,7 +62257,7 @@
   {
    "rva_fn": "sub_58A6B0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/items.rs:406",
+   "at": "crates/kdgame/src/logic/items.rs:410",
    "role": "Overwrite every `name`/`description` with the `Scripts/pol/locale2.txt` cell for that row.",
    "verified": "test",
    "wired": true,
@@ -84382,7 +84382,7 @@
   {
    "rva_fn": "sub_682300",
    "ours": "logic::slot_view::HIGHLIGHT_HOVER_SECONDS",
-   "at": "crates/kdgame/src/logic/slot_view.rs:670",
+   "at": "crates/kdgame/src/logic/slot_view.rs:687",
    "role": "Сколько курсор обязан провисеть над предметом, чтобы тот стал «интересом» и зажёг совместимые",
    "verified": "none",
    "wired": true,
