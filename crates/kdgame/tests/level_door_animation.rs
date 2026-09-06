@@ -45,7 +45,7 @@ fn placement_anim_seconds(level: &str, name: &str) -> Option<f32> {
                     .name()
                     .is_some_and(|own| own.eq_ignore_ascii_case(name))
             })
-            .map(|placement| placement.anim_seconds)
+            .map(|placement| placement.anim_seconds())
             .fold(f32::NAN, f32::max),
     )
 }

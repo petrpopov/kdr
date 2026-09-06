@@ -17,6 +17,7 @@ pub mod grid_pass;
 pub mod halo;
 pub mod halo_pass;
 pub mod hud;
+pub mod keyanim;
 pub mod lightmap;
 pub mod load_progress;
 pub mod mipmap;

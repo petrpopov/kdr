@@ -3815,7 +3815,7 @@ impl GameScene {
         // (`sub_426740`, `cmovbe` в цикле) — `max_clip_seconds` делает то же.
         for placement in &document.object_placements {
             if let Some(name) = placement.name() {
-                level_doors.max_clip_seconds(name, placement.anim_seconds);
+                level_doors.max_clip_seconds(name, placement.anim_seconds());
             }
         }
         // The squad this scene ends up with: the SAME one it was handed, if any (never re-formed --
@@ -33070,7 +33070,7 @@ mod tests {
                 path: "root/general/floors/floor1/object/StaticObj".into(),
                 shared_mesh_index: 0,
                 world: placement_world,
-                anim_seconds: 0.0,
+                anim: Default::default(),
                 properties: vec![],
             }],
             basis: None,
