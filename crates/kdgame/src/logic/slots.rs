@@ -1546,6 +1546,43 @@ S_HANDS\t430\t220\t16\t4\t1\t1\t0\tpictures/interface/InventoryScreen/hands_s.tg
         );
     }
 
+    /// ⭐ KDR-101: ключ получает бокс СВОЕЙ строки `equipment.txt`. [ДАН] у ключей он
+    /// разный (picklock 2×6 против passkey 2×2 -- те же числа, что в шипнутой таблице),
+    /// одной константой на весь класс его не поставить. Имени без строки бокс не
+    /// выдумывается -- как у любого предмета, которого таблица не знает.
+    #[test]
+    fn key_footprint_is_its_own_equipment_row() {
+        use crate::logic::items::EquipmentInfo;
+
+        let mut tables = ItemTables::default();
+        let mut picklock = EquipmentInfo::default();
+        picklock.common.sys_name = "picklock".to_owned();
+        picklock.common.item_width = 2;
+        picklock.common.item_height = 6;
+        tables.equipment.insert("picklock".to_owned(), picklock);
+        let mut passkey = EquipmentInfo::default();
+        passkey.common.sys_name = "passkey".to_owned();
+        passkey.common.item_width = 2;
+        passkey.common.item_height = 2;
+        tables.equipment.insert("passkey".to_owned(), passkey);
+
+        assert_eq!(
+            footprint(&Carried::Key("picklock".to_owned()), &tables),
+            Some((2, 6)),
+            "футпринт ключа -- item_width×item_height его строки equipment.txt"
+        );
+        assert_eq!(
+            footprint(&Carried::Key("passkey".to_owned()), &tables),
+            Some((2, 2)),
+            "другой ключ -- другой бокс: одной константой класс не покрыть"
+        );
+        assert_eq!(
+            footprint(&Carried::Key("нет такого".to_owned()), &tables),
+            None,
+            "имени без строки таблицы бокс не выдумывается"
+        );
+    }
+
     #[test]
     fn the_sixteen_columns_read_as_the_shipped_slots() {
         let table = slots();

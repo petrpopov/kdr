@@ -50160,6 +50160,72 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-101, приёмка того же класса, что KDR-93: ключ ВИДЕН на полке рюкзака
+    /// НАРИСОВАННЫМ (иконка `equipment/picklock` в кадре листа) и КЛИКАЕТСЯ (встаёт на
+    /// курсор). Красный до правки: у [`crate::logic::Carried::Key`] не было ни футпринта
+    /// ([`crate::logic::slots::footprint`]), ни иконки ([`crate::logic::slot_view::icon_path`])
+    /// -- предмет уходил в overflow, картинки в кадре не было, кликать было нечего.
+    /// Ключ выдаётся швом `debug_give_set("picklock")` -- набору `picklock = key(picklock)`
+    /// из шипнутого `item_sets.txt` [ДАН].
+    #[test]
+    fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        scene.open_screen(crate::logic::screens::GameScreenState::None);
+
+        assert!(
+            scene.debug_give_set("picklock"),
+            "ключ выдан швом give_set (набор picklock из item_sets.txt)"
+        );
+        scene.debug_select(hacker);
+        scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+        let keys = scene.debug_interface_picture_keys();
+        assert!(
+            keys.iter().any(|key| key.contains("equipment/picklock")),
+            "иконки ключа нет в нарисованном кадре листа: {keys:?}"
+        );
+
+        let layout = scene
+            .inventory_layout()
+            .expect("экран открыт -- раскладка строится");
+        let backpack = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_BACKPACK")
+            .expect("S_BACKPACK в раскладке инвентаря");
+        let key = backpack
+            .items
+            .iter()
+            .find(|item| item.icon.contains("picklock"))
+            .expect("ключ стоит на полке рюкзака, а не в overflow");
+        // [ДАН equipment.txt: picklock 2×6] × ячейка 10 px [ДИЗ 0x486129] = 20×60.
+        assert_eq!(key.footprint, (2, 6), "бокс ключа -- его строка таблицы");
+        assert_eq!(
+            [key.rect[2] - key.rect[0], key.rect[3] - key.rect[1]],
+            [20, 60],
+            "прямоугольник полки -- бокс в пикселях"
+        );
+
+        // КЛИК по полке -- ключ на курсор, с полки исчезает (sub_5B0FB0-семья).
+        let [left, top, right, bottom] = key.rect;
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+        assert!(scene.held_item.is_some(), "ключ встал на курсор");
+        assert!(
+            !scene
+                .inventory_layout()
+                .expect("экран открыт")
+                .groups
+                .iter()
+                .any(|group| group.items.iter().any(|item| item.icon.contains("picklock"))),
+            "ключ с полки ушёл на курсор"
+        );
+    }
+
     /// ⭐ KDR-93, СТРАЖ половины дефекта: дроп с убитого ВИДЕН на полке `S_GROUND`, когда боец
     /// стоит на гексе смерти, и поднимается КЛИКОМ по полке («клик взял», `sub_5B0FB0`). Порт не
     /// рисует предметы в мире (долг рендера, n.log 654/676/698) -- лист персонажа здесь

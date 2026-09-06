@@ -282,7 +282,11 @@ pub struct ArmorInfo {
 }
 
 /// A row of `equipment.txt`.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// `Default` — как у `WeaponInfo`: герметичные тестовые фикстуры строят строку руками
+/// (см. тесты футпринта/иконки ключа в [`crate::logic::slots`] и [`crate::logic::slot_view`]);
+/// боевой путь читает строки таблицы.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct EquipmentInfo {
     pub common: ItemCommon,
     pub weight: f32,
