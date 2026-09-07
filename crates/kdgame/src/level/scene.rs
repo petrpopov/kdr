@@ -1068,6 +1068,21 @@ pub struct GameScene {
     /// original ([`crate::logic::sound::SoundBridge`]). Plays nothing at all when the audio engine
     /// was never initialised, which is the state every headless test and capture runs in.
     sound: sound::SoundBridge,
+    /// ⭐ **KDR-46**: фоновая музыка уровней ≙ `ThemesManager` + `EnemyMusicChanger` +
+    /// плеер `sub_557700` (`crate::logic::music`). Заводится при загрузке уровня
+    /// ([`Self::start_level_music`]), тикается из [`GpuScene::tick`] рядом с насосом кольца
+    /// ходов (в оригинале оба живут в одном `sub_510280`). Без звуковой системы запросы
+    /// директора никуда не уходят — решение остаётся наблюдаемым в [`Self::debug_theme`].
+    music: crate::logic::music::MusicDirector,
+    /// ⭐ KDR-46: суммарная «опасность» того, что отряд видит ПРЯМО СЕЙЧАС — сумма
+    /// `danger_points` видимых врагов ([`Self::observe_squad_sight`], тот же проход, что
+    /// держит значки врагов KDR-94). Вход `sub_50E110`; в оригинале сумму считает сам
+    /// changer по ключам видимости spectator'а, у порта набор уже собран этим проходом.
+    squad_seen_danger: i32,
+    /// ⭐ KDR-46: НАБОР видимых врагов прошлого кадра (отсортирован) — детектор изменений
+    /// для [`Self::music`]: любое его изменение ≙ оповещение spectator'а `sub_510340`,
+    /// взводящее пересчёт опасности.
+    squad_seen_hostiles: Vec<usize>,
     /// `Scripts/species/sounds.txt` -- the per-character sound schemes (`sub_448F40`). Empty when
     /// the file would not load, and an empty table simply plays no voice.
     sound_schemes: sound::SoundSchemes,
@@ -2010,6 +2025,14 @@ pub struct PopulationPlacement {
     /// for a vehicle or a trader, matching every other `people.txt` snapshot on this struct.
     pub rank: i32,
 
+    /// ⭐ **KDR-46**: `people.txt`/`tech.txt`, колонка `danger_points` — вес этого тела в
+    /// «опасности», которой `EnemyMusicChanger` (`sub_50E110`) ведёт индекс боевой темы.
+    /// Снимок при загрузке по той же причине, что `rank`/`intelligence`: таблицы не
+    /// переживают `load_population`. Запись человека хранит колонку по смещению `+0x3C`
+    /// (`[ДИЗ 0x519DDF: lea eax,[ebx+0x3C]` перед `operator>>(int&)`), записи техники —
+    /// `+0x6C` (`[ДИЗ 0x51B0ED]`); читатели `[ДИЗ 0x516690: mov eax,[ecx+3C]]` и
+    /// `[ДИЗ 0x537F40: mov eax,[ecx+6C]]`. `0` у торговца (ни той, ни другой таблицы).
+    pub danger_points: i32,
     /// ⭐ **V1c** `people.txt`, колонка `cannot_dismiss` — «этого бойца нельзя выгнать».
     ///
     /// Снимок нужен ради ОТРИЦАНИЯ этой колонки: `[ДИЗ]` `sub_5193A0` (`HumanInfoReader`) пишет
@@ -4436,6 +4459,11 @@ impl GameScene {
             level_thresholds,
             prop_kinds,
             sound: sound::SoundBridge::default(),
+            // ⭐ KDR-46: плеер музыки живёт пустым до `start_level_music` в хвосте загрузки —
+            // там читаются Themes.txt, эпизод и `system.sound.themes`.
+            music: crate::logic::music::MusicDirector::new(),
+            squad_seen_danger: 0,
+            squad_seen_hostiles: Vec::new(),
             sound_schemes,
             // ⭐ Блок D: менеджер видит тот же глобальный множитель качества эффектов, что и
             // статические партикли уровня (`sub_49B820`, поле `+24`) -- взрыв на «низком качестве»
@@ -4597,6 +4625,10 @@ impl GameScene {
         scene.recompute_alert_stances();
         scene.refill_every_bodys_move_points();
         scene.broadcast_level_loaded();
+        // ⭐ KDR-46: тема карты стартует в момент входа на уровень (`sub_50E370`, событие 1)
+        // — после расстановки и пересчёта боевого режима, рядом с активацией источников
+        // звука карты: тот же смысл «старт звука уровня».
+        scene.start_level_music();
         // ⭐ **U8** ≙ шаг 4 «Старта уровня» `sub_402990`: слот 8 мира -> `PoLGameLevel` слот 4 =
         // `sub_420A50`. Он стоит ПОСЛЕ всей загрузки, и здесь тоже: активация тратит жребии
         // общего `rand()` (выбор имени зацикленному, разброс старта каждому), а до неё их тратит
@@ -4654,6 +4686,48 @@ impl GameScene {
         let placements = std::mem::take(&mut self.sound_placements);
         self.sounds = LevelSounds::activate(&placements, self.clock_seconds);
         self.sound_placements = placements;
+    }
+
+    /// ⭐ **KDR-46** ≙ `sub_50E4C0` (инициализация логики читает `Themes.txt` и
+    /// `system.sound.themes`) + `sub_50E370` (событие 1 входа на уровень подписывает
+    /// `EnemyMusicChanger` и НЕМЕДЛЕННО стартует тему, `sub_558AE0` → `sub_558C60`).
+    /// Зовётся из [`Self::load`] рядом с [`Self::activate_level_sounds`] — тоже «старт
+    /// звука уровня», после расстановки и пересчёта боевого режима.
+    ///
+    /// Ключ таблицы — имя карты, при промахе номер эпизода (`sub_558B90`). Заодно здесь
+    /// `game.sound.musicvol` доезжает до группы 1 muffle — слот +40 с `vol*0.01`
+    /// (`[ДИЗ 0x480C74]`); в оригинале то же значение подаётся на старте (`sub_402650`)
+    /// и из меню.
+    fn start_level_music(&mut self) {
+        // Слот 7 таблицы `off_7035F8` = `system.sound.themes` (`[ДАН]` дамп таблицы);
+        // 0 гасит музыку целиком (байт `ThemesManager+8`).
+        let disabled = self.system_config.get_int("system.sound.themes") == Some(0);
+        let table = match std::fs::read(self.assets.asset("Scripts/ThemesManager/Themes.txt")) {
+            Ok(bytes) => crate::logic::music::ThemeTable::parse(&bytes),
+            Err(error) => {
+                eprintln!("kdr level {}: no Themes.txt ({error}); the level runs silent", self.level_name);
+                crate::logic::music::ThemeTable::default()
+            }
+        };
+        let episode = crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode)
+            .unwrap_or(0);
+        if let Some(cue) = self
+            .music
+            .enter_level(table, &self.level_name, episode, disabled)
+        {
+            self.play_theme_cue(&cue);
+        }
+        // Громкость музыки: `vol*0.01` в группу 1 (`sub_40CF50` → слот +40, id 1).
+        let musicvol = self.system_config.get_int("game.sound.musicvol").unwrap_or(50) as f32;
+        muffle::Sound::with(|sound| sound.set_group_volume(1, musicvol * 0.01));
+    }
+
+    /// Отдать запрос темы звуковому движку. Без устройства `Sound::with` = `None` —
+    /// тихий пропуск, тот же режим, в котором живут все остальные мосты сцены.
+    fn play_theme_cue(&mut self, cue: &crate::logic::music::ThemeCue) {
+        muffle::Sound::with(|sound| {
+            sound.play_theme_variant(crate::logic::music::THEME_GROUP, &cue.file);
+        });
     }
 
     /// Источники звука карты в работе — диагностический и тестовый шов.
@@ -9609,6 +9683,21 @@ impl GameScene {
             .collect();
         self.enemy_icon_roster
             .retain(|index| !dimmed.contains(index));
+        // ⭐ KDR-46: тот же проход кормит и музыку. Сумма `danger_points` по ВИДИМЫМ
+        // врагам — вход `sub_50E110` (в оригинале changer сам ходит по ключам видимости
+        // spectator'а и суммирует веса записей; у порта набор уже собран здесь, тем же
+        // вопросом, что и значки). Смена НАБОРА видимых ≙ оповещение spectator'а
+        // (`sub_510340`): взводит пересчёт опасности на следующем опросе плеера.
+        let mut seen_sorted: Vec<usize> = seen_now.iter().copied().collect();
+        seen_sorted.sort_unstable();
+        if seen_sorted != self.squad_seen_hostiles {
+            self.squad_seen_hostiles = seen_sorted;
+            self.music.notice_danger_change();
+        }
+        self.squad_seen_danger = seen_now
+            .iter()
+            .map(|index| self.try_body(*index).map_or(0, |body| body.danger_points))
+            .sum();
     }
 
     #[must_use]
@@ -15758,6 +15847,25 @@ impl GameScene {
         self.refresh_combat_mode();
     }
 
+    /// ⭐ **KDR-46**: решение плеера музыки СЕЙЧАС + то, чем сцена его кормит — класс
+    /// швов KDR-93 («мерь решение, а не ухо»). `None` = музыки нет (выключатель, пустая
+    /// таблица или карта без набора тем). На машине без звукового устройства шов работает
+    /// так же: директор решает, запрос до muffle не доходит.
+    ///
+    /// * `file`/`index` — путь и ступень (1..3) текущей темы (≙ `ThemesManager+12/+24`);
+    /// * `combat_mode` — боевой режим (`sub_5C3800`/`sub_5C38F0`);
+    /// * `danger_sum` — суммарная опасность видимых отряду врагов (вход `sub_50E110`).
+    #[must_use]
+    pub fn debug_theme(&self) -> Option<DebugTheme> {
+        let (index, file) = self.music.debug_theme()?;
+        Some(DebugTheme {
+            index,
+            file: file.to_owned(),
+            combat_mode: self.combat_mode,
+            danger_sum: self.squad_seen_danger,
+        })
+    }
+
     /// Test/capture seam: writes [`Self::combat_mode`] RAW, with none of the side effects
     /// [`Self::refresh_combat_mode`] carries and without touching [`Self::combat_mode_override`].
     ///
@@ -15817,6 +15925,11 @@ impl GameScene {
             self.restore_mp_on_combat_flip();
             self.anchored_overlay = None;
             self.grid_overlay_dirty = true;
+            // ⭐ KDR-46 ≙ события 0x17/0x18 смены боевого режима (`sub_5102B0` слушает 0x17
+            // и взводит пересчёт опасности; вход 0x18 оригиналом не обрабатывается — см.
+            // доку `crate::logic::music` о намеренной симметрии): пересчитать опасность
+            // на следующем опросе плеера.
+            self.music.notice_danger_change();
         }
     }
 
@@ -16252,6 +16365,10 @@ impl GameScene {
                             crate::logic::pol::runtime::with(&self.assets, |campaign| {
                                 campaign.start_turn();
                             });
+                            // ⭐ KDR-46 ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150`
+                            // вещает его перед баннером `game_new_turn`): наблюдатель музыки
+                            // `sub_5102B0` гасит пик опасности — hold--; hold <= 0 → peak = 0.
+                            self.music.on_player_turn_start();
                         }
                     }
                     None => eprintln!(
@@ -28571,6 +28688,20 @@ pub struct TraceEvent {
     pub data: String,
 }
 
+/// ⭐ **KDR-46**: снимок решения плеера музыки ([`GameScene::debug_theme`]) — что играет,
+/// какая ступень напряжения и чем сцена плеер кормит.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DebugTheme {
+    /// Путь играющего файла (аргумент-вариант `ISound` слота +32, ≙ `ThemesManager+12`).
+    pub file: String,
+    /// Ступень напряжения 1..3 (≙ `ThemesManager+24`; пороги опасности 50/100).
+    pub index: usize,
+    /// Боевой режим сцены (`sub_5C3800`/`sub_5C38F0`).
+    pub combat_mode: bool,
+    /// Суммарная опасность видимых отрядом врагов — вход счётчика `sub_50E110`.
+    pub danger_sum: i32,
+}
+
 /// Одно тело в снимке мира ([`GameScene::debug_snapshot`]) — шов headless-прогона.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BodySnapshot {
@@ -30345,6 +30476,17 @@ fn load_population(
                     .people
                     .get(&body.person)
                     .map_or(0, |person| person.rank),
+                // ⭐ KDR-46: вес «опасности» боевой темы — см. `danger_points`' own doc.
+                // Человек и техника читают свою колонку; торговцу (нет ни в people, ни в
+                // tech) достаётся 0.
+                danger_points: if let Some(person) = people.people.get(&body.person) {
+                    person.danger_points
+                } else {
+                    people
+                        .tech
+                        .get(&body.person)
+                        .map_or(0, |tech| tech.danger_points)
+                },
                 // ⭐ `R7`: колонка `type` — снимок по той же причине, что `sight`/`movement`:
                 // таблицы закрываются, когда `load_population` возвращает управление, а
                 // `recompute_alert_stances` спрашивает роль на каждом пересчёте.
@@ -32660,6 +32802,18 @@ impl GpuScene for GameScene {
                 .unwrap_or(false);
         if !campaign_busy {
             self.pump_turn_ring();
+            // ⭐ KDR-46 ≙ хвост `sub_510280`: тик плеера музыки живёт в том же кадровом
+            // вызове, что драйвер кольца ходов (`sub_557150`), и так же не тикает, пока
+            // кампания играет катсцену (гейт `sub_510260` выше). Часы те же — игровые.
+            // Запрос играет через `muffle`; без устройства решение остаётся в
+            // [`Self::debug_theme`].
+            if let Some(cue) = self.music.tick(
+                self.clock_seconds,
+                self.combat_mode,
+                self.squad_seen_danger,
+            ) {
+                self.play_theme_cue(&cue);
+            }
         }
         // ⭐ A5: one frame of the campaign's act scheduler (`sub_5C27D0`). BELOW the turn driver, so
         // that a `strigger` woken by this frame's `on_start_turn` has its act on the queue before

@@ -91,7 +91,10 @@ pub enum Setting {
 /// |---|---|
 /// | `system.sound.type` | registered (`0`), never read, never written |
 /// | `system.sound.update_freq` | registered (`1.0`), dead |
-/// | `system.sound.themes` | registered (`1`), dead |
+/// | `system.sound.themes` | registered (`1`), **READ — метка «dead» снята KDR-46 (2026-09-07)**:
+///   загрузчик тем `sub_558480` зовёт `sub_522910(7)`, а слот 7 таблицы `off_7035F8` — строка
+///   `system.sound.themes` (`[ДАН]` дамп таблицы); 0 полностью гасит музыку. Строковый xref этого
+///   видеть не мог: читатель берёт ключ ПО ИНДЕКСУ, без строки |
 /// | `game.cursor_refreshtime` | registered (`0.15`), dead |
 /// | `game.show_fos` | registered (`0`), dead |
 /// | `game.show_banner` | registered (`0`), dead |
@@ -104,8 +107,9 @@ pub enum Setting {
 /// is wrong by construction.
 ///
 /// Three of these have plausible-sounding names (`system.sound.*`) and would be easy to hook to
-/// this port's `muffle` layer on the assumption the original does. It does not. Only the caveat in
-/// the audit stands: absence is proven for `kdgame.exe`, not for `Options.exe` or the DLLs.
+/// this port's `muffle` layer on the assumption the original does. It does not — с одной
+/// поправкой KDR-46: `system.sound.themes` оригинал ЧИТАЕТ (см. выше). The audit's absence proof
+/// stands for the rest of `kdgame.exe`: not for `Options.exe` or the DLLs.
 pub const DEFAULTS: &[(&str, Setting)] = &[
     ("system.video.driver", Setting::Int(0)),
     ("system.video.device", Setting::Int(0)),
