@@ -5,9 +5,9 @@ use crate::core::config::SystemConfig;
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::shell::instance::InstanceGuard;
 use crate::shell::loading_screen::LoadingScene;
-use crate::shell::scenes::{FilmScene, MenuScene};
+use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
 use crate::shell::Assets;
-use skin_ui::scene::{FrameSource, SceneNode};
+use skin_ui::scene::SceneNode;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use skin_ui::window::WindowPolicy;
 use std::ffi::OsString;
@@ -232,15 +232,18 @@ pub fn run() -> i32 {
     let initial = if plan.films.is_empty() {
         route_scene(assets.clone(), &plan.route, &options, &config)
     } else {
-        let sources: Vec<Box<dyn FrameSource>> = plan
+        let clips: Vec<FilmClip> = plan
             .films
             .iter()
             .filter_map(|name| {
-                Openh264Source::open(&assets.film(name))
-                    .map(|source| Box::new(source) as Box<dyn FrameSource>)
+                Openh264Source::open(&assets.film(name)).map(|source| FilmClip {
+                    video: Box::new(source),
+                    // ⭐ KDR-127: дорожка `Video/<stem>.ogg` — или немой клип, если её нет.
+                    audio: Some(assets.film_audio(name)),
+                })
             })
             .collect();
-        if sources.is_empty() {
+        if clips.is_empty() {
             route_scene(assets.clone(), &plan.route, &options, &config)
         } else {
             match &plan.route {
@@ -249,16 +252,16 @@ pub fn run() -> i32 {
                     let level = level.clone();
                     let debug_options = DebugOptions::from_launch_options(&options);
                     let system_config = config.clone();
-                    SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
-                        sources,
+                    SceneNode::Canvas(Box::new(FilmScene::from_clips_deferred(
+                        clips,
                         // Ролики кончились -- на их месте встаёт держатель, и загрузка идёт уже
                         // с экраном. Отложенность тут была и раньше; новое только то, ЧТО
                         // откладывается: сцена загрузки вместо самой загрузки.
                         move || LoadingScene::node(assets, &level, debug_options, system_config),
                     )))
                 }
-                _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(
-                    sources,
+                _ => SceneNode::Canvas(Box::new(FilmScene::from_clips(
+                    clips,
                     route_scene(assets.clone(), &plan.route, &options, &config),
                 ))),
             }

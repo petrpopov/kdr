@@ -57,11 +57,17 @@ impl Drop for ThemeSession {
 #[derive(Default)]
 pub struct ThemeManager {
     current: Option<ThemeSession>,
+    /// Имя блока играющей темы — диагностический шов (класс KDR-93: мерь решение,
+    /// а не ухо). Логическое имя из `play`/`play_variant`, стирается в `stop`.
+    current_name: Option<String>,
 }
 
 impl ThemeManager {
     pub fn new() -> Self {
-        ThemeManager { current: None }
+        ThemeManager {
+            current: None,
+            current_name: None,
+        }
     }
 
     /// Resolve + start a theme; the previous one fades out. False if the name
@@ -113,6 +119,7 @@ impl ThemeManager {
         if let Some(old) = self.current.replace(session) {
             old.stop(THEME_FADE_SECONDS);
         }
+        self.current_name = Some(name.to_owned());
         true
     }
 
@@ -120,6 +127,13 @@ impl ThemeManager {
         if let Some(s) = self.current.take() {
             s.stop(THEME_FADE_SECONDS);
         }
+        self.current_name = None;
+    }
+
+    /// Диагностический шов: имя блока СЕЙЧАС играющей темы (`None` — тишина).
+    #[must_use]
+    pub fn current_name(&self) -> Option<&str> {
+        self.current_name.as_deref()
     }
 
     pub fn current(&self) -> Option<&ThemeSession> {

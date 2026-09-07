@@ -4892,12 +4892,9 @@ impl GameScene {
         {
             self.play_theme_cue(&cue);
         }
-        // Громкость музыки: `vol*0.01` в группу 1 (`sub_40CF50` → слот +40, id 1).
-        let musicvol = self
-            .system_config
-            .get_int("game.sound.musicvol")
-            .unwrap_or(50) as f32;
-        muffle::Sound::with(|sound| sound.set_group_volume(1, musicvol * 0.01));
+        // Громкости всех четырёх групп из реестра: `sub_402650` применяет их слотом +40
+        // с `vol*0.01` (`[ДИЗ 0x480C74]`) — music→1, voices→2, effects→3, ambient→5.
+        crate::logic::sound::apply_registry_volumes(&self.system_config);
     }
 
     /// Отдать запрос темы звуковому движку. Без устройства `Sound::with` = `None` —

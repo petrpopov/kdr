@@ -20,10 +20,33 @@ use std::time::Duration;
 use video::Openh264Source;
 use winit::keyboard::KeyCode;
 
-/// Plays a queue of video sources full-screen. Any key or mouse press skips the current film.
+/// Имя блока `interface.seng` с темой ГЛАВНОГО МЕНЮ — `"MAINMENU"`
+/// (`sounds/themes/nightcity.ogg`, `repeat`). Играется из [`MenuScene::open`]
+/// ≙ `sub_47A8D0` (`[ДАН]` файл, `[ПСК 0x47A8D0]` вызов).
+pub const MENU_THEME: &str = "MAINMENU";
+
+/// Имя блока `interface.seng` с темой титров — `"CREDITS"` (`sounds/themes/title01.ogg`,
+/// `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.
+pub const CREDITS_THEME: &str = "CREDITS";
+
+/// Один клип проигрывателя: картинка + (опционально) дорожка.
+///
+/// ⭐ KDR-127: у оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо
+/// `ISound`; ремастер положил её рядом готовым `.ogg` (`Video/<stem>.ogg`), а конвейер
+/// (`tools/transcode_videos.sh`) перегоняет её туда же. `audio` — ЛОГИЧЕСКИЙ путь для
+/// `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0,
+/// петли меню через проигрыватель и не идут).
+pub struct FilmClip {
+    pub video: Box<dyn FrameSource>,
+    pub audio: Option<String>,
+}
+
+/// Plays a queue of video clips full-screen. Any key or mouse press skips the current film.
 pub struct FilmScene {
     current: VideoWidget,
-    queue: VecDeque<Box<dyn FrameSource>>,
+    queue: VecDeque<FilmClip>,
+    /// Дорожка ТЕКУЩЕГО клипа; режется при переходе к следующему (финал или скип).
+    audio: Option<muffle::StreamHandle>,
     next: Option<FilmNext>,
 }
 
@@ -33,41 +56,49 @@ enum FilmNext {
 }
 
 impl FilmScene {
-    pub fn from_sources(mut sources: Vec<Box<dyn FrameSource>>, next: SceneNode) -> Self {
-        assert!(
-            !sources.is_empty(),
-            "FilmScene requires at least one video source"
-        );
-        let first = sources.remove(0);
+    pub fn from_clips(mut clips: Vec<FilmClip>, next: SceneNode) -> Self {
+        assert!(!clips.is_empty(), "FilmScene requires at least one film");
+        let first = clips.remove(0);
         Self {
-            current: VideoWidget::new_letterboxed(first, (0, 0, 800, 600)),
-            queue: sources.into(),
+            current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
+            audio: start_film_audio(first.audio),
+            queue: clips.into(),
             next: Some(FilmNext::Ready(next)),
         }
     }
 
     /// Defers a potentially expensive route target (such as CPU level preparation) until every
     /// intro film has completed or been skipped. The factory is consumed exactly once.
-    pub fn from_sources_deferred<F>(mut sources: Vec<Box<dyn FrameSource>>, next: F) -> Self
+    pub fn from_clips_deferred<F>(mut clips: Vec<FilmClip>, next: F) -> Self
     where
         F: FnOnce() -> SceneNode + 'static,
     {
-        assert!(
-            !sources.is_empty(),
-            "FilmScene requires at least one video source"
-        );
-        let first = sources.remove(0);
+        assert!(!clips.is_empty(), "FilmScene requires at least one film");
+        let first = clips.remove(0);
         Self {
-            current: VideoWidget::new_letterboxed(first, (0, 0, 800, 600)),
-            queue: sources.into(),
+            current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
+            audio: start_film_audio(first.audio),
+            queue: clips.into(),
             next: Some(FilmNext::Deferred(Box::new(next))),
         }
     }
 
+    /// Диагностический шов (класс KDR-93): играет ли дорожка текущего клипа.
+    #[must_use]
+    pub fn film_audio_playing(&self) -> bool {
+        self.audio
+            .as_ref()
+            .map(muffle::StreamHandle::is_playing)
+            .unwrap_or(false)
+    }
+
     fn advance(&mut self) -> SceneCmd {
+        // Дорожка предыдущего клипа не переживает переход (≈ конец воспроизведения Bink).
+        self.audio = None;
         match self.queue.pop_front() {
-            Some(source) => {
-                self.current = VideoWidget::new_letterboxed(source, (0, 0, 800, 600));
+            Some(clip) => {
+                self.current = VideoWidget::new_letterboxed(clip.video, (0, 0, 800, 600));
+                self.audio = start_film_audio(clip.audio);
                 SceneCmd::Redraw
             }
             None => {
@@ -83,6 +114,11 @@ impl FilmScene {
             }
         }
     }
+}
+
+/// Завести дорожку клипа; файла нет — клип немой (`.ogg` нет и у немых петлей оригинала).
+fn start_film_audio(audio: Option<String>) -> Option<muffle::StreamHandle> {
+    muffle::Sound::with(|sound| sound.play_stream_once(&audio?)).flatten()
 }
 
 impl Scene for FilmScene {
@@ -190,12 +226,12 @@ pub struct MenuScene {
     /// оригинала: снимок мыши один на всех потребителей, и флаг двойного клика в нём взводится
     /// один раз за нажатие. Правила и адреса — [`crate::shell::double_click`].
     double_click: crate::shell::double_click::DoubleClick,
-    /// Взведён ли `0x70DA78` ИМЕННО ЭТИМ нажатием — то, что диалог читает из снимка.
-    ///
-    /// Отдельное поле, а не результат по месту: детектор обязан увидеть КАЖДОЕ нажатие, включая
-    /// те, что уходят кнопкам подложки. Иначе клик по `cinematic` в счёт не идёт, «прошлым
-    /// нажатием» остаётся какое-то давнее, и первый же щелчок по строке может оказаться двойным.
     double_click_now: bool,
+    /// ⭐ KDR-126: имя формы ДО текущей — «откуда уходим» для стопа темы титров
+    /// (≙ `sub_477050(0)`, скрытие `CreditsMenu`). Роль [`Self::credits`] для этого
+    /// не годится: на дереве без данных `CreditsRoll::open` даёт `None` и роль пуста,
+    /// хотя форма титров была показана.
+    previous_active: String,
 }
 
 impl MenuScene {
@@ -236,12 +272,28 @@ impl MenuScene {
             mouse_down: false,
             double_click: Default::default(),
             double_click_now: false,
+            previous_active: String::new(),
         };
         scene.load_active();
+        // ⭐ **KDR-126** ≙ `sub_47A8D0` из конструктора оболочки меню (`sub_477860`):
+        // сыграть блок `"MAINMENU"` из `interface.seng` (`sounds/themes/nightcity.ogg`,
+        // `repeat`). Оригинал строит оболочку ЗАНОВО при каждом возврате в меню
+        // (`sub_47A690` → `operator new` + `sub_477860`), а `MenuScene::open("MainMenu")`
+        // зовётся ровно на тех же краях — boot (`app.rs::route_scene`) и выход с уровня
+        // (`level/scene.rs`). Подформы тему не трогают: `MenuMgr+0x60` внутри жизни меню
+        // никем не обнуляется. Без звуковой системы — тихий пропуск (`Sound::with` = None).
+        if scene.active == "MainMenu" {
+            muffle::Sound::with(|sound| {
+                sound.play_theme(MENU_THEME);
+            });
+        }
         scene
     }
 
     fn load_active(&mut self) {
+        // ⭐ KDR-126: `previous_active` ещё держит форму ДО переключения — «откуда уходим»
+        // для стопа темы титров (см. нижнюю пару `play_theme`/`stop_theme`).
+        let leaving_credits = self.previous_active == "CreditsMenu";
         let name = self.active.clone();
         // The tables are CP1251; reading them as UTF-8 fails outright on every screen carrying
         // Cyrillic, which used to leave the whole screen silently empty.
@@ -362,6 +414,21 @@ impl MenuScene {
         self.credits = (name == "CreditsMenu")
             .then(|| CreditsRoll::open(&self.assets, &screen.model))
             .flatten();
+
+        // ⭐ **KDR-126** ≙ слот 17 `CreditsMenu` (`sub_477050`): показ формы (аргумент 1)
+        // создаёт сессию и играет блок `"CREDITS"` из `interface.seng` (title01.ogg),
+        // вытесняя MAINMENU (у muffle одна активная тема); скрытие (аргумент 0) сессию
+        // уничтожает. MAINMENU при этом НЕ возобновляется — поле `MenuMgr+0x60` внутри
+        // жизни меню никем не обнуляется, поэтому после титров меню молчит до следующей
+        // перестройки оболочки `[ВЫВ по ДИЗ]`.
+        if name == "CreditsMenu" {
+            muffle::Sound::with(|sound| {
+                sound.play_theme(CREDITS_THEME);
+            });
+        } else if leaving_credits {
+            muffle::Sound::with(|sound| sound.stop_theme());
+        }
+        self.previous_active = name;
     }
 
     /// Feed one input event to the settings dialog, if it is open.
@@ -513,8 +580,11 @@ impl MenuScene {
         };
         let assets = self.assets.clone();
         let settings = self.level_settings();
-        SceneCmd::Switch(SceneNode::Canvas(Box::new(FilmScene::from_sources(
-            vec![Box::new(source) as Box<dyn FrameSource>],
+        SceneCmd::Switch(SceneNode::Canvas(Box::new(FilmScene::from_clips(
+            vec![FilmClip {
+                video: Box::new(source),
+                audio: Some(self.assets.film_audio(stem)),
+            }],
             SceneNode::Canvas(Box::new(MenuScene::open(assets, "VideoMenu", settings))),
         ))))
     }
@@ -568,8 +638,11 @@ impl MenuScene {
             .strip_suffix(".bik")
             .unwrap_or(crate::logic::movies::NEW_GAME_FILM);
         match Openh264Source::open(&self.assets.film(stem)) {
-            Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_sources(
-                vec![Box::new(source) as Box<dyn FrameSource>],
+            Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_clips(
+                vec![FilmClip {
+                    video: Box::new(source),
+                    audio: Some(self.assets.film_audio(stem)),
+                }],
                 target,
             ))),
             None => {
@@ -590,6 +663,11 @@ impl MenuScene {
             }
             Transition::Quit => SceneCmd::Quit,
             Transition::IntoGame => {
+                // ⭐ KDR-126 ≙ состояние «меню -> игра» (`sub_630350`): пара «создать
+                // `IThemeSession` … уничтожить» (`sub_557690`/`sub_59C900`) — остановить
+                // текущую тему перед entry-роликом; level-тема заводится своей цепочкой
+                // (`GameScene::start_level_music`). Без звуковой системы — тихий пропуск.
+                muffle::Sound::with(|sound| sound.stop_theme());
                 let system_config = self.level_settings();
                 match GameScene::start_level(&self.assets) {
                     // ⭐ Уровень грузит НЕ эта ветка, а [`LoadingScene`], в которую она переключает.
@@ -2629,8 +2707,11 @@ mod tests {
 
     #[test]
     fn film_scene_switches_when_queue_drains() {
-        let mut film = FilmScene::from_sources(
-            vec![Box::new(OneFrame)],
+        let mut film = FilmScene::from_clips(
+            vec![FilmClip {
+                video: Box::new(OneFrame),
+                audio: None,
+            }],
             SceneNode::Canvas(Box::new(EmptyScene)),
         );
         let sound = skin_ui::audio::SilentPlayer;
@@ -2651,8 +2732,17 @@ mod tests {
     fn deferred_film_target_is_created_once_only_after_the_final_film() {
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
         let factory_calls = calls.clone();
-        let mut film = FilmScene::from_sources_deferred(
-            vec![Box::new(OneFrame), Box::new(OneFrame)],
+        let mut film = FilmScene::from_clips_deferred(
+            vec![
+                FilmClip {
+                    video: Box::new(OneFrame),
+                    audio: None,
+                },
+                FilmClip {
+                    video: Box::new(OneFrame),
+                    audio: None,
+                },
+            ],
             move || {
                 factory_calls.set(factory_calls.get() + 1);
                 SceneNode::Canvas(Box::new(EmptyScene))
@@ -2685,5 +2775,221 @@ mod tests {
             SceneCmd::Switch(SceneNode::Canvas(_))
         ));
         assert_eq!(calls.get(), 1, "final film creates the target exactly once");
+    }
+
+    // -- ⭐ KDR-126: музыка главного меню и титров ----------------------------------------------
+    //
+    // Оригинал: конструктор оболочки меню (`sub_477860`) зовёт `sub_47A8D0` — создать
+    // `IThemeSession` и сыграть блок `"MAINMENU"` из `interface.seng` (nightcity.ogg,
+    // `repeat`). Подформы (`GameMenu`/`OptionsMenu`/`VideoMenu`) тему не трогают. Показ
+    // титров (`sub_477050(1)`) играет `"CREDITS"` (title01.ogg), уход с титров
+    // (`sub_477050(0)`) сессию уничтожает — MAINMENU после титров НЕ возобновляется
+    // (поле `MenuMgr+0x60` внутри жизни меню никем не обнуляется). Вход в игру
+    // (`sub_630350`) останавливает тему парой create/destroy сессии. Разведка —
+    // `recon/annotations/kdgame-kdr126.jsonl`.
+
+    /// Аудио-риг для меню-тестов: temp dir + оба меню-блока. Синглтон процессный —
+    /// под общим замком [`crate::test_support::audio_singleton`].
+    fn menu_theme_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
+        let dir = std::env::temp_dir().join(format!(
+            "kdgame-menu-theme-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("sounds")).unwrap();
+        std::fs::write(
+            dir.join("sounds").join("tone.wav"),
+            muffle::testutil::wav_i16(44100, 2, &vec![9000i16; 44100 * 2]),
+        )
+        .unwrap();
+        let format = muffle::pcm::AudioFormat {
+            rate: 44100,
+            channels: 2,
+        };
+        let (backend, capture) = muffle::CaptureBackend::new(format);
+        muffle::Sound::init(
+            Box::new(backend),
+            std::sync::Arc::new(muffle::DirSource::new(&dir)),
+        )
+        .expect("audio engine starts");
+        muffle::Sound::with(|s| {
+            s.load_script(
+                "theme MAINMENU { repeat; file \"sounds/tone.wav\"; } \
+                 theme CREDITS { repeat; file \"sounds/tone.wav\"; }",
+            )
+            .unwrap()
+        });
+        (dir, capture)
+    }
+
+    fn playing_theme() -> Option<String> {
+        muffle::Sound::with(|s| s.debug_theme_name()).flatten()
+    }
+
+    /// Весь маршрут меню СОБЫТИЯМИ: открытие главного меню заводит MAINMENU, подформы
+    /// её не трогают, титры подменяют её на CREDITS, возврат из титров оставляет тишину
+    /// (оригинал MAINMENU после титров не возобновляет), вход в игру тему останавливает.
+    #[test]
+    fn the_main_menu_plays_its_theme_credits_swap_it_and_the_game_stops_it() {
+        let _lock = crate::test_support::audio_singleton();
+        let (dir, _capture) = menu_theme_rig();
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+
+        // ⭐ Само слово бага: «нет музыки в главном меню — должна быть».
+        let mut menu = MenuScene::open(assets.clone(), "MainMenu", SystemConfig::default());
+        assert_eq!(
+            playing_theme(),
+            Some("MAINMENU".to_owned()),
+            "открытие главного меню обязано завести тему MAINMENU"
+        );
+
+        // Подформы тему не трогают.
+        assert!(matches!(menu.act(MenuAction::Game), SceneCmd::Redraw));
+        assert_eq!(menu.active, "GameMenu");
+        assert_eq!(playing_theme(), Some("MAINMENU".to_owned()));
+        assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
+        assert_eq!(menu.active, "MainMenu");
+
+        // Титры подменяют тему (у muffle одна активная тема).
+        assert!(matches!(menu.act(MenuAction::Credits), SceneCmd::Redraw));
+        assert_eq!(menu.active, "CreditsMenu");
+        assert_eq!(
+            playing_theme(),
+            Some("CREDITS".to_owned()),
+            "показ титров играет CREDITS (sub_477050(1))"
+        );
+
+        // Возврат из титров: сессия титров уничтожена, MAINMENU не возобновляется —
+        // меню молчит до следующей перестройки оболочки (оригинал, [ВЫВ по ДИЗ]).
+        assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
+        assert_eq!(menu.active, "MainMenu");
+        assert_eq!(
+            playing_theme(),
+            None,
+            "после титров тишина: MAINMENU не возобновляется (sub_477050(0))"
+        );
+
+        // Вход в игру останавливает тему (≈ sub_630350: пара create/destroy сессии) —
+        // даже если перед этим меню было перестроено и MAINMENU играл.
+        let mut fresh = MenuScene::open(assets.clone(), "MainMenu", SystemConfig::default());
+        assert_eq!(playing_theme(), Some("MAINMENU".to_owned()));
+        assert!(matches!(fresh.act(MenuAction::Game), SceneCmd::Redraw));
+        assert!(matches!(
+            fresh.act(MenuAction::NewGame),
+            SceneCmd::Switch(_)
+        ));
+        assert_eq!(
+            playing_theme(),
+            None,
+            "переход меню -> игра останавливает меню-тему"
+        );
+
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- ⭐ KDR-127: звук роликов ---------------------------------------------------------------
+    //
+    // У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, МИМО ISound —
+    // поэтому в порту дорожка `<stem>.ogg` идёт корневой группой 0 и стопится вместе с
+    // роликом (финал или скип). `[ДАН]`: у всех 8 Video/*.bik дорожка 1 и рядом лежит
+    // .ogg; у binks-kdr/*.bik дорожек 0 — петли меню идут через WidgetKind::Video, немые.
+
+    fn film_audio_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
+        let dir = std::env::temp_dir().join(format!(
+            "kdgame-film-audio-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("film.wav"),
+            muffle::testutil::wav_i16(44100, 2, &vec![9000i16; 44100 * 4]),
+        )
+        .unwrap();
+        let format = muffle::pcm::AudioFormat {
+            rate: 44100,
+            channels: 2,
+        };
+        let (backend, capture) = muffle::CaptureBackend::new(format);
+        muffle::Sound::init(
+            Box::new(backend),
+            std::sync::Arc::new(muffle::DirSource::new(&dir)),
+        )
+        .expect("audio engine starts");
+        (dir, capture)
+    }
+
+    /// Ролик с дорожкой: звук жив, пока ролик не кончился; скип режет его.
+    #[test]
+    fn a_film_clip_plays_its_soundtrack_and_skipping_cuts_it() {
+        let _lock = crate::test_support::audio_singleton();
+        let (dir, capture) = film_audio_rig();
+        let mut film = FilmScene::from_clips(
+            vec![FilmClip {
+                video: Box::new(OneFrame),
+                audio: Some("film.wav".to_owned()),
+            }],
+            SceneNode::Canvas(Box::new(EmptyScene)),
+        );
+        assert!(
+            film.film_audio_playing(),
+            "дорожка ролика обязана играть сразу после открытия"
+        );
+
+        // Скип: любая клавиша/кнопка режет и картинку, и звук.
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        assert!(matches!(
+            film.on_event(UiEvent::MouseDown, &mut ctx),
+            SceneCmd::Switch(_)
+        ));
+        for _ in 0..32 {
+            if !film.film_audio_playing() {
+                break;
+            }
+            capture.render_block(2048);
+        }
+        assert!(!film.film_audio_playing(), "скип обязан остановить дорожку");
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Клип без дорожки — немой (петли меню / нет .ogg), и это не паника.
+    #[test]
+    fn a_clip_without_audio_is_silent_by_design() {
+        let _lock = crate::test_support::audio_singleton();
+        let (dir, _capture) = film_audio_rig();
+        let mut film = FilmScene::from_clips(
+            vec![FilmClip {
+                video: Box::new(OneFrame),
+                audio: None,
+            }],
+            SceneNode::Canvas(Box::new(EmptyScene)),
+        );
+        assert!(!film.film_audio_playing());
+        let held = TestCtx::new();
+        let ctx = held.ctx();
+        let cmd = {
+            let mut ctx = ctx;
+            film.on_event(UiEvent::MouseDown, &mut ctx)
+        };
+        assert!(matches!(cmd, SceneCmd::Switch(_)));
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Логический путь дорожки: рядом с `<stem>.h264` лежит `<stem>.ogg` в `Video/`.
+    #[test]
+    fn film_audio_is_the_ogg_beside_the_transcode() {
+        let assets = Assets::new("/game".into());
+        assert_eq!(assets.film_audio("intro"), "video/intro.ogg");
+        assert_eq!(assets.film_audio("episode1"), "video/episode1.ogg");
     }
 }

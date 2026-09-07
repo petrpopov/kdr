@@ -89,6 +89,15 @@ impl Assets {
         self.base.join("Video").join(format!("{name}.h264"))
     }
 
+    /// Boot-film logical name → the `.ogg` soundtrack the remaster ships beside the
+    /// original Bink (`[ДАН]`: каждый `Video/*.bik` несёт аудиодорожку, ремастер положил
+    /// `<имя>.ogg` рядом; `binks-kdr/*.bik` немые — их дорожек нет). Логический путь для
+    /// `muffle::Sound::play_stream_once` (KDR-127), разрешается оверлейным индексом.
+    #[must_use]
+    pub fn film_audio(&self, name: &str) -> String {
+        format!("video/{name}.ogg")
+    }
+
     /// Menu-widget `.bik` reference → its offline-transcoded `.h264` sibling.
     pub fn clip(&self, rel: &str) -> PathBuf {
         let h264 = rel

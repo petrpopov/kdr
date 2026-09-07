@@ -14,19 +14,19 @@ pub const GROUP_SLOTS: usize = 7;
 
 /// The group slot a category's voices belong to.
 ///
-/// **Assumption, not proven.** The original `muffle.dll` uses 7 group slots
-/// (1 root + 6 children, created by the loop `mov ebx, 6` @ `0x10019CB9`),
-/// and the `.seng` lexer defines exactly 6 category tokens (ids 13–18).
-/// We assume index 0 is the root group and indices 1–6 map to categories
-/// in the lexer's token order: `1 Theme, 2 Effect, 3 Speech, 4 Menu,
-/// 5 Ambient, 6 Debug`. This mapping is NOT verified against the original's
-/// registry lookup.
+/// ⭐ **Verified against the CONSUMER (KDR-126, closes the old "assumption" note).**
+/// `kdgame.exe` calls `ISound` slot +40 with these ids (`recon/annotations/kdgame-kdr126.jsonl`):
+/// musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`), effectsvol→3 (`sub_40CD60`),
+/// ambientvol→5 (`sub_40CD30`); the panic curtain mutes 3, 5, 2 (`sub_522520`). The first
+/// version of this mapping ("2 Effect, 3 Speech") had effects and speech swapped and the
+/// curtain muted the wrong voices. `Menu=4`/`Debug=6` are by elimination: the shipped
+/// scripts use no `menu` blocks and a single dead `debug` one.
 #[must_use]
 pub fn group_index(category: Category) -> usize {
     match category {
         Category::Theme => 1,
-        Category::Effect => 2,
-        Category::Speech => 3,
+        Category::Speech => 2,
+        Category::Effect => 3,
         Category::Menu => 4,
         Category::Ambient => 5,
         Category::Debug => 6,
@@ -345,11 +345,16 @@ mod tests {
         assert_eq!(m.voice_count(), 0);
     }
 
+    /// ⭐ KDR-126: раскладка групп ПРОВЕРЕНА ПОТРЕБИТЕЛЕМ — kdgame.exe зовёт ISound слот +40
+    /// с этими номерами: musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`),
+    /// effectsvol→3 (`sub_40CD60`), ambientvol→5 (`sub_40CD30`) — `[ПСК, idalib]`,
+    /// `recon/annotations/kdgame-kdr126.jsonl`. Прежняя версия («2 Effect, 3 Speech») была
+    /// перепутана и глушила занавесом `[3,5,2]` не те голоса. Menu=4/Debug=6 — по исключению.
     #[test]
     fn group_index_maps_the_six_categories_to_slots_one_through_six() {
         assert_eq!(group_index(Category::Theme), 1);
-        assert_eq!(group_index(Category::Effect), 2);
-        assert_eq!(group_index(Category::Speech), 3);
+        assert_eq!(group_index(Category::Speech), 2);
+        assert_eq!(group_index(Category::Effect), 3);
         assert_eq!(group_index(Category::Menu), 4);
         assert_eq!(group_index(Category::Ambient), 5);
         assert_eq!(group_index(Category::Debug), 6);
