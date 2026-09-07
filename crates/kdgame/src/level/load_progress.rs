@@ -515,9 +515,10 @@ impl SpawnBar {
     /// `step = (end - current) / (float)total`.
     ///
     /// `total` у оригинала — `count(0x700) + payload[2] + payload[1] + payload[0]`, сложение
-    /// ЗНАКОВОЕ 32-битное с заворотом (`add eax, …` трижды), и только потом `cvtdq2ps`. Порт
-    /// принимает уже посчитанную сумму, потому что складывать ему пока нечего: реестр группы
-    /// `0x700` — не его структура.
+    /// ЗНАКОВОЕ 32-битное с заворотом (`add eax, …` трижды), и только потом `cvtdq2ps`. Саму
+    /// сумму считает [`spawn_bar_total`] — по живому реестру, как у оригинала; сюда она приходит
+    /// уже посчитанной, и эта функция остаётся чистой арифметикой, которую пиннит золотая
+    /// таблица `spawn_bar_step.tsv`.
     pub fn set_total(&mut self, total: i32) {
         self.step = (self.end - self.current) / total as f32;
     }
@@ -546,6 +547,30 @@ impl SpawnBar {
     pub fn step(&self) -> f32 {
         self.step
     }
+}
+
+/// ⭐ U7: знаменатель события **4** «сколько всего» — «сколько уже живёт + сколько ещё
+/// создадут». ≙ `[ДИЗ sub_510530 @ 0x510568..0x5105A0]`:
+///
+/// ```text
+/// push 0x700 / call 0x50dd10      -- «сколько уже живёт»: проход реестра
+/// add eax, [ecx+8] / +[ecx+4] / +[ecx]
+/// cvtdq2ps xmm0, eax ; divss      -- сумма ЗНАКОВАЯ, сложение машинное (с заворотом)
+/// ```
+///
+/// `living` — счёт РЕЕСТРА проходом `(0x700, 0xFF, 0x3B0000)`
+/// ([`crate::logic::registry`]: `walk(ANY_KIND, ANY_TEAM, ANY_PLACE).count()`); снимает его
+/// загрузчик уровня ДО сноса захода — emit 4 на `0x54E25B` стоит раньше emit 1
+/// (`UsualLevelEnter`, `0x54E274`). `payload` — три счётчика события: «сколько ещё создадут»
+/// по таблице расстановки, сумма колонки `quantity` строк секции, прошедших фазовый фильтр
+/// ([ДИЗ sub_548490]: people/traders/vehicles, БЕЗ масштабирования сложностью и БЕЗ учёта
+/// свободных клеток).
+#[must_use]
+pub fn spawn_bar_total(living: i32, payload: [i32; 3]) -> i32 {
+    living
+        .wrapping_add(payload[0])
+        .wrapping_add(payload[1])
+        .wrapping_add(payload[2])
 }
 
 /// Почему прогресс загрузки не прочитался.
@@ -870,7 +895,7 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
     /// счёт — проход реестра `(0x700, 0xFF, 0x3B0000)`, сложение машинное (с заворотом).
     #[test]
     fn the_spawn_bar_total_counts_the_living_registry_plus_the_payload() {
-        use crate::logic::registry::{self, EntityWord, Registry};
+        use crate::logic::registry::{self, EntityWord, Registry, ANY_KIND, ANY_PLACE, ANY_TEAM};
 
         let mut registry = Registry::new();
         // Два живых человека (враг и «созданная»), техника и торговец — вся группа 0x700.
@@ -885,9 +910,12 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
         // Запись ВНЕ группы вида (в слове нет ни одного бита 0x700) счёту не поддаётся —
         // обход режет её пределом вида, [ДИЗ 0x513B0D: test eax,0x700].
         registry.seed_for_tests(5, EntityWord::from_raw(0x0001_0001), 0usize);
+        // «Сколько уже живёт» — тем же проходом, каким его снимает загрузчик
+        // ([ДИЗ sub_50DD10]: sub_5205F0(0x700, 0xFF, 0x3B0000) и подсчёт).
+        let living = registry.walk(ANY_KIND, ANY_TEAM, ANY_PLACE).count() as i32;
         // payload события 4 — «сколько ещё создадут» по таблице расстановки.
         let payload = [7, 3, 5];
-        let total = spawn_bar_total(&registry, payload);
+        let total = spawn_bar_total(living, payload);
         assert_eq!(total, 4 + 7 + 3 + 5);
 
         // И шаг по этому знаменателю — тот же, что даёт сырая арифметика SpawnBar.
@@ -903,9 +931,7 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
     /// через `set_total`; здесь пиннится сам счётчик суммы).
     #[test]
     fn the_spawn_bar_total_wraps_like_the_machine_adds() {
-        use crate::logic::registry::Registry;
-        let registry = Registry::<usize>::new();
-        let total = spawn_bar_total(&registry, [i32::MAX, 1, 0]);
+        let total = spawn_bar_total(0, [i32::MAX, 1, 0]);
         assert_eq!(total, i32::MIN);
         let mut bar = SpawnBar::shipped();
         bar.set_total(total);
