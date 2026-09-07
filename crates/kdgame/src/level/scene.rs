@@ -7840,10 +7840,8 @@ impl GameScene {
         };
         // Радиус полки: тот же предикт, по которому полка пола решает, что «под ногами»
         // (KDR-106). Издалека не берём -- оригинал подошёл бы; долг записан.
-        let standing = crate::logic::hex::world_to_hex_coords(
-            placement.position[0],
-            placement.position[1],
-        );
+        let standing =
+            crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
         let center = self.standing_hex_center(standing);
         if !Self::within_ground_shelf_radius(center, ground.position) {
             eprintln!(
@@ -12881,9 +12879,7 @@ impl GameScene {
                 // (`sub_56C0F0(actor, name)` + `sub_56AE20`, аудит курсоров §4), просто
                 // объект — `ScatteredItem` с пола. Порт берёт в радиусе полки (2.0);
                 // подход издалека — долг KDR-117 (спека, «Чего НЕ делаем»).
-                if !self.start_use_approach_at_cursor()
-                    && !self.use_object_at_cursor()
-                {
+                if !self.start_use_approach_at_cursor() && !self.use_object_at_cursor() {
                     self.take_ground_drop_at_cursor();
                 }
             }
@@ -52504,10 +52500,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         let hex = scene.body(hacker).hex;
         let center = scene.body(hacker).position;
-        let entry = scene.debug_add_world_drop(
-            crate::logic::carried::Carried::Money(Some(500)),
-            center,
-        );
+        let entry =
+            scene.debug_add_world_drop(crate::logic::carried::Carried::Money(Some(500)), center);
         scene.debug_set_cursor_hex(Some(hex));
         let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
         assert_eq!(
@@ -52537,10 +52531,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         let hex = scene.body(hacker).hex;
         let center = scene.body(hacker).position;
-        let entry = scene.debug_add_world_drop(
-            crate::logic::carried::Carried::Money(Some(500)),
-            center,
-        );
+        let entry =
+            scene.debug_add_world_drop(crate::logic::carried::Carried::Money(Some(500)), center);
         // Тактический клик читает ввод только в ход игрока (P1-17): прокрутить кампанию до
         // своего хода -- тем же debug_pump_campaign, каким живут пол-тестов E2.
         for _ in 0..400 {
@@ -52715,8 +52707,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .center;
         for (_, ground) in scene.debug_world_drops().iter() {
             assert!(
-                (ground.position[0] - death_center[0]).abs()
-                    <= crate::logic::death::DROP_SCATTER
+                (ground.position[0] - death_center[0]).abs() <= crate::logic::death::DROP_SCATTER
                     && (ground.position[1] - death_center[1]).abs()
                         <= crate::logic::death::DROP_SCATTER,
                 "лут рассыпан вокруг центра гекса фактической смерти {death_hex}, \
