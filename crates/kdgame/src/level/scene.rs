@@ -16974,14 +16974,17 @@ impl GameScene {
                 }
                 // ШАГ 2b `[ДИЗ 0x5307b8..0x530835]`: периодический урон `person+0xC4` с минусом
                 // в `sub_5142C0` (единственный писатель HP), штраф-слоты `sub_526B50`, запись
-                // {amount, тип 6 = flame}. Пропорциональная половина rescale (`sub_526BE0`)
-                // не переносится: каналы точности `пул+0x28/+0x34` порт не ведёт (спека шага 3).
+                // {amount, тип 6 = flame}. ⚠️ В `sub_526B50` оригинал подаёт НОМИНАЛЬНУЮ
+                // величину `+0xC4` (`[0x530809: mov esi,[ebp-0x20]` — до клампа HP), не
+                // фактически срезанную клампом дельту; `apply` — та самая сигнатура
+                // `sub_526B50`, знак уже оригинальный (урон — положительным). Пропорциональная
+                // половина rescale (`sub_526BE0`) не переносится: каналы точности
+                // `пул+0x28/+0x34` порт не ведёт (спека шага 4).
                 if placement.periodic_damage != 0 {
-                    let before = health.current;
                     health.apply_delta(-placement.periodic_damage);
                     placement
                         .stat_penalties
-                        .after_health_change(health.current - before, health);
+                        .apply(placement.periodic_damage, health.current == health.max);
                     placement.health = Some(health);
                     died = health.is_dead();
                     burn_note = Some((placement.periodic_damage, health.current));
