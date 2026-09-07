@@ -1036,6 +1036,11 @@ pub struct GameScene {
     /// с [`Self::item_tables`] по той же причине: расстановка читает только при спавне,
     /// а вскрытие банкомата и квестовый скан случаются потом.
     item_sets: ItemSets,
+    /// ⭐ KDR-129: кеш клипов, продлённый последним проходом расстановки
+    /// ([`load_population`] отдаёт свой через `PopulationAssembly::clip_caches`). Единственный
+    /// читатель — [`Self::reread_weapon_class`]: переразрешение пулов при смене оружейного
+    /// класса идёт из разобранного при загрузке, не с диска.
+    clip_caches: ClipCaches,
     /// ⭐ KDR-9: пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`;
     /// читаются один раз при загрузке населения и живут уровнем.
     level_thresholds: crate::logic::experience::LevelThresholds,
@@ -2296,6 +2301,13 @@ pub struct PopulationPlacement {
     /// `None` for [`Section::Vehicles`]/[`Section::Traders`] and for any body whose species/skin
     /// failed to resolve -- the same population every other load-time field here is `None` for.
     pub weapon_class: Option<WeaponClass>,
+    /// ⭐ KDR-129: путь `species/*.txt` этого тела (`people.txt`'s `animations` column, у
+    /// торговца — его собственная колонка), снимком при загрузке — тем же приёмом, что
+    /// [`Self::sight`]: `PeopleTables` сцену не переживает, а переразрешить пулы при смене
+    /// оружейного класса ([`GameScene::reread_weapon_class`]) без пути файла нельзя.
+    /// Пустая строка — тело, чья колонка не разрешилась вовсе (его класс и не меняется:
+    /// [`Self::weapon_class`] у него `None`).
+    pub animations: String,
     /// M5.6: `(sight_radius, sight_angle_degrees_full)` off this body's own `people.txt`/`tech.txt`
     /// row -- a load-time snapshot of exactly the two columns
     /// [`crate::logic::vision::Spectator::new`] needs, kept here (rather than storing a whole
@@ -4072,6 +4084,8 @@ impl GameScene {
         let mut unit_inv = None;
         // M7.8: empty when no grid was loaded at all -- then no body exists to hold an item either.
         let mut item_tables = ItemTables::default();
+        // ⭐ KDR-129: кеш клипов прохода (наполняется внутри `if let Some(population)` ниже).
+        let mut clip_caches = ClipCaches::default();
         // ⭐ KDR-76/KDR-77: `item_sets.txt` этого захода — хозяин хранилищ контейнеров
         // и resolver имён наборов для bring-ската живьём.
         let mut item_sets = ItemSets::default();
@@ -4287,6 +4301,16 @@ impl GameScene {
             level_thresholds = population.level_thresholds;
             alignment_graph = population.alignment;
             panic_table = population.panic_table;
+            // ⭐ KDR-129: кеш клипов прохода продлевает кеш сцены (см. док поля).
+            for (key, pool) in population.clip_caches.pools {
+                clip_caches.pools.insert(key, pool);
+            }
+            for (key, clip) in population.clip_caches.clips {
+                clip_caches.clips.insert(key, clip);
+            }
+            for (key, species) in population.clip_caches.species {
+                clip_caches.species.insert(key, species);
+            }
             // ⭐ `R4a1`: тела садятся по НОМЕРАМ СУЩНОСТЕЙ, и номер выдаёт реестр. Сцена только что
             // родилась, реестр пуст, поэтому номера идут подряд с единицы — то есть в том же
             // порядке, в каком проход расстановки сложил свой список.
@@ -4592,6 +4616,7 @@ impl GameScene {
             item_sets,
             level_thresholds,
             prop_kinds,
+            clip_caches,
             sound: sound::SoundBridge::default(),
             // ⭐ KDR-46: плеер музыки живёт пустым до `start_level_music` в хвосте загрузки —
             // там читаются Themes.txt, эпизод и `system.sound.themes`.
@@ -8079,6 +8104,28 @@ impl GameScene {
             .map(|_item| slot)
     }
 
+    /// ⭐ KDR-129 ≙ ответ, которым `sub_548020` кормит ОБЕ свои половины: активный предмет
+    /// (`sub_516A10(inv, 0x305)` — [`Self::active_item_slot_of`] с любой маской), прошедший
+    /// шестиклассный фильтр рук ([`crate::logic::carried::fits_in_hands`], ≙ `sub_52D0E0`),
+    /// разрешённый до [`crate::logic::hold::HeldItem`] — то есть до колонки матрицы видов И
+    /// до пропа `.SKIN` сразу. Именно поэтому колонка и модель не могут разойтись: у
+    /// оригинала это один вызов (`sub_449850` = «Person::set weapon class + model name»).
+    ///
+    /// `None` — активного предмета, который можно ДЕРЖАТЬ, нет: обе половины `sub_548020`
+    /// уходят в ветку пустых рук (маска `0x01` = [`hold::EMPTY_HANDS_CLASS`]).
+    #[must_use]
+    fn active_held_item(
+        placement: &PopulationPlacement,
+        tables: &ItemTables,
+    ) -> Option<crate::logic::hold::HeldItem> {
+        let slot = Self::active_item_slot_of(placement, carried::class::ANY)?;
+        let item = placement.inventory.slot(slot)?;
+        if !carried::fits_in_hands(item) {
+            return None;
+        }
+        hold::resolve_as(tables, item.sys_name()?, item.table()?)
+    }
+
     /// ≙ `sub_516A10(storage, 1)` for a body that carries its weapon as an ITEM: the active item's
     /// slot when that item is a weapon whose row the tables still carry, and the rounds in it.
     ///
@@ -8317,9 +8364,11 @@ impl GameScene {
     /// «оружие не рисуется в руке после перекладывания»: the previous shape looked the SLOT up in a
     /// per-body map built at load, so an item that changed slots fell out of it.
     ///
-    /// ⛔ **The holding CLASS (`0x40` vs `1`, `sub_548020`'s branch on `ThingInfo+0x14`) is NOT
-    /// touched here** — the recon's `UNRESOLVED-4`. Only the SOURCE of the model changes; the body's
-    /// animation column stays [`PopulationPlacement::weapon_class`], resolved at load.
+    /// ⭐ KDR-129: the holding CLASS half of the same `sub_548020` call now rides the SAME
+    /// per-frame diff — [`Self::take_held_kind_changes`] re-asks [`Self::active_held_item`] (the
+    /// very answer this method resolves) and [`Self::reread_weapon_class`] re-resolves the pools
+    /// when the column moved, so the column and the model can no longer disagree, exactly as they
+    /// cannot in the original (one `sub_516A10` call, `sub_449850` sets both).
     #[must_use]
     fn active_prop_kind(&self, index: usize) -> Option<usize> {
         let placement = self.try_body(index)?;
@@ -8363,6 +8412,27 @@ impl GameScene {
         // держать обход открытым нельзя.
         let numbers: Vec<usize> = self.body_numbers().collect();
         for index in numbers {
+            // ⭐ KDR-129: та же кадровая проверка переспрашивает и КЛАСС — вторую половину
+            // `sub_548020` (врата `0x548089` у оригинала запускают заново ОДИН запрос
+            // `sub_516A10`, и `sub_449850` ставит класс И модель одним вызовом). У порта
+            // перекладывание предмета по слотам меняет инвентарь в десятке мест; вместо
+            // звонка из каждого писателя класс перечитывается здесь, у отбельного диффа,
+            // который и так ходит по всем телам каждый кадр. `[ВЫВОД ПОРТА]` под question
+            // «когда именно» — у движка тот же ответ: при следующей перестройке вида.
+            let wanted_class = self
+                .try_body(index)
+                .filter(|placement| placement.weapon_class.is_some())
+                .map(|placement| {
+                    Self::active_held_item(placement, &self.item_tables)
+                        .and_then(|item| item.class)
+                        .unwrap_or(hold::EMPTY_HANDS_CLASS)
+                });
+            if wanted_class.is_some_and(|class| {
+                self.try_body(index)
+                    .is_some_and(|placement| placement.weapon_class != Some(class))
+            }) {
+                self.reread_weapon_class(index);
+            }
             let wanted = self.active_prop_kind(index);
             let Some(placement) = self.try_body_mut(index) else {
                 continue;
@@ -8374,6 +8444,81 @@ impl GameScene {
             changes.push((index, wanted));
         }
         changes
+    }
+
+    /// ⭐ KDR-129 ≙ класс-плечо `sub_548020`, перезапущенное ПОСЛЕ смены инвентаря: у оригинала
+    /// врата `0x548089` (`test byte [ebx+0x1c], 4`) всякий раз ведут к одному запросу
+    /// `sub_516A10(inv, 0x305)`, и `sub_449850` ставит класс И модель одним вызовом. Проп
+    /// подхватывает кадровый дифф ([`Self::take_held_kind_changes`], который сюда и приводит);
+    /// здесь — колонка: пулы трёх блоков стойк, вето бега и цена гекса, тем же порядком
+    /// шагов, что у [`Self::set_stance`].
+    ///
+    /// Тело без колонки (`weapon_class == None`: техника, неразрешённые кожа/виды) класс не
+    /// имеет и не меняет. Неразрешившиеся пулы нового класса оставляют СТАРЫЙ (диагностика в
+    /// stderr): пустой результат `resolve_idle_pools` — деградация данных, а не смена класса.
+    fn reread_weapon_class(&mut self, index: usize) {
+        let Some(placement) = self.try_body(index) else {
+            return;
+        };
+        if placement.weapon_class.is_none() {
+            return;
+        }
+        let class = Self::active_held_item(placement, &self.item_tables)
+            .and_then(|item| item.class)
+            .unwrap_or(hold::EMPTY_HANDS_CLASS);
+        if placement.weapon_class == Some(class) {
+            return;
+        }
+        let species_path = placement.animations.clone();
+        let assets = Rc::clone(&self.assets);
+        let mut diagnostics = BTreeSet::new();
+        let Some(pools) = resolve_idle_pools(
+            &assets,
+            &species_path,
+            class,
+            &mut self.clip_caches,
+            &mut diagnostics,
+        ) else {
+            for diagnostic in diagnostics {
+                eprintln!("kdr level {}: {diagnostic}", self.level_name);
+            }
+            eprintln!(
+                "kdr level {}: body #{index}: class {class:?} resolves no clip pools; the old \
+                 column stays",
+                self.level_name
+            );
+            return;
+        };
+        for diagnostic in diagnostics {
+            eprintln!("kdr level {}: {diagnostic}", self.level_name);
+        }
+        let unit_inv = self.unit_inv;
+        let Some(placement) = self.try_body_mut(index) else {
+            return;
+        };
+        placement.weapon_class = Some(class);
+        placement.run_clips_by_stance = [pools.stand.run.len(), pools.crouch.run.len()];
+        // `sub_514A70` для текущей стойки (шаг 3 `set_stance`), затем `sub_545F70`: телу, чей
+        // новый класс не тянет бег, бег гасится подстановкой шага — как после любой смены
+        // экипировки.
+        placement.can_run = placement.can_run_in(placement.stance);
+        placement.gait =
+            movepoints::set_gait(placement.gait, placement.gait, placement.can_run).gait;
+        let (stance, gait) = (placement.stance, placement.gait);
+        if let (Some(unit_inv), Some(movement)) = (unit_inv, placement.movement.as_mut()) {
+            // `sub_583730`, та же формула, что перезапускают `set_gait`/`set_stance`.
+            movement.mp_per_hex =
+                movepoints::mp_per_hex(movement.dexterity, stance, gait, &unit_inv);
+        }
+        if let Some(body) = self.entities.payload_mut(index) {
+            body.stance_pools = Some(pools.clone());
+            // Рендеру — блок ТОЙ стойки, в которой тело стоит (тот же пуш, что у `set_stance`).
+            self.pending_stance_pools
+                .push((index, pools.for_stance(stance).clone()));
+        }
+        // Подсветка хода — `MP / mp_per_hex`, а цена только что сменилась (`set_gait`/`set_stance`
+        // гасят её той же парой).
+        self.invalidate_move_range();
     }
 
     /// The name a message calls one carried item by: the item card's own `name`
@@ -26447,6 +26592,17 @@ impl GameScene {
             // телам достаются освободившиеся номера.
             &population.preassigned,
         );
+        // ⭐ KDR-129: скриптовый проход разбирает свои виды в СВОЁМ кеше — сцена продлевает им
+        // свой, чтобы смена класса на живой карте не перечитывала разобранное.
+        for (key, pool) in population.clip_caches.pools {
+            self.clip_caches.pools.insert(key, pool);
+        }
+        for (key, clip) in population.clip_caches.clips {
+            self.clip_caches.clips.insert(key, clip);
+        }
+        for (key, species) in population.clip_caches.species {
+            self.clip_caches.species.insert(key, species);
+        }
         // The bodies are on the map; the picture catches up on the next frame.
         self.gpu = None;
         eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
@@ -30192,6 +30348,11 @@ struct PopulationAssembly {
     /// [`GameScene::bodies`]'s own doc for why this is a slim projection of the
     /// whole placement list rather than a single pre-picked `Option<usize>` anchor.
     placements: Vec<PopulationPlacement>,
+    /// ⭐ KDR-129: кеш клипов этого прохода — сцена продлевает им свой
+    /// ([`GameScene::clip_caches`]), чтобы смена оружейного класса на живой карте
+    /// (`GameScene::reread_weapon_class`) переразрешала пулы из разобранного при загрузке,
+    /// а не перечитывала `.SKEL` с диска.
+    clip_caches: ClipCaches,
     /// ⛔ **Живой дефект 2026-08-16: `placements` и `characters` — РАЗНЫЕ нумерации.** Для каждого
     /// индекса из [`Self::placements`] здесь лежит его индекс в [`Self::characters`] (или `None`,
     /// если тело не рисуется вовсе). Заполняется тем же циклом, что кладёт тело в `characters`.
@@ -30390,8 +30551,10 @@ fn level_population_seed(level_name: &str) -> u32 {
 /// of either drawn section whose skin/species/clip chain does not resolve is skipped and
 /// diagnosed, never fails the level; the counts land in [`PopulationAssembly::summary`].
 ///
-/// Weapon class is always [`WeaponClass::Freehands`] (`TODO(M5)`: no equipment-derived weapon class
-/// resolution exists yet -- see `oracle/KNOWN_DIVERGENCES.md`), and a body's facing
+/// The weapon class comes off the body's LIVE inventory (⭐ KDR-129: [`GameScene::active_held_item`],
+/// the one answer `sub_548020` feeds both its halves), not off the spawn columns -- a squad member
+/// recruited on another map arrives with `SquadMember::items` empty while his live record (⭐ R8)
+/// carries the weapon, and the column has to follow the weapon, not the columns. A body's facing
 /// (`PlacedCharacterInstance::facing_degrees`) is
 /// [`crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`] copied verbatim. **This file
 /// performs no facing conversion of its own any more.** The clock hour became a stored angle where
@@ -30533,6 +30696,7 @@ fn load_population(
         trader_stock: BTreeMap::new(),
         // Ни одного тела не поставлено -- регистрировать нечего.
         entities: registry::Registry::new(),
+        clip_caches: ClipCaches::default(),
         // ⛔ Пустые списки здесь ОБОЗНАЧАЮТ «привязку не трогать»: в вызове посадки конструктора
         // `zip` со списком членов отряда оборвётся сразу, и номера [`SquadMember::body`] останутся
         // при бойцах — их тела пережили сносы захода и лежат в живом реестре, хотя посадить их на
@@ -31405,6 +31569,9 @@ fn load_population(
                 },
                 can_run: false,
                 weapon_class: None,
+                // Наполняется циклом разовых тел ниже — колонка известна только там, где
+                // разрешаются и пулы.
+                animations: String::new(),
                 // M5.6: read straight off the SAME `people`/`tech` row `movement`/`character_movement`
                 // just consulted above -- `Section::Traders` and an unresolved `sys_name` both fall
                 // through to `None`, matching `crate::logic::vision::spectator_for`'s own cases.
@@ -31836,13 +32003,21 @@ fn load_population(
             }
             continue;
         };
-        // `sub_548020`: the item in this body's `hands` slot picks the species-matrix column AND
-        // the prop drawn in that hand -- both come off the ONE `hold::held_item` resolution
-        // (`logic::hold`'s module doc: the two halves are the same `sub_548020` call), so it runs
-        // once here instead of once per consumer. Bodies with empty hands (or an item whose
-        // `hold_type` selects nothing) stay in `Freehands`, which is what the whole population
-        // used to be hardcoded to -- `hold::weapon_class_of`'s own fallback, spelled out.
-        let held_item = hold::held_item(&item_sets, &item_tables, &placed);
+        // `sub_548020`: the ACTIVE item picks the species-matrix column AND the prop drawn in
+        // that hand -- both come off the ONE live-inventory resolution
+        // ([`Self::active_held_item`]; [ДИЗ 0x548098..0x548105]: one `sub_516A10(inv, 0x305)`
+        // call, `sub_449850` sets class + model name off it, slot 3 is never read). Reading the
+        // SPAWN columns here was KDR-129's defect: a squad member recruited on another map
+        // arrives with `SquadMember::items` empty (the known `KNOWN_DIVERGENCES` entry) while his
+        // live record (⭐ R8) carries the weapon -- his prop followed the inventory, his column
+        // stayed `Freehands`, and the owner got «дробовик в одной руке». For a body seated from
+        // the table the two answers coincide: [`crate::logic::loadout::equip`] fills the hands
+        // group from the same cells. Bodies with empty hands (or an item whose `hold_type`
+        // selects nothing) stay in `Freehands` -- `hold::weapon_class_of`'s own fallback,
+        // spelled out.
+        let held_item = placements
+            .get(placement_index)
+            .and_then(|entry| GameScene::active_held_item(entry, &item_tables));
         // M5.7 `-give`: substitutes the resolved override for whatever THIS body's own `hands`
         // named, but only when the body was already going to hold something (`give_override`
         // wins over the body's own resolution via `.or`, so an unresolved `-give` name -- already
@@ -32015,6 +32190,9 @@ fn load_population(
             entry.run_clips_by_stance = run_clips_by_stance;
             entry.can_run = can_run;
             entry.weapon_class = Some(class);
+            // ⭐ KDR-129: снимок пути `species/*.txt` — единственный читатель
+            // [`GameScene::reread_weapon_class`], см. док поля.
+            entry.animations = body_animations.clone();
         }
         if let Some(slot) = stance_pools.get_mut(placement_index) {
             *slot = Some(idle_pools.clone());
@@ -32119,6 +32297,7 @@ fn load_population(
         panic_table,
         trader_stock,
         entities,
+        clip_caches,
     }
 }
 
@@ -32351,6 +32530,11 @@ fn resolve_character_kind(
 /// individual `Clip`s those pools are made of keyed by normalized clip path (a clip named by
 /// several species files, or by two cells of the SAME file, loads once). Bundled into one struct
 /// rather than passed as two parameters purely to keep the call sites' arity readable.
+///
+/// ⭐ KDR-129: the assembly hands the scene its own caches at the end of a pass
+/// ([`GameScene::clip_caches`]), so a live weapon-class change re-resolves the affected pools out
+/// of what the load already parsed instead of re-reading the `.SKEL`s from disk.
+#[derive(Default)]
 struct ClipCaches {
     pools: BTreeMap<String, Arc<[Arc<Clip>]>>,
     clips: BTreeMap<String, Arc<Clip>>,
@@ -37486,9 +37670,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // `player` таблицы alignment.txt — враждебность есть БЕЗ скриптовых поправок.
         let hostile = scene
             .body_numbers()
-            .find(|&number| {
-                number != player && scene.debug_hostile_between(player, number)
-            })
+            .find(|&number| number != player && scene.debug_hostile_between(player, number))
             .expect("h_house seats a body hostile to the player");
 
         scene.debug_set_cursor_body(Some(hostile));
