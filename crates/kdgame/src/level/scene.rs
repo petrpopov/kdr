@@ -20328,6 +20328,40 @@ impl GameScene {
         }
     }
 
+    /// ⭐ KDR-118 test/capture seam: какое состояние статики открытого экрана нарисовано ПРЯМО
+    /// СЕЙЧАС (`Static+0x4c` оригинала, `sub_4BC060`) — зеркально
+    /// [`Self::debug_screen_button_state`]. Вкладки журнала и его индикаторы `*_update` —
+    /// статики, и всё их поведение видно только через выбранную картинку.
+    #[must_use]
+    pub fn debug_screen_static_state(&self, screen: &str, widget: &str) -> Option<usize> {
+        match self
+            .in_game_screens
+            .get(screen)?
+            .widget(widget)
+            .map(|widget| &widget.body)
+        {
+            Some(crate::logic::interface::Body::Static(art)) => Some(art.state),
+            _ => None,
+        }
+    }
+
+    /// ⭐ KDR-118 test/capture seam: текст текстового виджета открытого экрана — зеркально
+    /// [`set_widget_text`], тем же перебором тел. Нужен, чтобы тест прочёл `theme_number`
+    /// журнала и `name` карты, не заводя для каждого поля свой шов.
+    #[must_use]
+    pub fn debug_screen_widget_text(&self, screen: &str, widget: &str) -> Option<String> {
+        match self
+            .in_game_screens
+            .get(screen)?
+            .widget(widget)
+            .map(|widget| &widget.body)
+        {
+            Some(crate::logic::interface::Body::Text(text)) => Some(text.text.clone()),
+            Some(crate::logic::interface::Body::TextBox(text)) => Some(text.style.text.clone()),
+            _ => None,
+        }
+    }
+
     /// ⭐ **L1** test/capture seam: АБСОЛЮТНЫЙ прямоугольник виджета открытого экрана при окне
     /// `width × height` — то есть ровно то место, куда его рисует кадр.
     ///
