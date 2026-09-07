@@ -53,7 +53,11 @@
 //! # What still cannot be reached from live port data
 //!
 //! * [`TargetSide::Enemy`] — no team-string→side table has been recovered
-//!   ([`crate::logic::squad::side_of`]); every non-player team reads as `Other`.
+//!   ([`crate::logic::squad::side_of`]); every non-player team reads as `Other`. The hostile
+//!   branch does NOT need it: its predicate is the PAIR relation
+//!   `sub_5767A0(sub_576080(sel, e))`, which the one call site answers from the port's own
+//!   `alignment.txt` reproduction (`hostile_between`, ⭐ KDR-130) — so hovering a hostile
+//!   gives the Attack cursor exactly as the original does, without Ctrl.
 //! * [`EntityTarget::carrier`] — `e->vtable[7]` ("who is riding / what is inside"), the branch that
 //!   produces [`CursorManager::Shipment`]. This port models no vehicle occupancy, so callers pass
 //!   `None` and `Shipment` is reachable from tests only.
@@ -410,8 +414,9 @@ pub struct EntityTarget {
     /// `sub_516670(e)`, used as `4 * (side == Player) + 1` at `0x573570`.
     pub side: TargetSide,
     /// `sub_5767A0(sub_576080(sel, e))` — "is `e` an enemy OF `sel`". A relation between the two,
-    /// not a property of `e`: this port approximates it with [`TargetSide::Enemy`] and says so at
-    /// its one call site.
+    /// not a property of `e`: the one call site feeds it the same predicate the port already
+    /// reproduces ([`crate::level::scene::GameScene`]'s `hostile_between`, ⭐ R7), so hovering a
+    /// hostile gives the Attack cursor exactly as the original does — without Ctrl.
     pub hostile: bool,
     /// `e->vtable[7]` — see [`CarrierTarget`]. `None` when the entity is not in the registry at
     /// all; ⭐ `N2` filled it in, so both branches below are reachable now (before that this port

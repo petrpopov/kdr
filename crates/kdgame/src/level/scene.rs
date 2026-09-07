@@ -7695,10 +7695,18 @@ impl GameScene {
                 CursorTarget::Entity(EntityTarget {
                     is_selected,
                     side,
-                    // `sub_5767A0(sub_576080(sel, e))` is a RELATION between the selected unit and
-                    // this one; this port has no such table and approximates it by the target's
-                    // own side, exactly as `EntityTarget::hostile`'s own doc says it does.
-                    hostile: side == TargetSide::Enemy,
+                    // ⭐ KDR-130: `sub_5767A0(sub_576080(sel, e))` — ОТНОШЕНИЕ пары «выделенный
+                    // ↔ под курсором», и спрос о нём стоит в `sub_573360` РАНЬШЕ сторон
+                    // (`0x5734BF`). Именно поэтому у оригинала наведение на врага само даёт
+                    // `AttackCursorMgr` безо всякого Ctrl, а зажатый Alt (модификаторы
+                    // проверяются ещё раньше) возвращает разговорный `Use`. Предикат
+                    // воспроизводит [`Self::hostile_between`]; прежняя подстановка
+                    // «`side == TargetSide::Enemy`» не срабатывала ни разу —
+                    // [`crate::logic::squad::side_of`] отвечает `Player`/`Other` и никогда
+                    // `Enemy` (собственная оговорка того модуля).
+                    hostile: self
+                        .selected
+                        .is_some_and(|selected| self.hostile_between(selected, index)),
                     // ⭐ `N2.6`: `e->vtable[7]` — «во что можно сесть». Раньше здесь стоял
                     // литеральный `None` («у порта нет носителей»), и обе ветки посадки были
                     // недостижимы; теперь оба предиката сняты с прототипа: `sub_517300`
