@@ -143,3 +143,5 @@ relation(s) replayed»), тело под курсором — враждебно
 `debug_cursor_over_pick` → `CursorManager::Attack` + `CursorKind::CanAttack`; при
 `held_keys.alt = true` → `CursorManager::Use` (разговор). Сейчас первая половина даёт
 `Use`/`CanUse` — красная.
+
+> Ревью 2026-09-07: в реализации `reread_weapon_class` вызывается из ЕДИНОГО места — кадровый дифф `take_held_kind_changes` (`scene.rs`, `[ВЫВОД ПОРТА]`), что шире любого списка писателей инвентаря; задержка — кадр, как у оригинала. В кадр смены класса проп уходит сразу, а stance-пулы — следующим кадром (порядок пушей `take_character_pushes` до `take_held_kind_changes`) — теоретически заметно, отмечено здесь.
