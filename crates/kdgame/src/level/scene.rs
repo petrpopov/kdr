@@ -1083,8 +1083,8 @@ pub struct GameScene {
     /// для [`Self::music`]: любое его изменение ≙ оповещение spectator'а `sub_510340`,
     /// взводящее пересчёт опасности.
     squad_seen_hostiles: Vec<usize>,
-    /// ⭐ KDR-46 test/capture pin for [`Self::squad_seen_danger`] —
-    /// [`Self::debug_pin_seen_danger`]'s own doc. `None` in every ordinary session.
+    /// ⭐ KDR-46 test/capture pin for [`Self::squad_seen_danger`] — written once at load by
+    /// the `-seedanger N` flag ([`Self::pin_seen_danger`]). `None` in every ordinary session.
     squad_seen_danger_override: Option<i32>,
     /// `Scripts/species/sounds.txt` -- the per-character sound schemes (`sub_448F40`). Empty when
     /// the file would not load, and an empty table simply plays no voice.
@@ -3430,6 +3430,10 @@ pub struct DebugOptions {
     /// and why it is not an invented state. Applied post-construction, the same way
     /// `pose`/`entry`/`possess_any` are.
     pub sandbox: bool,
+    /// `-seedanger N` -- KDR-46: pin the music player's danger input for the session. See
+    /// [`crate::core::cli::LaunchOptions::seen_danger`]. Applied post-construction through
+    /// [`Self::pin_seen_danger`], the same way `sandbox` is.
+    pub seen_danger: Option<i32>,
     /// `-autoturn` -- M8.3: hand the player's turn straight back to the ring every time it arrives,
     /// so a run with nobody at the keyboard shows the AI sides playing theirs. See
     /// [`crate::core::cli::LaunchOptions::autoturn`].
@@ -3459,6 +3463,7 @@ impl DebugOptions {
             possess_any: options.possess_any,
             give: options.give.clone(),
             sandbox: options.sandbox,
+            seen_danger: options.seen_danger,
             autoturn: options.autoturn,
             free_look: options.free_look,
             path_preview: options.path_preview,
@@ -4709,12 +4714,15 @@ impl GameScene {
         let table = match std::fs::read(self.assets.asset("Scripts/ThemesManager/Themes.txt")) {
             Ok(bytes) => crate::logic::music::ThemeTable::parse(&bytes),
             Err(error) => {
-                eprintln!("kdr level {}: no Themes.txt ({error}); the level runs silent", self.level_name);
+                eprintln!(
+                    "kdr level {}: no Themes.txt ({error}); the level runs silent",
+                    self.level_name
+                );
                 crate::logic::music::ThemeTable::default()
             }
         };
-        let episode = crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode)
-            .unwrap_or(0);
+        let episode =
+            crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0);
         if let Some(cue) = self
             .music
             .enter_level(table, &self.level_name, episode, disabled)
@@ -4722,7 +4730,10 @@ impl GameScene {
             self.play_theme_cue(&cue);
         }
         // Громкость музыки: `vol*0.01` в группу 1 (`sub_40CF50` → слот +40, id 1).
-        let musicvol = self.system_config.get_int("game.sound.musicvol").unwrap_or(50) as f32;
+        let musicvol = self
+            .system_config
+            .get_int("game.sound.musicvol")
+            .unwrap_or(50) as f32;
         muffle::Sound::with(|sound| sound.set_group_volume(1, musicvol * 0.01));
     }
 
@@ -6565,6 +6576,11 @@ impl GameScene {
                 "kdr level {level_name}: -sandbox: combat mode PINNED off -- move points are not \
                  spent and the turn stays with the player"
             );
+        }
+        if let Some(danger) = options.seen_danger {
+            // ⭐ KDR-46: the music player's danger input, pinned for the session (≙
+            // `-sandbox` for the combat flag).
+            scene.pin_seen_danger(Some(danger));
         }
         if options.autoturn {
             scene.autoturn = true;
@@ -15859,7 +15875,7 @@ impl GameScene {
     /// * `file`/`index` — путь и ступень (1..3) текущей темы (≙ `ThemesManager+12/+24`);
     /// * `combat_mode` — боевой режим (`sub_5C3800`/`sub_5C38F0`);
     /// * `danger_sum` — суммарная опасность видимых отряду врагов (вход `sub_50E110`),
-    ///   с учётом пина [`Self::debug_pin_seen_danger`].
+    ///   с учётом пина `-seedanger N` ([`Self::pin_seen_danger`]).
     #[must_use]
     pub fn debug_theme(&self) -> Option<DebugTheme> {
         let (index, file) = self.music.debug_theme()?;
@@ -15871,15 +15887,16 @@ impl GameScene {
         })
     }
 
-    /// ⭐ KDR-46 test/capture seam: подменить суммарную опасность видимых врагов, которую
-    /// сцена подаёт плееру музыки, — порт-аналог [`Self::debug_pin_combat_mode`], для того
-    /// же случая: живой замер опасности требует свести бойца к врагу (ходьба по карте),
-    /// а проверке проводки важен сам канал «сцена → плеер», а не маршрутизация. `None`
-    /// возвращает живой замер ([`Self::observe_squad_sight`]).
+    /// ⭐ KDR-46: подменить суммарную опасность видимых врагов, которую сцена подаёт
+    /// плееру музыки. Пишется из [`Self::load_debug`] флагом `-seedanger N`
+    /// ([`crate::core::cli::LaunchOptions::seen_danger`]) — порт-аналог того, как
+    /// `-sandbox` пишет пин боевого режима; живой замер опасности требует свести бойца
+    /// к врагу ходьбой по карте, а снимку/проверке проводки важен сам канал
+    /// «сцена → плеер». `None` возвращает живой замер ([`Self::observe_squad_sight`]).
     ///
     /// Взводит пересчёт опасности ([`Self::music`]) — пин для мира неотличим от смены
     /// картины видимости, а changer замечает её только по оповещению (`sub_510340`).
-    pub fn debug_pin_seen_danger(&mut self, danger: Option<i32>) {
+    fn pin_seen_danger(&mut self, danger: Option<i32>) {
         self.squad_seen_danger_override = danger;
         self.music.notice_danger_change();
     }
@@ -15887,7 +15904,8 @@ impl GameScene {
     /// Действующий вход опасности: пин или живой замер этого кадра.
     #[must_use]
     fn effective_seen_danger(&self) -> i32 {
-        self.squad_seen_danger_override.unwrap_or(self.squad_seen_danger)
+        self.squad_seen_danger_override
+            .unwrap_or(self.squad_seen_danger)
     }
 
     /// Test/capture seam: writes [`Self::combat_mode`] RAW, with none of the side effects
@@ -32831,10 +32849,11 @@ impl GpuScene for GameScene {
             // кампания играет катсцену (гейт `sub_510260` выше). Часы те же — игровые.
             // Запрос играет через `muffle`; без устройства решение остаётся в
             // [`Self::debug_theme`].
-            if let Some(cue) =
-                self.music
-                    .tick(self.clock_seconds, self.combat_mode, self.effective_seen_danger())
-            {
+            if let Some(cue) = self.music.tick(
+                self.clock_seconds,
+                self.combat_mode,
+                self.effective_seen_danger(),
+            ) {
                 self.play_theme_cue(&cue);
             }
         }

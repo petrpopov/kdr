@@ -84,6 +84,16 @@ pub struct LaunchOptions {
     /// Deliberately a PIN and not a toggle: an experiment that wants three hundred shots must not
     /// have the mode flip under it the moment an enemy walks into view.
     pub sandbox: bool,
+    /// `-seedanger N` -- KDR-46: pin the MUSIC player's danger input (`sub_50E110`'s sum of
+    /// `danger_points` over the enemies the squad sees) to a fixed number for the session.
+    ///
+    /// NOT a flag of the original and NOT an invented game state either: the sum is a real
+    /// input the engine really computes (see `crate::logic::music`). Live measurement requires
+    /// walking a soldier into an enemy's line of sight, which a headless capture cannot
+    /// choreograph; the flag takes that measurement away from vision and pins the answer --
+    /// exactly what `-sandbox` does for the combat flag. `0` is a legitimate pin (an empty
+    /// sight picture), `110` is Loris's shipped weight on `h_house`.
+    pub seen_danger: Option<i32>,
     /// `-rngseed N` — ⚠️ отладочный шов ПОРТА: подменить посев генератора часами известным
     /// числом, чтобы запуск можно было ПОВТОРИТЬ.
     ///
@@ -174,6 +184,11 @@ impl LaunchOptions {
                 "-possess-any" => o.possess_any = true,
                 "-give" => o.give = take_value(&mut i),
                 "-sandbox" => o.sandbox = true,
+                "-seedanger" => {
+                    o.seen_danger = take_value(&mut i)
+                        .as_deref()
+                        .and_then(|v| v.trim().parse().ok());
+                }
                 "-rngseed" => {
                     o.rng_seed = take_value(&mut i)
                         .as_deref()

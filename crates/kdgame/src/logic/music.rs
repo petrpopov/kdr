@@ -360,9 +360,18 @@ mod tests {
     #[test]
     fn a_missing_level_name_falls_back_to_the_episode_number() {
         let table = table();
-        assert_eq!(table.set_for("h_house", 0).unwrap()[0], "sounds/themes/h_house_a.ogg");
-        assert_eq!(table.set_for("china_town", 0).unwrap()[2], "sounds/themes/punkzone05.ogg");
-        assert!(table.set_for("unknown", 7).is_none(), "нет ни имени, ни эпизода");
+        assert_eq!(
+            table.set_for("h_house", 0).unwrap()[0],
+            "sounds/themes/h_house_a.ogg"
+        );
+        assert_eq!(
+            table.set_for("china_town", 0).unwrap()[2],
+            "sounds/themes/punkzone05.ogg"
+        );
+        assert!(
+            table.set_for("unknown", 7).is_none(),
+            "нет ни имени, ни эпизода"
+        );
     }
 
     #[test]
@@ -423,12 +432,18 @@ mod tests {
         let mut director = director(table(), "h_house");
         director.notice_danger_change();
         director.tick(1.0, true, 110); // пик 110, hold 3 -> ступень 3, дедлайн 3.0
-        assert_eq!(director.tick(3.5, true, 110).unwrap().file, "sounds/themes/h_house_c.ogg");
+        assert_eq!(
+            director.tick(3.5, true, 110).unwrap().file,
+            "sounds/themes/h_house_c.ogg"
+        );
         director.on_player_turn_start(); // hold 2
         director.tick(4.0, true, 110);
         director.on_player_turn_start(); // hold 1
         director.tick(5.0, true, 110);
-        assert_eq!(director.debug_theme().unwrap().1, "sounds/themes/h_house_c.ogg");
+        assert_eq!(
+            director.debug_theme().unwrap().1,
+            "sounds/themes/h_house_c.ogg"
+        );
         director.on_player_turn_start(); // hold 0 -> пик обнулён
         director.tick(6.0, true, 110); // опрос: индекс 1, дедлайн спада 11.0
         assert_eq!(
@@ -437,13 +452,19 @@ mod tests {
             "файл ещё прежний: спад 5 с не сгорел"
         );
         director.tick(11.5, true, 110); // дедлайн сгорел
-        assert_eq!(director.debug_theme().unwrap().1, "sounds/themes/h_house_a.ogg");
+        assert_eq!(
+            director.debug_theme().unwrap().1,
+            "sounds/themes/h_house_a.ogg"
+        );
         // ...и новый ПЕРЕСЧЁТ (смена видимости) поднимает снова.
         director.notice_danger_change();
         director.tick(12.0, true, 110);
         director.tick(12.6, true, 110); // опрос: пик 110 -> индекс 3
         director.tick(15.0, true, 110); // дедлайн роста 14.6 сгорел
-        assert_eq!(director.debug_theme().unwrap().1, "sounds/themes/h_house_c.ogg");
+        assert_eq!(
+            director.debug_theme().unwrap().1,
+            "sounds/themes/h_house_c.ogg"
+        );
     }
 
     #[test]
@@ -462,7 +483,10 @@ mod tests {
             "спад ещё не сгорел"
         );
         assert_eq!(director.tick(8.5, false, 0), None);
-        assert_eq!(director.tick(9.6, false, 0).unwrap().file, "sounds/themes/h_house_a.ogg");
+        assert_eq!(
+            director.tick(9.6, false, 0).unwrap().file,
+            "sounds/themes/h_house_a.ogg"
+        );
         assert_eq!(director.debug_theme().unwrap().0, 1);
     }
 

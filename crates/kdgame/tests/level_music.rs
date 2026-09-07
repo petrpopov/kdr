@@ -65,18 +65,6 @@ fn scene() -> Option<GameScene> {
     )
 }
 
-fn frame(scene: &mut GameScene) {
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = SceneCtx {
-        sound: &sound,
-        text: &text,
-        present: None,
-    };
-    scene.tick(Duration::from_millis(16), &mut ctx);
-}
-
-/// Вход на карту запускает её спокойную тему немедленно (≙ `sub_558AE0` — привязка
 /// `EnemyMusicChanger` и сразу `sub_558C60(индекс, 1)`), ещё до всякого тика: на входе
 /// spectator пуст, сумма опасности нулевая, индекс 1. Имя `h_house` в таблице отсутствует —
 /// работает запасной ключ «эпизод 0» (`[ДАН]` Themes.txt).
@@ -107,39 +95,38 @@ fn entering_a_level_starts_its_calm_theme() {
 /// гейтом `sub_510260`, пока интро водит телами) открыт сразу. `sewer` в Themes.txt нет —
 /// работает запасной ключ эпизода 0 (тот же набор punkzone, что и у h_house).
 ///
-/// Опасность подменяется швом [`GameScene::debug_pin_seen_danger`] — порт-аналогом
-/// `debug_pin_combat_mode`: живой замер требует свести бойца к врагу ходьбой по карте
-/// (замер 2026-09-07 на h_house: у конца маршрута к дрону сцена видит specops,
-/// `danger_sum == 30`, при уходе — снова 0), а проверке проводки важен канал «сцена →
-/// плеер». Значение 110 — реальный вес Лорис (`people.txt`): ровно сценарий владельца
-/// «увидел опасного врага — тема сменилась».
+/// Опасность закрепляется флагом запуска `-seedanger 110` (порт-аналог `-sandbox` для
+/// боевого флага): живой замер требует свести бойца к врагу ходьбой по карте (замер
+/// 2026-09-07 на h_house: у конца маршрута к дрону сцена видит specops, `danger_sum == 30`,
+/// при уходе — снова 0), а проверке проводки важен канал «сцена → плеер». Значение 110 —
+/// реальный вес Лорис (`people.txt`): ровно сценарий владельца «увидел опасного врага —
+/// тема сменилась».
 #[test]
 fn seeing_a_dangerous_enemy_lifts_the_theme_and_it_falls_back() {
     if !game_dir()
         .join("Data_unpacked/kdr_maps/Maps/sewer.mllev")
         .exists()
     {
-        eprintln!("skip: KDR level corpus unavailable ({})", game_dir().display());
+        eprintln!(
+            "skip: KDR level corpus unavailable ({})",
+            game_dir().display()
+        );
         return;
     }
     let assets = Rc::new(Assets::new(game_dir()));
-    let mut scene = GameScene::load_debug(
-        assets,
-        "sewer",
-        &DebugOptions::default(),
-        &SystemConfig::default(),
-    )
-    .expect("sewer must load");
+    let options = DebugOptions {
+        seen_danger: Some(110),
+        ..DebugOptions::default()
+    };
+    let mut scene = GameScene::load_debug(assets, "sewer", &options, &SystemConfig::default())
+        .expect("sewer must load");
     let calm = scene.debug_theme().expect("тема выбрана при входе");
     assert_eq!(
         calm.file, "sounds/themes/punkzone01.ogg",
         "sewer = эпизод 0 -> спокойный punkzone01"
     );
-    // Боевой режим включается пином (на sewer он зависит от населения карты, а вход
-    // смены ступеней -- не флаг боя, а ВИДИМАЯ опасность): сумма 110 > 100. Опрос 0.5 с,
-    // затем задержка РОСТА 2.0 с -- раньше файла не сменить.
-    scene.debug_pin_combat_mode(Some(true));
-    scene.debug_pin_seen_danger(Some(110));
+    // Опасность 110 (> 100) уже закреплена флагом. Опрос 0.5 с, затем задержка РОСТА
+    // 2.0 с — раньше файла не сменить.
     let mut lifted = false;
     for _ in 0..80 {
         frame_ms(&mut scene, 100);
@@ -153,12 +140,15 @@ fn seeing_a_dangerous_enemy_lifts_the_theme_and_it_falls_back() {
         }
     }
     assert!(lifted, "опасность > 100 подняла тему до punkzone05 за 8 с");
-    assert_eq!(scene.debug_theme().unwrap().danger_sum, 110, "пин доехал до входа плеера");
+    assert_eq!(
+        scene.debug_theme().unwrap().danger_sum,
+        110,
+        "пин доехал до входа плеера"
+    );
 
-    // Бой стих: гейт `sub_5C3800` ("вне боя") даёт индекс 1, но файл меняется только
-    // после 5.0 с СПАДА.
+    // Бой стих: гейт `sub_5C3800` ("вне боя") даёт индекс 1 — закреплённая опасность
+    // больше не важна, но файл меняется только после 5.0 с СПАДА.
     scene.debug_pin_combat_mode(Some(false));
-    scene.debug_pin_seen_danger(None);
     let mut fell = false;
     for _ in 0..120 {
         frame_ms(&mut scene, 100);

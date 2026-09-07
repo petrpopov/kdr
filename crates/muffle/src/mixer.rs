@@ -189,7 +189,11 @@ impl Mixer {
             // A group volume other than 1.0 needs a per-voice pass: render into scratch
             // (so the voice still advances), then mix the scaled result in. The default
             // path renders straight into the output, as before.
-            let gain = if v.group < GROUP_SLOTS { volume[v.group] } else { 1.0 };
+            let gain = if v.group < GROUP_SLOTS {
+                volume[v.group]
+            } else {
+                1.0
+            };
             if group_muted {
                 // Render into scratch so the voice keeps advancing (time passes,
                 // one-shots retire), but don't mix the result into the output.
