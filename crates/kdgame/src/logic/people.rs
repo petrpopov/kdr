@@ -791,8 +791,122 @@ fn malformed(row: &Row<'_>, column: &str, value: &str) -> TableError {
     }
 }
 
+/// ⭐ KDR-119: код колонки `suit` из `armors.txt` — `[ДИЗ sub_535750]`: цепочка точных
+/// сравнений `norm`→1, `suit1`→2, `suit2`→3, `suit3`→4, `suit4`→5, `scuba`→6; прочее у
+/// оригинала бросает `CasusImprovisus`, порт даёт [`SuitCode::Norm`] с диагностикой
+/// вызывающего (падать на гнилой строке данных хуже, чем рисовать базовый скин).
+/// Поле записи брони — `ArmorInfo+0x64` (`[ДИЗ sub_53E580 @0x53EC52]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuitCode {
+    /// `norm` — базовый скин.
+    Norm,
+    /// `suit1`..`suit4` — одноимённые колонки `people.txt`.
+    Suit1,
+    Suit2,
+    Suit3,
+    Suit4,
+    /// `scuba` — колонка `Scuba`.
+    Scuba,
+}
+
+/// Порядок перечисления = код оригинала минус один: индекс модели тела
+/// `sub_5479D0(code) -> sub_449430(code-1)`.
+impl SuitCode {
+    #[must_use]
+    pub fn parse(cell: &str) -> SuitCode {
+        match cell.trim() {
+            "suit1" => SuitCode::Suit1,
+            "suit2" => SuitCode::Suit2,
+            "suit3" => SuitCode::Suit3,
+            "suit4" => SuitCode::Suit4,
+            "scuba" => SuitCode::Scuba,
+            // `norm` и всё неизвестное: у оригинала неизвестное -- `CasusImprovisus`.
+            _ => SuitCode::Norm,
+        }
+    }
+
+    /// Скин тела `person` для этой брони: `sub_5193A0` держит шесть строк подряд
+    /// (+136 skin, +148 Suit1, +160 Suit2, +172 Suit3, +184 Suit4, +196 Scuba), выбор —
+    /// `sub_548020` (бит 2): нет брони/`norm` -> `skin`, иначе одноимённая строка.
+    #[must_use]
+    pub fn body_skin<'a>(
+        &self,
+        skin: &'a str,
+        suits: &'a [String; 4],
+        scuba: Option<&'a str>,
+    ) -> &'a str {
+        match self {
+            SuitCode::Norm => skin,
+            SuitCode::Suit1 => &suits[0],
+            SuitCode::Suit2 => &suits[1],
+            SuitCode::Suit3 => &suits[2],
+            SuitCode::Suit4 => &suits[3],
+            // Пустая/отсутствующая `Scuba` (tony, oilrill) -- в оригинале пустая строка имени
+            // модели; порт возвращяет базовый скин, чтобы не строить путь из пустоты.
+            SuitCode::Scuba => match scuba {
+                Some(s) if !s.is_empty() => s,
+                _ => skin,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    /// ⭐ KDR-119: таблица suit-кодов -- [ДИЗ sub_535750] байт в байт.
+    #[test]
+    fn the_suit_column_parses_into_the_originals_six_codes() {
+        assert_eq!(SuitCode::parse("norm"), SuitCode::Norm);
+        assert_eq!(SuitCode::parse("suit1"), SuitCode::Suit1);
+        assert_eq!(SuitCode::parse("suit2"), SuitCode::Suit2);
+        assert_eq!(SuitCode::parse("suit3"), SuitCode::Suit3);
+        assert_eq!(SuitCode::parse("suit4"), SuitCode::Suit4);
+        assert_eq!(SuitCode::parse("scuba"), SuitCode::Scuba);
+        assert_eq!(
+            SuitCode::parse(" scuba "),
+            SuitCode::Scuba,
+            "ячейки читаются trim'ом"
+        );
+    }
+
+    /// Выбор скина: [ДАН people.txt hacker_*] x [ДАН armors.txt suit]: nohomoto -> suit1 ->
+    /// hacker_commando; mars_dril_m2 -> scuba -> hacker_space; без брони и в шлеме (все energy
+    /// = norm) -- hacker_base.
+    #[test]
+    fn the_body_skin_follows_the_worn_armors_suit_code() {
+        let suits = [
+            "hacker_commando".to_owned(),
+            "hacker_police".to_owned(),
+            "hacker_sapper".to_owned(),
+            "hacker_storm".to_owned(),
+        ];
+        let skin = "hacker_base";
+        let scuba = Some("hacker_space".to_owned());
+
+        assert_eq!(
+            SuitCode::parse("norm").body_skin(skin, &suits, scuba.as_deref()),
+            skin
+        );
+        assert_eq!(
+            SuitCode::parse("suit1").body_skin(skin, &suits, scuba.as_deref()),
+            "hacker_commando"
+        );
+        assert_eq!(
+            SuitCode::parse("suit4").body_skin(skin, &suits, scuba.as_deref()),
+            "hacker_storm"
+        );
+        assert_eq!(
+            SuitCode::parse("scuba").body_skin(skin, &suits, scuba.as_deref()),
+            "hacker_space"
+        );
+        // tony/oilrill: колонки Scuba нет -- скафандр остаётся в базовом скине.
+        assert_eq!(
+            SuitCode::parse("scuba").body_skin(skin, &suits, None),
+            skin,
+            "пустая Scuba не превращается в пустое имя модели"
+        );
+    }
+
     use super::*;
 
     /// M9.7: a vehicle's `tech.txt` row becomes the weapon the shot pipeline reads, column for
