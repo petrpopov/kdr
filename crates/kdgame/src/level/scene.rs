@@ -22971,7 +22971,33 @@ impl GameScene {
             .as_ref()
             .is_some_and(|active| active.index == index)
         {
-            self.active_movement = None;
+            // ⭐ KDR-116: смерть ПОСРЕДИ ХОДЬБЫ финализирует место ходока тем же хвостом,
+            // каким его финализируют прибытие (`advance_active_movement`) и прерывание
+            // (`interrupt_walk_at_hex`). Без этого труп и лут едут на протухшую
+            // позицию/гекс СТАРТА маршрута: у оригинала узел показа смерть не переносит
+            // (`[ДИЗ 0x582210..0x58229E]` — `sub_546990` только читает текущую позицию для
+            // пятна крови), а гекс лута считается из той же текущей позиции узла
+            // (`[ДИЗ 0x58236F]` — `sub_546900` -> `sub_40E9F0`); порт-эквивалент позиции
+            // узла — `active.body.position()`, эквивалент `sub_40E9F0` —
+            // `Grid::world_to_hex`. На многоуровневой карте протухший z кладёт лежащую
+            // фигуру под приподнятую плиту соседнего уровня — «провалился под землю»
+            // (скриншот владельца 2026-09-07).
+            let active = self.active_movement.take().expect("checked above");
+            let final_position = active.body.position();
+            let final_facing = active.body.facing();
+            let final_hex = self
+                .grid
+                .as_ref()
+                .and_then(|grid| grid.world_to_hex(final_position.x, final_position.y))
+                .or(active.body.reached_hex())
+                .or_else(|| self.try_body(index).map(|placement| placement.hex));
+            if let Some(placement) = self.try_body_mut(index) {
+                placement.position = final_position.to_array();
+                if let Some(hex) = final_hex {
+                    placement.hex = hex;
+                }
+            }
+            self.set_body_facing(index, final_facing);
             self.just_stopped_movement = Some(index);
         }
         // Split borrows: `die_over_hex` needs the body's own inventory, the scene's registry and
@@ -52467,6 +52493,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .map(|(index, placement)| (index, placement.hex))
             .expect("h_house has a body with a walk speed");
         scene.debug_select(walker);
+        // Что-то в складе: смерть обязана что-то уронить (замер лута иначе пуст).
+        let walker_name = scene.body(walker).sys_name.clone();
+        assert!(
+            scene.debug_give_set_to("picklock", Some(&walker_name)),
+            "ключ выдан ходоку"
+        );
 
         // Самая далёкая достижимая клетка -- маршрут на много гексов, смерть заведомо не
         // «на старте».
@@ -52481,9 +52513,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_start_move();
         assert!(scene.debug_active_walk_position().is_some(), "ходьба пошла");
 
-        // Несколько тактов ходьбы: ходок заведомо ушёл от старта (шаг гекса за 0.1 с при
-        // измеренных ~3.3-7.7 u/s -- двенадцать тактов дают 2-5 гексов).
-        for _ in 0..12 {
+        // Несколько тактов ходьбы: ходок заведомо ушёл от старта. Два часа секунд -- с
+        // запасом на стартовый разворот (Progress::Turning) и медленную походку 3.3 u/s:
+        // 2 с дают ~6.6 единиц, несколько гексов.
+        for _ in 0..60 {
             scene.debug_advance_movement(std::time::Duration::from_millis(33));
         }
         let (index, live_position, _facing) = scene
@@ -52518,15 +52551,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             drops > 0,
             "вооружённый ходок что-то нёс: лут выпал (иначе проверка пуста)"
         );
+        let death_center = scene
+            .debug_grid()
+            .expect("grid")
+            .hexes
+            .get(death_hex)
+            .expect("гекс смерти в сетке")
+            .center;
         for (_, ground) in scene.debug_world_drops().iter() {
-            let drop_hex = scene
-                .debug_grid()
-                .expect("grid")
-                .world_to_hex(ground.position[0], ground.position[1])
-                .expect("лут в сетке");
-            assert_eq!(
-                drop_hex, death_hex,
-                "лут рассыпан вокруг гекса фактической смерти, а не старта маршрута"
+            assert!(
+                (ground.position[0] - death_center[0]).abs()
+                    <= crate::logic::death::DROP_SCATTER
+                    && (ground.position[1] - death_center[1]).abs()
+                        <= crate::logic::death::DROP_SCATTER,
+                "лут рассыпан вокруг центра гекса фактической смерти {death_hex}, \
+                 а не старта маршрута: {:?} против {death_center:?}",
+                ground.position
             );
         }
         assert_ne!(
