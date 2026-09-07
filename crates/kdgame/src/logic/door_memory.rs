@@ -173,10 +173,21 @@ mod tests {
         record_open("prison", "door_entr_01", true);
 
         let h_house = level_snapshot("h_house");
-        assert_eq!(h_house.doors.get("door05"), Some(&true), "ключ в нижнем регистре");
-        assert_eq!(h_house.doors.get("door2"), Some(&false), "закрытие тоже запись");
+        assert_eq!(
+            h_house.doors.get("door05"),
+            Some(&true),
+            "ключ в нижнем регистре"
+        );
+        assert_eq!(
+            h_house.doors.get("door2"),
+            Some(&false),
+            "закрытие тоже запись"
+        );
         assert_eq!(h_house.doors.len(), 2);
-        assert_eq!(level_snapshot("prison").doors.get("door_entr_01"), Some(&true));
+        assert_eq!(
+            level_snapshot("prison").doors.get("door_entr_01"),
+            Some(&true)
+        );
         assert!(
             level_snapshot("china_town").is_empty(),
             "карта без записей -- пустая память, не чужая"
@@ -196,7 +207,11 @@ mod tests {
         record_used("h_house", "Door2");
         record_used("h_house", "door05");
         let h_house = level_snapshot("h_house");
-        assert_eq!(h_house.used.len(), 2, "одно имя в двух регистрах -- одна запись");
+        assert_eq!(
+            h_house.used.len(),
+            2,
+            "одно имя в двух регистрах -- одна запись"
+        );
         assert!(h_house.used.contains("door2") && h_house.used.contains("door05"));
         assert!(h_house.doors.is_empty(), "used не пишет состояние двери");
     }
@@ -210,7 +225,10 @@ mod tests {
         record_used("h_house", "door2");
 
         begin_level(false);
-        assert!(!level_snapshot("h_house").is_empty(), "обычный вход ничего не стирает");
+        assert!(
+            !level_snapshot("h_house").is_empty(),
+            "обычный вход ничего не стирает"
+        );
 
         begin_level(true);
         assert!(
@@ -220,6 +238,9 @@ mod tests {
 
         record_open("h_house", "door05", true);
         reset_for_new_game();
-        assert!(level_snapshot("h_house").is_empty(), "новая игра чистит всё");
+        assert!(
+            level_snapshot("h_house").is_empty(),
+            "новая игра чистит всё"
+        );
     }
 }

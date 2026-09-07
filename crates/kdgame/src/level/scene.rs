@@ -44673,8 +44673,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // Заход №1 -- новая игра (`load` без входящего отряда): память пуста. Открываем
         // `door05` КЛИКОМ (употребление -- дерево 1 `levels.dat`) и `door4` СКРИПТОМ.
-        let mut first = GameScene::load(Rc::clone(&assets), "h_house")
-            .expect("h_house must load stand-alone");
+        let mut first =
+            GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load stand-alone");
         assert!(
             crate::logic::door_memory::level_snapshot("h_house").is_empty(),
             "новая игра -- памяти дверей нет (levels.dat пересоздаётся пустым)"
@@ -44744,7 +44744,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "употребление помнится -- гейт «already used» пускает повторный клик без ключа"
         );
         let (open, moving) = again.debug_door_state(door05).expect("door05 is a door");
-        assert!(open && moving, "дверь едет к открытой фазе -- SetOpen при входе");
+        assert!(
+            open && moving,
+            "дверь едет к открытой фазе -- SetOpen при входе"
+        );
         let cells = again.doors.cells().cells(door05).to_vec();
         assert!(
             !cells.is_empty(),
@@ -44758,9 +44761,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     .as_ref()
                     .expect("h_house has a grid")
                     .hex(x, y)
-                    .is_some_and(|hex| {
-                        hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD)
-                    })
+                    .is_some_and(|hex| hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD))
             })
             .count();
         assert_eq!(blocked, 0, "проходимость восстановлена вместе с визуалом");
