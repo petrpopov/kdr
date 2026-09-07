@@ -1,0 +1,28 @@
+# Полный журнал — вкладка database (реестр знаний).
+#
+# Спека: docs/superpowers/specs/2026-09-07-journal-full.md. Квестовая половина журнала
+# (вкладка journal, KDR-82) и лента «В журнал добавлена запись» (KDR-81) уже были; здесь
+# проверяется вторая половина: info-записи набора database_organization (9 организаций из
+# Scripts/Logic/item_sets.txt) попадают в реестр знаний, и вкладка database журнала
+# показывает собранное (в оригинале ≙ архивы 0x70F5C4/C8/CC и лист DatabaseSheet).
+#
+# `sandbox give_set` — та же дверь, что скриптовый give: одна дверь, два входа (KDR-75).
+# Тексты карточек и раскладку данных проверяют интеграционные тесты kdgame
+# (the_database_tab_lists_the_collected_records_and_navigates_them); сценарий фиксирует
+# живой путь: журнал открыт, вкладка database активна по умолчанию, скриншот — для глаз.
+# На скриншоте: зажата под-вкладка forces (первая непустая), карточка «Бар "Красный глаз"»
+# (свежая запись в голове списка), остальные под-вкладки погашены — их архивы пусты.
+
+launch -level h_house -rngseed 4242 -nointro
+wait screen game timeout 1800
+
+sandbox give_set database_organization
+
+press J
+expect screen journal
+screenshot scenarios/out/kdr109_journal_database.png
+
+press Escape
+expect screen hud
+
+dump bodies

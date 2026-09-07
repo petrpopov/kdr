@@ -44,6 +44,7 @@ pub mod flags;
 pub mod grenade;
 pub mod grid;
 pub mod hack;
+pub mod handbook;
 pub mod health;
 pub mod hex;
 pub mod hidden_movement;
