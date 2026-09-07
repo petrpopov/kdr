@@ -99,53 +99,91 @@ fn entering_a_level_starts_its_calm_theme() {
     );
 }
 
-/// Боевая смена и возврат (слово владельца: «меняются в зависимости от состояния врагов»).
-/// Видимый враг с опасностью выше порога 50 поднимает ступень — после опроса 0.5 с и
-/// задержки роста 2.0 с; гашение боя (`debug_pin_combat_mode(Some(false))`, ≙ гейт
-/// `sub_5C3800`) возвращает ступень 1 — уже через 5.0 с спада.
+/// Боевая смена и возврат (слово владельца: «меняются в зависимости от состояния врагов»),
+/// полный кадровой тракт сцены: `tick` → `music.tick(clock, combat_mode, danger)` → muffle.
+///
+/// Карта — `sewer`: тихая канализация без людей и без вступительной сцены, очередь кампании
+/// пуста с первого кадра, поэтому кадровый тик музыки ( который на h_house честно закрыт
+/// гейтом `sub_510260`, пока интро водит телами) открыт сразу. `sewer` в Themes.txt нет —
+/// работает запасной ключ эпизода 0 (тот же набор punkzone, что и у h_house).
+///
+/// Опасность подменяется швом [`GameScene::debug_pin_seen_danger`] — порт-аналогом
+/// `debug_pin_combat_mode`: живой замер требует свести бойца к врагу ходьбой по карте
+/// (замер 2026-09-07 на h_house: у конца маршрута к дрону сцена видит specops,
+/// `danger_sum == 30`, при уходе — снова 0), а проверке проводки важен канал «сцена →
+/// плеер». Значение 110 — реальный вес Лорис (`people.txt`): ровно сценарий владельца
+/// «увидел опасного врага — тема сменилась».
 #[test]
-fn combat_with_visible_enemies_lifts_the_theme_and_it_falls_back() {
-    let Some(mut scene) = scene() else {
+fn seeing_a_dangerous_enemy_lifts_the_theme_and_it_falls_back() {
+    if !game_dir()
+        .join("Data_unpacked/kdr_maps/Maps/sewer.mllev")
+        .exists()
+    {
+        eprintln!("skip: KDR level corpus unavailable ({})", game_dir().display());
         return;
-    };
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let mut scene = GameScene::load_debug(
+        assets,
+        "sewer",
+        &DebugOptions::default(),
+        &SystemConfig::default(),
+    )
+    .expect("sewer must load");
     let calm = scene.debug_theme().expect("тема выбрана при входе");
-    assert_eq!(calm.index, 1);
-
-    // 4 s игрового времени: успевает пройти и опрос 0.5 с, и задержка роста 2.0 с.
-    // Патрульный дрон в зоне `player` попадает в поле зрения отряда сам, без ходьбы
-    // (тот же случай, что у значков врагов KDR-94).
-    for _ in 0..250 {
-        frame(&mut scene);
-    }
-    let lifted = scene.debug_theme().expect("тема не может исчезнуть");
-    assert!(
-        lifted.danger_sum > 50,
-        "на h_house отряд видит врага с опасностью > 50 (дрон = 240), а сцена видит {}",
-        lifted.danger_sum
-    );
-    assert_ne!(
-        lifted.index, 1,
-        "боевая ступень обязана сменить спокойную, сцена видит опасность {}",
-        lifted.danger_sum
-    );
-    assert_ne!(lifted.file, calm.file, "смене подлежит сам файл темы");
-
-    // Гашение боя — гейт `sub_5C3800` отвечает «вне боя» независимо от видимости:
-    // индекс мгновенно считается 1, но файл меняется только после 5.0 с спада.
-    scene.debug_pin_combat_mode(Some(false));
-    let falling = scene.debug_theme().expect("тема на месте");
-    for _ in 0..100 {
-        frame(&mut scene);
-    }
-    let still_falling = scene.debug_theme().expect("тема на месте");
-    let _ = (falling, still_falling); // промежуточные кадры — спад ещё не сгорел
-    for _ in 0..200 {
-        frame(&mut scene);
-    }
-    let settled = scene.debug_theme().expect("тема на месте");
     assert_eq!(
-        settled.file, calm.file,
-        "после боя тема возвращается к спокойной"
+        calm.file, "sounds/themes/punkzone01.ogg",
+        "sewer = эпизод 0 -> спокойный punkzone01"
     );
-    assert_eq!(settled.index, 1);
+    // Боевой режим включается пином (на sewer он зависит от населения карты, а вход
+    // смены ступеней -- не флаг боя, а ВИДИМАЯ опасность): сумма 110 > 100. Опрос 0.5 с,
+    // затем задержка РОСТА 2.0 с -- раньше файла не сменить.
+    scene.debug_pin_combat_mode(Some(true));
+    scene.debug_pin_seen_danger(Some(110));
+    let mut lifted = false;
+    for _ in 0..80 {
+        frame_ms(&mut scene, 100);
+        if scene
+            .debug_theme()
+            .map(|theme| theme.file == "sounds/themes/punkzone05.ogg")
+            .unwrap_or(false)
+        {
+            lifted = true;
+            break;
+        }
+    }
+    assert!(lifted, "опасность > 100 подняла тему до punkzone05 за 8 с");
+    assert_eq!(scene.debug_theme().unwrap().danger_sum, 110, "пин доехал до входа плеера");
+
+    // Бой стих: гейт `sub_5C3800` ("вне боя") даёт индекс 1, но файл меняется только
+    // после 5.0 с СПАДА.
+    scene.debug_pin_combat_mode(Some(false));
+    scene.debug_pin_seen_danger(None);
+    let mut fell = false;
+    for _ in 0..120 {
+        frame_ms(&mut scene, 100);
+        if scene
+            .debug_theme()
+            .map(|theme| theme.file == "sounds/themes/punkzone01.ogg")
+            .unwrap_or(false)
+        {
+            fell = true;
+            break;
+        }
+    }
+    assert!(fell, "после боя тема вернулась к спокойной (спад 5 с)");
+    assert_eq!(scene.debug_theme().unwrap().index, 1);
+}
+
+/// Кадр с крупным шагом часов: очереди актов и задержки плеера живут в ИГРОВОМ времени,
+/// и 100 мс за кадр проезжают интро и дедлайны без сотен пустых кадров.
+fn frame_ms(scene: &mut GameScene, ms: u64) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.tick(Duration::from_millis(ms), &mut ctx);
 }

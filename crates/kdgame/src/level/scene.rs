@@ -1083,6 +1083,9 @@ pub struct GameScene {
     /// для [`Self::music`]: любое его изменение ≙ оповещение spectator'а `sub_510340`,
     /// взводящее пересчёт опасности.
     squad_seen_hostiles: Vec<usize>,
+    /// ⭐ KDR-46 test/capture pin for [`Self::squad_seen_danger`] —
+    /// [`Self::debug_pin_seen_danger`]'s own doc. `None` in every ordinary session.
+    squad_seen_danger_override: Option<i32>,
     /// `Scripts/species/sounds.txt` -- the per-character sound schemes (`sub_448F40`). Empty when
     /// the file would not load, and an empty table simply plays no voice.
     sound_schemes: sound::SoundSchemes,
@@ -4464,6 +4467,7 @@ impl GameScene {
             music: crate::logic::music::MusicDirector::new(),
             squad_seen_danger: 0,
             squad_seen_hostiles: Vec::new(),
+            squad_seen_danger_override: None,
             sound_schemes,
             // ⭐ Блок D: менеджер видит тот же глобальный множитель качества эффектов, что и
             // статические партикли уровня (`sub_49B820`, поле `+24`) -- взрыв на «низком качестве»
@@ -15854,7 +15858,8 @@ impl GameScene {
     ///
     /// * `file`/`index` — путь и ступень (1..3) текущей темы (≙ `ThemesManager+12/+24`);
     /// * `combat_mode` — боевой режим (`sub_5C3800`/`sub_5C38F0`);
-    /// * `danger_sum` — суммарная опасность видимых отряду врагов (вход `sub_50E110`).
+    /// * `danger_sum` — суммарная опасность видимых отряду врагов (вход `sub_50E110`),
+    ///   с учётом пина [`Self::debug_pin_seen_danger`].
     #[must_use]
     pub fn debug_theme(&self) -> Option<DebugTheme> {
         let (index, file) = self.music.debug_theme()?;
@@ -15862,8 +15867,27 @@ impl GameScene {
             index,
             file: file.to_owned(),
             combat_mode: self.combat_mode,
-            danger_sum: self.squad_seen_danger,
+            danger_sum: self.effective_seen_danger(),
         })
+    }
+
+    /// ⭐ KDR-46 test/capture seam: подменить суммарную опасность видимых врагов, которую
+    /// сцена подаёт плееру музыки, — порт-аналог [`Self::debug_pin_combat_mode`], для того
+    /// же случая: живой замер опасности требует свести бойца к врагу (ходьба по карте),
+    /// а проверке проводки важен сам канал «сцена → плеер», а не маршрутизация. `None`
+    /// возвращает живой замер ([`Self::observe_squad_sight`]).
+    ///
+    /// Взводит пересчёт опасности ([`Self::music`]) — пин для мира неотличим от смены
+    /// картины видимости, а changer замечает её только по оповещению (`sub_510340`).
+    pub fn debug_pin_seen_danger(&mut self, danger: Option<i32>) {
+        self.squad_seen_danger_override = danger;
+        self.music.notice_danger_change();
+    }
+
+    /// Действующий вход опасности: пин или живой замер этого кадра.
+    #[must_use]
+    fn effective_seen_danger(&self) -> i32 {
+        self.squad_seen_danger_override.unwrap_or(self.squad_seen_danger)
     }
 
     /// Test/capture seam: writes [`Self::combat_mode`] RAW, with none of the side effects
@@ -32807,11 +32831,10 @@ impl GpuScene for GameScene {
             // кампания играет катсцену (гейт `sub_510260` выше). Часы те же — игровые.
             // Запрос играет через `muffle`; без устройства решение остаётся в
             // [`Self::debug_theme`].
-            if let Some(cue) = self.music.tick(
-                self.clock_seconds,
-                self.combat_mode,
-                self.squad_seen_danger,
-            ) {
+            if let Some(cue) =
+                self.music
+                    .tick(self.clock_seconds, self.combat_mode, self.effective_seen_danger())
+            {
                 self.play_theme_cue(&cue);
             }
         }
