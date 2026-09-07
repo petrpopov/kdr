@@ -2083,6 +2083,31 @@ pub struct PopulationPlacement {
     /// as if the body's turn had just begun -- the original's own `sub_530710` does exactly that for
     /// the side that starts, and `GameScene::load` self-starts the player's turn immediately.
     pub current_mp: Option<i32>,
+    /// ⭐ turn26, шаг 4 `sub_530710` `[ДИЗ 0x530881..0x530897]`: величина, которая в начале
+    /// хода тела ОТНИМАЕТСЯ от только что залитого баланса очков хода — оригинал читает поле
+    /// `person+0xE8` и подаёт его с минусом в `sub_518DF0` (тот же шов
+    /// [`crate::logic::movepoints::spend_mp`], что списывает гексы: боевой гейт и зажим нулём
+    /// внутри). Шаг 1 заливает, шаг 4 отнимает обратно — потому порт, реализующий один шаг 1,
+    /// перегрантит очки любому телу с ненулевым полем (снятая запись M5.6 в
+    /// `oracle/KNOWN_DIVERGENCES.md`).
+    ///
+    /// ⚠️ Писателя поля порт не имеет, и у оригинала он тоже UNRESOLVED (заметка `0x530710`,
+    /// «who writes +0xE8 … UNRESOLVED»): сейчас поле всегда 0, т.е. коррекция — готовый, но
+    /// спящий механизм. Устанавливать его может будущая задача, которая разведает писателя
+    /// (как KDR-50 для [`Self::periodic_damage`]); выдумывать источник вместо этого — запрет 2.
+    pub mp_correction: i32,
+    /// ⭐ turn26, шаг 2b `sub_530710` `[ДИЗ 0x5307b8..0x530835]`: периодический урон в начале
+    /// хода тела — оригинал читает поле `person+0xC4` и подаёт с минусом в `sub_5142C0`
+    /// (единственный писатель живого HP), растит слоты штрафа (`sub_526B50`), тиражирует как
+    /// `{amount, тип 6 = flame}` (таблица `sub_52FB70`), а при опустошённом пуле зовёт
+    /// `sub_518BC0(тело, 0)` и ДОСРОЧНО завершает обработку тела.
+    ///
+    /// ⚠️ Писателя поля разведка не нашла ни в порту, ни в оригинале (UNRESOLVED, заметка
+    /// `0x530710`): сейчас поле всегда 0. Это готовая read-сторона под «горящую землю» (KDR-50) —
+    /// её писатель первым сделает поле ненулевым; выдумывать источник заранее — запрет 2.
+    /// Поле НЕ сгорает после применения: в `sub_530710` нет ни одной записи в +0xC4, урон
+    /// повторяется каждый ход, пока кто-то не обнулит.
+    pub periodic_damage: i32,
     /// M5.5b: this body's own `SimpleStand`/`class`/`Walk` root-motion speed -- the `Run` row's
     /// sibling measurement is [`Self::run_speed`], and which of the two a moving body is actually
     /// given depends on its live [`Self::gait`]
@@ -30389,6 +30414,11 @@ fn load_population(
                 // M5.7: the live balance starts a fresh turn's worth (`PopulationPlacement::current_mp`'s
                 // own doc), and is `None` for exactly the bodies `movement` itself is `None` for.
                 current_mp: movement.as_ref().map(|movement| movement.turn_start_mp),
+                // ⭐ turn26: оба поля шагов начала хода (`PopulationPlacement::mp_correction`/
+                // `periodic_damage`'s own docs) — писателя нет ни у оригинала (UNRESOLVED), ни
+                // у порта, поэтому всегда 0 при загрузке; механизм в `begin_side_turn` спит.
+                mp_correction: 0,
+                periodic_damage: 0,
                 movement,
                 // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
                 // `placements[placement_index].walk_speed = ...` write site further down (M5.5b,
