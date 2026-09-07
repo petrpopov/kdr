@@ -548,7 +548,12 @@ pub fn drop_into(
 
         // Своп (`sub_5B1CF0` -> `sub_484420`): освободить ячейки вытесняемого и положить
         // держимое ОТ ЕГО ЯЧЕЙКИ (`sub_484100` c желаемой позицией -> `sub_486600`, спираль).
-        if view.grid.capacity_mode() == slots::Capacity::OneItem || {
+        // Найденная спиралью ячейка и становится местом укладки (`held.pos` оригинала,
+        // out-параметр `a2+2` — ревью 2026-09-07): кладём в НЕЁ, а не в ячейку вытесняемого.
+        let landed_cell = if view.grid.capacity_mode() == slots::Capacity::OneItem {
+            // Однослотовая сетка: укладка занимает единственную ячейку вытесненного.
+            Some(target_item.cell)
+        } else {
             let mut probe = view.grid.clone();
             probe.fill_rect(
                 CellRect {
@@ -559,18 +564,16 @@ pub fn drop_into(
                 },
                 slots::CELL_FREE,
             );
-            probe
-                .place_near(
-                    target_item.cell.x,
-                    target_item.cell.y,
-                    held.footprint.0,
-                    held.footprint.1,
-                )
-                .is_some()
-        } {
+            probe.place_near(
+                target_item.cell.x,
+                target_item.cell.y,
+                held.footprint.0,
+                held.footprint.1,
+            )
+        };
+        if let Some(landed_cell) = landed_cell {
             let footprint = target_item.footprint;
             let icon = target_item.icon.clone();
-            let target_cell = target_item.cell;
             let Some(evicted_item) = inventory.take(target_slot) else {
                 return DropOutcome::Missed;
             };
@@ -587,7 +590,7 @@ pub fn drop_into(
                     },
                     slot,
                     group: group_index,
-                    cell: target_cell,
+                    cell: landed_cell,
                     mp_spent,
                 },
                 Err(_full) => {
