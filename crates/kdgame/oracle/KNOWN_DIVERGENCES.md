@@ -2326,6 +2326,29 @@ vision. Recorded here per this crate's own convention (see every entry above).
   with**: recon could not identify who writes `person[+0xE8]` or what game-facts drive it (recon
   note `0x530710`'s own "UNRESOLVED" line) — reproducing step 5 today would mean inventing the
   write side of a field this port has no reader for at all, not porting a recovered behaviour.
+- **CLOSED (turn26, 2026-09-07): the MP-correction mechanism is ported, the M5.6 over-grant
+  divergence above is gone structurally.** `begin_side_turn` now runs `sub_530710`'s steps 2-6 for
+  the same bodies it refills: step 2a raises MORALE by `(int)(fibre*10)` while below the ceiling
+  (`sub_514480` = `Experience::apply_morale_delta`, KDR-9; the gate `pool[+0x24] < statblock[+8]`
+  re-verified by disassembly, `recon/annotations/kdgame-turn26.jsonl`), step 2b applies
+  `periodic_damage` (`person[+0xC4]`, flame type 6) through `Health::apply_delta` +
+  `StatPenalties`, killing the body at its own turn start through `retire_dead_body` with the
+  handler's literal early `ret`, step 4 subtracts `mp_correction` (`person[+0xE8]`) through
+  `spend_mp` (combat gate and zero clamp included), and the handler's second empty-pool death
+  check is reproduced. The READ side is exact; NO WRITER yet exists for `+0xC4`/`+0xE8` — in the
+  port (fields default 0) AND in the original (recon's own UNRESOLVED), so no observable number
+  changes; when a writer is identified (e.g. KDR-50's burning ground for `+0xC4`), it sets the
+  field and the wired behaviour fires, no wiring changes needed. STILL UNPORTED, with the reason
+  on record: step 3 (standing ACCURACY modifiers — the channels `pool[+0x28]/[+0x34]` and the
+  snapshot fields `+0x104/+0x108/+0x110` plus their live sources `+0xD0/+0xDC/+0xF4` are not
+  modelled, writers UNRESOLVED), the `sub_51FED0` snapshot ring (its only in-handler consumers
+  are step 3's reads), and the LABEL_19 tail (`sub_5142C0` with delta `*(*pool[+0x4C])`, meaning
+  unresolved). The hex trigger (code 15, `cell+44`) is DEAD CODE in the shipped game — no writer
+  of `cell+44` exists anywhere in `.text` (recon note `0x5B54F0`, 2026-08-10) — so not
+  reproducing it is exact; the damage path it would call (`EntityDamagerImp` slot 2 = `sub_584A50`:
+  amount = `source->vtable[1]` float, type 6 flame, effect mask 15 vs PassDrv's 47 differing by
+  the 0x20 real-combat-accounting bit) is documented in recon notes `0x584A50`/`0x584B60`/`0x530710`
+  for KDR-50.
 - **CLOSED in M5.7: restoring MP now writes into a real live balance**
   (`PopulationPlacement::current_mp`), as an ASSIGNMENT (`sub_51FCC0`) — see that milestone's own
   section below.

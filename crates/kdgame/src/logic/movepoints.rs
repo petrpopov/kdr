@@ -570,9 +570,12 @@ pub fn hex_budget(mp: i32, mp_per_hex: i32, overloaded: bool) -> u32 {
 /// evidence level for the flag itself is Hex-Rays only — see the recon note at `0x5C3800` and
 /// [`route_cost`]'s own parameter of the same family.
 ///
-/// **Every future MP source is one call to this function, not its own arithmetic.** Today the only
-/// live caller is [`super::movement::MovingBody`]'s per-hex step (`UpdateMPDrv`, whose own `cost` is
-/// a snapshot — see that type's doc); a turn (`[turn_cost]`, 1 MP per 45° on the shipped data) and a
+/// **Every future MP source is one call to this function, not its own arithmetic.** Live callers
+/// today: [`super::movement::MovingBody`]'s per-hex step (`UpdateMPDrv`, whose own `cost` is a
+/// snapshot — see that type's doc) and, since turn26, the START-OF-TURN correction in
+/// `GameScene::begin_side_turn` (`sub_530710` step 5: a non-zero `person[+0xE8]` is taken back out
+/// of the balance step 1 just filled — `PopulationPlacement::mp_correction`); a turn
+/// ([`turn_cost`], 1 MP per 45° on the shipped data) and a
 /// `use` (3 MP) plug in by calling this with their own cost and writing the result back, with no
 /// change to this function at all (`tests::spend_mp_takes_any_cost_not_just_a_per_hex_one` already
 /// exercises exactly that shape).

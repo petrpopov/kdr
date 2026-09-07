@@ -2117,6 +2117,31 @@ pub struct PopulationPlacement {
     /// as if the body's turn had just begun -- the original's own `sub_530710` does exactly that for
     /// the side that starts, and `GameScene::load` self-starts the player's turn immediately.
     pub current_mp: Option<i32>,
+    /// ⭐ turn26, шаг 4 `sub_530710` `[ДИЗ 0x530881..0x530897]`: величина, которая в начале
+    /// хода тела ОТНИМАЕТСЯ от только что залитого баланса очков хода — оригинал читает поле
+    /// `person+0xE8` и подаёт его с минусом в `sub_518DF0` (тот же шов
+    /// [`crate::logic::movepoints::spend_mp`], что списывает гексы: боевой гейт и зажим нулём
+    /// внутри). Шаг 1 заливает, шаг 4 отнимает обратно — потому порт, реализующий один шаг 1,
+    /// перегрантит очки любому телу с ненулевым полем (снятая запись M5.6 в
+    /// `oracle/KNOWN_DIVERGENCES.md`).
+    ///
+    /// ⚠️ Писателя поля порт не имеет, и у оригинала он тоже UNRESOLVED (заметка `0x530710`,
+    /// «who writes +0xE8 … UNRESOLVED»): сейчас поле всегда 0, т.е. коррекция — готовый, но
+    /// спящий механизм. Устанавливать его может будущая задача, которая разведает писателя
+    /// (как KDR-50 для [`Self::periodic_damage`]); выдумывать источник вместо этого — запрет 2.
+    pub mp_correction: i32,
+    /// ⭐ turn26, шаг 2b `sub_530710` `[ДИЗ 0x5307b8..0x530835]`: периодический урон в начале
+    /// хода тела — оригинал читает поле `person+0xC4` и подаёт с минусом в `sub_5142C0`
+    /// (единственный писатель живого HP), растит слоты штрафа (`sub_526B50`), тиражирует как
+    /// `{amount, тип 6 = flame}` (таблица `sub_52FB70`), а при опустошённом пуле зовёт
+    /// `sub_518BC0(тело, 0)` и ДОСРОЧНО завершает обработку тела.
+    ///
+    /// ⚠️ Писателя поля разведка не нашла ни в порту, ни в оригинале (UNRESOLVED, заметка
+    /// `0x530710`): сейчас поле всегда 0. Это готовая read-сторона под «горящую землю» (KDR-50) —
+    /// её писатель первым сделает поле ненулевым; выдумывать источник заранее — запрет 2.
+    /// Поле НЕ сгорает после применения: в `sub_530710` нет ни одной записи в +0xC4, урон
+    /// повторяется каждый ход, пока кто-то не обнулит.
+    pub periodic_damage: i32,
     /// M5.5b: this body's own `SimpleStand`/`class`/`Walk` root-motion speed -- the `Run` row's
     /// sibling measurement is [`Self::run_speed`], and which of the two a moving body is actually
     /// given depends on its live [`Self::gait`]
@@ -17252,8 +17277,12 @@ impl GameScene {
     }
 
     /// M5.6/M5.7, now driven by a [`TurnEvent::Started`]: restores the movement points of every body
-    /// on the side whose turn just began ([`turn::mp_restore`] -- `sub_530710`'s ONLY
-    /// implemented step, `crate::logic::turn`'s own module doc lists the rest as TODO).
+    /// on the side whose turn just began ([`turn::mp_restore`] -- `sub_530710`'s step 1) and runs
+    /// the rest of the start-of-turn handler for the same bodies (turn26: шаги 2a мораль
+    /// `fibre*10`, 2b периодический урон `person+0xC4` с досрочным выходом через смерть,
+    /// 4 коррекция МП `person+0xE8` через [`crate::logic::movepoints::spend_mp`], повторная
+    /// проверка пустого пула; разбор по инструкциям — `recon/annotations/kdgame-turn26.jsonl`,
+    /// что НЕ переносится и почему — спека `docs/superpowers/specs/2026-09-07-turn-steps-2-6.md`).
     ///
     /// The restore is a real write into a real live balance ([`PopulationPlacement::current_mp`]),
     /// and it is an **assignment**, not an addition -- `sub_51FCC0` stores
@@ -17348,6 +17377,111 @@ impl GameScene {
         for &(index, mp) in &restored {
             if let Some(placement) = self.try_body_mut(index) {
                 placement.current_mp = Some(mp);
+            }
+        }
+        // ⭐ turn26: шаги 2-6 `sub_530710` — тот же обход, в его же порядке, по телу на итерацию.
+        // Оригинал делает все шаги ОДНОГО тела подряд до следующего (визитер `sub_527570` зовёт
+        // `sub_530710` на каждое тело отдельно); здесь шаг 1 идёт пачкой выше, шаги 2-6 — пачкой
+        // здесь: ни один шаг не читает чужое тело, наблюдаемая разница только внутри одного тела,
+        // а внутри него порядок буквальный. `walk` повторяется второй раз ради того же порядка.
+        let in_combat = self.combat_mode;
+        let walked: Vec<usize> = self
+            .entities
+            .walk(registry::ANY_KIND, started.code(), registry::ANY_PLACE)
+            .map(|(number, _)| number)
+            .collect();
+        for index in walked {
+            // (died, morale_note, burn_note) — заметки для телеметрии, снаружи займа placement.
+            let (died, morale_note, burn_note) = {
+                // ВХОДНОЙ СТОРОЖ `[ДИЗ 0x530733..0x530741]`: пула нет или HP уже 0 — тихий
+                // возврат из всего обработчика тела (je 0x530991, обычный эпилог) — БЕЗ смерти:
+                // убитое до своего хода тело своих шагов не получает, но и не «умирает повторно».
+                let Some(placement) = self.try_body_mut(index) else {
+                    continue;
+                };
+                let Some(mut health) = placement.health else {
+                    continue;
+                };
+                if health.is_dead() {
+                    continue;
+                }
+                let mut morale_note = None;
+                let mut burn_note = None;
+                let mut died = false;
+                // ШАГ 2a `[ДИЗ 0x530765..0x5307b3]`: мораль ниже потолка — прибавить
+                // `(int)(fibre * 10.0f)` (`sub_514480` = `Experience::apply_morale_delta`,
+                // зажим `0..=morale_max` и сообщение 0xE; боевого гейта у неё нет — и здесь нет).
+                if let Some(exp) = placement.experience.as_mut() {
+                    if exp.morale < exp.morale_max {
+                        let gain = (placement.fibre * 10.0) as i32;
+                        exp.apply_morale_delta(gain);
+                        morale_note = Some((gain, exp.morale));
+                    }
+                }
+                // ШАГ 2b `[ДИЗ 0x5307b8..0x530835]`: периодический урон `person+0xC4` с минусом
+                // в `sub_5142C0` (единственный писатель HP), штраф-слоты `sub_526B50`, запись
+                // {amount, тип 6 = flame}. ⚠️ В `sub_526B50` оригинал подаёт НОМИНАЛЬНУЮ
+                // величину `+0xC4` (`[0x530809: mov esi,[ebp-0x20]` — до клампа HP), не
+                // фактически срезанную клампом дельту; `apply` — та самая сигнатура
+                // `sub_526B50`, знак уже оригинальный (урон — положительным). Пропорциональная
+                // половина rescale (`sub_526BE0`) не переносится: каналы точности
+                // `пул+0x28/+0x34` порт не ведёт (спека шага 4).
+                if placement.periodic_damage != 0 {
+                    health.apply_delta(-placement.periodic_damage);
+                    placement
+                        .stat_penalties
+                        .apply(placement.periodic_damage, health.current == health.max);
+                    placement.health = Some(health);
+                    died = health.is_dead();
+                    burn_note = Some((placement.periodic_damage, health.current));
+                }
+                if !died {
+                    // ШАГ 3 `[ДИЗ 0x530836..0x53087c]` — стоячие модификаторы точности — НЕ
+                    // переносится: каналы `пул+0x28`/`пул+0x34` не моделируются, писателей
+                    // полей-источников снимков (+0xD0/+0xDC/+0xF4) разведка не нашла
+                    // (UNRESOLVED, заметка 0x530710). Разбор — в спеке turn26.
+                    //
+                    // ШАГ 4 `[ДИЗ 0x530881..0x530897]`: `person+0xE8` с минусом в `sub_518DF0` —
+                    // ТОТ ЖЕ пул+0x0C, что заливал шаг 1, тот же шов `spend_mp`: боевой гейт и
+                    // зажим нулём внутри. Сдвиг снимков `sub_51FED0` и рассылка `sub_5299B0`
+                    // после неё не переносятся — их потребители в этом теле не переносимы.
+                    if let Some(mp) = placement.current_mp {
+                        placement.current_mp = Some(crate::logic::movepoints::spend_mp(
+                            mp,
+                            placement.mp_correction,
+                            in_combat,
+                        ));
+                    }
+                    // ШАГ 6, повторная проверка `[ДИЗ 0x530905..0x53091b]`: HP == 0 ->
+                    // тот же трамплин смерти. Сегодня структурно мертва (после шага 2b HP в этом
+                    // обработчике не меняется), сохранена как форма оригинала — перед ней в
+                    // оригинале стоит и триггер стоячей клетки (клетка+44), мёртвый во всей
+                    // поставке (заметка 0x5B54F0: писателя поля нет во всём .text).
+                    died = placement.health.is_some_and(|h| h.is_dead());
+                }
+                (died, morale_note, burn_note)
+            };
+            if let Some((gain, morale)) = morale_note {
+                self.note_trace(
+                    "morale",
+                    None,
+                    Some(index),
+                    format!("delta={gain} morale={morale}"),
+                );
+            }
+            if let Some((amount, hp)) = burn_note {
+                self.note_trace(
+                    "turn_burn",
+                    None,
+                    Some(index),
+                    format!("periodic={amount} hp={hp}"),
+                );
+            }
+            if died {
+                // `[ДИЗ 0x530917..0x53091b]` `sub_518BC0(тело, 0)` — «die(X)» без убийцы:
+                // досрочный return из всего обработчика тела (ret 4, не break) — шаги 4-6 и
+                // LABEL_19 этого тела пропускаются; остальные тела обход продолжает.
+                self.retire_dead_body(index, false, None);
             }
         }
         // A refilled anchor makes the cached move-range overlay stale (it was built against the
@@ -30919,6 +31053,11 @@ fn load_population(
                 // M5.7: the live balance starts a fresh turn's worth (`PopulationPlacement::current_mp`'s
                 // own doc), and is `None` for exactly the bodies `movement` itself is `None` for.
                 current_mp: movement.as_ref().map(|movement| movement.turn_start_mp),
+                // ⭐ turn26: оба поля шагов начала хода (`PopulationPlacement::mp_correction`/
+                // `periodic_damage`'s own docs) — писателя нет ни у оригинала (UNRESOLVED), ни
+                // у порта, поэтому всегда 0 при загрузке; механизм в `begin_side_turn` спит.
+                mp_correction: 0,
+                periodic_damage: 0,
                 movement,
                 // Filled in below, once `class` (M4 phase A) is resolved for this body -- see the
                 // `placements[placement_index].walk_speed = ...` write site further down (M5.5b,
