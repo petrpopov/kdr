@@ -35,7 +35,7 @@ screenshot scenarios/out/kdr118_3_navigation_map.png
 
 # Назад на database; клик по нарисованной под-вкладке «снаряжение» (оружие из database_06).
 click screen 865 605
-click screen 507 133
+click screen 588 172
 screenshot scenarios/out/kdr118_4_database_outfit.png
 
 press Escape
