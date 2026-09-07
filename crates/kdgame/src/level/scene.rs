@@ -11268,14 +11268,14 @@ impl GameScene {
                 screen.map_or((0, 0), crate::logic::interface::Screen::origin);
             let (local_x, local_y) = (x - origin_x, y - origin_y);
             // ⭐ **KDR-122** ≙ `[ДИЗ sub_45F8C0]` (+ сёстры 0x45F7E0/0x45F9A0): при ЛКМ по окну
-            // реплики (`dword_70DA54` != 0, виджет под курсором == 0 или == `content`) форма
-            // зовёт у текстбокса слот 59 (vt+236) — дописать строку до конца. Окно НЕ
-            // закрывается: жетон `+92` взводят только `back` и четыре клавиши. Кнопка `back`
-            // идёт своим обычным путём (вдавливание -> отпускание), всё остальное под открытым
-            // окном добивает печать и съедается.
+            // реплики (`dword_70DA54` != 0) форма зовёт у текстбокса `content` слот 59 (vt+236)
+            // — дописать строку до конца — ТОЛЬКО когда виджет под курсором отсутствует или это
+            // сам `content` (`v2 == 0 || v2 == sub_48A730(this, "content")`); кнопка `back` и
+            // статики `up`/`down` завершению не подлежат. Окно НЕ закрывается: жетон `+92`
+            // взводят только `back` и четыре клавиши.
             if name == "DialogScreen"
                 && self.say_window.is_some()
-                && hit.as_deref() != Some(crate::logic::say::BACK_BUTTON)
+                && hit.as_deref().is_none_or(|widget| widget == crate::logic::say::CONTENT_WIDGET)
             {
                 if let Some(window) = self.say_window.as_mut() {
                     window.finish_typing();
