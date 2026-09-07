@@ -44636,6 +44636,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             cells.len(),
             "перед актом дверь запечатана (`seal_all`)"
         );
+        let raw_blocked_before = scene
+            .grid
+            .as_ref()
+            .map(|raw| {
+                cells
+                    .iter()
+                    .filter(|&&(x, y)| {
+                        raw.hex(x, y).is_some_and(|hex| {
+                            hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD)
+                        })
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
 
         // Сам акт: тот же метод, что зовёт `ScriptWorld::door` у акта `open(X)`.
         let seconds = scene.door(door, true);
@@ -44652,6 +44666,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.grid_overlay_dirty,
             "слой проходимости перерисуется -- владелец увидит хексы без перезахода"
         );
+
+        // Спека №1: сырая `.grid`-копия остаётся ПРИ СВОИХ — `door()` больше не пишет в неё
+        // (регрессионный якорь прежнего дефекта KDR-114; сырая сетка сама по себе блок двери
+        // не держит — запечатывает только `seal_all`, — поэтому меряем ДО против ПОСЛЕ).
+        if let Some(raw) = scene.grid.as_ref() {
+            let raw_blocked_now = cells
+                .iter()
+                .filter(|&&(x, y)| {
+                    raw.hex(x, y).is_some_and(|hex| {
+                        hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD)
+                    })
+                })
+                .count();
+            assert_eq!(
+                raw_blocked_now, raw_blocked_before,
+                "сырая grid не тронута актом: рёбра открыты ТОЛЬКО в sealed_grid"
+            );
+        }
     }
 
     /// ⭐ KDR-115: возврат на карту с отрядом (`load_arriving`, не новая игра) помнит двери:
