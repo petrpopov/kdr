@@ -123,8 +123,14 @@ fn build_valid_skin(pieces: &[PieceSpec], bone_per_vertex: &str) -> Vec<u8> {
 /// whose declared size matches its real size (isolating the trailing-bytes check from the
 /// payload-size check).
 fn finalize(payload: Vec<u8>) -> Vec<u8> {
+    finalize_with_magic(b"SKN2\0", payload)
+}
+
+/// Same frame with a caller-chosen magic — the legacy builder needs the `"SKIN\0"` tag, and the
+/// dispatch test needs both spellings of the same payload.
+fn finalize_with_magic(magic: &[u8; 5], payload: Vec<u8>) -> Vec<u8> {
     let mut buffer = Vec::new();
-    buffer.extend_from_slice(b"SKN2\0");
+    buffer.extend_from_slice(magic);
     push_u32(&mut buffer, payload.len() as u32);
     buffer.extend_from_slice(&payload);
     buffer
@@ -250,26 +256,42 @@ fn rejects_the_legacy_text_magic_as_a_distinct_outcome() {
     }
 }
 
-/// The `"SKIN\0"` magic this port's full-tree sweep found (72 shipped files, all under
-/// `kdr_animations/Animations/Skins/**`) is a THIRD variant the format document never examined
-/// (its 203-file scope was `datavz/**/Skins/` only). Its piece section is byte-identical to `SKN2`
-/// but its skinning section is not (confirmed by probe, see the module doc) -- so parsing it as
-/// `SKN2` would silently produce wrong data for the tail of the file rather than failing loudly.
-/// This pins that the reader refuses it outright instead.
+/// The `"SKIN\0"` magic shares its first four bytes with `"SKN2\0"`, so a naive 4-byte-only
+/// magic check would read a legacy file through the SKN2 layout and silently produce plausible,
+/// wrong data for the tail (the formats genuinely diverge in the skinning section). KDR-102: the
+/// reader now READS this magic — through the legacy layout, not the SKN2 one — so this pins the
+/// dispatch two ways: a structurally SKN2-shaped payload (piece "mat", 1 vertex, no indices)
+/// stamped with the `"SKIN\0"` tag parses as legacy (its SKN2 skinning bytes misread as records
+/// must fail STRUCTURALLY, with a real error, not a panic and not a magic rejection), while the
+/// same payload stamped `"SKN2\0"` parses cleanly.
 #[test]
-fn rejects_the_skin_binary_magic_as_a_distinct_outcome_too() {
-    // A structurally SKN2-shaped payload (piece "mat", 1 vertex, no indices) stamped with the
-    // "SKIN\0" tag instead of "SKN2\0" -- exactly the shape a naive 4-byte-only magic check would
-    // wrongly accept.
+fn the_skin_binary_magic_dispatches_to_the_legacy_layout_not_the_skn2_one() {
     let piece = one_vertex_piece("mat");
-    let skn2 = build_valid_skin(&[piece], "Bip01 Head");
-    let mut bytes = skn2;
-    bytes[0..5].copy_from_slice(b"SKIN\0");
-    let error = Skin::parse("test", &bytes).expect_err("SKIN\\0 magic must not parse as SKN2");
-    match error.kind {
-        SkinErrorKind::UnrecognizedMagic { got } => assert_eq!(&got, b"SKIN\0"),
-        other => panic!("expected UnrecognizedMagic, got {other:?}"),
-    }
+    let skn2_bytes = build_valid_skin(&[piece], "Bip01 Head");
+
+    // As SKN2: clean parse, as always.
+    Skin::parse("skn2", &skn2_bytes).expect("SKN2\\0-stamped payload parses as SKN2");
+
+    // As legacy: the SKN2 skinning section (bucketCounts/blockB/aux/weights/bindCount/binds)
+    // misread as recordCount + records must produce a real reader error.
+    let mut legacy_bytes = skn2_bytes.clone();
+    legacy_bytes[0..5].copy_from_slice(b"SKIN\0");
+    let error = Skin::parse("legacy", &legacy_bytes)
+        .expect_err("SKN2 bytes misread through the legacy layout must not parse cleanly");
+    assert!(
+        !matches!(error.kind, SkinErrorKind::UnrecognizedMagic { .. }),
+        "the magic was accepted; the failure must come from the legacy layout itself"
+    );
+    assert!(
+        matches!(
+            error.kind,
+            SkinErrorKind::Truncated { .. }
+                | SkinErrorKind::TrailingBytes { .. }
+                | SkinErrorKind::InfluenceTargetOutOfRange { .. }
+        ),
+        "expected a structural legacy-layout error, got {:?}",
+        error.kind
+    );
 }
 
 /// Mutation coverage: deleting the version gate would make this either panic (misreading pieceCount
@@ -518,17 +540,21 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The real gate: every `.SKIN` file across the WHOLE shipped tree (not just the 203-file
-/// `datavz/**/Skins/` subset the format document scoped its own validation to), read to exact EOF or
-/// rejected as a distinguishable non-`SKN2` magic.
+/// `datavz/**/Skins/` subset the format document scoped its own validation to), read to exact EOF
+/// or rejected as a distinguishable foreign magic.
 ///
 /// Numbers below are measured, not copied from the format document: a Python byte-follower mirroring
 /// this exact algorithm was run over the real corpus before this reader was written, to know what to
 /// expect. They diverge from the document's own count in two ways worth calling out explicitly:
-/// the full tree holds 614 files (not the document's 203-file scope), and it contains a THIRD magic,
-/// `"SKIN\0"` (72 files, all under the separate `kdr_animations/Animations/Skins/**` tree the
-/// document never examined), on top of the document's one known `"Skin "`-magic file -- except the
-/// real corpus has TWO such files, not one (`Vehicles/chmo.SKIN` and
-/// `kdr_animations/Animations/anims/items/reactor_small.SKIN`).
+/// the full tree holds 614 files (not the document's 203-file scope), and it contains a THIRD
+/// format, the legacy binary `"SKIN\0"` (72 files, all under the separate
+/// `kdr_animations/Animations/Skins/**` tree the document never examined), on top of the document's
+/// one known `"Skin "`-magic file — except the real corpus has TWO such files, not one
+/// (`Vehicles/chmo.SKIN` and `kdr_animations/Animations/anims/items/reactor_small.SKIN`).
+///
+/// KDR-102 taught the reader the legacy binary layout (same header + pieces, record-based
+/// skinning section transcoded into the SKN2 shape), so those 72 files now parse: the split is
+/// 612 parsed / 2 text-magic rejections.
 #[test]
 fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format() {
     let root = game_dir().join("Data_unpacked");
@@ -543,7 +569,7 @@ fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format
     assert_eq!(files.len(), 614, "expected 614 shipped .SKIN files total");
 
     let mut parsed_ok = 0usize;
-    let mut rejected_skin_magic = 0usize; // "SKIN\0"
+    let mut parsed_legacy = 0usize; // "SKIN\0", transcoded into the SKN2 shape
     let mut rejected_legacy_text_magic = 0usize; // "Skin "
     let mut rejected_other = Vec::new();
     let mut other_errors = Vec::new();
@@ -560,6 +586,9 @@ fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format
         match Skin::parse(&name, &bytes) {
             Ok(skin) => {
                 parsed_ok += 1;
+                if &bytes[..5] == b"SKIN\0" {
+                    parsed_legacy += 1;
+                }
                 max_pieces = max_pieces.max(skin.pieces.len());
                 for piece in &skin.pieces {
                     max_vertices_in_a_piece = max_vertices_in_a_piece.max(piece.vertices.len());
@@ -568,9 +597,6 @@ fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format
                 max_bind_count = max_bind_count.max(skin.skinning.binds.len());
             }
             Err(error) => match error.kind {
-                SkinErrorKind::UnrecognizedMagic { got } if got == *b"SKIN\0" => {
-                    rejected_skin_magic += 1;
-                }
                 SkinErrorKind::UnrecognizedMagic { got } if got == *b"Skin " => {
                     rejected_legacy_text_magic += 1;
                 }
@@ -583,9 +609,9 @@ fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format
     }
 
     eprintln!(
-        "skn2 corpus: {} files, {parsed_ok} parsed to exact EOF, {rejected_skin_magic} rejected \
-         (SKIN\\0), {rejected_legacy_text_magic} rejected (legacy text), {} rejected for another \
-         reason; max_pieces={max_pieces} max_vertices_in_a_piece={max_vertices_in_a_piece} \
+        "skn2 corpus: {} files, {parsed_ok} parsed to exact EOF ({parsed_legacy} of them \
+         legacy SKIN\\0), {rejected_legacy_text_magic} rejected (legacy text), {} rejected for \
+         another reason; max_pieces={max_pieces} max_vertices_in_a_piece={max_vertices_in_a_piece} \
          max_indices_in_a_piece={max_indices_in_a_piece} max_bind_count={max_bind_count}",
         files.len(),
         rejected_other.len(),
@@ -596,19 +622,16 @@ fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format
         &other_errors[..other_errors.len().min(5)]
     );
 
-    assert_eq!(parsed_ok, 540, "shipped files parsing as pinned SKN2");
     assert_eq!(
-        rejected_skin_magic, 72,
-        "shipped files with the SKIN\\0 magic"
+        parsed_ok, 612,
+        "shipped files parsing (540 SKN2 + 72 legacy SKIN\\0)"
     );
+    assert_eq!(parsed_legacy, 72, "shipped files with the SKIN\\0 magic");
     assert_eq!(
         rejected_legacy_text_magic, 2,
         "shipped files with the legacy 'Skin ' text magic"
     );
-    assert_eq!(
-        parsed_ok + rejected_skin_magic + rejected_legacy_text_magic,
-        614
-    );
+    assert_eq!(parsed_ok + rejected_legacy_text_magic, 614);
 
     // Corpus maxima the reader's resource limits are sized against (see the `MAX_*` constants'
     // doc comments in `src/model/skn2.rs`): recording them here means a limit that becomes too
@@ -732,7 +755,7 @@ fn build_legacy_skin(pieces: &[PieceSpec], records: &[LegacyRecordSpec]) -> Vec<
     for record in records {
         push_legacy_record(&mut payload, record);
     }
-    finalize(payload)
+    finalize_with_magic(b"SKIN\0", payload)
 }
 
 fn simple_vertex(position: [f32; 3]) -> VertexSpec {
@@ -904,6 +927,46 @@ fn a_legacy_vertex_with_more_than_five_influences_is_left_unbound() {
         "a 6-influence vertex must not produce a bind: the original has no bucket for it"
     );
     assert_eq!(skin.skinning.bucket_counts, [0, 0, 0, 0, 0]);
+}
+
+/// Mutation coverage for the legacy reader's bounds: an entry whose (piece, vertex) target does
+/// not exist is a corrupt file. The original throws `std::out_of_range` here ([ДИЗ 0x452450]'s
+/// `__stl_throw_out_of_range("vector")`); the port refuses the file with a distinguishable error.
+#[test]
+fn rejects_a_legacy_entry_targeting_a_vertex_that_does_not_exist() {
+    let piece = PieceSpec {
+        name: "mat",
+        vertices: vec![simple_vertex([0.0; 3])],
+        indices: vec![],
+    };
+    let bytes = build_legacy_skin(
+        &[piece],
+        &[LegacyRecordSpec {
+            bone: "Bip01 R Hand",
+            entries: vec![LegacyEntrySpec {
+                opaque: 0,
+                offset: [0.0, 0.0, 0.0],
+                weight: 1.0,
+                piece: 0,
+                vertex: 9, // the piece has one vertex
+            }],
+        }],
+    );
+    let error = Skin::parse("test", &bytes).expect_err("out-of-range target must be rejected");
+    match error.kind {
+        SkinErrorKind::InfluenceTargetOutOfRange {
+            piece,
+            vertex,
+            piece_count,
+            vertex_count,
+        } => {
+            assert_eq!(piece, 0);
+            assert_eq!(vertex, 9);
+            assert_eq!(piece_count, 1);
+            assert_eq!(vertex_count, 1);
+        }
+        other => panic!("expected InfluenceTargetOutOfRange, got {other:?}"),
+    }
 }
 
 /// Truncation coverage for the legacy skinning section: cutting inside the record list must be a
