@@ -49799,6 +49799,254 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    // ---- KDR-113 scratch: geometry experiment, not for keeps yet ----
+    #[test]
+    fn scratch_loris_sighting_retake() {
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let frame = std::time::Duration::from_millis(16);
+
+        let loris = scene.debug_spawn_at("loris", 2567);
+        assert_ne!(loris, 0, "spawnz(loris) must seat her");
+        eprintln!(
+            "SCRATCH loris=#{loris} facing={} pos={:?} team={:?} behaviour={:?}",
+            scene.body(loris).facing_degrees,
+            scene.body(loris).position,
+            scene.body(loris).team,
+            scene.body(loris).behaviour,
+        );
+
+        let player = scene
+            .body_numbers()
+            .find(|&body| scene.body(body).sys_name == "player")
+            .expect("h_house has the player");
+        eprintln!(
+            "SCRATCH player=#{player} at {:?} hex {}",
+            scene.body(player).position,
+            scene.body(player).hex,
+        );
+        // Ahead of her drawn route (2567 -> 2484 = (32.0,17.3), walking north), out of her
+        // spawn cone (she faces 180 deg, the player is almost due north).
+        let target_hex = {
+            let grid = scene.grid.as_ref().expect("h_house has a grid");
+            for (i, hex) in grid.hexes.iter().enumerate() {
+                if (hex.center[0] - 32.0).abs() < 2.0
+                    && hex.center[1] > 12.0
+                    && hex.center[1] < 18.5
+                {
+                    eprintln!(
+                        "PROBE hex {i} ({:.2},{:.2},{:.2})",
+                        hex.center[0], hex.center[1], hex.center[2]
+                    );
+                }
+            }
+            let (mut best, mut best_d) = (0_usize, f32::MAX);
+            for (i, hex) in grid.hexes.iter().enumerate() {
+                let d = (hex.center[0] - 32.0).powi(2) + (hex.center[1] - 15.59).powi(2);
+                if d < best_d {
+                    best_d = d;
+                    best = i;
+                }
+            }
+            best
+        };
+        scene.debug_teleport_body(player, target_hex);
+        eprintln!("SCRATCH player teleported to hex {target_hex} {:?}", scene.body(player).position);
+        // A second patrol body with a HIGHER number than loris's, parked in a far corner:
+        // while loris's walk plays, this body is still unspent, so the side's turn is alive --
+        // the exact shape of td.log turn 14, where drone_1 and controller #8 acted after her.
+        let rear = scene.debug_spawn_at("specops_1", 360);
+        assert_ne!(rear, 0, "the rear patroller must seat");
+        eprintln!("SCRATCH rear patroller #{rear} at {:?}", scene.body(rear).position);
+        scene.debug_pin_combat_mode(Some(true));
+        if let Some(health) = scene.body_mut(player).health.as_mut() {
+            health.current = 9999;
+        }
+
+        let mut side =
+            ai_turn::AiSide::new(i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"));
+        side.begin_turn();
+        let mut frames = 0;
+        let mut loris_fired = false;
+        loop {
+            let ticked = AiWorld::in_combat(&scene)
+                .then(|| side.tick(&mut scene))
+                .expect("the gate was just forced open");
+            if scene.debug_shot_shooter() == Some(loris) {
+                loris_fired = true;
+            }
+            scene.tick(frame, &mut ctx);
+            frames += 1;
+            if ticked.done {
+                break;
+            }
+            assert!(frames < 24000, "the side never played out");
+        }
+        eprintln!("SCRATCH frames={frames} loris_fired={loris_fired}");
+        {
+            let loris_placement = scene.body(loris).clone();
+            let grid = scene.sealed_grid.clone().expect("grid");
+            for (i, hex) in grid.hexes.iter().enumerate() {
+                if hex.center[0] < 28.0
+                    || hex.center[0] > 35.0
+                    || hex.center[1] < 14.0
+                    || hex.center[1] > 22.0
+                    || (hex.center[2] - loris_placement.position[2]).abs() > 0.5
+                {
+                    continue;
+                }
+                let seen = scene.hostiles_in_sight_of_walk(
+                    loris,
+                    i,
+                    Vec3::from_array(hex.center),
+                    loris_placement.facing_degrees,
+                    &std::collections::HashSet::new(),
+                );
+                eprintln!(
+                    "PROBESEE hex {i} ({:.2},{:.2},{:.2}) -> {seen:?}",
+                    hex.center[0], hex.center[1], hex.center[2]
+                );
+            }
+        }
+        let loris_placement = scene.body(loris);
+        let seen_now = scene.hostiles_in_sight_of_walk(
+            loris,
+            loris_placement.hex,
+            Vec3::from_array(loris_placement.position),
+            loris_placement.facing_degrees,
+            &std::collections::HashSet::new(),
+        );
+        eprintln!(
+            "PROBE loris final: pos={:?} hex={} facing={} walk_eye_sees={seen_now:?} standing_target={:?}",
+            loris_placement.position,
+            loris_placement.hex,
+            loris_placement.facing_degrees,
+            ai_turn::AiWorld::sense(&scene, loris).target,
+        );
+    }
+
+    /// y-координата центра гекса -- для пробы зерна в KDR-113.
+    fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {
+        scene
+            .grid
+            .as_ref()
+            .and_then(|grid| grid.hexes.get(hex))
+            .map(|cell| cell.center[1])
+    }
+
+    /// ⭐ KDR-113: ход, прерванный на замечании, обязан пересняться и кончиться выстрелом.
+    ///
+    /// Форма хода 14 из `td.log` владельца (второй запуск, `h_house`): Лорис (`spawnz(loris)`,
+    /// `ai.txt` `ss_p` = `patrol`) идёт свою патрульную ногу, ПОСРЕДИ ноги живой глаз замечает
+    /// игрока — ходьба останавливается, маршрут гибнет — и её узел должен получить код 5
+    /// («увидел нового врага»), переснять ход и выстрелить В ТОМ ЖЕ ХОДЕ
+    /// (`[ДИЗ] sub_59CEB0`/`sub_5A00D0`: коды 4/5 -> фаза 1; `sub_5C0F20` -> `sub_5AEB10(5,…)`).
+    ///
+    /// До правки тело уже помечено «отходившим» в момент постановки ноги
+    /// (`AiSide::act`, патрульная ветка), замечание до узла не доходит, выстрела нет — тест
+    /// красный ровно на поведении из лога владельца.
+    ///
+    /// Расстановка: кампания без триггеров (`install_triggerless_campaign`), игрок за стенкой
+    /// верхней этажки (hex 2482, z 0.79) — из стартового конуса Лорис не виден (проверено
+    /// прогоном: в начале хода `0 see a target`), но вся её нога южнее стенки (y < 19.2) видит
+    /// его. Второй патрульный (`specops_1`, дальний угол) с БОЛЬШИМ номером держит ход стороны
+    /// живым, пока нога Лорис играет, — как drone_1 и controller #8 в логе. Зерно подбирается
+    /// пробой до хода (одинаковый код `ai_patrol_draw`, сцена ещё не тикает), чтобы её нога
+    /// гарантированно зашла в комнату к игроку; после пробы генератор ставится заново.
+    #[test]
+    fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let frame = std::time::Duration::from_millis(16);
+
+        let loris = scene.debug_spawn_at("loris", 2567);
+        assert_ne!(loris, 0, "spawnz(loris) must seat her");
+        assert_eq!(
+            scene.body(loris).behaviour,
+            ai_table::Behaviour::Patrol,
+            "the ambush row is a patrol one, or this test measures the wrong class"
+        );
+        let player = scene
+            .body_numbers()
+            .find(|&body| scene.body(body).sys_name == "player")
+            .expect("h_house has the player");
+        scene.debug_teleport_body(player, 2482);
+        let rear = scene.debug_spawn_at("specops_1", 360);
+        assert_ne!(rear, 0, "the rear patroller must seat");
+        scene.debug_pin_combat_mode(Some(true));
+        if let Some(health) = scene.body_mut(player).health.as_mut() {
+            health.current = 9999;
+        }
+        let drone = scene
+            .body_numbers()
+            .find(|&body| scene.body(body).sys_name == "patrol_drone")
+            .expect("h_house carries patrol drones");
+        // Проба зерна: тот же код расстановки, сцена ещё не тикала, потребление генератора
+        // не важно -- перед ходом зерно ставится заново. Нога обязана привести её в комнату
+        // игрока (южнее стенки), иначе замечания не будет вовсе.
+        let chosen = (1..=500u32)
+            .find(|&seed| {
+                scene.rng = crate::logic::rng::Lehmer::new(seed);
+                let _ = scene.ai_patrol_draw(drone);
+                scene
+                    .ai_patrol_draw(loris)
+                    .and_then(|draw| hex_center_y(&scene, draw))
+                    .is_some_and(|y| y < 19.0)
+            })
+            .unwrap_or_else(|| panic!("no seed sends her leg into the player's room in 500"));
+        scene.rng = crate::logic::rng::Lehmer::new(chosen);
+
+        // Никто не видит игрока в начале хода -- иначе тест стрелял бы без замечания.
+        assert_eq!(
+            AiWorld::sense(&scene, loris).target,
+            None,
+            "the arrangement must hide the player at turn start"
+        );
+
+        let mut side =
+            ai_turn::AiSide::new(i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"));
+        side.begin_turn();
+        let mut frames = 0;
+        loop {
+            let ticked = AiWorld::in_combat(&scene)
+                .then(|| side.tick(&mut scene))
+                .expect("the gate was just forced open");
+            let fired_at_player = scene.debug_shot_shooter() == Some(loris)
+                && scene.debug_shot_target() == Some(ShootTarget::Body(player));
+            if fired_at_player {
+                return; // её ход кончился выстрелом -- то, чего требует оригинал
+            }
+            scene.tick(frame, &mut ctx);
+            frames += 1;
+            if ticked.done {
+                break;
+            }
+            assert!(frames < 24000, "the side never played out");
+        }
+        panic!(
+            "the sighting stopped her leg ({frames} frames) but her turn ended without a shot \
+             -- the interrupt never reached her node"
+        );
+    }
+
     /// A shipped `a_bot`/`t_bot`/`r_bot`/`bus`/`alarmist` row must reach the AI as ITS OWN class.
     ///
     /// This is the check the whole task turns on: before P1-14 every one of these came through as
