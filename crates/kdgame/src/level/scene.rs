@@ -7732,6 +7732,15 @@ impl GameScene {
             // «UI-подсветка/курсор» as its consumer. Recorded in `KNOWN_DIVERGENCES.md`.
             Some(Pick::Hex { hex, .. }) => match self.usable_object_on_hex(hex) {
                 Some(_) => CursorTarget::Named { walkable: false },
+                // ⭐ KDR-117: дроп на гексе -- тот же именованный объект оригинала
+                // (`ScatteredItem`, конструктор `[ДИЗ 0x40F350]` регистрирует имя+позицию в
+                // контейнер сцены), та же развилка курсора «нет сущности, именованный объект
+                // → `Move`/`Use` по `sub_5239C0`». Порт отвечает гексом -- тем же V2-приёмом,
+                // каким KDR-79 довёл до курсора двери; предикт `sub_5239C0` не расшифрован
+                // (лид аудита курсоров), расхождение записано.
+                None if self.ground_drop_on_hex(hex).is_some() => {
+                    CursorTarget::Named { walkable: false }
+                }
                 None => CursorTarget::Hex,
             },
             Some(Pick::Miss { .. }) | None => CursorTarget::Nothing,
@@ -7772,6 +7781,106 @@ impl GameScene {
                 .then(|| name.to_owned());
         }
         self.level_objects.usable_on_hex(x as i32, y as i32)
+    }
+
+    /// ⭐ KDR-117: запись реестра дропа ([`Self::world_drops`]), рассыпанная НА гексе `hex` —
+    /// первая в порядке реестра. Позиция записи — рассеянное место, где модель реально лежит
+    /// (`sub_546160`), и переводится в гекс тем же `Grid::world_to_hex`, каким оригинал
+    /// переводит позицию узла показа (`[ДИЗ 0x58236F]` `sub_546900` -> `sub_40E9F0`). Это
+    /// курсорная половина того же вопроса, что клик (`Self::take_ground_drop_at_cursor`);
+    /// курсор и клик отвечают про одну точку одинаково — иначе повторился бы разлад
+    /// менеджера и действия из `recon-cursor-managers.md` §6 п.8.
+    ///
+    /// Порядок с [`Self::usable_object_on_hex`] фиксирован: объект карты первым, дроп
+    /// вторым — тем же порядком кликается и клик ([`Self::handle_tactical_click`]).
+    fn ground_drop_on_hex(&self, hex: usize) -> Option<usize> {
+        let grid = self.grid.as_ref()?;
+        self.world_drops.iter().find_map(|(entry, ground)| {
+            (grid.world_to_hex(ground.position[0], ground.position[1]) == Some(hex))
+                .then_some(entry)
+        })
+    }
+
+    /// ⭐ KDR-117: третья попытка ветки `Use` клика — поднять дроп с гекса курсора. У
+    /// оригинала клик по дропу — use-деятельность над именованным объектом
+    /// (`sub_56C0F0(actor, name)` + `sub_56AE20`, `docs/audit/m8/recon-cursor-managers.md`
+    /// §4): дойти и взять. Порт берёт сразу, если дроп в радиусе полки пола 2.0
+    /// ([`Self::within_ground_shelf_radius`] — тот же предикт `UsualGround`, KDR-106);
+    /// подход издалека — записанный долг (спека KDR-117, «Чего НЕ делаем»).
+    ///
+    /// Хвост подъёма — хвост [`Self::take_from_ground`] без ветки ящика: деньги в кошелёк
+    /// отряда (`sub_52C360`, `TakeOutcome::Money`), вещь на курсор. `from_group`/`from_slot`
+    /// = 0: раскладки, из которой полка берёт индексы, у мирового клика нет — прецедент,
+    /// где источник сброса различает только землю, — хвост `WeaponLoad` в
+    /// [`Self::handle_drop`].
+    fn take_ground_drop_at_cursor(&mut self) -> bool {
+        // P1-17: тот же гейт, что у остальных веток клика.
+        if self.player_input_locked() {
+            return false;
+        }
+        self.refresh_cursor_pick_if_dirty();
+        let Some(hex) = self.cursor_pick.and_then(|pick| pick.hex()) else {
+            return false;
+        };
+        let Some(entry) = self.ground_drop_on_hex(hex) else {
+            return false;
+        };
+        let Some(index) = self.selected else {
+            eprintln!(
+                "kdr level {}: nobody is selected to pick up the drop on hex {hex}",
+                self.level_name
+            );
+            return false;
+        };
+        let Some(placement) = self.try_body(index) else {
+            return false;
+        };
+        let Some(ground) = self.world_drops.get(entry) else {
+            return false;
+        };
+        // Радиус полки: тот же предикт, по которому полка пола решает, что «под ногами»
+        // (KDR-106). Издалека не берём -- оригинал подошёл бы; долг записан.
+        let standing = crate::logic::hex::world_to_hex_coords(
+            placement.position[0],
+            placement.position[1],
+        );
+        let center = self.standing_hex_center(standing);
+        if !Self::within_ground_shelf_radius(center, ground.position) {
+            eprintln!(
+                "kdr level {}: body #{index}: the drop on hex {hex} is out of the 2.0 reach \
+                 -- the original would walk up to it (KDR-117 debt)",
+                self.level_name
+            );
+            self.post_message("слишком далеко, чтобы взять");
+            return false;
+        }
+        match ground.item.clone() {
+            carried::Carried::Money(Some(amount)) => {
+                self.world_drops.take(entry);
+                let before = self.purse.amount();
+                self.purse.set(before.saturating_add(amount));
+                self.post_message(format!("подобрано {amount} монет"));
+                true
+            }
+            item => {
+                let item_tables = self.item_tables.clone();
+                let held = crate::logic::slot_drag::Held {
+                    footprint: crate::logic::slots::footprint(&item, &item_tables)
+                        .unwrap_or((1, 1)),
+                    icon: crate::logic::slot_view::icon_path(&item, &item_tables)
+                        .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned()),
+                    item,
+                    from_group: 0,
+                    from_slot: 0,
+                    grab: (0, 0),
+                };
+                self.world_drops.take(entry);
+                let icon = held.icon.clone();
+                self.held_item = Some(held);
+                self.post_message(format!("поднято с земли: {icon}"));
+                true
+            }
+        }
     }
 
     /// P1-17: **the original's one gate on player input** -- `GameFormImp::tick`, `sub_569F30`,
@@ -12766,8 +12875,16 @@ impl GameScene {
                 // Порядок именно такой, а не наоборот: клетка торговца может нести и `use`-объект,
                 // а `sub_5AFC70` (слот 2 у `TraderEntity`) отвечает за ТЕЛО, до которого объектный
                 // менеджер вообще не доходит.
-                if !self.start_use_approach_at_cursor() {
-                    self.use_object_at_cursor();
+                //
+                // ⭐ KDR-117: третьей попыткой идёт ДРОП на гексе курсора — у оригинала это
+                // та же use-деятельность над именованным объектом
+                // (`sub_56C0F0(actor, name)` + `sub_56AE20`, аудит курсоров §4), просто
+                // объект — `ScatteredItem` с пола. Порт берёт в радиусе полки (2.0);
+                // подход издалека — долг KDR-117 (спека, «Чего НЕ делаем»).
+                if !self.start_use_approach_at_cursor()
+                    && !self.use_object_at_cursor()
+                {
+                    self.take_ground_drop_at_cursor();
                 }
             }
             CursorManager::Attack => {
@@ -52424,8 +52541,29 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             crate::logic::carried::Carried::Money(Some(500)),
             center,
         );
+        // Тактический клик читает ввод только в ход игрока (P1-17): прокрутить кампанию до
+        // своего хода -- тем же debug_pump_campaign, каким живут пол-тестов E2.
+        for _ in 0..400 {
+            if scene.player_side_has_the_turn() {
+                break;
+            }
+            scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            scene.player_side_has_the_turn(),
+            "кампания дошла до хода игрока"
+        );
         let before = scene.debug_money();
         scene.debug_set_cursor_hex(Some(hex));
+        // Кадровая цепь перед кликом -- то же, что делает рендер каждый кадр
+        // ([`Self::refresh_cursor_manager`] живёт на кадре, `handle_tactical_click`
+        // берёт менеджер, уже выбранный кадром).
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            crate::logic::cursor_manager::CursorManager::Use,
+            "клик идёт тем менеджером, который выбрал кадр"
+        );
         scene.debug_tactical_click();
 
         assert_eq!(
@@ -52461,7 +52599,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             },
             center,
         );
+        // Тактический клик читает ввод только в ход игрока (P1-17) -- см. денежный тест.
+        for _ in 0..400 {
+            if scene.player_side_has_the_turn() {
+                break;
+            }
+            scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            scene.player_side_has_the_turn(),
+            "кампания дошла до хода игрока"
+        );
         scene.debug_set_cursor_hex(Some(hex));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            crate::logic::cursor_manager::CursorManager::Use,
+            "клик идёт тем менеджером, который выбрал кадр"
+        );
         scene.debug_tactical_click();
 
         assert!(
