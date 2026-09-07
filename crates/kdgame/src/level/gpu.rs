@@ -2193,7 +2193,7 @@ pub(crate) enum PipelineBlend {
 ///   `h_house`: without this, 18 of 24 halos read as occluded from the overview camera, every one
 ///   of them by a roof the frame does not even draw.
 fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
-    WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND))
+    WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND, &[]))
 }
 
 /// The level's solid geometry for `logic::pick::pick_ray_world`'s own real-ray trace (M5.4 --
@@ -2232,7 +2232,7 @@ fn occlusion_geometry(prepared: &PreparedLevel) -> WorldTrace {
 /// transparency and `nonsolid` is still this port's shared-with-halos reading; the VISION
 /// query's rule is no longer guessed here at all, see [`vision_trace_geometry`].
 pub fn gameplay_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
-    WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND))
+    WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND, &[]))
 }
 
 /// The geometry the camera's own focus search measures clearance against
@@ -2268,7 +2268,7 @@ pub fn gameplay_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
 /// the level.
 #[must_use]
 pub fn camera_clearance_geometry(prepared: &PreparedLevel) -> WorldTrace {
-    WorldTrace::build(opaque_triangles(prepared, TraceMask::CAMERA_CLEARANCE))
+    WorldTrace::build(opaque_triangles(prepared, TraceMask::CAMERA_CLEARANCE, &[]))
 }
 
 /// Which draws a [`opaque_triangles`] walk keeps -- this crate's stand-in for the original tracer's
@@ -2337,17 +2337,33 @@ impl TraceMask {
 /// this trace still blocks -- the conservative direction for the KDR-107 complaint ("видно
 /// сквозь стены"), never the opposite.
 #[must_use]
-pub fn vision_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
-    WorldTrace::build(opaque_triangles(prepared, TraceMask::VISION))
+pub fn vision_trace_geometry(prepared: &PreparedLevel, skip_draws: &[usize]) -> WorldTrace {
+    // ⭐ KDR-107-двери: анимируемые детали (створки дверей) в статичный трейс не попадают
+    // вовсе — [ДИЗ sub_427D40] статичное октодерево оригинала дверей не содержит, их обходит
+    // резервный проход по объектам уровня и по ЖИВОЙ матрице (sub_427EE0 → sub_4282E0 пишет
+    // +595/+611 из фазы). Живую половину строит сцена
+    // ([`crate::level::scene::GameScene::vision_occluded`]) поверх сырых граней
+    // [`draw_raw_triangles`]. Статичные не-анимированные объекты (ящики, стеллажи) остаются
+    // здесь: у оригинала их блокировку даёт тот же объектный обход с тем же ответом «закрытый
+    // объект блокирует», расхождения в ответе нет.
+    WorldTrace::build(opaque_triangles(prepared, TraceMask::VISION, skip_draws))
 }
 
 /// The shared triangle-collection walk [`occlusion_geometry`], [`gameplay_trace_geometry`],
 /// [`vision_trace_geometry`] and [`camera_clearance_geometry`] build their own [`WorldTrace`]
 /// from; `mask` is the only difference
-/// between the three callers.
-fn opaque_triangles(prepared: &PreparedLevel, mask: TraceMask) -> Vec<[[f32; 3]; 3]> {
+/// between the three callers, and `skip_draws` (индексы дроу, целиком выброшенные из обхода)
+/// отличает vision-маску с её живыми дверями от остальных масок.
+fn opaque_triangles(
+    prepared: &PreparedLevel,
+    mask: TraceMask,
+    skip_draws: &[usize],
+) -> Vec<[[f32; 3]; 3]> {
     let mut triangles = Vec::new();
-    for draw in prepared.draws.iter() {
+    for (draw_index, draw) in prepared.draws.iter().enumerate() {
+        if skip_draws.contains(&draw_index) {
+            continue;
+        }
         // The skybox is this port's own construction, not level data (see `Floor::Sky`), so it is
         // in no tracer's face list at all -- excluded for every mask, not by one.
         if draw.floor == Floor::Sky {
@@ -2373,6 +2389,28 @@ fn opaque_triangles(prepared: &PreparedLevel, mask: TraceMask) -> Vec<[[f32; 3];
                 position(corners[2]),
             ]);
         }
+    }
+    triangles
+}
+
+/// Грани ОДНОГО дроу в СЫРОМ кадре меша — вершины без всякой матрицы. Это тот кадр, в котором
+/// детали объекта держит оригинал ([ДИЗ sub_4B29D0]: вершины деталей читаются без матриц,
+/// объектную матрицу применяет сама трасса, переводя сегмент обратной `+611`), и в котором их
+/// держит живая половина дверного трейса сцены: мировая матрица детали =
+/// `выборка дорожки × локальная` (тот же состав, что у `GameScene::door_part_pushes`),
+/// обратной к ней сегмент переводится на каждом запросе.
+#[must_use]
+pub fn draw_raw_triangles(prepared: &PreparedLevel, draw_index: usize) -> Vec<[[f32; 3]; 3]> {
+    let Some(draw) = prepared.draws.get(draw_index) else {
+        return Vec::new();
+    };
+    let mut triangles = Vec::with_capacity(draw.indices.len() / 3);
+    for corners in draw.indices.chunks_exact(3) {
+        triangles.push([
+            draw.vertices[corners[0] as usize].position,
+            draw.vertices[corners[1] as usize].position,
+            draw.vertices[corners[2] as usize].position,
+        ]);
     }
     triangles
 }

@@ -379,12 +379,49 @@ pub fn body_visible(
     to_hex: usize,
     world_trace: Option<&WorldTrace>,
 ) -> bool {
+    body_visible_occluders(
+        spectator,
+        observer_eye,
+        target_position,
+        target_crouching,
+        grid,
+        from_hex,
+        to_hex,
+        world_trace,
+        &mut |_, _| false,
+    )
+}
+
+/// [`body_visible`] с ЖИВЫМ дверным обходом — производство с KDR-107-дверей. В оригинале
+/// статичное октодерево дверей не содержит вовсе: их второй стадией того же запроса обходит
+/// список объектов уровня ([ДИЗ sub_427D40]) по живой матрице детали, и открытая створка
+/// перестаёт резать луч. У порта ту роль играет `extra_occluded` — дверное замыкание сцены
+/// ([`crate::level::scene::GameScene::vision_occluded`]), проверяемое на КАЖДУЮ пробу цели
+/// рядом со статичным трейсом; ответ «виден» требует чистоты ОБОИХ источников.
+///
+/// Порядок — оригинальный и несущий: октодерево/статика спрашивается ПЕРВЫМ, дверное
+/// замыкание — только если статика чиста (в оригинале объектный проход вообще запускается
+/// лишь после чистого октодерева). На булев ответ порядок не влияет, на цену — да.
+#[must_use]
+#[allow(clippy::too_many_arguments)] // тот же состав аргументов, что у обёртки выше, плюс один
+pub fn body_visible_occluders(
+    spectator: &Spectator,
+    observer_eye: [f32; 3],
+    target_position: [f32; 3],
+    target_crouching: bool,
+    grid: &SealedGrid,
+    from_hex: usize,
+    to_hex: usize,
+    world_trace: Option<&WorldTrace>,
+    extra_occluded: &mut dyn FnMut([f32; 3], [f32; 3]) -> bool,
+) -> bool {
     match world_trace.filter(|trace| !trace.is_empty()) {
         Some(trace) => sample_points(target_position, target_crouching)
             .into_iter()
             .any(|point| {
                 spectator.point_in_cone([point[0], point[1]])
                     && !trace.occluded(observer_eye, point)
+                    && !extra_occluded(observer_eye, point)
             }),
         None => {
             if !grid_line_of_sight(grid, from_hex, to_hex) {

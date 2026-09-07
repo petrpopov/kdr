@@ -482,7 +482,12 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
         .index(19, 21)
         .unwrap_or_else(|| panic!("hex (19,21) must exist on h_house"));
 
-    let visible = vision::body_visible(
+    // The PRODUCTION composition since the KDR-107 fix AND the door followup: the vision
+    // query's own trace PLUS the live doors. The straight west line from this hex leaves the
+    // house through the door05 doorway, so the static trace alone (doors now excluded from
+    // it, [ДИЗ sub_427D40]: the original's octree carries no doors) no longer answers this
+    // question by itself -- the closed door leaf must.
+    let visible = vision::body_visible_occluders(
         &spectator,
         observer_eye,
         target_position,
@@ -490,14 +495,14 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
         &sealed,
         from,
         to,
-        // The PRODUCTION path since the KDR-107 fix: the vision query's own trace.
         Some(scene.vision_world_trace()),
+        &mut |from_point, to_point| scene.door_vision_occluded(from_point, to_point),
     );
     assert!(
         !visible,
         "an enemy on the street straight behind the house's west wall must not be \
          visible from inside it (owner's KDR-107 report); the vision trace carries the \
-         house walls the gameplay trace drops"
+         house walls the gameplay trace drops, and the closed door leaf covers the doorway"
     );
 }
 
@@ -547,5 +552,123 @@ fn kdr107_an_open_street_pair_stays_visible() {
     assert!(
         visible,
         "an open street pair with nothing between must stay visible"
+    );
+}
+
+/// **KDR-107, двери**: открытая ПОСЛЕ загрузки дверь перестаёт резать луч.
+///
+/// [ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: в оригинале дверей в статичном октодереве нет —
+/// их обходит резервный проход по объектам уровня, трассируя грани детали по ЖИВОЙ матрице
+/// (`sub_427EE0` → `sub_4282E0` пишет `+595`/`+611` из фазы), и пропуская целиком объекты
+/// с байтом принудительного открытия `+400 != 0`. Открытая створка уезжает из проёма, и луч
+/// проходит геометрически.
+///
+/// Тест ищет на `h_house` пару гексов, чей отрезок «глаз → глаз» пересекает створку закрытой
+/// двери (пока она закрыта, production-запрос `GameScene::vision_occluded` отвечает
+/// «не видно»), открывает дверь тем же toggle, что и щелчок игрока
+/// ([`GameScene::debug_open_object`]), доводит часы за пределы `клип + 0.2` и требует, чтобы
+/// ТА ЖЕ пара стала видимой. До фикса второй ответ был «не видно» всегда: дверные грани
+/// стояли в статичном трейсе в позе загрузки.
+#[test]
+fn kdr107_doors_an_opened_door_stops_blocking_sight() {
+    let Some(assets) = assets() else { return };
+    let assets = Rc::new(assets);
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        eprintln!("skip h_house: GameScene::load failed");
+        return;
+    };
+    let Ok(grid_bytes) = assets.grid_bytes("h_house") else {
+        eprintln!("skip h_house: no .grid");
+        return;
+    };
+    let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
+
+    // Позиция створки: шов KDR-97 отдаёт мировую трансляцию детали (до toggle — позиция
+    // размещения). Двери h_house: door05, door4, door2.
+    let door = ["door05", "door4", "door2"]
+        .into_iter()
+        .find(|name| scene.debug_door_part(name).is_some())
+        .unwrap_or_else(|| panic!("h_house обязан нести хотя бы одну дверь"));
+    let (phase, leaf) = scene.debug_door_part(door).expect("дверь найдена");
+    assert_eq!(phase, 0.0, "на входе в уровень дверь закрыта (фаза 0)");
+
+    // Скан пар: два гекса по разные стороны створки, отрезок между центрами проходит
+    // ближе 0.7 к створке. Глаз — на высоте стоя (z + 1.8, [ДИЗ sub_581870]).
+    let mut pair: Option<([f32; 3], [f32; 3])> = None;
+    'search: for (a_index, a) in grid.hexes.iter().enumerate() {
+        let offset_a = [a.center[0] - leaf[0], a.center[1] - leaf[1]];
+        let distance_a = (offset_a[0] * offset_a[0] + offset_a[1] * offset_a[1]).sqrt();
+        if !(0.6..3.5).contains(&distance_a) {
+            continue;
+        }
+        for (b_index, b) in grid.hexes.iter().enumerate() {
+            if b_index == a_index {
+                continue;
+            }
+            let offset_b = [b.center[0] - leaf[0], b.center[1] - leaf[1]];
+            let distance_b = (offset_b[0] * offset_b[0] + offset_b[1] * offset_b[1]).sqrt();
+            if !(0.6..3.5).contains(&distance_b) {
+                continue;
+            }
+            // По разные стороны створки (взаимная проекция на направление из створки).
+            let dot = offset_a[0] * offset_b[0] + offset_a[1] * offset_b[1];
+            if dot >= 0.0 {
+                continue;
+            }
+            // Ближайшая точка отрезка a→b к створке — обязана быть рядом с ней.
+            let segment = [b.center[0] - a.center[0], b.center[1] - a.center[1]];
+            let length_squared = segment[0] * segment[0] + segment[1] * segment[1];
+            if length_squared < f32::EPSILON {
+                continue;
+            }
+            let t = (((leaf[0] - a.center[0]) * segment[0] + (leaf[1] - a.center[1]) * segment[1])
+                / length_squared)
+                .clamp(0.0, 1.0);
+            let closest = [
+                a.center[0] + segment[0] * t - leaf[0],
+                a.center[1] + segment[1] * t - leaf[1],
+            ];
+            if closest[0] * closest[0] + closest[1] * closest[1] > 0.7 * 0.7 {
+                continue;
+            }
+            let eye_a = [
+                a.center[0],
+                a.center[1],
+                vision::eye_height(a.center[2], false),
+            ];
+            let eye_b = [
+                b.center[0],
+                b.center[1],
+                vision::eye_height(b.center[2], false),
+            ];
+            pair = Some((eye_a, eye_b));
+            break 'search;
+        }
+    }
+    let (eye_a, eye_b) = pair.expect("дверь h_house обязана иметь гексы по обе стороны");
+
+    // 1) Закрытая дверь режет луч живым (ещё не статичным) запросом.
+    assert!(
+        scene.vision_occluded(eye_a, eye_b),
+        "закрытая створка {door} обязана блокировать луч сквозь проём"
+    );
+
+    // 2) Toggle тем же путём, что и щелчок игрока, часы — за пределы «клип + 0.2».
+    assert!(
+        scene.debug_open_object(door),
+        "дверь {door} обязана открыться toggle'ом"
+    );
+    scene.set_clock_seconds(10.0);
+    let (phase, _) = scene.debug_door_part(door).expect("дверь найдена");
+    assert!(
+        (phase - 1.0).abs() < 1e-3,
+        "после клип+хвост фаза обязана стоять в 1.0, получено {phase}"
+    );
+
+    // 3) Та же пара: створка уехала из проёма — луч проходит.
+    assert!(
+        !scene.vision_occluded(eye_a, eye_b),
+        "открытая дверь {door} обязана пропустить тот же луч \
+         ([ДИЗ sub_427D40]: трасса деталей по живой матрице)"
     );
 }

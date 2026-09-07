@@ -7,15 +7,15 @@ use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
-    camera_clearance_geometry, gameplay_trace_geometry, vision_trace_geometry, CharacterKindInput,
-    CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel, GridLayerMaterial,
-    GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles,
-    PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
+    camera_clearance_geometry, draw_raw_triangles, gameplay_trace_geometry, vision_trace_geometry,
+    CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
+    GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance,
+    PlacedParticles, PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
 };
 use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
 use super::keyanim::KeyTracks;
-use super::load_progress::LoadStage;
+use super::load_progress::{LoadStage, LogicStage};
 use super::particles::ParticleSystem;
 use super::shader::{
     MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
@@ -73,7 +73,8 @@ use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{
-    self, populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy, PlacedCharacter,
+    self, phase_matches, populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy,
+    PlacedCharacter,
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
@@ -438,6 +439,12 @@ pub struct GameScene {
     /// as [`Self::world_trace`]. Consumers: [`Self::visible_targets`], [`Self::walk_eye_sees`],
     /// [`Self::walk_eye_trace_sees`].
     vision_world_trace: WorldTrace,
+    /// ⭐ KDR-107-двери: грани анимируемых деталей в СЫРОМ кадре, по одному [`WorldTrace`] на
+    /// дроу, вектор параллелен [`Self::anim_parts`] (а внутри — [`AnimatedPart::draws`]).
+    /// Живая половина трейса видимости: статичное октодерево оригинала дверей не содержит
+    /// ([ДИЗ sub_427D40]), их обходит объектный проход по живой матрице `+595`/`+611`.
+    /// Сборка — рядом с [`Self::anim_parts`], из того же `assembly.prepared`.
+    door_vision: Box<[Box<[WorldTrace]>]>,
     /// ⭐ L7-в: the SEPARATE, wider trace the camera's focus search measures clearance against
     /// ([`camera_clearance_geometry`], the original's tracer mask `4`). Not a share of
     /// [`Self::world_trace`] because the two masks genuinely differ -- `4` skips only the roof cap,
@@ -3484,7 +3491,20 @@ impl DebugOptions {
 /// [`LoadProgressRanges::position`](super::load_progress::LoadProgressRanges::position) по
 /// диапазону фазы — там же, где живёт shipped-баг «эффекты берут диапазон кэша». Загрузчик про
 /// числа `loadprogress.txt` не знает вовсе и знать не должен.
-pub type LoadProgressSink<'a> = &'a mut dyn FnMut(LoadStage, f32);
+pub type LoadProgressSink<'a> = &'a mut dyn FnMut(ProgressTick);
+
+/// Один тик загрузочной полосы: первая половина идёт фазами загрузчика
+/// ([`LoadStage`], диапазоны из `Scripts/loadprogress.txt`), вторая — шагами свежего
+/// уровня ([`LogicStage`], диапазон `[0.5, 1.0]` константой в коде, [ДИЗ 0x50C595];
+/// раскладка — `docs/audit/recon-logic-load-progress.md`, `recon-spawn-progress-bar.md`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ProgressTick {
+    /// Первая половина: `entrant_load_stage` -- фаза и доля внутри неё.
+    Stage(LoadStage, f32),
+    /// Вторая половина: шаг пути свежего уровня и ЛОКАЛЬНАЯ доля `0..1`
+    /// (экран remap'ит её через [`super::load_progress::logic_position`]).
+    Logic(LogicStage, f32),
+}
 
 /// Чем кончилась разрядка ([`GameScene::unload_selected_weapon`]; оригинальная операция
 /// и её адрес — спека KDR-88 §88.2 и отчёт разведки §2) — журнал, ушедший на курсор
@@ -3847,6 +3867,28 @@ impl GameScene {
                 })
                 .collect()
         };
+        // ⭐ KDR-107-двери: у каждой анимируемой детали — её грани в СЫРОМ кадре меша, по
+        // одному [`WorldTrace`] на дроу (порядок параллелен [`AnimatedPart::draws`]). Запрос
+        // видимости переводит сегмент обратной к `выборка дорожки × локальная` матрицей —
+        // тот же ход, что у оригинала ([ДИЗ sub_427D40]: сегмент × обратной +611, грани в
+        // сыром кадре, sub_4B29D0), и открытая створка перестаёт резать луч сама, физически
+        // уехав из проёма. Плюс список дроу деталей: из СТАТИЧНОГО vision-трейса они уходят
+        // ([`vision_trace_geometry`]) — октодерево оригинала дверей не содержит вовсе.
+        let anim_skip_draws: Vec<usize> = anim_parts
+            .iter()
+            .flat_map(|part| part.draws.iter().map(|(draw_index, _)| *draw_index))
+            .collect();
+        let door_vision: Box<[Box<[WorldTrace]>]> = anim_parts
+            .iter()
+            .map(|part| {
+                part.draws
+                    .iter()
+                    .map(|(draw_index, _)| {
+                        WorldTrace::build(draw_raw_triangles(&assembly.prepared, *draw_index))
+                    })
+                    .collect()
+            })
+            .collect();
         // M2.5 Task 7 (design doc §6): skybox loading and placement. Recon
         // `MULTIPASS-AND-SKY.md` Q4 -- ordinary six-face geometry, referenced per level by
         // `Scripts/levels.txt`'s `Longshot` column. Every way that reference can be absent or
@@ -4104,6 +4146,24 @@ impl GameScene {
         // читать и ДОПОЛНЯТЬ его (Count — find-or-create). Два ПОСЛЕДОВАТЕЛЬНЫХ захвата: держать
         // один на оба блока нельзя — внутри стоит `?`, а замыкание наружу из RefCell живое
         // заимствование не унесёт.
+        // Финальный тик первой половины: «первая половина дошла до конца, полоса на правом
+        // крае диапазона кэша, то есть на 0.5» — за ним начинается вторая (⭐ U7 ниже).
+        progress(ProgressTick::Stage(LoadStage::Cache, 1.0));
+        // ⭐ U7: первая эмиссия второй половины — `Begin` (локально 0.0 → глобально 0.50).
+        // Оригинал начинает вторую половину конструктором `UsualLogicFrame` (`sub_50C4C0`,
+        // `[ДИЗ 0x50C5CE]`), то есть сразу после первой половины загрузчика.
+        progress(ProgressTick::Logic(LogicStage::Begin, 0.0));
+        // ⭐ U7: «сколько уже живёт» — [ДИЗ sub_510530/sub_50DD10]: проход реестра
+        // `(0x700, 0xFF, 0x3B0000)`, снятый ДО сноса захода: emit 4 на `0x54E25B` стоит
+        // раньше emit 1 (`UsualLevelEnter`, `0x54E274`) в `sub_54DD60`. При переходе между
+        // картами в счёт входят все тела ПРЕДЫДУЩЕЙ карты, которых заход вот-вот сотрёт —
+        // это оригинал, и пересаженные единицы полосу двигают именно поэтому.
+        let living_at_spawn_start = i32::try_from(
+            entities
+                .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+                .count(),
+        )
+        .unwrap_or(i32::MAX);
         crate::logic::kills::with(|kills| {
             // `sub_579DA0` (событие 4): поколение := текущая фаза; смена эпизода — «пересоздание
             // пустым». Эта дверь идёт ДО стёрки и расстановки — ключи Count этого захода.
@@ -4130,6 +4190,9 @@ impl GameScene {
                     &entities,
                     // ⭐ KDR-44: счётчики убитых и поимённые вета — из живого синглтона.
                     kills,
+                    // ⭐ U7: «сколько уже живёт» (счёт снят ВЫШЕ, до сноса) и приёмник полосы.
+                    living_at_spawn_start,
+                    progress,
                 )
             });
             character_summary = population.summary;
@@ -4227,13 +4290,11 @@ impl GameScene {
         // ⭐ Здесь стоял ПУСТОЙ цикл: шесть стадий выстреливали подряд, уже после того, как всё
         // было загружено, с честным комментарием «потребители неактивны с M2». Шов был, работы
         // за ним не было. Теперь каждая из восьми фаз объявляется ровно перед своим шагом
-        // (`enter_load_stage` выше), а вместо цикла остаётся ОДИН честный вызов: первая половина
-        // дошла до конца, полоса на правом крае диапазона кэша, то есть на `0.5`.
-        //
-        // Через трассу он не идёт намеренно — `LevelTrace` про фазу `Cache` уже написал, и второй
-        // записью получил бы `DuplicateStage`. Это и есть та самая причина, по которой полоса и
-        // трасса разведены на два канала; см. док `enter_load_stage`.
-        progress(LoadStage::Cache, 1.0);
+        // (`enter_load_stage` выше). Финальный тик «полоса на правом крае диапазона кэша,
+        // то есть на 0.5» переехал ВЫШЕ, на настоящий конец первой половины (⭐ U7: за ним
+        // начинается вторая), — через трассу он не идёт намеренно: `LevelTrace` про фазу
+        // `Cache` уже написал, и второй записью получил бы `DuplicateStage`; это та самая
+        // причина, по которой полоса и трасса разведены на два канала (док `enter_load_stage`).
         diagnostics.append(&mut assembly.diagnostics);
         for diagnostic in diagnostics {
             eprintln!("kdr level {level_name}: {diagnostic}");
@@ -4298,8 +4359,9 @@ impl GameScene {
         // `assembly.prepared`, before it moves into `Self::prepared`.
         let camera_trace = camera_clearance_geometry(&assembly.prepared);
         // ⭐ KDR-107: the vision query's own trace -- same moment, same source, its own mask
-        // (`vision_trace_geometry`'s doc).
-        let vision_world_trace = vision_trace_geometry(&assembly.prepared);
+        // (`vision_trace_geometry`'s doc). Дверные дроу из него уходят: их живую половину
+        // несёт [`Self::door_vision`].
+        let vision_world_trace = vision_trace_geometry(&assembly.prepared, &anim_skip_draws);
         eprintln!(
             "kdr level {level_name}: gameplay_trace_triangles={} vision_trace_triangles={} camera_trace_triangles={}",
             world_trace.triangle_count(),
@@ -4334,6 +4396,7 @@ impl GameScene {
             prepared: assembly.prepared,
             world_trace,
             vision_world_trace,
+            door_vision,
             camera_trace,
             camera,
             pressed: PressedKeys::default(),
@@ -5429,6 +5492,55 @@ impl GameScene {
     #[must_use]
     pub fn vision_world_trace(&self) -> &WorldTrace {
         &self.vision_world_trace
+    }
+
+    /// ⭐ KDR-107-двери: ПРОИЗВОДСТВЕННЫЙ запрос «что стоит между двумя точками» — статичный
+    /// vision-трейс ПЛЮС живые двери. Отвечает ровно на вопрос оригинала `sub_521180`:
+    /// октодерево (`sub_424530`) чисто → объектный проход (`sub_433BC0` → `sub_427D40`) —
+    /// у порта те же два источника, сведённые в один предикат.
+    ///
+    /// # Откуда зовётся
+    ///
+    /// Все три потребителя видимости ([`Self::walk_eye_sees`], [`Self::walk_eye_trace_sees`],
+    /// [`Self::visible_targets`]) — через [`vision::body_visible_occluders`], который зовёт
+    /// дверное замыкание на КАЖДУЮ пробу цели; этот метод — его дверная половина и шов
+    /// тестов/капчур.
+    #[must_use]
+    pub fn vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        self.vision_world_trace.occluded(from, to) || self.door_vision_occluded(from, to)
+    }
+
+    /// Живая дверная половина [`Self::vision_occluded`]. Для каждой анимируемой детали:
+    /// forced-дверь пропускается целиком ([ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: байт
+    /// `владелец+400 != 0` → объект обходится; пишут флаг только конструктор `sub_436100`
+    /// нулём и `Entity::ForceOpen sub_4368E0` единицей — путь взрыва), прочая — трассируется
+    /// в фазе [`crate::logic::doors::Door::phase_at`]: мировая матрица = выборка дорожки ×
+    /// локальная матрица куска (тот же состав, что у [`Self::door_part_pushes`], ≙ `+595`),
+    /// сегмент переводится обратной к ней — ≙ `+611` оригинала. Деталь вне реестра дверей
+    /// (анимированная вывеска) стоит в позе загрузки: фазы у неё никто не двигает.
+    ///
+    /// Публичен как ПОЛОВИНА запроса (для [`vision::body_visible_occluders`] и проверок):
+    /// полный вопрос «что между точками» — [`Self::vision_occluded`].
+    #[must_use]
+    pub fn door_vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        for (part, traces) in self.anim_parts.iter().zip(self.door_vision.iter()) {
+            let phase = match self.doors.get(&part.name) {
+                Some(door) if door.forced => continue,
+                Some(door) => door.phase_at(self.clock_seconds),
+                None => 0.0,
+            };
+            let sampled = part.tracks.sample_matrix(phase * part.tracks.duration());
+            for (trace, (_, local)) in traces.iter().zip(&part.draws) {
+                let world = engine_matrix3_to_glam(mat_mul(&sampled, local));
+                let inverse = world.inverse();
+                let local_from = inverse.transform_point3(glam::Vec3::from(from));
+                let local_to = inverse.transform_point3(glam::Vec3::from(to));
+                if trace.occluded(local_from.to_array(), local_to.to_array()) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     #[must_use]
@@ -13653,7 +13765,7 @@ impl GameScene {
                 observer_placement.stance.is_crouching(),
             ),
         ];
-        vision::body_visible(
+        vision::body_visible_occluders(
             &spectator,
             observer_eye,
             target.1.position,
@@ -13664,6 +13776,9 @@ impl GameScene {
             // KDR-107: line of sight asks the vision query's OWN trace (its mask keeps the
             // upper-floor/roof-cap and transparent faces this gameplay trace drops).
             Some(&self.vision_world_trace),
+            // KDR-107-двери: живые двери — вторая стадия того же запроса оригинала
+            // ([ДИЗ sub_427D40]), открытая створка луч пропускает.
+            &mut |from, to| self.door_vision_occluded(from, to),
         )
     }
 
@@ -13684,7 +13799,7 @@ impl GameScene {
             live_position[1],
             vision::eye_height(live_position[2], walker_placement.stance.is_crouching()),
         ];
-        vision::body_visible(
+        vision::body_visible_occluders(
             spectator,
             observer_eye,
             target.1.position,
@@ -13694,6 +13809,8 @@ impl GameScene {
             target.1.hex,
             // KDR-107: the vision query's own trace, same as `walk_eye_sees`.
             Some(&self.vision_world_trace),
+            // KDR-107-двери: живые двери, как у `walk_eye_sees`.
+            &mut |from, to| self.door_vision_occluded(from, to),
         )
     }
 
@@ -15584,7 +15701,7 @@ impl GameScene {
             self.bodies()
                 .filter(move |&(other_index, _)| other_index != index && keep(other_index))
                 .filter(move |&(_, target)| {
-                    vision::body_visible(
+                    vision::body_visible_occluders(
                         &spectator,
                         observer_eye,
                         target.position,
@@ -15598,6 +15715,8 @@ impl GameScene {
                         // KDR-107: the vision query's own trace (its mask keeps the faces the
                         // gameplay trace drops -- see `Self::vision_world_trace`).
                         Some(&self.vision_world_trace),
+                        // KDR-107-двери: живые двери, как у `walk_eye_sees`.
+                        &mut |from, to| self.door_vision_occluded(from, to),
                     )
                 })
                 .map(|(other_index, _)| other_index),
@@ -25921,6 +26040,10 @@ impl GameScene {
             // ⭐ KDR-44: на этом пути пятого правила в списке нет (`spawnz`), счётчики не
             // читаются и не пишутся — синглтон передаётся ради единой подписи.
             &mut crate::logic::kills::Kills::new(),
+            // ⭐ U7: на скриптовом проходе полосы нет (бар разрушен вместе с конструктором
+            // кадра), счёт не важен — оба аргумента ради единой подписи.
+            0,
+            &mut ignore_load_progress,
         );
         self.rng = rng;
         for diagnostic in diagnostics {
@@ -27518,7 +27641,7 @@ fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<PlacedMeshe
 }
 
 /// Умолчание для каждого вызывающего, которому экран загрузки не нужен (тесты, корпус, оракл).
-fn ignore_load_progress(_stage: LoadStage, _fraction: f32) {}
+fn ignore_load_progress(_tick: ProgressTick) {}
 
 /// Объявляет начало фазы загрузки: ОДНА запись в [`LevelTrace`] плюс толчок полосы на её левый
 /// край. ≙ плита `sub_41EF70`, ставящая диапазон фазы вызовом `sub_40F1A0` ПЕРЕД работой шага.
@@ -27546,7 +27669,7 @@ fn enter_load_stage(
     load_trace
         .stage(stage.str_res_key())
         .map_err(GameLoadError::Trace)?;
-    progress(stage, 0.0);
+    progress(ProgressTick::Stage(stage, 0.0));
     Ok(())
 }
 
@@ -30036,7 +30159,19 @@ fn load_population(
     // ⭐ KDR-44: живой синглтон убитых — формула сложности читает из него killed (Count,
     // find-or-create), правила 2/3 цепочки `sub_50C4C0` — поимённые вета героев и торговцев.
     kills: &mut crate::logic::kills::Kills,
+    // ⭐ U7: «сколько уже живёт» — счёт реестра НА МОМЕНТ события 4 (до сноса захода),
+    // снятый вызывающим ([`spawn_bar_total`]/[ДИЗ sub_510530]); и приёмник полосы, в который
+    // летят шаги второй половины. На скриптовом проходе (slot 12) полосы нет — бар к тому
+    // моменту уже разрушен вместе с конструктором `UsualLogicFrame`.
+    living_at_spawn_start: i32,
+    progress: LoadProgressSink<'_>,
 ) -> PopulationAssembly {
+    // ⭐ U7: полоса второй половины живёт только на проходе ЗАГРУЗКИ уровня (slot 11).
+    let bar = scripted.is_none();
+    if bar {
+        // `0x50C649` — «игроки инициализированы», локально 0.1 → глобально 0.55, текста нет.
+        progress(ProgressTick::Logic(LogicStage::PlayersReady, 0.1));
+    }
     let carried_or_empty = || incoming.map_or_else(Squad::default, |value| value.squad.clone());
     let empty = |squad: Squad| PopulationAssembly {
         kinds: Vec::new(),
@@ -30373,6 +30508,27 @@ fn load_population(
         )
         .map(|(_, entry)| landed[*entry.payload()].person.clone())
         .collect();
+    // ⭐ U7: событие 4 «сколько всего» — `[ДИЗ sub_510530]`. Знаменатель =
+    // «сколько уже живёт» (счёт пришёл от вызывающего, снят ДО сноса) + «сколько ещё
+    // создадут» — сумма колонки `quantity` строк секции, прошедших фазовый фильтр
+    // ([ДИЗ sub_548490]: people/traders/vehicles, БЕЗ сложности и БЕЗ свободных клеток);
+    // суммирование машинное, с заворотом, по строке за раз — как `v3 += v11` оригинала.
+    // Само событие полосу НЕ двигает и текста не несёт — только шаг.
+    let mut spawn_bar = bar.then(super::load_progress::SpawnBar::shipped);
+    if let Some(bar) = spawn_bar.as_mut() {
+        progress(ProgressTick::Logic(LogicStage::PrepareSpawn, 0.1));
+        let payload = [Section::People, Section::Traders, Section::Vehicles].map(|section| {
+            table
+                .entries
+                .iter()
+                .filter(|entry| entry.section == section && phase_matches(&entry.phase, phase))
+                .fold(0_i32, |sum, entry| sum.wrapping_add(entry.quantity as i32))
+        });
+        bar.set_total(super::load_progress::spawn_bar_total(
+            living_at_spawn_start,
+            payload,
+        ));
+    }
     // ⭐ THE spawn pass of a level load -- one call, with the campaign phase, and nothing else.
     // `sub_54DD60` (vtable slot 11, the entry the level loader `sub_50C4C0:215` takes) reaches
     // `sub_549BC0(builder, rules, zoneMap, dword_70FD68)` exactly once, handing it the campaign
@@ -30415,6 +30571,22 @@ fn load_population(
     let mut trader_stock_all: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>> =
         this_phase.trader_stock;
     let all_placed: Vec<PlacedCharacter> = this_phase.placed;
+    // ⭐ U7: событие 3 на КАЖДОЕ поставленное тело — единственный движитель полосы
+    // (`current += step`, показывается НОВОЕ current). Тики идут в порядке посадки — это
+    // порядок списка тел, тот же, в котором оригинал дёргал колбэк билдера; бросков
+    // генератора тик не тратит, поэтому «после прохода» и «между телами» дают одинаковые
+    // значения доли. Замыкание — `lgc_init_entities` (0.91) и финальная 1.0, обе МИМО бара
+    // диапазона `[0.1, 0.9]`, прямо на внешний ([ПСК sub_50C4C0]).
+    if let Some(bar) = spawn_bar.as_mut() {
+        for _ in 0..all_placed.len() {
+            progress(ProgressTick::Logic(
+                LogicStage::EntitySpawned,
+                bar.spawned(),
+            ));
+        }
+        progress(ProgressTick::Logic(LogicStage::InitEntities, 0.91));
+        progress(ProgressTick::Logic(LogicStage::Done, 1.0));
+    }
     // ⭐ R3: реестр ПРОХОДА — каждое посаженное тело записью, нагрузка = его номер в `all_placed`
     // (`spawn_runtime::Population::registry`). Перенумеровывается в реестр УРОВНЯ ниже, тем же
     // выражением, что и ключи товара.
@@ -37562,6 +37734,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 // им ничего не даёт, пустой достаточно.
                 &registry::Registry::new(),
                 &mut crate::logic::kills::Kills::new(),
+                // ⭐ U7: у тестовых сборок полосы нет — счёт 0, приёмник no-op.
+                0,
+                &mut ignore_load_progress,
             );
 
             assert_eq!(
@@ -37727,6 +37902,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 // им ничего не даёт, пустой достаточно.
                 &registry::Registry::new(),
                 &mut crate::logic::kills::Kills::new(),
+                // ⭐ U7: у тестовых сборок полосы нет — счёт 0, приёмник no-op.
+                0,
+                &mut ignore_load_progress,
             );
 
             assert_eq!(
@@ -37830,6 +38008,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             &mut diagnostics,
             &registry::Registry::new(),
             &mut crate::logic::kills::Kills::new(),
+            // ⭐ U7: у тестовой сборки полосы нет — счёт 0, приёмник no-op.
+            0,
+            &mut ignore_load_progress,
         );
 
         let roster: Vec<(&str, Section)> = assembly
@@ -38460,6 +38641,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 // им ничего не даёт, пустой достаточно.
                 &registry::Registry::new(),
                 &mut crate::logic::kills::Kills::new(),
+                // ⭐ U7: у тестовых сборок полосы нет — счёт 0, приёмник no-op.
+                0,
+                &mut ignore_load_progress,
             );
             let landed = assembly
                 .placements

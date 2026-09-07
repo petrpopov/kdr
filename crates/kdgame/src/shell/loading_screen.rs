@@ -41,9 +41,10 @@
 
 use crate::core::config::SystemConfig;
 use crate::level::load_progress::{
-    fill_width, LoadProgressError, LoadProgressRanges, LoadStage, ProgressRect,
+    fill_width, logic_position, LoadProgressError, LoadProgressRanges, LoadStage, LogicStage,
+    ProgressRect,
 };
-use crate::level::scene::{DebugOptions, GameScene, LoadProgressSink};
+use crate::level::scene::{DebugOptions, GameScene, LoadProgressSink, ProgressTick};
 use crate::logic::levels::LevelTable;
 use crate::logic::str_res::{format1, StringTable};
 use crate::model::font::Font;
@@ -323,6 +324,18 @@ impl LoadingScreen {
         self.set_progress(self.ranges.position(stage, fraction));
     }
 
+    /// ⭐ U7: вторая половина — путь свежего уровня ([`LogicStage`]). Та же полоса, диапазон
+    /// `[0.5, 1.0]` константой в коде (`[ДИЗ 0x50C595/0x50C59D]`, `sub_54F320(0.5, 1.0)`),
+    /// доля локальная и remap'ится [`logic_position`]; текст — `str_res` шага, и у ключей
+    /// второй половины `%s` нет (`[ДАН]`), так что имя уровня сюда не подставляется — ровно
+    /// как `vsprintf` оригинала молча выбрасывает имя существа.
+    pub fn on_logic_progress(&mut self, stage: LogicStage, local: f32) {
+        if let Some(key) = stage.str_res_key() {
+            self.set_status(self.strings.get(key).to_owned());
+        }
+        self.set_progress(logic_position(local));
+    }
+
     /// Строка статуса фазы: `str_res[ключ]` с подставленным именем уровня.
     ///
     /// Форматирование — обычный `sprintf` с одним `%s` (`sub_40F1D0`, IAT `[0x6811E8]`), не
@@ -512,11 +525,14 @@ pub fn with_loading_screen<T>(
     };
     let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
     let result = {
-        let mut sink = |stage: LoadStage, fraction: f32| {
+        let mut sink = |tick: ProgressTick| {
             let Some(screen) = screen.as_mut() else {
                 return;
             };
-            screen.on_progress(stage, fraction);
+            match tick {
+                ProgressTick::Stage(stage, fraction) => screen.on_progress(stage, fraction),
+                ProgressTick::Logic(stage, local) => screen.on_logic_progress(stage, local),
+            }
             if let Some(presenter) = present.as_deref_mut() {
                 screen.render_into(&mut canvas);
                 presenter.present(&canvas);
@@ -1178,6 +1194,120 @@ ld_levelstart\tСтарт уровня\t\r\n";
         }
     }
 
+    /// ⭐ U7: настоящий загрузчик (`GameScene::load_debug_with_progress` на шипнутом
+    /// `h_house`) шлёт ВТОРУЮ половину — не только первую. Проверяется ПУТЬ до приёмника, а
+    /// не арифметика (её пиннят юнит-тесты `load_progress.rs` и золотая таблица): состав
+    /// шагов, порядок вокруг первой половины, равные шаги по телам и финальная 1.0.
+    #[test]
+    fn the_real_loader_emits_the_logic_half_after_the_first_one() {
+        use std::rc::Rc;
+
+        let Some(base) = game_dir() else {
+            eprintln!("skip: дерево игры не смонтировано");
+            return;
+        };
+        let mut ticks: Vec<ProgressTick> = Vec::new();
+        {
+            let mut sink = |tick: ProgressTick| ticks.push(tick);
+            let scene = GameScene::load_debug_with_progress(
+                Rc::new(Assets::new(base)),
+                "h_house",
+                &DebugOptions::default(),
+                &SystemConfig::default(),
+                &mut sink,
+            );
+            // Тиков «тело расставлено» — ровно по числу поставленных тел сцены: один вызов
+            // на тело ([ПСК sub_54BF60], слот 4 билдера).
+            let bodies = scene
+                .as_ref()
+                .map_or(0, |scene| scene.body_numbers().count());
+            let spawned = ticks
+                .iter()
+                .filter(|tick| matches!(tick, ProgressTick::Logic(LogicStage::EntitySpawned, _)))
+                .count();
+            assert!(
+                spawned > 0 && spawned == bodies,
+                "тик «расставлено» обязан быть один на тело: тел {bodies}, тиков {spawned}"
+            );
+        }
+
+        // Первая половина: `Stage`-тики, первый — `Level`.
+        assert!(matches!(
+            ticks.first(),
+            Some(ProgressTick::Stage(LoadStage::Level, _))
+        ));
+        // Вторая половина идёт ПОСЛЕ всей первой (у порта порядок фаз другой, чем у
+        // оригинала, — «звук» последний, расхождение записано в доке загрузчика): `Begin`
+        // стоит после ПОСЛЕДНЕГО `Stage`-тика.
+        let begin = ticks
+            .iter()
+            .position(|tick| matches!(tick, ProgressTick::Logic(LogicStage::Begin, _)))
+            .expect("вторая половина обязана начаться");
+        let last_stage = ticks
+            .iter()
+            .rposition(|tick| matches!(tick, ProgressTick::Stage(..)))
+            .expect("первая половина обязана быть");
+        assert!(
+            begin > last_stage,
+            "вторая половина обязана начаться только после того, как кончилась первая"
+        );
+        let logic: Vec<(LogicStage, f32)> = ticks[begin..]
+            .iter()
+            .filter_map(|tick| match tick {
+                ProgressTick::Logic(stage, local) => Some((*stage, *local)),
+                ProgressTick::Stage(..) => None,
+            })
+            .collect();
+        // Состав: Begin, PlayersReady, PrepareSpawn, N тел, InitEntities, Done — и ничего.
+        assert_eq!(
+            logic.first(),
+            Some(&(LogicStage::Begin, 0.0)),
+            "вторая половина начинается с 0.0"
+        );
+        assert_eq!(
+            logic
+                .iter()
+                .filter(|(stage, _)| *stage == LogicStage::PlayersReady)
+                .count(),
+            1
+        );
+        assert_eq!(
+            logic
+                .iter()
+                .filter(|(stage, _)| *stage == LogicStage::PrepareSpawn)
+                .count(),
+            1
+        );
+        assert_eq!(
+            logic.last(),
+            Some(&(LogicStage::Done, 1.0)),
+            "финал второй половины — ровно 1.0"
+        );
+        // Шаги по телам равны и монотонны: знаменатель один, накопление одно.
+        let spawned_values: Vec<f32> = logic
+            .iter()
+            .filter(|(stage, _)| *stage == LogicStage::EntitySpawned)
+            .map(|(_, local)| *local)
+            .collect();
+        // Равенство шага — с допуском в несколько ulp: `current += step` в одинарной точности
+        // копит ошибку (юнит-тесты `load_progress.rs` показывают то же на золотой траектории).
+        let deltas: Vec<f32> = spawned_values
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .collect();
+        let first_step = deltas[0];
+        assert!(
+            deltas
+                .iter()
+                .all(|delta| (delta - first_step).abs() <= first_step.abs() * 1e-5),
+            "шаг на тело обязан быть одним и тем же (в пределах точности f32)"
+        );
+        assert!(
+            spawned_values.windows(2).all(|pair| pair[1] > pair[0]),
+            "полоса обязана ехать вперёд"
+        );
+    }
+
     /// ⭐ Шов целиком на ШИПНУТЫХ данных: заглушка, восемь эмиссий, «Старт уровня» — десять
     /// Present'ов, и все девять кадров экрана РАЗНЫЕ.
     ///
@@ -1196,7 +1326,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
         let seen = with_loading_screen(&assets, "h_house", Some(&mut log), |progress| {
             let mut stages = Vec::new();
             for stage in LoadStage::ALL {
-                progress(stage, 0.0);
+                progress(ProgressTick::Stage(stage, 0.0));
                 stages.push(stage);
             }
             stages
@@ -1236,7 +1366,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
         let mut counter = Counter(0);
         let done = with_loading_screen(&assets, "h_house", Some(&mut counter), |progress| {
             for stage in LoadStage::ALL {
-                progress(stage, 0.5);
+                progress(ProgressTick::Stage(stage, 0.5));
             }
             "загружено"
         });
@@ -1252,7 +1382,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
         let mut seen = 0usize;
         with_loading_screen(&assets, "h_house", None, |progress| {
             for stage in LoadStage::ALL {
-                progress(stage, 1.0);
+                progress(ProgressTick::Stage(stage, 1.0));
                 seen += 1;
             }
         });
