@@ -441,24 +441,21 @@ fn a_partial_merge_changes_both_stacks_and_reports_not_consumed() {
     );
 }
 
-/// Цель считается от угла предмета на курсоре, а не от позиции курсора: два клика с ОДНИМ и тем
-/// же курсором, но разным `grab`, попадают в РАЗНЫЕ ячейки -- здесь это видно по тому, в какую из
-/// двух соседних групп предмет лёг (`KneeLeft` начинается со слота `4`, `KneeRight` -- с `8`).
+/// Желаемая ячейка считается от угла предмета на курсоре, а не от позиции курсора. ⚠️ KDR-121,
+/// правка смысла (реестр №11 -- причина красноты изменена): прежняя редакция выводила из grab'
+/// РАЗНЫЕ ГРУППЫ, и это было дефектное чтение -- `[ДИЗ sub_485680]` кладёт дроп в сетку ПОД
+/// МЫШЬЮ (`sub_5B26F0` берёт стратегию `[grid+80]`) при любом grab; grab задаёт ЯЧЕЙКУ в этой
+/// сетке (`0x485708..0x485740` + `sub_485EE0`). Здесь: одна широкая сетка, мышь в (0,0);
+/// grab (2,0) даёт ячейку (0,0), grab (12,0) -- угол (-1,0) вне сетки, спираль возвращает
+/// ближайшую свободную (0,0); группа и слот -- одни и те же.
 #[test]
 fn the_drop_target_is_the_items_corner_not_the_raw_cursor() {
     const FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
-S_LEFT\t500\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n\
-S_RIGHT\t510\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
+S_WIDE\t510\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
     let table = SlotTable::parse("InventorySlots.txt", FIXTURE).expect("fixture");
     let inventory: Inventory<Carried> = Inventory::new();
     let tables = ItemTables::default();
-    let layout = SlotLayout::build(
-        &table,
-        &[("S_LEFT", 4, None), ("S_RIGHT", 5, None)],
-        &inventory,
-        &[],
-        &tables,
-    );
+    let layout = SlotLayout::build(&table, &[("S_WIDE", 4, None)], &inventory, &[], &tables);
     let held = Held {
         item: Carried::Key("id_card".to_owned()),
         from_group: 99,
@@ -467,56 +464,57 @@ S_RIGHT\t510\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
         icon: String::new(),
         grab: (0, 0),
     };
-    let cursor = (512, 5);
+    let cursor = (512, 5); // ячейка мыши (0,0) сетки S_WIDE.
 
-    let mut into_right = inventory.clone();
-    let right = drop_into(
+    let mut exact = inventory.clone();
+    let tight = drop_into(
         &layout,
         &Held {
-            grab: (2, 0), // target = (510, 5) -- уже `S_RIGHT`.
+            grab: (2, 0), // угол = (510, 5) = ячейка (0,0).
             ..held.clone()
         },
         cursor,
-        &mut into_right,
+        &mut exact,
         &tables,
         &taker_ok(),
         false,
     );
 
-    let mut into_left = inventory.clone();
-    let left = drop_into(
+    let mut spilled = inventory.clone();
+    let far = drop_into(
         &layout,
         &Held {
-            grab: (12, 0), // target = (500, 5) -- ещё `S_LEFT`.
+            grab: (12, 0), // угол = (500, 5) = ячейка (-1,0) -- вне сетки.
             ..held
         },
         cursor,
-        &mut into_left,
+        &mut spilled,
         &tables,
         &taker_ok(),
         false,
     );
 
-    match (left, right) {
+    match (tight, far) {
         (
             DropOutcome::Placed {
-                slot: left_slot, ..
+                slot: tight_slot,
+                cell: tight_cell,
+                ..
             },
             DropOutcome::Placed {
-                slot: right_slot, ..
+                slot: far_slot,
+                cell: far_cell,
+                ..
             },
         ) => {
+            let knee_left = Group::KneeLeft.range(inventory.slot_count()).start;
+            assert_eq!(tight_slot, knee_left, "группа -- та, где мышь");
+            assert_eq!(far_slot, knee_left, "и при вылезшем угле -- та же группа");
+            assert_eq!(tight_cell, Placed { x: 0, y: 0 }, "точный угол");
             assert_eq!(
-                left_slot,
-                Group::KneeLeft.range(inventory.slot_count()).start
-            );
-            assert_eq!(
-                right_slot,
-                Group::KneeRight.range(inventory.slot_count()).start
-            );
-            assert_ne!(
-                left_slot, right_slot,
-                "тот же курсор, но разный grab -- разные ячейки"
+                far_cell,
+                Placed { x: 0, y: 0 },
+                "спираль с вне-сеточного угла вернулась в ближайшую свободную"
             );
         }
         other => panic!("ожидали два Placed, получили {other:?}"),
@@ -603,19 +601,25 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
     }
 }
 
-/// `docs/audit/m8/recon-drop-tail.md` §5.2: пустая цель кладётся ИМЕННО в кликнутую клетку --
-/// `sub_5B1BE0` со всегда-заданной желаемой позицией прыгает прямиком в `sub_486600`, скана по
-/// группе там нет вовсе. Клик на клетку, где футпринт вылезает за край сетки, обязан отказать,
-/// даже если у группы В ЦЕЛОМ есть свободное место (например, самая первая её клетка).
+/// ⚠️ KDR-121, правка смысла (реестр №11 -- причина красноты изменена): прежняя редакция
+/// закрепляла «не влез в кликнутую клетку -- отказ, даже если место в группе есть» по
+/// recon-drop-tail §5.2, но тело `sub_486600` (прочитано 2026-09-07) -- СПИРАЛЬНЫЙ поиск
+/// свободного прямоугольника вокруг желаемой ячейки. Теперь: клик в `(1, 0)` сетки `2×1`
+/// предметом `2×1` ложит его на ближайшее свободное `(0, 0)`; а предмет, не влезающий ВОВСЕ
+/// (`3×1` в сетку `2×1`), отказывает -- и это единственный отказ свободной цели.
 #[test]
-fn a_footprint_that_does_not_fit_the_clicked_cell_is_refused_even_with_room_elsewhere() {
+fn a_footprint_that_misses_the_clicked_cell_lands_at_the_nearest_free_spot_or_refuses() {
     let table = table();
     let inventory: Inventory<Carried> = Inventory::new();
-    let tables = ItemTables::default();
-    // `S_BAG2` -- сетка `2×1`. Клетка `(1, 0)` -- последний столбец: предмет `2×1`,
-    // прицеленный туда, вылезает за правый край (`1 + 2 > 2`), а вот в клетку `(0, 0)` тот же
-    // предмет улёгся бы свободно -- ровно то "место в группе есть, но не тут", которое обязано
-    // отказать.
+    let mut tables = ItemTables::default();
+    let mut wide = grenade_1x1();
+    wide.common.item_width = 2;
+    tables.grenades.insert("wide".to_owned(), wide);
+    let mut too_wide = grenade_1x1();
+    too_wide.common.item_width = 3;
+    tables.grenades.insert("too_wide".to_owned(), too_wide);
+    // `S_BAG2` -- сетка `2×1`. Клетка `(1, 0)` -- последний столбец: `2×1` туда не помещается
+    // (`1 + 2 > 2`), спираль обязана найти `(0, 0)`; `3×1` не помещается нигде -- отказ.
     let layout = SlotLayout::build(&table, &[("S_BAG2", 4, None)], &inventory, &[], &tables);
     let held = Held {
         item: Carried::Key("wide".to_owned()),
@@ -636,8 +640,32 @@ fn a_footprint_that_does_not_fit_the_clicked_cell_is_refused_even_with_room_else
         &taker_ok(),
         false,
     );
-    assert_eq!(outcome, DropOutcome::Refused(Refusal::PackIsFull));
-    assert!(into.iter_group(Group::KneeLeft).next().is_none());
+    match outcome {
+        DropOutcome::Placed { cell, .. } => {
+            assert_eq!(cell, Placed { x: 0, y: 0 }, "спираль нашла единственное место");
+        }
+        other => panic!("ожидали Placed на (0,0), получили {other:?}"),
+    }
+    assert!(into.iter_group(Group::KneeLeft).next().is_some());
+
+    // Не влезающий ВОВСЕ футпринт -- отказ, предмет остаётся на курсоре.
+    let none_fits = Held {
+        item: Carried::Key("too_wide".to_owned()),
+        footprint: (3, 1),
+        ..held
+    };
+    let mut into2 = inventory.clone();
+    let refused = drop_into(
+        &layout,
+        &none_fits,
+        cursor,
+        &mut into2,
+        &tables,
+        &taker_ok(),
+        false,
+    );
+    assert_eq!(refused, DropOutcome::Refused(Refusal::PackIsFull));
+    assert!(into2.iter_group(Group::KneeLeft).next().is_none());
 }
 
 /// `docs/audit/m8/recon-drop-tail.md` §5.5: `sub_5B1CF0` -- ЕДИНСТВЕННЫЙ гейт занятой цели.
