@@ -22363,6 +22363,18 @@ impl GameScene {
         crate::logic::pol::world::ScriptWorld::set_alignment(self, a, b, relation);
     }
 
+    /// ⭐ Шов headless-прогона: прочитать отношение `a` к `b` из ЖИВОЙ таблицы уровня. Парный к
+    /// [`Self::debug_set_relation`]: без него проверка видит только писателя, но не то, что
+    /// пережило перечитывание `alignment.txt` на входе в уровень
+    /// ([`Self::replay_alignment_overrides`]). Самого вопроса оригинала «враждебны ли» этот шов
+    /// не переносит — боевая стойка и враждебность читают таблицу через
+    /// [`Self::is_hostile_to_player`] и [`Self::hostile_between`], там же их разбор.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_relation(&self, a: &str, b: &str) -> alignment::Relation {
+        self.alignment.relation(a, b)
+    }
+
     /// ⭐ Шов headless-прогона: заморозить ИИ — тот же пин небоевого режима, что ставит
     /// `-sandbox` ([`Self::debug_pin_combat_mode`]): без боевого режима кольцо ходов держит
     /// ход за игроком и компьютерные стороны не думают. `false` возвращает решение зрению.
@@ -37700,6 +37712,283 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "в переехавшем слоте лежит именно тело отряда, а не новый жилец"
             );
         }
+    }
+
+    // ==================== ⭐ KDR-112: смерть члена фракции и отношения к игроку ====================
+    //
+    // Разведка: `docs/superpowers/specs/2026-09-07-kdr112-faction-kill-relations.md` и
+    // `recon/annotations/kdgame-kdr112.jsonl`. Коротко: в движке 1.64 отношения пишет РОВНО ОДИН
+    // писатель (`sub_577D30`), и зовёт его только скриптовый акт `alignment()` (`sub_631CD0`);
+    // реакция кампании на убийства — поимённая (`kill_lor` → bar_guard, `kill_deny` → синдикат +
+    // bar_guard), не по фракции. Проверки ниже гоняют НАСТОЯЩУЮ кампанию (шипнутые акты),
+    // НАСТОЯЩУЮ карту freezone и НАСТОЯЩУЮ смерть — дверь [`Self::debug_kill_body`], как у KDR-44.
+
+    fn kdr112_reset() {
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
+        crate::logic::kills::reset_for_tests();
+    }
+
+    /// Свободная зона с приехавшим отрядом. Отряд берётся с `h_sandbox` (там есть строка
+    /// `team = player`), а не с `h_house`, и вот почему: вход на `h_house` взводит
+    /// `start_game` (`__sys.act:44`) — интро-сцену со штурмом, чьи `say` ждут закрытия
+    /// диалога игроком. Это ДОЛГИЙ акт в голове ГЛОБАЛЬНОЙ очереди (очередь переживает
+    /// смену карты), а планировщик (`crate::logic::pol::sched`) пускает ТОЛЬКО голову:
+    /// пока интро не доиграло, никакой `alignment` за ним не исполнится — в headless-прогоне
+    /// диалог некем закрыть. В живой игре к свободной зоне интро давно закончено.
+    fn kdr112_reach_freezone() -> Option<GameScene> {
+        kdr112_reset();
+        let mut house = real_level("h_sandbox")?;
+        assert!(
+            !house.squad().is_empty(),
+            "СТЕНД НЕ СОБРАЛСЯ: h_sandbox обязан дать отряд из своей строки team=player"
+        );
+        let Some(mut freezone) = house.arrive_at_named_level("freezone", None) else {
+            panic!("freezone must load as a named-level destination");
+        };
+        // Выхода h_sandbox→freezone в levels.txt нет — прилёт без точки пересечения; важно,
+        // что отряд при этом сел (строк team=player в freezone.txt нет, так что единственный
+        // «player» на карте — приехавший).
+        kdr112_settle(&mut freezone, 100);
+        Some(freezone)
+    }
+
+    /// Гнать живые кадры уровня, пока очередь актов кампании не опустеет (с потолком).
+    fn kdr112_settle(scene: &mut GameScene, max_frames: usize) {
+        use skin_ui::scene::SceneCtx;
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        for _ in 0..max_frames {
+            let idle = crate::logic::pol::runtime::with(&scene.assets, |rt| rt.queue().is_empty());
+            if idle {
+                return;
+            }
+            let _ = scene.tick(std::time::Duration::from_millis(50), &mut ctx);
+        }
+        panic!("очередь актов не опустела за {max_frames} кадров -- долгая сцена не доиграла");
+    }
+
+    /// Единственное тело с этим `sys_name` — и Lor на freezone один
+    /// (`Spawn/freezone.txt`, `quantity 1`).
+    fn kdr112_body(scene: &GameScene, sys_name: &str) -> usize {
+        let found: Vec<usize> = scene
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == sys_name)
+            .map(|(number, _)| number)
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "СТЕНД НЕ СОБРАЛСЯ: тело {sys_name:?} на карте обязано быть одно, а их {}",
+            found.len()
+        );
+        found[0]
+    }
+
+    /// Сколько тел с этим `sys_name` стоит на карте.
+    fn kdr112_count(scene: &GameScene, sys_name: &str) -> usize {
+        scene
+            .bodies()
+            .filter(|(_, placement)| placement.sys_name == sys_name)
+            .count()
+    }
+
+    /// Любое тело ЧУЖОЙ стороны — стрелять в Лора будет солдат синдиката.
+    fn kdr112_an_enemy(scene: &GameScene) -> usize {
+        scene
+            .bodies()
+            .find(|(_, placement)| {
+                crate::logic::turn::side_of_team(&placement.team)
+                    == Some(crate::logic::turn::Side::Enemy)
+            })
+            .map(|(number, _)| number)
+            .expect("СТЕНД НЕ СОБРАЛСЯ: на freezone стоят солдаты стороны enemy")
+    }
+
+    /// Что кампания НАПИСАЛА в таблицу отношений за всю партию — типизированный журнал
+    /// [`crate::logic::campaign::Campaign::alignment_overrides`].
+    fn kdr112_overrides() -> Vec<(String, String, alignment::Relation)> {
+        crate::logic::campaign::peek(|campaign| campaign.alignment_overrides().to_vec())
+            .unwrap_or_default()
+    }
+
+    /// Несколько живых кадров после смерти: акт исполняется планировщиком не мгновенно —
+    /// `start()` и первый `update()` стоят в разных кадрах ([`crate::logic::pol::sched`]).
+    fn kdr112_run_frames(scene: &mut GameScene, frames: usize) {
+        use skin_ui::scene::SceneCtx;
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        for _ in 0..frames {
+            let _ = scene.tick(std::time::Duration::from_millis(50), &mut ctx);
+        }
+    }
+
+    /// Сам дефект владельца, по правилу ОРИГИНАЛА: выстрел игрока в Лора включает враждебность
+    /// bar_guard'ов — и НИЧЕГО кроме.
+    ///
+    /// * ровно ОДНА запись в журнале отношений — `alignment(bar_guard,player,enemy)`
+    ///   (`_syndicate.act:4`); симметрия (`(B,A)`) живёт внутри [`alignment::Alignment::set_relation`],
+    ///   как внутри двух вызовов `sub_577D30` у акта;
+    /// * `syndicate` остаётся нейтральным — **красно** наивному правилу «фракция жертвы становится
+    ///   врагом»: в оригинале синдикат включает враждебность только `kill_deny`/`lower.act:86`/
+    ///   провалами квестов, и ни один из них тут не звучал;
+    /// * боевой режим НЕ меняется смертью Лора: на фазе 0 он и так включён (пять наёмников,
+    ///   subteam `mercenaries` — враг игрока по `alignment.txt`; золотая строка
+    ///   `combat_mode_at_load.tsv: freezone … 1`), и после смерти Лора он такой же —
+    ///   [`Self::resync_combat_mode_silently`] его пересчитывает.
+    #[test]
+    fn a_player_side_kill_of_lor_turns_exactly_the_bar_guards_hostile() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        assert!(
+            scene.combat_mode(),
+            "СТЕНД: вход на freezone фазы 0 — в бою из-за наёмников, не из-за Лора"
+        );
+        let lor = kdr112_body(&scene, "lor");
+        let killer = kdr112_body(&scene, "player");
+
+        scene.debug_kill_body(lor, Some(killer));
+        kdr112_run_frames(&mut scene, 12);
+
+        assert_eq!(
+            kdr112_overrides(),
+            vec![(
+                "bar_guard".to_owned(),
+                "player".to_owned(),
+                alignment::Relation::Enemy
+            )],
+            "kill_lor ставит ровно одну пару: bar_guard ↔ player, враг"
+        );
+        assert_eq!(
+            scene.debug_relation("player", "bar_guard"),
+            alignment::Relation::Enemy,
+            "живая таблица отвечает тем же: bar_guard теперь враг"
+        );
+        assert_eq!(
+            scene.debug_relation("bar_guard", "player"),
+            alignment::Relation::Enemy,
+            "акт зовёт писателя дважды, так что и обратная строка переехала"
+        );
+        assert_eq!(
+            scene.debug_relation("player", "syndicate"),
+            alignment::Relation::Neutral,
+            "синдикат смертью Лора НЕ тронут: так у оригинала"
+        );
+        assert_eq!(
+            scene.debug_relation("syndicate", "player"),
+            alignment::Relation::Neutral
+        );
+        scene.resync_combat_mode_silently();
+        assert!(
+            scene.combat_mode(),
+            "смерть Лора боевой режим не гасит и не зажигает: наёмники при своём"
+        );
+    }
+
+    /// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит (`[ДИЗ 0x5d019c] cmp eax,4 / jne`),
+    /// отношений не касается никто — стриггер `kill_lor` на сигнал kind 0, а он не вышел.
+    #[test]
+    fn an_enemy_side_kill_of_lor_changes_no_relations() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let lor = kdr112_body(&scene, "lor");
+        let killer = kdr112_an_enemy(&scene);
+
+        scene.debug_kill_body(lor, Some(killer));
+        kdr112_run_frames(&mut scene, 12);
+
+        assert!(
+            kdr112_overrides().is_empty(),
+            "чужое убийство — только on_dead: кампания отношений не писала"
+        );
+        assert_eq!(
+            scene.debug_relation("player", "bar_guard"),
+            alignment::Relation::Neutral
+        );
+    }
+
+    /// Смерть без убийцы — форма `die(X)` (`[ДИЗ 0x5d0172]`): тоже только `on_dead`.
+    #[test]
+    fn an_ownerless_death_of_lor_changes_no_relations() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let lor = kdr112_body(&scene, "lor");
+
+        scene.debug_kill_body(lor, None);
+        kdr112_run_frames(&mut scene, 12);
+
+        assert!(kdr112_overrides().is_empty());
+        assert_eq!(
+            scene.debug_relation("player", "bar_guard"),
+            alignment::Relation::Neutral
+        );
+    }
+
+    /// Точное наблюдение владельца, закреплённое как ВЕРНОЕ — с его же хронологией: в его
+    /// прогоне фазу 2 ставил `dead_stream` (`__sys.act:166`, `phase(2) & alignment(bar_guard,
+    /// player,enemy)`), и повторный вход на свободную зону был МИРНЫМ, а Лор стоял живой.
+    ///
+    /// Разбор по оригиналу: на фазе 2 не спавнится строка наёмников (фаза `0`) — и боевой
+    /// режим гаснет; строка Лора (`0.1.2.3`) спавнится заново, потому что счётчик респавна
+    /// сверяет поколение записи с текущей фазой (`[ДИЗ 0x57910F]`, KDR-44) — смена фазы
+    /// обесценила счётчик убийства. А враждебность bar_guard'ов партию пережила: у оригинала
+    /// менеджер `sub_576080()` просто держит состояние, здесь — журнал
+    /// [`crate::logic::campaign::Campaign::alignment_overrides`] + replay на входе.
+    #[test]
+    fn a_phase_two_reentry_is_peaceful_with_lor_back_and_bar_guards_still_hostile() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let lor = kdr112_body(&scene, "lor");
+        let killer = kdr112_body(&scene, "player");
+        scene.debug_kill_body(lor, Some(killer));
+        kdr112_run_frames(&mut scene, 12);
+        // `dead_stream`: `phase(2)` + `alignment(bar_guard,player,enemy)` — второй уже
+        // сработавший в прогоне владельца шаг.
+        crate::logic::campaign::with(|campaign| campaign.set_phase(2));
+
+        let Some(mut house) = scene.arrive_at_named_level("h_house", None) else {
+            panic!("h_house must load back");
+        };
+        let Some(freezone) = house.arrive_at_named_level("freezone", None) else {
+            panic!("freezone must load again");
+        };
+
+        assert_eq!(
+            freezone.debug_relation("player", "bar_guard"),
+            alignment::Relation::Enemy,
+            "отношение пережило уровень и смену фазы: replay положил его поверх свежего \
+             alignment.txt"
+        );
+        assert_eq!(
+            freezone.debug_relation("player", "syndicate"),
+            alignment::Relation::Neutral,
+            "и синдикат по-прежнему не враг"
+        );
+        assert!(
+            !freezone.combat_mode(),
+            "повторный вход в свободную зону на фазе 2 — вне боя: наёмники (фаза 0) не \
+             спавнятся, синдикат не враг — ровно то, что видел владелец"
+        );
+        assert_eq!(
+            kdr112_count(&freezone, "lor"),
+            1,
+            "лор на фазе 2 воскрес: счётчик респавна обесценен сменой поколения ([ДИЗ 0x57910F])"
+        );
     }
 
     /// ⭐ `R8`, новая игра: реестр, оставленный ПРЕДЫДУЩЕЙ партией, стирается целиком —
