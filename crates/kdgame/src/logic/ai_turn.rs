@@ -1312,6 +1312,11 @@ impl AiSide {
                     ins.remembered_enemy_position = node.remembered_enemy().is_some();
                     ins.at_remembered_position =
                         node.remembered_enemy().is_some() && node.remembered_enemy() == here;
+                    // Review KDR-131: the port carries no body for the assault class's state-7
+                    // sub-machine, so "finished" is the honest constant here. Left at the
+                    // default `false`, a node that entered `WaitMove` off the chase memory never
+                    // leaves it (the original's state-7 body writes the exit itself).
+                    ins.sub_machine_finished = true;
                     // KDR-131: same order argument as the fixed arm -- `sub_5A5B10` runs its
                     // `sub_5A5730` cell choice on phase 1 BEFORE the interrupt switch. The assault
                     // class always has a cell choice on the retake (`sub_5A5730`), so the
@@ -2008,11 +2013,13 @@ impl AiSide {
                             if world.patrol_walk(body, cell) {
                                 return Some(Act::Patrol { body });
                             }
-                            // An empty route: the helper re-dispatches with the point parked on
-                            // the body's own cell. This port forgets the point instead -- the
-                            // next `thinkBase` answers `kit_site` again if the world still has one.
+                            // An empty route: the original's helper returns 0 and the DISPATCHER
+                            // writes state 3 (`Return2Base`) for this body -- staying in KitTake
+                            // would spin GaveUp forever, because only `sub_machine_finished`
+                            // leaves it and this port drives that from the take itself.
                             if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
                                 node.set_kit_target(None);
+                                node.set_state(State::Return2Base);
                             }
                             None
                         }
