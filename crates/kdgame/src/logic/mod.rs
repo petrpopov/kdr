@@ -36,6 +36,7 @@ pub mod cursor_manager;
 pub mod cursors;
 pub mod damage;
 pub mod death;
+pub mod door_memory;
 pub mod doors;
 pub mod experience;
 pub mod explosion;

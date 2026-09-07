@@ -44542,6 +44542,169 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-114: скриптовый `open(X)` (`PoL::DoorAct::start`, `0x62FFA0` → `Entity::SetOpen`)
+    /// открывает проходимость в ТАБЛИЦЕ ПЭЙСФАЙНДЕРА — [`Self::sealed_grid`], той, на которой
+    /// `start_move_to_cursor` отвечает «hex N is unreachable». Прямой адрес дефекта из живого
+    /// прогона 2026-09-07 (`td.log`): `open(bardoormain) -- moving`, `open(depot_s) -- moving` —
+    /// и следом `body #3: hex 1613/1682/1752/1944/1946/1875/1805/1733/1660 is unreachable`,
+    /// потому что `sub_4370A0`'s рёбра писались в сырую `.grid`-копию для `-entry N`.
+    /// Клик-путь и взрыв пишут в запечатанную ([`Self::apply_object_use`],
+    /// [`Self::blow_doors_open`]) — здесь меряется именно скриптовый.
+    #[test]
+    fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
+        crate::logic::door_memory::reset_for_tests();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let door = "door05";
+        let cells = scene.doors.cells().cells(door).to_vec();
+        assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
+        let blocked = |scene: &GameScene| {
+            let grid = scene.sealed_grid.as_ref().expect("h_house has a grid");
+            cells
+                .iter()
+                .filter(|&&(x, y)| {
+                    grid.hex(x, y).is_some_and(|hex| {
+                        hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD)
+                    })
+                })
+                .count()
+        };
+        assert_eq!(
+            blocked(&scene),
+            cells.len(),
+            "перед актом дверь запечатана (`seal_all`)"
+        );
+
+        // Сам акт: тот же метод, что зовёт `ScriptWorld::door` у акта `open(X)`.
+        let seconds = scene.door(door, true);
+        assert!(
+            seconds > crate::logic::doors::MOVE_TAIL_SECONDS,
+            "дверь поехала ({seconds:.3}s), а не стояла в хвостовом окне"
+        );
+        assert_eq!(
+            blocked(&scene),
+            0,
+            "рёбра гексов двери открыты в sealed_grid -- ходьба и хексы за дверью есть"
+        );
+        assert!(
+            scene.grid_overlay_dirty,
+            "слой проходимости перерисуется -- владелец увидит хексы без перезахода"
+        );
+    }
+
+    /// ⭐ KDR-115: возврат на карту с отрядом (`load_arriving`, не новая игра) помнит двери:
+    /// открытая кликом и открытая скриптом восстанавливаются ОБЕИМИ половинами — состоянием
+    /// `Doors` (визуал едет к фазе 1, [`Self::door_part_pushes`] читает фазу каждый кадр)
+    /// и рёбрами `sealed_grid` (проходимость). ≙ `levels.dat` `level_objects_data`:
+    /// байт фазы каждой двери дерева 1 → `sub_524280` → `Entity::SetOpen` при входе
+    /// ([ДИЗ sub_57A810/sub_524280], idalib 2026-09-07). До KDR-115 обе половины
+    /// терялись: `Doors` пересобирался закрытым, `seal_all` запечатывал гексы заново.
+    #[test]
+    fn a_map_reentered_with_a_squad_remembers_its_open_doors() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        crate::logic::door_memory::reset_for_tests();
+        let assets = Rc::new(Assets::new(base));
+
+        // Заход №1 -- новая игра (`load` без входящего отряда): память пуста. Открываем
+        // `door05` КЛИКОМ (употребление -- дерево 1 `levels.dat`) и `door4` СКРИПТОМ.
+        let mut first = GameScene::load(Rc::clone(&assets), "h_house")
+            .expect("h_house must load stand-alone");
+        assert!(
+            crate::logic::door_memory::level_snapshot("h_house").is_empty(),
+            "новая игра -- памяти дверей нет (levels.dat пересоздаётся пустым)"
+        );
+        first.set_possess_any(true);
+        let door05 = "door05";
+        let cells05 = first.doors.cells().cells(door05).to_vec();
+        assert!(!cells05.is_empty(), "h_house names `{door05}` on its grid");
+        let actor = select_a_body_with_wisdom(&mut first);
+        assert!(actor > 0, "нужен боец, способный открыть незапертую дверь");
+        let actor_number = first.selected.expect("помощник выделил бойца");
+        assert!(first.debug_teleport_body(actor_number, a_hex_beside(&first, &cells05)));
+        let hex05 = first
+            .sealed_grid
+            .as_ref()
+            .and_then(|grid| grid.index(cells05[0].0, cells05[0].1))
+            .expect("the door hex exists");
+        first.debug_set_cursor_hex(Some(hex05));
+        assert!(first.debug_use_at_cursor(), "клик открывает door05");
+        assert_eq!(first.doors.get(door05).map(|door| door.open), Some(true));
+
+        let door4 = "door4";
+        assert!(
+            !first.doors.cells().cells(door4).is_empty(),
+            "h_house names `{door4}` on its grid"
+        );
+        first.door(door4, true);
+        assert_eq!(first.doors.get(door4).map(|door| door.open), Some(true));
+
+        // Память обеих мутаций + употребления — и ни одной чужой.
+        let remembered = crate::logic::door_memory::level_snapshot("h_house");
+        assert_eq!(remembered.doors.get(door05), Some(&true));
+        assert_eq!(remembered.doors.get(door4), Some(&true));
+        assert!(remembered.used.contains(door05), "клик = употребление");
+        let squad = first.squad().clone();
+        assert!(!squad.is_empty(), "h_house даёт отряд для возврата");
+        drop(first);
+
+        // Заход №2 -- возврат С ОТРЯДОМ: не новая игра, память читается.
+        let again = GameScene::load_arriving(
+            assets,
+            "h_house",
+            Incoming {
+                squad,
+                landing_point: None,
+                camera_pose: None,
+                rng: None,
+            },
+            &SystemConfig::default(),
+            &mut ignore_load_progress,
+        )
+        .expect("h_house must load with an incoming squad");
+
+        assert_eq!(
+            again.doors.get(door05).map(|door| door.open),
+            Some(true),
+            "клик-открытая дверь restored: визуал поедет к фазе 1"
+        );
+        assert_eq!(
+            again.doors.get(door4).map(|door| door.open),
+            Some(true),
+            "скрипто-открытая дверь restored -- у порта её помнит память, а не только повтор \
+             триггеров, как у оригинала"
+        );
+        assert!(
+            again.doors.was_used(door05),
+            "употребление помнится -- гейт «already used» пускает повторный клик без ключа"
+        );
+        let (open, moving) = again.debug_door_state(door05).expect("door05 is a door");
+        assert!(open && moving, "дверь едет к открытой фазе -- SetOpen при входе");
+        let cells = again.doors.cells().cells(door05).to_vec();
+        assert!(
+            !cells.is_empty(),
+            "the re-entered scene registered the same doors"
+        );
+        let blocked = cells
+            .iter()
+            .filter(|&&(x, y)| {
+                again
+                    .sealed_grid
+                    .as_ref()
+                    .expect("h_house has a grid")
+                    .hex(x, y)
+                    .is_some_and(|hex| {
+                        hex.costs.iter().any(|&c| c >= hex::MOVE_BLOCK_THRESHOLD)
+                    })
+            })
+            .count();
+        assert_eq!(blocked, 0, "проходимость восстановлена вместе с визуалом");
+    }
+
     /// ⭐ B0.2 end to end on shipped data: `h_house`'s `door2` is `usekey=picklock usewisdom=60`,
     /// and `sub_566F50` decides what happens to it.
     ///
