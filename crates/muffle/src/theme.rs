@@ -67,8 +67,17 @@ impl ThemeManager {
     /// Resolve + start a theme; the previous one fades out. False if the name
     /// can't resolve or the file can't stream.
     pub fn play(&mut self, kernel: &Kernel, name: &str) -> bool {
-        let Some(r) = kernel.resolve(name, "") else {
-            eprintln!("muffle: playTheme: cannot resolve `{name}`");
+        self.play_variant(kernel, name, "")
+    }
+
+    /// ≙ the call shape of `ISound` slot +32 in `sub_558C60` [ПСК 0x558D80]: the GROUP
+    /// (`"THEME"`, whose `music.seng` block contributes `repeat; no3D` and the category)
+    /// plus a VARIANT that names the concrete file — the engine never plays a theme by
+    /// block name alone, `Themes.txt` supplies `sounds/themes/*.ogg` as the variant.
+    /// An empty variant falls back to the block's own `file`.
+    pub fn play_variant(&mut self, kernel: &Kernel, name: &str, variant: &str) -> bool {
+        let Some(r) = kernel.resolve(name, variant) else {
+            eprintln!("muffle: playTheme: cannot resolve `{name}` (variant `{variant}`)");
             return false;
         };
         let Some((source, ctl)) = kernel.spawn_stream(&r.file, r.def.loops()) else {

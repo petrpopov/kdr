@@ -65,6 +65,10 @@ pub enum Command {
         group: usize,
         muted: bool,
     },
+    SetGroupVolume {
+        group: usize,
+        gain: f32,
+    },
 }
 
 pub struct Mixer {
@@ -74,6 +78,10 @@ pub struct Mixer {
     listener: Listener,
     pending: Vec<Command>,
     muted: [bool; GROUP_SLOTS],
+    /// Per-group volume the option sliders park in the engine (kdgame's `ISound` slot +40
+    /// keeps one float per group; `musicvol*0.01` lands in the music group's slot). 1.0
+    /// means "untouched", the hot render path skips the extra pass entirely.
+    volume: [f32; GROUP_SLOTS],
     scratch_out: Vec<f32>,
 }
 
@@ -86,6 +94,7 @@ impl Mixer {
             listener: Listener::default(),
             pending: Vec::with_capacity(64),
             muted: [false; GROUP_SLOTS],
+            volume: [1.0; GROUP_SLOTS],
             scratch_out: Vec::new(),
         }
     }
@@ -141,6 +150,11 @@ impl Mixer {
                     *slot = muted;
                 }
             }
+            Command::SetGroupVolume { group, gain } => {
+                if let Some(slot) = self.volume.get_mut(group) {
+                    *slot = gain;
+                }
+            }
         }
     }
 
@@ -165,17 +179,33 @@ impl Mixer {
         out.fill(0.0);
         let listener = self.listener;
         let muted = self.muted;
+        let volume = self.volume;
         // Ensure scratch buffer is large enough for this block.
         if self.scratch_out.len() < out.len() {
             self.scratch_out.resize(out.len(), 0.0);
         }
         for v in self.voices.iter_mut() {
             let group_muted = v.group < GROUP_SLOTS && muted[v.group];
+            // A group volume other than 1.0 needs a per-voice pass: render into scratch
+            // (so the voice still advances), then mix the scaled result in. The default
+            // path renders straight into the output, as before.
+            let gain = if v.group < GROUP_SLOTS {
+                volume[v.group]
+            } else {
+                1.0
+            };
             if group_muted {
                 // Render into scratch so the voice keeps advancing (time passes,
                 // one-shots retire), but don't mix the result into the output.
                 self.scratch_out[..out.len()].fill(0.0);
                 v.render_add(&mut self.scratch_out[..out.len()], &listener);
+            } else if gain != 1.0 {
+                let len = out.len();
+                self.scratch_out[..len].fill(0.0);
+                v.render_add(&mut self.scratch_out[..len], &listener);
+                for (i, src) in self.scratch_out[..len].iter().enumerate() {
+                    out[i] += src * gain;
+                }
             } else {
                 v.render_add(out, &listener);
             }

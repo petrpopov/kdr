@@ -66,6 +66,7 @@ pub mod locale2;
 pub mod movement;
 pub mod movepoints;
 pub mod movies;
+pub mod music;
 pub mod objects;
 pub mod observers;
 pub mod options;

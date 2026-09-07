@@ -98,6 +98,14 @@ impl Sound {
         self.themes.play(&self.kernel, name)
     }
 
+    /// ≙ `sub_558C60`'s call to `ISound` slot +32 (`0x558D80` area): the theme GROUP names
+    /// the `music.seng` block (`"THEME"` — its `repeat; no3D` shape), the VARIANT names the
+    /// concrete file (`sounds/themes/*.ogg` out of `Themes.txt`). Same crossfade semantics
+    /// as [`Self::play_theme`].
+    pub fn play_theme_variant(&mut self, name: &str, variant: &str) -> bool {
+        self.themes.play_variant(&self.kernel, name, variant)
+    }
+
     pub fn stop_theme(&mut self) {
         self.themes.stop();
     }
@@ -112,6 +120,17 @@ impl Sound {
     /// Unexported ISound virtuals kdgame uses (master volume get/set, update).
     pub fn set_master_volume(&mut self, g: f32) {
         let _ = self.kernel.tx().send(Command::SetMaster(g));
+    }
+
+    /// ≙ `ISound` slot +40 (`sub_40CF50`): the stored volume of one group. The original's
+    /// option sliders land here per key — `musicvol` → group 1 (music), scaled `vol*0.01`
+    /// ([ДИЗ 0x480C74] multiply by the `0.01` float at `0x6822EC`) — BEFORE this call.
+    /// Gain 1.0 is the default; the group's voices compose it with their own volumes.
+    pub fn set_group_volume(&mut self, group: usize, gain: f32) {
+        let _ = self
+            .kernel
+            .tx()
+            .send(Command::SetGroupVolume { group, gain });
     }
 
     pub fn set_listener(&mut self, l: Listener) {
