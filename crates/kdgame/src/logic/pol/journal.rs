@@ -214,6 +214,25 @@ impl Diary {
         &self.records
     }
 
+    /// ⭐ KDR-118: запись показана — бит 0 `flag` («непрочитано») гасится.
+    ///
+    /// ≙ [ДИЗ] `0x593250` в `sub_593180` (показ темы) и `0x591DA3` в `sub_591CE0` (показ
+    /// записи): `and dword ptr [eax + 0x14], 0FFFFFFFEh`. Бит ставит `addrec` единицей;
+    /// по нему индикатор `journal_update` отвечает «есть непрочитанное» (`sub_58D960`).
+    /// Промах по иду — не ошибка: сканирование оригинала просто заканчивается у головы.
+    pub fn mark_shown(&mut self, id: i32) {
+        if let Some(record) = self.records.iter_mut().find(|record| record.id == id) {
+            record.flag &= !1;
+        }
+    }
+
+    /// Есть ли запись с непогашенным битом 0 — предикат индикатора `journal_update`
+    /// (⭐ KDR-118 ≙ `sub_58D960`: обход дневника до первой записи с `flag & 1 != 0`).
+    #[must_use]
+    pub fn has_unread(&self) -> bool {
+        self.records.iter().any(|record| record.flag & 1 != 0)
+    }
+
     /// The themes alone — the top level of the `journal` tab.
     pub fn themes(&self) -> impl Iterator<Item = &Record> {
         self.records.iter().filter(|record| record.is_theme())
@@ -354,6 +373,11 @@ impl QuestLog {
     #[must_use]
     pub fn diary(&self) -> &Diary {
         &self.diary
+    }
+
+    /// The records, on write — [`Diary::mark_shown`] lives here (⭐ KDR-118).
+    pub fn diary_mut(&mut self) -> &mut Diary {
+        &mut self.diary
     }
 
     /// How many quest keys are in the log. Half the record count, while every theme holds one

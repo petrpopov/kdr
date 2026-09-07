@@ -118,7 +118,10 @@ fn sheet_widget_center(scene: &mut GameScene, sheet: &str, widget: &str) -> (i32
         .debug_screen_widget_rect(sheet, widget, WIDTH, HEIGHT)
         .unwrap_or_else(|| panic!("{sheet}/{widget} есть в таблице"));
     let (journal_x, journal_y) = ((WIDTH - 713) / 2, (HEIGHT - 574) / 2);
-    ((left + right) / 2 + journal_x, (top + bottom) / 2 + journal_y)
+    (
+        (left + right) / 2 + journal_x,
+        (top + bottom) / 2 + journal_y,
+    )
 }
 
 /// Клик по статик-вкладке: действует на нажатии.
@@ -148,7 +151,11 @@ fn static_state(scene: &GameScene, widget: &str) -> usize {
 
 fn open_journal(scene: &mut GameScene) {
     press_key(scene, KeyCode::KeyJ);
-    assert_eq!(scene.current_screen(), Some("JournalScreen"), "журнал открыт");
+    assert_eq!(
+        scene.current_screen(),
+        Some("JournalScreen"),
+        "журнал открыт"
+    );
 }
 
 fn close_journal(scene: &mut GameScene) {
@@ -232,15 +239,16 @@ fn the_database_subtabs_click_where_they_are_drawn() {
         "пустой юнит погашен (sub_470E40)"
     );
 
-    // Клик по НАРИСОВАННОМУ tech — под-вкладка становится активной.
+    // Клик по НАРИСОВАННОМУ tech — под-вкладка становится активной (зажигание видит
+    // следующий кадр: состояния раскладывает sync, ≙ sub_471260).
     let (x, y) = sheet_widget_center(&mut scene, "DatabaseSheet", "tech");
     click_static(&mut scene, x, y);
+    run_frame(&mut scene);
     assert_eq!(
-        scene.debug_screen_static_state("DatabaseSheet", "tech"),
+        sheet_static(&scene, "tech"),
         Some(1),
         "клик по нарисованной под-вкладке зажигает её"
     );
-    assert_eq!(sheet_static(&scene, "tech"), Some(1));
     assert_eq!(sheet_static(&scene, "outfit"), Some(0), "прежняя погасла");
 
     // Журнал не закрылся: точка под-вкладки не должна уводить на `back`.
@@ -249,6 +257,7 @@ fn the_database_subtabs_click_where_they_are_drawn() {
     // Возврат на outfit кликом по её нарисованному прямоугольнику.
     let (x, y) = sheet_widget_center(&mut scene, "DatabaseSheet", "outfit");
     click_static(&mut scene, x, y);
+    run_frame(&mut scene);
     assert_eq!(sheet_static(&scene, "outfit"), Some(1));
 }
 
@@ -351,8 +360,14 @@ fn the_database_indicator_lights_when_every_record_has_been_seen() {
         "есть непрочитанные info-записи — строчка тёмная"
     );
 
-    leaf_through_database(&mut scene);
-    run_frame(&mut scene);
+    // Стрелки листают только АКТИВНЫЙ юнит — пройти их по очереди, кликом по нарисованной
+    // под-вкладке (пустые молчат, ≙ sub_470E40).
+    for unit in ["outfit", "tech", "forces", "people"] {
+        let (x, y) = sheet_widget_center(&mut scene, "DatabaseSheet", unit);
+        click_static(&mut scene, x, y);
+        leaf_through_database(&mut scene);
+        run_frame(&mut scene);
+    }
     assert_eq!(
         static_state(&scene, "database_update"),
         2,
@@ -381,18 +396,21 @@ fn the_journal_indicator_lights_when_the_whole_diary_has_been_read() {
         "свежие addrec-ы h_house непрочитаны (flag&1, sub_58D960)"
     );
 
-    // На вкладку journal и листать всё: right — темы, down — записи.
+    // На вкладку journal и листать всё: right — темы, down — записи. Гашение бита стоит
+    // в ПОКАЗЕ (sub_593180/sub_591CE0) — в порте показ это кадр, поэтому кадр после
+    // каждого шага: каждая пара тема+запись обязана побывать на экране.
     let (x, y) = screen_widget_center(&mut scene, "journal");
     click_static(&mut scene, x, y);
     for _ in 0..6 {
         for _ in 0..8 {
             let (x, y) = screen_widget_center(&mut scene, "down");
             click_button(&mut scene, x, y);
+            run_frame(&mut scene);
         }
         let (x, y) = screen_widget_center(&mut scene, "right");
         click_button(&mut scene, x, y);
+        run_frame(&mut scene);
     }
-    run_frame(&mut scene);
     assert_eq!(
         static_state(&scene, "journal_update"),
         2,

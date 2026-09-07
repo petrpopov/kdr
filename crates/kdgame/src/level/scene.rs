@@ -1301,6 +1301,31 @@ pub struct GameScene {
     /// что портрет окна реплики: виджет `image_place` объявлен типом `widget` и картинок в
     /// таблице не несёт.
     database_banner: Option<String>,
+    /// ⭐ KDR-118: реестр карт — имена уровней, где побывал игрок. ≙ список синглтона
+    /// `0x70FC14` (`sub_52B920`), который `sub_52C870` наполняет на КАЖДОМ входе в уровень
+    /// (`UsualLevelEnter`, `0x510A51`): имя уже в списке — no-op, новое — push_back и
+    /// `sub_57CBF0()` (общий счётчик «В журнал добавлена запись»). Переезжает между уровнями
+    /// в [`Incoming::maps`], как камера и генератор; новая игра сносит его (`sub_50E530`).
+    visited_levels: Vec<String>,
+    /// ⭐ KDR-118: «появилась новая карта» ≙ `byte_70FC20` реестра. Взводится добавлением
+    /// нового имени ([`Self::visited_levels`]), гасится активацией листа navigation — кликом
+    /// по вкладке (`sub_591650`); им жив [`Self::navigation_update_lit`], предикат
+    /// `sub_58D9E0` → `sub_52D190`.
+    navigation_dirty: bool,
+    /// ⭐ KDR-118: выбор первой непустой под-вкладки database (`sub_5913A0`, ветка `a2 == 1`)
+    /// выполнен на этом уровне. Форма журнала у оригинала живёт СЕССИЮ (`unk_70FDB4`), так что
+    /// выбор с началом не повторяется; порт живёт уровнем — на нём и гасим флаг.
+    database_activated: bool,
+    /// ⭐ KDR-118: локальная карта вкладки navigation — `Levels/<уровень>.tga`, посчитанная
+    /// [`Self::sync_in_game_screens`]; рисуется в `level_map` тем же приёмом, что баннер
+    /// database (`widget` картинок в таблице не несёт; `sub_472980`, ветка localmap).
+    navigation_map: Option<String>,
+    /// ⭐ KDR-118: точки [`NAVIGATION_FLAG_TABLE`] текущего уровня — маркеры
+    /// `Levels/Flags/<цвет>_n.tga` в координатах картинки карты [ДАН].
+    navigation_flags: Vec<NavigationFlag>,
+    /// Полная таблица [`NAVIGATION_FLAG_TABLE`], прочитанная один раз лениво — та же роль, что
+    /// у [`Self::handbook_catalog`] и [`Self::trader_table`].
+    navigation_flag_rows: Option<Vec<NavigationFlagRow>>,
     /// ⭐ **Кнопка открытого экрана, ЗАЖАТАЯ прямо сейчас** — `Button+0x40 == 1` (`Pushed`) у
     /// оригинала, и одновременно ответ на вопрос «по какой кнопке было нажатие», без которого
     /// отпускание не знает, чьё действие выполнять.
@@ -3325,6 +3350,35 @@ struct DatabaseCard {
     banner: String,
 }
 
+/// Таблица точек карт вкладки navigation — `Scripts/interface/Flags.txt`, колонки
+/// `level color xy hint image description` [ДАН]. ≙ `off_6F2678 = "scripts/interface/Flags.txt"`
+/// в `sub_46E790` (конструктор NavigationSheet).
+const NAVIGATION_FLAG_TABLE: &str = "Flags";
+
+/// ⭐ KDR-118: одна строка [`NAVIGATION_FLAG_TABLE`] — точка на карте уровня.
+#[derive(Debug, Clone)]
+struct NavigationFlagRow {
+    /// `level` — sys_name карты (`h_house`, `china_town`, …).
+    pub level: String,
+    /// `color` — цвет маркера: картинка `Levels/Flags/<color>_n.tga`.
+    pub color: String,
+    /// `x` в системе картинки карты [ДАН] (`xy` = «378,254»).
+    pub x: i32,
+    /// `y` там же.
+    pub y: i32,
+}
+
+/// Точка, отобранная для ТЕКУЩЕГО уровня, — то, что рисует кадр.
+#[derive(Debug, Clone)]
+struct NavigationFlag {
+    /// Путь маркера `pictures/interface/JournalScreen/Levels/Flags/<color>_n.tga`.
+    pub picture: String,
+    /// `x` относительно левого края картинки карты.
+    pub x: i32,
+    /// `y` относительно верхнего края.
+    pub y: i32,
+}
+
 /// M8/B3-3: `TradeScreen`'s five `guns`/`ammo`/`equip`/`gren`/`armor` widgets --
 /// `ShopFormImp::ctor` (`sub_586EA0`), five `UsualSheet`s, each one a filter over
 /// [`crate::logic::trade::TradeCategory`] rather than a sheet swap the way
@@ -3443,6 +3497,11 @@ struct Incoming {
     /// `None` — переход без предыдущей карты (первая загрузка запуска); тогда сцена заводит
     /// генератор сама, [`Lehmer::at_process_start`].
     rng: Option<Lehmer>,
+    /// ⭐ KDR-118: реестр карт с прошлой карты — `(посещённые, «есть новая»)`. Оригинал держит
+    /// его ВНЕ уровней (синглтон `0x70FC14`, [`Incoming::rng`]-образно «один на запуск»), у
+    /// порта сцена пересобирается — список едет в [`Incoming`], как камера и генератор; само
+    /// добавление имени текущего уровня делает конструктор (ветка `sub_52C870`).
+    maps: Option<(Vec<String>, bool)>,
 }
 
 struct StaticAssembly {
@@ -4690,6 +4749,35 @@ impl GameScene {
             handbook_stamp: 0,
             handbook_seen: 0,
             database_banner: None,
+            // ⭐ KDR-118: реестр карт на входе в уровень — ветка `sub_52C870` на каждом
+            // `UsualLevelEnter`: приехавший список дополнить текущим именем, новое имя
+            // взводит «есть новая карта». Первая загрузка (без `Incoming`) — пустой список
+            // и взведённый флаг, как новая игра оригинала.
+            visited_levels: {
+                let (mut levels, mut dirty) = incoming
+                    .as_ref()
+                    .and_then(|incoming| incoming.maps.clone())
+                    .unwrap_or_default();
+                if levels.iter().all(|name| name != level_name) {
+                    levels.push(level_name.to_owned());
+                    dirty = true;
+                }
+                levels
+            },
+            navigation_dirty: {
+                let (levels, mut dirty) = incoming
+                    .as_ref()
+                    .and_then(|incoming| incoming.maps.clone())
+                    .unwrap_or_default();
+                if levels.iter().all(|name| name != level_name) {
+                    dirty = true;
+                }
+                dirty
+            },
+            database_activated: false,
+            navigation_map: None,
+            navigation_flags: Vec::new(),
+            navigation_flag_rows: None,
             // ⭐ 2026-08-21: тот самый генератор, что уже отработал расстановку выше —
             // один поток на весь запуск, а не второй объект со своим зерном.
             rng: engine_rng,
@@ -8674,6 +8762,7 @@ impl GameScene {
                     "00/00".to_owned(),
                     "00/00".to_owned(),
                     String::new(),
+                    None,
                 );
             }
             let theme_index = self.journal_theme.min(themes.len() - 1);
@@ -8691,11 +8780,16 @@ impl GameScene {
                     entries.len()
                 )
             };
+            // Пара на экране — для гашения «непрочитано» (ид `None`, когда записей нет).
+            let shown = entries
+                .get(self.journal_entry.min(entries.len().saturating_sub(1)))
+                .map(|entry| (theme.id, entry.id));
             (
                 theme.text.clone(),
                 format!("{:02}/{:02}", theme_index + 1, themes.len()),
                 entry_counter,
                 entry_text,
+                shown,
             )
         })
         .unwrap_or_else(|| {
@@ -8704,6 +8798,7 @@ impl GameScene {
                 "00/00".to_owned(),
                 "00/00".to_owned(),
                 String::new(),
+                None,
             )
         });
         if let Some(screen) = self.in_game_screens.get_mut("JournalSheet") {
@@ -8711,6 +8806,97 @@ impl GameScene {
             set_widget_text(screen, "theme_number", journal_line.1);
             set_widget_text(screen, "entry_number", journal_line.2);
             set_widget_text(screen, "content", journal_line.3);
+        }
+
+        // ⭐ KDR-118: показ темы/записи ГАСИТ бит 0 «непрочитано» — [ДИЗ] `0x593250`
+        // (`sub_591CE0`, показ записи) и `0x591DA3` (`sub_593180`, показ темы):
+        // `and dword ptr [..], 0FFFFFFFEh`. Ими жив индикатор `journal_update`
+        // (`sub_58D960` — «есть запись с flag & 1»). Гасится ровно то, что на экране,
+        // и только пока вкладка journal открыта — как у оригинала, где гашение стоит в
+        // показывателях листа, а не в общем тике.
+        if self.screens.current_name() == Some("JournalScreen") && self.screen_page == 1 {
+            if let Some((theme_id, entry_id)) = journal_line.4 {
+                crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                    campaign.journal_mark_shown(theme_id, entry_id);
+                });
+            }
+        }
+
+        // --- JournalScreen: индикаторы «прочитанности» разделов (KDR-118) ---
+        // ≙ `sub_58CF40` (тик формы, раз в 0.3с) + `sub_470010`: ЗЕЛЁНЫЙ (state 2, образ _p)
+        // — раздел прочитан целиком, тёмный (state 0, _n) — есть непрочитанное; перекраска
+        // только на смене уже внутри `set_static_state`. Предикаты — slot1 листов формы:
+        // database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal
+        // `sub_58D960` (запись дневника с flag & 1), navigation `sub_58D9E0` (байт
+        // «появилась новая карта»).
+        let journal_unread = crate::logic::pol::runtime::peek(|runtime| {
+            runtime
+                .journal()
+                .diary()
+                .records()
+                .iter()
+                .any(|record| record.flag & 1 != 0)
+        })
+        .unwrap_or(false);
+        let database_unread = crate::logic::handbook::UNITS.iter().any(|unit| {
+            self.handbook
+                .archive(unit.side)
+                .iter(unit.filter, crate::logic::handbook::UNREAD)
+                .next()
+                .is_some()
+        });
+        let indicators = [
+            ("database_update", !database_unread),
+            ("journal_update", !journal_unread),
+            ("navigation_update", !self.navigation_dirty),
+        ];
+        if let Some(screen) = self.in_game_screens.get_mut("JournalScreen") {
+            for (name, lit) in indicators {
+                if let Some(widget) = screen.widget_mut(name) {
+                    crate::logic::screens::set_static_state(widget, if lit { 2 } else { 0 });
+                }
+            }
+        }
+
+        // --- NavigationSheet (KDR-118): локальная карта уровня + точки Flags.txt ---
+        // ≙ `sub_472980` (ветка localmap: картинка `Levels/<уровень>.tga` в `level_map`,
+        // подпись в `name`) + маркеры `Levels/Flags/<цвет>_n.tga` по [ДАН] Flags.txt.
+        self.ensure_navigation_flags();
+        let navigation_map = format!(
+            "pictures/interface/JournalScreen/Levels/{}.tga",
+            self.level_name
+        );
+        self.navigation_map = Some(navigation_map.clone());
+        self.navigation_flags = self
+            .navigation_flag_rows
+            .as_ref()
+            .map(|rows| {
+                rows.iter()
+                    .filter(|row| row.level == self.level_name)
+                    .map(|row| NavigationFlag {
+                        picture: format!(
+                            "pictures/interface/JournalScreen/Levels/Flags/{}_n.tga",
+                            row.color
+                        ),
+                        x: row.x,
+                        y: row.y,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(screen) = self.in_game_screens.get_mut("NavigationSheet") {
+            set_widget_text(screen, "name", self.level_name.clone());
+        }
+        // Картинки догружаются лениво, как баннер database выше: без этого
+        // `picture_centered` молча рисовал бы пустоту.
+        self.ensure_picture(&navigation_map);
+        let flag_pictures: Vec<String> = self
+            .navigation_flags
+            .iter()
+            .map(|flag| flag.picture.clone())
+            .collect();
+        for picture in &flag_pictures {
+            self.ensure_picture(picture);
         }
 
         // --- DatabaseSheet (полный журнал: реестр знаний) ---
@@ -9416,6 +9602,34 @@ impl GameScene {
                                 ],
                                 clip,
                             );
+                        }
+                        // ⭐ KDR-118: локальная карта вкладки navigation (`sub_472980`, ветка
+                        // localmap) — картинка `Levels/<уровень>.tga` центрируется в
+                        // `level_map` (тоже `widget` без картинок), точки Flags.txt —
+                        // маркеры `Flags/<цвет>_n.tga` в координатах картинки [ДАН].
+                        if self.screen_page == 2 {
+                            let map = self.navigation_map.clone();
+                            let flags = self.navigation_flags.clone();
+                            if let (Some(map), Some(widget)) = (map, sheet.widget("level_map")) {
+                                let (sheet_x, sheet_y) = sheet.origin();
+                                let (left, top, right, bottom) = widget.region.bounds();
+                                let rect = [
+                                    left + sheet_x + origin_x,
+                                    top + sheet_y + origin_y,
+                                    right + sheet_x + origin_x,
+                                    bottom + sheet_y + origin_y,
+                                ];
+                                builder.picture_centered(&map, rect, clip);
+                                for flag in &flags {
+                                    let center_x = rect[0] + flag.x;
+                                    let center_y = rect[1] + flag.y;
+                                    builder.picture_centered(
+                                        &flag.picture,
+                                        [center_x, center_y, center_x, center_y],
+                                        clip,
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -11228,10 +11442,18 @@ impl GameScene {
                 .and_then(|screen| screen.hit_test(x, y))
                 .map(|widget| widget.name.clone());
             // ⭐ Полный журнал: вложенный лист журнала рисуется ПОВЕРХ окна (`screen_at` со
-            // сдвигом окна), поэтому его виджеты испытываются первыми — точка переводится из
-            // устройства в систему листа (минус начало окна, плюс собственное начало листа,
-            // которое `Screen::hit_test` вычтет сам). Имя листа идёт в диспетчер: у
-            // `DatabaseSheet` свои под-вкладки, а его `back` закрывает журнал.
+            // сдвигом окна), поэтому его виджеты испытываются первыми. Имя листа идёт в
+            // диспетчер: у `DatabaseSheet` свои под-вкладки, а его `back` закрывает журнал.
+            //
+            // ⭐ KDR-118: точка переводится в систему листа ОДНИМ вычитанием угла окна.
+            // Рисование кладёт виджет в `регион + origin_листа + origin_окна`
+            // ([`crate::level::ui::UiBuilder::screen_at`]), а `Screen::hit_test` вычитает
+            // `origin_листа` сам — значит, аргумент ему нужен `точка − origin_окна`. Бывшее
+            // здесь `+ sheet_x/y` возвращало листу его собственный угол DatabaseSheet
+            // (`81,39` из таблицы): вся кликабельная зона листа стояла на `81,39`
+            // левее-выше нарисованного — под-вкладки базы знаний не нажимались там, где
+            // игрок их видит, а клик по видной под-вкладке уводил в `back` и закрывал
+            // журнал (находка владельца 2026-09-07 — «табы не кликаются»).
             let mut dispatch_screen = name;
             let sheet_name;
             if name == "JournalScreen" && hit.is_none() {
@@ -11240,10 +11462,7 @@ impl GameScene {
                     .and_then(|(_, sheet)| self.in_game_screens.get(*sheet));
                 if let (Some(journal), Some(sheet)) = (screen, sheet) {
                     let (journal_x, journal_y) = journal.origin();
-                    let (sheet_x, sheet_y) = sheet.origin();
-                    if let Some(widget) =
-                        sheet.hit_test(x - journal_x + sheet_x, y - journal_y + sheet_y)
-                    {
+                    if let Some(widget) = sheet.hit_test(x - journal_x, y - journal_y) {
                         hit = Some(widget.name.clone());
                         sheet_name = sheet.name.clone();
                         dispatch_screen = sheet_name.as_str();
@@ -11413,6 +11632,11 @@ impl GameScene {
         if screen == "JournalScreen" {
             if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
                 self.screen_page = page;
+                // ⭐ KDR-118: активация листа navigation гасит «появилась новая карта»
+                // (`sub_591650`: byte_70FC20 и байт листа — в 0).
+                if page == 2 {
+                    self.navigation_dirty = false;
+                }
                 for (index, (tab, _)) in JOURNAL_TABS.iter().enumerate() {
                     if let Some(button) = self
                         .in_game_screens
@@ -11577,6 +11801,17 @@ impl GameScene {
         }
     }
 
+    /// ⭐ KDR-118: таблица точек карт ([`NAVIGATION_FLAG_TABLE`]) — читается один раз лениво,
+    /// тем же приёмом, что [`Self::ensure_handbook_catalog`] и [`Self::ensure_trader_table`].
+    /// Нечитаемый файл — не отказ: карта без точек, как в оригинале без таблицы.
+    fn ensure_navigation_flags(&mut self) {
+        if self.navigation_flag_rows.is_some() {
+            return;
+        }
+        let rows = load_navigation_flag_rows(&self.assets);
+        self.navigation_flag_rows = Some(rows);
+    }
+
     /// Вид вкладки database для юнита `page`: темы с записями (`unit_view`) — ОДИН список,
     /// которым пользуются рисование, навигация и гашение «непрочитано», чтобы не разойтись.
     /// Каталога нет (таблицы не читаются) — `None`: навигация мертва, виджеты пусты.
@@ -11592,15 +11827,42 @@ impl GameScene {
         ))
     }
 
+    /// ⭐ KDR-118: пуст ли ЮНИТ — по его собственному фильтру итератора (слот 2 юнита,
+    /// `begin(fm=0) == end`), а не по всему архиву: архив сущностей с техникой пуст для
+    /// юнита `people` (фильтр 0x100) — аннотация 0x596090 в kdgame-journal.jsonl.
+    fn database_unit_is_empty(&self, page: usize) -> bool {
+        crate::logic::handbook::UNITS
+            .get(page)
+            .map_or(true, |unit| {
+                self.handbook
+                    .archive(unit.side)
+                    .iter(unit.filter, 0)
+                    .next()
+                    .is_none()
+            })
+    }
+
     /// ≙ `sub_5913A0`, ветка активации (`a2 == 1`): журналу, чей лист database открывается,
     /// активным юнитом назначается ПЕРВАЯ НЕПУСТАЯ под-вкладка (прежний выбор не хранится —
     /// поведение безусловного выбора), и её текущая запись показывается — а показ гасит
     /// «непрочитано» (`sub_590DB0` и три брата).
     fn database_activate(&mut self) {
-        self.database_page = crate::logic::handbook::UNITS
-            .iter()
-            .position(|unit| !self.handbook.archive(unit.side).is_empty())
+        self.database_page = (0..crate::logic::handbook::UNITS.len())
+            .find(|page| !self.database_unit_is_empty(*page))
             .unwrap_or(0);
+        self.database_mark_current_read();
+    }
+
+    /// ≙ `sub_5913A0`, ветка `a2 == 0` (повторный показ без перезапуска выбора): активный
+    /// юнит опустел — сдвиг к первому непустому (`LABEL_26`); затем показ текущей записи.
+    fn database_refresh(&mut self) {
+        if self.database_unit_is_empty(self.database_page) {
+            if let Some(first) = (0..crate::logic::handbook::UNITS.len())
+                .find(|page| !self.database_unit_is_empty(*page))
+            {
+                self.database_page = first;
+            }
+        }
         self.database_mark_current_read();
     }
 
@@ -11664,11 +11926,7 @@ impl GameScene {
         else {
             return;
         };
-        if self
-            .handbook
-            .archive(crate::logic::handbook::UNITS[page].side)
-            .is_empty()
-        {
+        if self.database_unit_is_empty(page) {
             return;
         }
         self.database_page = page;
@@ -11697,8 +11955,8 @@ impl GameScene {
     /// активной, норма (0) у остальных непустых — `sub_470E40` + `sub_471260` вместе.
     fn database_tab_states(&self) -> [usize; 4] {
         let mut states = [0usize; 4];
-        for (index, unit) in crate::logic::handbook::UNITS.iter().enumerate() {
-            if self.handbook.archive(unit.side).is_empty() {
+        for index in 0..crate::logic::handbook::UNITS.len() {
+            if self.database_unit_is_empty(index) {
                 states[index] = 2;
             }
         }
@@ -12489,10 +12747,20 @@ impl GameScene {
                 self.ensure_trade_slot_table();
                 self.ensure_trader_table();
             }
-            // ⭐ Полный журнал: при открытии журнала лист database выбирает ПЕРВУЮ НЕПУСТУЮ
-            // под-вкладку и показывает её текущую запись (`sub_5913A0` при активации, ветка
-            // `a2 == 1`); показ гасит «непрочитано».
-            GameScreenState::Journal => self.database_activate(),
+            // ⭐ Полный журнал: при ПЕРВОМ на уровне открытии журнала лист database выбирает
+            // ПЕРВУЮ НЕПУСТУЮ под-вкладку и показывает её текущую запись (`sub_5913A0`,
+            // ветка `a2 == 1`). Форма оригинала живёт сессию, так что выбор не повторяется
+            // ([`Self::database_activated`]); дальнейшие открытия — `slot2(0)`, «показать
+            // как было»: прежний юнит и курсор на месте, текущая запись показывается и
+            // гасит «непрочитано».
+            GameScreenState::Journal => {
+                if self.database_activated {
+                    self.database_refresh();
+                } else {
+                    self.database_activated = true;
+                    self.database_activate();
+                }
+            }
             _ => {}
         }
         // ⭐ Телеметрия headless-прогона: ЭКРАН открылся/закрылся (`None` = plain HUD).
@@ -12502,7 +12770,14 @@ impl GameScene {
             None,
             format!("name={}", state.screen_name().unwrap_or("none")),
         );
-        self.screen_page = 0;
+        // ⭐ KDR-118: журнал не сбрасывает страницу — листы формы живут сессию, и J открывает
+        // ПОСЛЕДНЮЮ ПРОСМОТРЕННУЮ вкладку (sub_591A70 листы не трогает; DatabaseSheet от
+        // конструктора экрана виден при первом открытии, страница порта = 0 с загрузки).
+        // Закрытие страницу тоже не трогает. Прочие экраны — как было: у TradeScreen
+        // persistence не разведана, держим прежнее поведение.
+        if !matches!(state, GameScreenState::Journal | GameScreenState::None) {
+            self.screen_page = 0;
+        }
         // ⭐ Блок A: `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`) -- ОТКРЫТИЕ экрана
         // раскладывает предметы заново четырьмя проходами по типам, и всё, что игрок выравнивал
         // руками в прошлый раз, теряется. Это воспроизводится, а не «чинится»: разведка
@@ -25653,6 +25928,8 @@ impl GameScene {
                     camera_pose: Some(self.camera.pose()),
                     // ⭐ 2026-08-21: и генератор тоже — он один на весь запуск, как у движка.
                     rng: Some(self.rng),
+                    // ⭐ KDR-118: реестр карт переезжает вместе с отрядом (sub_52C870).
+                    maps: Some((self.visited_levels.clone(), self.navigation_dirty)),
                 };
                 // ⭐ `R8`: реестр переезжает сам — сцена сдаёт его в держатель, и конструктор
                 // назначения берёт в аренду РОВНО ЕГО ([`super::entities`] — там протокол целиком).
@@ -25790,6 +26067,8 @@ impl GameScene {
             camera_pose: Some(self.camera.pose()),
             // ⭐ 2026-08-21: и генератор тоже — он один на весь запуск, как у движка.
             rng: Some(self.rng),
+            // ⭐ KDR-118: реестр карт переезжает вместе с отрядом (sub_52C870).
+            maps: Some((self.visited_levels.clone(), self.navigation_dirty)),
         };
         // ⭐ `R8`: реестр сдаётся в держатель перед постройкой сцены назначения — тот же протокол,
         // что у [`Self::arrive_through_exit`], там же разбор.
@@ -28179,6 +28458,41 @@ fn load_string_table(assets: &Assets) -> crate::logic::str_res::StringTable {
 ///
 /// [`MESSAGE_FACE`] is loaded whether or not the HUD names it, because the message pane is this
 /// port's own overlay and has no widget to ask for its font.
+/// ⭐ KDR-118: прочитать `Scripts/interface/Flags.txt` — таблицу точек карт вкладки
+/// navigation. ≙ `off_6F2678` («scripts/interface/Flags.txt») в `sub_46E790`; байндер
+/// колонок у оригинала в корпусе не разобран, порт берёт колонки по имени
+/// (`level color xy hint image description` [ДАН]), лишние/недостающие строки молча пропуская.
+fn load_navigation_flag_rows(assets: &Assets) -> Vec<NavigationFlagRow> {
+    let path = assets.screen_file(NAVIGATION_FLAG_TABLE);
+    let Ok(bytes) = std::fs::read(&path) else {
+        eprintln!(
+            "kdr interface: no {} ({}), navigation maps will have no flag points",
+            NAVIGATION_FLAG_TABLE,
+            path.display()
+        );
+        return Vec::new();
+    };
+    let Ok(table) = crate::logic::table::Table::parse("Flags.txt", &bytes) else {
+        eprintln!("kdr interface: Flags.txt не парсится, точки карт пропущены");
+        return Vec::new();
+    };
+    table
+        .rows()
+        .filter_map(|row| {
+            let level = row.get("level")?.trim().to_owned();
+            let color = row.get("color")?.trim().to_owned();
+            let xy = row.get("xy")?.trim();
+            let (x, y) = xy.split_once(',')?;
+            Some(NavigationFlagRow {
+                level,
+                color,
+                x: x.trim().parse().ok()?,
+                y: y.trim().parse().ok()?,
+            })
+        })
+        .collect()
+}
+
 fn load_interface(
     assets: &Assets,
     strings: &crate::logic::str_res::StringTable,
@@ -35930,6 +36244,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 landing_point: None,
                 camera_pose: None,
                 rng: None,
+                maps: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
@@ -37266,6 +37581,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             landing_point: Some(3),
             camera_pose: None,
             rng: None,
+            maps: None,
         };
         // ⭐ `R8`: тела не возятся — боец приезжает СВОИМ телом из живого реестра, поэтому
         // `from` сдаёт его держателю до постройки сцены назначения (тот же шаг, что делает
@@ -37352,6 +37668,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             landing_point: Some(3),
             camera_pose: None,
             rng: None,
+            maps: None,
         };
         // ⭐ `R8`: тело переезжает само — реестр сдаётся держателю и берётся новой картой в
         // аренду; ранение и добыча при этом никуда не пишутся, они живут в записи.
@@ -37811,6 +38128,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             landing_point: Some(3),
             camera_pose: None,
             rng: None,
+            maps: None,
         };
         let next = GameScene::load_arriving(
             from.assets.clone(),
@@ -37901,6 +38219,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             landing_point: Some(landing_point),
             camera_pose: None,
             rng: None,
+            maps: None,
         };
         let arrived = GameScene::load_arriving(
             assets,
@@ -38016,6 +38335,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             landing_point: Some(point),
             camera_pose: None,
             rng: None,
+            maps: None,
         }
     }
 
@@ -38992,6 +39312,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 landing_point: Some(1),
                 camera_pose: None,
                 rng: None,
+                maps: None,
             };
             let mut diagnostics = BTreeSet::new();
             let mut rng = Lehmer::new(level_population_seed("h_house"));
@@ -43662,6 +43983,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             landing_point: Some(1),
             camera_pose: None,
             rng: None,
+            maps: None,
         };
         let mut scene = GameScene::load_arriving(
             Rc::new(Assets::new(base)),
@@ -43922,6 +44244,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 landing_point: Some(1),
                 camera_pose: None,
                 rng: None,
+                maps: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
@@ -48033,6 +48356,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 landing_point: Some(1),
                 camera_pose: None,
                 rng: None,
+                maps: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
