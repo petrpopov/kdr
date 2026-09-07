@@ -201,7 +201,7 @@ quest bring_me =
 
 /// Главный тест: «да» на вопрос выдачи закрывает квест тем же разговором, предмет уходит.
 #[test]
-fn a_yes_on_the_give_question_completes_the_bring_quest_in_the_same_conversation() {
+fn a_yes_solves_the_objective_and_the_hand_in_takes_its_own_talk() {
     let Some(mut scene) = level(CAMPAIGN) else {
         return;
     };
