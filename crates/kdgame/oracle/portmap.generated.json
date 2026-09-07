@@ -3497,7 +3497,7 @@
   {
    "rva_fn": "sub_426660",
    "ours": "logic::doors::Doors::force_open",
-   "at": "crates/kdgame/src/logic/doors.rs:476",
+   "at": "crates/kdgame/src/logic/doors.rs:480",
    "role": "≙ `Entity::ForceOpen` (`sub_4368E0`) composed with `DoorProperty::ForceOpen`",
    "verified": "test",
    "wired": true,
@@ -3519,7 +3519,7 @@
   {
    "rva_fn": "sub_426670",
    "ours": "logic::doors::Doors::set_open",
-   "at": "crates/kdgame/src/logic/doors.rs:545",
+   "at": "crates/kdgame/src/logic/doors.rs:549",
    "role": "≙ `DoorProperty::SetOpen` (`sub_426670`, слот 4) — состояние ставится ЯВНО, а не",
    "verified": "test",
    "wired": true,
@@ -3563,7 +3563,7 @@
   {
    "rva_fn": "sub_426740",
    "ours": "logic::doors::Door::start_move",
-   "at": "crates/kdgame/src/logic/doors.rs:306",
+   "at": "crates/kdgame/src/logic/doors.rs:310",
    "role": "⭐ KDR-97 ≙ `DynObject::SetAnim` (`sub_426BD0`): поставить цель фазы с момента",
    "verified": "none",
    "wired": true,
@@ -3574,7 +3574,7 @@
   {
    "rva_fn": "sub_426740",
    "ours": "logic::doors::Doors::max_clip_seconds",
-   "at": "crates/kdgame/src/logic/doors.rs:444",
+   "at": "crates/kdgame/src/logic/doors.rs:448",
    "role": "⭐ KDR-90: запомнить за именем наибольшую из длительностей клипа. Детали одной двери",
    "verified": "test",
    "wired": true,
@@ -3585,7 +3585,7 @@
   {
    "rva_fn": "sub_426740",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -3607,7 +3607,7 @@
   {
    "rva_fn": "sub_426754",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -3618,7 +3618,7 @@
   {
    "rva_fn": "sub_4267CA",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -3629,7 +3629,7 @@
   {
    "rva_fn": "sub_4267CF",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -3662,7 +3662,7 @@
   {
    "rva_fn": "sub_4267E8",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -3684,7 +3684,7 @@
   {
    "rva_fn": "sub_426B50",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -3717,7 +3717,7 @@
   {
    "rva_fn": "sub_426BD0",
    "ours": "logic::doors::Door::start_move",
-   "at": "crates/kdgame/src/logic/doors.rs:306",
+   "at": "crates/kdgame/src/logic/doors.rs:310",
    "role": "⭐ KDR-97 ≙ `DynObject::SetAnim` (`sub_426BD0`): поставить цель фазы с момента",
    "verified": "none",
    "wired": true,
@@ -3728,7 +3728,7 @@
   {
    "rva_fn": "sub_426BD0",
    "ours": "logic::doors::Doors::set_open",
-   "at": "crates/kdgame/src/logic/doors.rs:545",
+   "at": "crates/kdgame/src/logic/doors.rs:549",
    "role": "≙ `DoorProperty::SetOpen` (`sub_426670`, слот 4) — состояние ставится ЯВНО, а не",
    "verified": "test",
    "wired": true,
@@ -3839,7 +3839,7 @@
   {
    "rva_fn": "sub_427EE0",
    "ours": "logic::doors::Door::phase_at",
-   "at": "crates/kdgame/src/logic/doors.rs:290",
+   "at": "crates/kdgame/src/logic/doors.rs:294",
    "role": "⭐ KDR-97 ≙ фаза `+2200` такой, какой её доводит кадровый `sub_427EE0` ([ПСК],",
    "verified": "none",
    "wired": true,
@@ -3850,7 +3850,7 @@
   {
    "rva_fn": "sub_427EE0",
    "ours": "logic::doors::Doors::phase",
-   "at": "crates/kdgame/src/logic/doors.rs:559",
+   "at": "crates/kdgame/src/logic/doors.rs:563",
    "role": "⭐ KDR-97 диагностический шов: фаза двери `0..1` на показание `now` — то, чем",
    "verified": "test",
    "wired": true,
@@ -3873,7 +3873,7 @@
   {
    "rva_fn": "sub_427F5F",
    "ours": "logic::doors::Door::phase_at",
-   "at": "crates/kdgame/src/logic/doors.rs:290",
+   "at": "crates/kdgame/src/logic/doors.rs:294",
    "role": "⭐ KDR-97 ≙ фаза `+2200` такой, какой её доводит кадровый `sub_427EE0` ([ПСК],",
    "verified": "none",
    "wired": true,
@@ -3884,7 +3884,7 @@
   {
    "rva_fn": "sub_428019",
    "ours": "logic::doors::Door::phase_at",
-   "at": "crates/kdgame/src/logic/doors.rs:290",
+   "at": "crates/kdgame/src/logic/doors.rs:294",
    "role": "⭐ KDR-97 ≙ фаза `+2200` такой, какой её доводит кадровый `sub_427EE0` ([ПСК],",
    "verified": "none",
    "wired": true,
@@ -3895,7 +3895,7 @@
   {
    "rva_fn": "sub_42805A",
    "ours": "logic::doors::Doors::phase",
-   "at": "crates/kdgame/src/logic/doors.rs:559",
+   "at": "crates/kdgame/src/logic/doors.rs:563",
    "role": "⭐ KDR-97 диагностический шов: фаза двери `0..1` на показание `now` — то, чем",
    "verified": "test",
    "wired": true,
@@ -3906,7 +3906,7 @@
   {
    "rva_fn": "sub_428069",
    "ours": "logic::doors::Doors::phase",
-   "at": "crates/kdgame/src/logic/doors.rs:559",
+   "at": "crates/kdgame/src/logic/doors.rs:563",
    "role": "⭐ KDR-97 диагностический шов: фаза двери `0..1` на показание `now` — то, чем",
    "verified": "test",
    "wired": true,
@@ -3950,7 +3950,7 @@
   {
    "rva_fn": "sub_428090",
    "ours": "logic::doors::Doors::phase",
-   "at": "crates/kdgame/src/logic/doors.rs:559",
+   "at": "crates/kdgame/src/logic/doors.rs:563",
    "role": "⭐ KDR-97 диагностический шов: фаза двери `0..1` на показание `now` — то, чем",
    "verified": "test",
    "wired": true,
@@ -4016,7 +4016,7 @@
   {
    "rva_fn": "sub_429C70",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/doors.rs:412",
+   "at": "crates/kdgame/src/logic/doors.rs:416",
    "role": "Shuts every door's own cells right after the level is built — the tail of the entity",
    "verified": "test",
    "wired": true,
@@ -4159,7 +4159,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "logic::doors::Doors::object_on_cell",
-   "at": "crates/kdgame/src/logic/doors.rs:646",
+   "at": "crates/kdgame/src/logic/doors.rs:650",
    "role": "Which registered object governs the hex at `(x, y)`, if any — the port's stand-in for",
    "verified": "test",
    "wired": true,
@@ -4594,7 +4594,7 @@
   {
    "rva_fn": "sub_436100",
    "ours": "logic::doors::Doors",
-   "at": "crates/kdgame/src/logic/doors.rs:351",
+   "at": "crates/kdgame/src/logic/doors.rs:355",
    "role": "Every door of one level, plus the cells each of them governs.",
    "verified": "test",
    "wired": true,
@@ -4605,7 +4605,7 @@
   {
    "rva_fn": "sub_436100",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/doors.rs:412",
+   "at": "crates/kdgame/src/logic/doors.rs:416",
    "role": "Shuts every door's own cells right after the level is built — the tail of the entity",
    "verified": "test",
    "wired": true,
@@ -4627,7 +4627,7 @@
   {
    "rva_fn": "sub_43623B",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/doors.rs:412",
+   "at": "crates/kdgame/src/logic/doors.rs:416",
    "role": "Shuts every door's own cells right after the level is built — the tail of the entity",
    "verified": "test",
    "wired": true,
@@ -4649,7 +4649,7 @@
   {
    "rva_fn": "sub_43626F",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/doors.rs:412",
+   "at": "crates/kdgame/src/logic/doors.rs:416",
    "role": "Shuts every door's own cells right after the level is built — the tail of the entity",
    "verified": "test",
    "wired": true,
@@ -4660,7 +4660,7 @@
   {
    "rva_fn": "sub_4364D0",
    "ours": "logic::doors::Door::start_move",
-   "at": "crates/kdgame/src/logic/doors.rs:306",
+   "at": "crates/kdgame/src/logic/doors.rs:310",
    "role": "⭐ KDR-97 ≙ `DynObject::SetAnim` (`sub_426BD0`): поставить цель фазы с момента",
    "verified": "none",
    "wired": true,
@@ -4792,7 +4792,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "logic::doors::Doors::force_open",
-   "at": "crates/kdgame/src/logic/doors.rs:476",
+   "at": "crates/kdgame/src/logic/doors.rs:480",
    "role": "≙ `Entity::ForceOpen` (`sub_4368E0`) composed with `DoorProperty::ForceOpen`",
    "verified": "test",
    "wired": true,
@@ -4880,7 +4880,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "logic::doors::Doors::is_closed",
-   "at": "crates/kdgame/src/logic/doors.rs:609",
+   "at": "crates/kdgame/src/logic/doors.rs:613",
    "role": "≙ the `&& property->IsClosed()` half of `sub_436BC0` — **the CURSOR's half**, and only the",
    "verified": "none",
    "wired": true,
@@ -4891,7 +4891,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/doors.rs:592",
+   "at": "crates/kdgame/src/logic/doors.rs:596",
    "role": "≙ the `+32 & 4` half of `Entity::IsUsableAndClosed` (`sub_436BC0`) crossed with this",
    "verified": "test",
    "wired": true,
@@ -4924,7 +4924,7 @@
   {
    "rva_fn": "sub_4370A0",
    "ours": "logic::doors::DoorCells",
-   "at": "crates/kdgame/src/logic/doors.rs:152",
+   "at": "crates/kdgame/src/logic/doors.rs:156",
    "role": "The cells each PASSAGE-BLOCKING OBJECT governs — the port's stand-in for the registry",
    "verified": "test",
    "wired": true,
@@ -4935,7 +4935,7 @@
   {
    "rva_fn": "sub_4370A0",
    "ours": "logic::doors::Doors::force_open",
-   "at": "crates/kdgame/src/logic/doors.rs:476",
+   "at": "crates/kdgame/src/logic/doors.rs:480",
    "role": "≙ `Entity::ForceOpen` (`sub_4368E0`) composed with `DoorProperty::ForceOpen`",
    "verified": "test",
    "wired": true,
@@ -4946,7 +4946,7 @@
   {
    "rva_fn": "sub_4370A0",
    "ours": "logic::doors::Doors::set_open",
-   "at": "crates/kdgame/src/logic/doors.rs:545",
+   "at": "crates/kdgame/src/logic/doors.rs:549",
    "role": "≙ `DoorProperty::SetOpen` (`sub_426670`, слот 4) — состояние ставится ЯВНО, а не",
    "verified": "test",
    "wired": true,
@@ -4957,7 +4957,7 @@
   {
    "rva_fn": "sub_4370A0",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -4990,7 +4990,7 @@
   {
    "rva_fn": "sub_4370F0",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -5023,7 +5023,7 @@
   {
    "rva_fn": "sub_43712D",
    "ours": "logic::doors::Doors::force_open",
-   "at": "crates/kdgame/src/logic/doors.rs:476",
+   "at": "crates/kdgame/src/logic/doors.rs:480",
    "role": "≙ `Entity::ForceOpen` (`sub_4368E0`) composed with `DoorProperty::ForceOpen`",
    "verified": "test",
    "wired": true,
@@ -5056,7 +5056,7 @@
   {
    "rva_fn": "sub_437170",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/doors.rs:412",
+   "at": "crates/kdgame/src/logic/doors.rs:416",
    "role": "Shuts every door's own cells right after the level is built — the tail of the entity",
    "verified": "test",
    "wired": true,
@@ -5067,7 +5067,7 @@
   {
    "rva_fn": "sub_437170",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
@@ -5089,7 +5089,7 @@
   {
    "rva_fn": "sub_437170",
    "ours": "logic::doors::write_edges",
-   "at": "crates/kdgame/src/logic/doors.rs:222",
+   "at": "crates/kdgame/src/logic/doors.rs:226",
    "role": "Rewrites the six edge costs of every listed hex, and the matching return edge of each",
    "verified": "test",
    "wired": true,
@@ -5133,7 +5133,7 @@
   {
    "rva_fn": "sub_437275",
    "ours": "logic::doors::write_edges",
-   "at": "crates/kdgame/src/logic/doors.rs:222",
+   "at": "crates/kdgame/src/logic/doors.rs:226",
    "role": "Rewrites the six edge costs of every listed hex, and the matching return edge of each",
    "verified": "test",
    "wired": true,
@@ -30656,7 +30656,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -31382,7 +31382,7 @@
   {
    "rva_fn": "sub_516C50",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -35155,7 +35155,7 @@
   {
    "rva_fn": "sub_520630",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -35586,7 +35586,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "logic::doors::Doors::is_closed",
-   "at": "crates/kdgame/src/logic/doors.rs:609",
+   "at": "crates/kdgame/src/logic/doors.rs:613",
    "role": "≙ the `&& property->IsClosed()` half of `sub_436BC0` — **the CURSOR's half**, and only the",
    "verified": "none",
    "wired": true,
@@ -35597,7 +35597,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/doors.rs:592",
+   "at": "crates/kdgame/src/logic/doors.rs:596",
    "role": "≙ the `+32 & 4` half of `Entity::IsUsableAndClosed` (`sub_436BC0`) crossed with this",
    "verified": "test",
    "wired": true,
@@ -36180,7 +36180,7 @@
   {
    "rva_fn": "sub_5232B0",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -41968,7 +41968,7 @@
   {
    "rva_fn": "sub_532750",
    "ours": "logic::doors::DoorCells",
-   "at": "crates/kdgame/src/logic/doors.rs:152",
+   "at": "crates/kdgame/src/logic/doors.rs:156",
    "role": "The cells each PASSAGE-BLOCKING OBJECT governs — the port's stand-in for the registry",
    "verified": "test",
    "wired": true,
@@ -41979,7 +41979,7 @@
   {
    "rva_fn": "sub_532750",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/doors.rs:592",
+   "at": "crates/kdgame/src/logic/doors.rs:596",
    "role": "≙ the `+32 & 4` half of `Entity::IsUsableAndClosed` (`sub_436BC0`) crossed with this",
    "verified": "test",
    "wired": true,
@@ -53626,7 +53626,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::Doors::mark_used",
-   "at": "crates/kdgame/src/logic/doors.rs:634",
+   "at": "crates/kdgame/src/logic/doors.rs:638",
    "role": "B0.2 ≙ `sub_57A960` (insert-if-absent) on that same set.",
    "verified": "none",
    "wired": true,
@@ -53637,7 +53637,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::Doors::was_used",
-   "at": "crates/kdgame/src/logic/doors.rs:622",
+   "at": "crates/kdgame/src/logic/doors.rs:626",
    "role": "B0.2 ≙ `sub_57A7F0(sub_57A760(), name)`: has this object already been opened once?",
    "verified": "test",
    "wired": true,
@@ -53648,7 +53648,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::UseVerdict",
-   "at": "crates/kdgame/src/logic/doors.rs:660",
+   "at": "crates/kdgame/src/logic/doors.rs:664",
    "role": "What [`use_permission`] answered, in the original's own order of decision.",
    "verified": "test",
    "wired": true,
@@ -53659,7 +53659,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::UseVerdict::opens",
-   "at": "crates/kdgame/src/logic/doors.rs:687",
+   "at": "crates/kdgame/src/logic/doors.rs:691",
    "role": "Whether the gate let the use through — `sub_566F50`'s own return value.",
    "verified": "test",
    "wired": true,
@@ -53670,7 +53670,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -53703,7 +53703,7 @@
   {
    "rva_fn": "sub_567235",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -53714,7 +53714,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "logic::doors::Doors::is_closed",
-   "at": "crates/kdgame/src/logic/doors.rs:609",
+   "at": "crates/kdgame/src/logic/doors.rs:613",
    "role": "≙ the `&& property->IsClosed()` half of `sub_436BC0` — **the CURSOR's half**, and only the",
    "verified": "none",
    "wired": true,
@@ -53725,7 +53725,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/doors.rs:592",
+   "at": "crates/kdgame/src/logic/doors.rs:596",
    "role": "≙ the `+32 & 4` half of `Entity::IsUsableAndClosed` (`sub_436BC0`) crossed with this",
    "verified": "test",
    "wired": true,
@@ -53880,7 +53880,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/doors.rs:592",
+   "at": "crates/kdgame/src/logic/doors.rs:596",
    "role": "≙ the `+32 & 4` half of `Entity::IsUsableAndClosed` (`sub_436BC0`) crossed with this",
    "verified": "test",
    "wired": true,
@@ -53891,7 +53891,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "logic::doors::Doors::mark_used",
-   "at": "crates/kdgame/src/logic/doors.rs:634",
+   "at": "crates/kdgame/src/logic/doors.rs:638",
    "role": "B0.2 ≙ `sub_57A960` (insert-if-absent) on that same set.",
    "verified": "none",
    "wired": true,
@@ -53902,7 +53902,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -53913,7 +53913,7 @@
   {
    "rva_fn": "sub_567EB2",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -56718,7 +56718,7 @@
   {
    "rva_fn": "sub_56FE80",
    "ours": "logic::doors::Doors::mark_used",
-   "at": "crates/kdgame/src/logic/doors.rs:634",
+   "at": "crates/kdgame/src/logic/doors.rs:638",
    "role": "B0.2 ≙ `sub_57A960` (insert-if-absent) on that same set.",
    "verified": "none",
    "wired": true,
@@ -59888,7 +59888,7 @@
   {
    "rva_fn": "sub_57A5D0",
    "ours": "logic::doors::Doors::was_used",
-   "at": "crates/kdgame/src/logic/doors.rs:622",
+   "at": "crates/kdgame/src/logic/doors.rs:626",
    "role": "B0.2 ≙ `sub_57A7F0(sub_57A760(), name)`: has this object already been opened once?",
    "verified": "test",
    "wired": true,
@@ -59910,7 +59910,7 @@
   {
    "rva_fn": "sub_57A760",
    "ours": "logic::doors::Doors::was_used",
-   "at": "crates/kdgame/src/logic/doors.rs:622",
+   "at": "crates/kdgame/src/logic/doors.rs:626",
    "role": "B0.2 ≙ `sub_57A7F0(sub_57A760(), name)`: has this object already been opened once?",
    "verified": "test",
    "wired": true,
@@ -59921,7 +59921,7 @@
   {
    "rva_fn": "sub_57A7F0",
    "ours": "logic::doors::Doors::was_used",
-   "at": "crates/kdgame/src/logic/doors.rs:622",
+   "at": "crates/kdgame/src/logic/doors.rs:626",
    "role": "B0.2 ≙ `sub_57A7F0(sub_57A760(), name)`: has this object already been opened once?",
    "verified": "test",
    "wired": true,
@@ -59965,7 +59965,7 @@
   {
    "rva_fn": "sub_57A960",
    "ours": "logic::doors::Doors::mark_used",
-   "at": "crates/kdgame/src/logic/doors.rs:634",
+   "at": "crates/kdgame/src/logic/doors.rs:638",
    "role": "B0.2 ≙ `sub_57A960` (insert-if-absent) on that same set.",
    "verified": "none",
    "wired": true,
@@ -69824,7 +69824,7 @@
   {
    "rva_fn": "sub_5AE860",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -73621,7 +73621,7 @@
   {
    "rva_fn": "sub_5BB470",
    "ours": "logic::doors::Doors::moving",
-   "at": "crates/kdgame/src/logic/doors.rs:454",
+   "at": "crates/kdgame/src/logic/doors.rs:458",
    "role": "⭐ KDR-90: «дверь едет» — часы ещё не дошли до дедлайна. Ровно предикат",
    "verified": "test",
    "wired": true,
@@ -83829,7 +83829,7 @@
   {
    "rva_fn": "sub_62FFA0",
    "ours": "logic::doors::Doors::set_open",
-   "at": "crates/kdgame/src/logic/doors.rs:545",
+   "at": "crates/kdgame/src/logic/doors.rs:549",
    "role": "≙ `DoorProperty::SetOpen` (`sub_426670`, слот 4) — состояние ставится ЯВНО, а не",
    "verified": "test",
    "wired": true,
@@ -86845,7 +86845,7 @@
   {
    "rva_fn": "sub_681AD0",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/doors.rs:756",
+   "at": "crates/kdgame/src/logic/doors.rs:760",
    "role": "B0.2 ≙ `sub_566F50` (`0x566F50`, 1515 bytes): **may this body open this object?**",
    "verified": "test",
    "wired": true,
@@ -87913,7 +87913,7 @@
   {
    "rva_fn": "sub_6833C0",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/doors.rs:522",
+   "at": "crates/kdgame/src/logic/doors.rs:526",
    "role": "≙ `Entity::Toggle` (`sub_4370F0`) composed with `DoorProperty::Toggle` (`sub_426740`) and",
    "verified": "test",
    "wired": true,
