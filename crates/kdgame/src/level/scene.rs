@@ -4754,13 +4754,12 @@ impl GameScene {
             // взводит «есть новая карта». Первая загрузка (без `Incoming`) — пустой список
             // и взведённый флаг, как новая игра оригинала.
             visited_levels: {
-                let (mut levels, mut dirty) = incoming
+                let (mut levels, _) = incoming
                     .as_ref()
                     .and_then(|incoming| incoming.maps.clone())
                     .unwrap_or_default();
                 if levels.iter().all(|name| name != level_name) {
                     levels.push(level_name.to_owned());
-                    dirty = true;
                 }
                 levels
             },
@@ -8829,15 +8828,9 @@ impl GameScene {
         // database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal
         // `sub_58D960` (запись дневника с flag & 1), navigation `sub_58D9E0` (байт
         // «появилась новая карта»).
-        let journal_unread = crate::logic::pol::runtime::peek(|runtime| {
-            runtime
-                .journal()
-                .diary()
-                .records()
-                .iter()
-                .any(|record| record.flag & 1 != 0)
-        })
-        .unwrap_or(false);
+        let journal_unread =
+            crate::logic::pol::runtime::peek(|runtime| runtime.journal().diary().has_unread())
+                .unwrap_or(false);
         let database_unread = crate::logic::handbook::UNITS.iter().any(|unit| {
             self.handbook
                 .archive(unit.side)
@@ -11831,15 +11824,13 @@ impl GameScene {
     /// `begin(fm=0) == end`), а не по всему архиву: архив сущностей с техникой пуст для
     /// юнита `people` (фильтр 0x100) — аннотация 0x596090 в kdgame-journal.jsonl.
     fn database_unit_is_empty(&self, page: usize) -> bool {
-        crate::logic::handbook::UNITS
-            .get(page)
-            .map_or(true, |unit| {
-                self.handbook
-                    .archive(unit.side)
-                    .iter(unit.filter, 0)
-                    .next()
-                    .is_none()
-            })
+        crate::logic::handbook::UNITS.get(page).is_none_or(|unit| {
+            self.handbook
+                .archive(unit.side)
+                .iter(unit.filter, 0)
+                .next()
+                .is_none()
+        })
     }
 
     /// ≙ `sub_5913A0`, ветка активации (`a2 == 1`): журналу, чей лист database открывается,
@@ -11955,9 +11946,9 @@ impl GameScene {
     /// активной, норма (0) у остальных непустых — `sub_470E40` + `sub_471260` вместе.
     fn database_tab_states(&self) -> [usize; 4] {
         let mut states = [0usize; 4];
-        for index in 0..crate::logic::handbook::UNITS.len() {
+        for (index, state) in states.iter_mut().enumerate() {
             if self.database_unit_is_empty(index) {
-                states[index] = 2;
+                *state = 2;
             }
         }
         states[self.database_page] = if states[self.database_page] == 2 {
@@ -20604,9 +20595,9 @@ impl GameScene {
     }
 
     /// ⭐ KDR-118 test/capture seam: какое состояние статики открытого экрана нарисовано ПРЯМО
-    /// СЕЙЧАС (`Static+0x4c` оригинала, `sub_4BC060`) — зеркально
-    /// [`Self::debug_screen_button_state`]. Вкладки журнала и его индикаторы `*_update` —
-    /// статики, и всё их поведение видно только через выбранную картинку.
+    /// СЕЙЧАС — зеркально [`Self::debug_screen_button_state`], для [`crate::logic::screens
+    /// ::set_static_state`] (та же функция, что у кнопок). Вкладки журнала и его индикаторы
+    /// `*_update` — статики, и всё их поведение видно только через выбранную картинку.
     #[must_use]
     pub fn debug_screen_static_state(&self, screen: &str, widget: &str) -> Option<usize> {
         match self
