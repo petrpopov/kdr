@@ -775,7 +775,10 @@ fn simple_vertex(position: [f32; 3]) -> VertexSpec {
 fn parses_the_legacy_binary_magic_into_the_skin_shape() {
     let piece = PieceSpec {
         name: "money_shad",
-        vertices: vec![simple_vertex([1.0, 2.0, 3.0]), simple_vertex([4.0, 5.0, 6.0])],
+        vertices: vec![
+            simple_vertex([1.0, 2.0, 3.0]),
+            simple_vertex([4.0, 5.0, 6.0]),
+        ],
         indices: vec![0, 1, 0],
     };
     let bytes = build_legacy_skin(
@@ -886,8 +889,14 @@ fn legacy_entries_from_different_records_group_onto_one_multi_influence_bind() {
         assert!(slot.is_empty(), "unused slots stay empty");
     }
     assert_eq!(skin.skinning.weight_blocks[1][0].len(), 10);
-    assert_eq!(skin.skinning.weight_blocks[1][0][..4], [0.1, 0.2, 0.3, 0.25]);
-    assert_eq!(skin.skinning.weight_blocks[1][0][5..9], [0.4, 0.5, 0.6, 0.75]);
+    assert_eq!(
+        skin.skinning.weight_blocks[1][0][..4],
+        [0.1, 0.2, 0.3, 0.25]
+    );
+    assert_eq!(
+        skin.skinning.weight_blocks[1][0][5..9],
+        [0.4, 0.5, 0.6, 0.75]
+    );
     // blockB is the original transcode's per-bucket OFFSET table: exclusive prefix sums of the
     // bucket counts ([ПСК 0x454B60] writes the running totals next to bucketCounts).
     assert_eq!(skin.skinning.block_b, [0, 1, 2, 2, 2]);
@@ -990,7 +999,12 @@ fn truncation_inside_the_legacy_skinning_section_is_an_error_not_a_panic() {
     );
     // Cut points land one per field: inside the bone-name bytes, inside entryCount, mid-entry
     // (offset floats), and inside the entry's final vertex dword.
-    for cut in [full.len() - 41, full.len() - 30, full.len() - 17, full.len() - 5] {
+    for cut in [
+        full.len() - 41,
+        full.len() - 30,
+        full.len() - 17,
+        full.len() - 5,
+    ] {
         let mut truncated = full[..cut].to_vec();
         let payload_len = (cut - 9) as u32;
         truncated[5..9].copy_from_slice(&u32_le(payload_len));
@@ -1035,8 +1049,8 @@ fn the_shipped_legacy_item_drop_skins_parse_and_build() {
             .asset_bytes(logical)
             .unwrap_or_else(|error| panic!("{logical}: {error}"));
         assert_eq!(&bytes[..5], b"SKIN\0", "{logical}: expected legacy magic");
-        let skin = Skin::parse(logical, &bytes)
-            .unwrap_or_else(|error| panic!("{logical}: {error}"));
+        let skin =
+            Skin::parse(logical, &bytes).unwrap_or_else(|error| panic!("{logical}: {error}"));
         let mesh = SkinMesh::build(&skin)
             .unwrap_or_else(|error| panic!("{logical}: mesh build failed: {error}"));
         // Real geometry: the influence offsets must place vertices somewhere away from the
@@ -1049,7 +1063,9 @@ fn the_shipped_legacy_item_drop_skins_parse_and_build() {
             .enumerate()
             .flat_map(|(piece, _)| deformed.piece(piece).iter())
             .fold(0.0f32, |max, position| {
-                max.max(position.x.abs()).max(position.y.abs()).max(position.z.abs())
+                max.max(position.x.abs())
+                    .max(position.y.abs())
+                    .max(position.z.abs())
             });
         assert!(
             spread > 0.001,
@@ -1083,12 +1099,12 @@ fn every_shipped_legacy_skin_transcodes_with_the_measured_bucket_totals() {
     let mut bucket_totals = [0usize; 5];
     let mut parsed_skn2 = 0usize;
     for path in &files {
-        let bytes = std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let bytes =
+            std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         let name = path.to_string_lossy();
         let skin = match Skin::parse(&name, &bytes) {
             Ok(skin) => skin,
-            Err(error)
-                if matches!(error.kind, SkinErrorKind::UnrecognizedMagic { got } if got == *b"Skin ") =>
+            Err(error) if matches!(error.kind, SkinErrorKind::UnrecognizedMagic { got } if got == *b"Skin ") =>
             {
                 continue;
             }
@@ -1127,13 +1143,15 @@ fn every_shipped_legacy_skin_transcodes_with_the_measured_bucket_totals() {
                 bind.pad1
             );
         }
-        SkinMesh::build(&skin)
-            .unwrap_or_else(|error| panic!("{name}: mesh build failed: {error}"));
+        SkinMesh::build(&skin).unwrap_or_else(|error| panic!("{name}: mesh build failed: {error}"));
     }
 
     assert_eq!(legacy_files, 72, "shipped SKIN\\0 files under Skins/");
     assert_eq!(parsed_skn2, 335, "shipped SKN2 files in the same tree");
-    assert_eq!(total_binds, 16_546, "transcoded binds across the legacy corpus");
+    assert_eq!(
+        total_binds, 16_546,
+        "transcoded binds across the legacy corpus"
+    );
     assert_eq!(
         bucket_totals,
         [14_856, 1_072, 409, 188, 21],

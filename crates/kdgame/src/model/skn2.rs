@@ -186,11 +186,14 @@ impl Skin {
                 cursor: Cursor::new(name, bytes),
             }
             .cursor
-            .error(0, SkinErrorKind::Truncated {
-                field: "magic",
-                needed: SKN2_MAGIC.len(),
-                remaining: bytes.len(),
-            }));
+            .error(
+                0,
+                SkinErrorKind::Truncated {
+                    field: "magic",
+                    needed: SKN2_MAGIC.len(),
+                    remaining: bytes.len(),
+                },
+            ));
         }
         let parser = Parser {
             cursor: Cursor::new(name, bytes),
@@ -202,7 +205,9 @@ impl Skin {
         } else {
             let mut got = [0u8; 5];
             got.copy_from_slice(&bytes[..5]);
-            Err(parser.cursor.error(0, SkinErrorKind::UnrecognizedMagic { got }))
+            Err(parser
+                .cursor
+                .error(0, SkinErrorKind::UnrecognizedMagic { got }))
         }
     }
 
@@ -501,7 +506,7 @@ impl Parser<'_> {
 
     /// The shared tail: EOF exactness, then the assembled [`Skin`].
     fn finish(
-        mut self,
+        self,
         payload_size: u32,
         version: u32,
         pieces: Vec<SkinPiece>,
@@ -552,20 +557,10 @@ impl Parser<'_> {
             for _ in 0..entry_count {
                 let bytes = self.cursor.take("legacy.entry", LEGACY_ENTRY_BYTES)?;
                 let read_u32 = |at: usize| {
-                    u32::from_le_bytes([
-                        bytes[at],
-                        bytes[at + 1],
-                        bytes[at + 2],
-                        bytes[at + 3],
-                    ])
+                    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
                 };
                 let read_f32 = |at: usize| {
-                    f32::from_le_bytes([
-                        bytes[at],
-                        bytes[at + 1],
-                        bytes[at + 2],
-                        bytes[at + 3],
-                    ])
+                    f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
                 };
                 let piece = read_u32(LEGACY_ENTRY_PIECE_OFFSET);
                 let vertex = read_u32(LEGACY_ENTRY_VERTEX_OFFSET);

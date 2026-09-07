@@ -158,8 +158,14 @@ fn every_shipped_skn2_converts_to_masce_bytes_that_reload_with_the_source_counts
     // 540 SKN2 (1 107 pieces, 1 122 778 vertices, 1 679 229 triangles — the M4 totals) +
     // 72 legacy (210 pieces, 16 547 vertices, 20 632 triangles).
     assert_eq!(pieces, 1_317, "total pieces across the parsed corpus");
-    assert_eq!(vertices, 1_139_325, "total vertices across the parsed corpus");
-    assert_eq!(triangles, 1_699_861, "total triangles across the parsed corpus");
+    assert_eq!(
+        vertices, 1_139_325,
+        "total vertices across the parsed corpus"
+    );
+    assert_eq!(
+        triangles, 1_699_861,
+        "total triangles across the parsed corpus"
+    );
 }
 
 #[test]
