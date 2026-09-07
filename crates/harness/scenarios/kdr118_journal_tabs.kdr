@@ -1,0 +1,44 @@
+# KDR-118 — журнал: вкладки кликаются там, где нарисованы; карты; старт-состояние.
+#
+# Спека: docs/superpowers/specs/2026-09-07-kdr118-journal-deep.md. Владельцу на глаза:
+#   1. J открывает журнал СРАЗУ с содержимым — вкладка database активна, карточка показана
+#      (оригинал: конструктор экрана делает DatabaseSheet видимым, sub_46ECB0).
+#   2. Три вкладки в правом нижнем углу (база данных / журнал / карты) зажигаются кликом
+#      по себе; под-вкладки листа (снаряжение/техника/организации/люди) кликаются там, где
+#      нарисованы — до KDR-118 их зона клика стояла на 81,39 левее-выше (находка владельца).
+#   3. Вкладка navigation показывает КАРТУ УРОВНЯ (Levels/h_house.tga) с точками Flags.txt.
+#   4. Строчки-индикаторы над вкладками: бледно-зелёные = раздел прочитан, тёмные =
+#      есть непрочитанное; пролистывание базы стрелками гасит их.
+# Координаты кликов — устройство 1280x720; журнал 713x574 по центру (283,73).
+
+launch -level h_house -rngseed 4242 -nointro
+wait screen game timeout 1800
+# Дать стартовой катсцене уровня (sscene enter из кампании) доиграть: под ней журнал
+# открывается, но первый клик уходит мимо — как у игрока, который ждёт конца въезда.
+wait 120 ticks
+
+sandbox give_set database_organization
+sandbox give_set database_06
+
+press J
+expect screen journal
+screenshot scenarios/out/kdr118_1_open_database.png
+
+# Вкладка «журнал» (квестовый лог) — клик по её нарисованному полигону.
+click screen 920 591
+expect screen journal
+screenshot scenarios/out/kdr118_2_journal_tab.png
+
+# Вкладка «карты»: карта уровня + точки.
+click screen 951 578
+screenshot scenarios/out/kdr118_3_navigation_map.png
+
+# Назад на database; клик по нарисованной под-вкладке «снаряжение» (оружие из database_06).
+click screen 865 605
+click screen 588 172
+screenshot scenarios/out/kdr118_4_database_outfit.png
+
+press Escape
+expect screen hud
+
+dump bodies

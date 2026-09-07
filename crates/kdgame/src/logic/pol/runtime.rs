@@ -329,6 +329,19 @@ impl PolRuntime {
         &self.journal
     }
 
+    /// ⭐ KDR-118: показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей.
+    ///
+    /// ≙ `[ДИЗ]` гашение стоит в показывателях листа дневника: `0x591DA3` (`sub_591CE0`,
+    /// показ записи) и `0x593250` (`sub_593180`, показ темы) — оба
+    /// `and dword ptr [запись + флаг], 0FFFFFFFEh`. Ими жив индикатор `journal_update`
+    /// (`sub_58D960` — «в дневнике есть запись с `flag & 1`»), а сами биты пишет `addrec`
+    /// единицей (`recon-journal.md` §4.1 — `mov dword ptr [..], 1`).
+    pub fn journal_mark_shown(&mut self, theme_id: i32, entry_id: i32) {
+        let diary = self.journal.diary_mut();
+        diary.mark_shown(theme_id);
+        diary.mark_shown(entry_id);
+    }
+
     /// ⭐ **KDR-81** ≙ reading `dword_710F24`: how many `Diary::Add`s have happened. The snapshot
     /// is the reader's business — in the original `sub_57CC60` writes the level form's own
     /// `dword_710F20`, and here the scene keeps its copy of this number.
