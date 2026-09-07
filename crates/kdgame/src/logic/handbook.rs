@@ -173,11 +173,7 @@ impl Archive {
 
     /// ≙ `sub_596090`/`sub_5960E0`: итератор с фильтрами-масками; нулевая маска — «фильтр
     /// выключен» (`test edx,edx; je`), отбор — побитовое пересечение, не равенство.
-    pub fn iter(
-        &self,
-        type_mask: u32,
-        flag_mask: u32,
-    ) -> impl Iterator<Item = &Node> + DoubleEndedIterator {
+    pub fn iter(&self, type_mask: u32, flag_mask: u32) -> impl DoubleEndedIterator<Item = &Node> {
         self.nodes
             .iter()
             .filter(move |node| type_mask == 0 || node.type_mask & type_mask != 0)
@@ -330,10 +326,22 @@ pub const UNITS: [Unit; 4] = [
         filter: OUTFIT_FILTER,
         grouping: Grouping::ByMask,
         topics: &[
-            Topic { key: 16, title_key: "jf_armor" },
-            Topic { key: 1, title_key: "jf_weapons" },
-            Topic { key: 2, title_key: "jf_ammunition" },
-            Topic { key: 4, title_key: "jf_grenades" },
+            Topic {
+                key: 16,
+                title_key: "jf_armor",
+            },
+            Topic {
+                key: 1,
+                title_key: "jf_weapons",
+            },
+            Topic {
+                key: 2,
+                title_key: "jf_ammunition",
+            },
+            Topic {
+                key: 4,
+                title_key: "jf_grenades",
+            },
             Topic {
                 key: 1832,
                 title_key: "jf_equipment",
@@ -348,8 +356,14 @@ pub const UNITS: [Unit; 4] = [
         filter: entity_mask::VEHICLE,
         grouping: Grouping::ByField,
         topics: &[
-            Topic { key: 0, title_key: "jf_tech" },
-            Topic { key: 1, title_key: "jf_robot" },
+            Topic {
+                key: 0,
+                title_key: "jf_tech",
+            },
+            Topic {
+                key: 1,
+                title_key: "jf_robot",
+            },
         ],
         banner_dir: "pictures/interface/Banners/Tech/",
     },
@@ -360,8 +374,14 @@ pub const UNITS: [Unit; 4] = [
         filter: 0,
         grouping: Grouping::ByField,
         topics: &[
-            Topic { key: 0, title_key: "jf_private" },
-            Topic { key: 1, title_key: "jf_goverment" },
+            Topic {
+                key: 0,
+                title_key: "jf_private",
+            },
+            Topic {
+                key: 1,
+                title_key: "jf_goverment",
+            },
         ],
         banner_dir: "pictures/interface/Banners/Forces/",
     },
@@ -404,7 +424,9 @@ impl HandbookCatalog {
     ///
     /// # Errors
     /// Таблица не читается или не парсится — экран тогда показывает только `sys_name`.
-    pub fn load(assets: &crate::shell::assets::Assets) -> Result<Self, crate::logic::tables::LogicError> {
+    pub fn load(
+        assets: &crate::shell::assets::Assets,
+    ) -> Result<Self, crate::logic::tables::LogicError> {
         let locale2 = Locale2::load_or_empty(assets);
         let people = PeopleTables::load(assets)?;
         let mut forces = BTreeMap::new();
@@ -440,12 +462,7 @@ impl HandbookCatalog {
     /// Отображаемое имя записи: `locale2`-имя таблицы вида, для вещей — колонка имени
     /// [`ItemTables`] (она уже локализована при загрузке), без всякой строки — `sys_name`.
     #[must_use]
-    pub fn display_name(
-        &self,
-        side: Side,
-        sys_name: &str,
-        things: &ItemTables,
-    ) -> String {
+    pub fn display_name(&self, side: Side, sys_name: &str, things: &ItemTables) -> String {
         match side {
             Side::Forces => self
                 .forces
@@ -464,10 +481,20 @@ impl HandbookCatalog {
                 .weapons
                 .get(sys_name)
                 .map(|info| info.common.name.clone())
-                .or_else(|| things.ammunition.get(sys_name).map(|i| i.common.name.clone()))
+                .or_else(|| {
+                    things
+                        .ammunition
+                        .get(sys_name)
+                        .map(|i| i.common.name.clone())
+                })
                 .or_else(|| things.armors.get(sys_name).map(|i| i.common.name.clone()))
                 .or_else(|| things.grenades.get(sys_name).map(|i| i.common.name.clone()))
-                .or_else(|| things.equipment.get(sys_name).map(|i| i.common.name.clone()))
+                .or_else(|| {
+                    things
+                        .equipment
+                        .get(sys_name)
+                        .map(|i| i.common.name.clone())
+                })
                 .unwrap_or_else(|| sys_name.to_owned()),
         }
     }
@@ -527,15 +554,11 @@ impl HandbookCatalog {
     pub fn group(&self, side: Side, sys_name: &str) -> Option<u32> {
         match side {
             Side::Forces => self.forces.get(sys_name).map(|entry| entry.group),
-            Side::Entities => self
-                .people
-                .tech
-                .get(sys_name)
-                .map(|tech| match tech.kind {
-                    TechKind::Robot => 1,
-                    // `tech` и неизвестная spelling — тема «Техника» (ключ 0).
-                    _ => 0,
-                }),
+            Side::Entities => self.people.tech.get(sys_name).map(|tech| match tech.kind {
+                TechKind::Robot => 1,
+                // `tech` и неизвестная spelling — тема «Техника» (ключ 0).
+                _ => 0,
+            }),
             Side::Things => None,
         }
     }
@@ -547,11 +570,7 @@ impl HandbookCatalog {
     /// Порядок — порядок ostream'а оригинала (`sub_592140` люди, `sub_5926E0` техника).
     /// Урон техники печатается «<число> (<тип>)» — литералы `" ("`/`")"` там же.
     #[must_use]
-    pub fn stat_rows(
-        &self,
-        side: Side,
-        sys_name: &str,
-    ) -> Vec<(&'static str, String)> {
+    pub fn stat_rows(&self, side: Side, sys_name: &str) -> Vec<(&'static str, String)> {
         match side {
             Side::Entities => {
                 if let Some(person) = self.people.people.get(sys_name) {
@@ -565,7 +584,11 @@ impl HandbookCatalog {
                     ]
                 } else if let Some(tech) = self.people.tech.get(sys_name) {
                     let damage = |damage: &crate::logic::people::TechDamage| {
-                        format!("{} ({})", damage.amount, damage_type_text(damage.damage_type))
+                        format!(
+                            "{} ({})",
+                            damage.amount,
+                            damage_type_text(damage.damage_type)
+                        )
                     };
                     vec![
                         ("jf_drive", tech.drive.to_string()),
@@ -678,7 +701,10 @@ mod tests {
         let mut archive = Archive::new();
         assert!(archive.add("old", 0, UNREAD));
         assert!(archive.add("new", 0, UNREAD));
-        let names: Vec<&str> = archive.iter(0, 0).map(|node| node.sys_name.as_str()).collect();
+        let names: Vec<&str> = archive
+            .iter(0, 0)
+            .map(|node| node.sys_name.as_str())
+            .collect();
         assert_eq!(names, ["new", "old"]);
     }
 
@@ -690,7 +716,10 @@ mod tests {
         archive.add("second", 2, UNREAD);
         assert!(!archive.add("first", 1, UNREAD));
         assert_eq!(archive.len(), 2);
-        let names: Vec<&str> = archive.iter(0, 0).map(|node| node.sys_name.as_str()).collect();
+        let names: Vec<&str> = archive
+            .iter(0, 0)
+            .map(|node| node.sys_name.as_str())
+            .collect();
         assert_eq!(names, ["second", "first"], "дубль не перетасовывает список");
     }
 
@@ -720,7 +749,10 @@ mod tests {
             .collect();
         assert_eq!(names, ["rounds", "gun"], "фильтр маски режет броню");
 
-        let unread: Vec<&str> = archive.iter(0, UNREAD).map(|n| n.sys_name.as_str()).collect();
+        let unread: Vec<&str> = archive
+            .iter(0, UNREAD)
+            .map(|n| n.sys_name.as_str())
+            .collect();
         assert_eq!(unread, ["rounds", "gun"], "фильтр флагов режет прочитанное");
 
         let all: Vec<&str> = archive.iter(0, 0).map(|n| n.sys_name.as_str()).collect();
@@ -733,7 +765,10 @@ mod tests {
         let mut archive = Archive::new();
         archive.add("a", 0, UNREAD);
         assert!(archive.mark_read(0, "a"), "свежая запись непрочитана");
-        assert!(!archive.mark_read(0, "a"), "повторный показ — уже прочитана");
+        assert!(
+            !archive.mark_read(0, "a"),
+            "повторный показ — уже прочитана"
+        );
         assert_eq!(archive.iter(0, UNREAD).count(), 0);
         assert!(!archive.mark_read(0, "нет такой"), "промах — не паника");
     }
@@ -768,7 +803,11 @@ mod tests {
                 .unwrap_or_else(|| panic!("нет юнита {widget}"))
         };
         assert_eq!(unit("outfit").side, Side::Things);
-        assert_eq!(unit("outfit").filter, 1855, "sub_58DA20: всё, кроме key=128");
+        assert_eq!(
+            unit("outfit").filter,
+            1855,
+            "sub_58DA20: всё, кроме key=128"
+        );
         assert_eq!(unit("tech").side, Side::Entities);
         assert_eq!(unit("tech").filter, 512, "sub_58DAD0: только vehicle");
         assert_eq!(unit("forces").side, Side::Forces);
@@ -804,13 +843,20 @@ mod tests {
             ],
             "sub_5952E0; 1832 = implant|medikit|camera|shield|scanner; НЕ jf_armours"
         );
-        assert_eq!(keys("tech"), [(0, "jf_tech"), (1, "jf_robot")], "sub_5959F0");
+        assert_eq!(
+            keys("tech"),
+            [(0, "jf_tech"), (1, "jf_robot")],
+            "sub_5959F0"
+        );
         assert_eq!(
             keys("forces"),
             [(0, "jf_private"), (1, "jf_goverment")],
             "sub_595670"
         );
-        assert!(unit("people").topics.is_empty(), "sub_595800: записи сами темы");
+        assert!(
+            unit("people").topics.is_empty(),
+            "sub_595800: записи сами темы"
+        );
     }
 
     /// add_info рапортует только о настоящем добавлении — на повторе false (писатель оригинала
@@ -852,9 +898,16 @@ mod tests {
             .expect("outfit");
 
         let view = unit_view(outfit, &handbook, &catalog, &things, &strings);
-        assert_eq!(view.topics.len(), 2, "пустые темы (амуниция/гранаты/снаряжение) пропали");
+        assert_eq!(
+            view.topics.len(),
+            2,
+            "пустые темы (амуниция/гранаты/снаряжение) пропали"
+        );
         assert_eq!(view.topics[0].1.len(), 1, "kevlar -> тема jf_armor (16)");
-        assert_eq!(view.topics[1].1[0].sys_name, "k16", "k16 -> тема jf_weapons (1)");
+        assert_eq!(
+            view.topics[1].1[0].sys_name, "k16",
+            "k16 -> тема jf_weapons (1)"
+        );
     }
 
     /// unit_view, PerRecord: каждая запись сама тема, заголовок = имя из каталога.
