@@ -89,8 +89,11 @@ pub const MOVE_TAIL_SECONDS: f32 = 0.2;
 pub const LIMITS: &[&str] = &[
     "the gate's messages and sounds: use_permission decides exactly as sub_566F50 does, but its \
      five str_res lines go to the log (no HUD before M8) and events 0x30/0x31 are not played",
-    "when the 'already used' set is written: the original's writer is sub_56FE80 and its caller is \
-     unknown, so Doors::mark_used fires on a successful gate pass -- see its own doc",
+    "when the 'already used' set is written: the original's writer is sub_56FE80 and its single \
+     caller is sub_57A960 (the CLICK open path, [ДИЗ xref 2026-09-07]) -- script and blast doors \
+     are not remembered by the original's levels.dat at all; the port's session memory \
+     (logic::door_memory) also records script-opened doors, a NAMED divergence -- see \
+     KNOWN_DIVERGENCES",
     "the door's VISUAL half is fed but not yet drawn: KDR-97 tracks the phase (Door::phase_at, \
      sub_427EE0's linear advance) and the per-part key tracks are stored whole \
      (ObjectPlacement::anim, sampled by level::keyanim), and the scene pushes the sampled part \
@@ -101,9 +104,10 @@ pub const LIMITS: &[&str] = &[
     "phase_at covers only the a-to-b advance doors use: sub_427EE0's loop bit (+80 & 1, fmod \
      with start rebasing) and sub_426BD0's t==0 instant snap are not reproduced -- neither \
      occurs on any door track of the shipped corpus (two angular keys at most)",
-    "Entity::SetOpen (slot 4) as a SAVE channel is deliberately absent -- its only save-path \
-     caller is the save/load loop sub_57A810 and this port has no saves; the runtime script path \
-     (PoL::DoorAct) is reproduced by Doors::set_open",
+    "Entity::SetOpen (slot 4) as a SAVE channel is reproduced per-session since KDR-115: \
+     logic::door_memory keeps {door -> open} across level re-entries (the levels.dat loop is \
+     sub_57A810/sub_524280) and replays it through set_open after seal_all; what is still absent \
+     is the DISK half -- no saves exist in this port at all",
     "the open-path room-id guard in sub_437170 (the parsed .grid has no room id)",
     "the per-object 'a blast may not break this' bit (+401, from object data byte +24 & 0x80)",
 ];
