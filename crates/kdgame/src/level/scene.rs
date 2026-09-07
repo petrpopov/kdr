@@ -12867,20 +12867,20 @@ impl GameScene {
             return;
         }
         let wanted = crate::logic::facing::facing_from_heading(delta);
-        let (mp_reserve, threshold) = match self.unit_inv {
-            Some(unit_inv) => (
-                movepoints::turn_cost(placement.facing_degrees.to_radians(), wanted, &unit_inv),
-                unit_inv,
-            ),
-            None => return,
+        let Some(unit_inv) = self.unit_inv else {
+            return;
         };
+        // Нет `unit_inv.txt` — нет порога, значит и цены: разворот молча бесплатен,
+        // ровно как в [`Self::queue_rotation`].
+        let mp_reserve =
+            movepoints::turn_cost(placement.facing_degrees.to_radians(), wanted, &unit_inv);
         // Гейт МП из `sub_563D70`: `цена > МП && !sub_5C3800()` — вне боя разворот бесплатен.
         if self.combat_mode {
             let affordable = placement
                 .current_mp
                 .is_none_or(|mp| i64::from(mp) >= i64::from(mp_reserve));
             if !affordable {
-                    let message = self.strings.get("gf_no_mps").to_owned();
+                let message = self.strings.get("gf_no_mps").to_owned();
                 self.post_message(&message);
                 return;
             }
@@ -27143,17 +27143,6 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return false;
         };
-        if std::env::var_os("KDR_PROBE").is_some() {
-            for (number, body) in self.body_numbers().filter_map(|n| self.try_body(n).map(|b| (n, b))) {
-                eprintln!(
-                    "PROBE squad_carries scan: #{} {} team={:?} player_side={}",
-                    number,
-                    body.sys_name,
-                    body.team,
-                    squad::side_of(&body.team) == crate::logic::cursor_manager::TargetSide::Player
-                );
-            }
-        }
         crate::logic::bring::finder_ok(&checks, self.purse.amount(), |wanted| {
             self.body_numbers()
                 .filter_map(|number| self.try_body(number))

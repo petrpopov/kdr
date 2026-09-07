@@ -216,7 +216,11 @@ fn the_shipped_danger_points_match_the_numbers_given_to_the_owner() {
     assert_eq!(danger("player"), Some(0), "people.txt: player");
 
     let tech_danger = |name: &str| tables.tech.get(name).map(|row| row.danger_points);
-    assert_eq!(tech_danger("patrol_drone"), Some(5), "tech.txt: patrol_drone");
+    assert_eq!(
+        tech_danger("patrol_drone"),
+        Some(5),
+        "tech.txt: patrol_drone"
+    );
     assert_eq!(tech_danger("advert_bot"), Some(0), "tech.txt: advert_bot");
 }
 

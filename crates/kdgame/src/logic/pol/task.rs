@@ -571,10 +571,7 @@ impl Registry {
     /// parks on (impulse side; the gate re-read at the question is [`Registry::bring_claim_alive`]).
     pub(super) fn task_leaf_is_unsolved_bring(&self, id: TaskNodeId, kind: SignalKind) -> bool {
         kind == SignalKind::Talk
-            && matches!(
-                &self.task_nodes[id.index()].kind,
-                TaskKind::Bring { .. }
-            )
+            && matches!(&self.task_nodes[id.index()].kind, TaskKind::Bring { .. })
             && self.task_nodes[id.index()].internal() == TaskState::NotCompleted
     }
 
@@ -864,4 +861,3 @@ pub(super) struct SuspendedBring {
     /// The subscribers after the claim, in walk order — conditions and tasks both (⭐ KDR-123).
     pub remaining: Vec<BusLeaf>,
 }
-
