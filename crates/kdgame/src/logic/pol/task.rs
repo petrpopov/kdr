@@ -61,7 +61,7 @@
 //! | `talk(X)` | 181 | [`SignalKind::Talk`] keyed on `X` |
 //! | `dead(X)` | 48 | [`SignalKind::Kill`] and [`SignalKind::Dead`], keyed on `X` — `KillTask` tags TWO signals (`sub_627D70`) |
 //! | a multi-part field | 2 | its members, aggregated |
-//! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of [`Registry::task_signal`] — N5; recon `docs/audit/recon-bring-tract.md` |
+//! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of [`Registry::walk_bus`] — N5; recon `docs/audit/recon-bring-tract.md` |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
 //! | `kill(X)` as a TASK | 1 | ⚠️ **inert**, the argument is a FACTION, see [`TaskKind::KillFaction`] |
 //! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
@@ -415,7 +415,7 @@ impl Registry {
     /// ```
     ///
     /// The port has no separate signal object, so slot 11 is simply the `enabled` field this
-    /// function writes — [`Registry::task_signal`] reads it directly.
+    /// function writes — [`Registry::walk_bus`] reads it directly.
     pub fn task_set_enabled(&mut self, id: TaskNodeId, enabled: bool) {
         let published = {
             let node = &mut self.task_nodes[id.index()];
@@ -609,7 +609,7 @@ impl Registry {
     }
 
     /// ⭐ The give-tract claims: the `bring` handlers the original would have run on a talk
-    /// impulse, in walk order. Emitted by [`Registry::task_signal`] (and by
+    /// impulse, in walk order. Emitted by [`Registry::walk_bus`] (and by
     /// [`Registry::bring_resume_walk`] for the brings that follow a delivered one) and drained by
     /// the owner of the frame — `PolRuntime::talk` — because everything after the claim (the
     /// carried-item scan, the give question, the removal) is the world's half. ≙ the modal
@@ -709,14 +709,11 @@ impl Registry {
         if delivered {
             self.task_mark_completed(suspended.task);
         }
-        // Хвост обхода теперь СМЕШАННЫЙ (⭐ KDR-123): после парковой bring в порядке обхода
-        // могут стоять и условия, и задачи — оригинал продолжается по тем же подписчикам.
+        // Хвост обхода — ТОЛЬКО Task-листья того же (kind, key): слой условий walk_bus
+        // уже отработал при импульсе целиком (двойной pulse был бы ошибкой), так что
+        // мёртвой ветки Cond здесь нет — ревью KDR-123, 2026-09-07.
         let mut remaining = suspended.remaining.into_iter();
         while let Some(leaf) = remaining.next() {
-            if let BusLeaf::Cond(id) = leaf {
-                self.cond_pulse(id);
-                continue;
-            }
             let BusLeaf::Task(id) = leaf else {
                 continue;
             };

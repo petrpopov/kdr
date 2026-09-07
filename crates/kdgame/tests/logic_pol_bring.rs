@@ -199,7 +199,8 @@ quest bring_me =
 .
 ";
 
-/// Главный тест: «да» на вопрос выдачи закрывает квест тем же разговором, предмет уходит.
+/// Главный тест: «да» на вопрос выдачи ставит TaskDone; при обратном порядке шины сдача
+/// доигрывания — ОТДЕЛЬНЫМ разговором, который и доводит квест до Completed, предмет уходит.
 #[test]
 fn a_yes_solves_the_objective_and_the_hand_in_takes_its_own_talk() {
     let Some(mut scene) = level(CAMPAIGN) else {
@@ -500,8 +501,9 @@ quest bring_money =
 .
 ";
 
-/// «Да» на вопрос сдаёт РОВНО сумму набора: кошелёк 600 -> 100, квест тем же разговором
-/// доходит до Completed. Изъятие денег частичное (`sub_628CE0: sub_52BCE0() - N`).
+/// «Да» на вопрос сдаёт РОВНО сумму набора: кошелёк 600 -> 100; TaskDone — этим разговором,
+/// Completed — следующим (обратный порядок шины, KDR-123). Изъятие частичное
+/// (`sub_628CE0: sub_52BCE0() - N`).
 #[test]
 fn bring_money500_says_yes_and_the_purse_loses_exactly_the_set_amount() {
     let Some(mut scene) = level(SAMLEE_MONEY) else {
@@ -730,8 +732,9 @@ quest bring_case =
 
 /// ⭐ Живая проверка: настоящая кампания (все `Scripts/acts/*.act`) и настоящая карта
 /// `club_out`, где стоит mary (`Scripts/Spawn/club_out.txt:37`). Настоящий квест
-/// `crazy_mary_1 = bring(k52_normal,mary)` (`_mary.act`) закрывается тем же разговором
-/// после «да», предмет-набор уходит, `on success` раздаёт 1000 опыта.
+/// `crazy_mary_1 = bring(k52_normal,mary)` (`_mary.act`): «да» ставит TaskDone, Completed —
+/// следующим разговором (обратный порядок шины, KDR-123), предмет-набор уходит, `on success`
+/// раздаёт 1000 опыта.
 #[test]
 fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     let base = game_dir();
