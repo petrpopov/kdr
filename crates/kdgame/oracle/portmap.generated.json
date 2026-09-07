@@ -1775,7 +1775,7 @@
   {
    "rva_fn": "sub_40E580",
    "ours": "level::scene::SCATTERED_GROUND_LIFT",
-   "at": "crates/kdgame/src/level/scene.rs:28698",
+   "at": "crates/kdgame/src/level/scene.rs:28717",
    "role": "⭐ KDR-100: на сколько предмет посажен над землёй — `[0x682D40] = 0.1`",
    "verified": "none",
    "wired": true,
@@ -1963,7 +1963,7 @@
   {
    "rva_fn": "sub_40F1A0",
    "ours": "level::scene::enter_load_stage",
-   "at": "crates/kdgame/src/level/scene.rs:27522",
+   "at": "crates/kdgame/src/level/scene.rs:27541",
    "role": "Объявляет начало фазы загрузки: ОДНА запись в [`LevelTrace`] плюс толчок полосы на её левый",
    "verified": "none",
    "wired": true,
@@ -2040,7 +2040,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::scene::ScatteredLook",
-   "at": "crates/kdgame/src/level/scene.rs:28704",
+   "at": "crates/kdgame/src/level/scene.rs:28723",
    "role": "⭐ KDR-100: случайный облик одной лежащей вещи — поворот и масштаб из её",
    "verified": "none",
    "wired": true,
@@ -2051,7 +2051,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::scene::scattered_skin_path",
-   "at": "crates/kdgame/src/level/scene.rs:28721",
+   "at": "crates/kdgame/src/level/scene.rs:28740",
    "role": "Скин ЛЕЖАЩЕГО предмета по его табличной записи: `item_model` — ровно то поле",
    "verified": "none",
    "wired": true,
@@ -2084,7 +2084,7 @@
   {
    "rva_fn": "sub_40F4CE",
    "ours": "level::scene::WHAT_IS_SKIN_KEY",
-   "at": "crates/kdgame/src/level/scene.rs:28713",
+   "at": "crates/kdgame/src/level/scene.rs:28732",
    "role": "⭐ KDR-100: fallback-скин лежащего предмета — `What_is.skin`. У оригинала это второй",
    "verified": "none",
    "wired": true,
@@ -2095,7 +2095,7 @@
   {
    "rva_fn": "sub_40F4CE",
    "ours": "level::scene::resolve_scattered_kind",
-   "at": "crates/kdgame/src/level/scene.rs:28759",
+   "at": "crates/kdgame/src/level/scene.rs:28778",
    "role": "⭐ KDR-100: GPU-вход одного вида лежащего предмета — тот же конвейер, что у скинов тел",
    "verified": "none",
    "wired": true,
@@ -2106,7 +2106,7 @@
   {
    "rva_fn": "sub_40F4F9",
    "ours": "level::scene::WHAT_IS_SKIN_KEY",
-   "at": "crates/kdgame/src/level/scene.rs:28713",
+   "at": "crates/kdgame/src/level/scene.rs:28732",
    "role": "⭐ KDR-100: fallback-скин лежащего предмета — `What_is.skin`. У оригинала это второй",
    "verified": "none",
    "wired": true,
@@ -2117,7 +2117,7 @@
   {
    "rva_fn": "sub_40F4F9",
    "ours": "level::scene::resolve_scattered_kind",
-   "at": "crates/kdgame/src/level/scene.rs:28759",
+   "at": "crates/kdgame/src/level/scene.rs:28778",
    "role": "⭐ KDR-100: GPU-вход одного вида лежащего предмета — тот же конвейер, что у скинов тел",
    "verified": "none",
    "wired": true,
@@ -2128,7 +2128,7 @@
   {
    "rva_fn": "sub_40F4F9",
    "ours": "level::scene::scattered_skin_path",
-   "at": "crates/kdgame/src/level/scene.rs:28721",
+   "at": "crates/kdgame/src/level/scene.rs:28740",
    "role": "Скин ЛЕЖАЩЕГО предмета по его табличной записи: `item_model` — ровно то поле",
    "verified": "none",
    "wired": true,
@@ -2139,7 +2139,7 @@
   {
    "rva_fn": "sub_40F5C2",
    "ours": "level::scene::SCATTERED_GROUND_LIFT",
-   "at": "crates/kdgame/src/level/scene.rs:28698",
+   "at": "crates/kdgame/src/level/scene.rs:28717",
    "role": "⭐ KDR-100: на сколько предмет посажен над землёй — `[0x682D40] = 0.1`",
    "verified": "none",
    "wired": true,
@@ -2150,7 +2150,7 @@
   {
    "rva_fn": "sub_40F5DC",
    "ours": "level::scene::SCATTERED_ROTATION_DEGREES",
-   "at": "crates/kdgame/src/level/scene.rs:28694",
+   "at": "crates/kdgame/src/level/scene.rs:28713",
    "role": "⭐ KDR-100: случайный поворот лежащего предмета, градусы — `[0x682AC4] = 100.0`",
    "verified": "none",
    "wired": true,
@@ -2183,7 +2183,7 @@
   {
    "rva_fn": "sub_40F632",
    "ours": "level::scene::ScatteredLook",
-   "at": "crates/kdgame/src/level/scene.rs:28704",
+   "at": "crates/kdgame/src/level/scene.rs:28723",
    "role": "⭐ KDR-100: случайный облик одной лежащей вещи — поворот и масштаб из её",
    "verified": "none",
    "wired": true,
@@ -2405,7 +2405,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "level::scene::basis_bounds",
-   "at": "crates/kdgame/src/level/scene.rs:27669",
+   "at": "crates/kdgame/src/level/scene.rs:27688",
    "role": "The level's world-space AABB, expressed as the axis-aligned [`Obb3`] the camera framing uses.",
    "verified": "none",
    "wired": true,
@@ -2416,7 +2416,7 @@
   {
    "rva_fn": "sub_418890",
    "ours": "level::scene::project_basis_geometry",
-   "at": "crates/kdgame/src/level/scene.rs:27592",
+   "at": "crates/kdgame/src/level/scene.rs:27611",
    "role": "Projects the level's `general/basis` geometry into renderer-neutral pieces, one per",
    "verified": "none",
    "wired": true,
@@ -2680,7 +2680,7 @@
   {
    "rva_fn": "sub_41E330",
    "ours": "level::scene::GameScene::bus_drop_passengers",
-   "at": "crates/kdgame/src/level/scene.rs:32705",
+   "at": "crates/kdgame/src/level/scene.rs:32724",
    "role": "⭐ **`N2.3`: шов автобуса заполнен настоящей высадкой** — [`Self::drop_all_passengers`],",
    "verified": "none",
    "wired": true,
@@ -2713,7 +2713,7 @@
   {
    "rva_fn": "sub_41E660",
    "ours": "level::scene::undrawn_effect_systems",
-   "at": "crates/kdgame/src/level/scene.rs:28329",
+   "at": "crates/kdgame/src/level/scene.rs:28348",
    "role": "The systems still not reaching the screen, out of those [`HaloCollection`] could not resolve.",
    "verified": "test",
    "wired": true,
@@ -2769,7 +2769,7 @@
   {
    "rva_fn": "sub_41EF70",
    "ours": "level::scene::enter_load_stage",
-   "at": "crates/kdgame/src/level/scene.rs:27522",
+   "at": "crates/kdgame/src/level/scene.rs:27541",
    "role": "Объявляет начало фазы загрузки: ОДНА запись в [`LevelTrace`] плюс толчок полосы на её левый",
    "verified": "none",
    "wired": true,
@@ -3860,7 +3860,7 @@
   {
    "rva_fn": "sub_428090",
    "ours": "level::scene::project_placed_objects",
-   "at": "crates/kdgame/src/level/scene.rs:27546",
+   "at": "crates/kdgame/src/level/scene.rs:27565",
    "role": "Just the placed object instances, without the floor-basis repositories.",
    "verified": "none",
    "wired": true,
@@ -4370,7 +4370,7 @@
   {
    "rva_fn": "sub_43290E",
    "ours": "level::scene::project_placed_objects",
-   "at": "crates/kdgame/src/level/scene.rs:27546",
+   "at": "crates/kdgame/src/level/scene.rs:27565",
    "role": "Just the placed object instances, without the floor-basis repositories.",
    "verified": "none",
    "wired": true,
@@ -5515,7 +5515,7 @@
   {
    "rva_fn": "sub_43BF40",
    "ours": "level::scene::WHAT_IS_SKIN_KEY",
-   "at": "crates/kdgame/src/level/scene.rs:28713",
+   "at": "crates/kdgame/src/level/scene.rs:28732",
    "role": "⭐ KDR-100: fallback-скин лежащего предмета — `What_is.skin`. У оригинала это второй",
    "verified": "none",
    "wired": true,
@@ -6000,7 +6000,7 @@
   {
    "rva_fn": "sub_441FE4",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -6033,7 +6033,7 @@
   {
    "rva_fn": "sub_4423B0",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -6330,7 +6330,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene.rs:31604",
+   "at": "crates/kdgame/src/level/scene.rs:31623",
    "role": "Turns one placed [`Section::Vehicles`] body into a drawable [`PlacedCharacterInstance`],",
    "verified": "test",
    "wired": true,
@@ -6970,7 +6970,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:32190",
+   "at": "crates/kdgame/src/level/scene.rs:32209",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -7003,7 +7003,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene.rs:32190",
+   "at": "crates/kdgame/src/level/scene.rs:32209",
    "role": "How many clips one cell can contribute to a pool. Both of the original's clip-cell loaders",
    "verified": "test",
    "wired": true,
@@ -7014,7 +7014,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene.rs:32199",
+   "at": "crates/kdgame/src/level/scene.rs:32218",
    "role": "The shared body of [`resolve_action_pool`] and [`resolve_vehicle_idle_pools`]: load every clip",
    "verified": "test",
    "wired": true,
@@ -7025,7 +7025,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene.rs:32100",
+   "at": "crates/kdgame/src/level/scene.rs:32119",
    "role": "Both idle pools one placed VEHICLE needs, from its `species/vehicle.txt` row: `Stay`, with the",
    "verified": "none",
    "wired": true,
@@ -7180,7 +7180,7 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -7290,7 +7290,7 @@
   {
    "rva_fn": "sub_448B4E",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -7334,7 +7334,7 @@
   {
    "rva_fn": "sub_448C8F",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -7400,7 +7400,7 @@
   {
    "rva_fn": "sub_449280",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -7521,7 +7521,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::BodyPools",
-   "at": "crates/kdgame/src/level/scene.rs:31833",
+   "at": "crates/kdgame/src/level/scene.rs:31852",
    "role": "M5.9: both stance blocks' resolved pools for ONE placed body -- what",
    "verified": "none",
    "wired": true,
@@ -7532,7 +7532,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene.rs:29273",
+   "at": "crates/kdgame/src/level/scene.rs:29292",
    "role": "⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как",
    "verified": "none",
    "wired": true,
@@ -7653,7 +7653,7 @@
   {
    "rva_fn": "sub_449850",
    "ours": "level::scene::scattered_skin_path",
-   "at": "crates/kdgame/src/level/scene.rs:28721",
+   "at": "crates/kdgame/src/level/scene.rs:28740",
    "role": "Скин ЛЕЖАЩЕГО предмета по его табличной записи: `item_model` — ровно то поле",
    "verified": "none",
    "wired": true,
@@ -7862,7 +7862,7 @@
   {
    "rva_fn": "sub_44A035",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -7873,7 +7873,7 @@
   {
    "rva_fn": "sub_44A03C",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -7983,7 +7983,7 @@
   {
    "rva_fn": "sub_44A10E",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -8027,7 +8027,7 @@
   {
    "rva_fn": "sub_44A11C",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -8159,7 +8159,7 @@
   {
    "rva_fn": "sub_44E1C0",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -8622,7 +8622,7 @@
   {
    "rva_fn": "sub_455933",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -9032,7 +9032,7 @@
   {
    "rva_fn": "sub_45C260",
    "ours": "logic::handbook::Unit",
-   "at": "crates/kdgame/src/logic/handbook.rs:306",
+   "at": "crates/kdgame/src/logic/handbook.rs:302",
    "role": "Юнит вкладки `database` ≙ `JournalDetail::*Unit1`: фильтр итератора (слот 9), темы",
    "verified": "none",
    "wired": true,
@@ -9990,7 +9990,7 @@
   {
    "rva_fn": "sub_4647A0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -10100,7 +10100,7 @@
   {
    "rva_fn": "sub_464BA0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -11101,7 +11101,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::scene::load_portraits",
-   "at": "crates/kdgame/src/level/scene.rs:27882",
+   "at": "crates/kdgame/src/level/scene.rs:27901",
    "role": "Portraits the person monitors will need on this level.",
    "verified": "none",
    "wired": true,
@@ -11916,7 +11916,7 @@
   {
    "rva_fn": "sub_470370",
    "ours": "logic::handbook::UNITS",
-   "at": "crates/kdgame/src/logic/handbook.rs:323",
+   "at": "crates/kdgame/src/logic/handbook.rs:319",
    "role": "Порядок юнитов — порядок кнопок на листе (`sub_470370` перебирает `this+112` шагом 8,",
    "verified": "test",
    "wired": true,
@@ -16593,7 +16593,7 @@
   {
    "rva_fn": "sub_48B4D0",
    "ours": "level::scene::load_interface",
-   "at": "crates/kdgame/src/level/scene.rs:27713",
+   "at": "crates/kdgame/src/level/scene.rs:27732",
    "role": "M8.4 ≙ `WidgetFactory::Load(\"GameScreen\")` (`sub_48B4D0`) plus the picture and font loads the",
    "verified": "none",
    "wired": true,
@@ -17011,7 +17011,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:34197",
+   "at": "crates/kdgame/src/level/scene.rs:34216",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -17034,7 +17034,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:34197",
+   "at": "crates/kdgame/src/level/scene.rs:34216",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -17045,7 +17045,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:34197",
+   "at": "crates/kdgame/src/level/scene.rs:34216",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -17068,7 +17068,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:34197",
+   "at": "crates/kdgame/src/level/scene.rs:34216",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -17091,7 +17091,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene.rs:34197",
+   "at": "crates/kdgame/src/level/scene.rs:34216",
    "role": "⭐ Блок B: системный курсор прячется, когда игра рисует свой. С 2026-08-15 он ещё и",
    "verified": "test",
    "wired": true,
@@ -23732,7 +23732,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "level::scene::SCATTERED_ROTATION_DEGREES",
-   "at": "crates/kdgame/src/level/scene.rs:28694",
+   "at": "crates/kdgame/src/level/scene.rs:28713",
    "role": "⭐ KDR-100: случайный поворот лежащего предмета, градусы — `[0x682AC4] = 100.0`",
    "verified": "none",
    "wired": true,
@@ -24371,7 +24371,7 @@
   {
    "rva_fn": "sub_50BA00",
    "ours": "level::scene::erase_robots",
-   "at": "crates/kdgame/src/level/scene.rs:29446",
+   "at": "crates/kdgame/src/level/scene.rs:29465",
    "role": "⭐ **Шаг 5 захода: снос роботов** ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF,",
    "verified": "none",
    "wired": true,
@@ -24382,7 +24382,7 @@
   {
    "rva_fn": "sub_50BA00",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -24461,7 +24461,7 @@
   {
    "rva_fn": "sub_50C4C0",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -24934,7 +24934,7 @@
   {
    "rva_fn": "sub_50E530",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -24945,7 +24945,7 @@
   {
    "rva_fn": "sub_50E530",
    "ours": "logic::handbook::Handbook::new",
-   "at": "crates/kdgame/src/logic/handbook.rs:216",
+   "at": "crates/kdgame/src/logic/handbook.rs:212",
    "role": "Пустой реестр — состояние новой игры (`sub_50E530`/`sub_510110` сносят все три).",
    "verified": "gold",
    "wired": true,
@@ -25551,7 +25551,7 @@
   {
    "rva_fn": "sub_50F780",
    "ours": "level::scene::BUS_LOG_DEPTH",
-   "at": "crates/kdgame/src/level/scene.rs:28857",
+   "at": "crates/kdgame/src/level/scene.rs:28876",
    "role": "Сколько последних доставок держит шов наблюдения [`GameScene::bus_log`].",
    "verified": "none",
    "wired": true,
@@ -25650,7 +25650,7 @@
   {
    "rva_fn": "sub_50FD40",
    "ours": "logic::handbook::Archive::clear",
-   "at": "crates/kdgame/src/logic/handbook.rs:200",
+   "at": "crates/kdgame/src/logic/handbook.rs:196",
    "role": "≙ `sub_50FD40` (новая игра): снести всё.",
    "verified": "test",
    "wired": true,
@@ -25661,7 +25661,7 @@
   {
    "rva_fn": "sub_50FD40",
    "ours": "logic::handbook::Handbook::clear",
-   "at": "crates/kdgame/src/logic/handbook.rs:255",
+   "at": "crates/kdgame/src/logic/handbook.rs:251",
    "role": "≙ `sub_50FD40` ×3 — новая игра.",
    "verified": "test",
    "wired": true,
@@ -25705,7 +25705,7 @@
   {
    "rva_fn": "sub_510110",
    "ours": "logic::handbook::Handbook::new",
-   "at": "crates/kdgame/src/logic/handbook.rs:216",
+   "at": "crates/kdgame/src/logic/handbook.rs:212",
    "role": "Пустой реестр — состояние новой игры (`sub_50E530`/`sub_510110` сносят все три).",
    "verified": "gold",
    "wired": true,
@@ -25884,7 +25884,7 @@
   {
    "rva_fn": "sub_5107C0",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -25895,7 +25895,7 @@
   {
    "rva_fn": "sub_5107C0",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -25983,7 +25983,7 @@
   {
    "rva_fn": "sub_51096F",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -26104,7 +26104,7 @@
   {
    "rva_fn": "sub_5109F6",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -26148,7 +26148,7 @@
   {
    "rva_fn": "sub_510AE0",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -27787,7 +27787,7 @@
   {
    "rva_fn": "sub_514DF0",
    "ours": "logic::handbook::ForceEntry",
-   "at": "crates/kdgame/src/logic/handbook.rs:406",
+   "at": "crates/kdgame/src/logic/handbook.rs:402",
    "role": "Строка таблицы `forces.txt` + оверлей `locale2` — то, чем фабрика `ForceInfo`",
    "verified": "none",
    "wired": true,
@@ -28172,7 +28172,7 @@
   {
    "rva_fn": "sub_515A20",
    "ours": "level::scene::Body",
-   "at": "crates/kdgame/src/level/scene.rs:29016",
+   "at": "crates/kdgame/src/level/scene.rs:29035",
    "role": "⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**",
    "verified": "test",
    "wired": true,
@@ -28216,7 +28216,7 @@
   {
    "rva_fn": "sub_515A23",
    "ours": "level::scene::Body",
-   "at": "crates/kdgame/src/level/scene.rs:29016",
+   "at": "crates/kdgame/src/level/scene.rs:29035",
    "role": "⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**",
    "verified": "test",
    "wired": true,
@@ -28601,7 +28601,7 @@
   {
    "rva_fn": "sub_515EE0",
    "ours": "level::scene::Body::carrier",
-   "at": "crates/kdgame/src/level/scene.rs:29110",
+   "at": "crates/kdgame/src/level/scene.rs:29129",
    "role": "⭐ `N2` ≙ `sub_515EE0`: в ком это тело сидит.",
    "verified": "test",
    "wired": true,
@@ -28722,7 +28722,7 @@
   {
    "rva_fn": "sub_515EF0",
    "ours": "level::scene::Body::crew_count",
-   "at": "crates/kdgame/src/level/scene.rs:29117",
+   "at": "crates/kdgame/src/level/scene.rs:29136",
    "role": "⭐ `N2` ≙ `sub_515EF0`: сколько сейчас в экипаже. Ноль и у носителя без стратегии",
    "verified": "none",
    "wired": true,
@@ -28766,7 +28766,7 @@
   {
    "rva_fn": "sub_515F02",
    "ours": "level::scene::Body::crew_count",
-   "at": "crates/kdgame/src/level/scene.rs:29117",
+   "at": "crates/kdgame/src/level/scene.rs:29136",
    "role": "⭐ `N2` ≙ `sub_515EF0`: сколько сейчас в экипаже. Ноль и у носителя без стратегии",
    "verified": "none",
    "wired": true,
@@ -29845,7 +29845,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:32498",
+   "at": "crates/kdgame/src/level/scene.rs:32517",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -30109,7 +30109,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_has_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:32529",
+   "at": "crates/kdgame/src/level/scene.rs:32548",
    "role": "`sub_516A10(character, 1)` alone -- a weapon in the hands, loaded or not.",
    "verified": "test",
    "wired": true,
@@ -30120,7 +30120,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::GameScene::civilian_loaded_weapon",
-   "at": "crates/kdgame/src/level/scene.rs:32522",
+   "at": "crates/kdgame/src/level/scene.rs:32541",
    "role": "`sub_516A10(character, 1)` **with a non-empty stack** -- a weapon that can actually fire.",
    "verified": "test",
    "wired": true,
@@ -30527,7 +30527,7 @@
   {
    "rva_fn": "sub_516AC0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:32602",
+   "at": "crates/kdgame/src/level/scene.rs:32621",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -30758,7 +30758,7 @@
   {
    "rva_fn": "sub_516E90",
    "ours": "level::scene::seat_bodies",
-   "at": "crates/kdgame/src/level/scene.rs:29584",
+   "at": "crates/kdgame/src/level/scene.rs:29603",
    "role": "⭐ Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности.",
    "verified": "none",
    "wired": true,
@@ -31088,7 +31088,7 @@
   {
    "rva_fn": "sub_516F38",
    "ours": "level::scene::Body",
-   "at": "crates/kdgame/src/level/scene.rs:29016",
+   "at": "crates/kdgame/src/level/scene.rs:29035",
    "role": "⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**",
    "verified": "test",
    "wired": true,
@@ -31099,7 +31099,7 @@
   {
    "rva_fn": "sub_516F38",
    "ours": "level::scene::seat_bodies",
-   "at": "crates/kdgame/src/level/scene.rs:29584",
+   "at": "crates/kdgame/src/level/scene.rs:29603",
    "role": "⭐ Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности.",
    "verified": "none",
    "wired": true,
@@ -31363,7 +31363,7 @@
   {
    "rva_fn": "sub_517300",
    "ours": "level::scene::erase_robots",
-   "at": "crates/kdgame/src/level/scene.rs:29446",
+   "at": "crates/kdgame/src/level/scene.rs:29465",
    "role": "⭐ **Шаг 5 захода: снос роботов** ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF,",
    "verified": "none",
    "wired": true,
@@ -31374,7 +31374,7 @@
   {
    "rva_fn": "sub_517300",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -31946,7 +31946,7 @@
   {
    "rva_fn": "sub_518C04",
    "ours": "level::scene::Body",
-   "at": "crates/kdgame/src/level/scene.rs:29016",
+   "at": "crates/kdgame/src/level/scene.rs:29035",
    "role": "⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**",
    "verified": "test",
    "wired": true,
@@ -32133,7 +32133,7 @@
   {
    "rva_fn": "sub_518C5B",
    "ours": "level::scene::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene.rs:29273",
+   "at": "crates/kdgame/src/level/scene.rs:29292",
    "role": "⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как",
    "verified": "none",
    "wired": true,
@@ -32166,7 +32166,7 @@
   {
    "rva_fn": "sub_518C63",
    "ours": "level::scene::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene.rs:29273",
+   "at": "crates/kdgame/src/level/scene.rs:29292",
    "role": "⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как",
    "verified": "none",
    "wired": true,
@@ -32551,7 +32551,7 @@
   {
    "rva_fn": "sub_518FB0",
    "ours": "logic::handbook::ForceEntry",
-   "at": "crates/kdgame/src/logic/handbook.rs:406",
+   "at": "crates/kdgame/src/logic/handbook.rs:402",
    "role": "Строка таблицы `forces.txt` + оверлей `locale2` — то, чем фабрика `ForceInfo`",
    "verified": "none",
    "wired": true,
@@ -32672,7 +32672,7 @@
   {
    "rva_fn": "sub_51F590",
    "ours": "level::scene::Body",
-   "at": "crates/kdgame/src/level/scene.rs:29016",
+   "at": "crates/kdgame/src/level/scene.rs:29035",
    "role": "⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**",
    "verified": "test",
    "wired": true,
@@ -32837,7 +32837,7 @@
   {
    "rva_fn": "sub_51F5C2",
    "ours": "level::scene::Body",
-   "at": "crates/kdgame/src/level/scene.rs:29016",
+   "at": "crates/kdgame/src/level/scene.rs:29035",
    "role": "⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**",
    "verified": "test",
    "wired": true,
@@ -32969,7 +32969,7 @@
   {
    "rva_fn": "sub_51F5CD",
    "ours": "level::scene::Body",
-   "at": "crates/kdgame/src/level/scene.rs:29016",
+   "at": "crates/kdgame/src/level/scene.rs:29035",
    "role": "⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**",
    "verified": "test",
    "wired": true,
@@ -35236,7 +35236,7 @@
   {
    "rva_fn": "sub_5230E0",
    "ours": "level::scene::load_string_table",
-   "at": "crates/kdgame/src/level/scene.rs:27693",
+   "at": "crates/kdgame/src/level/scene.rs:27712",
    "role": "M8.3: `Scripts/Logic/str_res.txt`, the text every message key resolves through.",
    "verified": "none",
    "wired": true,
@@ -37074,7 +37074,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "level::scene::ShotFormula",
-   "at": "crates/kdgame/src/level/scene.rs:29845",
+   "at": "crates/kdgame/src/level/scene.rs:29864",
    "role": "The three data-driven terms a shot's formula reads, resolved off the shooter's own records.",
    "verified": "none",
    "wired": true,
@@ -37207,7 +37207,7 @@
   {
    "rva_fn": "sub_527985",
    "ours": "level::scene::ShotFormula",
-   "at": "crates/kdgame/src/level/scene.rs:29845",
+   "at": "crates/kdgame/src/level/scene.rs:29864",
    "role": "The three data-driven terms a shot's formula reads, resolved off the shooter's own records.",
    "verified": "none",
    "wired": true,
@@ -37724,7 +37724,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::shot_formula",
-   "at": "crates/kdgame/src/level/scene.rs:29855",
+   "at": "crates/kdgame/src/level/scene.rs:29874",
    "role": "Resolves [`ShotFormula`] off the weapon and the loaded cartridge.",
    "verified": "test",
    "wired": true,
@@ -41805,7 +41805,7 @@
   {
    "rva_fn": "sub_537C50",
    "ours": "level::scene::scattered_skin_path",
-   "at": "crates/kdgame/src/level/scene.rs:28721",
+   "at": "crates/kdgame/src/level/scene.rs:28740",
    "role": "Скин ЛЕЖАЩЕГО предмета по его табличной записи: `item_model` — ровно то поле",
    "verified": "none",
    "wired": true,
@@ -42741,7 +42741,7 @@
   {
    "rva_fn": "sub_53D664",
    "ours": "logic::handbook::info_slot",
-   "at": "crates/kdgame/src/logic/handbook.rs:265",
+   "at": "crates/kdgame/src/logic/handbook.rs:261",
    "role": "Архив + маска для вида `info(...)`. ≙ таблица переходов `0x53D664` ([`Side`] — какой слот",
    "verified": "test",
    "wired": true,
@@ -42840,7 +42840,7 @@
   {
    "rva_fn": "sub_53DE10",
    "ours": "level::scene::ShotFormula",
-   "at": "crates/kdgame/src/level/scene.rs:29845",
+   "at": "crates/kdgame/src/level/scene.rs:29864",
    "role": "The three data-driven terms a shot's formula reads, resolved off the shooter's own records.",
    "verified": "none",
    "wired": true,
@@ -42939,7 +42939,7 @@
   {
    "rva_fn": "sub_53F8A0",
    "ours": "level::scene::Body",
-   "at": "crates/kdgame/src/level/scene.rs:29016",
+   "at": "crates/kdgame/src/level/scene.rs:29035",
    "role": "⭐ **`R4a2`: ТЕЛО ЦЕЛИКОМ — это нагрузка записи реестра, и второго хозяина у него нет.**",
    "verified": "test",
    "wired": true,
@@ -43566,7 +43566,7 @@
   {
    "rva_fn": "sub_545F70",
    "ours": "level::scene::GameScene::civilian_set_gait",
-   "at": "crates/kdgame/src/level/scene.rs:32546",
+   "at": "crates/kdgame/src/level/scene.rs:32565",
    "role": "`sub_545F70(entity->graphHuman(), 1 | 2)` -- a frightened civilian runs, and stops running",
    "verified": "test",
    "wired": true,
@@ -43753,7 +43753,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "level::scene::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene.rs:31854",
+   "at": "crates/kdgame/src/level/scene.rs:31873",
    "role": "⭐ `R7`: какой из трёх блоков играет тело в этой стойке.",
    "verified": "test",
    "wired": true,
@@ -43940,7 +43940,7 @@
   {
    "rva_fn": "sub_546024",
    "ours": "level::scene::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene.rs:31854",
+   "at": "crates/kdgame/src/level/scene.rs:31873",
    "role": "⭐ `R7`: какой из трёх блоков играет тело в этой стойке.",
    "verified": "test",
    "wired": true,
@@ -43962,7 +43962,7 @@
   {
    "rva_fn": "sub_546032",
    "ours": "level::scene::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene.rs:31854",
+   "at": "crates/kdgame/src/level/scene.rs:31873",
    "role": "⭐ `R7`: какой из трёх блоков играет тело в этой стойке.",
    "verified": "test",
    "wired": true,
@@ -44821,7 +44821,7 @@
   {
    "rva_fn": "sub_547CC0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -44865,7 +44865,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene.rs:29273",
+   "at": "crates/kdgame/src/level/scene.rs:29292",
    "role": "⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как",
    "verified": "none",
    "wired": true,
@@ -44920,7 +44920,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -45493,7 +45493,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -45504,7 +45504,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::seat_bodies",
-   "at": "crates/kdgame/src/level/scene.rs:29584",
+   "at": "crates/kdgame/src/level/scene.rs:29603",
    "role": "⭐ Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности.",
    "verified": "none",
    "wired": true,
@@ -45955,7 +45955,7 @@
   {
    "rva_fn": "sub_54A140",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -46164,7 +46164,7 @@
   {
    "rva_fn": "sub_54AA10",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -46406,7 +46406,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -46417,7 +46417,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "level::scene::seat_bodies",
-   "at": "crates/kdgame/src/level/scene.rs:29584",
+   "at": "crates/kdgame/src/level/scene.rs:29603",
    "role": "⭐ Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности.",
    "verified": "none",
    "wired": true,
@@ -47067,7 +47067,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -47122,7 +47122,7 @@
   {
    "rva_fn": "sub_54E267",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -47133,7 +47133,7 @@
   {
    "rva_fn": "sub_54E267",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -47155,7 +47155,7 @@
   {
    "rva_fn": "sub_54E294",
    "ours": "level::scene::ScriptedSpawn",
-   "at": "crates/kdgame/src/level/scene.rs:29991",
+   "at": "crates/kdgame/src/level/scene.rs:30010",
    "role": "Resolves the level's whole population (M4.6): every body `crate::logic::spawn_runtime::populate`",
    "verified": "none",
    "wired": true,
@@ -47166,7 +47166,7 @@
   {
    "rva_fn": "sub_54E294",
    "ours": "level::scene::level_enter_sweep",
-   "at": "crates/kdgame/src/level/scene.rs:29382",
+   "at": "crates/kdgame/src/level/scene.rs:29401",
    "role": "⭐ **`R8`: сносы ЗАХОДА НА КАРТУ** — обработчик события 1 спавна, `UsualLevelEnter`",
    "verified": "none",
    "wired": true,
@@ -47937,7 +47937,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -50195,7 +50195,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:32624",
+   "at": "crates/kdgame/src/level/scene.rs:32643",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -50679,7 +50679,7 @@
   {
    "rva_fn": "sub_55CAA0",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:32665",
+   "at": "crates/kdgame/src/level/scene.rs:32684",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -50789,7 +50789,7 @@
   {
    "rva_fn": "sub_55CC20",
    "ours": "level::scene::GameScene::bot_approach_cell",
-   "at": "crates/kdgame/src/level/scene.rs:32665",
+   "at": "crates/kdgame/src/level/scene.rs:32684",
    "role": "`sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.",
    "verified": "test",
    "wired": true,
@@ -51086,7 +51086,7 @@
   {
    "rva_fn": "sub_55D7B0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -52286,7 +52286,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:32537",
+   "at": "crates/kdgame/src/level/scene.rs:32556",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -53497,7 +53497,7 @@
   {
    "rva_fn": "sub_56A420",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -53651,7 +53651,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -53783,7 +53783,7 @@
   {
    "rva_fn": "sub_56B270",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -53904,7 +53904,7 @@
   {
    "rva_fn": "sub_56B780",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -53937,7 +53937,7 @@
   {
    "rva_fn": "sub_56B830",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -53970,7 +53970,7 @@
   {
    "rva_fn": "sub_56B990",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -55367,7 +55367,7 @@
   {
    "rva_fn": "sub_56EFF0",
    "ours": "level::scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene.rs:33124",
+   "at": "crates/kdgame/src/level/scene.rs:33143",
    "role": "⭐ F5 — **the original's whole keyboard, in one table**, recovered by disassembling",
    "verified": "test",
    "wired": true,
@@ -58724,7 +58724,7 @@
   {
    "rva_fn": "sub_57CBF0",
    "ours": "logic::handbook::Handbook::add_info",
-   "at": "crates/kdgame/src/logic/handbook.rs:245",
+   "at": "crates/kdgame/src/logic/handbook.rs:241",
    "role": "≙ акцепторы `ThingsGiver`/`HandbookAcceptor`: положить запись `info(...)` в свой архив.",
    "verified": "test",
    "wired": true,
@@ -60275,7 +60275,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::alight_the_squad_from_carriers",
-   "at": "crates/kdgame/src/level/scene.rs:29422",
+   "at": "crates/kdgame/src/level/scene.rs:29441",
    "role": "⭐ **Шаг 4 захода: высадить отряд из техники** — обход `(0x100, 4, 0x3B0000)`, каждой записи с",
    "verified": "none",
    "wired": true,
@@ -60286,7 +60286,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60352,7 +60352,7 @@
   {
    "rva_fn": "sub_5814E6",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60396,7 +60396,7 @@
   {
    "rva_fn": "sub_5814FA",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60440,7 +60440,7 @@
   {
    "rva_fn": "sub_581520",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60451,7 +60451,7 @@
   {
    "rva_fn": "sub_58152C",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60462,7 +60462,7 @@
   {
    "rva_fn": "sub_581531",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60495,7 +60495,7 @@
   {
    "rva_fn": "sub_58153F",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60605,7 +60605,7 @@
   {
    "rva_fn": "sub_5815DC",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60627,7 +60627,7 @@
   {
    "rva_fn": "sub_58160D",
    "ours": "level::scene::unboard_state",
-   "at": "crates/kdgame/src/level/scene.rs:29473",
+   "at": "crates/kdgame/src/level/scene.rs:29492",
    "role": "⭐ **Состояние отцепления пассажира от носителя** — общая половина живой высадки",
    "verified": "none",
    "wired": true,
@@ -60638,7 +60638,7 @@
   {
    "rva_fn": "sub_5816E0",
    "ours": "level::scene::Body::driver",
-   "at": "crates/kdgame/src/level/scene.rs:29125",
+   "at": "crates/kdgame/src/level/scene.rs:29144",
    "role": "⭐ `N2` ≙ слот 8 `sub_5816E0`: кто за рулём.",
    "verified": "test",
    "wired": true,
@@ -61485,7 +61485,7 @@
   {
    "rva_fn": "sub_5822C6",
    "ours": "level::scene::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene.rs:29273",
+   "at": "crates/kdgame/src/level/scene.rs:29292",
    "role": "⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как",
    "verified": "none",
    "wired": true,
@@ -61507,7 +61507,7 @@
   {
    "rva_fn": "sub_58238B",
    "ours": "level::scene::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene.rs:29273",
+   "at": "crates/kdgame/src/level/scene.rs:29292",
    "role": "⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как",
    "verified": "none",
    "wired": true,
@@ -61540,7 +61540,7 @@
   {
    "rva_fn": "sub_5823B0",
    "ours": "level::scene::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene.rs:29273",
+   "at": "crates/kdgame/src/level/scene.rs:29292",
    "role": "⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как",
    "verified": "none",
    "wired": true,
@@ -61617,7 +61617,7 @@
   {
    "rva_fn": "sub_5823B9",
    "ours": "level::scene::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene.rs:29273",
+   "at": "crates/kdgame/src/level/scene.rs:29292",
    "role": "⭐ **`R4b`: показ трупа — ровно то, что порт обязан помнить о погибшем теле после того, как",
    "verified": "none",
    "wired": true,
@@ -62046,7 +62046,7 @@
   {
    "rva_fn": "sub_5834E0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:32731",
+   "at": "crates/kdgame/src/level/scene.rs:32750",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -62321,7 +62321,7 @@
   {
    "rva_fn": "sub_584750",
    "ours": "level::scene::ShotFormula",
-   "at": "crates/kdgame/src/level/scene.rs:29845",
+   "at": "crates/kdgame/src/level/scene.rs:29864",
    "role": "The three data-driven terms a shot's formula reads, resolved off the shooter's own records.",
    "verified": "none",
    "wired": true,
@@ -63577,7 +63577,7 @@
   {
    "rva_fn": "sub_592060",
    "ours": "logic::handbook::HandbookCatalog::stat_rows",
-   "at": "crates/kdgame/src/logic/handbook.rs:577",
+   "at": "crates/kdgame/src/logic/handbook.rs:573",
    "role": "Двухколоночная карточка: пары «ключ подписи в `str_res` → значение» для `people` и",
    "verified": "none",
    "wired": true,
@@ -63588,7 +63588,7 @@
   {
    "rva_fn": "sub_592140",
    "ours": "logic::handbook::HandbookCatalog::stat_rows",
-   "at": "crates/kdgame/src/logic/handbook.rs:577",
+   "at": "crates/kdgame/src/logic/handbook.rs:573",
    "role": "Двухколоночная карточка: пары «ключ подписи в `str_res` → значение» для `people` и",
    "verified": "none",
    "wired": true,
@@ -63599,7 +63599,7 @@
   {
    "rva_fn": "sub_5926E0",
    "ours": "logic::handbook::HandbookCatalog::stat_rows",
-   "at": "crates/kdgame/src/logic/handbook.rs:577",
+   "at": "crates/kdgame/src/logic/handbook.rs:573",
    "role": "Двухколоночная карточка: пары «ключ подписи в `str_res` → значение» для `people` и",
    "verified": "none",
    "wired": true,
@@ -63621,7 +63621,7 @@
   {
    "rva_fn": "sub_5937B0",
    "ours": "logic::handbook::UnitView",
-   "at": "crates/kdgame/src/logic/handbook.rs:638",
+   "at": "crates/kdgame/src/logic/handbook.rs:634",
    "role": "Что показывает вкладка `database` для одного юнита — снапшот для экрана, собранный из",
    "verified": "none",
    "wired": true,
@@ -63676,7 +63676,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32849",
+   "at": "crates/kdgame/src/level/scene.rs:32868",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -63698,7 +63698,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:32767",
+   "at": "crates/kdgame/src/level/scene.rs:32786",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -63709,7 +63709,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:32861",
+   "at": "crates/kdgame/src/level/scene.rs:32880",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -63809,7 +63809,7 @@
   {
    "rva_fn": "sub_597BA0",
    "ours": "level::scene::GameScene::civilian_weapon_nearby",
-   "at": "crates/kdgame/src/level/scene.rs:32510",
+   "at": "crates/kdgame/src/level/scene.rs:32529",
    "role": "`sub_597BA0` -- \"is there a type-8 (mode 1) item to be had\".",
    "verified": "test",
    "wired": true,
@@ -63930,7 +63930,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "level::scene::GameScene::bot_home_cell",
-   "at": "crates/kdgame/src/level/scene.rs:32714",
+   "at": "crates/kdgame/src/level/scene.rs:32733",
    "role": "`sub_598390`'s home cell: where the trading bot was placed.",
    "verified": "test",
    "wired": true,
@@ -64062,7 +64062,7 @@
   {
    "rva_fn": "sub_598770",
    "ours": "level::scene::GameScene::bus_drop_passengers",
-   "at": "crates/kdgame/src/level/scene.rs:32705",
+   "at": "crates/kdgame/src/level/scene.rs:32724",
    "role": "⭐ **`N2.3`: шов автобуса заполнен настоящей высадкой** — [`Self::drop_all_passengers`],",
    "verified": "none",
    "wired": true,
@@ -64691,7 +64691,7 @@
   {
    "rva_fn": "sub_599EA0",
    "ours": "level::scene::GameScene::civilian_reload",
-   "at": "crates/kdgame/src/level/scene.rs:32537",
+   "at": "crates/kdgame/src/level/scene.rs:32556",
    "role": "`sub_599EA0`'s own-container reload -- the same [`Self::reload_body`] the player's own key",
    "verified": "test",
    "wired": true,
@@ -65252,7 +65252,7 @@
   {
    "rva_fn": "sub_59B200",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:32685",
+   "at": "crates/kdgame/src/level/scene.rs:32704",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -65285,7 +65285,7 @@
   {
    "rva_fn": "sub_59B328",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:32685",
+   "at": "crates/kdgame/src/level/scene.rs:32704",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -65409,7 +65409,7 @@
   {
    "rva_fn": "sub_59C6C0",
    "ours": "level::scene::GameScene::force_shock",
-   "at": "crates/kdgame/src/level/scene.rs:32731",
+   "at": "crates/kdgame/src/level/scene.rs:32750",
    "role": "`*(byte)(entity->slot5() + 36) = 1` -- force this body's panic selector to `shock`.",
    "verified": "test",
    "wired": true,
@@ -66014,7 +66014,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32849",
+   "at": "crates/kdgame/src/level/scene.rs:32868",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -66102,7 +66102,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::GameScene::forget_being_shot_at",
-   "at": "crates/kdgame/src/level/scene.rs:32836",
+   "at": "crates/kdgame/src/level/scene.rs:32855",
    "role": "M11: `sub_5A44A0`'s state gate. The engine never RAISES the shot-at flag while the node sits",
    "verified": "test",
    "wired": true,
@@ -66124,7 +66124,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32857",
+   "at": "crates/kdgame/src/level/scene.rs:32876",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -66135,7 +66135,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::distance3",
-   "at": "crates/kdgame/src/level/scene.rs:32861",
+   "at": "crates/kdgame/src/level/scene.rs:32880",
    "role": "Plain 3-D distance between two world points, which is what both radii above are measured in",
    "verified": "test",
    "wired": true,
@@ -66179,7 +66179,7 @@
   {
    "rva_fn": "sub_5A4511",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32857",
+   "at": "crates/kdgame/src/level/scene.rs:32876",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -66190,7 +66190,7 @@
   {
    "rva_fn": "sub_5A451C",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32857",
+   "at": "crates/kdgame/src/level/scene.rs:32876",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -66201,7 +66201,7 @@
   {
    "rva_fn": "sub_5A451F",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32857",
+   "at": "crates/kdgame/src/level/scene.rs:32876",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -66300,7 +66300,7 @@
   {
    "rva_fn": "sub_5A5000",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:32821",
+   "at": "crates/kdgame/src/level/scene.rs:32840",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -66388,7 +66388,7 @@
   {
    "rva_fn": "sub_5A5230",
    "ours": "level::scene::GameScene::take_pursuit_trigger",
-   "at": "crates/kdgame/src/level/scene.rs:32821",
+   "at": "crates/kdgame/src/level/scene.rs:32840",
    "role": "M11: the tail of `sub_5A5230` (`ShotAt`) and `sub_5A5000` (`Reported`) -- hand the node the",
    "verified": "test",
    "wired": true,
@@ -66476,7 +66476,7 @@
   {
    "rva_fn": "sub_5A5460",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:32767",
+   "at": "crates/kdgame/src/level/scene.rs:32786",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -66641,7 +66641,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32849",
+   "at": "crates/kdgame/src/level/scene.rs:32868",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -66652,7 +66652,7 @@
   {
    "rva_fn": "sub_5A67DA",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:32767",
+   "at": "crates/kdgame/src/level/scene.rs:32786",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -68152,7 +68152,7 @@
   {
    "rva_fn": "sub_5AE170",
    "ours": "level::scene::GameScene::civilian_turn",
-   "at": "crates/kdgame/src/level/scene.rs:32484",
+   "at": "crates/kdgame/src/level/scene.rs:32503",
    "role": "`sub_5AE170(body, facing, 3)` -- mask `3`, so bit `0` is set and the turn IS billed, unlike",
    "verified": "test",
    "wired": true,
@@ -69011,7 +69011,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::GameScene::civilian_wander_budget",
-   "at": "crates/kdgame/src/level/scene.rs:32498",
+   "at": "crates/kdgame/src/level/scene.rs:32517",
    "role": "⚠️ The same decision for `sub_5B23E0(sub_516680(character))`, which is a DIFFERENT accessor",
    "verified": "test",
    "wired": true,
@@ -70133,7 +70133,7 @@
   {
    "rva_fn": "sub_5B4CB0",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:32602",
+   "at": "crates/kdgame/src/level/scene.rs:32621",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -70177,7 +70177,7 @@
   {
    "rva_fn": "sub_5B4E00",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:32602",
+   "at": "crates/kdgame/src/level/scene.rs:32621",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -70364,7 +70364,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::GameScene::bot_reachable_cells",
-   "at": "crates/kdgame/src/level/scene.rs:32624",
+   "at": "crates/kdgame/src/level/scene.rs:32643",
    "role": "`sub_55C270(entity, 0, &out, 4)`, intersected with the zone when the class has one.",
    "verified": "test",
    "wired": true,
@@ -70485,7 +70485,7 @@
   {
    "rva_fn": "sub_5B59A0",
    "ours": "level::scene::GameScene::civilian_interest_cell",
-   "at": "crates/kdgame/src/level/scene.rs:32574",
+   "at": "crates/kdgame/src/level/scene.rs:32593",
    "role": "`sub_5B59A0` -- the nearest object of type `7`.",
    "verified": "test",
    "wired": true,
@@ -70540,7 +70540,7 @@
   {
    "rva_fn": "sub_5B5C70",
    "ours": "level::scene::GameScene::bot_visible_targets",
-   "at": "crates/kdgame/src/level/scene.rs:32602",
+   "at": "crates/kdgame/src/level/scene.rs:32621",
    "role": "`sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.",
    "verified": "test",
    "wired": true,
@@ -70947,7 +70947,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:32685",
+   "at": "crates/kdgame/src/level/scene.rs:32704",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -71069,7 +71069,7 @@
   {
    "rva_fn": "sub_5B72F0",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:32685",
+   "at": "crates/kdgame/src/level/scene.rs:32704",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -84864,7 +84864,7 @@
   {
    "rva_fn": "sub_63FA60",
    "ours": "level::scene::PlayingAction",
-   "at": "crates/kdgame/src/level/scene.rs:29185",
+   "at": "crates/kdgame/src/level/scene.rs:29204",
    "role": "⭐ **`R4d`: какое движение тело играет ПРЯМО СЕЙЧАС — поле ЗАПИСИ, а не состояние инстанса.**",
    "verified": "none",
    "wired": true,
@@ -85052,7 +85052,7 @@
   {
    "rva_fn": "sub_6793F0",
    "ours": "level::scene::WHAT_IS_SKIN_KEY",
-   "at": "crates/kdgame/src/level/scene.rs:28713",
+   "at": "crates/kdgame/src/level/scene.rs:28732",
    "role": "⭐ KDR-100: fallback-скин лежащего предмета — `What_is.skin`. У оригинала это второй",
    "verified": "none",
    "wired": true,
@@ -85636,7 +85636,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::GameScene::bot_repair_shot",
-   "at": "crates/kdgame/src/level/scene.rs:32685",
+   "at": "crates/kdgame/src/level/scene.rs:32704",
    "role": "`sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's \"repair\".",
    "verified": "test",
    "wired": true,
@@ -86153,7 +86153,7 @@
   {
    "rva_fn": "sub_682AC4",
    "ours": "level::scene::SCATTERED_ROTATION_DEGREES",
-   "at": "crates/kdgame/src/level/scene.rs:28694",
+   "at": "crates/kdgame/src/level/scene.rs:28713",
    "role": "⭐ KDR-100: случайный поворот лежащего предмета, градусы — `[0x682AC4] = 100.0`",
    "verified": "none",
    "wired": true,
@@ -86385,7 +86385,7 @@
   {
    "rva_fn": "sub_682D40",
    "ours": "level::scene::SCATTERED_GROUND_LIFT",
-   "at": "crates/kdgame/src/level/scene.rs:28698",
+   "at": "crates/kdgame/src/level/scene.rs:28717",
    "role": "⭐ KDR-100: на сколько предмет посажен над землёй — `[0x682D40] = 0.1`",
    "verified": "none",
    "wired": true,
@@ -88686,7 +88686,7 @@
   {
    "rva_fn": "sub_697C18",
    "ours": "level::scene::NEAR_MISS_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32857",
+   "at": "crates/kdgame/src/level/scene.rs:32876",
    "role": "M11: how close a shot has to land for a body that was not its target to notice.",
    "verified": "test",
    "wired": true,
@@ -88765,7 +88765,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::ALERT_RADIUS",
-   "at": "crates/kdgame/src/level/scene.rs:32849",
+   "at": "crates/kdgame/src/level/scene.rs:32868",
    "role": "M11: how far \"я увидел врага!\" carries -- `sub_596A40`'s own last argument.",
    "verified": "test",
    "wired": true,
@@ -88776,7 +88776,7 @@
   {
    "rva_fn": "sub_697C3C",
    "ours": "level::scene::GameScene::alert_allies",
-   "at": "crates/kdgame/src/level/scene.rs:32767",
+   "at": "crates/kdgame/src/level/scene.rs:32786",
    "role": "M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises",
    "verified": "test",
    "wired": true,
@@ -91108,7 +91108,7 @@
   {
    "rva_fn": "sub_70F5C4",
    "ours": "logic::handbook::Handbook",
-   "at": "crates/kdgame/src/logic/handbook.rs:207",
+   "at": "crates/kdgame/src/logic/handbook.rs:203",
    "role": "Реестр целиком: три архива ≙ три глобала `0x70F5C4/C8/CC`.",
    "verified": "test",
    "wired": true,

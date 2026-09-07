@@ -281,7 +281,7 @@ pub fn info_slot(category: InfoCategory) -> (Side, u32) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grouping {
     /// Ключ темы — маска вида: запись попадает в тему пересечением `type_mask & key`
-    /// (вкладка `outfit`; «снаряжение» = 1835.. нет — 1832 = пять битов).
+    /// (вкладка `outfit`; «снаряжение» = 1832 = пять битов).
     ByMask,
     /// Ключ темы — числовое поле таблицы (`type` forces.txt/tech.txt, снятое каталогом).
     ByField,

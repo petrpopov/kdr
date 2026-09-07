@@ -147,7 +147,7 @@ VehiclesUnit1, ForcesUnit1, HumansUnit1}`, у каждого — свой арх
 
 ## 6. Харнесс
 
-Сценарий `crates/harness/scenarios/kdr_journal_database.kdr`: старт h_house,
+Сценарий `crates/harness/scenarios/kdr109_journal_database.kdr`: старт h_house,
 `press J`, `expect screen journal` — журнал открыт на database; `give`-записи
 проверяются интеграционным тестом (карта h_house, `database_00` из `__sys.act`).
 
