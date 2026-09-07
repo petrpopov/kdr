@@ -29,10 +29,24 @@ pub const MENU_THEME: &str = "MAINMENU";
 /// `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.
 pub const CREDITS_THEME: &str = "CREDITS";
 
-/// Plays a queue of video sources full-screen. Any key or mouse press skips the current film.
+/// Один клип проигрывателя: картинка + (опционально) дорожка.
+///
+/// ⭐ KDR-127: у оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, мимо
+/// `ISound`; ремастер положил её рядом готовым `.ogg` (`Video/<stem>.ogg`), а конвейер
+/// (`tools/transcode_videos.sh`) перегоняет её туда же. `audio` — ЛОГИЧЕСКИЙ путь для
+/// `muffle::Sound::play_stream_once`; `None` — немой клип (у `binks-kdr/*.bik` дорожек 0,
+/// петли меню через проигрыватель и не идут).
+pub struct FilmClip {
+    pub video: Box<dyn FrameSource>,
+    pub audio: Option<String>,
+}
+
+/// Plays a queue of video clips full-screen. Any key or mouse press skips the current film.
 pub struct FilmScene {
     current: VideoWidget,
-    queue: VecDeque<Box<dyn FrameSource>>,
+    queue: VecDeque<FilmClip>,
+    /// Дорожка ТЕКУЩЕГО клипа; режется при переходе к следующему (финал или скип).
+    audio: Option<muffle::StreamHandle>,
     next: Option<FilmNext>,
 }
 
@@ -42,41 +56,49 @@ enum FilmNext {
 }
 
 impl FilmScene {
-    pub fn from_sources(mut sources: Vec<Box<dyn FrameSource>>, next: SceneNode) -> Self {
-        assert!(
-            !sources.is_empty(),
-            "FilmScene requires at least one video source"
-        );
-        let first = sources.remove(0);
+    pub fn from_clips(mut clips: Vec<FilmClip>, next: SceneNode) -> Self {
+        assert!(!clips.is_empty(), "FilmScene requires at least one film");
+        let first = clips.remove(0);
         Self {
-            current: VideoWidget::new_letterboxed(first, (0, 0, 800, 600)),
-            queue: sources.into(),
+            current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
+            audio: start_film_audio(first.audio),
+            queue: clips.into(),
             next: Some(FilmNext::Ready(next)),
         }
     }
 
     /// Defers a potentially expensive route target (such as CPU level preparation) until every
     /// intro film has completed or been skipped. The factory is consumed exactly once.
-    pub fn from_sources_deferred<F>(mut sources: Vec<Box<dyn FrameSource>>, next: F) -> Self
+    pub fn from_clips_deferred<F>(mut clips: Vec<FilmClip>, next: F) -> Self
     where
         F: FnOnce() -> SceneNode + 'static,
     {
-        assert!(
-            !sources.is_empty(),
-            "FilmScene requires at least one video source"
-        );
-        let first = sources.remove(0);
+        assert!(!clips.is_empty(), "FilmScene requires at least one film");
+        let first = clips.remove(0);
         Self {
-            current: VideoWidget::new_letterboxed(first, (0, 0, 800, 600)),
-            queue: sources.into(),
+            current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
+            audio: start_film_audio(first.audio),
+            queue: clips.into(),
             next: Some(FilmNext::Deferred(Box::new(next))),
         }
     }
 
+    /// Диагностический шов (класс KDR-93): играет ли дорожка текущего клипа.
+    #[must_use]
+    pub fn film_audio_playing(&self) -> bool {
+        self.audio
+            .as_ref()
+            .map(muffle::StreamHandle::is_playing)
+            .unwrap_or(false)
+    }
+
     fn advance(&mut self) -> SceneCmd {
+        // Дорожка предыдущего клипа не переживает переход (≈ конец воспроизведения Bink).
+        self.audio = None;
         match self.queue.pop_front() {
-            Some(source) => {
-                self.current = VideoWidget::new_letterboxed(source, (0, 0, 800, 600));
+            Some(clip) => {
+                self.current = VideoWidget::new_letterboxed(clip.video, (0, 0, 800, 600));
+                self.audio = start_film_audio(clip.audio);
                 SceneCmd::Redraw
             }
             None => {
@@ -92,6 +114,11 @@ impl FilmScene {
             }
         }
     }
+}
+
+/// Завести дорожку клипа; файла нет — клип немой (`.ogg` нет и у немых петлей оригинала).
+fn start_film_audio(audio: Option<String>) -> Option<muffle::StreamHandle> {
+    muffle::Sound::with(|sound| sound.play_stream_once(&audio?)).flatten()
 }
 
 impl Scene for FilmScene {
@@ -553,8 +580,11 @@ impl MenuScene {
         };
         let assets = self.assets.clone();
         let settings = self.level_settings();
-        SceneCmd::Switch(SceneNode::Canvas(Box::new(FilmScene::from_sources(
-            vec![Box::new(source) as Box<dyn FrameSource>],
+        SceneCmd::Switch(SceneNode::Canvas(Box::new(FilmScene::from_clips(
+            vec![FilmClip {
+                video: Box::new(source),
+                audio: Some(self.assets.film_audio(stem)),
+            }],
             SceneNode::Canvas(Box::new(MenuScene::open(assets, "VideoMenu", settings))),
         ))))
     }
@@ -608,8 +638,11 @@ impl MenuScene {
             .strip_suffix(".bik")
             .unwrap_or(crate::logic::movies::NEW_GAME_FILM);
         match Openh264Source::open(&self.assets.film(stem)) {
-            Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_sources(
-                vec![Box::new(source) as Box<dyn FrameSource>],
+            Some(source) => SceneNode::Canvas(Box::new(FilmScene::from_clips(
+                vec![FilmClip {
+                    video: Box::new(source),
+                    audio: Some(self.assets.film_audio(stem)),
+                }],
                 target,
             ))),
             None => {
@@ -2674,8 +2707,11 @@ mod tests {
 
     #[test]
     fn film_scene_switches_when_queue_drains() {
-        let mut film = FilmScene::from_sources(
-            vec![Box::new(OneFrame)],
+        let mut film = FilmScene::from_clips(
+            vec![FilmClip {
+                video: Box::new(OneFrame),
+                audio: None,
+            }],
             SceneNode::Canvas(Box::new(EmptyScene)),
         );
         let sound = skin_ui::audio::SilentPlayer;
@@ -2696,8 +2732,17 @@ mod tests {
     fn deferred_film_target_is_created_once_only_after_the_final_film() {
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
         let factory_calls = calls.clone();
-        let mut film = FilmScene::from_sources_deferred(
-            vec![Box::new(OneFrame), Box::new(OneFrame)],
+        let mut film = FilmScene::from_clips_deferred(
+            vec![
+                FilmClip {
+                    video: Box::new(OneFrame),
+                    audio: None,
+                },
+                FilmClip {
+                    video: Box::new(OneFrame),
+                    audio: None,
+                },
+            ],
             move || {
                 factory_calls.set(factory_calls.get() + 1);
                 SceneNode::Canvas(Box::new(EmptyScene))
@@ -2846,5 +2891,106 @@ mod tests {
 
         muffle::Sound::shutdown();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- ⭐ KDR-127: звук роликов ---------------------------------------------------------------
+    //
+    // У оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, МИМО ISound —
+    // поэтому в порту дорожка `<stem>.ogg` идёт корневой группой 0 и стопится вместе с
+    // роликом (финал или скип). `[ДАН]`: у всех 8 Video/*.bik дорожка 1 и рядом лежит
+    // .ogg; у binks-kdr/*.bik дорожек 0 — петли меню идут через WidgetKind::Video, немые.
+
+    fn film_audio_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
+        let dir = std::env::temp_dir().join(format!(
+            "kdgame-film-audio-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("film.wav"),
+            muffle::testutil::wav_i16(44100, 2, &vec![9000i16; 44100 * 4]),
+        )
+        .unwrap();
+        let format = muffle::pcm::AudioFormat {
+            rate: 44100,
+            channels: 2,
+        };
+        let (backend, capture) = muffle::CaptureBackend::new(format);
+        muffle::Sound::init(
+            Box::new(backend),
+            std::sync::Arc::new(muffle::DirSource::new(&dir)),
+        )
+        .expect("audio engine starts");
+        (dir, capture)
+    }
+
+    /// Ролик с дорожкой: звук жив, пока ролик не кончился; скип режет его.
+    #[test]
+    fn a_film_clip_plays_its_soundtrack_and_skipping_cuts_it() {
+        let _lock = crate::test_support::audio_singleton();
+        let (dir, capture) = film_audio_rig();
+        let mut film = FilmScene::from_clips(
+            vec![FilmClip {
+                video: Box::new(OneFrame),
+                audio: Some("film.wav".to_owned()),
+            }],
+            SceneNode::Canvas(Box::new(EmptyScene)),
+        );
+        assert!(
+            film.film_audio_playing(),
+            "дорожка ролика обязана играть сразу после открытия"
+        );
+
+        // Скип: любая клавиша/кнопка режет и картинку, и звук.
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        assert!(matches!(
+            film.on_event(UiEvent::MouseDown, &mut ctx),
+            SceneCmd::Switch(_)
+        ));
+        for _ in 0..32 {
+            if !film.film_audio_playing() {
+                break;
+            }
+            capture.render_block(2048);
+        }
+        assert!(!film.film_audio_playing(), "скип обязан остановить дорожку");
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Клип без дорожки — немой (петли меню / нет .ogg), и это не паника.
+    #[test]
+    fn a_clip_without_audio_is_silent_by_design() {
+        let _lock = crate::test_support::audio_singleton();
+        let (dir, _capture) = film_audio_rig();
+        let mut film = FilmScene::from_clips(
+            vec![FilmClip {
+                video: Box::new(OneFrame),
+                audio: None,
+            }],
+            SceneNode::Canvas(Box::new(EmptyScene)),
+        );
+        assert!(!film.film_audio_playing());
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+        assert!(matches!(
+            film.on_event(UiEvent::MouseDown, &mut ctx),
+            SceneCmd::Switch(_)
+        ));
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Логический путь дорожки: рядом с `<stem>.h264` лежит `<stem>.ogg` в `Video/`.
+    #[test]
+    fn film_audio_is_the_ogg_beside_the_transcode() {
+        let assets = Assets::new("/game".into());
+        assert_eq!(assets.film_audio("intro"), "video/intro.ogg");
+        assert_eq!(assets.film_audio("episode1"), "video/episode1.ogg");
     }
 }

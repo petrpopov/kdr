@@ -19,7 +19,7 @@ pub mod testutil;
 pub mod theme;
 pub mod voice;
 
-pub use api::Sound;
+pub use api::{Sound, StreamHandle};
 pub use backend::{Backend, BackendError};
 pub use backends::{CaptureBackend, CaptureHandle, CpalBackend, NullBackend};
 pub use emitter::Emitter;

@@ -10,7 +10,8 @@ use crate::math::Listener;
 use crate::mixer::{Command, Mixer};
 use crate::script::ParseError;
 use crate::theme::ThemeManager;
-use std::sync::mpsc::channel;
+use crate::voice::Voice;
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
 static INSTANCE: Mutex<Option<Sound>> = Mutex::new(None);
@@ -169,5 +170,158 @@ impl Sound {
             .kernel
             .tx()
             .send(Command::SetGroupMuted { group, muted });
+    }
+
+    /// ⭐ **KDR-127**: односеансный поток произвольного файла — дорожка ролика.
+    ///
+    /// У оригинала звук `.bik` играет сам Bink своим DirectSound-буфером, МИМО `ISound`
+    /// и его групповых громкостей; ремастер положил дорожки готовыми `.ogg` рядом с
+    /// `.h264`. Поэтому здесь нет ни `.seng`-блока, ни группы: голос заводится в
+    /// КОРНЕВОЙ группе 0 (на групповые ползунки не отвечает — так и в оригинале) на
+    /// полной громкости, без зацикливания и без 3D. `None` — файла нет (ролик немой).
+    pub fn play_stream_once(&mut self, file: &str) -> Option<StreamHandle> {
+        let (source, ctl) = self.kernel.spawn_stream(file, false)?;
+        let live = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+        let mut voice = Voice::new(
+            self.kernel.next_id(),
+            None,
+            Box::new(source),
+            1.0,
+            false, // ролик играет один раз
+            None,  // мимо 3D
+            Some(live.clone()),
+            self.kernel.device().rate,
+            0, // корневая группа: мимо групповых громкостей, как Bink мимо ISound
+        );
+        let voice_id = voice.id;
+        if self.kernel.tx().send(Command::Add(voice)).is_err() {
+            return None;
+        }
+        Some(StreamHandle {
+            voice_id,
+            tx: self.kernel.tx(),
+            ctl,
+            live,
+        })
+    }
+}
+
+/// Ручка односеансного потока из [`Sound::play_stream_once`]: стоп и живость.
+pub struct StreamHandle {
+    voice_id: u64,
+    tx: Sender<Command>,
+    ctl: crate::kernel::StreamCtl,
+    live: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl StreamHandle {
+    /// Мгновенный срез (скип ролика не кроссфейдит).
+    pub fn stop(&self) {
+        self.ctl.stop();
+        let _ = self.tx.send(Command::Stop {
+            voice: self.voice_id,
+            fade: 0.0,
+        });
+    }
+
+    /// Жив ли поток (голос ещё не доиграл и не остановлен).
+    #[must_use]
+    pub fn is_playing(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        self.live.load(Ordering::Acquire) > 0
+    }
+}
+
+impl Drop for StreamHandle {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backends::CaptureBackend;
+    use crate::pcm::AudioFormat;
+
+    /// Аудио-риг без .seng: голый файл в temp-каталоге (DIRECT-поток, не блок скрипта).
+    fn stream_rig() -> (std::path::PathBuf, crate::backends::CaptureHandle) {
+        let dir = std::env::temp_dir().join(format!(
+            "muffle-stream-once-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("film.wav"),
+            crate::testutil::wav_i16(44100, 2, &vec![9000i16; 44100 * 4]),
+        )
+        .unwrap();
+        let (backend, capture) = CaptureBackend::new(AudioFormat {
+            rate: 44100,
+            channels: 2,
+        });
+        Sound::init(Box::new(backend), Arc::new(crate::DirSource::new(&dir)))
+            .expect("audio engine starts");
+        (dir, capture)
+    }
+
+    /// ⭐ KDR-127: play_stream_once — односеансный поток произвольного файла со стопом.
+    /// Дорожка ролика у оригинала идёт мимо ISound (Bink -> свой DirectSound-буфер),
+    /// поэтому здесь нет ни группы, ни .seng-блока.
+    #[test]
+    fn a_standalone_stream_plays_and_stops_on_demand() {
+        let (dir, capture) = stream_rig();
+        let mut handle = Sound::with(|s| s.play_stream_once("film.wav"))
+            .expect("звук поднят")
+            .expect("файл из рига обязан стримиться");
+        assert!(handle.is_playing(), "поток жив сразу после запуска");
+
+        // Поток реально звучит в смеси.
+        let mut audible = false;
+        for _ in 0..400 {
+            if capture
+                .render_block(2048)
+                .iter()
+                .any(|sample| sample.abs() > 0.05)
+            {
+                audible = true;
+                break;
+            }
+        }
+        assert!(audible, "поток обязан стать слышимым");
+
+        handle.stop();
+        for _ in 0..32 {
+            if !handle.is_playing() {
+                break;
+            }
+            capture.render_block(2048);
+        }
+        assert!(!handle.is_playing(), "стоп обязан снять поток");
+        assert!(
+            !capture
+                .render_block(2048)
+                .iter()
+                .any(|sample| sample.abs() > 1e-4),
+            "после стопа смесь молчит"
+        );
+
+        Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Отсутствующий файл — `None`, а не паника: ролик без дорожки немой.
+    #[test]
+    fn a_missing_stream_file_is_none_not_a_panic() {
+        let (dir, _capture) = stream_rig();
+        assert!(Sound::with(|s| s.play_stream_once("nope.wav"))
+            .unwrap()
+            .is_none());
+        Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
