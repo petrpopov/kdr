@@ -5328,12 +5328,7 @@ impl GameScene {
     /// position, or a camera unproject. `None` clears it, matching hovering nothing. Same
     /// contract as the hex seam, including the [`Self::cursor_pick_dirty`] reset: without it the
     /// first dirty-check consumer would throw the pin away and re-derive a pick from a scene with
-    /// no cursor at all.
-    ///
-    /// ⚠️ Deliberately cites no `sub_` address of its own — the pick itself is `sub_55D980`'s
-    /// outcome, and the chain consuming it is [`Self::refresh_cursor_manager`]; repeating either
-    /// here would register a second port-map entry for one function of the original, whose only
-    /// caller is a test.
+    /// no cursor at all. Consumed by the same frame chain, [`Self::refresh_cursor_manager`].
     pub fn debug_set_cursor_body(&mut self, index: Option<usize>) {
         self.cursor_pick_dirty = false;
         self.cursor_pick = index.and_then(|index| {

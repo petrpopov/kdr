@@ -54,10 +54,10 @@
 //!
 //! * [`TargetSide::Enemy`] — no team-string→side table has been recovered
 //!   ([`crate::logic::squad::side_of`]); every non-player team reads as `Other`. The hostile
-//!   branch does NOT need it: its predicate is the PAIR relation
-//!   `sub_5767A0(sub_576080(sel, e))`, which the one call site answers from the port's own
-//!   `alignment.txt` reproduction (`hostile_between`, ⭐ KDR-130) — so hovering a hostile
-//!   gives the Attack cursor exactly as the original does, without Ctrl.
+//!   branch does NOT need it: its predicate is the pair relation the recon cites at
+//!   [`EntityTarget::hostile`], which the one call site answers from the port's own
+//!   `alignment.txt` reproduction ([`crate::level::scene`]'s `hostile_between`, ⭐ KDR-130) —
+//!   so hovering a hostile gives the Attack cursor exactly as the original does, without Ctrl.
 //! * [`EntityTarget::carrier`] — `e->vtable[7]` ("who is riding / what is inside"), the branch that
 //!   produces [`CursorManager::Shipment`]. This port models no vehicle occupancy, so callers pass
 //!   `None` and `Shipment` is reachable from tests only.
