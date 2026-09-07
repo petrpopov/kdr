@@ -482,7 +482,12 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
         .index(19, 21)
         .unwrap_or_else(|| panic!("hex (19,21) must exist on h_house"));
 
-    let visible = vision::body_visible(
+    // The PRODUCTION composition since the KDR-107 fix AND the door followup: the vision
+    // query's own trace PLUS the live doors. The straight west line from this hex leaves the
+    // house through the door05 doorway, so the static trace alone (doors now excluded from
+    // it, [ДИЗ sub_427D40]: the original's octree carries no doors) no longer answers this
+    // question by itself -- the closed door leaf must.
+    let visible = vision::body_visible_occluders(
         &spectator,
         observer_eye,
         target_position,
@@ -490,14 +495,14 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
         &sealed,
         from,
         to,
-        // The PRODUCTION path since the KDR-107 fix: the vision query's own trace.
         Some(scene.vision_world_trace()),
+        &mut |from_point, to_point| scene.door_vision_occluded(from_point, to_point),
     );
     assert!(
         !visible,
         "an enemy on the street straight behind the house's west wall must not be \
          visible from inside it (owner's KDR-107 report); the vision trace carries the \
-         house walls the gameplay trace drops"
+         house walls the gameplay trace drops, and the closed door leaf covers the doorway"
     );
 }
 

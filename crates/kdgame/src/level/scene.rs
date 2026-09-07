@@ -7,7 +7,8 @@ use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
-    camera_clearance_geometry, gameplay_trace_geometry, vision_trace_geometry, CharacterKindInput,
+    camera_clearance_geometry, gameplay_trace_geometry, draw_raw_triangles,
+    vision_trace_geometry, CharacterKindInput,
     CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel, GridLayerMaterial,
     GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles,
     PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
@@ -438,6 +439,12 @@ pub struct GameScene {
     /// as [`Self::world_trace`]. Consumers: [`Self::visible_targets`], [`Self::walk_eye_sees`],
     /// [`Self::walk_eye_trace_sees`].
     vision_world_trace: WorldTrace,
+    /// ⭐ KDR-107-двери: грани анимируемых деталей в СЫРОМ кадре, по одному [`WorldTrace`] на
+    /// дроу, вектор параллелен [`Self::anim_parts`] (а внутри — [`AnimatedPart::draws`]).
+    /// Живая половина трейса видимости: статичное октодерево оригинала дверей не содержит
+    /// ([ДИЗ sub_427D40]), их обходит объектный проход по живой матрице `+595`/`+611`.
+    /// Сборка — рядом с [`Self::anim_parts`], из того же `assembly.prepared`.
+    door_vision: Box<[Box<[WorldTrace]>]>,
     /// ⭐ L7-в: the SEPARATE, wider trace the camera's focus search measures clearance against
     /// ([`camera_clearance_geometry`], the original's tracer mask `4`). Not a share of
     /// [`Self::world_trace`] because the two masks genuinely differ -- `4` skips only the roof cap,
@@ -3809,6 +3816,28 @@ impl GameScene {
                 })
                 .collect()
         };
+        // ⭐ KDR-107-двери: у каждой анимируемой детали — её грани в СЫРОМ кадре меша, по
+        // одному [`WorldTrace`] на дроу (порядок параллелен [`AnimatedPart::draws`]). Запрос
+        // видимости переводит сегмент обратной к `выборка дорожки × локальная` матрицей —
+        // тот же ход, что у оригинала ([ДИЗ sub_427D40]: сегмент × обратной +611, грани в
+        // сыром кадре, sub_4B29D0), и открытая створка перестаёт резать луч сама, физически
+        // уехав из проёма. Плюс список дроу деталей: из СТАТИЧНОГО vision-трейса они уходят
+        // ([`vision_trace_geometry`]) — октодерево оригинала дверей не содержит вовсе.
+        let anim_skip_draws: Vec<usize> = anim_parts
+            .iter()
+            .flat_map(|part| part.draws.iter().map(|(draw_index, _)| *draw_index))
+            .collect();
+        let door_vision: Box<[Box<[WorldTrace]>]> = anim_parts
+            .iter()
+            .map(|part| {
+                part.draws
+                    .iter()
+                    .map(|(draw_index, _)| {
+                        WorldTrace::build(draw_raw_triangles(&assembly.prepared, *draw_index))
+                    })
+                    .collect()
+            })
+            .collect();
         // M2.5 Task 7 (design doc §6): skybox loading and placement. Recon
         // `MULTIPASS-AND-SKY.md` Q4 -- ordinary six-face geometry, referenced per level by
         // `Scripts/levels.txt`'s `Longshot` column. Every way that reference can be absent or
@@ -4260,8 +4289,9 @@ impl GameScene {
         // `assembly.prepared`, before it moves into `Self::prepared`.
         let camera_trace = camera_clearance_geometry(&assembly.prepared);
         // ⭐ KDR-107: the vision query's own trace -- same moment, same source, its own mask
-        // (`vision_trace_geometry`'s doc).
-        let vision_world_trace = vision_trace_geometry(&assembly.prepared);
+        // (`vision_trace_geometry`'s doc). Дверные дроу из него уходят: их живую половину
+        // несёт [`Self::door_vision`].
+        let vision_world_trace = vision_trace_geometry(&assembly.prepared, &anim_skip_draws);
         eprintln!(
             "kdr level {level_name}: gameplay_trace_triangles={} vision_trace_triangles={} camera_trace_triangles={}",
             world_trace.triangle_count(),
@@ -4296,6 +4326,7 @@ impl GameScene {
             prepared: assembly.prepared,
             world_trace,
             vision_world_trace,
+            door_vision,
             camera_trace,
             camera,
             pressed: PressedKeys::default(),
@@ -5384,6 +5415,55 @@ impl GameScene {
     #[must_use]
     pub fn vision_world_trace(&self) -> &WorldTrace {
         &self.vision_world_trace
+    }
+
+    /// ⭐ KDR-107-двери: ПРОИЗВОДСТВЕННЫЙ запрос «что стоит между двумя точками» — статичный
+    /// vision-трейс ПЛЮС живые двери. Отвечает ровно на вопрос оригинала `sub_521180`:
+    /// октодерево (`sub_424530`) чисто → объектный проход (`sub_433BC0` → `sub_427D40`) —
+    /// у порта те же два источника, сведённые в один предикат.
+    ///
+    /// # Откуда зовётся
+    ///
+    /// Все три потребителя видимости ([`Self::walk_eye_sees`], [`Self::walk_eye_trace_sees`],
+    /// [`Self::visible_targets`]) — через [`vision::body_visible_occluders`], который зовёт
+    /// дверное замыкание на КАЖДУЮ пробу цели; этот метод — его дверная половина и шов
+    /// тестов/капчур.
+    #[must_use]
+    pub fn vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        self.vision_world_trace.occluded(from, to) || self.door_vision_occluded(from, to)
+    }
+
+    /// Живая дверная половина [`Self::vision_occluded`]. Для каждой анимируемой детали:
+    /// forced-дверь пропускается целиком ([ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: байт
+    /// `владелец+400 != 0` → объект обходится; пишут флаг только конструктор `sub_436100`
+    /// нулём и `Entity::ForceOpen sub_4368E0` единицей — путь взрыва), прочая — трассируется
+    /// в фазе [`crate::logic::doors::Door::phase_at`]: мировая матрица = выборка дорожки ×
+    /// локальная матрица куска (тот же состав, что у [`Self::door_part_pushes`], ≙ `+595`),
+    /// сегмент переводится обратной к ней — ≙ `+611` оригинала. Деталь вне реестра дверей
+    /// (анимированная вывеска) стоит в позе загрузки: фазы у неё никто не двигает.
+    ///
+    /// Публичен как ПОЛОВИНА запроса (для [`vision::body_visible_occluders`] и проверок):
+    /// полный вопрос «что между точками» — [`Self::vision_occluded`].
+    #[must_use]
+    pub fn door_vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        for (part, traces) in self.anim_parts.iter().zip(self.door_vision.iter()) {
+            let phase = match self.doors.get(&part.name) {
+                Some(door) if door.forced => continue,
+                Some(door) => door.phase_at(self.clock_seconds),
+                None => 0.0,
+            };
+            let sampled = part.tracks.sample_matrix(phase * part.tracks.duration());
+            for (trace, (_, local)) in traces.iter().zip(&part.draws) {
+                let world = engine_matrix3_to_glam(mat_mul(&sampled, local));
+                let inverse = world.inverse();
+                let local_from = inverse.transform_point3(glam::Vec3::from(from));
+                let local_to = inverse.transform_point3(glam::Vec3::from(to));
+                if trace.occluded(local_from.to_array(), local_to.to_array()) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     #[must_use]
@@ -13332,7 +13412,7 @@ impl GameScene {
                 observer_placement.stance.is_crouching(),
             ),
         ];
-        vision::body_visible(
+        vision::body_visible_occluders(
             &spectator,
             observer_eye,
             target.1.position,
@@ -13343,6 +13423,9 @@ impl GameScene {
             // KDR-107: line of sight asks the vision query's OWN trace (its mask keeps the
             // upper-floor/roof-cap and transparent faces this gameplay trace drops).
             Some(&self.vision_world_trace),
+            // KDR-107-двери: живые двери — вторая стадия того же запроса оригинала
+            // ([ДИЗ sub_427D40]), открытая створка луч пропускает.
+            &mut |from, to| self.door_vision_occluded(from, to),
         )
     }
 
@@ -13363,7 +13446,7 @@ impl GameScene {
             live_position[1],
             vision::eye_height(live_position[2], walker_placement.stance.is_crouching()),
         ];
-        vision::body_visible(
+        vision::body_visible_occluders(
             spectator,
             observer_eye,
             target.1.position,
@@ -13373,6 +13456,8 @@ impl GameScene {
             target.1.hex,
             // KDR-107: the vision query's own trace, same as `walk_eye_sees`.
             Some(&self.vision_world_trace),
+            // KDR-107-двери: живые двери, как у `walk_eye_sees`.
+            &mut |from, to| self.door_vision_occluded(from, to),
         )
     }
 
@@ -15263,7 +15348,7 @@ impl GameScene {
             self.bodies()
                 .filter(move |&(other_index, _)| other_index != index && keep(other_index))
                 .filter(move |&(_, target)| {
-                    vision::body_visible(
+                    vision::body_visible_occluders(
                         &spectator,
                         observer_eye,
                         target.position,
@@ -15277,6 +15362,8 @@ impl GameScene {
                         // KDR-107: the vision query's own trace (its mask keeps the faces the
                         // gameplay trace drops -- see `Self::vision_world_trace`).
                         Some(&self.vision_world_trace),
+                        // KDR-107-двери: живые двери, как у `walk_eye_sees`.
+                        &mut |from, to| self.door_vision_occluded(from, to),
                     )
                 })
                 .map(|(other_index, _)| other_index),
