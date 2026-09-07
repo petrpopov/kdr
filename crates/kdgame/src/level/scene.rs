@@ -4994,6 +4994,16 @@ impl GameScene {
     /// Отдать запрос темы звуковому движку. Без устройства `Sound::with` = `None` —
     /// тихий пропуск, тот же режим, в котором живут все остальные мосты сцены.
     fn play_theme_cue(&mut self, cue: &crate::logic::music::ThemeCue) {
+        // ⭐ KDR-124: одна строка на фактическую смену темы — чтобы сеанс владельца мерил
+        // решение плеера, а не ухо (ступень, суммарная опасность видимых врагов, боевой
+        // режим; слова владельца 2026-09-07: «не было перехода даже при 6 врагах»).
+        eprintln!(
+            "kdr music: ступень {} ({}) -- боевой={}, опасность видимых={}",
+            cue.index,
+            cue.file,
+            self.combat_mode,
+            self.effective_seen_danger()
+        );
         muffle::Sound::with(|sound| {
             sound.play_theme_variant(crate::logic::music::THEME_GROUP, &cue.file);
         });
@@ -13229,10 +13239,11 @@ impl GameScene {
             // The remaining five resolve correctly and have nothing to run yet. Each is a named
             // gap rather than a silent one, and each names what it waits for:
             CursorManager::Rotate => {
-                // `sub_5691D0`. Turning in place is M5.9's `RotateActivity`, but the original
-                // aims it at the CURSOR's hex, and this port has no "turn to face that hex"
-                // entry point -- only "turn to face the shot" inside the shoot chain.
-                self.post_message("поворот курсором ещё не подключён");
+                // ⭐ KDR-125 ≙ `sub_5691D0`: Shift+клик наполняет `EntityRotateManager`
+                // (выделенная сущность + мировая точка курсора), и машина состояний
+                // `sub_56AE20` -> `sub_568800` исполняет `sub_5ADFC0(сущность, угол,
+                // цена, 0x8187)` — разворот на месте к точке курсора со списанием МП.
+                self.rotate_to_cursor();
             }
             CursorManager::Swap => {
                 // `sub_569320`. Two bodies exchange hexes. Needs a two-body move this port's
@@ -13253,6 +13264,67 @@ impl GameScene {
                 );
             }
         }
+    }
+
+    /// ⭐ **KDR-125**: Shift+клик по земле — разворот выделенного на месте к точке курсора.
+    ///
+    /// Оригинал, цепочка целиком: клик `sub_5691D0` копирует в статический
+    /// `EntityRotateManager` дельту «курсор − тело» (её туда пишет test `sub_563D70`:
+    /// `device->hex` даёт мировую точку) и выделенную сущность, затем `sub_56AE20`
+    /// пускает машину «подойти → повернуться → сделать» — у поворота слот 4 отвечает
+    /// «подход не нужен», слот 5 «нужен поворот» = (сущность есть), и слот 3 `sub_568800`
+    /// исполняет `sub_5ADFC0(сущность, atan2(dx, -dy), sub_527760(...), 0x8187)`:
+    /// `RotateActivity` с битом 0 = списание МП ([ДИЗ 0x568800..0x568852], сюда же —
+    /// `docs/audit/recon-rotate-billing.md`: цена = ceil(|дельта курса| / порог),
+    /// та же формула, что [`crate::logic::movepoints::turn_cost`]).
+    ///
+    /// Гейты теста `sub_563D70`, воспроизведённые здесь на клике: нет выделенного или
+    /// нет мировой точки под курсором (`device->hex`) — тихий отказ; цена больше МП
+    /// при включённом учёте (`!sub_5C3800()`) — сообщение `gf_no_mps`, разворота нет.
+    /// «Сидит в технике» (`gf_in_crew`) в порте недостижим — селектор отдаёт `Rotate`
+    /// только стоящему человеку ([`Self::cursor_selection`]), гейт задокументирован
+    /// там же.
+    fn rotate_to_cursor(&mut self) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        // `device->hex` оригинала: мировая точка существует только под курсором на земле
+        // ([`Pick::Hex`]; над телом трасса гекс не отдаёт — как в оригинале).
+        let Some(Pick::Hex { point, .. }) = self.cursor_pick else {
+            return;
+        };
+        let Some(placement) = self.try_body(index) else {
+            return;
+        };
+        let delta = glam::Vec2::new(
+            point[0] - placement.position[0],
+            point[1] - placement.position[1],
+        );
+        // Дельта короче эпсилона — угол не ответим: конвенция [`crate::logic::facing`]
+        // отвечает на нулевую дельту бессмысленным `pi`, прежний курс сохраняем.
+        if delta.length_squared() < 1e-6 {
+            return;
+        }
+        let wanted = crate::logic::facing::facing_from_heading(delta);
+        let Some(unit_inv) = self.unit_inv else {
+            return;
+        };
+        // Нет `unit_inv.txt` — нет порога, значит и цены: разворот молча бесплатен,
+        // ровно как в [`Self::queue_rotation`].
+        let mp_reserve =
+            movepoints::turn_cost(placement.facing_degrees.to_radians(), wanted, &unit_inv);
+        // Гейт МП из `sub_563D70`: `цена > МП && !sub_5C3800()` — вне боя разворот бесплатен.
+        if self.combat_mode {
+            let affordable = placement
+                .current_mp
+                .is_none_or(|mp| i64::from(mp) >= i64::from(mp_reserve));
+            if !affordable {
+                let message = self.strings.get("gf_no_mps").to_owned();
+                self.post_message(&message);
+                return;
+            }
+        }
+        self.queue_rotation(index, wanted, crate::logic::activity::MASK_ROTATE_CLICK);
     }
 
     /// M5.5b: begins walking [`Self::selected`] along the route
@@ -43532,6 +43604,80 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert!(scene.held_keys.shift && scene.held_keys.ctrl && !scene.held_keys.alt);
         assert!(scene.pressed.shift);
+    }
+
+    /// ⭐ **KDR-125**: Shift+клик по земле — поворот выделенного НА МЕСТЕ к точке курсора.
+    ///
+    /// Оригинал: клик `sub_5691D0` наполняет `EntityRotateManager`, машина состояний
+    /// `sub_56AE20` -> `sub_568800`: `sub_5ADFC0(сущность, atan2(dx,-dy), цена
+    /// `sub_527760`, 0x8187)` — бит 0 слова = списание МП. Курсор выбирается Shift'ом
+    /// и ничем иным (`sub_56DCB0`).
+    ///
+    /// Тест идёт событийным путём: Shift через `on_event`, менеджер — кадровая цепочка
+    /// ([`Self::debug_cursor_over_pick`]), клик — `on_event` левой кнопки.
+    #[test]
+    fn a_shift_click_turns_the_selected_body_toward_the_point() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        let (body, body_pos) = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "player")
+            .map(|(number, placement)| (number, placement.position))
+            .expect("на h_house стоит Хакер");
+        scene.selected = Some(body);
+
+        // Клетка в стороне от тела: центр гекса — мировая точка, как `device->hex`.
+        let grid = scene.grid.as_ref().expect("h_house has a grid");
+        let (target_hex, target_point) = grid
+            .hexes
+            .iter()
+            .enumerate()
+            .find(|(_, hex)| {
+                let dx = hex.center[0] - body_pos[0];
+                let dy = hex.center[1] - body_pos[1];
+                dx * dx + dy * dy > 100.0
+            })
+            .map(|(index, hex)| (index, hex.center))
+            .expect("the level is bigger than ten units");
+        scene.debug_set_cursor_hex(Some(target_hex));
+
+        // Зажатый Shift выбирает менеджер ПОВОРОТА (кадровое решение, как у оригинала).
+        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
+        let (manager, _kind) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(
+            manager,
+            CursorManager::Rotate,
+            "Shift+курсор над землёй — это менеджер поворота (`sub_56DCB0`)"
+        );
+
+        // Клик: тело начинает разворот на месте К ТОЧКЕ, с МП-ценой (бит 0 слова 0x8187).
+        let before = scene.active_rotation.is_some();
+        scene.on_event(mouse_event(true), &mut ctx);
+        scene.on_event(mouse_event(false), &mut ctx);
+        let Some(rotation) = scene.active_rotation.as_ref() else {
+            panic!("поворот не начался (был до клика: {before})");
+        };
+        assert_eq!(rotation.index, body);
+        let wanted = crate::logic::facing::facing_from_heading(glam::Vec2::new(
+            target_point[0] - body_pos[0],
+            target_point[1] - body_pos[1],
+        ));
+        assert!(
+            (rotation.target_facing - wanted).abs() < 1e-3,
+            "угол = atan2(dx,-dy) к точке курсора: {}/{}",
+            rotation.target_facing,
+            wanted
+        );
+        assert!(
+            rotation.billing_enabled,
+            "0x8187 несёт бит 0 — разворот по клику списывает МП"
+        );
     }
 
     /// M5.4 review fix #4: [`GameScene::debug_select_by_hex`] must go through the SAME

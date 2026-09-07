@@ -199,9 +199,10 @@ quest bring_me =
 .
 ";
 
-/// Главный тест: «да» на вопрос выдачи закрывает квест тем же разговором, предмет уходит.
+/// Главный тест: «да» на вопрос выдачи ставит TaskDone; при обратном порядке шины сдача
+/// доигрывания — ОТДЕЛЬНЫМ разговором, который и доводит квест до Completed, предмет уходит.
 #[test]
-fn a_yes_on_the_give_question_completes_the_bring_quest_in_the_same_conversation() {
+fn a_yes_solves_the_objective_and_the_hand_in_takes_its_own_talk() {
     let Some(mut scene) = level(CAMPAIGN) else {
         return;
     };
@@ -236,14 +237,26 @@ fn a_yes_on_the_give_question_completes_the_bring_quest_in_the_same_conversation
     );
     press(&mut scene, KeyCode::KeyY);
 
-    // -- кадр с ответом: изъятие, завершение задачи, продолжение приостановленного обхода ---
+    // -- кадр с ответом: изъятие, завершение задачи --------------------------------------
     frames(&mut scene, 8);
     assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
     assert_eq!(
         quest_state("bring_me"),
+        Some(QuestState::TaskDone),
+        "«да» решает задачу выдачи тем же разговором -- вопрос блокирует обход \
+         подписчиков изнутри; но `end_task` стоит в обходе ПЕРЕД bring'ом \
+         ([ДИЗ] `sub_5CF650`: обход шины идёт в ОБРАТНОМ порядке подписки, а поле \
+         `end_task` построено позже `task`), был выключен и продолжает ждать разговора"
+    );
+
+    // -- разговор 3: сдача -- `end_task` включён решённой задачей -------------------------
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 8);
+    assert_eq!(
+        quest_state("bring_me"),
         Some(QuestState::Completed),
-        "«да» доводит квест до `Completed` -- у оригинала это один разговор, \
-         вопрос блокирует обход подписчиков изнутри"
+        "сдача закрывает квест"
     );
 
     // -- предмет ушёл из отряда, награда раздала ------------------------------------------
@@ -419,7 +432,7 @@ quest q2 =
     assert_eq!(quest_state("q1"), Some(QuestState::Started), "разговор 1");
     assert_eq!(quest_state("q2"), Some(QuestState::Started), "разговор 1");
 
-    // Разговор 2: вопрос по `k52`, «да» -- q1 закрывается этим же разговором.
+    // Разговор 2: вопрос по `k52`, «да» -- задача q1 решена тем же разговором.
     talk_to(&mut scene, target);
     dismiss_chatter(&mut scene);
     frames(&mut scene, 4);
@@ -429,7 +442,12 @@ quest q2 =
     );
     press(&mut scene, KeyCode::KeyY);
     frames(&mut scene, 8);
-    assert_eq!(quest_state("q1"), Some(QuestState::Completed), "разговор 2");
+    assert_eq!(
+        quest_state("q1"),
+        Some(QuestState::TaskDone),
+        "разговор 2: задача решена; сдача -- отдельный разговор \
+         (обход шины в обратном порядке подписки, [ДИЗ] `sub_5CF650`)"
+    );
 
     // Разговор 3: `k16` у отряда НЕТ -- обход останавливается на живой bring `q2`, вопроса нет,
     // и q2 ОБЯЗАНА остаться открытой: её задача не решена.
@@ -447,10 +465,16 @@ quest q2 =
         "разговор 3: q2 не решена -- предмет не отдавали, \
          решённая q1 не должна была «пролететь» обход мимо неё"
     );
+    // ...а q1, решённая разговором 2, закрывается СДАЧЕЙ: платит только q1 (`exp(100)`),
+    // у незакрытого q2 `on success` молчит.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 8);
+    assert_eq!(quest_state("q1"), Some(QuestState::Completed), "сдача q1");
     assert_eq!(
         squad_experience(&scene),
-        experience_before,
-        "`on success` незакрытого квеста не срабатывает"
+        experience_before + 100,
+        "заплатил только q1: `exp(100)` сданного квеста, у q2 -- ничего"
     );
 }
 
@@ -477,8 +501,9 @@ quest bring_money =
 .
 ";
 
-/// «Да» на вопрос сдаёт РОВНО сумму набора: кошелёк 600 -> 100, квест тем же разговором
-/// доходит до Completed. Изъятие денег частичное (`sub_628CE0: sub_52BCE0() - N`).
+/// «Да» на вопрос сдаёт РОВНО сумму набора: кошелёк 600 -> 100; TaskDone — этим разговором,
+/// Completed — следующим (обратный порядок шины, KDR-123). Изъятие частичное
+/// (`sub_628CE0: sub_52BCE0() - N`).
 #[test]
 fn bring_money500_says_yes_and_the_purse_loses_exactly_the_set_amount() {
     let Some(mut scene) = level(SAMLEE_MONEY) else {
@@ -510,13 +535,23 @@ fn bring_money500_says_yes_and_the_purse_loses_exactly_the_set_amount() {
     assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
     assert_eq!(
         quest_state("bring_money"),
-        Some(QuestState::Completed),
-        "«да» доводит bring-money квест до Completed тем же разговором"
+        Some(QuestState::TaskDone),
+        "«да» решает задачу; сдача (`end_task`) -- отдельный разговор \
+         (обход шины в обратном порядке подписки, [ДИЗ] `sub_5CF650`)"
     );
     assert_eq!(
         scene.debug_money(),
         100,
         "изъятие money-набора ЧАСТИЧНОЕ: с кошелька снята ровно сумма набора (500)"
+    );
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 8);
+    assert_eq!(
+        quest_state("bring_money"),
+        Some(QuestState::Completed),
+        "сдача закрывает bring-money квест"
     );
 }
 
@@ -616,14 +651,24 @@ quest bring_notebook =
 
     assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
     assert_eq!(
-        quest_state("bring_notebook"),
-        Some(QuestState::Completed),
-        "ключ -- предмет: сдача закрывает квест"
-    );
-    assert_eq!(
         scene.debug_set_carried_count("notebook"),
         0,
         "ThingsTaker изымает ключ: в отряде его остаться не должно"
+    );
+    assert_eq!(
+        quest_state("bring_notebook"),
+        Some(QuestState::TaskDone),
+        "задача решена тем же разговором; сдача -- отдельный разговор \
+         (обход шины в обратном порядке подписки, [ДИЗ] `sub_5CF650`)"
+    );
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 8);
+    assert_eq!(
+        quest_state("bring_notebook"),
+        Some(QuestState::Completed),
+        "ключ -- предмет: сдача закрывает квест"
     );
 }
 
@@ -669,13 +714,27 @@ quest bring_case =
     );
     press(&mut scene, KeyCode::KeyY);
     frames(&mut scene, 8);
-    assert_eq!(quest_state("bring_case"), Some(QuestState::Completed));
+    assert_eq!(
+        quest_state("bring_case"),
+        Some(QuestState::TaskDone),
+        "ключ `case` решает задачу тем же разговором"
+    );
+
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 8);
+    assert_eq!(
+        quest_state("bring_case"),
+        Some(QuestState::Completed),
+        "сдача закрывает квест"
+    );
 }
 
 /// ⭐ Живая проверка: настоящая кампания (все `Scripts/acts/*.act`) и настоящая карта
 /// `club_out`, где стоит mary (`Scripts/Spawn/club_out.txt:37`). Настоящий квест
-/// `crazy_mary_1 = bring(k52_normal,mary)` (`_mary.act`) закрывается тем же разговором
-/// после «да», предмет-набор уходит, `on success` раздаёт 1000 опыта.
+/// `crazy_mary_1 = bring(k52_normal,mary)` (`_mary.act`): «да» ставит TaskDone, Completed —
+/// следующим разговором (обратный порядок шины, KDR-123), предмет-набор уходит, `on success`
+/// раздаёт 1000 опыта.
 #[test]
 fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     let base = game_dir();
@@ -774,7 +833,7 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     );
     assert_eq!(scene.debug_set_carried_count("k52_normal"), 1);
 
-    // Разговор 2: вопрос по k52_normal, «да» -- crazy_mary_1 закрывается этим же разговором.
+    // Разговор 2: вопрос по k52_normal, «да» -- задача crazy_mary_1 решена тем же разговором.
     assert!(scene.debug_use_body(target));
     walk_and_pump(&mut scene);
     dismiss_chatter(&mut scene);
@@ -784,6 +843,23 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
         "несём weapon(k52) -- вопрос по crazy_mary_1 обязан подняться"
     );
     press(&mut scene, KeyCode::KeyY);
+    frames(&mut scene, 10);
+    assert_eq!(
+        quest_state("crazy_mary_1"),
+        Some(QuestState::TaskDone),
+        "«да» решает задачу; сдача -- отдельный разговор (обход шины в обратном \
+         порядке подписки, [ДИЗ] `sub_5CF650`)"
+    );
+    assert_eq!(
+        scene.debug_set_carried_count("k52_normal"),
+        0,
+        "ThingsTaker изымает оружие: в отряде его остаться не должно"
+    );
+
+    // Разговор 3: сдача -- `end_task` включён решённой задачей, `on success` платит.
+    assert!(scene.debug_use_body(target));
+    walk_and_pump(&mut scene);
+    dismiss_chatter(&mut scene);
     frames(&mut scene, 10);
     // `on success` начинается с say -- реплика успеха ждёт игрока и держит хвост актов
     // (exp(1000) и give) в очереди; закрываем и даём доиграть.

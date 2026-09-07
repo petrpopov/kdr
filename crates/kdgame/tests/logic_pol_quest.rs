@@ -739,3 +739,102 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
     );
     assert_eq!(registry.task_node_count(), 266);
 }
+
+// ---------------------------------------------------------------------------
+// ⭐ KDR-123: один сигнал — обход подписчиков в ОБРАТНОМ порядке подписки
+// ---------------------------------------------------------------------------
+
+/// Синтетическая пара файлов, воспроизводящая сценарий Мору на минимуме: файл `0_sys.act`
+/// разбирается РАНЬШЕ `a_samlee.act` (та же сортировка, что ставит `__sys.act` перед
+/// `_samlee.act`), поэтому `add_moru` подписан на `on_talk(moru)` первым.
+///
+/// [ДИЗ] `sub_5CF650` + `sub_5CE9A0`: новый равный ключ встаёт в дерево ПЕРЕД
+/// lower_bound ⇒ обход `sub_5CF170` идёт в обратном порядке подписки. Замер владельца
+/// (td.log:3515–3548 против его памяти об оригинале): реплика «спасите сына» обязана
+/// прозвучать ДО предложения «Взять в команду?».
+#[test]
+fn on_one_talk_the_earlier_subscribed_quest_completes_last() {
+    let mut campaign = Campaign::new(&[
+        (
+            "0_sys.act",
+            "quest add_moru =\n\
+             \ttask : talk(moru);\n\
+             \tholder : moru;\n\
+             \ton success : say(moru,join_line) & add_hero(moru);\n\
+             .\n",
+        ),
+        (
+            "a_samlee.act",
+            "quest rescue =\n\
+             \tstart_task : talk(moru);\n\
+             \ttask : stub;\n\
+             \tholder : moru;\n\
+             \ton start : say(moru,son_line);\n\
+             .\n",
+        ),
+    ]);
+    let mark = campaign.mark();
+    campaign.talk("moru");
+
+    let acts = campaign.acts_since(mark);
+    let son = acts
+        .iter()
+        .position(|line| *line == "say(moru,son_line)")
+        .unwrap_or_else(|| panic!("`on start` не прозвучал: {acts:?}"));
+    let join = acts
+        .iter()
+        .position(|line| *line == "say(moru,join_line)")
+        .unwrap_or_else(|| panic!("`on success` не прозвучал: {acts:?}"));
+    assert!(
+        son < join,
+        "реплика «спасите сына» (подписана позже) обязана играть раньше \
+         «add_hero» (подписана первым): {acts:?}"
+    );
+}
+
+/// Тот же порядок на ШИПНУТЫХ файлах — сама пара Мору: `__sys.act` разбирается раньше
+/// `_samlee.act`, и на первом разговоре `samlee___2a` стартует раньше, чем успех
+/// `add_moru` ставит `add_hero` и реплику-remind.
+#[test]
+fn the_shipped_moru_talk_plays_the_son_line_before_the_join_offer() {
+    let directory = acts_dir();
+    if !directory.is_dir() {
+        eprintln!("skip: KDR act corpus unavailable ({})", directory.display());
+        return;
+    }
+    let mut builder = RegistryBuilder::new();
+    for name in ["__sys.act", "_samlee.act"] {
+        let bytes = std::fs::read(directory.join(name)).expect("shipped act exists");
+        builder.add_file(name, parse(&bytes));
+    }
+    let mut campaign = Campaign::around(builder.build());
+
+    assert_eq!(campaign.state("add_moru"), QuestState::Started);
+    assert_eq!(campaign.state("samlee___2a"), QuestState::NotStarted);
+
+    let mark = campaign.mark();
+    campaign.talk("moru");
+    let acts = campaign.acts_since(mark);
+    let son = acts
+        .iter()
+        .position(|line| *line == "say(moru,samlee___2a_start)")
+        .unwrap_or_else(|| panic!("реплика о сыне не прозвучала: {acts:?}"));
+    let join = acts
+        .iter()
+        .position(|line| *line == "say(moru,samlee___2a_remind)")
+        .unwrap_or_else(|| panic!("реплика remind не прозвучала: {acts:?}"));
+    assert!(
+        son < join,
+        "реплика `samlee___2a_start` обязана играть раньше `samlee___2a_remind`: {acts:?}"
+    );
+    assert_eq!(
+        campaign.state("samlee___2a"),
+        QuestState::Started,
+        "квест о сыне стартовал этим разговором"
+    );
+    assert_eq!(
+        campaign.state("add_moru"),
+        QuestState::Completed,
+        "квест вербовки закрылся тем же разговором"
+    );
+}

@@ -77,8 +77,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::cond::{CondId, CondKind, CondNode, QuestPred, Subscriber, TaskPred};
 use super::counter::{CounterId, CounterNode, COUNTER_INITIAL_DEFAULT};
 use super::quest::QuestNode;
-use super::signal::{SignalKind, SignalSpec};
-use super::task::{BringClaim, SuspendedBring, TaskNode, TaskSignalLeaves};
+use super::signal::{BusLeaf, SignalKind, SignalSpec};
+use super::task::{BringClaim, SuspendedBring, TaskNode};
 use crate::logic::pol::ast::{
     ActExpr, Arg, CondExpr, CondVerb, CondVerbKind, CounterDef, Decl, DeclKind, Operand, QuestDef,
     Script, TaskExpr, TriggerDef,
@@ -348,9 +348,6 @@ pub struct Registry {
 
     /// Every live task object. ≙ the `PoL::Task` instances the quests own; see [`super::task`].
     pub(super) task_nodes: Vec<TaskNode>,
-    /// Which tasks listen for which signal — the port's stand-in for the `Signal` object a task
-    /// holds a pointer to.
-    pub(super) task_signal_leaves: TaskSignalLeaves,
     /// ⭐ N5: give-tract claims the task walk stopped on, awaiting the world's half. See
     /// [`super::task::Registry::take_bring_claims`].
     pub(super) bring_claims: Vec<BringClaim>,
@@ -376,7 +373,12 @@ pub struct Registry {
     /// may name a quest declared later, or in another file.
     quest_pred_leaves: BTreeMap<String, Vec<CondId>>,
 
-    signal_leaves: BTreeMap<SignalKind, Vec<CondId>>,
+    /// ⭐ KDR-123: the bus, in subscription order — every signal-driven leaf the scripts built,
+    /// conditions and tasks alike, in the order their constructors ran. The walk goes over the
+    /// REVERSED list: the original's multimap inserts each new equal key before the lower bound
+    /// ([ДИЗ] `sub_5CF650`), so the newest subscriber is dispatched first. See
+    /// [`super::signal::Registry::signal_about`].
+    pub(super) bus_leaves: Vec<BusLeaf>,
     context_leaves: Vec<CondId>,
     episode_leaves: Vec<CondId>,
     hero_leaves: Vec<CondId>,
@@ -774,10 +776,6 @@ impl Registry {
         &self.alive_leaves
     }
 
-    pub(super) fn signal_leaves(&self, kind: SignalKind) -> &[CondId] {
-        self.signal_leaves.get(&kind).map_or(&[], Vec::as_slice)
-    }
-
     // -- the trigger callback ----------------------------------------------
 
     /// The condition under this trigger published a new state. ≙ `0x6265D0`.
@@ -1069,7 +1067,7 @@ impl Registry {
             CondKind::Episode { .. } => self.episode_leaves.push(id),
             CondKind::Hero { .. } => self.hero_leaves.push(id),
             CondKind::Alive { .. } => self.alive_leaves.push(id),
-            CondKind::Signal(spec) => self.signal_leaves.entry(spec.kind).or_default().push(id),
+            CondKind::Signal(_) => self.bus_leaves.push(BusLeaf::Cond(id)),
             CondKind::Quest { quest, .. } => self
                 .quest_pred_leaves
                 .entry(quest.to_ascii_lowercase())
