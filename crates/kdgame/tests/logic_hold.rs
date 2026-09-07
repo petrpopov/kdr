@@ -5,7 +5,7 @@
 //! * the `hold_type` -> column table itself (pure, no corpus);
 //! * the shipped corpus — every `weapons.txt`/`grenades.txt`/`equipment.txt` row resolves to a
 //!   class and to a prop `.SKIN` that exists AND parses;
-//! * end to end — a body holding a rifle on `h_house` actually plays `army.txt`'s **Rifle**
+//! * end to end — a body holding a rifle on `freezone` actually plays `newarmy.txt`'s **Rifle**
 //!   `Stay` clip (`rf_st_stay_01`), not its `Freehands` one (`f_st_stay_01`).
 //!
 //! These live here rather than in a `#[cfg(test)] mod tests` inside `logic/hold.rs` only because
@@ -524,12 +524,18 @@ fn every_shipped_prop_skin_parses_into_a_mesh() {
 // 4. End to end: the class actually reaches clip selection
 // ---------------------------------------------------------------------------------------------
 
-/// `h_house` places `specops` bodies (`people.txt`: `scripts/species/army.txt`) holding
-/// `mg32_normal`/`k16_normal`, both `hold_type = rifle`. `army.txt`'s `Stay` row spells its
-/// `Freehands` cell `f_st_stay_01` and its `Rifle` cell `rf_st_stay_01` — two different clips, so
-/// the column choice is observable in the loaded scene.
-const RIFLE_LEVEL: &str = "h_house";
-const RIFLE_SPECIES: &str = "scripts/species/army.txt";
+/// `freezone` places `lor` (`people.txt`: `scripts/species/newarmy.txt`) holding
+/// `brooklin_normal`, whose `weapon (brooklin, …)` row spells `hold_type = rifle` — and the row's
+/// phase (`0.1.2.3`) is seated by an ordinary level load, so the column choice is observable in
+/// the loaded scene.
+///
+/// ⚠️ **Перезаякорено (KDR-129), диагноз прежней привязки стал точным.** Раньше уровень был
+/// `h_house`: там все стрелки (`specops_*` с `k16/mg32`) стоят в строках с ПУСТОЙ фазой — их
+/// сажает только скрипт (`load_population`'s own doc), и при загрузке уровня rifle-тело не
+/// садилось вовсе, так что тест не мог позеленеть ни при каком правильном классе. `lor` —
+/// ряд с непустой фазой: тело, чья колонка выбирается тем самым путём, который грузится.
+const RIFLE_LEVEL: &str = "freezone";
+const RIFLE_SPECIES: &str = "scripts/species/newarmy.txt";
 
 fn load_clips(assets: &Assets, references: &[String]) -> Vec<Clip> {
     references
@@ -556,14 +562,14 @@ fn a_rifle_body_plays_the_rifle_column_clip_not_the_freehands_one() {
     // identical this test would silently stop proving anything.
     let species_bytes = assets
         .asset_bytes(RIFLE_SPECIES)
-        .expect("army.txt species file");
+        .expect("newarmy.txt species file");
     let species = Species::parse(RIFLE_SPECIES, &species_bytes).expect("species parses");
     let freehands_refs = species.clips(Stance::SimpleStand, WeaponClass::Freehands, Action::Stay);
     let rifle_refs = species.clips(Stance::SimpleStand, WeaponClass::Rifle, Action::Stay);
     assert!(!rifle_refs.is_empty() && !freehands_refs.is_empty());
     assert_ne!(
         rifle_refs, freehands_refs,
-        "army.txt's Rifle and Freehands Stay cells must differ or this proves nothing"
+        "newarmy.txt's Rifle and Freehands Stay cells must differ or this proves nothing"
     );
 
     // ... and the level really does place rifle-carrying bodies.
@@ -577,13 +583,13 @@ fn a_rifle_body_plays_the_rifle_column_clip_not_the_freehands_one() {
     let mut occupied = Occupancy::new(grid.hexes.len());
     let initial = populate_into(&table, &grid, &people, -1, &mut rng, &mut occupied);
     let phase = populate_into(&table, &grid, &people, 0, &mut rng, &mut occupied);
-    // The set `h_house` actually spawns, resolved end to end: set name -> `weapon (mgun32, ...)`
-    // -> `hold_type = rifle` -> column 2. Anchors the column to a REAL shipped row, so a mapping
-    // that merely shifts every class by one (e.g. reading the enum order) cannot slip through by
-    // landing some other weapon in the Rifle column.
-    let mg32 = hold::resolve_hands(&sets, &tables, "mg32_normal").expect("mg32_normal resolves");
-    assert_eq!(mg32.class, Some(WeaponClass::Rifle));
-    assert_eq!(mg32.hold_model, "mgun32");
+    // The set `freezone` actually spawns, resolved end to end: set name ->
+    // `weapon (brooklin, standart_shot, 5)` -> `hold_type = rifle` -> column 2. Anchors the column
+    // to a REAL shipped row, so a mapping that merely shifts every class by one (e.g. reading the
+    // enum order) cannot slip through by landing some other weapon in the Rifle column.
+    let brooklin = hold::resolve_hands(&sets, &tables, "brooklin_normal").expect("resolves");
+    assert_eq!(brooklin.class, Some(WeaponClass::Rifle));
+    assert_eq!(brooklin.hold_model, "Brooklin");
     let riflemen = initial
         .placed
         .iter()
@@ -624,7 +630,7 @@ fn a_rifle_body_plays_the_rifle_column_clip_not_the_freehands_one() {
     });
     assert!(
         plays_rifle,
-        "no body on {RIFLE_LEVEL} plays army.txt's Rifle Stay pool ({rifle_refs:?}); \
+        "no body on {RIFLE_LEVEL} plays newarmy.txt's Rifle Stay pool ({rifle_refs:?}); \
          distinct pools present: {}",
         pools.len()
     );
@@ -640,7 +646,7 @@ fn a_rifle_body_plays_the_rifle_column_clip_not_the_freehands_one() {
     });
     assert!(
         plays_freehands,
-        "no body on {RIFLE_LEVEL} plays army.txt's Freehands Stay pool -- empty-handed bodies \
+        "no body on {RIFLE_LEVEL} plays newarmy.txt's Freehands Stay pool -- empty-handed bodies \
          must still resolve to column 0"
     );
 }

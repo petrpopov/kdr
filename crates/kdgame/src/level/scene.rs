@@ -5297,6 +5297,30 @@ impl GameScene {
         });
     }
 
+    /// ⭐ KDR-130 test/capture seam: pins [`Self::cursor_pick`] to a specific BODY, the mirror of
+    /// [`Self::debug_set_cursor_hex`] for the `Pick::Body` outcome — a check of the cursor CHAIN
+    /// (which manager, which picture) over a known body without a window, a physical cursor
+    /// position, or a camera unproject. `None` clears it, matching hovering nothing. Same
+    /// contract as the hex seam, including the [`Self::cursor_pick_dirty`] reset: without it the
+    /// first dirty-check consumer would throw the pin away and re-derive a pick from a scene with
+    /// no cursor at all.
+    ///
+    /// ⚠️ Deliberately cites no `sub_` address of its own — the pick itself is `sub_55D980`'s
+    /// outcome, and the chain consuming it is [`Self::refresh_cursor_manager`]; repeating either
+    /// here would register a second port-map entry for one function of the original, whose only
+    /// caller is a test.
+    pub fn debug_set_cursor_body(&mut self, index: Option<usize>) {
+        self.cursor_pick_dirty = false;
+        self.cursor_pick = index.and_then(|index| {
+            let placement = self.try_body(index)?;
+            Some(Pick::Body {
+                id: index as u32,
+                point: placement.position,
+                distance: 0.0,
+            })
+        });
+    }
+
     /// ⭐ **V2** test/capture seam: run the frame's own cursor chain over the CURRENT pick and
     /// answer which manager it settled on, and which picture that manager draws.
     ///
@@ -37358,6 +37382,131 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             landing_hexes.contains(&next.body(arrived).hex),
             "боец стоит на площадке точки входа этой карты, а не там, где стоял на прошлой"
         );
+    }
+
+    /// ⭐ **KDR-129** (замер владельца 2026-09-07: «Джоб бегает с дробовиком как с пистолетом
+    /// в одной руке»): колонка матрицы видов приезжающего бойца читается с ТОГО ЖЕ ответа
+    /// `sub_516A10` (`sub_548020` кормит ею и класс, и модель — [ДИЗ 0x548098..0x548105]), что и
+    /// проп в руке, — а не из колонок таблицы расстановки, которых у вступившего в отряд бойца
+    /// нет (`squad_add` приезжает без `items`, известная запись `KNOWN_DIVERGENCES`), а запись
+    /// (⭐ R8) везёт живой инвентарь.
+    ///
+    /// [ДАН] `china_town.txt`, строка `job`: `hands = -`, `backpack = brooklin_normal`;
+    /// `weapons.txt`, строка `brooklin`: `hold_type = rifle`. Лог владельца (`td.log`, финальная
+    /// freezone): `classes[… Rifle=1]` — Джоб считался в `Freehands` при живом стволе в
+    /// инвентаре, то есть в одной руке.
+    ///
+    /// ⛔ **Мутация:** вернуть класс из `placed.items` (`hold::held_item` в цикле загрузки) —
+    /// у Джоба они пусты, и первая половина краснеет (`Freehands`); разрешить класс, оставив
+    /// проп кадровому диффу без общего источника, — краснеет вторая.
+    #[test]
+    fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
+        let Some(mut china) = real_level("china_town") else {
+            return;
+        };
+        crate::logic::squad::roster::reset();
+        crate::logic::squad::roster::with(|roster| {
+            assert!(roster.allow("job"), "job is admitted by the roster");
+        });
+        let Some(job) = china.body_by_sys_name("job") else {
+            panic!("china_town seats job at phase 0");
+        };
+        assert!(china.squad_add("job"), "job joins through the roster gate");
+        // Владелец перекладывает ствол Джобу в руки через экран инвентаря; проверке важен
+        // ЖИВОЙ инвентарь, а не путь клика, поэтому ствол кладётся тем же приёмом, что и
+        // добыча в соседней проверке переезда.
+        let brooklin = crate::logic::carried::Carried::from_kind(
+            "brooklin",
+            crate::logic::items::ItemKind::Weapon,
+            &china.item_tables,
+        )
+        .expect("brooklin is a weapon");
+        china
+            .body_mut(job)
+            .inventory
+            .insert(crate::logic::death::Group::Hands, brooklin)
+            .expect("руки пусты, место есть");
+        assert!(
+            GameScene::body_weapon(china.body(job), &china.item_tables).is_some(),
+            "у вступившего бойца в живом инвентаре есть ствол"
+        );
+
+        let Some(arrived) = china.arrive_at_named_level("h_house", None) else {
+            panic!("h_house must load as a named-level destination");
+        };
+        let Some(job) = arrived.body_by_sys_name("job") else {
+            panic!("вступивший боец обязан приехать на следующую карту");
+        };
+        assert_eq!(
+            arrived.body(job).weapon_class,
+            Some(crate::model::species::WeaponClass::Rifle),
+            "приехавший боец играет колонку своего живого оружия, а не Freehands"
+        );
+        assert!(
+            arrived.active_prop_kind(job).is_some(),
+            "и проп в руке разрешается с того же ответа, что и колонка"
+        );
+        crate::logic::squad::roster::reset();
+    }
+
+    /// ⭐ **KDR-130** (замер владельца 2026-09-07: «курсор на врагах не рисуется как для
+    /// выстрела — приходилось жать Ctrl»): наведение на враждебное тело само даёт
+    /// `AttackCursorMgr` — ветка hostile (`sub_5767A0∘sub_576080`, отношение ПАРЫ) в
+    /// `sub_573360` стоит раньше сторон, а Ctrl (`sub_56D9D0`) лишь принудительно ведёт прицел
+    /// по не-врагу. `Cursors.txt` рисует для этого менеджера `canattackcursor` (kind 10 →
+    /// строка 3), и имя цели пишет `sub_56F360`.
+    ///
+    /// Разговор с врагом — **зажать Alt** (adviser слот 1, `sub_56DCE0`): модификаторы
+    /// проверяются ДО классификации цели (`0x5733DE..0x57348E`), поэтому Alt над врагом даёт
+    /// разговорный `Use`. Отдельной клавиши-переключателя у оригинала нет
+    /// (`recon/annotations/kdgame-kdr129.jsonl`, заметка `sub_56A420`).
+    ///
+    /// ⛔ **Мутация:** подавать `hostile` как «`side == TargetSide::Enemy`» (прежняя проводка
+    /// [`GameScene::cursor_target`]) — `squad::side_of` никогда не даёт `Enemy`, менеджер
+    /// остаётся `Use`, и первая половина краснеет.
+    #[test]
+    fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let player = scene
+            .squad_body_indices()
+            .next()
+            .expect("h_house supplies exactly one player-team body");
+        assert!(scene.debug_select(player), "the player body is selectable");
+        // [ДАН] h_house сажает контролёров (`phase 0.1.2`), чей subteam `police` стоит в строке
+        // `player` таблицы alignment.txt — враждебность есть БЕЗ скриптовых поправок.
+        let hostile = scene
+            .body_numbers()
+            .find(|&number| {
+                number != player && scene.debug_hostile_between(player, number)
+            })
+            .expect("h_house seats a body hostile to the player");
+
+        scene.debug_set_cursor_body(Some(hostile));
+        let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(
+            manager,
+            CursorManager::Attack,
+            "над врагом боевой курсор без всякого Ctrl"
+        );
+        assert_eq!(
+            kind,
+            Some(crate::logic::cursors::CursorKind::CanAttack),
+            "и картинка — canattackcursor, а не обычная"
+        );
+
+        // Зажатый Alt возвращает разговорный курсор: модификатор сильнее классификации.
+        scene.held_keys.alt = true;
+        let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(manager, CursorManager::Use, "Alt над врагом — разговор");
+        assert_eq!(kind, Some(crate::logic::cursors::CursorKind::CanUse));
+        scene.held_keys.alt = false;
+
+        // ...а над СОБОЙ курсор гаснет (результат остаётся 0), как и прежде.
+        scene.debug_set_cursor_body(Some(player));
+        let (manager, _) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(manager, CursorManager::Null, "наведение на себя — Null");
     }
 
     // -----------------------------------------------------------------------------------------
