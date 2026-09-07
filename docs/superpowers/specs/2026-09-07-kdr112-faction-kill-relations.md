@@ -8,8 +8,8 @@
 `~/.cache/kdr-recon/kdgame`, заметки в `recon/annotations/kdgame-kdr112.jsonl`):
 
 ```
-callers(sub_577B90, «друг»)   = { sub_577D30 }
-callers(sub_577C60, «враг»)   = { sub_577D30 }
+callers(sub_577B90, «враг»)   = { sub_577D30 }   # ревью 2026-09-07: a4==1 = lgc_enemies, контейнер this+40
+callers(sub_577C60, «друг»)   = { sub_577D30 }   # a4==2 = lgc_friends, this+52
 callers(sub_575D70, «снять»)  = { sub_577D30 }
 callers(sub_577D30, писатель) = { sub_631CD0 }
 ```
