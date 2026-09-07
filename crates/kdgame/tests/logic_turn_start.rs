@@ -282,10 +282,7 @@ fn a_body_burned_past_its_pool_dies_exactly_at_its_own_turn_start() {
         tick_until_side(&mut scene, Side::Civilian, 4000),
         "the ring never reached the civilian side"
     );
-    assert!(
-        !scene.is_gone(index),
-        "до своего хода горящее тело живо"
-    );
+    assert!(!scene.is_gone(index), "до своего хода горящее тело живо");
 
     assert!(tick_until_side(&mut scene, Side::Player, 4000));
     assert!(

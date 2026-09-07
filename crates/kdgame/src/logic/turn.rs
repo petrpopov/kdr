@@ -69,7 +69,7 @@
 //! instruction-by-instruction, and "hostile AND visible" is an inference about `sub_576A80` from
 //! context, not a recovered signature.
 //!
-//! # Start-of-turn (`sub_530710`) -- steps 1, 2a, 2b, 4 and the second death check are implemented
+//! # Start-of-turn (`sub_530710`) -- steps 1, 2, 3 and 5 of six are implemented
 //!
 //! Disassembler-grade (recon note `0x530710`, 2026-08-05, re-walked with exact per-instruction
 //! addresses 2026-09-07 in `recon/annotations/kdgame-turn26.jsonl`; field indices below are
@@ -80,14 +80,14 @@
 //!    ASSIGNMENT, so the previous turn's leftover MP is NOT carried over.
 //!    [`mp_restore`] is this step; the caller (`level::scene::GameScene::begin_side_turn`) stores
 //!    what it returns into each body's own live balance (`PopulationPlacement::current_mp`).
-//! 2a. **morale** -- `[0x530765..0x5307b3]` while `pool[+0x24] < statblock[+8]`, add
+//! 2. **morale** (the task brief's "step 2a") -- `[0x530765..0x5307b3]` while `pool[+0x24] < statblock[+8]`, add
 //!    `(int)(fibre * 10.0f)` through `sub_514480` -- which is the morale writer KDR-9 already
 //!    identified and this port already carries (`Experience::apply_morale_delta`): the gate reads
 //!    the SAME `pool[+0x24]` the writer writes, and `fibre` is `[identity+0x70]`
 //!    (`sub_537F90`), read off the identity block at `*(entity+0xC)` (`sub_5B23E0`). An earlier
 //!    reading of this call guessed "not HP regen" -- confirmed, and it is not damage either; the
 //!    periodic damage is the NEXT step. The port runs this in `GameScene::begin_side_turn`.
-//! 2b. **periodic damage** -- `[0x5307B8..0x530835]`: a non-zero `person[+0xC4]`
+//! 3. **periodic damage** (the task brief's "step 2b") -- `[0x5307B8..0x530835]`: a non-zero `person[+0xC4]`
 //!    (`PopulationPlacement::periodic_damage`; the game's own damage-type table tags `6` = flame,
 //!    recon note `0x52FB70`) is negated and applied through `sub_5142C0` -- the SAME single writer
 //!    of live HP this module's own health type mirrors ([`super::health::Health`], recon note
@@ -100,13 +100,13 @@
 //!    [`super::health::Health::apply_delta`] + `StatPenalties::after_health_change` and calls
 //!    `retire_dead_body(index, false, None)`. The proportional rescale half (`sub_526BE0`) is NOT
 //!    portable -- it feeds the accuracy channels `pool[+0x28]/[+0x34]` this port does not model.
-//! 3. update standing effect modifiers -- **not implemented, and not portable without inventing
+//! 4. update standing effect modifiers -- **not implemented, and not portable without inventing
 //!    data**: the writers (`sub_518C80`/`sub_518CE0`) feed the accuracy channels `pool[+0x28]`
 //!    (message 0xF) and `pool[+0x34]` (message 0x16), capped by `accuracy_per_turn`
 //!    (`dword_703EF4`, a `unit_inv.txt` key) -- channels this port does not carry, fed from
 //!    snapshots of live fields `person[+0xD0]/[+0xDC]/[+0xF4]` whose writers are UNRESOLVED
 //!    (recon note `0x530710`'s own "UNRESOLVED" line, re-checked 2026-09-07).
-//! 4. **the movement-point correction** -- `[0x530881..0x530897]`: a non-zero `person[+0xE8]`
+//! 5. **the movement-point correction** (the task brief's "step 4") -- `[0x530881..0x530897]`: a non-zero `person[+0xE8]`
 //!    (`PopulationPlacement::mp_correction`) is negated and applied through `sub_518DF0` -- the
 //!    SAME `pool[+0x0C]` movement-point field step 1 just assigned, through the identical
 //!    function [`super::movepoints::spend_mp`] already uses for per-hex deduction (combat gate
@@ -117,7 +117,7 @@
 //!    in the port or, as far as recon can tell, in the original -- writes `person[+0xE8]` yet,
 //!    so the mechanism sleeps at 0; the M5.6 "OVER-GRANTS movement points" divergence is closed
 //!    structurally, and a future writer plugs in without touching this wiring.
-//! 5. gated on `sub_515EE0` (a flag at `+0x118`) being clear: the body's own standing hex's
+//! 6. gated on `sub_515EE0` (a flag at `+0x118`) being clear: the body's own standing hex's
 //!    hazard object (`cell+44`) fires through the `sub_584B60` singleton's vtable slot 2
 //!    (`sub_584A50`, mask `15`), followed by a second empty-pool death check. The death check is
 //!    reproduced (`begin_side_turn`); the hazard trigger is NOT, because it is DEAD CODE in the
