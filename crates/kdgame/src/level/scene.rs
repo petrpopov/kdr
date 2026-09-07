@@ -28769,12 +28769,9 @@ fn scattered_skin_path(item: &carried::Carried, tables: &ItemTables) -> Option<S
 /// (`resolve_character_kind`), с двумя отличиями. Текстура едет `Arc`'ом (вид заводится
 /// лениво, во время игры, мимо неизменяемого слепка [`PreparedLevel`]); промах
 /// `item_model`-скина падает на `What_is` — точное поведение `ScatteredItem::ctor`
-/// (`[ДИЗ 0x40F4CE..0x40F4F9]`). `None` — не открылся даже `What_is`: предмет рисуется не
-/// будет. ⚠️ (проверка 2026-09-06) на текущих данных `None` бывает не только для битых
-/// путей: `What_is.SKIN` в `kdr_animations` (старшем оверлее) — старого формата `SKIN\0`,
-/// [`Skin::parse`] его не читает, как и 8 староформатных скинов `item_model` — такие
-/// предметы (кейс, деньги, старый ключ…) НЕ рисуются вовсе; расход — `KNOWN_DIVERGENCES`
-/// KDR-100 п.4, долг — `docs/backlog.md`.
+/// ([`ДИЗ 0x40F4CE..0x40F4F9`]). `None` — не открылся даже `What_is`: предмет рисуется не
+/// будет. (KDR-102, 2026-09-07: [`Skin::parse`] читает и староформатные `SKIN\0`-скины —
+/// 8 скинов `item_model` и `What_is` грузились не с первого раза.)
 fn resolve_scattered_kind(
     assets: &Assets,
     primary: &str,

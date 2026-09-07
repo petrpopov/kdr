@@ -22,9 +22,10 @@ use kdgame::model::skn2::Skin;
 use vis_mesh::mesh::Mesh as VisMesh;
 
 const DEFAULT_GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
-/// `.SKIN` files stamped with the pinned `SKN2\0` magic, across both shipped trees
-/// (`crates/vis_mesh/recon/SKN2-FORMAT.md`'s corpus correction).
-const SHIPPED_SKN2_FILES: usize = 540;
+/// Every `.SKIN` file this reader parses: 540 stamped `SKN2\0` plus — since KDR-102 — the 72
+/// legacy binary `SKIN\0` files whose transcoded skinning section carries the same shape. The
+/// plain-text `"Skin "` skins (2) stay foreign and are skipped.
+const SHIPPED_PARSED_FILES: usize = 612;
 
 fn game_dir() -> PathBuf {
     std::env::var_os("KDR_GAME_DIR")
@@ -88,7 +89,7 @@ fn every_shipped_skn2_converts_to_masce_bytes_that_reload_with_the_source_counts
     for path in &paths {
         let bytes = std::fs::read(path).expect("readable skin");
         let label = path.display().to_string();
-        // The two foreign magics (`SKIN\0`, `"Skin "`) are a different format the reader rejects
+        // The text-magic skins (`"Skin "`, 2 files) are a different format the reader rejects
         // on purpose; they are not part of this gate.
         let Ok(skin) = Skin::parse(&label, &bytes) else {
             continue;
@@ -150,8 +151,20 @@ fn every_shipped_skn2_converts_to_masce_bytes_that_reload_with_the_source_counts
          {triangles} triangles converted and reloaded"
     );
     assert_eq!(
-        converted, SHIPPED_SKN2_FILES,
-        "shipped SKN2 file count changed"
+        converted, SHIPPED_PARSED_FILES,
+        "shipped parsed .SKIN file count changed"
+    );
+    // Per-format split pinned so a dispatch regression in either direction moves a number:
+    // 540 SKN2 (1 107 pieces, 1 122 778 vertices, 1 679 229 triangles — the M4 totals) +
+    // 72 legacy (210 pieces, 16 547 vertices, 20 632 triangles).
+    assert_eq!(pieces, 1_317, "total pieces across the parsed corpus");
+    assert_eq!(
+        vertices, 1_139_325,
+        "total vertices across the parsed corpus"
+    );
+    assert_eq!(
+        triangles, 1_699_861,
+        "total triangles across the parsed corpus"
     );
 }
 

@@ -7,7 +7,8 @@
 //! values so each test can shape exactly the bind layout it wants to exercise. This file holds the
 //! two real-data gates that only a shipped install can run:
 //!
-//! * a whole-corpus build (every `SKN2`-parseable `.SKIN`, ~540 files) checking the invariants the
+//! * a whole-corpus build (every parseable `.SKIN`, 540 `SKN2` + 72 legacy `SKIN\0` files since
+//!   KDR-102) checking the invariants the
 //!   task pinned as measured facts (weight sums to 1.0, bind targets always land inside their
 //!   piece) actually hold when this reader's own code runs over them, not just in the Python
 //!   byte-follower used to derive those facts before writing this module;
@@ -78,11 +79,19 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 // Whole-corpus gate
 // ---------------------------------------------------------------------------------------------
 
-/// Every `SKN2`-parseable shipped `.SKIN` (the same 540 `tests/model_skn2.rs` pins) builds into a
-/// [`SkinMesh`] with no error, every vertex's influence weights summing to `1.0` (measured fact,
-/// not assumed — see the module doc), and the totals below matching what a Python byte-follower
-/// measured independently before this reader was written (540 files, 1,122,778 vertices,
-/// 1,486,789 influences) — a regression in either direction changes one of these numbers.
+/// Every shipped `.SKIN` this reader parses (540 `SKN2` + the 72 legacy `SKIN\0` files KDR-102
+/// taught it, the same set `tests/model_skn2.rs` pins) builds into a [`SkinMesh`] with no error,
+/// every vertex's influence weights summing to `1.0` (measured fact, not assumed — see the module
+/// doc), and the totals below matching what a Python byte-follower measured independently before
+/// this reader was written (SKN2: 540 files, 1,122,778 vertices, 1,486,789 influences; legacy
+/// transcode: 16,547 vertices, 19,084 influences) — a regression in either direction changes one
+/// of these numbers.
+///
+/// One measured legacy exception to the weight-sum invariant is allowed and pinned: the original
+/// transcode has bucket builders only for k = 1..5, so a vertex with more influences gets no bind
+/// at all (weight sum 0). The corpus ships exactly one such vertex — `businesswoman.SKIN` piece 0
+/// vertex 294 (7 influences) — and the original renders it at the origin the same way; this gate
+/// refuses any OTHER unbound vertex.
 #[test]
 fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
     let Some(base) = game_dir() else {
@@ -95,20 +104,26 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
     files.sort();
 
     let mut parsed_skn2 = 0usize;
+    let mut parsed_legacy = 0usize;
     let mut built = 0usize;
     let mut total_vertices = 0usize;
     let mut total_influences = 0usize;
     let mut build_failures: Vec<String> = Vec::new();
     let mut weight_sum_failures: Vec<String> = Vec::new();
+    let mut unbound_failures: Vec<String> = Vec::new();
 
     for path in &files {
         let bytes =
             std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         let name = path.to_string_lossy();
         let Ok(skin) = Skin::parse(&name, &bytes) else {
-            continue; // a non-SKN2 magic: out of scope for this reader, see model_skn2.rs
+            continue; // a text-magic skin: out of scope for this reader, see model_skn2.rs
         };
-        parsed_skn2 += 1;
+        if bytes.starts_with(b"SKN2\0") {
+            parsed_skn2 += 1;
+        } else {
+            parsed_legacy += 1;
+        }
 
         match SkinMesh::build(&skin) {
             Ok(mesh) => {
@@ -118,6 +133,22 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
                         let influences = mesh.influences(piece_index, vertex_index);
                         total_vertices += 1;
                         total_influences += influences.len();
+                        if influences.is_empty() {
+                            // Allowed only for the one measured k>5 vertex (see the doc above);
+                            // an SKN2 file always binds every vertex, so any other unbound
+                            // vertex is lost geometry.
+                            let is_the_measured_degenerate_vertex = bytes.starts_with(b"SKIN\0")
+                                && name.ends_with("businesswoman.SKIN")
+                                && piece_index == 0
+                                && vertex_index == 294;
+                            if !is_the_measured_degenerate_vertex {
+                                unbound_failures.push(format!(
+                                    "{name}: piece {piece_index} vertex {vertex_index} has no \
+                                     influence"
+                                ));
+                            }
+                            continue;
+                        }
                         let weight_sum: f32 =
                             influences.iter().map(|influence| influence.weight).sum();
                         if (weight_sum - 1.0).abs() > 1.0e-3 {
@@ -134,8 +165,9 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
     }
 
     eprintln!(
-        "skin_mesh corpus: {} .SKIN files, {parsed_skn2} parsed as SKN2, {built} built, \
-         {total_vertices} vertices, {total_influences} influences",
+        "skin_mesh corpus: {} .SKIN files, {parsed_skn2} parsed as SKN2, {parsed_legacy} parsed \
+         as legacy SKIN\\0, {built} built, {total_vertices} vertices, {total_influences} \
+         influences",
         files.len(),
     );
 
@@ -149,16 +181,22 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
         "unexpected weight-sum drift, first few: {:?}",
         &weight_sum_failures[..weight_sum_failures.len().min(5)]
     );
+    assert!(
+        unbound_failures.is_empty(),
+        "unexpected unbound vertices, first few: {:?}",
+        &unbound_failures[..unbound_failures.len().min(5)]
+    );
 
     assert_eq!(parsed_skn2, 540, "shipped files parsing as SKN2");
-    assert_eq!(built, 540, "every parsed SKN2 file must build cleanly");
+    assert_eq!(parsed_legacy, 72, "shipped files parsing as legacy SKIN\\0");
+    assert_eq!(built, 612, "every parsed file must build cleanly");
     assert_eq!(
-        total_vertices, 1_122_778,
-        "total vertices across the corpus"
+        total_vertices, 1_139_325,
+        "total vertices across the corpus (1,122,778 SKN2 + 16,547 legacy)"
     );
     assert_eq!(
-        total_influences, 1_486_789,
-        "total influences across the corpus"
+        total_influences, 1_505_873,
+        "total influences across the corpus (1,486,789 SKN2 + 19,084 legacy)"
     );
 }
 

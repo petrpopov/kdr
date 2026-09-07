@@ -660,7 +660,9 @@ fn every_bone_reference_that_fails_its_own_skin_still_exists_somewhere_in_the_sk
     }
     assert_eq!(
         whole_corpus_bones.len(),
-        570,
+        // KDR-102: the reader reads the 72 legacy `SKIN\0` skins too, and `Dron.SKIN`'s records
+        // contribute one bone name the SKN2 corpus never carried: `Sentr`. 570 + 1.
+        571,
         "distinct bone names across the whole shipped .SKIN corpus"
     );
 
