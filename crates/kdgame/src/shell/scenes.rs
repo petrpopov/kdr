@@ -20,6 +20,15 @@ use std::time::Duration;
 use video::Openh264Source;
 use winit::keyboard::KeyCode;
 
+/// Имя блока `interface.seng` с темой ГЛАВНОГО МЕНЮ — `"MAINMENU"`
+/// (`sounds/themes/nightcity.ogg`, `repeat`). Играется из [`MenuScene::open`]
+/// ≙ `sub_47A8D0` (`[ДАН]` файл, `[ПСК 0x47A8D0]` вызов).
+pub const MENU_THEME: &str = "MAINMENU";
+
+/// Имя блока `interface.seng` с темой титров — `"CREDITS"` (`sounds/themes/title01.ogg`,
+/// `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.
+pub const CREDITS_THEME: &str = "CREDITS";
+
 /// Plays a queue of video sources full-screen. Any key or mouse press skips the current film.
 pub struct FilmScene {
     current: VideoWidget,
@@ -190,12 +199,12 @@ pub struct MenuScene {
     /// оригинала: снимок мыши один на всех потребителей, и флаг двойного клика в нём взводится
     /// один раз за нажатие. Правила и адреса — [`crate::shell::double_click`].
     double_click: crate::shell::double_click::DoubleClick,
-    /// Взведён ли `0x70DA78` ИМЕННО ЭТИМ нажатием — то, что диалог читает из снимка.
-    ///
-    /// Отдельное поле, а не результат по месту: детектор обязан увидеть КАЖДОЕ нажатие, включая
-    /// те, что уходят кнопкам подложки. Иначе клик по `cinematic` в счёт не идёт, «прошлым
-    /// нажатием» остаётся какое-то давнее, и первый же щелчок по строке может оказаться двойным.
     double_click_now: bool,
+    /// ⭐ KDR-126: имя формы ДО текущей — «откуда уходим» для стопа темы титров
+    /// (≙ `sub_477050(0)`, скрытие `CreditsMenu`). Роль [`Self::credits`] для этого
+    /// не годится: на дереве без данных `CreditsRoll::open` даёт `None` и роль пуста,
+    /// хотя форма титров была показана.
+    previous_active: String,
 }
 
 impl MenuScene {
@@ -236,12 +245,28 @@ impl MenuScene {
             mouse_down: false,
             double_click: Default::default(),
             double_click_now: false,
+            previous_active: String::new(),
         };
         scene.load_active();
+        // ⭐ **KDR-126** ≙ `sub_47A8D0` из конструктора оболочки меню (`sub_477860`):
+        // сыграть блок `"MAINMENU"` из `interface.seng` (`sounds/themes/nightcity.ogg`,
+        // `repeat`). Оригинал строит оболочку ЗАНОВО при каждом возврате в меню
+        // (`sub_47A690` → `operator new` + `sub_477860`), а `MenuScene::open("MainMenu")`
+        // зовётся ровно на тех же краях — boot (`app.rs::route_scene`) и выход с уровня
+        // (`level/scene.rs`). Подформы тему не трогают: `MenuMgr+0x60` внутри жизни меню
+        // никем не обнуляется. Без звуковой системы — тихий пропуск (`Sound::with` = None).
+        if scene.active == "MainMenu" {
+            muffle::Sound::with(|sound| {
+                sound.play_theme(MENU_THEME);
+            });
+        }
         scene
     }
 
     fn load_active(&mut self) {
+        // ⭐ KDR-126: `previous_active` ещё держит форму ДО переключения — «откуда уходим»
+        // для стопа темы титров (см. нижнюю пару `play_theme`/`stop_theme`).
+        let leaving_credits = self.previous_active == "CreditsMenu";
         let name = self.active.clone();
         // The tables are CP1251; reading them as UTF-8 fails outright on every screen carrying
         // Cyrillic, which used to leave the whole screen silently empty.
@@ -362,6 +387,21 @@ impl MenuScene {
         self.credits = (name == "CreditsMenu")
             .then(|| CreditsRoll::open(&self.assets, &screen.model))
             .flatten();
+
+        // ⭐ **KDR-126** ≙ слот 17 `CreditsMenu` (`sub_477050`): показ формы (аргумент 1)
+        // создаёт сессию и играет блок `"CREDITS"` из `interface.seng` (title01.ogg),
+        // вытесняя MAINMENU (у muffle одна активная тема); скрытие (аргумент 0) сессию
+        // уничтожает. MAINMENU при этом НЕ возобновляется — поле `MenuMgr+0x60` внутри
+        // жизни меню никем не обнуляется, поэтому после титров меню молчит до следующей
+        // перестройки оболочки `[ВЫВ по ДИЗ]`.
+        if name == "CreditsMenu" {
+            muffle::Sound::with(|sound| {
+                sound.play_theme(CREDITS_THEME);
+            });
+        } else if leaving_credits {
+            muffle::Sound::with(|sound| sound.stop_theme());
+        }
+        self.previous_active = name;
     }
 
     /// Feed one input event to the settings dialog, if it is open.
@@ -590,6 +630,11 @@ impl MenuScene {
             }
             Transition::Quit => SceneCmd::Quit,
             Transition::IntoGame => {
+                // ⭐ KDR-126 ≙ состояние «меню -> игра» (`sub_630350`): пара «создать
+                // `IThemeSession` … уничтожить» (`sub_557690`/`sub_59C900`) — остановить
+                // текущую тему перед entry-роликом; level-тема заводится своей цепочкой
+                // (`GameScene::start_level_music`). Без звуковой системы — тихий пропуск.
+                muffle::Sound::with(|sound| sound.stop_theme());
                 let system_config = self.level_settings();
                 match GameScene::start_level(&self.assets) {
                     // ⭐ Уровень грузит НЕ эта ветка, а [`LoadingScene`], в которую она переключает.
@@ -2685,5 +2730,121 @@ mod tests {
             SceneCmd::Switch(SceneNode::Canvas(_))
         ));
         assert_eq!(calls.get(), 1, "final film creates the target exactly once");
+    }
+
+    // -- ⭐ KDR-126: музыка главного меню и титров ----------------------------------------------
+    //
+    // Оригинал: конструктор оболочки меню (`sub_477860`) зовёт `sub_47A8D0` — создать
+    // `IThemeSession` и сыграть блок `"MAINMENU"` из `interface.seng` (nightcity.ogg,
+    // `repeat`). Подформы (`GameMenu`/`OptionsMenu`/`VideoMenu`) тему не трогают. Показ
+    // титров (`sub_477050(1)`) играет `"CREDITS"` (title01.ogg), уход с титров
+    // (`sub_477050(0)`) сессию уничтожает — MAINMENU после титров НЕ возобновляется
+    // (поле `MenuMgr+0x60` внутри жизни меню никем не обнуляется). Вход в игру
+    // (`sub_630350`) останавливает тему парой create/destroy сессии. Разведка —
+    // `recon/annotations/kdgame-kdr126.jsonl`.
+
+    /// Аудио-риг для меню-тестов: temp dir + оба меню-блока. Синглтон процессный —
+    /// под общим замком [`crate::test_support::audio_singleton`].
+    fn menu_theme_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
+        let dir = std::env::temp_dir().join(format!(
+            "kdgame-menu-theme-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("sounds")).unwrap();
+        std::fs::write(
+            dir.join("sounds").join("tone.wav"),
+            muffle::testutil::wav_i16(44100, 2, &vec![9000i16; 44100 * 2]),
+        )
+        .unwrap();
+        let format = muffle::pcm::AudioFormat {
+            rate: 44100,
+            channels: 2,
+        };
+        let (backend, capture) = muffle::CaptureBackend::new(format);
+        muffle::Sound::init(
+            Box::new(backend),
+            std::sync::Arc::new(muffle::DirSource::new(&dir)),
+        )
+        .expect("audio engine starts");
+        muffle::Sound::with(|s| {
+            s.load_script(
+                "theme MAINMENU { repeat; file \"sounds/tone.wav\"; } \
+                 theme CREDITS { repeat; file \"sounds/tone.wav\"; }",
+            )
+            .unwrap()
+        });
+        (dir, capture)
+    }
+
+    fn playing_theme() -> Option<String> {
+        muffle::Sound::with(|s| s.debug_theme_name()).flatten()
+    }
+
+    /// Весь маршрут меню СОБЫТИЯМИ: открытие главного меню заводит MAINMENU, подформы
+    /// её не трогают, титры подменяют её на CREDITS, возврат из титров оставляет тишину
+    /// (оригинал MAINMENU после титров не возобновляет), вход в игру тему останавливает.
+    #[test]
+    fn the_main_menu_plays_its_theme_credits_swap_it_and_the_game_stops_it() {
+        let _lock = crate::test_support::audio_singleton();
+        let (dir, _capture) = menu_theme_rig();
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
+        let held = TestCtx::new();
+        let mut ctx = held.ctx();
+
+        // ⭐ Само слово бага: «нет музыки в главном меню — должна быть».
+        let mut menu = MenuScene::open(assets.clone(), "MainMenu", SystemConfig::default());
+        assert_eq!(
+            playing_theme(),
+            Some("MAINMENU".to_owned()),
+            "открытие главного меню обязано завести тему MAINMENU"
+        );
+
+        // Подформы тему не трогают.
+        assert!(matches!(menu.act(MenuAction::Game), SceneCmd::Redraw));
+        assert_eq!(menu.active, "GameMenu");
+        assert_eq!(playing_theme(), Some("MAINMENU".to_owned()));
+        assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
+        assert_eq!(menu.active, "MainMenu");
+
+        // Титры подменяют тему (у muffle одна активная тема).
+        assert!(matches!(menu.act(MenuAction::Credits), SceneCmd::Redraw));
+        assert_eq!(menu.active, "CreditsMenu");
+        assert_eq!(
+            playing_theme(),
+            Some("CREDITS".to_owned()),
+            "показ титров играет CREDITS (sub_477050(1))"
+        );
+
+        // Возврат из титров: сессия титров уничтожена, MAINMENU не возобновляется —
+        // меню молчит до следующей перестройки оболочки (оригинал, [ВЫВ по ДИЗ]).
+        assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
+        assert_eq!(menu.active, "MainMenu");
+        assert_eq!(
+            playing_theme(),
+            None,
+            "после титров тишина: MAINMENU не возобновляется (sub_477050(0))"
+        );
+
+        // Вход в игру останавливает тему (≈ sub_630350: пара create/destroy сессии) —
+        // даже если перед этим меню было перестроено и MAINMENU играл.
+        let mut fresh = MenuScene::open(assets.clone(), "MainMenu", SystemConfig::default());
+        assert_eq!(playing_theme(), Some("MAINMENU".to_owned()));
+        assert!(matches!(fresh.act(MenuAction::Game), SceneCmd::Redraw));
+        assert!(matches!(
+            fresh.act(MenuAction::NewGame),
+            SceneCmd::Switch(_)
+        ));
+        assert_eq!(
+            playing_theme(),
+            None,
+            "переход меню -> игра останавливает меню-тему"
+        );
+
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

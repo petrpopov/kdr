@@ -122,6 +122,13 @@ impl Sound {
             .unwrap_or(false)
     }
 
+    /// Диагностический шов (класс KDR-93): имя блока СЕЙЧАС играющей темы —
+    /// `"MAINMENU"`, `"CREDITS"`, `"THEME"`; `None` — тишина. Решение, а не звук.
+    #[must_use]
+    pub fn debug_theme_name(&self) -> Option<String> {
+        self.themes.current_name().map(str::to_owned)
+    }
+
     /// Unexported ISound virtuals kdgame uses (master volume get/set, update).
     pub fn set_master_volume(&mut self, g: f32) {
         let _ = self.kernel.tx().send(Command::SetMaster(g));
