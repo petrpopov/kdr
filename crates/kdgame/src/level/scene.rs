@@ -962,6 +962,12 @@ pub struct GameScene {
     /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
     /// `None` most of the time, set for exactly one frame each time a walk ends.
     just_stopped_movement: Option<usize>,
+    /// ⭐ KDR-113: ходоки, чью ходьбу остановило замечание врага (`Self::interrupt_walk_at_hex`),
+    /// с номером замеченного — та же пара, которую `sub_5C0F20` кладёт в код 5
+    /// (`sub_5AEB10(5, &enemy)`). Потребляет шов [`AiWorld::take_walk_interrupt`]: сторона ИИ
+    /// снимает телу «отходивший» и переснимает ход (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 →
+    /// фаза 1]. Запись живёт до Consumption — второй раз одно замечание ход не переснимает.
+    walk_sighting_interrupts: BTreeMap<usize, usize>,
     /// ⭐ KDR-92: body numbers of hostiles the player's squad has EVER spotted since this
     /// scene was loaded — «уже видели». The original keeps the same memory as the KEYS of
     /// the visibility matrix (`sub_554EF0`): a target's row/column key is inserted once,
@@ -4669,6 +4675,7 @@ impl GameScene {
             turn_counter: 0,
             autoturn: false,
             just_stopped_movement: None,
+            walk_sighting_interrupts: BTreeMap::new(),
             // ⭐ KDR-92: пусто на каждую загрузку уровня — оригинал сбрасывает память
             // «видели» ровно там же (`sub_555550` из `sub_50E610`).
             ever_seen_hostiles: std::collections::HashSet::new(),
@@ -14453,6 +14460,23 @@ impl GameScene {
             Some(enemy),
             format!("hex={hex} name={enemy_name:?}"),
         );
+        // ⭐ KDR-113: `[ДИЗ sub_5C0F20` -> `sub_5AEB10(5, &enemy)]` — замечение ДОХОДИТ до узла
+        // ходока (код 5, «увидел нового врага»), и его thinkAttack переснимает ход
+        // (фаза 1: цель → огневая позиция → разворот → выстрел, в том же своём ходе). Здесь
+        // пишется только пара (ходок, враг); доставляет её стороне шов
+        // [`AiWorld::take_walk_interrupt`]. Реакция (код 4, выстрел по ходоку) — отдельная
+        // подсистема, в порт не входит (`sub_5C0030` -> `sub_5BFE50`; долг в доке метода).
+        //
+        // Только НЕ игровая команда: у тела игрока узла нет (`PanicPlayerImp` не управляет им),
+        // а номер тела после смерти переиспользуется — устаревшее замечание могло бы достаться
+        // чужому компьютерному телу. (`sub_5C0F20` пишет в узел, которого у ходока-игрока нет.)
+        if self
+            .try_body(walker)
+            .and_then(|placement| turn::side_of_team(&placement.team))
+            .is_some_and(|side| side != turn::Side::Player)
+        {
+            self.walk_sighting_interrupts.insert(walker, enemy);
+        }
         // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой
         // режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
         self.note_trace(
@@ -33475,6 +33499,15 @@ impl AiWorld for GameScene {
             // KDR-7 (N3): whose report `target` carries, when it came from the group -- see the
             // group question at the top of this method and `Sensed::group_spotted_enemy`.
             group_spotted_enemy: group_target.is_some(),
+            // KDR-131: the per-node seams of the full behaviour tree. `next_target` is filled by
+            // `AiSide::tick` against the node's own ignore list (the engine's `sub_5B7F10`
+            // difference); `shot_fired_nearby` is the event-`6` handler's own question -- a shot
+            // landed ON the body or within 5.0 of it (`shot_at_from` is written on exactly that
+            // test, `PopulationPlacement::shot_at_from`); `kit_site` stays `None` because no
+            // scene feeds item cells to the tree yet (`AiWorld::kit_site`'s own doc).
+            next_target: None,
+            shot_fired_nearby: placement.shot_at_from.is_some(),
+            kit_site: None,
             // M11: `thinkAttack`'s `+84/+88`, which becomes the cell an assault body chases the
             // moment its target is gone. Without it the chase would have nowhere to go.
             target_hex: target.and_then(|target| self.body_hex(target)),
@@ -33967,6 +34000,13 @@ impl AiWorld for GameScene {
         if let Some(placement) = self.try_body_mut(body) {
             placement.shot_at_from = None;
         }
+    }
+
+    /// ⭐ KDR-113: одно замечание, остановившее ходьбу `body` — `[ДИЗ sub_5C0F20` →
+    /// `sub_5AEB10(5, &enemy)]`. Снял — доставил: [`crate::logic::ai_turn::AiSide`] снимает телу
+    /// «отходивший» и подаёт узлу `Interrupt::NewEnemy` (коды 4/5 → фаза 1, ход переснимается).
+    fn take_walk_interrupt(&mut self, body: usize) -> Option<usize> {
+        self.walk_sighting_interrupts.remove(&body)
     }
 }
 
@@ -50970,6 +51010,120 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             point_shots > 0,
             "no r_bot of `factory` fired in two whole turns -- `sub_5B71F0` is not wired"
+        );
+    }
+
+    /// y-координата центра гекса -- для пробы зерна в KDR-113.
+    fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {
+        scene
+            .grid
+            .as_ref()
+            .and_then(|grid| grid.hexes.get(hex))
+            .map(|cell| cell.center[1])
+    }
+
+    /// ⭐ KDR-113: ход, прерванный на замечании, обязан пересняться и кончиться выстрелом.
+    ///
+    /// Форма хода 14 из `td.log` владельца (второй запуск, `h_house`): Лорис (`spawnz(loris)`,
+    /// `ai.txt` `ss_p` = `patrol`) идёт свою патрульную ногу, ПОСРЕДИ ноги живой глаз замечает
+    /// игрока — ходьба останавливается, маршрут гибнет — и её узел должен получить код 5
+    /// («увидел нового врага»), переснять ход и выстрелить В ТОМ ЖЕ ХОДЕ
+    /// (`[ДИЗ] sub_59CEB0`/`sub_5A00D0`: коды 4/5 -> фаза 1; `sub_5C0F20` -> `sub_5AEB10(5,…)`).
+    ///
+    /// До правки тело уже помечено «отходившим» в момент постановки ноги
+    /// (`AiSide::act`, патрульная ветка), замечание до узла не доходит, выстрела нет — тест
+    /// красный ровно на поведении из лога владельца.
+    ///
+    /// Расстановка: кампания без триггеров (`install_triggerless_campaign`), игрок за стенкой
+    /// верхней этажки (hex 2482, z 0.79) — из стартового конуса Лорис не виден (проверено
+    /// прогоном: в начале хода `0 see a target`), но вся её нога южнее стенки (y < 19.2) видит
+    /// его. Второй патрульный (`specops_1`, дальний угол) с БОЛЬШИМ номером держит ход стороны
+    /// живым, пока нога Лорис играет, — как drone_1 и controller #8 в логе. Зерно подбирается
+    /// пробой до хода (одинаковый код `ai_patrol_draw`, сцена ещё не тикает), чтобы её нога
+    /// гарантированно зашла в комнату к игроку; после пробы генератор ставится заново.
+    #[test]
+    fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let frame = std::time::Duration::from_millis(16);
+
+        let loris = scene.debug_spawn_at("loris", 2567);
+        assert_ne!(loris, 0, "spawnz(loris) must seat her");
+        assert_eq!(
+            scene.body(loris).behaviour,
+            ai_table::Behaviour::Patrol,
+            "the ambush row is a patrol one, or this test measures the wrong class"
+        );
+        let player = scene
+            .body_numbers()
+            .find(|&body| scene.body(body).sys_name == "player")
+            .expect("h_house has the player");
+        scene.debug_teleport_body(player, 2482);
+        let rear = scene.debug_spawn_at("specops_1", 360);
+        assert_ne!(rear, 0, "the rear patroller must seat");
+        scene.debug_pin_combat_mode(Some(true));
+        if let Some(health) = scene.body_mut(player).health.as_mut() {
+            health.current = 9999;
+        }
+        let drone = scene
+            .body_numbers()
+            .find(|&body| scene.body(body).sys_name == "patrol_drone")
+            .expect("h_house carries patrol drones");
+        // Проба зерна: тот же код расстановки, сцена ещё не тикала, потребление генератора
+        // не важно -- перед ходом зерно ставится заново. Нога обязана привести её в комнату
+        // игрока (южнее стенки), иначе замечания не будет вовсе.
+        let chosen = (1..=500u32)
+            .find(|&seed| {
+                scene.rng = crate::logic::rng::Lehmer::new(seed);
+                let _ = scene.ai_patrol_draw(drone);
+                scene
+                    .ai_patrol_draw(loris)
+                    .and_then(|draw| hex_center_y(&scene, draw))
+                    .is_some_and(|y| y < 19.0)
+            })
+            .unwrap_or_else(|| panic!("no seed sends her leg into the player's room in 500"));
+        scene.rng = crate::logic::rng::Lehmer::new(chosen);
+
+        // Никто не видит игрока в начале хода -- иначе тест стрелял бы без замечания.
+        assert_eq!(
+            AiWorld::sense(&scene, loris).target,
+            None,
+            "the arrangement must hide the player at turn start"
+        );
+
+        let mut side = ai_turn::AiSide::new(
+            i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"),
+        );
+        side.begin_turn();
+        let mut frames = 0;
+        loop {
+            let ticked = AiWorld::in_combat(&scene)
+                .then(|| side.tick(&mut scene))
+                .expect("the gate was just forced open");
+            let fired_at_player = scene.debug_shot_shooter() == Some(loris)
+                && scene.debug_shot_target() == Some(ShootTarget::Body(player));
+            if fired_at_player {
+                return; // её ход кончился выстрелом -- то, чего требует оригинал
+            }
+            scene.tick(frame, &mut ctx);
+            frames += 1;
+            if ticked.done {
+                break;
+            }
+            assert!(frames < 24000, "the side never played out");
+        }
+        panic!(
+            "the sighting stopped her leg ({frames} frames) but her turn ended without a shot \
+             -- the interrupt never reached her node"
         );
     }
 

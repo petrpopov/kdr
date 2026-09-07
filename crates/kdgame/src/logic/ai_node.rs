@@ -38,8 +38,7 @@
 //! |---|---|---|
 //! | `thinkBase` | `WeaponSearch` | no usable weapon |
 //! | | `Attack` | a target was found |
-//! | | `PursueLastSeen` (7) | no target, but a remembered enemy position |
-//! | | `LookRound` | the retry counter reached `3` |
+//! | | `KitTake` (7) | an item cell is parked on the node (KDR-131: the case used to be read as "PursueLastSeen", but its handler's own strings, `sub_5B8230`, name a medkit) |
 //! | | itself | otherwise, asking for a retry |
 //! | `thinkLookRound` | `Attack` | a target was found |
 //! | | `Base` | the three-step sweep finished |
@@ -129,6 +128,13 @@ pub const LOOK_STEPS: u32 = 2;
 /// bound.
 pub const MAX_STEPS_PER_FRAME: u32 = 32;
 
+/// KDR-131: how many cells the ignore list of one node may hold.
+///
+/// The original's list is a `std::set` (`this+88` on `FixedEnemyNode`, `this+120` on
+/// `AssaultEnemyNode`) with no bound at all; a side can never see more enemies than the
+/// level spawned, so this is a memory bound, not a behaviour one.
+pub const IGNORED_TARGETS_CAP: usize = 16;
+
 /// The six named states plus the two the dispatcher handles without a handler of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -144,8 +150,24 @@ pub enum State {
     WeaponSearch,
     /// `thinkWeaponTake`.
     WeaponTake,
-    /// The dispatcher's own case `7`, which has no printed name.
-    PursueLastSeen,
+    /// KDR-131: the dispatcher's own case `7` -- `thinkMedkitTake`.
+    ///
+    /// ⚠️ This RENAMES the port's earlier `PursueLastSeen`, and the rename is a recon result, not a
+    /// cosmetic pass. The case has no printed state name, and the port had guessed "pursue the last
+    /// seen enemy" for it. Reading the case's handler (`sub_5B8230`, shared with the assault class)
+    /// against its own log strings says otherwise:
+    ///
+    /// ```text
+    /// 0x697CFC  'thinkMedkitTake: мы подошли к аптечке - возьмем, если сможем'
+    /// 0x697D3C  'thinkMedkitTake: не хватило мувпоинтов'
+    /// ```
+    ///
+    /// The pair `this+64/+68` it walks to is the cell of an ITEM (a medkit), fed by `thinkBase`'s
+    /// `sub_5B8840(this+64)` arm, and on arrival the helper calls `sub_5B64B0` -- "take it" -- and
+    /// sends the node to state `3` (Return2Base). Nothing in the fixed class remembers an enemy's
+    /// position; the chase is the ASSAULT class's `+72/+76` (`AssaultState::Pursuit`), which this
+    /// port already carries separately.
+    KitTake,
     /// State `6` -- "this node is switched off", written from OUTSIDE the machine by vtable slot 8.
     ///
     /// PROVED BY DATA + DISASSEMBLER, and it is the SAME pair of slots for both classes
@@ -175,8 +197,8 @@ pub enum State {
 }
 
 impl State {
-    /// The name the original prints for this state, or `None` for [`State::PursueLastSeen`], which
-    /// it never names.
+    /// The name the original prints for this state. [`State::KitTake`] has no dispatcher-level
+    /// name, but its handler's own log strings print `thinkMedkitTake` -- see the variant.
     #[must_use]
     pub const fn printed_name(self) -> Option<&'static str> {
         match self {
@@ -186,7 +208,10 @@ impl State {
             Self::Return2Base => Some("thinkReturn2Base"),
             Self::WeaponSearch => Some("thinkWeaponSearch"),
             Self::WeaponTake => Some("thinkWeaponTake"),
-            Self::PursueLastSeen | Self::Stopped => None,
+            // KDR-131: the case itself is nameless in the engine; the handler's own log strings
+            // name it `thinkMedkitTake` (see the variant's doc).
+            Self::KitTake => Some("thinkMedkitTake"),
+            Self::Stopped => None,
         }
     }
 }
@@ -207,6 +232,22 @@ pub struct Inputs {
     pub can_act: bool,
     pub has_usable_weapon: bool,
     pub target_found: bool,
+    /// KDR-131: the NEXT visible target after the current one, with the node's ignore list already
+    /// subtracted -- `thinkAttack`'s `sub_5B7F10(visible, ignore, &rest)` difference set. `thinkAttack`'s
+    /// interrupt-`1` branch consumes it: the current target goes into the list and this one becomes
+    /// the focus on the following pass.
+    pub next_target: Option<usize>,
+    /// KDR-131: a shot was fired AT this body or within `5.0` units of it this turn --
+    /// `FixedEnemyNode`'s event-`6` handler (`sub_59CDC0`, the secondary base's only body): not my
+    /// own shot and (closer than 5.0 or I am the target) writes `2` into the idle counter `+56`, so
+    /// the very next `thinkBase` sweeps instead of idling. THE ASSAULT CLASS DOES NOT DO THIS: its
+    /// secondary base slot is `sub_5A4650`, which raises the shot-at flag instead (see
+    /// [`Inputs::shot_at`]).
+    pub shot_fired_nearby: bool,
+    /// KDR-131: the cell of an item worth walking to -- `thinkBase`'s `sub_5B8840(this+64)` arm,
+    /// which parks the node in state `7` (`State::KitTake`). `None` in this port unless a world
+    /// answers it: no scene feeds item cells to the tree yet.
+    pub kit_site: Option<usize>,
     pub remembered_enemy_position: bool,
     pub aimed_at_target: bool,
     /// M8.1: the node's interrupt field (`+0x24`), now carrying the original's own CODES rather
@@ -342,6 +383,17 @@ pub struct LeafNode {
     retries: u32,
     look_step: u32,
     patrol_target: Option<usize>,
+    /// KDR-131: the ignore list -- `FixedEnemyNode`'s set at `+88` (`this+22` dword). `thinkAttack`
+    /// puts a target it has no line of fire to into it (`sub_576700`, interrupt code `1`), decides
+    /// against the difference (`sub_5B7F10`), and clears it the moment a fresh turn retakes the
+    /// attack (`phase == 1`) or a reaction fires (codes `4`/`5`). A fixed-size array, not a
+    /// `Vec`, because the node is [`Copy`] (the engine copies nodes around by value too -- the
+    /// save stream writes them whole).
+    ignored_targets: [usize; IGNORED_TARGETS_CAP],
+    ignored_len: usize,
+    /// KDR-131: the item cell `thinkMedkitTake` walks to -- `+64/+68`, written by `thinkBase`'s
+    /// `sub_5B8840` arm on its way to state `7`.
+    kit_target: Option<usize>,
 }
 
 impl Default for LeafNode {
@@ -365,6 +417,11 @@ impl LeafNode {
             // this `None`: the first pass resets it to where the body stands, and the draw happens
             // on the pass after that.
             patrol_target: None,
+            // KDR-131: the engine's set starts empty (the ctor zeroes the node before `thinkBase`
+            // ever runs).
+            ignored_targets: [0; IGNORED_TARGETS_CAP],
+            ignored_len: 0,
+            kit_target: None,
         }
     }
 
@@ -400,6 +457,41 @@ impl LeafNode {
     /// back where the body stands" -- the next pass then draws a fresh one.
     pub fn set_patrol_target(&mut self, target: Option<usize>) {
         self.patrol_target = target;
+    }
+
+    /// KDR-131: the ignore list -- the original's set at `+88`. Read by the caller to focus the
+    /// node on a target the list does not name, and written by [`Self::push_ignored`].
+    #[must_use]
+    pub fn ignored_targets(&self) -> &[usize] {
+        &self.ignored_targets[..self.ignored_len]
+    }
+
+    /// KDR-131: put a target into the ignore list -- `thinkAttack`'s interrupt-`1` branch
+    /// (`sub_576700`, "нет линии огня - добавляем врага в список игнорирования"). A set in the
+    /// engine: re-adding is a no-op.
+    pub fn push_ignored(&mut self, target: usize) {
+        let live = &self.ignored_targets[..self.ignored_len];
+        if !live.contains(&target) && self.ignored_len < IGNORED_TARGETS_CAP {
+            self.ignored_targets[self.ignored_len] = target;
+            self.ignored_len += 1;
+        }
+    }
+
+    /// KDR-131: clear the ignore list -- `sub_473D30(this+22)`, which `thinkAttack` runs when the
+    /// turn is retaken (`phase == 1`) and on interrupt codes `4`/`5`.
+    pub fn clear_ignored(&mut self) {
+        self.ignored_len = 0;
+    }
+
+    /// KDR-131: the item cell [`State::KitTake`] walks to -- `+64/+68`.
+    #[must_use]
+    pub fn kit_target(&self) -> Option<usize> {
+        self.kit_target
+    }
+
+    /// KDR-131: store the item cell, or forget it (`None`) once it is reached or lost.
+    pub fn set_kit_target(&mut self, cell: Option<usize>) {
+        self.kit_target = cell;
     }
 
     /// Place the node in a given state, resetting the counters the entry rules reset. For tests and
@@ -486,10 +578,18 @@ impl LeafNode {
             self.enter(State::WeaponSearch);
             false
         } else if inputs.target_found {
+            // KDR-131: a fresh attack retakes the turn (`phase == 1` in the engine), and the retake
+            // runs `sub_473D30(this+22)` -- the ignore list does not survive into a new engagement.
+            self.clear_ignored();
             self.enter(State::Attack);
             false
-        } else if inputs.remembered_enemy_position {
-            self.enter(State::PursueLastSeen);
+        } else if inputs.kit_site.is_some() {
+            // KDR-131: `sub_5B8840(this+64)` -- an item cell is parked on the node and the node
+            // goes to state `7` (`thinkMedkitTake`). The earlier reading sent an empty-armed guard
+            // to "PursueLastSeen" here; the handler's own strings name a medkit.
+            self.kit_target = inputs.kit_site;
+            self.enter(State::KitTake);
+            self.phase = TurnPhase::Working;
             false
         } else if inputs.patrols {
             // `PatrolEnemyNode`'s state `0` is `thinkPatrol`, which WALKS. It has no look-round
@@ -502,6 +602,13 @@ impl LeafNode {
             // compares the NEW value, so a body stands still for exactly TWO turns and sweeps on
             // the THIRD. Comparing before the increment (which this did until the recon note on
             // `0x59D950` read the branch) cost one extra idle turn per sweep.
+            //
+            // KDR-131: the event-`6` handler (`sub_59CDC0`) writes `2` straight into this counter
+            // when a shot lands on the body or within 5.0 of it, so the very next idle pass reads
+            // `++2 >= 3` and sweeps AT ONCE instead of after its two quiet turns.
+            if inputs.shot_fired_nearby {
+                self.retries = RETRY_LIMIT - 1;
+            }
             self.retries += 1;
             if self.retries >= RETRY_LIMIT {
                 // "пора оборачиваться": `+12 = 2`, `+40 = 1`, `+56 = 0` -- the turn goes ON, the
@@ -543,6 +650,24 @@ impl LeafNode {
     /// | `1` | "нет линии огня - добавляем врага в список игнорирования" | puts the target in the ignore list and re-decides; the only branch that returns non-zero |
     ///
     /// `Return2Base` is reached by ONE path only -- "врагов нет - на базу", i.e. no target at all.
+    ///
+    /// # KDR-131: the ignore list makes code `1` live
+    ///
+    /// The branch used to be reported unreachable "because this port has no ignore list". The list
+    /// is a field of the NODE ([`Self::ignored_targets`], the engine's set at `+88`), so it belongs
+    /// here and not to the world. The engine's own arithmetic, carried literally:
+    ///
+    /// * the current target goes into the list (`sub_576700`);
+    /// * the difference "visible minus ignored" (`sub_5B7F10`) is re-asked -- a non-empty answer
+    ///   means another target exists, `phase = 2`, and the handler returns `1` (the dispatcher
+    ///   re-runs it in the SAME frame); this port moves that re-focus to the next frame, which is
+    ///   already its own "one action per frame" convention (see [`Inputs::next_target`]);
+    /// * an empty answer falls to `sub_5B60F0` ("are there move points left?"): yes -- the list is
+    ///   CLEARED and the node keeps thinking with the full set (`phase = 2`); no -- `phase = 3`.
+    ///   ⚠️ This port answers the yes-case by spending the turn instead of looping on the same
+    ///   target until the points run out, which is what the engine's loop amounts to when NO
+    ///   visible target has a line of fire; said out loud because it burns no move points where the
+    ///   engine burns them all.
     fn tick_attack(&mut self, inputs: &Inputs) -> bool {
         // As in `tick_base`: a tech node has nowhere to go looking. See [`Inputs::tech`].
         if !inputs.has_usable_weapon && !inputs.tech {
@@ -561,17 +686,32 @@ impl LeafNode {
                 false
             }
             Interrupt::Reaction | Interrupt::NewEnemy => {
-                // Retaken from the top. The ignore list would be cleared here too -- this port has
-                // no ignore list, which is why `NoLineOfFire` below cannot arise either.
+                // "сработала реакция или увидел нового врага": `sub_473D30(this+22)` FIRST, then
+                // `phase = 1` -- the retake sees the FULL set again. KDR-131: with the list on the
+                // node this is now an observable clear, not the no-op it used to be.
+                self.clear_ignored();
                 self.phase = TurnPhase::Started;
                 false
             }
             Interrupt::NoLineOfFire => {
-                // ⚠️ UNREACHABLE IN THIS PORT and deliberately not simulated: the original's answer
-                // is "add the target to the ignore list and decide again in the same frame", and
-                // without that list a re-dispatch here would spin until `MAX_STEPS_PER_FRAME`. The
-                // arm reports the turn spent instead of inventing a loop, and says so.
-                self.phase = TurnPhase::Spent;
+                // "нет линии огня - добавляем врага в список игнорирования". The push itself
+                // happens in `AiSide::attack_chain`, which is the only place that knows the
+                // target's ENTITY NUMBER (the engine pushes the entity, `sub_576700(&list,
+                // &target)`; this port's list is keyed the same way).
+                if inputs.next_target.is_some() {
+                    // Another target survives the list: `phase = 2`, return `1` -- the dispatcher
+                    // re-runs `thinkAttack`, which now decides on the difference set. The port's
+                    // re-focus lands on the next frame (see `Inputs::next_target`).
+                    self.phase = TurnPhase::Working;
+                } else if inputs.can_act {
+                    // `sub_5B60F0(body)` said yes: the list is cleared and the node keeps thinking.
+                    // This port gives the turn up here rather than burning the points on a target
+                    // it has no line to -- see the method doc.
+                    self.clear_ignored();
+                    self.phase = TurnPhase::Spent;
+                } else {
+                    self.phase = TurnPhase::Spent;
+                }
                 false
             }
             Interrupt::None => {
@@ -665,7 +805,11 @@ impl LeafNode {
                 State::Return2Base => self.tick_return_to_base(inputs),
                 State::WeaponSearch => self.tick_weapon_search(inputs),
                 State::WeaponTake => self.tick_weapon_take(inputs),
-                State::PursueLastSeen => {
+                // KDR-131: `sub_5B8230`, shared with the assault class. Its `return 1` keeps the
+                // dispatcher's frame (the walk plays); its `return 0` says "arrived and taken", and
+                // the DISPATCHER is what writes the next state -- state `3` for the fixed class
+                // (Return2Base). `sub_machine_finished` is that "arrived and taken".
+                State::KitTake => {
                     if inputs.sub_machine_finished {
                         self.enter(State::Return2Base);
                     }
@@ -904,6 +1048,11 @@ pub struct AssaultNode {
     last_enemy_seen: Option<usize>,
     /// Which trigger last fired, for the caller's log line and for tests.
     last_trigger: Option<PursuitTrigger>,
+    /// KDR-131: the ignore list -- `AssaultEnemyNode`'s set at `+120` (`this+30` dword). The same
+    /// life as [`LeafNode`]'s: interrupt `1` adds to it, `4`/`5` and a fresh retake clear it, and
+    /// state `8` (`Interrupted`, `sub_5A7430`) pops its FRONT on the way back to `thinkFixed`.
+    ignored_targets: [usize; IGNORED_TARGETS_CAP],
+    ignored_len: usize,
 }
 
 impl Default for AssaultNode {
@@ -924,6 +1073,8 @@ impl AssaultNode {
             remembered_enemy: None,
             last_enemy_seen: None,
             last_trigger: None,
+            ignored_targets: [0; IGNORED_TARGETS_CAP],
+            ignored_len: 0,
         }
     }
 
@@ -986,6 +1137,26 @@ impl AssaultNode {
     /// pick a cell near the shooter, and what `thinkPursuit` walks to.
     pub fn set_remembered_enemy(&mut self, cell: Option<usize>) {
         self.remembered_enemy = cell;
+    }
+
+    /// KDR-131: the ignore list -- the original's set at `+120`. Same life as [`LeafNode`]'s.
+    #[must_use]
+    pub fn ignored_targets(&self) -> &[usize] {
+        &self.ignored_targets[..self.ignored_len]
+    }
+
+    /// KDR-131: put a target into the ignore list (interrupt code `1`, `sub_576700`).
+    pub fn push_ignored(&mut self, target: usize) {
+        let live = &self.ignored_targets[..self.ignored_len];
+        if !live.contains(&target) && self.ignored_len < IGNORED_TARGETS_CAP {
+            self.ignored_targets[self.ignored_len] = target;
+            self.ignored_len += 1;
+        }
+    }
+
+    /// KDR-131: clear the list -- `sub_473D30(this+24)` on the codes `4`/`5` and on a fresh retake.
+    pub fn clear_ignored(&mut self) {
+        self.ignored_len = 0;
     }
 
     /// The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.
@@ -1220,6 +1391,9 @@ impl AssaultNode {
                 false
             }
             Interrupt::Reaction | Interrupt::NewEnemy => {
+                // KDR-131: `sub_473D30(this+24)` runs BEFORE `phase = 1` -- the retake decides on
+                // the FULL visible set again. Now an observable clear, not a no-op.
+                self.clear_ignored();
                 self.phase = TurnPhase::Started;
                 // `LABEL_63: v79 = 1` -- these two codes are the ones that re-dispatch.
                 true
@@ -1227,7 +1401,13 @@ impl AssaultNode {
             Interrupt::NoLineOfFire => {
                 // "подойдем поближе". The route is built toward the target; with no route the
                 // engine sets phase 3 and stops, with one it queues the walk and keeps the turn.
-                if inputs.route_available {
+                //
+                // KDR-131: BEFORE that, the target goes into the ignore list (`sub_576700`; the
+                // push itself lives in `AiSide::attack_chain`, which knows the entity number) and
+                // `sub_5A3490` asks whether the approach is worth its move points; a next target
+                // surviving the list re-focuses the node (next frame in this port) instead of
+                // walking up to a body it cannot shoot.
+                if (inputs.next_target.is_some() && inputs.can_act) || inputs.route_available {
                     self.phase = TurnPhase::Working;
                 } else {
                     self.phase = TurnPhase::Spent;
@@ -3207,7 +3387,8 @@ mod tests {
             i.in_combat = true;
             i.has_usable_weapon = true;
             i.target_found = false;
-            i.remembered_enemy_position = true;
+            // KDR-131: the state-7 arm is fed by the ITEM cell, not by an enemy memory.
+            i.kit_site = Some(77);
         });
         let r4 = node4.tick(&ins4);
         assert!(
@@ -3220,9 +3401,9 @@ mod tests {
             i.in_combat = true;
             i.has_usable_weapon = true;
             i.target_found = false;
-            i.remembered_enemy_position = true;
+            i.kit_site = Some(77);
         });
-        node5.set_state(State::PursueLastSeen);
+        node5.set_state(State::KitTake);
         let r5 = node5.tick(&ins5);
         assert!(
             r5.fraction.to_bits() == 0.0_f32.to_bits()
@@ -3323,16 +3504,19 @@ mod tests {
     }
 
     #[test]
-    fn base_to_pursue() {
+    fn base_to_kit_take() {
         let mut node = LeafNode::new();
         let ins = inputs(|i| {
             i.in_combat = true;
             i.has_usable_weapon = true;
             i.target_found = false;
-            i.remembered_enemy_position = true;
+            // KDR-131: `sub_5B8840(this+64)` -- the item cell, not an enemy memory. The state's
+            // own log strings name a medkit; see [`State::KitTake`].
+            i.kit_site = Some(77);
         });
         node.tick(&ins);
-        assert_eq!(node.state(), State::PursueLastSeen);
+        assert_eq!(node.state(), State::KitTake);
+        assert_eq!(node.kit_target(), Some(77));
     }
 
     #[test]
@@ -3811,9 +3995,9 @@ mod tests {
     }
 
     #[test]
-    fn pursue_exits_immediately() {
+    fn kit_take_exits_immediately() {
         let mut node = LeafNode::new();
-        node.set_state(State::PursueLastSeen);
+        node.set_state(State::KitTake);
         let ins = inputs(|i| {
             i.in_combat = true;
             i.sub_machine_finished = true;
@@ -3823,13 +4007,13 @@ mod tests {
         assert_eq!(result.steps, 1);
 
         let mut node2 = LeafNode::new();
-        node2.set_state(State::PursueLastSeen);
+        node2.set_state(State::KitTake);
         let ins2 = inputs(|i| {
             i.in_combat = true;
             i.sub_machine_finished = false;
         });
         let result2 = node2.tick(&ins2);
-        assert_eq!(node2.state(), State::PursueLastSeen);
+        assert_eq!(node2.state(), State::KitTake);
         assert_eq!(result2.steps, 1);
     }
 
@@ -3925,7 +4109,9 @@ mod tests {
             Some("thinkWeaponSearch")
         );
         assert_eq!(State::WeaponTake.printed_name(), Some("thinkWeaponTake"));
-        assert_eq!(State::PursueLastSeen.printed_name(), None);
+        // KDR-131: the case HAS a printed name now -- the handler's own log strings
+        // ("thinkMedkitTake"), not the dispatcher's.
+        assert_eq!(State::KitTake.printed_name(), Some("thinkMedkitTake"));
         assert_ne!(State::Base.printed_name(), State::LookRound.printed_name());
     }
 
@@ -4475,7 +4661,7 @@ mod tests {
 
         // The fixed class on the same branch goes home instead.
         let mut fixed = LeafNode::new();
-        fixed.set_state(State::PursueLastSeen);
+        fixed.set_state(State::KitTake);
         fixed.tick(&inputs(|i| {
             i.in_combat = true;
             i.can_act = true;
