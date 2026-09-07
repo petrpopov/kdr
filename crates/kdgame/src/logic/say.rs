@@ -293,6 +293,23 @@ impl SayWindow {
         }
     }
 
+    /// ⭐ **KDR-122** ≙ слот 59 текстбокса `content` (`vt+236`), который форма реплики зовёт
+    /// при ЛКМ по окну (`[ДИЗ sub_45F8C0]`, см. также 0x45F7E0/0x45F9A0): допечатать строку
+    /// МГНОВЕННО. Окно не закрывается (жетон `+92` не взводится), звук — не дело этого метода.
+    ///
+    /// Инварианты — хвост обычного конца набора из [`Self::advance_typing`]: `typing = false`,
+    /// секундомер снят; `blinked_at` НЕ переставляется (у слота 59 часов нет, и мигание
+    /// продолжается от прежней отметки — первый же кадр может погасить курсор, как у оригинала).
+    pub fn finish_typing(&mut self) {
+        if !self.typing {
+            return;
+        }
+        self.revealed = self.length();
+        self.typing = false;
+        self.stopwatch = None;
+        self.caret_visible = true;
+    }
+
     /// ⭐ **L8 (переделка 2026-08-19):** сколько знаков набрано и виден ли курсор — ровно то, что
     /// стратегия оригинала держит у себя, а текстбокс получает как ДИАПАЗОН к готовой раскладке.
     ///
@@ -373,6 +390,48 @@ mod tests {
     /// Шестьдесят кадров в секунду дают `0.333` знака за кадр — то есть НОЛЬ после отбрасывания.
     /// Если бы секундомер переставлялся в каждом кадре, текст не появился бы вовсе; оригинал
     /// переставляет его только там, где порция ненулевая, поэтому остаток копится.
+    #[test]
+    fn a_click_finish_finishes_the_line_without_closing_the_window() {
+        let phrase = Phrase {
+            text: "длинная реплика, которая не успела напечататься целиком".to_owned(),
+            sound: String::new(),
+        };
+        let mut window = SayWindow::new(SayRecord::compose("x", "", &phrase), SayOwner::Act);
+        window.advance_typing(0.0);
+        window.advance_typing(0.5);
+        assert!(!window.fully_typed(), "перед кликом набор ещё идёт");
+        let full = window.record.line.clone();
+
+        // ⭐ KDR-122: клик по окну добивает печать мгновенно, окно НЕ закрывает (`[ДИЗ]
+        // 0x45F8C0`: слот 59 текстбокса content), звук -- не дело этого метода.
+        window.finish_typing();
+        assert!(window.fully_typed(), "после клика набор кончен");
+        assert_eq!(
+            window.visible_line(),
+            format!("{full}_"),
+            "видна вся строка с курсором"
+        );
+        assert!(
+            window.open,
+            "окно НЕ закрывается кликом по тексту -- закрытие у back/клавиш"
+        );
+
+        // Набранный текст не растёт, курсор мигает от ПРЕЖНЕЙ отметки: слот 59 часов не несёт,
+        // поэтому первый же кадровый шаг (0.6 - 0.0 > 0.3) гасит курсор, как у оригинала.
+        window.advance_typing(0.6);
+        assert_eq!(
+            window.visible_line(),
+            full,
+            "курсор погас на первом шаге мигания"
+        );
+        window.advance_typing(0.6 + CARET_BLINK_SECONDS + 0.01);
+        assert_eq!(
+            window.visible_line(),
+            format!("{full}_"),
+            "и загорается снова"
+        );
+    }
+
     #[test]
     fn the_line_types_at_the_originals_twenty_characters_a_second() {
         let phrase = Phrase {
