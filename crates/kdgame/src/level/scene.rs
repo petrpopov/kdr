@@ -11275,7 +11275,9 @@ impl GameScene {
             // взводят только `back` и четыре клавиши.
             if name == "DialogScreen"
                 && self.say_window.is_some()
-                && hit.as_deref().is_none_or(|widget| widget == crate::logic::say::CONTENT_WIDGET)
+                && hit
+                    .as_deref()
+                    .is_none_or(|widget| widget == crate::logic::say::CONTENT_WIDGET)
             {
                 if let Some(window) = self.say_window.as_mut() {
                     window.finish_typing();

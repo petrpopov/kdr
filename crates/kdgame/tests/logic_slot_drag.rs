@@ -642,7 +642,11 @@ fn a_footprint_that_misses_the_clicked_cell_lands_at_the_nearest_free_spot_or_re
     );
     match outcome {
         DropOutcome::Placed { cell, .. } => {
-            assert_eq!(cell, Placed { x: 0, y: 0 }, "спираль нашла единственное место");
+            assert_eq!(
+                cell,
+                Placed { x: 0, y: 0 },
+                "спираль нашла единственное место"
+            );
         }
         other => panic!("ожидали Placed на (0,0), получили {other:?}"),
     }
