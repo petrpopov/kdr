@@ -706,6 +706,18 @@ pub trait AiWorld {
     /// when damage lands, because that is the only place it knows the geometry, and drops it here
     /// on the frames where the engine would never have raised it.
     fn forget_being_shot_at(&mut self, _body: usize) {}
+
+    /// ⭐ KDR-113: take ONE walk-interrupt sighting of `body`'s -- the engine's `OpponentViewDrv`
+    /// half of the per-hex walk chain (`sub_5C0F20`: for each newly seen hostile,
+    /// `sub_5AEB10(5, &enemy)` -- interrupt code 5 -- and the activity is closed; see
+    /// [`crate::logic::activity::Interrupt`]). `Some(enemy)` is the sighting, consumed so the same
+    /// one cannot re-take the turn twice; the REACTION half (code 4, `sub_5C0030` -> `sub_5BFE50`)
+    /// is a separate subsystem the port does not have.
+    ///
+    /// Defaulted to `None` for worlds that never stop a walk on a sighting.
+    fn take_walk_interrupt(&mut self, _body: usize) -> Option<usize> {
+        None
+    }
 }
 
 /// What one frame of a computer side produced.
@@ -843,10 +855,21 @@ pub struct AiSide {
     /// The engine gates the whole choose-a-cell block on `*(this+12) == 1`, its phase field, which
     /// is `1` only on the first pass of a turn: the block itself writes `2` there
     /// (`0x0059d278 mov dword ptr [edi + 0xc], 2`). The only writers that put it back to `1` are
-    /// the interrupt codes `4`/`5` ("сработала реакция или увидел нового врага"), and neither is
-    /// reachable in this port (`inputs_from`'s own note), so "once per turn" is exact here rather
-    /// than an approximation -- and stops being exact the moment a reaction subsystem lands.
+    /// the interrupt codes `4`/`5` ("сработала реакция или увидел нового врага") -- and since
+    /// KDR-113 the SIGHTING code 5 is delivered (`new_enemy_interrupts`), so this set is cleared
+    /// at that delivery: a retaken turn may choose its firing cell again. Code 4 (the reaction
+    /// shot, `sub_5C0030` -> `sub_5BFE50`) still has no writer in this port.
     repositioned: BTreeSet<usize>,
+    /// ⭐ KDR-113: bodies whose walk was stopped by a SIGHTING (`OpponentViewDrv`, interrupt
+    /// code 5) and whose turn has not been retaken yet. Mirrors the engine's interrupt field
+    /// `+9`/`+36`: it PERSISTS until the node's own `thinkAttack` consumes it -- `AiSide::tick`
+    /// delivers it on the node's first tick at the Attack state and clears it there, exactly where
+    /// the handlers clear `*(this+9)` -- surviving a turn boundary the same way the engine's field
+    /// does.
+    ///
+    /// The writer is [`AiWorld::take_walk_interrupt`]; the REACTION code 4 has no writer in this
+    /// port (its subsystem does not exist), so this carries only the sighting.
+    new_enemy_interrupts: BTreeSet<usize>,
     /// M12 (P1-14): `PanicPlayerDetails::PanicPlayerImp` -- the gate every peaceful node opens its
     /// turn with (`sub_5AD060` / `sub_5AD010`).
     ///
@@ -866,6 +889,7 @@ impl AiSide {
             spent: BTreeSet::new(),
             frames: 0,
             repositioned: BTreeSet::new(),
+            new_enemy_interrupts: BTreeSet::new(),
             panic_player: PanicPlayer::new(),
         }
     }
@@ -926,6 +950,7 @@ impl AiSide {
         self.nodes.remove(&body);
         self.spent.remove(&body);
         self.repositioned.remove(&body);
+        self.new_enemy_interrupts.remove(&body);
         if self.panic_player.assigned() == Some(body) {
             self.panic_player.busy(false);
         }
@@ -1022,6 +1047,16 @@ impl AiSide {
         let mut any_action_playing = false;
 
         for &body in &bodies {
+            // ⭐ KDR-113: the sighting that stopped this body's walk (`sub_5C0F20`'s code 5)
+            // arrives HERE, before the played-out check -- the engine's walk interrupt does not ask
+            // whether the body had finished its turn, it retakes the turn. A body the patrol leg
+            // already marked played out goes back to thinking, exactly as `thinkPatrol`'s
+            // "я увидел врага!" branch retakes the engine's patrol; the CODE itself is delivered
+            // to the node at its next Attack-state tick, where the handlers clear `*(this+9)`.
+            if world.take_walk_interrupt(body).is_some() {
+                self.spent.remove(&body);
+                self.new_enemy_interrupts.insert(body);
+            }
             if self.spent.contains(&body) {
                 // A body that has played out weighs a full `1.0` -- it contributed its share of the
                 // progress bar when it finished.
@@ -1302,8 +1337,33 @@ impl AiSide {
                         ins.interrupt = Interrupt::None;
                     }
                     let before = node.state();
+                    // KDR-113 (merge поверх дерева KDR-131): the sighting's CODE is the engine's
+                    // `*(this+9)`, consumed by `thinkAttack` itself -- so it is delivered on the
+                    // node's first tick that reaches `tick_attack` (the state is entered one pass
+                    // earlier, by `tick_base`'s "target found" branch, which reads no interrupt),
+                    // and cleared right after, exactly where the handlers write `*(this+9) = 0`.
+                    // Delivery stands AFTER the code-1 suppression above: the engine's one field
+                    // is written by the last writer. An assault node gets the unspent walk back
+                    // but NOT the code: its `thinkAttack` (`sub_5A5730`) is unread, and inventing
+                    // its interrupt handling is exactly what this port does not do.
+                    if before == State::Attack
+                        && ins.interrupt == Interrupt::None
+                        && self.new_enemy_interrupts.remove(&body)
+                    {
+                        ins.interrupt = Interrupt::NewEnemy;
+                        // The engine's handlers answer codes 4/5 with `phase = 1` -- and phase `1`
+                        // is what re-opens the choose-a-firing-cell block on the next pass. This
+                        // set is the port's stand-in for that block's gate, so it re-opens the
+                        // same way: a retaken turn may choose its firing cell again.
+                        self.repositioned.remove(&body);
+                    }
                     let ticked = node.tick(&ins);
                     left_base = before == State::Base && node.state() == State::Attack;
+                    if before == State::Attack {
+                        // The handler had its frame (or the state left Attack for another
+                        // reason); the field does not outlive it.
+                        self.new_enemy_interrupts.remove(&body);
+                    }
                     ticked
                 }
                 Node::Assault(node) => {
@@ -2285,6 +2345,8 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // M8.1: the interrupt field (`+0x24`) carries the original's codes now. "Закончились
         // мувпоинты" is code `7`, and a body out of move points is precisely what
         // `can_act == false` means, so that is fed through rather than left as a permanent `None`.
+        // Code `5` ("увидел нового врага", KDR-113) reaches the Fixed node through
+        // `AiSide::new_enemy_interrupts` in the Fixed arm of `tick` -- not through `Sensed`.
         //
         // M11: code `1` DOES have a writer for an assault body. "Нет линии огня" is exactly what
         // `Sensed::aimed_at_target == false` means with a target in sight, and `thinkAttack`'s
@@ -2371,6 +2433,9 @@ mod tests {
         /// M12: every `reposition` call, refused or not -- so a test can tell "was not asked" from
         /// "was asked and stayed put".
         reposition_calls: Vec<(usize, usize)>,
+        /// KDR-113: sightings the world still owes the side -- what
+        /// [`AiWorld::take_walk_interrupt`] drains.
+        walk_interrupts: BTreeMap<usize, usize>,
         /// M12 (P1-11): which comparator each `reposition` call asked for. Separate from
         /// `reposition_calls` so the tests written before the comparators landed keep reading the
         /// pair they were written against.
@@ -2673,6 +2738,12 @@ mod tests {
 
         fn forget_being_shot_at(&mut self, body: usize) {
             self.forgotten.push(body);
+        }
+
+        // -- KDR-113 -------------------------------------------------------------------------
+
+        fn take_walk_interrupt(&mut self, body: usize) -> Option<usize> {
+            self.walk_interrupts.remove(&body)
         }
 
         // -- M12 (P1-14) --------------------------------------------------------------------
@@ -3662,6 +3733,51 @@ mod tests {
         side.tick(&mut world);
         assert_eq!(world.draws, vec![1, 1]);
         assert_eq!(world.walked_to, vec![(1, 77)]);
+    }
+
+    /// ⭐ KDR-113: a walk interrupt on a SIGHTING retakes the played-out turn. The patrol leg
+    /// marks its body played out the moment the walk is queued; the engine's `OpponentViewDrv`
+    /// (`sub_5C0F20` -> code 5) then stops that walk mid-route and the node RETAKES the turn
+    /// (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: codes 4/5 -> фаза 1]) -- chooses the target afresh and
+    /// fires, all in the same turn. Until the sighting arrived, the side asks the body nothing:
+    /// that is the defect the owner's `td.log` turn 14 shows.
+    #[test]
+    fn a_walk_interrupt_on_a_sighting_retakes_a_played_out_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.patrols = true;
+        });
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert!(tick.done, "the leg played the turn out");
+        assert!(world.fired.is_empty(), "there was nothing to shoot at");
+
+        // The control: no sighting, the side asks the spent body NOTHING.
+        side.tick(&mut world);
+        assert!(
+            world.wandered.len() + world.fired.len() == 1,
+            "a spent body is not asked again: {:?} / {:?}",
+            world.wandered,
+            world.fired
+        );
+
+        // The sighting stops the walk and names the enemy; the SAME turn retakes: the body is
+        // unspent, sees its target (the world changed under the walk) and fires.
+        world.walk_interrupts.insert(1, 9);
+        world.sensed.entry(1).and_modify(|s| s.target = Some(9));
+        let retaken = side.tick(&mut world);
+        assert_eq!(retaken.acted, Some(Act::Fire { body: 1, target: 9 }));
+        assert_eq!(world.fired, vec![(1, 9)]);
+        assert!(
+            !retaken.done,
+            "a retaken turn is not played out -- the side keeps ticking"
+        );
+        assert!(
+            world.walk_interrupts.is_empty(),
+            "the sighting was consumed, not kept"
+        );
     }
 
     /// M9: `randomNPC(<n>)` walks -- and it draws through the CIVILIAN draw, carrying its spread,
