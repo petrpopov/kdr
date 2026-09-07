@@ -97,7 +97,8 @@
 //!    `sub_518BC0` (the death/"entity drops out" trampoline, killer `0` -- recon note `0x518BC0`)
 //!    -- an EARLY exit (a literal `ret 4`) that skips every later step FOR THIS BODY; the walk
 //!    continues with the next body. The port: `begin_side_turn` applies
-//!    [`super::health::Health::apply_delta`] + `StatPenalties::after_health_change` and calls
+//!    [`super::health::Health::apply_delta`] + `StatPenalties::apply` (with the pre-clamp
+//!    nominal, `sub_526B50`) and calls
 //!    `retire_dead_body(index, false, None)`. The proportional rescale half (`sub_526BE0`) is NOT
 //!    portable -- it feeds the accuracy channels `pool[+0x28]/[+0x34]` this port does not model.
 //! 4. update standing effect modifiers -- **not implemented, and not portable without inventing
@@ -133,12 +134,6 @@
 //! risk restoring MP to bodies the original never touches on a player turn, silently overstating
 //! what this port reproduces. The handler's LABEL_19 tail (a `sub_5142C0` call whose delta is
 //! `*(*pool[+0x4C])`, meaning unresolved) is likewise not ported.
-//!
-//! A second pass, for the PLAYER side only, walks bodies of OTHER sides matching an internal
-//! predicate recon could not resolve (a guess: player-controlled drones/vehicles) -- **not
-//! implemented at all**, deliberately: guessing at an unrecovered predicate's exact shape would risk
-//! restoring MP to bodies the original never touches on a player turn, silently overstating what
-//! this port reproduces.
 //!
 //! # `team` -> [`Side`]: derived from data, not a recovered fact
 //!

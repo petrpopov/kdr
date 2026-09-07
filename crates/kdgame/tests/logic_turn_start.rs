@@ -256,6 +256,46 @@ fn periodic_damage_bites_health_and_grows_the_wound_slots_at_the_turn_start() {
     }
 }
 
+/// ⭐ Шаг 2b, контрольное тело: без `periodic_damage` начало собственного хода здоровья не
+/// трогает — поле дефолтно нулевое, механизм спит, как `person[+0xC4]` оригинала без писателей.
+#[test]
+fn a_body_without_periodic_damage_keeps_its_health_at_the_turn_start() {
+    if !corpus_available() {
+        eprintln!("skip: KDR game dir unavailable");
+        return;
+    }
+    let Some(mut scene) = load("h_house") else {
+        eprintln!("skip: h_house failed to load");
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let Some(index) = pick_player(&scene) else {
+        eprintln!("skip: no player body to watch");
+        return;
+    };
+
+    scene.debug_end_turn(); // Enemy begins
+    assert!(
+        tick_until_side(&mut scene, Side::Civilian, 4000),
+        "the ring never reached the civilian side"
+    );
+    run_frames(&mut scene, 250);
+    let hp_before = scene.body(index).health.unwrap().current;
+    let slots_before = *scene.body(index).stat_penalties.slots();
+
+    assert!(tick_until_side(&mut scene, Side::Player, 4000));
+    let health = scene.body(index).health.unwrap();
+    assert_eq!(
+        health.current, hp_before,
+        "контроль: без periodic_damage начало хода здоровье не меняет"
+    );
+    assert_eq!(
+        *scene.body(index).stat_penalties.slots(),
+        slots_before,
+        "контроль: без periodic_damage слоты штрафа не растут"
+    );
+}
+
 /// ⭐ Шаг 2b, досрочный выход `[ДИЗ 0x530917..0x53091b]`: урон, опустошивший пул, выбывает тело
 /// РОВНО на начале его собственного хода (`sub_518BC0(тело, 0)` — «die(X)» без убийцы), а не при
 /// установке поля и не на чужом ходу; кадры поверх трупа не падают и не убивают второй раз.
