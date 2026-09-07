@@ -19,6 +19,10 @@ pub struct Sound {
     kernel: Kernel,
     themes: ThemeManager,
     backend: Box<dyn Backend>,
+    /// Диагностическая тень громкостей групп: последнее, что порт СКАЗАЛ mixer'у
+    /// (`SetGroupVolume`; класс швов KDR-93 — мерь решение). Смесью это не является:
+    /// фактический звук проверяется блоком захвата в тестах. Умолчание слотов mixer'а — 1.0.
+    group_gains: [f32; crate::mixer::GROUP_SLOTS],
 }
 
 impl Sound {
@@ -41,6 +45,7 @@ impl Sound {
             kernel,
             themes: ThemeManager::new(),
             backend,
+            group_gains: [1.0; crate::mixer::GROUP_SLOTS],
         });
         Ok(())
     }
@@ -127,10 +132,21 @@ impl Sound {
     /// ([ДИЗ 0x480C74] multiply by the `0.01` float at `0x6822EC`) — BEFORE this call.
     /// Gain 1.0 is the default; the group's voices compose it with their own volumes.
     pub fn set_group_volume(&mut self, group: usize, gain: f32) {
+        if let Some(slot) = self.group_gains.get_mut(group) {
+            *slot = gain;
+        }
         let _ = self
             .kernel
             .tx()
             .send(Command::SetGroupVolume { group, gain });
+    }
+
+    /// Диагностический шов (класс KDR-93): громкость группы, последняя отданная mixer'у
+    /// через [`Self::set_group_volume`]. Не состояние смесителя, а решение вызывающего —
+    /// фактический звук мерится блоком захвата (`backends::CaptureBackend`).
+    #[must_use]
+    pub fn group_volume(&self, group: usize) -> f32 {
+        self.group_gains.get(group).copied().unwrap_or(1.0)
     }
 
     pub fn set_listener(&mut self, l: Listener) {

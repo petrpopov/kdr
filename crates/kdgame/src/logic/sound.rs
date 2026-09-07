@@ -163,6 +163,27 @@ pub fn object_settled_slot(state_after: f32) -> usize {
     }
 }
 
+/// ⭐ **KDR-128** ≙ хвост `sub_402650` — старт игрового сеанса применяет ВСЕ ЧЕТЫРЕ громкости
+/// из реестра к группам `ISound` слотом +40, каждая с масштабом `*0.01`
+/// (`[ПСК, idalib]`: effects→гр. 3, ambient→гр. 5, music→гр. 1, voices→гр. 2; константа
+/// `0.01` — `[0x480C74: mulss xmm0, [0x6822EC]]`). Зовётся из загрузки уровня
+/// (`GameScene::start_level_music`) рядом со стартом темы — до первого ползунка у звука
+/// уже правильная громкость. Без звуковой системы — тихий пропуск (`Sound::with` = `None`).
+///
+/// Пары «ключ → группа» — те же, что в [`crate::logic::options::volume_group`]; здесь они
+/// в форме «ключ реестра», там — в форме «запись настроек».
+pub fn apply_registry_volumes(cfg: &crate::core::config::SystemConfig) {
+    for (key, group) in [
+        ("game.sound.effectsvol", 3usize),
+        ("game.sound.ambientvol", 5),
+        ("game.sound.musicvol", 1),
+        ("game.sound.voicesvol", 2),
+    ] {
+        let volume = cfg.int(key) as f32 * 0.01;
+        muffle::Sound::with(|sound| sound.set_group_volume(group, volume));
+    }
+}
+
 /// A `Scripts/species/sounds.txt` cell: the sound names it offers and the percentage written
 /// after `=`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -753,6 +774,7 @@ impl std::fmt::Debug for SoundBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::config::SystemConfig;
 
     #[test]
     fn variant_path_is_sub_558650_verbatim() {
@@ -989,6 +1011,90 @@ mod tests {
         assert_ne!(player.names, death.names);
     }
 
+    /// ⭐ KDR-128: `apply_registry_volumes` (≙ хвост `sub_402650`) гонит громкости реестра
+    /// в группы muffle до всякого ползунка. `musicvol 0` — тема замолкает, `100` — играет
+    /// в полную силу (группа 1, `vol*0.01`).
+    #[test]
+    fn the_registry_volumes_land_in_the_mixer_at_level_start() {
+        let _lock = crate::test_support::audio_singleton();
+        let dir = std::env::temp_dir().join(format!(
+            "kdgame-sound-volumes-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("sounds")).unwrap();
+        std::fs::write(
+            dir.join("sounds").join("tone.wav"),
+            muffle::testutil::wav_i16(44100, 2, &vec![9000i16; 44100 * 2]),
+        )
+        .unwrap();
+        let format = muffle::pcm::AudioFormat {
+            rate: 44100,
+            channels: 2,
+        };
+        let (backend, capture) = muffle::CaptureBackend::new(format);
+        muffle::Sound::init(
+            Box::new(backend),
+            std::sync::Arc::new(muffle::DirSource::new(&dir)),
+        )
+        .expect("audio engine starts");
+        muffle::Sound::with(|s| {
+            s.load_script("theme MAINMENU { repeat; file \"sounds/tone.wav\"; }")
+                .unwrap()
+        });
+        muffle::Sound::with(|s| {
+            assert!(s.play_theme("MAINMENU"));
+        });
+        let applied_group_gain =
+            |group: usize| muffle::Sound::with(|s| s.group_volume(group)).unwrap_or(f32::NAN);
+        let peak = |capture: &muffle::CaptureHandle| {
+            capture
+                .render_block(2048)
+                .iter()
+                .fold(0.0f32, |acc, &s| acc.max(s.abs()))
+        };
+        let mut audible = 0.0f32;
+        for _ in 0..400 {
+            audible = peak(&capture);
+            if audible > 0.05 {
+                break;
+            }
+        }
+        assert!(audible > 0.05, "тема обязана зазвучать");
+
+        // Реестр говорит «музыка 0» — `apply_registry_volumes` обязана замолчать тему.
+        let mut cfg = SystemConfig::default();
+        cfg.set_int("game.sound.musicvol", 0);
+        apply_registry_volumes(&cfg);
+        assert_eq!(
+            applied_group_gain(1),
+            0.0,
+            "musicvol 0 обязан доехать до группы 1"
+        );
+        for _ in 0..8 {
+            assert!(peak(&capture) < 1e-4, "musicvol 0 глушит группу 1");
+        }
+
+        // И обратно: «100» — полная громкость (ползунок не нужен).
+        cfg.set_int("game.sound.musicvol", 100);
+        apply_registry_volumes(&cfg);
+        assert_eq!(
+            applied_group_gain(1),
+            1.0,
+            "musicvol 100 = полный gain группы 1"
+        );
+        // Остальные три группы получают умолчание реестра (50 → 0.5).
+        assert_eq!(applied_group_gain(3), 0.5, "effects");
+        assert_eq!(applied_group_gain(5), 0.5, "ambient");
+        assert_eq!(applied_group_gain(2), 0.5, "voices");
+
+        muffle::Sound::shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The whole chain, once, in one test — it has to be one test because `muffle::Sound` is a
     /// process-wide singleton and the first half of this asserts that it is NOT initialised.
     ///
@@ -1001,6 +1107,9 @@ mod tests {
     /// everything else proves a string.
     #[test]
     fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
+        // ⭐ KDR-128: в крейте теперь несколько тестов поднимают аудио-синглтон — весь
+        // тест идёт под общим замком (`crate::test_support::audio_singleton`).
+        let _lock = crate::test_support::audio_singleton();
         let mut bridge = SoundBridge::default();
         assert!(
             !muffle::Sound::is_initialized(),
