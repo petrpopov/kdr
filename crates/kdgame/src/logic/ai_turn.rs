@@ -119,6 +119,18 @@ pub struct Sensed {
     pub has_usable_weapon: bool,
     /// The body this one would attack, by the caller's own body index.
     pub target: Option<usize>,
+    /// KDR-131: the NEXT visible target with this node's ignore list subtracted --
+    /// `thinkAttack`'s difference set (`sub_5B7F10`). Filled by [`AiSide::tick`] from
+    /// [`AiWorld::visible_targets`]; a `Some` here is what makes interrupt `1`
+    /// ("нет линии огня") a RETARGET instead of a give-up.
+    pub next_target: Option<usize>,
+    /// KDR-131: a shot landed on this body or within `5.0` of it this turn -- the event-`6`
+    /// handler `sub_59CDC0`, which writes `2` into the idle counter and makes the next
+    /// `thinkBase` sweep at once. See [`crate::logic::ai_node::Inputs::shot_fired_nearby`].
+    pub shot_fired_nearby: bool,
+    /// KDR-131: the item cell `thinkMedkitTake` walks to -- `thinkBase`'s `sub_5B8840(this+64)`
+    /// arm. See [`crate::logic::ai_node::Inputs::kit_site`].
+    pub kit_site: Option<usize>,
     /// The target can be fired at right now -- line of fire clear and the shot affordable.
     pub aimed_at_target: bool,
     /// M8.3: the body is TURNED onto its target closely enough to shoot -- the engine's own
@@ -283,6 +295,21 @@ pub enum Act {
         body: usize,
         target: usize,
     },
+    /// KDR-131: a body with no line of fire to its current target put that target into the node's
+    /// ignore list and re-focused on the next visible one -- `thinkAttack`'s interrupt-`1` branch
+    /// ("нет линии огня - добавляем врага в список игнорирования"). Its own report and NOT
+    /// [`Act::GaveUp`], because the node stays in [`State::Attack`] and fires on a later frame.
+    Retarget {
+        body: usize,
+        ignored: usize,
+    },
+    /// KDR-131: `thinkMedkitTake`'s arrival line -- "мы подошли к аптечке - возьмем, если сможем"
+    /// (`sub_5B64B0`). The node moves on to `Return2Base` either way; the report says whether the
+    /// pickup happened.
+    TakeKit {
+        body: usize,
+        taken: bool,
+    },
     /// M8.5: a body turning through one leg of its look-round sweep.
     Sweep {
         body: usize,
@@ -337,6 +364,30 @@ pub trait AiWorld {
     fn side_bodies(&self, side_code: i32) -> Vec<usize>;
     /// One body's world questions.
     fn sense(&self, body: usize) -> Sensed;
+    /// KDR-131: every enemy this body can see RIGHT NOW -- `thinkAttack`'s visible set
+    /// (`sub_5B4950`, the body's own; the group's `sub_5B4AC0` answer belongs here too, because
+    /// `thinkBase` feeds the body a group report as a target). The ignore list is NOT subtracted
+    /// here: [`AiSide::tick`] does that against the node's own list, the way the engine's
+    /// `sub_5B7F10` runs against the node's own set.
+    ///
+    /// Defaulted to empty, which reads "the one target `sense` named is all there is" --
+    /// [`AiSide::tick`] falls back to exactly that, so a world that overrides nothing keeps its
+    /// old behaviour.
+    fn visible_targets(&mut self, _body: usize) -> Vec<usize> {
+        Vec::new()
+    }
+    /// KDR-131: can this body fire at that target right now -- the per-target half of
+    /// [`Sensed::aimed_at_target`], asked again when the node's focus moves off the target
+    /// `sense` was built around. Default `false` (the conservative end: the node will not fire).
+    fn aimed_at(&self, _body: usize, _target: usize) -> bool {
+        false
+    }
+    /// KDR-131: is this body turned onto that target -- the per-target half of
+    /// [`Sensed::turned_onto_target`]. Default `true` so a world that does not answer never holds
+    /// a turn open on the angle.
+    fn turned_onto(&self, _body: usize, _target: usize) -> bool {
+        true
+    }
     /// Fire at the target. `false` when the shot did not happen (rejected outright).
     fn fire(&mut self, body: usize, target: usize) -> bool;
     /// Start walking toward the target. `false` when no step could be started.
@@ -594,6 +645,18 @@ pub trait AiWorld {
     /// `false` is the original's empty-route case, on which it resets the stored point to where the
     /// body stands rather than ending the turn.
     fn patrol_walk(&mut self, body: usize, target: usize) -> bool;
+
+    /// KDR-131: the cell of an item this body's node wants (`thinkBase`'s `sub_5B8840(this+64)`
+    /// arm). `None` until a world feeds item cells to the tree -- the same honesty as
+    /// [`AiWorld::civilian_weapon_nearby`].
+    fn kit_site(&mut self, _body: usize) -> Option<usize> {
+        None
+    }
+    /// KDR-131: `sub_5B64B0` -- "мы подошли к аптечке - возьмем, если сможем". `false` when the
+    /// pickup did not happen; either way the node moves on to `Return2Base`, as the helper does.
+    fn take_kit(&mut self, _body: usize, _cell: usize) -> bool {
+        false
+    }
     /// M8.3: turn `body` on the spot to face `target` -- the `RotateActivity` `thinkAttack` queues
     /// in place of a shot when the angle test fails. `false` when no turn can be started.
     fn turn_toward(&mut self, body: usize, target: usize) -> bool;
@@ -965,7 +1028,9 @@ impl AiSide {
                 fraction_total += 1.0;
                 continue;
             }
-            let sensed = world.sense(body);
+            // KDR-131: `mut` because the ignore-list re-focus below may move the node's target
+            // onto the next visible enemy, with its own angle/line answers re-asked per target.
+            let mut sensed = world.sense(body);
             if sensed.previous_action_busy {
                 any_action_playing = true;
             }
@@ -1167,15 +1232,77 @@ impl AiSide {
                     Node::Fixed(LeafNode::new())
                 }
             });
+            // KDR-131: re-focus the node through its own ignore list -- the engine's
+            // `sub_5B7F10(visible, ignore, &rest)` difference, run against the NODE's set. The
+            // first surviving target becomes the focus this frame; the second is `next_target`,
+            // what interrupt `1` ("нет линии огня") hands the node when it drops the current one.
+            // With an empty list nothing is re-asked, so every world and test written before
+            // KDR-131 keeps asking exactly what it used to.
+            let ignored: &[usize] = match entry {
+                Node::Fixed(node) => node.ignored_targets(),
+                Node::Assault(node) => node.ignored_targets(),
+                Node::Civilian(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_) => &[],
+            };
+            {
+                let mut visible = world.visible_targets(body);
+                if visible.is_empty() {
+                    if let Some(current) = sensed.target {
+                        visible.push(current);
+                    }
+                }
+                let live: Vec<usize> = visible
+                    .into_iter()
+                    .filter(|target| !ignored.contains(target))
+                    .collect();
+                sensed.next_target = live.get(1).copied();
+                match live.first().copied() {
+                    // The focus is already the target `sense` named: nothing is re-asked, and
+                    // every world and test written before KDR-131 keeps its answers.
+                    Some(focus) if sensed.target == Some(focus) => {}
+                    Some(focus) => {
+                        sensed.aimed_at_target = world.aimed_at(body, focus);
+                        sensed.turned_onto_target = world.turned_onto(body, focus);
+                        sensed.target_hex = world.body_hex(focus);
+                        sensed.target = Some(focus);
+                    }
+                    None => {
+                        sensed.target = None;
+                        sensed.aimed_at_target = false;
+                    }
+                }
+            }
             // M12 (P1-11): the engine chooses a firing cell in TWO different places, and they do
             // not use the same comparator -- see `AiSide::comparator_for`. This says which of the
             // two this frame is: `thinkBase` handing the node over to `thinkAttack`, or
             // `thinkAttack` opening a turn it was already in.
             let mut left_base = false;
+            // KDR-131: the engine's thinkAttack ORDER is "pick the firing cell FIRST
+            // (`*(this+12) == 1`), switch on the interrupt AFTER" -- the phase-1 reposition block
+            // falls into the interrupt switch only when the winner is the body's own cell. So on
+            // the pass whose cell choice is still AHEAD of the node, code `1` ("нет линии огня")
+            // must not reach the state machine: it would spend a body's turn before it ever
+            // repositioned. The pass is this port's `first_pass` (`repositioned` is cleared at
+            // `begin_turn`, the engine's phase `1` is written at the turn boundary); a body whose
+            // comparator answers no cell at all (in-range guard, `fixedtech`) skips the choice and
+            // therefore the suppression too.
+            let first_pass = !self.repositioned.contains(&body);
             let ticked = match entry {
                 Node::Fixed(node) => {
+                    let mut ins = inputs_from(in_combat, &sensed);
+                    // KDR-131: the kit cell lives ON the node (`+64/+68`), like the chase cell on
+                    // the assault class -- once `thinkBase` has parked the node in `KitTake`, the
+                    // world's fresh answer no longer decides where it walks.
+                    if node.state() == State::KitTake {
+                        ins.kit_site = node.kit_target();
+                    }
+                    if ins.interrupt == Interrupt::NoLineOfFire
+                        && first_pass
+                        && Self::comparator_for(&sensed, node.state() == State::Base).is_some()
+                    {
+                        ins.interrupt = Interrupt::None;
+                    }
                     let before = node.state();
-                    let ticked = node.tick(&inputs_from(in_combat, &sensed));
+                    let ticked = node.tick(&ins);
                     left_base = before == State::Base && node.state() == State::Attack;
                     ticked
                 }
@@ -1185,6 +1312,13 @@ impl AiSide {
                     ins.remembered_enemy_position = node.remembered_enemy().is_some();
                     ins.at_remembered_position =
                         node.remembered_enemy().is_some() && node.remembered_enemy() == here;
+                    // KDR-131: same order argument as the fixed arm -- `sub_5A5B10` runs its
+                    // `sub_5A5730` cell choice on phase 1 BEFORE the interrupt switch. The assault
+                    // class always has a cell choice on the retake (`sub_5A5730`), so the
+                    // suppression is unconditional here.
+                    if ins.interrupt == Interrupt::NoLineOfFire && first_pass {
+                        ins.interrupt = Interrupt::None;
+                    }
                     // `sub_5A44A0` refuses to raise the shot-at flag while the node sits in state
                     // 2, 3 or 4 -- so a body shot at while attacking must not remember it.
                     if ins.shot_at
@@ -1749,6 +1883,23 @@ impl AiSide {
         if sensed.assault && sensed.route_to_target && world.approach(body, target) {
             return Some(Act::Approach { body, target });
         }
+        // KDR-131: "нет линии огня - добавляем врага в список игнорирования". THIS is where the
+        // target goes into the node's ignore list -- the engine's `sub_576700` pushes the ENTITY,
+        // and only this function knows it as a number -- and `tick_attack`'s interrupt-`1` arm
+        // has already confirmed a next target exists (`Inputs::next_target`). The frame reports a
+        // RETARGET rather than a give-up: the node stays in `Attack` and fires at the re-focused
+        // target on a later frame.
+        if !sensed.aimed_at_target && sensed.turned_onto_target && sensed.next_target.is_some() {
+            match self.nodes.get_mut(&body) {
+                Some(Node::Fixed(node)) => node.push_ignored(target),
+                Some(Node::Assault(node)) => node.push_ignored(target),
+                _ => {}
+            }
+            return Some(Act::Retarget {
+                body,
+                ignored: target,
+            });
+        }
         None
     }
 
@@ -1835,8 +1986,38 @@ impl AiSide {
 
         let acted = match state {
             NodeState::Fixed(state) => match state {
-                State::Attack | State::PursueLastSeen => {
-                    self.attack_chain(world, body, sensed, from_base)
+                State::Attack => self.attack_chain(world, body, sensed, from_base),
+                // KDR-131: `sub_5B8230`, the shared item walk. Arrival calls `sub_5B64B0`
+                // ("возьмем, если сможем") and moves the node on to `Return2Base` either way --
+                // exactly what the helper's dispatcher does on its `return 0`.
+                State::KitTake => {
+                    let cell = match self.nodes.get(&body) {
+                        Some(Node::Fixed(node)) => node.kit_target(),
+                        _ => None,
+                    };
+                    match cell {
+                        Some(cell) if world.body_hex(body) == Some(cell) => {
+                            let taken = world.take_kit(body, cell);
+                            if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
+                                node.set_state(State::Return2Base);
+                                node.set_kit_target(None);
+                            }
+                            return Some(Act::TakeKit { body, taken });
+                        }
+                        Some(cell) => {
+                            if world.patrol_walk(body, cell) {
+                                return Some(Act::Patrol { body });
+                            }
+                            // An empty route: the helper re-dispatches with the point parked on
+                            // the body's own cell. This port forgets the point instead -- the
+                            // next `thinkBase` answers `kit_site` again if the world still has one.
+                            if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
+                                node.set_kit_target(None);
+                            }
+                            None
+                        }
+                        None => None,
+                    }
                 }
                 // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
                 // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
@@ -2088,40 +2269,57 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         can_act: sensed.can_act,
         has_usable_weapon: sensed.has_usable_weapon,
         target_found: sensed.target.is_some(),
-        // No body in this port remembers where it last saw an enemy -- the original's own
-        // `PursueLastSeen` (state `7`) is therefore unreachable, and saying so with `false` is
-        // better than pretending the memory exists.
+        // KDR-131: this field feeds ONLY the assault class's `WaitMove` arm (`AiSide::tick`
+        // overwrites it from the node's chase cell). The fixed class's state `7` is `KitTake`,
+        // driven by `kit_site` -- the old reading ("PursueLastSeen", remembered enemy position)
+        // was a guess the disassembler has retired.
         remembered_enemy_position: false,
         aimed_at_target: sensed.aimed_at_target,
-        // M8.1: the interrupt field (`+0x24`) carries the original's codes now, and exactly ONE of
-        // them has a real writer here. "Закончились мувпоинты" is code `7`, and a body out of move
-        // points is precisely what `can_act == false` means, so that is fed through rather than
-        // left as a permanent `None`.
-        //
-        // The other codes stay unreachable and say why: `4`/`5` need the reaction subsystem
-        // (`ReactionDrv`), `1` needs the per-turn ignore list, and neither exists in this port.
+        // M8.1: the interrupt field (`+0x24`) carries the original's codes now. "Закончились
+        // мувпоинты" is code `7`, and a body out of move points is precisely what
+        // `can_act == false` means, so that is fed through rather than left as a permanent `None`.
         //
         // M11: code `1` DOES have a writer for an assault body. "Нет линии огня" is exactly what
         // `Sensed::aimed_at_target == false` means with a target in sight, and `thinkAttack`'s
         // code-`1` branch is the one that prints "подойдем поближе" and walks. Only the assault
         // class is fed it: `FixedEnemyNode`'s own code-`1` branch has no routing call at all, so
         // handing the fixed leaf this code would invent an approach the engine does not make.
+        //
+        // KDR-131: BOTH classes are fed code `1` now, and for a turned body only -- the engine's
+        // writer is the SHOOT activity's own failure (`thinkAttack` subscribes the node to event
+        // `1` right after `sub_5B71A0` succeeds), which is "aimed and still cannot fire", not
+        // "still swinging around". The fixed leaf's handler does not route on it (its answer is
+        // retarget-or-give-up), so nothing invents a walk. `4`/`5` stay writerless: the reaction
+        // subsystem of the engine is its activity layer, which this port resolves inside one
+        // frame -- see `Sensed::shot_fired_nearby` for the one reaction that DOES reach a node.
         interrupt: if !sensed.can_act {
             Interrupt::OutOfMovePoints
-        } else if sensed.assault && sensed.target.is_some() && !sensed.aimed_at_target {
+        } else if sensed.target.is_some() && sensed.turned_onto_target && !sensed.aimed_at_target {
             Interrupt::NoLineOfFire
         } else {
             Interrupt::None
         },
+        // KDR-131: see `Sensed::next_target` -- filled by `AiSide::tick` from the node's own
+        // ignore list; left `None` here so a caller that never runs the re-focus stays honest.
+        next_target: sensed.next_target,
+        // KDR-131: the assault class does NOT read this (its event-`6` handler raises the shot-at
+        // flag instead), so it is gated to the fixed leaf.
+        shot_fired_nearby: sensed.shot_fired_nearby && !sensed.assault,
+        // KDR-131: see `Sensed::kit_site`. `AiSide::tick` overwrites this from the node's stored
+        // point once the node is IN `KitTake` -- the engine keeps the cell on the node (`+64/+68`),
+        // not in the world.
+        kit_site: sensed.kit_site,
         at_home: sensed.at_home,
         route_available: sensed.route_to_target,
         // There are no dropped weapons to look for: `death::corpse_fate` drops loot, but no body
         // ever picks any up.
         weapon_site_known: false,
         weapon_taken: false,
-        // The sub-machine of state `7` does not exist here, so it is always "finished" -- which is
-        // what makes that state fall straight through instead of parking there forever.
-        sub_machine_finished: true,
+        // The sub-machine of state `7` used to be reported finished unconditionally, which made
+        // the state fall straight through. KDR-131 gave the state a body: the walk-and-take is
+        // driven by `AiSide::act` (`State::KitTake`), which is also what moves the node on to
+        // `Return2Base`, so the honest default here is "not finished".
+        sub_machine_finished: false,
         // M9: which leaf class this body would be -- a patrolling one has no look-round state.
         patrols: sensed.patrols,
         // M9: ...and a tech one has no weapon-search state.
@@ -2229,6 +2427,16 @@ mod tests {
         forced_shocks: Vec<usize>,
         /// M12 wave 2: every `sub_545F70` a civilian node made, in order.
         gaits: Vec<(usize, Gait)>,
+        /// KDR-131: what `visible_targets` hands a combat node. Empty by default, which
+        /// `AiSide::tick` reads as "the one target `sense` named is all there is".
+        visible: Vec<usize>,
+        /// KDR-131: targets `aimed_at` answers `true` for. Empty by default -- the conservative
+        /// end, where a re-focused node will not fire.
+        aimed_bodies: BTreeSet<usize>,
+        /// KDR-131: whether `take_kit` succeeds. `true` by default.
+        take_kit_ok: bool,
+        /// KDR-131: every `take_kit` call.
+        kits_taken: Vec<(usize, usize)>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -2282,6 +2490,11 @@ mod tests {
                         // The tests below write their own targets: the group question (KDR-7) is
                         // the scene's, not the fake world's.
                         group_spotted_enemy: false,
+                        // KDR-131: the re-focus seams. Tests that need a second visible target or
+                        // a shot reaction write their own.
+                        next_target: None,
+                        shot_fired_nearby: false,
+                        kit_site: None,
                     },
                 );
             }
@@ -2298,6 +2511,19 @@ mod tests {
         }
         fn sense(&self, body: usize) -> Sensed {
             self.sensed.get(&body).copied().unwrap_or_default()
+        }
+        fn visible_targets(&mut self, _body: usize) -> Vec<usize> {
+            self.visible.clone()
+        }
+        fn aimed_at(&self, _body: usize, target: usize) -> bool {
+            self.aimed_bodies.contains(&target)
+        }
+        fn turned_onto(&self, _body: usize, _target: usize) -> bool {
+            true
+        }
+        fn take_kit(&mut self, body: usize, cell: usize) -> bool {
+            self.kits_taken.push((body, cell));
+            self.take_kit_ok
         }
         fn fire(&mut self, body: usize, target: usize) -> bool {
             if self.refuse_fire.contains(&body) {
@@ -2908,6 +3134,219 @@ mod tests {
             world.reposition_kinds,
             vec![HexComparatorKind::Assault, HexComparatorKind::Patrol],
             "the guard rates cells like an assault one; the patrol like a patrol"
+        );
+    }
+
+    /// KDR-131, Этап 1: "нет линии огня - добавляем врага в список игнорирования"
+    /// (`sub_59CEB0`'s interrupt-`1` branch). A body that cannot fire at the first visible enemy
+    /// puts it into the node's ignore list and RE-FOCUSES on the next one instead of giving the
+    /// turn up -- the frame reports [`Act::Retarget`], the node stays in `Attack`, and the shot
+    /// lands on the second enemy the following frame.
+    #[test]
+    fn a_body_without_a_line_retargets_the_next_visible_enemy() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.aimed_at_target = false);
+        // Two visible enemies; only the second one can be fired at.
+        world.visible = vec![9, 10];
+        world.aimed_bodies.insert(10);
+        world.stands_on.insert(9, 900);
+        world.stands_on.insert(10, 1000);
+        let mut side = AiSide::new(2);
+
+        // Frame 1: the focus is 9, the line of fire is refused, the ignore list takes it.
+        let first = side.tick(&mut world);
+        assert_eq!(
+            first.acted,
+            Some(Act::Retarget {
+                body: 1,
+                ignored: 9
+            }),
+            "the frame reports a retarget, not a give-up"
+        );
+        assert!(!first.done, "a retargeting body holds the turn");
+        assert_eq!(
+            side.state_of(1),
+            Some(State::Attack),
+            "the node stays in thinkAttack"
+        );
+        match side.node_of(1) {
+            Some(Node::Fixed(node)) => {
+                assert_eq!(
+                    node.ignored_targets(),
+                    &[9],
+                    "the ENTITY goes into the list, as sub_576700 pushes it"
+                );
+            }
+            other => panic!("expected the fixed leaf, got {other:?}"),
+        }
+
+        // Frame 2: the focus moved to 10, whose line is clear -- the shot lands on IT.
+        let second = side.tick(&mut world);
+        assert_eq!(
+            second.acted,
+            Some(Act::Fire {
+                body: 1,
+                target: 10
+            })
+        );
+        assert_eq!(
+            world.fired,
+            vec![(1, 10)],
+            "the SECOND enemy is shot, not the first"
+        );
+    }
+
+    /// KDR-131: the same branch with NO next target -- the engine's `sub_5B60F0` fall-through.
+    /// The list is cleared (the next turn starts from the full set) and the turn is spent where
+    /// the body stands; nothing is fired at the target it has no line to.
+    #[test]
+    fn a_body_with_nowhere_to_retarget_clears_the_list_and_gives_up() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.aimed_at_target = false);
+        // Only ONE enemy visible: nothing survives the ignore list after the retarget.
+        world.visible = vec![9];
+        let mut side = AiSide::new(2);
+
+        let tick = side.tick(&mut world);
+        assert!(tick.done, "a body with nobody to re-target onto plays out");
+        assert_eq!(world.fired, Vec::<(usize, usize)>::new());
+        match side.node_of(1) {
+            Some(Node::Fixed(node)) => {
+                assert!(
+                    node.ignored_targets().is_empty(),
+                    "the list is cleared for the next turn, as sub_5B60F0's yes-branch does"
+                );
+            }
+            other => panic!("expected the fixed leaf, got {other:?}"),
+        }
+    }
+
+    /// KDR-131, Этап 2: the event-`6` handler `sub_59CDC0` -- a shot ON the body or within 5.0 of
+    /// it writes `2` into the idle counter, so the very next `thinkBase` reaches `++counter >= 3`
+    /// and sweeps AT ONCE instead of after its two quiet turns. An assault body does NOT do this:
+    /// its own event-`6` handler raises the shot-at flag instead.
+    #[test]
+    fn a_shot_near_a_stationary_body_sweeps_on_the_next_think_base() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.route_to_target = false;
+            s.at_home = true;
+            s.shot_fired_nearby = true;
+        });
+        let mut side = AiSide::new(2);
+
+        side.tick(&mut world);
+        assert_eq!(
+            side.state_of(1),
+            Some(State::LookRound),
+            "пора оборачиваться: the shot put the counter on the threshold"
+        );
+    }
+
+    /// KDR-131, Этап 2: the codes `4`/`5` handler -- "сработала реакция или увидел нового врага"
+    /// runs `sub_473D30(this+22)` BEFORE the retake, so a list built in this turn does not
+    /// survive a reaction.
+    #[test]
+    fn a_reaction_clears_the_ignore_list() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.aimed_at_target = false);
+        // Two visible enemies, NEITHER with a line of fire: frame 1 retargets off 9.
+        world.visible = vec![9, 10];
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        match side.node_of(1) {
+            Some(Node::Fixed(node)) => {
+                assert_eq!(
+                    node.ignored_targets(),
+                    &[9],
+                    "precondition: the retarget took"
+                );
+            }
+            other => panic!("expected the fixed leaf, got {other:?}"),
+        }
+
+        // The reaction: the SAME frame's inputs carry code `4` (the engine writes it into the
+        // node's interrupt field while the walk plays). The list is cleared.
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.target = None)
+            .and_modify(|s| s.aimed_at_target = false);
+        let mut node = match side.node_of(1) {
+            Some(Node::Fixed(node)) => node,
+            other => panic!("expected the fixed leaf, got {other:?}"),
+        };
+        node.push_ignored(77);
+        use crate::logic::activity::Interrupt;
+        node.tick(&Inputs {
+            in_combat: true,
+            has_usable_weapon: true,
+            target_found: true,
+            can_act: true,
+            interrupt: Interrupt::Reaction,
+            ..Default::default()
+        });
+        assert!(
+            node.ignored_targets().is_empty(),
+            "sub_473D30(this+22): the reaction wipes the list"
+        );
+    }
+
+    /// KDR-131, Этап 3: `thinkMedkitTake` -- `thinkBase`'s `sub_5B8840(this+64)` arm parks the
+    /// node in state `7` with the item cell on it, the shared helper walks the body there, and
+    /// the arrival calls `sub_5B64B0` ("возьмем, если сможем") before the node moves on to
+    /// `Return2Base`. The case used to be named "PursueLastSeen"; the handler's own strings say
+    /// otherwise.
+    #[test]
+    fn a_kit_site_walks_the_guard_to_the_item_and_takes_it() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.route_to_target = false;
+            s.at_home = true;
+            s.kit_site = Some(400);
+        });
+        world.stands_on.insert(1, 100);
+        world.take_kit_ok = true;
+        let mut side = AiSide::new(2);
+
+        let first = side.tick(&mut world);
+        assert_eq!(side.state_of(1), Some(State::KitTake));
+        assert_eq!(first.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(
+            world.walked_to,
+            vec![(1, 400)],
+            "the walk goes to the ITEM cell"
+        );
+
+        // Arrived: the pickup is attempted and the node moves on to Return2Base either way.
+        world.stands_on.insert(1, 400);
+        world.walked_to.clear();
+        let second = side.tick(&mut world);
+        assert_eq!(
+            second.acted,
+            Some(Act::TakeKit {
+                body: 1,
+                taken: true
+            })
+        );
+        assert_eq!(world.kits_taken, vec![(1, 400)]);
+        assert_eq!(
+            side.state_of(1),
+            Some(State::Return2Base),
+            "the dispatcher's return-0 arm: state 3, thinkReturn2Base"
         );
     }
 

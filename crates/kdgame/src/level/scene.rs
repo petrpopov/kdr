@@ -32856,6 +32856,15 @@ impl AiWorld for GameScene {
             // KDR-7 (N3): whose report `target` carries, when it came from the group -- see the
             // group question at the top of this method and `Sensed::group_spotted_enemy`.
             group_spotted_enemy: group_target.is_some(),
+            // KDR-131: the per-node seams of the full behaviour tree. `next_target` is filled by
+            // `AiSide::tick` against the node's own ignore list (the engine's `sub_5B7F10`
+            // difference); `shot_fired_nearby` is the event-`6` handler's own question -- a shot
+            // landed ON the body or within 5.0 of it (`shot_at_from` is written on exactly that
+            // test, `PopulationPlacement::shot_at_from`); `kit_site` stays `None` because no
+            // scene feeds item cells to the tree yet (`AiWorld::kit_site`'s own doc).
+            next_target: None,
+            shot_fired_nearby: placement.shot_at_from.is_some(),
+            kit_site: None,
             // M11: `thinkAttack`'s `+84/+88`, which becomes the cell an assault body chases the
             // moment its target is gone. Without it the chase would have nowhere to go.
             target_hex: target.and_then(|target| self.body_hex(target)),
