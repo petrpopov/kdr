@@ -241,6 +241,13 @@ pub const MASK_ROTATE_SWEEP: u32 = 0x187;
 /// The turn onto a target before shooting: `0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_AIM: u32 = 0x87;
 
+/// ⭐ **KDR-125**: the flag word of the Shift+click turn — `EntityRotateManager` slot 3
+/// (`sub_568800`) pushes `0x8187` verbatim into `sub_5ADFC0` ([ДИЗ 0x568831]).
+/// `0x187` is the sweep set of decorators ([`MASK_ROTATE_SWEEP`]) plus the `0x8000` bit
+/// whose meaning is UNRESOLVED there (the same bit [`MASK_SHOOT_PLAYER`] carries against
+/// [`MASK_SHOOT_AI`]); bit `0` is what bills the turn.
+pub const MASK_ROTATE_CLICK: u32 = 0x8187;
+
 /// M13 (P1-16): the flag word the AI passes to `sub_5AE2E0` for "shoot at ENTITY id".
 ///
 /// `sub_5B7360` -- the one command `sub_5A80B0`/`sub_5A9000`/`sub_5AB170` issue to attack a body --

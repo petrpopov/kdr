@@ -35,6 +35,7 @@
 
 use super::cond::{CondId, CondKind};
 use super::registry::Registry;
+use super::task::TaskNodeId;
 
 /// Which signal. The doc of each variant is its imaginary-token name in `off_7097F8`.
 ///
@@ -102,6 +103,19 @@ impl SignalSpec {
     }
 }
 
+/// One bus subscriber as the script built it. ≙ one node of the subscriber multimap at
+/// `sub_5CF9E0()+80`: a condition leaf (`PoL::OnTaskDbSignal`, ctor `sub_62E470`) and a task
+/// (`PoL::TalkTask`/`KillTask`/`BringTask`, ctors `sub_6282C0`/`sub_627CA0`/`sub_628740`) are
+/// TWO SUBSCRIBERS OF ONE LIST, in the order their constructors ran — the order the `.act`
+/// files were parsed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BusLeaf {
+    /// A `CondKind::Signal` leaf. ≙ the subscription node `sub_62E470` creates.
+    Cond(CondId),
+    /// A task leaf. ≙ the connection node the task's constructor creates (`sub_5CED20`).
+    Task(TaskNodeId),
+}
+
 impl Registry {
     /// A signal arrived from the game. ≙ the shared handler body at `0x62E2A0` / `0x62EE10` /
     /// `0x629210`.
@@ -115,22 +129,87 @@ impl Registry {
     }
 
     /// [`Self::signal`] with the subject the second argument of `on_use` names.
+    ///
+    /// # ⭐ KDR-123: the walk order is the REVERSE of the subscription order
+    ///
+    /// The original keeps every subscriber of one (kind, key) in one multimap
+    /// (`bus+80`), and its insert-with-hint lands a new EQUAL key immediately BEFORE the
+    /// lower bound ([ДИЗ] `sub_5CF650` → `sub_5CE9A0`: `hint->left = new` / `pred->right = new`
+    /// — both put the node right before `hint`, which `sub_5CED20` passes as the lower bound
+    /// from `sub_5CEC90`). The dispatch walk (`sub_5CF170`: lower_bound, forward while equal,
+    /// groups by `tag`) therefore visits the NEWEST subscriber first. Nothing in the shipped
+    /// campaign sets a tag (`Task::setTag`'s slot has no callers in the corpus), so every node
+    /// keeps its constructor's `tag = 0` and the walk is one group in that reverse order.
+    ///
+    /// The condition leaves and the task leaves share the one list, so a `talk(moru)`
+    /// criterion and an `on_talk(moru)` trigger interleave at their construction positions —
+    /// and the quest whose file parsed FIRST (`__sys.act`'s `add_moru`) acts LAST. That order
+    /// is the owner's own measurement: on the first conversation with Moru the son line
+    /// (`samlee___2a`, `_samlee.act`, parsed later) plays before the `add_hero` question
+    /// (`add_moru`, `__sys.act`).
     pub fn signal_about(&mut self, kind: SignalKind, key: &str, subject: Option<&str>) {
-        let listeners: Vec<CondId> = self
-            .signal_leaves(kind)
-            .iter()
-            .copied()
-            .filter(|id| match &self.condition(*id).kind {
-                CondKind::Signal(spec) => spec.matches(key, subject),
-                _ => false,
-            })
-            .collect();
-        for id in listeners {
-            self.cond_pulse(id);
+        let leaves: Vec<BusLeaf> = self.bus_leaves.iter().rev().copied().collect();
+        self.walk_bus(&leaves, kind, key, subject);
+    }
+
+    /// One pass over the bus. Two layers, each walked in the reverse subscription order
+    /// (⭐ KDR-123, see [`Self::signal_about`]): first the matching CONDITION leaves, then
+    /// the matching TASK leaves — the port's own layering, kept since the A5 wiring.
+    ///
+    /// A live `bring` claim parks the task walk at its position ([`super::task`]'s N5
+    /// tract): the leaves AFTER it — in walk order — wait for the delivery's answer, which
+    /// is what [`Registry::bring_resume_walk`] continues with.
+    pub(super) fn walk_bus(
+        &mut self,
+        leaves: &[BusLeaf],
+        kind: SignalKind,
+        key: &str,
+        subject: Option<&str>,
+    ) {
+        for leaf in leaves {
+            if let BusLeaf::Cond(id) = *leaf {
+                let matches = match &self.condition(id).kind {
+                    // The bus is keyed by (kind, string) — the kind is part of the map key
+                    // ([ДИЗ] `sub_5CF170` compares node+48 == запрос.kind), so an
+                    // `on_start_turn` leaf never hears a `leave_level` emission.
+                    CondKind::Signal(spec) => spec.kind == kind && spec.matches(key, subject),
+                    _ => false,
+                };
+                if matches {
+                    self.cond_pulse(id);
+                }
+            }
         }
-        // The tasks of a quest hang off the same signal objects the condition leaves do
-        // ([`super::task`]); a `talk(moru)` criterion and an `on_talk(moru)` trigger are two
-        // subscribers of one impulse.
-        self.task_signal(kind, key);
+        for (position, leaf) in leaves.iter().enumerate() {
+            let BusLeaf::Task(id) = *leaf else {
+                continue;
+            };
+            if !self.task_leaf_matches(id, kind, key) {
+                continue;
+            }
+            // ⭐ N5/KDR-104: the walk stops at the first UNSOLVED bring, whatever its
+            // enabled state — the gate (`bring_claim_alive`) is re-read when the delivery
+            // reaches the question. An already-parked walk (a nested impulse the original
+            // cannot produce) lets this impulse pass without a second claim and without
+            // sweeping the later brings.
+            // The suspension holds only the TASK leaves this impulse would still reach —
+            // matching the same (kind, key); the condition layer has already been walked in
+            // full (and would be pulsed twice otherwise).
+            let remaining: Vec<BusLeaf> = leaves[position + 1..]
+                .iter()
+                .filter(|leaf| match leaf {
+                    BusLeaf::Task(id) => self.task_leaf_matches(*id, kind, key),
+                    _ => false,
+                })
+                .copied()
+                .collect();
+            if self.task_park_bring(id, kind, remaining) {
+                return;
+            }
+            if self.task_leaf_is_unsolved_bring(id, kind) {
+                continue;
+            }
+            self.task_mark_completed(id);
+        }
     }
 }

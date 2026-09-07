@@ -4873,6 +4873,16 @@ impl GameScene {
     /// Отдать запрос темы звуковому движку. Без устройства `Sound::with` = `None` —
     /// тихий пропуск, тот же режим, в котором живут все остальные мосты сцены.
     fn play_theme_cue(&mut self, cue: &crate::logic::music::ThemeCue) {
+        // ⭐ KDR-124: одна строка на фактическую смену темы — чтобы сеанс владельца мерил
+        // решение плеера, а не ухо (ступень, суммарная опасность видимых врагов, боевой
+        // режим; слова владельца 2026-09-07: «не было перехода даже при 6 врагах»).
+        eprintln!(
+            "kdr music: ступень {} ({}) -- боевой={}, опасность видимых={}",
+            cue.index,
+            cue.file,
+            self.combat_mode,
+            self.effective_seen_danger()
+        );
         muffle::Sound::with(|sound| {
             sound.play_theme_variant(crate::logic::music::THEME_GROUP, &cue.file);
         });
@@ -12790,10 +12800,11 @@ impl GameScene {
             // The remaining five resolve correctly and have nothing to run yet. Each is a named
             // gap rather than a silent one, and each names what it waits for:
             CursorManager::Rotate => {
-                // `sub_5691D0`. Turning in place is M5.9's `RotateActivity`, but the original
-                // aims it at the CURSOR's hex, and this port has no "turn to face that hex"
-                // entry point -- only "turn to face the shot" inside the shoot chain.
-                self.post_message("поворот курсором ещё не подключён");
+                // ⭐ KDR-125 ≙ `sub_5691D0`: Shift+клик наполняет `EntityRotateManager`
+                // (выделенная сущность + мировая точка курсора), и машина состояний
+                // `sub_56AE20` -> `sub_568800` исполняет `sub_5ADFC0(сущность, угол,
+                // цена, 0x8187)` — разворот на месте к точке курсора со списанием МП.
+                self.rotate_to_cursor();
             }
             CursorManager::Swap => {
                 // `sub_569320`. Two bodies exchange hexes. Needs a two-body move this port's
@@ -12814,6 +12825,67 @@ impl GameScene {
                 );
             }
         }
+    }
+
+    /// ⭐ **KDR-125**: Shift+клик по земле — разворот выделенного на месте к точке курсора.
+    ///
+    /// Оригинал, цепочка целиком: клик `sub_5691D0` копирует в статический
+    /// `EntityRotateManager` дельту «курсор − тело» (её туда пишет test `sub_563D70`:
+    /// `device->hex` даёт мировую точку) и выделенную сущность, затем `sub_56AE20`
+    /// пускает машину «подойти → повернуться → сделать» — у поворота слот 4 отвечает
+    /// «подход не нужен», слот 5 «нужен поворот» = (сущность есть), и слот 3 `sub_568800`
+    /// исполняет `sub_5ADFC0(сущность, atan2(dx, -dy), sub_527760(...), 0x8187)`:
+    /// `RotateActivity` с битом 0 = списание МП ([ДИЗ 0x568800..0x568852], сюда же —
+    /// `docs/audit/recon-rotate-billing.md`: цена = ceil(|дельта курса| / порог),
+    /// та же формула, что [`crate::logic::movepoints::turn_cost`]).
+    ///
+    /// Гейты теста `sub_563D70`, воспроизведённые здесь на клике: нет выделенного или
+    /// нет мировой точки под курсором (`device->hex`) — тихий отказ; цена больше МП
+    /// при включённом учёте (`!sub_5C3800()`) — сообщение `gf_no_mps`, разворота нет.
+    /// «Сидит в технике» (`gf_in_crew`) в порте недостижим — селектор отдаёт `Rotate`
+    /// только стоящему человеку ([`Self::cursor_selection`]), гейт задокументирован
+    /// там же.
+    fn rotate_to_cursor(&mut self) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        // `device->hex` оригинала: мировая точка существует только под курсором на земле
+        // ([`Pick::Hex`]; над телом трасса гекс не отдаёт — как в оригинале).
+        let Some(Pick::Hex { point, .. }) = self.cursor_pick else {
+            return;
+        };
+        let Some(placement) = self.try_body(index) else {
+            return;
+        };
+        let delta = glam::Vec2::new(
+            point[0] - placement.position[0],
+            point[1] - placement.position[1],
+        );
+        // Дельта короче эпсилона — угол не ответим: конвенция [`crate::logic::facing`]
+        // отвечает на нулевую дельту бессмысленным `pi`, прежний курс сохраняем.
+        if delta.length_squared() < 1e-6 {
+            return;
+        }
+        let wanted = crate::logic::facing::facing_from_heading(delta);
+        let (mp_reserve, threshold) = match self.unit_inv {
+            Some(unit_inv) => (
+                movepoints::turn_cost(placement.facing_degrees.to_radians(), wanted, &unit_inv),
+                unit_inv,
+            ),
+            None => return,
+        };
+        // Гейт МП из `sub_563D70`: `цена > МП && !sub_5C3800()` — вне боя разворот бесплатен.
+        if self.combat_mode {
+            let affordable = placement
+                .current_mp
+                .is_none_or(|mp| i64::from(mp) >= i64::from(mp_reserve));
+            if !affordable {
+                    let message = self.strings.get("gf_no_mps").to_owned();
+                self.post_message(&message);
+                return;
+            }
+        }
+        self.queue_rotation(index, wanted, crate::logic::activity::MASK_ROTATE_CLICK);
     }
 
     /// M5.5b: begins walking [`Self::selected`] along the route
@@ -27071,6 +27143,17 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return false;
         };
+        if std::env::var_os("KDR_PROBE").is_some() {
+            for (number, body) in self.body_numbers().filter_map(|n| self.try_body(n).map(|b| (n, b))) {
+                eprintln!(
+                    "PROBE squad_carries scan: #{} {} team={:?} player_side={}",
+                    number,
+                    body.sys_name,
+                    body.team,
+                    squad::side_of(&body.team) == crate::logic::cursor_manager::TargetSide::Player
+                );
+            }
+        }
         crate::logic::bring::finder_ok(&checks, self.purse.amount(), |wanted| {
             self.body_numbers()
                 .filter_map(|number| self.try_body(number))

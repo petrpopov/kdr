@@ -68,6 +68,10 @@ pub struct ActQueue {
     /// СЛЕДУЮЩЕГО акта — и `wait(3)` сразу за репликой обнуляется, если игрок читал ≥ 3 с
     /// (`docs/audit/recon-script-10-say-and-modality.md` §2.3).
     carry: f32,
+    /// ⭐ **KDR-123.** Сколько актов когда-либо было поставлено в очередь. В оригинале эта
+    /// величина ничего не значит: она нужна развязке «вопрос выдачи ждёт только акты,
+    /// поставленные ДО заявки» — в паре с [`Self::finished_count`].
+    enqueued: u64,
 }
 
 impl ActQueue {
@@ -79,6 +83,7 @@ impl ActQueue {
 
     /// Put an act at the BACK of the queue. It will not run until everything before it is done.
     pub fn push(&mut self, act: Box<dyn Act>) {
+        self.enqueued += 1;
         self.queue.push_back(act);
     }
 
@@ -189,6 +194,20 @@ impl ActQueue {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.queue.is_empty()
+    }
+
+    /// Сколько актов было поставлено за всю жизнь очереди — монотонный счётчик, по которому
+    /// заявка bring-выдачи меряет «всё, что поставлено до меня» (⭐ KDR-123).
+    #[must_use]
+    pub fn enqueued(&self) -> u64 {
+        self.enqueued
+    }
+
+    /// Сколько из поставленного доиграло: `enqueued − len`. Заявка спрашивает игрока, когда
+    /// доиграло всё, что было поставлено до её метки.
+    #[must_use]
+    pub fn finished_count(&self) -> u64 {
+        self.enqueued - self.queue.len() as u64
     }
 
     /// Has the head been started yet? `false` between [`push`](Self::push) and the next tick.
