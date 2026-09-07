@@ -269,11 +269,23 @@ mod tests {
         (dir, capture)
     }
 
+    /// Замок аудио-синглтона для тестов muffle: `Sound` процессный, `cargo test`
+    /// гоняет тесты параллельно, и два теста, поднимающих движок рядом, уронили бы
+    /// друг друга («already initialized») — тот же приём, что kdgame `test_support::
+    /// audio_singleton`. Берётся на весь тест, движок гасится перед возвратом.
+    fn audio_singleton() -> std::sync::MutexGuard<'static, ()> {
+        static AUDIO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        AUDIO
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// ⭐ KDR-127: play_stream_once — односеансный поток произвольного файла со стопом.
     /// Дорожка ролика у оригинала идёт мимо ISound (Bink -> свой DirectSound-буфер),
     /// поэтому здесь нет ни группы, ни .seng-блока.
     #[test]
     fn a_standalone_stream_plays_and_stops_on_demand() {
+        let _audio = audio_singleton();
         let (dir, capture) = stream_rig();
         let handle = Sound::with(|s| s.play_stream_once("film.wav"))
             .expect("звук поднят")
@@ -317,6 +329,7 @@ mod tests {
     /// Отсутствующий файл — `None`, а не паника: ролик без дорожки немой.
     #[test]
     fn a_missing_stream_file_is_none_not_a_panic() {
+        let _audio = audio_singleton();
         let (dir, _capture) = stream_rig();
         assert!(Sound::with(|s| s.play_stream_once("nope.wav"))
             .unwrap()
