@@ -935,6 +935,9 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
         assert_eq!(total, i32::MIN);
         let mut bar = SpawnBar::shipped();
         bar.set_total(total);
-        assert!(bar.step() < 0.0, "отрицательный знаменатель даёт отрицательный шаг");
+        assert!(
+            bar.step() < 0.0,
+            "отрицательный знаменатель даёт отрицательный шаг"
+        );
     }
 }

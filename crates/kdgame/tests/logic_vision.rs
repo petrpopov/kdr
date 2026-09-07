@@ -589,7 +589,7 @@ fn kdr107_doors_an_opened_door_stops_blocking_sight() {
         .into_iter()
         .find(|name| scene.debug_door_part(name).is_some())
         .unwrap_or_else(|| panic!("h_house обязан нести хотя бы одну дверь"));
-    let (phase, leaf) = scene.debug_door_part(&door).expect("дверь найдена");
+    let (phase, leaf) = scene.debug_door_part(door).expect("дверь найдена");
     assert_eq!(phase, 0.0, "на входе в уровень дверь закрыта (фаза 0)");
 
     // Скан пар: два гекса по разные стороны створки, отрезок между центрами проходит
@@ -621,8 +621,7 @@ fn kdr107_doors_an_opened_door_stops_blocking_sight() {
             if length_squared < f32::EPSILON {
                 continue;
             }
-            let t = (((leaf[0] - a.center[0]) * segment[0]
-                + (leaf[1] - a.center[1]) * segment[1])
+            let t = (((leaf[0] - a.center[0]) * segment[0] + (leaf[1] - a.center[1]) * segment[1])
                 / length_squared)
                 .clamp(0.0, 1.0);
             let closest = [
@@ -656,11 +655,11 @@ fn kdr107_doors_an_opened_door_stops_blocking_sight() {
 
     // 2) Toggle тем же путём, что и щелчок игрока, часы — за пределы «клип + 0.2».
     assert!(
-        scene.debug_open_object(&door),
+        scene.debug_open_object(door),
         "дверь {door} обязана открыться toggle'ом"
     );
     scene.set_clock_seconds(10.0);
-    let (phase, _) = scene.debug_door_part(&door).expect("дверь найдена");
+    let (phase, _) = scene.debug_door_part(door).expect("дверь найдена");
     assert!(
         (phase - 1.0).abs() < 1e-3,
         "после клип+хвост фаза обязана стоять в 1.0, получено {phase}"

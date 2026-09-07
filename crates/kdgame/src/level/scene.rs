@@ -7,16 +7,15 @@ use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
-    camera_clearance_geometry, gameplay_trace_geometry, draw_raw_triangles,
-    vision_trace_geometry, CharacterKindInput,
-    CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel, GridLayerMaterial,
-    GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance, PlacedParticles,
-    PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
+    camera_clearance_geometry, draw_raw_triangles, gameplay_trace_geometry, vision_trace_geometry,
+    CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
+    GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance,
+    PlacedParticles, PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
 };
 use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
 use super::keyanim::KeyTracks;
-use super::load_progress::{LogicStage, LoadStage};
+use super::load_progress::{LoadStage, LogicStage};
 use super::particles::ParticleSystem;
 use super::shader::{
     MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
@@ -74,7 +73,7 @@ use crate::logic::shot;
 use crate::logic::sound;
 use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{
-    self, populate_into_with_difficulty, phase_matches, spawn_by_sys_id, Difficulty, Occupancy,
+    self, phase_matches, populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy,
     PlacedCharacter,
 };
 use crate::logic::squad::{self, Squad};
@@ -30165,9 +30164,7 @@ fn load_population(
                 .entries
                 .iter()
                 .filter(|entry| entry.section == section && phase_matches(&entry.phase, phase))
-                .fold(0_i32, |sum, entry| {
-                    sum.wrapping_add(entry.quantity as i32)
-                })
+                .fold(0_i32, |sum, entry| sum.wrapping_add(entry.quantity as i32))
         });
         bar.set_total(super::load_progress::spawn_bar_total(
             living_at_spawn_start,

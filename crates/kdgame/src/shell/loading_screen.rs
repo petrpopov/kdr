@@ -1218,7 +1218,9 @@ ld_levelstart\tСтарт уровня\t\r\n";
             );
             // Тиков «тело расставлено» — ровно по числу поставленных тел сцены: один вызов
             // на тело ([ПСК sub_54BF60], слот 4 билдера).
-            let bodies = scene.as_ref().map_or(0, |scene| scene.body_numbers().count());
+            let bodies = scene
+                .as_ref()
+                .map_or(0, |scene| scene.body_numbers().count());
             let spawned = ticks
                 .iter()
                 .filter(|tick| matches!(tick, ProgressTick::Logic(LogicStage::EntitySpawned, _)))
@@ -1289,7 +1291,10 @@ ld_levelstart\tСтарт уровня\t\r\n";
             .collect();
         // Равенство шага — с допуском в несколько ulp: `current += step` в одинарной точности
         // копит ошибку (юнит-тесты `load_progress.rs` показывают то же на золотой траектории).
-        let deltas: Vec<f32> = spawned_values.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        let deltas: Vec<f32> = spawned_values
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .collect();
         let first_step = deltas[0];
         assert!(
             deltas
@@ -1298,9 +1303,7 @@ ld_levelstart\tСтарт уровня\t\r\n";
             "шаг на тело обязан быть одним и тем же (в пределах точности f32)"
         );
         assert!(
-            spawned_values
-                .windows(2)
-                .all(|pair| pair[1] > pair[0]),
+            spawned_values.windows(2).all(|pair| pair[1] > pair[0]),
             "полоса обязана ехать вперёд"
         );
     }
