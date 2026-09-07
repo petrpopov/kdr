@@ -20523,6 +20523,31 @@ impl GameScene {
         self.use_object_at_cursor()
     }
 
+    /// ⭐ KDR-117 test/capture seam: ЛКМ по тактическому миру — тот же
+    /// [`Self::handle_tactical_click`], который зовёт настоящий
+    /// `UiEvent::MouseButton` (`on_event`). Шов нужен потому, что пиннинг курсора
+    /// ([`Self::debug_set_cursor_hex`]) не создаёт позицию мыши, а настоящий ввод
+    /// требует окна. Тест, пересобирающий диспетчер клика сам, не доказал бы, что
+    /// игра кликает тем же путём, каким поднимает дроп.
+    pub fn debug_tactical_click(&mut self) {
+        self.handle_tactical_click();
+    }
+
+    /// ⭐ KDR-116 test/capture seam: где ХОДОК находится прямо сейчас —
+    /// `(номер тела, позиция сплайна, разворот)`. Это живая позиция узла показа
+    /// (`active.body.position()`), а не протухшее placement-поле; без неё проверка
+    /// «труп на месте фактической смерти» не смогла бы назвать ожидаемую точку.
+    /// `None` — сейчас никто не идёт.
+    #[doc(hidden)]
+    pub fn debug_active_walk_position(&self) -> Option<(usize, [f32; 3], f32)> {
+        let active = self.active_movement.as_ref()?;
+        Some((
+            active.index,
+            active.body.position().to_array(),
+            active.body.facing().to_degrees(),
+        ))
+    }
+
     /// M8 block 8: `sub_56B700` -- toggle the sticky hack mode (`GameForm+40` bit 2), the `H` key.
     ///
     /// The bit is the ONLY way `HackCursorMgr` is ever chosen: `sub_56ED30`'s selection chain
@@ -52313,7 +52338,200 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert!(
             !entries.contains(&on_edge),
-            "дроп ровно на радиусе 2.0 отсеяется строгим знаком (seta), а не поплывёт: {entries:?}"
+            "дроп ровно на радиусе 2.0 отсеется строгим знаком (seta), а не поплывёт: {entries:?}"
+        );
+    }
+
+    /// ⭐ **KDR-117, КРАСНЫЙ до правки: дроп на гексе даёт курсор `Use`.** У оригинала дроп
+    /// — именованный объект (`ScatteredItem`, `[ДИЗ 0x40F350]`), и развилка курсора «нет
+    /// сущности, именованный объект → `Move` или `Use`» (`sub_5239C0`, док
+    /// `logic/cursor_manager.rs`) обязана его видеть. Порт отвечает с другого конца — тем же
+    /// V2-приёмом, каким KDR-79 довёл до курсора двери: гекс → лежащий на нём дроп. До правки
+    /// гекс с дропом читается plain ground и менеджер остаётся `Move`.
+    #[test]
+    fn a_drop_on_a_hex_offers_the_use_cursor() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+
+        let hex = scene.body(hacker).hex;
+        let center = scene.body(hacker).position;
+        let entry = scene.debug_add_world_drop(
+            crate::logic::carried::Carried::Money(Some(500)),
+            center,
+        );
+        scene.debug_set_cursor_hex(Some(hex));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            crate::logic::cursor_manager::CursorManager::Use,
+            "дроп на гексе -- именованный объект под курсором, а не plain ground"
+        );
+        // Курсор поменян СПОСОБОМ гекса, запись дропа при этом не тронута.
+        assert!(scene.debug_world_drops().get(entry).is_some());
+    }
+
+    /// ⭐ **KDR-117, КРАСНЫЙ до правки: ЛКМ по деньгам на земле -- в кошелёк отряда**
+    /// (`sub_52C360` в хвостах DragDrop-стратегий `[0x5B2A80/0x5B2AD0/0x5B2B50]`, тот же
+    /// исход, что у полки; сам клик -- `sub_56C0F0(actor, name)` + use-деятельность).
+    /// До правки клик по гексу с деньгами разрешается в `Move` -- боец идёт, кошелёк пуст,
+    /// деньги лежат.
+    #[test]
+    fn a_click_on_dropped_money_pays_it_into_the_purse() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+
+        let hex = scene.body(hacker).hex;
+        let center = scene.body(hacker).position;
+        let entry = scene.debug_add_world_drop(
+            crate::logic::carried::Carried::Money(Some(500)),
+            center,
+        );
+        let before = scene.debug_money();
+        scene.debug_set_cursor_hex(Some(hex));
+        scene.debug_tactical_click();
+
+        assert_eq!(
+            scene.debug_money(),
+            before + 500,
+            "деньги с земли -- в кошелёк отряда, как у полки (sub_52C360)"
+        );
+        assert!(
+            scene.debug_world_drops().get(entry).is_none(),
+            "поднятая запись ушла из реестра"
+        );
+    }
+
+    /// ⭐ **KDR-117, КРАСНЫЙ до правки: ЛКМ по ВЕЩИ на земле -- на курсор** (тот же хвост
+    /// полки, KDR-86: вещь с пола идёт на курсор, деньги -- нет).
+    #[test]
+    fn a_click_on_a_dropped_item_puts_it_on_the_cursor() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+
+        let hex = scene.body(hacker).hex;
+        let center = scene.body(hacker).position;
+        let entry = scene.debug_add_world_drop(
+            crate::logic::carried::Carried::Ammo {
+                ammo: "standart_rifle_shell".to_owned(),
+                count: Some(20),
+            },
+            center,
+        );
+        scene.debug_set_cursor_hex(Some(hex));
+        scene.debug_tactical_click();
+
+        assert!(
+            scene.held_item.is_some(),
+            "вещь с земли встала на курсор, как с полки"
+        );
+        assert!(
+            scene.debug_world_drops().get(entry).is_none(),
+            "поднятая запись ушла из реестра"
+        );
+    }
+
+    /// ⭐ **KDR-116, КРАСНЫЙ до правки: смерть ПОСРЕДИ ХОДЬБЫ кладёт труп и лут туда, куда
+    /// ходок дошёл** (`[ДИЗ 0x582210..0x58229E]`: непассажира смерть не переносит, лут --
+    /// `sub_546900` от ПОЗИЦИИ УЗЛА; `0x58236F`). Порт гасил ходьбу без финализации --
+    /// труп и лут уезжали на протухшую позицию/гекс старта маршрута, и на многоуровневой
+    /// карте труп оказывался под приподнятой плитой соседнего уровня (скриншот владельца).
+    #[test]
+    fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
+        let Some(mut scene) = real_level("h_house") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.set_possess_any(true);
+        // Ходок с маршрутом и скоростью -- тот же отбор, что у rebuild-проверок ходьбы.
+        let (walker, start_hex) = scene
+            .bodies()
+            .find(|(_, placement)| placement.movement.is_some() && placement.walk_speed.is_some())
+            .map(|(index, placement)| (index, placement.hex))
+            .expect("h_house has a body with a walk speed");
+        scene.debug_select(walker);
+
+        // Самая далёкая достижимая клетка -- маршрут на много гексов, смерть заведомо не
+        // «на старте».
+        let sealed = scene.debug_sealed_grid().expect("grid").clone();
+        let field = crate::logic::path::PassField::compute(&sealed, start_hex, |_| None);
+        let target_hex = (0..sealed.hexes.len())
+            .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
+            .max_by_key(|&(distance, hex)| (distance, hex))
+            .map(|(_, hex)| hex)
+            .expect("a route exists");
+        scene.debug_set_cursor_hex(Some(target_hex));
+        scene.debug_start_move();
+        assert!(scene.debug_active_walk_position().is_some(), "ходьба пошла");
+
+        // Несколько тактов ходьбы: ходок заведомо ушёл от старта (шаг гекса за 0.1 с при
+        // измеренных ~3.3-7.7 u/s -- двенадцать тактов дают 2-5 гексов).
+        for _ in 0..12 {
+            scene.debug_advance_movement(std::time::Duration::from_millis(33));
+        }
+        let (index, live_position, _facing) = scene
+            .debug_active_walk_position()
+            .expect("ходьба ещё идёт: маршрут много длиннее двенадцати тактов");
+        assert_eq!(index, walker, "идёт тот, кого убиваем");
+
+        let start_hex = scene.body(walker).hex;
+        scene.debug_kill_body(walker, None);
+
+        // Труп -- на ФАКТИЧЕСКОЙ точке сплайна, а не на протухшей стартовой.
+        let corpses = scene.debug_corpse_display(walker);
+        assert!(
+            !corpses.is_empty(),
+            "у непассажира стратегия гибели отвечает «1»: труп есть"
+        );
+        assert_eq!(
+            corpses[0].1, live_position,
+            "труп стоит там, куда довела ходьба (узел показа смерть не переносит)"
+        );
+
+        // Гекс трупа -- гекс фактического места смерти, и лут рассыпан вокруг ЕГО центра
+        // (`sub_546900` по позиции узла -> `sub_40E9F0`): каждая запись лежит в своём гексе
+        // смерти (разброс ±0.45 меньше радиуса гекса 0.5, соседний гекс недостижим).
+        let death_hex = scene
+            .debug_grid()
+            .expect("grid")
+            .world_to_hex(live_position[0], live_position[1])
+            .expect("ходок в сетке");
+        let drops = scene.debug_world_drops().iter().count();
+        assert!(
+            drops > 0,
+            "вооружённый ходок что-то нёс: лут выпал (иначе проверка пуста)"
+        );
+        for (_, ground) in scene.debug_world_drops().iter() {
+            let drop_hex = scene
+                .debug_grid()
+                .expect("grid")
+                .world_to_hex(ground.position[0], ground.position[1])
+                .expect("лут в сетке");
+            assert_eq!(
+                drop_hex, death_hex,
+                "лут рассыпан вокруг гекса фактической смерти, а не старта маршрута"
+            );
+        }
+        assert_ne!(
+            death_hex, start_hex,
+            "замер осмыслен: смерть случилась не на стартовом гексе"
         );
     }
 }
