@@ -475,3 +475,55 @@ fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
     let name = journal_text(&scene, "NavigationSheet", "name");
     assert!(!name.trim().is_empty(), "подпись карты непуста");
 }
+
+#[test]
+fn the_live_input_click_switches_the_journal_tab() {
+    // Реальный путь мыши (CursorPosition + MouseButton через `on_event`), не шов: вкладки
+    // журнала — статики, и KDR-118 правил их координатную арифметику именно на живом пути.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    press_key(&mut scene, KeyCode::KeyJ);
+    assert_eq!(scene.current_screen(), Some("JournalScreen"));
+
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut scene_ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    let mut click = |scene: &mut GameScene, x: f64, y: f64| {
+        scene.on_event(UiEvent::CursorPosition { physical: (x, y) }, &mut scene_ctx);
+        for state in [UiElementState::Pressed, UiElementState::Released] {
+            scene.on_event(
+                UiEvent::MouseButton {
+                    button: skin_ui::scene::UiMouseButton::Left,
+                    state,
+                },
+                &mut scene_ctx,
+            );
+        }
+    };
+
+    // Точка нарисованной вкладки journal (полигон 608,477..667,559 + угол окна 283,73).
+    click(&mut scene, 920.0, 591.0);
+    assert_eq!(
+        scene.current_screen(),
+        Some("JournalScreen"),
+        "клик не закрывает журнал"
+    );
+    assert_eq!(
+        static_state(&scene, "journal"),
+        1,
+        "вкладка зажата живым кликом"
+    );
+    assert_eq!(static_state(&scene, "database"), 0);
+
+    // Возврат на database.
+    click(&mut scene, 865.0, 605.0);
+    assert_eq!(static_state(&scene, "database"), 1);
+    assert_eq!(static_state(&scene, "journal"), 0);
+}
