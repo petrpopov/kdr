@@ -43,6 +43,7 @@ pub mod facing;
 pub mod flags;
 pub mod grenade;
 pub mod grid;
+pub mod handbook;
 pub mod hack;
 pub mod health;
 pub mod hex;
