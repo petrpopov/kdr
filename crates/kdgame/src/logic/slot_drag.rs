@@ -377,25 +377,25 @@ fn hands_load(
 /// отказывает целиком; `sub_516F50` (группа-инсерт) видит уже готовое решение "да, кладём", а не
 /// сама его принимает.
 ///
-/// Цель ищется в `layout` по `cursor - held.grab.0` -- ПО УГЛУ ПРЕДМЕТА, не по позиции курсора
-/// (`0x485708..0x485740`). Дальше, в порядке:
+/// ⭐ KDR-121: ГРУППА-ПОЛУЧАТЕЛЬ -- та, где МЫШЬ, а не где угол предмета: клик обрабатывает
+/// сетка под курсором (`[ДИЗ sub_485680]` -- её обработчик, `sub_5B26F0` берёт стратегию
+/// `[grid+80]`), `occupant` -- предмет в ячейке мыши (цикл `0x4856D0..0x4857ED`), а желаемая
+/// ячейка = угол держимого предмета (`cursor - grab`, `0x485708..0x485740`), пересчитанный в
+/// координатах ЭТОЙ группы. Дальше, в порядке:
 ///
-/// 1. [`DropOutcome::Missed`] -- точка мимо всех групп.
+/// 1. [`DropOutcome::Missed`] -- мышь мимо всех групп.
 /// 2. [`DropOutcome::NoStorage`] -- группа найдена, но у неё нет [`Inventory`]
 ///    (земля/прилавок) -- дальше эта функция не идёт.
 /// 3. `CanAccept` ([`slots::can_take`], пропускается целиком для земли/прилавка -- у них слота 9
 ///    нет вовсе, [`slots::StrategyKind::checks_acceptance`]) через [`slots::strategy_accepts`]
 ///    (это она глотает коды 7/8 для `BodySlotStrategy`, а не голый `Refusal::allowed`).
-/// 4. Если под целью лежал предмет: сперва слипание одинаковых стопок патронов
-///    ([`slots::merge_stacks`]), иначе своп -- влезет ли перетаскиваемое ИМЕННО в ячейку
-///    вытесняемого, временно освободив её (`sub_5B1CF0` -> `sub_484420`). Не влезло -- отказ
-///    ([`Refusal::PackIsFull`]), а не попытка найти предмету другое место: `sub_5B1CF0` -- ЕДИНСТВЕННЫЙ
-///    гейт для занятой цели, и его `0` отдаётся наверх без запасного пути (recon §5.5, шаг 2).
-/// 5. Если целью была свободная (или `always_busy`) клетка: она обязана в точности вместить
-///    футпринт (`sub_5B1BE0` c ненулевой желаемой позицией всегда прыгает в `sub_486600`,
-///    сканирования там нет вовсе, recon §5.2). Влезло -- обычная вставка по ГРУППЕ
-///    (`sub_516F50`, [`Inventory::insert`], который сам решает КОНКРЕТНЫЙ слот); не влезло --
-///    отказ.
+/// 4. Если в ячейке мыши лежал предмет: сперва слипание одинаковых стопок патронов
+///    ([`slots::merge_stacks`]), иначе своп (`sub_5B1CF0` -> `sub_484420`: освободить ячейки
+///    вытесняемого, положить держимое ОТ ЕГО ЯЧЕЙКИ; спираль [`slots::Grid::place_near`]).
+/// 5. Свободная цель: спираль от желаемой ячейки (`sub_5B1BE0` -> `sub_484100` c желаемой
+///    позицией -> `sub_486600`; ⚠️ **поправка к recon-drop-tail §5.2**: тело `sub_486600` --
+///    спиральный поиск, а не «в точности в ячейку»). Нашлась -- обычная вставка по ГРУППЕ
+///    (`sub_516F50`, [`Inventory::insert`]); не нашлась -- отказ.
 ///
 /// Очки хода списываются ПОСЛЕДНИМИ у оригинала (`sub_526610` после `sub_516F50`,
 /// `0x5B0650–0x5B06B8`) -- здесь `mp_spent` лишь ВОЗВРАЩАЕТСЯ, реальное списание с живого баланса
@@ -410,17 +410,22 @@ pub fn drop_into(
     taker: &Taker,
     in_combat: bool,
 ) -> DropOutcome {
-    let target = (cursor.0 - held.grab.0, cursor.1 - held.grab.1);
-    let Some(hit) = layout.hit(target.0, target.1) else {
+    let Some(hit) = layout.hit(cursor.0, cursor.1) else {
         return DropOutcome::Missed;
     };
-    let (group_index, occupant, empty_cell) = match hit {
-        SlotHit::Item { group, item } => (group, Some(item), None),
-        SlotHit::Cell { group, cell, open } => (group, None, Some((cell, open))),
+    let (group_index, occupant) = match hit {
+        SlotHit::Item { group, item } => (group, Some(item)),
+        SlotHit::Cell { group, .. } => (group, None),
     };
     let Some(view) = layout.groups.get(group_index) else {
         return DropOutcome::Missed;
     };
+    // Желаемая ячейка -- УГОЛ держимого предмета (cursor - grab), пересчитанный в координатах
+    // группы под мышью (`0x485708..0x485740` + `sub_485EE0`).
+    let target = (cursor.0 - held.grab.0, cursor.1 - held.grab.1);
+    let [group_left, group_top, ..] = view.def.region();
+    let (want_x, want_y) =
+        super::slots::Grid::pixel_to_cell(target.0, target.1, group_left, group_top, (0, 0));
     let strategy = view.strategy;
     let Some(group) = strategy.group else {
         return DropOutcome::NoStorage { group: group_index };
@@ -541,27 +546,34 @@ pub fn drop_into(
             }
         }
 
-        // Своп (`sub_5B1CF0`): влезет ли перетаскиваемое ИМЕННО в ячейку вытесняемого, временно
-        // освободив её -- не первое свободное место группы, а именно эта ячейка.
-        let mut probe = view.grid.clone();
-        probe.fill_rect(
-            CellRect {
-                x0: target_item.cell.x,
-                y0: target_item.cell.y,
-                x1: target_item.cell.x + target_item.footprint.0,
-                y1: target_item.cell.y + target_item.footprint.1,
-            },
-            slots::CELL_FREE,
-        );
-        if probe.fits(
-            target_item.cell.x,
-            target_item.cell.y,
-            held.footprint.0,
-            held.footprint.1,
-        ) {
+        // Своп (`sub_5B1CF0` -> `sub_484420`): освободить ячейки вытесняемого и положить
+        // держимое ОТ ЕГО ЯЧЕЙКИ (`sub_484100` c желаемой позицией -> `sub_486600`, спираль).
+        // Найденная спиралью ячейка и становится местом укладки (`held.pos` оригинала,
+        // out-параметр `a2+2` — ревью 2026-09-07): кладём в НЕЁ, а не в ячейку вытесняемого.
+        let landed_cell = if view.grid.capacity_mode() == slots::Capacity::OneItem {
+            // Однослотовая сетка: укладка занимает единственную ячейку вытесненного.
+            Some(target_item.cell)
+        } else {
+            let mut probe = view.grid.clone();
+            probe.fill_rect(
+                CellRect {
+                    x0: target_item.cell.x,
+                    y0: target_item.cell.y,
+                    x1: target_item.cell.x + target_item.footprint.0,
+                    y1: target_item.cell.y + target_item.footprint.1,
+                },
+                slots::CELL_FREE,
+            );
+            probe.place_near(
+                target_item.cell.x,
+                target_item.cell.y,
+                held.footprint.0,
+                held.footprint.1,
+            )
+        };
+        if let Some(landed_cell) = landed_cell {
             let footprint = target_item.footprint;
             let icon = target_item.icon.clone();
-            let target_cell = target_item.cell;
             let Some(evicted_item) = inventory.take(target_slot) else {
                 return DropOutcome::Missed;
             };
@@ -578,7 +590,7 @@ pub fn drop_into(
                     },
                     slot,
                     group: group_index,
-                    cell: target_cell,
+                    cell: landed_cell,
                     mp_spent,
                 },
                 Err(_full) => {
@@ -594,27 +606,28 @@ pub fn drop_into(
         return DropOutcome::Refused(Refusal::PackIsFull);
     }
 
-    // Свободная (или `always_busy`) клетка -- `sub_5B1BE0`. Желаемая позиция здесь ВСЕГДА задана
-    // (клик её и посчитал), так что оригинал прыгает прямиком в `sub_486600`: сканирования нет,
-    // клетка обязана в точности вместить футпринт, иначе отказ (модульная дока, п. 5).
-    let Some((cell, open)) = empty_cell else {
-        return DropOutcome::Missed;
+    // Свободная цель -- `sub_5B1BE0`: `sub_484100` c желаемой позицией прыгает в `sub_486600`,
+    // спиральный поиск от неё (`slots::Grid::place_near`; ⚠️ поправка к recon-drop-tail §5.2 --
+    // «в точности в ячейку» тело опровергло). `OneItem` до спирали не доходит: своя ветка
+    // `sub_484100` «все ячейки свободны -> (0,0)», то есть [`slots::Grid::place`].
+    // Сетка раскладки -- снимок состояния, мутирует КОПИЯ: найденная ячейка возвращается
+    // вызывающему (тот помнит её в `CellMemory`), как и помеченные ячейки оригинала.
+    let landed = {
+        let mut probe = view.grid.clone();
+        if probe.capacity_mode() == slots::Capacity::OneItem {
+            probe.place(held.footprint.0, held.footprint.1)
+        } else {
+            probe.place_near(want_x, want_y, held.footprint.0, held.footprint.1)
+        }
     };
-    if !open
-        || !view
-            .grid
-            .fits(cell.0, cell.1, held.footprint.0, held.footprint.1)
-    {
+    let Some(cell) = landed else {
         return DropOutcome::Refused(Refusal::PackIsFull);
-    }
+    };
     match inventory.insert(group, held.item.clone()) {
         Ok(slot) => DropOutcome::Placed {
             slot,
             group: group_index,
-            cell: Placed {
-                x: cell.0,
-                y: cell.1,
-            },
+            cell,
             mp_spent,
         },
         Err(_) => DropOutcome::Refused(Refusal::PackIsFull),
@@ -1078,6 +1091,119 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n";
         }
     }
 
+    /// ⭐ KDR-121: группа-получатель клика -- та, где МЫШЬ ([ДИЗ sub_485680: обработчик сетки под
+    /// курсором; sub_5B26F0 берёт стратегию [grid+80]]), а не точка "угол предмета". Курсор стоит
+    /// на предмете группы `S_RIGHT`, а угол (cursor-grab) уехал в `S_LEFT` (принимает только
+    /// импланты): старый порт отвечал UnsuitablePack из левой группы, оригинал свопает в правой.
+    #[test]
+    fn the_drop_goes_to_the_group_under_the_cursor_not_the_corner() {
+        const FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
+S_LEFT\t0\t0\t10\t2\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n\
+S_RIGHT\t100\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
+        let table = SlotTable::parse("InventorySlots.txt", FIXTURE).expect("fixture");
+        let mut tables = ItemTables::default();
+        tables.grenades.insert("a".to_owned(), grenade_1x1());
+        tables.grenades.insert("b".to_owned(), grenade_1x1());
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let occupant_slot = inventory
+            .insert(Group::KneeLeft, Carried::Grenade("b".to_owned()))
+            .expect("inserted");
+
+        let layout = SlotLayout::build(
+            &table,
+            &[("S_LEFT", 8, None), ("S_RIGHT", 4, None)],
+            &inventory,
+            &[],
+            &tables,
+        );
+        let held = Held {
+            item: Carried::Grenade("a".to_owned()),
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (10, 0), // угол = (95,5) -- территория S_LEFT; мышь = (105,5) -- S_RIGHT.
+        };
+        let outcome = drop_into(
+            &layout,
+            &held,
+            (105, 5),
+            &mut inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        match outcome {
+            DropOutcome::Swapped { evicted, .. } => {
+                assert_eq!(evicted.item, Carried::Grenade("b".to_owned()));
+                assert_eq!(evicted.from_slot, occupant_slot);
+            }
+            other => panic!("ожидали Swapped в группе под мышью, получили {other:?}"),
+        }
+    }
+
+    /// ⭐ KDR-121 (поправка к recon-drop-tail §5.2): свободная цель -- СПИРАЛЬНЫЙ поиск
+    /// ([ДИЗ sub_486600]) вокруг желаемой ячейки, а не "ровно в ячейку или отказ".
+    /// Желаемая ячейка (2,2) занята предметом 2x2, мышь стоит на свободной (3,3): старый порт
+    /// отвечал PackIsFull, оригинал кладёт предмет на ближайшее свободное место.
+    #[test]
+    fn a_drop_whose_desired_cell_is_busy_spills_to_the_nearest_free_cell() {
+        const FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
+S_BAG\t0\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
+        let table = SlotTable::parse("InventorySlots.txt", FIXTURE).expect("fixture");
+        // "b" 2x2 углом в (1,1): заняты ячейки (1,1)..(2,2). "a" 1x1: желаемая ячейка (2,2)
+        // занята b, мышь стоит на свободной (3,3) -- спираль обязана найти ближайшую свободную.
+        let mut tables = ItemTables::default();
+        let mut big = grenade_1x1();
+        big.common.item_width = 2;
+        big.common.item_height = 2;
+        tables.grenades.insert("b".to_owned(), big);
+        tables.grenades.insert("a".to_owned(), grenade_1x1());
+        let mut inventory: Inventory<Carried> = Inventory::new();
+        let b_slot = inventory
+            .insert(Group::Backpack, Carried::Grenade("b".to_owned()))
+            .expect("inserted");
+        let mut memory = crate::logic::slot_view::CellMemory::new();
+        memory.remember(0, b_slot, Placed { x: 1, y: 1 });
+        let layout = SlotLayout::build_with_memory(
+            &table,
+            &[("S_BAG", 9, None)],
+            &inventory,
+            &[],
+            &tables,
+            &memory,
+        );
+        assert_eq!(layout.groups[0].items[0].footprint, (2, 2), "b занял 2x2");
+        let held = Held {
+            item: Carried::Grenade("a".to_owned()),
+            from_group: 99,
+            from_slot: 0,
+            footprint: (1, 1),
+            icon: String::new(),
+            grab: (10, 10), // угол = (25,25) = ячейка (2,2); мышь = (35,35) = ячейка (3,3).
+        };
+        let outcome = drop_into(
+            &layout,
+            &held,
+            (35, 35),
+            &mut inventory,
+            &tables,
+            &taker_ok(),
+            false,
+        );
+        match outcome {
+            DropOutcome::Placed { cell, .. } => {
+                assert_ne!(cell, Placed { x: 2, y: 2 }, "занятая ячейка не принимается");
+                let free = |x: i32, y: i32| !((1..=2).contains(&x) && (1..=2).contains(&y));
+                assert!(
+                    free(cell.x, cell.y),
+                    "спираль кладёт на свободную ячейку, получили {cell:?}"
+                );
+            }
+            other => panic!("ожидали Placed со спиралью, получили {other:?}"),
+        }
+    }
+
     /// Частичное слияние стопок: оба предмета изменены, а возврат оригинала -- «не слиплось»
     /// (`merge.consumed == false`), что видно по `DropOutcome::Merged`, а не по `Placed`.
     #[test]
@@ -1159,24 +1285,19 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n";
         );
     }
 
-    /// Цель считается от угла предмета, а не от курсора: один и тот же курсор с разным `grab`
-    /// попадает в РАЗНЫЕ группы -- и, значит, в разные слоты (`KneeLeft` начинается с `4`,
-    /// `KneeRight` -- с `8`, `super::death::Group::range`'s own numbers).
+    /// Цель (ЖЕЛАЕМАЯ ЯЧЕЙКА) считается от угла предмета, а не от курсора. ⚠️ KDR-121, правка
+    /// смысла: прежняя редакция теста закрепляла «разный grab -- разные ГРУППЫ», и это было
+    /// дефектное чтение (recon №11: причина красноты изменилась -- фиксируем). `sub_485680`
+    /// кладёт дроп в сетку ПОД МЫШЬЮ для обоих grab'ов; grab'ы дают разные ЯЧЕЙКИ этой одной
+    /// сетки -- (0,0) и спиральную (1,0) для вылезшего за границу угла.
     #[test]
-    fn the_target_is_the_items_corner_not_the_cursor() {
+    fn the_desired_cell_is_the_items_corner_but_the_group_is_the_cursors() {
         const FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
-S_LEFT\t500\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n\
-S_RIGHT\t510\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
+S_WIDE\t510\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
         let table = SlotTable::parse("InventorySlots.txt", FIXTURE).expect("fixture");
         let inventory: Inventory<Carried> = Inventory::new();
         let tables = ItemTables::default();
-        let layout = SlotLayout::build(
-            &table,
-            &[("S_LEFT", 4, None), ("S_RIGHT", 5, None)],
-            &inventory,
-            &[],
-            &tables,
-        );
+        let layout = SlotLayout::build(&table, &[("S_WIDE", 4, None)], &inventory, &[], &tables);
         let held = Held {
             item: Carried::Key("id_card".to_owned()),
             from_group: 99,
@@ -1185,61 +1306,65 @@ S_RIGHT\t510\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
             icon: String::new(),
             grab: (0, 0),
         };
-        let cursor = (512, 5);
+        let cursor = (512, 5); // ячейка мыши (0,0) сетки S_WIDE.
 
-        let mut into_right = inventory.clone();
-        let right_grab = Held {
-            grab: (2, 0), // target = (510, 5) -- уже в `S_RIGHT`.
+        let mut exact = inventory.clone();
+        let tight_grab = Held {
+            grab: (2, 0), // угол = (510, 5) = ячейка (0,0).
             ..held.clone()
         };
-        let right = drop_into(
+        let tight = drop_into(
             &layout,
-            &right_grab,
+            &tight_grab,
             cursor,
-            &mut into_right,
+            &mut exact,
             &tables,
             &taker_ok(),
             false,
         );
 
-        let mut into_left = inventory.clone();
-        let left_grab = Held {
-            grab: (12, 0), // target = (500, 5) -- ещё в `S_LEFT`.
+        let mut spilled = inventory.clone();
+        let far_grab = Held {
+            grab: (12, 0), // угол = (500, 5) = ячейка (-1,0) -- вне сетки: спираль с неё.
             ..held
         };
-        let left = drop_into(
+        let far = drop_into(
             &layout,
-            &left_grab,
+            &far_grab,
             cursor,
-            &mut into_left,
+            &mut spilled,
             &tables,
             &taker_ok(),
             false,
         );
 
-        match (left, right) {
+        match (tight, far) {
             (
                 DropOutcome::Placed {
-                    slot: left_slot, ..
+                    slot: tight_slot,
+                    cell: tight_cell,
+                    ..
                 },
                 DropOutcome::Placed {
-                    slot: right_slot, ..
+                    slot: far_slot,
+                    cell: far_cell,
+                    ..
                 },
             ) => {
                 assert_eq!(
-                    left_slot,
-                    Group::KneeLeft.range(inventory.slot_count()).start
+                    tight_slot, far_slot,
+                    "группа одна -- та, где мышь, при любом grab"
                 );
                 assert_eq!(
-                    right_slot,
-                    Group::KneeRight.range(inventory.slot_count()).start
+                    tight_slot,
+                    Group::KneeLeft.range(inventory.slot_count()).start
                 );
-                assert_ne!(
-                    left_slot, right_slot,
-                    "тот же курсор, но разный grab -- разные ячейки"
-                );
+                assert_eq!(tight_cell, Placed { x: 0, y: 0 });
+                // Угол (-1,0) вне сетки: спираль вернулась в ближайшую свободную (0,0) --
+                // "в точности в ячейку" и не требовалось.
+                assert_eq!(far_cell, Placed { x: 0, y: 0 });
             }
-            other => panic!("ожидали два Placed, получили {other:?}"),
+            other => panic!("ожидали два Placed в одной группе, получили {other:?}"),
         }
     }
 }

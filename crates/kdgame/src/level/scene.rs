@@ -11297,6 +11297,23 @@ impl GameScene {
             let (origin_x, origin_y) =
                 screen.map_or((0, 0), crate::logic::interface::Screen::origin);
             let (local_x, local_y) = (x - origin_x, y - origin_y);
+            // ⭐ **KDR-122** ≙ `[ДИЗ sub_45F8C0]` (+ сёстры 0x45F7E0/0x45F9A0): при ЛКМ по окну
+            // реплики (`dword_70DA54` != 0) форма зовёт у текстбокса `content` слот 59 (vt+236)
+            // — дописать строку до конца — ТОЛЬКО когда виджет под курсором отсутствует или это
+            // сам `content` (`v2 == 0 || v2 == sub_48A730(this, "content")`); кнопка `back` и
+            // статики `up`/`down` завершению не подлежат. Окно НЕ закрывается: жетон `+92`
+            // взводят только `back` и четыре клавиши.
+            if name == "DialogScreen"
+                && self.say_window.is_some()
+                && hit
+                    .as_deref()
+                    .is_none_or(|widget| widget == crate::logic::say::CONTENT_WIDGET)
+            {
+                if let Some(window) = self.say_window.as_mut() {
+                    window.finish_typing();
+                }
+                return true;
+            }
             match hit {
                 Some(widget) => self.handle_screen_widget(dispatch_screen, &widget),
                 // M8/B3-1: `InventoryScreen`'s slot grid has no widget of its own -- a click that
@@ -31842,7 +31859,27 @@ fn load_population(
                     ));
                     continue;
                 };
-                (person.skin.clone(), person.animations.clone())
+                // ⭐ KDR-119: скин тела по надетой броне — `[ДИЗ sub_548020]` бит 2 (+0x1C):
+                // `sub_520630(&it, 2, 0x10)` = первый предмет ГРУППЫ 2 (Body) класса 16; нет
+                // брони -> код 1 (`norm`, базовый `skin`), есть -> `sub_4714C0(info)` =
+                // колонка `suit` брони (`ArmorInfo+0x64`, коды `sub_535750`: norm/suit1..4/
+                // scuba). Код -> одна из шести строк `HumanInfo` (`sub_5193A0`: skin,
+                // Suit1..4, Scuba; порт -- `SuitCode::body_skin`). Оригинал пересчитывает это
+                // при каждой смене брони (`sub_5479D0` -> `sub_449430`); на пути загрузки
+                // достаточно выбрать скин один раз -- экипировка спавна тут уже разложена.
+                let worn_suit = placements
+                    .get(placement_index)
+                    .and_then(|placement| {
+                        placement
+                            .inventory
+                            .iter_group(crate::logic::death::Group::Body)
+                            .find_map(|(_, item)| item.armor(&item_tables))
+                    })
+                    .map(|armor| crate::logic::people::SuitCode::parse(&armor.suit))
+                    .unwrap_or(crate::logic::people::SuitCode::Norm);
+                let skin =
+                    worn_suit.body_skin(&person.skin, &person.suits, person.scuba.as_deref());
+                (skin.to_owned(), person.animations.clone())
             }
             Section::Traders => {
                 let info = trader_table
@@ -34919,6 +34956,78 @@ mod tests {
     use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
     use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
     use vis_mesh::RenderPiece;
+
+    /// ⭐ KDR-121, приёмка владельца: «нельзя заменить одно оружие на другое кликом».
+    /// Клик новым оружием по занятым рукам обязан СВАПИТЬ их (`sub_5B1CF0`): у спавна руки
+    /// заняты (гриффон), mag31 с курсора встаёт в руки, гриффон едет на курсор. Старый порт вёл
+    /// дроп по точке "угол предмета", попадал в чужую группу-слот и отвечал
+    /// «не влезает: aui_unsuitable_pack».
+    #[test]
+    fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 75);
+        scene.open_screen(crate::logic::screens::GameScreenState::None);
+        assert!(scene.debug_give_set("mag31_normal"), "mag31 выдан в рюкзак");
+        scene.debug_select(hacker);
+        scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
+
+        // mag31 с полки рюкзака на курсор.
+        let [l, t, r, b] = scene
+            .inventory_layout()
+            .expect("раскладка")
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_BACKPACK")
+            .expect("рюкзак")
+            .items
+            .iter()
+            .find(|item| item.icon.contains("mag31"))
+            .expect("mag31 на полке")
+            .rect;
+        scene.click_inventory_slot((l + r) / 2, (t + b) / 2);
+        assert!(scene.held_item.is_some(), "mag31 на курсоре");
+
+        let hands_group = |scene: &GameScene| {
+            scene
+                .inventory_layout()
+                .expect("раскладка")
+                .groups
+                .iter()
+                .position(|group| group.def.name == "S_HANDS")
+                .expect("S_HANDS в раскладке")
+        };
+        // Клик по ЗАНЯТЫМ рукам (спавн дал бойцу гриффон) -- своп.
+        let hg = hands_group(&scene);
+        assert_eq!(
+            scene.inventory_layout().unwrap().groups[hg].items.len(),
+            1,
+            "в руках оружие спавна"
+        );
+        let [l, t, r, b] = scene.inventory_layout().unwrap().groups[hg].items[0].rect;
+        scene.click_inventory_slot((l + r) / 2, (t + b) / 2);
+
+        let layout = scene.inventory_layout().expect("раскладка");
+        let hg = hands_group(&scene);
+        let hands = &layout.groups[hg];
+        assert_eq!(hands.items.len(), 1, "в руках по-прежнему одно оружие");
+        assert!(
+            hands.items[0].icon.contains("mag31"),
+            "новое оружие встало в руки: {:?}",
+            hands.items[0].icon
+        );
+        assert!(
+            scene
+                .held_item
+                .as_ref()
+                .is_some_and(|held| held.icon.contains("griffon")),
+            "своп: вытесненный гриффон на курсоре, а не отказ: {:?}",
+            scene.held_item.as_ref().map(|held| held.icon.clone())
+        );
+    }
 
     fn identity() -> Matrix3 {
         Matrix3([

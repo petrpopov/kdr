@@ -1186,6 +1186,58 @@ impl Grid {
         }
     }
 
+    /// ⭐ KDR-121 ≙ `sub_486600` — уложить предмет ВОКРУГ желаемой ячейки: спиральный поиск
+    /// первого свободного прямоугольника от `(x, y)` наружу.
+    ///
+    /// `[ДИЗ sub_486600]` (поправка к `recon-drop-tail` §5.2, тело прочитано 2026-09-07): два
+    /// вложенных цикла с чередующимся знаком шага (`v18 += v21 * (2*(v21&1) - 1)`,
+    /// `v20 += v23 * (…)`), старт от желаемой ячейки; кандидат проверяется границами, значением
+    /// ячеек (`!= 2`, то есть `always_busy` исключены) и свободностью всего прямоугольника
+    /// (`sub_484460`); ничего не нашлось — `0`. Рост сетки ([`Capacity::Unlimited`]) на ЭТОМ
+    /// пути не происходит: рост живёт в скане [`Self::place`], а желаемая позиция прыгает мимо
+    /// скана. [`Capacity::OneItem`] до спирали не доходит (своя ветка в `sub_484100`).
+    ///
+    /// Порядок обхода: кольца `ring = 0,1,2,…` от желаемой ячейки, внутри кольца — все `(dx,dy)`
+    /// с `max(|dx|,|dy|) == ring`. Обход оригинала (`sub_486600`, ревью 2026-09-07) — не кольца
+    /// Чебышёва, а чередующиеся раскрытия по осям с X-внешним порядком (старт зажат `min(x, W-x)`);
+    /// множество кандидатов то же, порядок равных — другой, золотыми данными не закреплён —
+    /// закреплён контракт «ближайшее свободное место вокруг желаемой». ⚠️ Ветка `Unlimited`
+    /// (`engine[11]==2`) у оригинала игнорирует желаемую ячейку (первый подходящий по
+    /// `left_align` + рост сетки); порт гонит её через эту спираль без роста — на шипнутых
+    /// данных недостижимо (единственный unlimited — S_GROUND, выходит по `NoStorage`).
+    pub fn place_near(&mut self, x: i32, y: i32, width: i32, height: i32) -> Option<Placed> {
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        for ring in 0..=(self.width + self.height).max(0) {
+            for (dx, dy) in ring_offsets(ring) {
+                let (cx, cy) = (x + dx, y + dy);
+                if cx < 0 || cy < 0 {
+                    continue;
+                }
+                let open = (0..height).all(|dy| {
+                    (0..width).all(|dx| {
+                        self.cell(cx + dx, cy + dy)
+                            .is_some_and(|cell| cell != CELL_ALWAYS_BUSY)
+                    })
+                });
+                if open && self.fits(cx, cy, width, height) {
+                    self.fill_rect(
+                        CellRect {
+                            x0: cx,
+                            y0: cy,
+                            x1: cx + width,
+                            y1: cy + height,
+                        },
+                        CELL_TAKEN,
+                    );
+                    return Some(Placed { x: cx, y: cy });
+                }
+            }
+        }
+        None
+    }
+
     fn take_first_fit(&mut self, width: i32, height: i32) -> Option<Placed> {
         // `XN = W - w + 1`, `YN = H - h + 1`, оба зажаты нулём (`cmovle`), и обе функции скана
         // ходят по одному диапазону `[0, W-w]` -- зеркально друг другу.
@@ -1387,6 +1439,29 @@ impl SlotTable {
     pub fn is_empty(&self) -> bool {
         self.slots.is_empty()
     }
+}
+
+/// Смещения одного кольца спирали [`Grid::place_near`]: все `(dx, dy)` с
+/// `max(|dx|,|dy|) == ring`, начиная с `(ring, 0)` против часовой — порядок внутри кольца
+/// Contract-wise не закреплён (см. [`Grid::place_near`]'s own doc).
+fn ring_offsets(ring: i32) -> Vec<(i32, i32)> {
+    if ring == 0 {
+        return vec![(0, 0)];
+    }
+    let mut offsets = Vec::new();
+    for dy in -ring..=ring {
+        offsets.push((ring, dy));
+    }
+    for dx in (-ring + 1)..=ring {
+        offsets.push((-dx, ring));
+    }
+    for dy in (-ring..=ring).rev() {
+        offsets.push((-ring, dy));
+    }
+    for dx in (-ring..ring).rev() {
+        offsets.push((dx, -ring));
+    }
+    offsets
 }
 
 /// `atoi` оригинала: пустая или нечисловая ячейка — это ноль, а не ошибка.

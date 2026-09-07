@@ -21,7 +21,7 @@ use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
+use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent, UiMouseButton};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -444,6 +444,70 @@ fn the_line_is_typed_out_character_by_character_with_a_caret_behind_it() {
 // ---------------------------------------------------------------------------
 // 2. Четыре клавиши оригинала — и только они
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// 4. ⭐ KDR-122: клик по окну реплики добивает печать, окно не закрывает
+// ---------------------------------------------------------------------------
+
+/// `[ДИЗ]` `sub_45F8C0` (+ сёстры 0x45F7E0/0x45F9A0): каждый кадр при нажатой ЛКМ
+/// (`dword_70DA54`) форма спрашивает виджет под курсором (`vt+36` от `70DA40/70DA44`), и если
+/// это `content` -- или вообще не виджет -- зовёт у текстбокса слот 59 (vt+236): дописать
+/// строку до конца. Окно НЕ закрывается (закрытие -- только `back`/четыре клавиши), звук
+/// продолжается. Красный до правки: клик под открытым окном не делал ничего.
+#[test]
+fn a_left_click_on_the_dialog_window_finishes_the_typing_and_keeps_it_open() {
+    let Some(mut scene) =
+        h_house("strigger e1 = context(h_house,0) : say(bartolomiu,bartolomiu_1_start).\n")
+    else {
+        return;
+    };
+    scene.debug_set_frame_size(1280, 720);
+    assert!(run_until_window(&mut scene, 20), "окно не открылось");
+    run_frames(&mut scene, 2);
+    assert!(!scene.say_fully_typed(), "перед кликом набор ещё идёт");
+    let full = scene.say_line().expect("окно открыто").to_owned();
+
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    // Курсор в центр окна реплики: лист 800x600 стоит по центру 1280x720 (origin 240,60),
+    // окно реплики 0,0,500,300 -> центр (490,210) устройства -- область текстбокса `content`.
+    scene.on_event(UiEvent::MouseMove { x: 490, y: 210 }, &mut ctx);
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Pressed,
+        },
+        &mut ctx,
+    );
+    scene.on_event(
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state: UiElementState::Released,
+        },
+        &mut ctx,
+    );
+
+    assert!(
+        scene.say_fully_typed(),
+        "клик по окну добивает печать: {:?}",
+        scene.say_visible_line()
+    );
+    assert_eq!(
+        scene.say_line(),
+        Some(full.as_str()),
+        "окно НЕ закрывается кликом по тексту"
+    );
+    assert_eq!(
+        scene.current_screen(),
+        Some("DialogScreen"),
+        "экран реплики остаётся поднятым"
+    );
+}
 
 /// `[ПСК]` `sub_45F6F0`: `Esc` (0x01), `Enter` (0x1C), `Пробел` (0x39), `NumEnter` (0x9C).
 /// Каждая проверяется на своём прогоне: закрытие одноразовое, второй раз мерить нечего.
