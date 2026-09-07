@@ -8522,8 +8522,7 @@ impl GameScene {
                 .iter()
                 .map(|(key, _)| self.strings.get(key))
                 .collect();
-            let values: Vec<&str> =
-                card.stats.iter().map(|(_, value)| value.as_str()).collect();
+            let values: Vec<&str> = card.stats.iter().map(|(_, value)| value.as_str()).collect();
             set_widget_text(screen, "left", labels.join("\n"));
             set_widget_text(screen, "right", values.join("\n"));
             set_widget_text(screen, "section", String::new());
@@ -10996,7 +10995,9 @@ impl GameScene {
                 if let (Some(journal), Some(sheet)) = (screen, sheet) {
                     let (journal_x, journal_y) = journal.origin();
                     let (sheet_x, sheet_y) = sheet.origin();
-                    if let Some(widget) = sheet.hit_test(x - journal_x + sheet_x, y - journal_y + sheet_y) {
+                    if let Some(widget) =
+                        sheet.hit_test(x - journal_x + sheet_x, y - journal_y + sheet_y)
+                    {
                         hit = Some(widget.name.clone());
                         sheet_name = sheet.name.clone();
                         dispatch_screen = sheet_name.as_str();
@@ -11155,7 +11156,10 @@ impl GameScene {
             // `people`). Пустой юнит кнопкой не является (`sub_470E40` его погасил) — клик
             // молчит; непустой становится активным (`sub_471FA0`/`sub_471260`) и показывает
             // свою текущую запись с гашением «непрочитано».
-            if crate::logic::handbook::UNITS.iter().any(|unit| unit.widget == widget) {
+            if crate::logic::handbook::UNITS
+                .iter()
+                .any(|unit| unit.widget == widget)
+            {
                 self.database_switch(widget);
                 return;
             }
@@ -11320,17 +11324,17 @@ impl GameScene {
         }
         match crate::logic::handbook::HandbookCatalog::load(&self.assets) {
             Ok(catalog) => self.handbook_catalog = Some(catalog),
-            Err(error) => eprintln!("kdr level {}: справочники карточек не читаются: {error}", self.level_name),
+            Err(error) => eprintln!(
+                "kdr level {}: справочники карточек не читаются: {error}",
+                self.level_name
+            ),
         }
     }
 
     /// Вид вкладки database для юнита `page`: темы с записями (`unit_view`) — ОДИН список,
     /// которым пользуются рисование, навигация и гашение «непрочитано», чтобы не разойтись.
     /// Каталога нет (таблицы не читаются) — `None`: навигация мертва, виджеты пусты.
-    fn database_view(
-        &self,
-        page: usize,
-    ) -> Option<crate::logic::handbook::UnitView> {
+    fn database_view(&self, page: usize) -> Option<crate::logic::handbook::UnitView> {
         let catalog = self.handbook_catalog.as_ref()?;
         let unit = &crate::logic::handbook::UNITS.get(page)?;
         Some(crate::logic::handbook::unit_view(
@@ -11364,10 +11368,7 @@ impl GameScene {
             return;
         };
         let unit = &crate::logic::handbook::UNITS[self.database_page];
-        let Some((_, records)) = view
-            .topics
-            .get(self.database_cursor[self.database_page].0)
-        else {
+        let Some((_, records)) = view.topics.get(self.database_cursor[self.database_page].0) else {
             return;
         };
         if let Some(node) = records.get(self.database_cursor[self.database_page].1) {
@@ -11399,8 +11400,8 @@ impl GameScene {
         if record != 0 {
             let record_count = view.topics[self.database_cursor[page].0].1.len();
             if record_count > 0 {
-                let next = ((record_pos as isize) + record).rem_euclid(record_count as isize)
-                    as usize;
+                let next =
+                    ((record_pos as isize) + record).rem_euclid(record_count as isize) as usize;
                 self.database_cursor[page].1 = next;
             }
         }
@@ -11417,7 +11418,11 @@ impl GameScene {
         else {
             return;
         };
-        if self.handbook.archive(crate::logic::handbook::UNITS[page].side).is_empty() {
+        if self
+            .handbook
+            .archive(crate::logic::handbook::UNITS[page].side)
+            .is_empty()
+        {
             return;
         }
         self.database_page = page;
@@ -11432,9 +11437,7 @@ impl GameScene {
         let page = self.database_page;
         let unit = &crate::logic::handbook::UNITS[page];
         let view = self.database_view(page)?;
-        let (_, records) = view
-            .topics
-            .get(self.database_cursor[page].0)?;
+        let (_, records) = view.topics.get(self.database_cursor[page].0)?;
         let node = records.get(self.database_cursor[page].1)?;
         Some(DatabaseCard {
             name: catalog.display_name(unit.side, &node.sys_name, &self.item_tables),
@@ -27415,6 +27418,25 @@ impl GameScene {
         };
         let target = to.and_then(|name| self.body_by_sys_name(name));
         let mut given_any = false;
+        // ⭐ Полный журнал: sandbox-дверь `give_set` ведёт к ТОМУ ЖЕ реестру знаний, что и
+        // скриптовый `give` ([`Self::give`]) — «одна дверь, два входа», как в KDR-75.
+        // info-записи набора (`database_*`) инвентарных вещей не создают, но записи в архивы
+        // пишут; дубль гасит архив, счётчик двигается только на настоящем добавлении.
+        if let Some(set) = self.item_sets.get(item) {
+            for spec in &set.script.items {
+                if let crate::logic::things::ThingSpec::Info { category, key } = spec {
+                    let (side, mask) = crate::logic::handbook::info_slot(*category);
+                    if self.handbook.add_info(side, key, mask) {
+                        self.handbook_stamp += 1;
+                        given_any = true;
+                        eprintln!(
+                            "kdr level {}: debug_give_set({item}) -- handbook + {key} ({side:?})",
+                            self.level_name
+                        );
+                    }
+                }
+            }
+        }
         for check in checks {
             match check {
                 crate::logic::bring::CarryCheck::Money(amount) => {
@@ -50939,7 +50961,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         scene.give("database_organization", None);
         assert_eq!(
-            scene.handbook.archive(crate::logic::handbook::Side::Forces).len(),
+            scene
+                .handbook
+                .archive(crate::logic::handbook::Side::Forces)
+                .len(),
             9,
             "дубль = no-op: ни новых записей, ни перетасовки"
         );
@@ -50992,12 +51017,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .enabled,
             "пустой архив — кнопка не отвечает"
         );
-        assert!(scene
-            .in_game_screens
-            .get("DatabaseSheet")
-            .and_then(|sheet| sheet.widget("forces"))
-            .expect("forces есть на листе")
-            .enabled);
+        assert!(
+            scene
+                .in_game_screens
+                .get("DatabaseSheet")
+                .and_then(|sheet| sheet.widget("forces"))
+                .expect("forces есть на листе")
+                .enabled
+        );
 
         // Карточка первой записи первой темы: Частные -> свежая (red_eye).
         assert_eq!(
@@ -51047,7 +51074,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // left — назад к «Частным» (позиция записи сбрасывается на первую).
         scene.handle_screen_widget("JournalScreen", "left");
         let _frame = scene.interface_overlay(800, 600);
-        assert_eq!(screen_text(&scene, "DatabaseSheet", "name"), "Бар \"Красный глаз\"");
+        assert_eq!(
+            screen_text(&scene, "DatabaseSheet", "name"),
+            "Бар \"Красный глаз\""
+        );
         // Цикл: left перед первой темой — последняя.
         scene.handle_screen_widget("JournalScreen", "left");
         let _frame = scene.interface_overlay(800, 600);
@@ -51083,7 +51113,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.tick(frame, &mut ctx);
         }
         let (theme_count, _) = quest_log_snapshot();
-        assert!(theme_count >= 2, "start_game обязан наполнить квестовый лог");
+        assert!(
+            theme_count >= 2,
+            "start_game обязан наполнить квестовый лог"
+        );
         scene.give("database_organization", None);
 
         scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
@@ -51110,9 +51143,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         scene.give("mac15c_normal", None);
-        assert!(scene.handbook.archive(crate::logic::handbook::Side::Forces).is_empty());
-        assert!(scene.handbook.archive(crate::logic::handbook::Side::Things).is_empty());
-        assert!(scene.handbook.archive(crate::logic::handbook::Side::Entities).is_empty());
+        assert!(scene
+            .handbook
+            .archive(crate::logic::handbook::Side::Forces)
+            .is_empty());
+        assert!(scene
+            .handbook
+            .archive(crate::logic::handbook::Side::Things)
+            .is_empty());
+        assert!(scene
+            .handbook
+            .archive(crate::logic::handbook::Side::Entities)
+            .is_empty());
     }
 
     // ───────── KDR-80: тесты формулы выстрела (влиты после KDR-82) ─────────
