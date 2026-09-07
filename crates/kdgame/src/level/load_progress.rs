@@ -864,4 +864,51 @@ lightmap\t0.27\r\neffects\t0.37\r\nsounds\t0.385\r\ncache\t0.4\r\nend\t0.5\r\n";
         bar.set_total(0);
         assert!(bar.step().is_infinite());
     }
+
+    /// ⭐ U7: знаменатель события 4 считается по РЕЕСТРУ, а не приходит готовой суммой.
+    /// [ДИЗ sub_510530/sub_50DD10]: `N = payload[0]+payload[1]+payload[2] + счёт(0x700)`,
+    /// счёт — проход реестра `(0x700, 0xFF, 0x3B0000)`, сложение машинное (с заворотом).
+    #[test]
+    fn the_spawn_bar_total_counts_the_living_registry_plus_the_payload() {
+        use crate::logic::registry::{self, EntityWord, Registry};
+
+        let mut registry = Registry::new();
+        // Два живых человека (враг и «созданная»), техника и торговец — вся группа 0x700.
+        registry.seed_for_tests(
+            1,
+            EntityWord::created(registry::KIND_PEOPLE).with_team(registry::TEAM_ENEMY),
+            0usize,
+        );
+        registry.seed_for_tests(2, EntityWord::created(registry::KIND_PEOPLE), 0usize);
+        registry.seed_for_tests(3, EntityWord::created(registry::KIND_VEHICLE), 0usize);
+        registry.seed_for_tests(4, EntityWord::created(registry::KIND_TRADER), 0usize);
+        // Запись ВНЕ группы вида (в слове нет ни одного бита 0x700) счёту не поддаётся —
+        // обход режет её пределом вида, [ДИЗ 0x513B0D: test eax,0x700].
+        registry.seed_for_tests(5, EntityWord::from_raw(0x0001_0001), 0usize);
+        // payload события 4 — «сколько ещё создадут» по таблице расстановки.
+        let payload = [7, 3, 5];
+        let total = spawn_bar_total(&registry, payload);
+        assert_eq!(total, 4 + 7 + 3 + 5);
+
+        // И шаг по этому знаменателю — тот же, что даёт сырая арифметика SpawnBar.
+        let mut bar = SpawnBar::shipped();
+        bar.set_total(total);
+        let mut raw = SpawnBar::shipped();
+        raw.set_total(4 + 7 + 3 + 5);
+        assert_eq!(bar.step().to_bits(), raw.step().to_bits());
+    }
+
+    /// Переполнение суммы — машинное: `add eax, …` трижды заворачивает, `cvtdq2ps` знаковое,
+    /// и отрицательный знаменатель даёт отрицательный шаг (сетка золотой таблицы это пиннит
+    /// через `set_total`; здесь пиннится сам счётчик суммы).
+    #[test]
+    fn the_spawn_bar_total_wraps_like_the_machine_adds() {
+        use crate::logic::registry::Registry;
+        let registry = Registry::<usize>::new();
+        let total = spawn_bar_total(&registry, [i32::MAX, 1, 0]);
+        assert_eq!(total, i32::MIN);
+        let mut bar = SpawnBar::shipped();
+        bar.set_total(total);
+        assert!(bar.step() < 0.0, "отрицательный знаменатель даёт отрицательный шаг");
+    }
 }
