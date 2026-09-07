@@ -1249,6 +1249,33 @@ pub struct GameScene {
     journal_theme: usize,
     /// See [`Self::journal_theme`].
     journal_entry: usize,
+    /// Реестр знаний игрока ≙ глобалы `0x70F5C4/C8/CC` оригинала (см.
+    /// [`crate::logic::handbook`]) — то, что вкладка `database` журнала показывает.
+    handbook: crate::logic::handbook::Handbook,
+    /// Какая из четырёх под-вкладок листа `DatabaseSheet` активна — индекс в
+    /// [`crate::logic::handbook::UNITS`]. ≙ `sheet+22` (`sub_471FA0`); при ОТКРЫТИИ журнала
+    /// берётся первая непустая (`sub_5913A0`, ветка `a2 == 1` — безусловный выбор первой
+    /// непустой, прежний выбор не хранится).
+    database_page: usize,
+    /// Позиция просмотра каждого юнита: `(тема, запись)` по
+    /// [`crate::logic::handbook::Unit`] — ≙ `this+1` внутри юнитов оригинала (переживает
+    /// закрытие журнала; `open_screen`'s `screen_page = 0` её не трогает).
+    database_cursor: [(usize, usize); 4],
+    /// Таблицы для карточек (`people.txt`/`tech.txt`/`forces.txt` + `locale2`) ≙ фабрики
+    /// `Info`-объектов. Грузится лениво при первом показе вкладки — тем же приёмом, что
+    /// [`Self::trader_table`] (чтение при показе экрана, не при загрузке уровня).
+    handbook_catalog: Option<crate::logic::handbook::HandbookCatalog>,
+    /// Счётчик изменений реестра ≙ `dword_710F24`, который `sub_57CBF0` дёргает и из
+    /// `Diary::Add`, и из `Archive::Add`: «В журнал добавлена запись» ([`Self::poll_journal`])
+    /// отвечает и на info-записи, не только на квестовые.
+    handbook_stamp: u64,
+    /// Снимок [`Self::handbook_stamp`] последнего оповещения ≙ `dword_710F20` (`sub_57CC60`).
+    handbook_seen: u64,
+    /// Баннер карточки, посчитанный [`Self::sync_in_game_screens`] на кадр — отрисовка
+    /// ([`Self::interface_overlay`]) кладёт его в `image_place` поверх листа, тем же приёмом,
+    /// что портрет окна реплики: виджет `image_place` объявлен типом `widget` и картинок в
+    /// таблице не несёт.
+    database_banner: Option<String>,
     /// ⭐ **Кнопка открытого экрана, ЗАЖАТАЯ прямо сейчас** — `Button+0x40 == 1` (`Pushed`) у
     /// оригинала, и одновременно ответ на вопрос «по какой кнопке было нажатие», без которого
     /// отпускание не знает, чьё действие выполнять.
@@ -3229,6 +3256,17 @@ const JOURNAL_TABS: [(&str, &str); 3] = [
     ("navigation", "NavigationSheet"),
 ];
 
+/// Карточка одной записи вкладки `database` — то, что `sub_472150` раскладывает по виджетам
+/// листа: `name` ← имя, `text` ← описание, `left`/`right` ← подписи и значения статов
+/// (строки через `\n`, как ostream оригинала), `banner` — путь баннера `image_place`
+/// (`<каталог><sys_name>.tga`, каталог — `sub_45C260`).
+struct DatabaseCard {
+    name: String,
+    description: String,
+    stats: Vec<(&'static str, String)>,
+    banner: String,
+}
+
 /// M8/B3-3: `TradeScreen`'s five `guns`/`ammo`/`equip`/`gren`/`armor` widgets --
 /// `ShopFormImp::ctor` (`sub_586EA0`), five `UsualSheet`s, each one a filter over
 /// [`crate::logic::trade::TradeCategory`] rather than a sheet swap the way
@@ -4520,6 +4558,13 @@ impl GameScene {
             messages: Vec::new(),
             journal_stamp: 0,
             journal_poll_due: 0.0,
+            handbook: crate::logic::handbook::Handbook::new(),
+            database_page: 0,
+            database_cursor: [(0, 0); 4],
+            handbook_catalog: None,
+            handbook_stamp: 0,
+            handbook_seen: 0,
+            database_banner: None,
             // ⭐ 2026-08-21: тот самый генератор, что уже отработал расстановку выше —
             // один поток на весь запуск, а не второй объект со своим зерном.
             rng: engine_rng,
@@ -8436,6 +8481,53 @@ impl GameScene {
             set_widget_text(screen, "entry_number", journal_line.2);
             set_widget_text(screen, "content", journal_line.3);
         }
+
+        // --- DatabaseSheet (полный журнал: реестр знаний) ---
+        // ⭐ Карточка текущей записи активного юнита ≙ слот 8 юнита + `sub_472150`; кнопки
+        // под-вкладок ≙ `sub_470E40` (погасить пустую — state 2) + `sub_471260` (зажечь
+        // активную — state 1). Виджеты пустого архива: name/text пустые, баннера нет
+        // (`sub_472150(sheet, nullptr, ...)` + `sub_472440(sheet, byte_6820FC)`).
+        // `section` остаётся пустым: его ключ `database.<вкладка>` в шипнутых данных НЕ
+        // резолвится ни в одной таблице (recon-database-sheet.md §3.5) — повторяем промах
+        // str_res (пустая строка), не выдумывая текст.
+        self.ensure_handbook_catalog();
+        let card = self.database_card();
+        let tab_states = self.database_tab_states();
+        let banner = card.as_ref().map(|card| card.banner.clone());
+        self.database_banner = banner.clone();
+        if let Some(banner) = &banner {
+            self.ensure_picture(banner);
+        }
+        if let Some(screen) = self.in_game_screens.get_mut("DatabaseSheet") {
+            for (index, unit) in crate::logic::handbook::UNITS.iter().enumerate() {
+                if let Some(button) = screen.widget_mut(unit.widget) {
+                    button.enabled = tab_states[index] != 2;
+                    crate::logic::screens::set_static_state(button, tab_states[index]);
+                }
+            }
+            let empty = DatabaseCard {
+                name: String::new(),
+                description: String::new(),
+                stats: Vec::new(),
+                banner: String::new(),
+            };
+            let card = card.as_ref().unwrap_or(&empty);
+            set_widget_text(screen, "name", card.name.clone());
+            set_widget_text(screen, "text", card.description.clone());
+            // Двухколоночная карточка: подписи справа-выровнены (left), значения
+            // слева-выровнены (right), обе колонки — многострочные; подписи — ключи
+            // str_res, промах = пустая строка (sub_5230E0).
+            let labels: Vec<&str> = card
+                .stats
+                .iter()
+                .map(|(key, _)| self.strings.get(key))
+                .collect();
+            let values: Vec<&str> =
+                card.stats.iter().map(|(_, value)| value.as_str()).collect();
+            set_widget_text(screen, "left", labels.join("\n"));
+            set_widget_text(screen, "right", values.join("\n"));
+            set_widget_text(screen, "section", String::new());
+        }
     }
 
     /// M8/B3-1: memoizes [`Self::inventory_slot_table`] — read once, kept for the rest of the
@@ -9073,6 +9165,28 @@ impl GameScene {
                         .and_then(|(_, sheet)| self.in_game_screens.get(*sheet))
                     {
                         builder.screen_at(sheet, origin_x, origin_y, clip);
+                        // ⭐ Полный журнал: баннер карточки database (`sub_472150` грузит
+                        // `<каталог><sys_name>.tga` и центрирует его в `image_place`).
+                        // Виджет объявлен типом `widget` и картинок в таблице не несёт, поэтому
+                        // рисуется поверх листа тем же приёмом, что портрет окна реплики выше;
+                        // абсолютный прямоугольник = регион виджета + начало листа + начало
+                        // окна (тот же расклад, что в `screen_at`).
+                        if let (Some(banner), Some(widget)) =
+                            (&self.database_banner, sheet.widget("image_place"))
+                        {
+                            let (sheet_x, sheet_y) = sheet.origin();
+                            let (left, top, right, bottom) = widget.region.bounds();
+                            builder.picture_centered(
+                                banner,
+                                [
+                                    left + sheet_x + origin_x,
+                                    top + sheet_y + origin_y,
+                                    right + sheet_x + origin_x,
+                                    bottom + sheet_y + origin_y,
+                                ],
+                                clip,
+                            );
+                        }
                     }
                 }
                 // M8/B3-1: the slot grid has no widgets of its own in `InventoryScreen.txt` (its
@@ -10865,15 +10979,36 @@ impl GameScene {
             // мимо сетки слотов молча.
             self.layout_in_game_screens(width, height);
             let screen = self.in_game_screens.get(name);
-            let hit = screen
+            let mut hit = screen
                 .and_then(|screen| screen.hit_test(x, y))
                 .map(|widget| widget.name.clone());
+            // ⭐ Полный журнал: вложенный лист журнала рисуется ПОВЕРХ окна (`screen_at` со
+            // сдвигом окна), поэтому его виджеты испытываются первыми — точка переводится из
+            // устройства в систему листа (минус начало окна, плюс собственное начало листа,
+            // которое `Screen::hit_test` вычтет сам). Имя листа идёт в диспетчер: у
+            // `DatabaseSheet` свои под-вкладки, а его `back` закрывает журнал.
+            let mut dispatch_screen = name;
+            let sheet_name;
+            if name == "JournalScreen" && hit.is_none() {
+                let sheet = JOURNAL_TABS
+                    .get(self.screen_page)
+                    .and_then(|(_, sheet)| self.in_game_screens.get(*sheet));
+                if let (Some(journal), Some(sheet)) = (screen, sheet) {
+                    let (journal_x, journal_y) = journal.origin();
+                    let (sheet_x, sheet_y) = sheet.origin();
+                    if let Some(widget) = sheet.hit_test(x - journal_x + sheet_x, y - journal_y + sheet_y) {
+                        hit = Some(widget.name.clone());
+                        sheet_name = sheet.name.clone();
+                        dispatch_screen = sheet_name.as_str();
+                    }
+                }
+            }
             // ⭐ **КНОПКА на нажатии только ВДАВЛИВАЕТСЯ** (`[ДИЗ]` `sub_4BD3E0`): её действие
             // выполнит отпускание ([`Self::screen_release`]). Всё остальное — сетки слотов,
             // статики-закладки — как было, на нажатии: у них своего состояния нет, и разводить их
             // по двум событиям было бы изобретением.
             if let Some(widget) = hit.as_deref() {
-                if self.screen_widget_is_button(name, widget) {
+                if self.screen_widget_is_button(dispatch_screen, widget) {
                     self.armed_screen_button = Some(widget.to_owned());
                     self.refresh_screen_button_states(x, y);
                     return true;
@@ -10886,7 +11021,7 @@ impl GameScene {
                 screen.map_or((0, 0), crate::logic::interface::Screen::origin);
             let (local_x, local_y) = (x - origin_x, y - origin_y);
             match hit {
-                Some(widget) => self.handle_screen_widget(name, &widget),
+                Some(widget) => self.handle_screen_widget(dispatch_screen, &widget),
                 // M8/B3-1: `InventoryScreen`'s slot grid has no widget of its own -- a click that
                 // missed every REAL widget is the game's own signal that the click landed on the
                 // grid instead, and this is where `SlotLayout::hit` gets asked about it.
@@ -11015,6 +11150,16 @@ impl GameScene {
                 return;
             }
         }
+        if screen == "DatabaseSheet" {
+            // ⭐ Полный журнал: кнопки под-вкладок листа database (`outfit`/`tech`/`forces`/
+            // `people`). Пустой юнит кнопкой не является (`sub_470E40` его погасил) — клик
+            // молчит; непустой становится активным (`sub_471FA0`/`sub_471260`) и показывает
+            // свою текущую запись с гашением «непрочитано».
+            if crate::logic::handbook::UNITS.iter().any(|unit| unit.widget == widget) {
+                self.database_switch(widget);
+                return;
+            }
+        }
         if screen == "JournalScreen" {
             if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
                 self.screen_page = page;
@@ -11029,17 +11174,34 @@ impl GameScene {
                 }
                 return;
             }
-            // KDR-82: четыре кнопки-стрелки экрана — навигация по квестовому логу, ≙ команды
-            // листа дневника `sub_58E9A0` (`0x58E9A0`): 0/1 — следующая/предыдущая ТЕМА,
-            // 2/3 — следующая/предыдущая ЗАПИСЬ (тот же контракт, что слот 5 юнитов
-            // `DatabaseSheet`). Маппинг кнопка→команда — [ВЫВ], см. спеку
+            // KDR-82: четыре кнопки-стрелки экрана — навигация по АКТИВНОМУ листу (⭐ полный
+            // журнал: раньше они всегда листали квестовый лог, хотя первая вкладка —
+            // database). Контракт команд один у всех листов ≙ `sub_58E9A0` (лист дневника) и
+            // слот 5 юнитов database (`sub_58FFA0` и братья): left/right — темы, up/down —
+            // записи. Маппинг кнопка→команда — [ВЫВ], см. спеку
             // `docs/superpowers/specs/2026-09-05-kdr82-journal-screen.md` §2.3: горизонтальная
             // пара `left`/`right` листает темы, вертикальная `up`/`down` — записи.
             match widget {
-                "right" => self.journal_navigate(1, 0),
-                "left" => self.journal_navigate(-1, 0),
-                "down" => self.journal_navigate(0, 1),
-                "up" => self.journal_navigate(0, -1),
+                "right" => match self.screen_page {
+                    0 => self.database_navigate(1, 0),
+                    1 => self.journal_navigate(1, 0),
+                    _ => {}
+                },
+                "left" => match self.screen_page {
+                    0 => self.database_navigate(-1, 0),
+                    1 => self.journal_navigate(-1, 0),
+                    _ => {}
+                },
+                "down" => match self.screen_page {
+                    0 => self.database_navigate(0, 1),
+                    1 => self.journal_navigate(0, 1),
+                    _ => {}
+                },
+                "up" => match self.screen_page {
+                    0 => self.database_navigate(0, -1),
+                    1 => self.journal_navigate(0, -1),
+                    _ => {}
+                },
                 _ => {}
             }
         }
@@ -11145,6 +11307,158 @@ impl GameScene {
             self.journal_entry =
                 ((entry_pos as isize) + entry).rem_euclid(entry_count as isize) as usize;
         }
+    }
+
+    // ───────── Полный журнал: вкладка database (реестр знаний) ─────────
+
+    /// Таблицы для карточек — лениво, один раз (та же роль, что у [`Self::trader_table`]:
+    /// чтение при показе экрана, не при загрузке уровня; оригинал строит `Info`-объекты
+    /// фабриками из тех же таблиц по первому спросу).
+    fn ensure_handbook_catalog(&mut self) {
+        if self.handbook_catalog.is_some() {
+            return;
+        }
+        match crate::logic::handbook::HandbookCatalog::load(&self.assets) {
+            Ok(catalog) => self.handbook_catalog = Some(catalog),
+            Err(error) => eprintln!("kdr level {}: справочники карточек не читаются: {error}", self.level_name),
+        }
+    }
+
+    /// Вид вкладки database для юнита `page`: темы с записями (`unit_view`) — ОДИН список,
+    /// которым пользуются рисование, навигация и гашение «непрочитано», чтобы не разойтись.
+    /// Каталога нет (таблицы не читаются) — `None`: навигация мертва, виджеты пусты.
+    fn database_view(
+        &self,
+        page: usize,
+    ) -> Option<crate::logic::handbook::UnitView> {
+        let catalog = self.handbook_catalog.as_ref()?;
+        let unit = &crate::logic::handbook::UNITS.get(page)?;
+        Some(crate::logic::handbook::unit_view(
+            unit,
+            &self.handbook,
+            catalog,
+            &self.item_tables,
+            &self.strings,
+        ))
+    }
+
+    /// ≙ `sub_5913A0`, ветка активации (`a2 == 1`): журналу, чей лист database открывается,
+    /// активным юнитом назначается ПЕРВАЯ НЕПУСТАЯ под-вкладка (прежний выбор не хранится —
+    /// поведение безусловного выбора), и её текущая запись показывается — а показ гасит
+    /// «непрочитано» (`sub_590DB0` и три брата).
+    fn database_activate(&mut self) {
+        self.database_page = crate::logic::handbook::UNITS
+            .iter()
+            .position(|unit| !self.handbook.archive(unit.side).is_empty())
+            .unwrap_or(0);
+        self.database_mark_current_read();
+    }
+
+    /// Гасить бит 0 у записи, которая стоит на экране СЕЙЧАС. Вызывается из активации, из
+    /// навигации и из смены под-вкладки — тех же точек, где оригинал зовёт `select`.
+    fn database_mark_current_read(&mut self) {
+        // Каталог нужен самой раскладке тем; при активации журнала он может быть ещё не
+        // прочитан — читаем здесь, а не только в кадровом sync.
+        self.ensure_handbook_catalog();
+        let Some(view) = self.database_view(self.database_page) else {
+            return;
+        };
+        let unit = &crate::logic::handbook::UNITS[self.database_page];
+        let Some((_, records)) = view
+            .topics
+            .get(self.database_cursor[self.database_page].0)
+        else {
+            return;
+        };
+        if let Some(node) = records.get(self.database_cursor[self.database_page].1) {
+            self.handbook
+                .mark_read(unit.side, node.type_mask, &node.sys_name);
+        }
+    }
+
+    /// Стрелки листа database: `topic`/`record` — сдвиги (-1/0/+1). Смена темы сбрасывает
+    /// запись на первую; границы — зацикливание в пределах группы (тот же ответ ревью
+    /// KDR-82, что и у листа дневника: `sub_58CD00`/`sub_58CD80` переставляют итератор на
+    /// противоположный конец группы). Потом показывается новая текущая запись — с гашением.
+    fn database_navigate(&mut self, topic: isize, record: isize) {
+        let Some(view) = self.database_view(self.database_page) else {
+            return;
+        };
+        let page = self.database_page;
+        let (topic_pos, record_pos) = self.database_cursor[page];
+        let topic_count = view.topics.len();
+        if topic_count == 0 {
+            return;
+        }
+        if topic != 0 {
+            let next = ((topic_pos as isize) + topic).rem_euclid(topic_count as isize) as usize;
+            if next != topic_pos {
+                self.database_cursor[page] = (next, 0);
+            }
+        }
+        if record != 0 {
+            let record_count = view.topics[self.database_cursor[page].0].1.len();
+            if record_count > 0 {
+                let next = ((record_pos as isize) + record).rem_euclid(record_count as isize)
+                    as usize;
+                self.database_cursor[page].1 = next;
+            }
+        }
+        self.database_mark_current_read();
+    }
+
+    /// Клик по кнопке под-вкладки (`outfit`/`tech`/`forces`/`people`): пустой юнит кнопкой
+    /// не является (`sub_470E40` его погасил), непустой становится активным и показывает
+    /// свою текущую запись.
+    fn database_switch(&mut self, widget: &str) {
+        let Some(page) = crate::logic::handbook::UNITS
+            .iter()
+            .position(|unit| unit.widget == widget)
+        else {
+            return;
+        };
+        if self.handbook.archive(crate::logic::handbook::UNITS[page].side).is_empty() {
+            return;
+        }
+        self.database_page = page;
+        self.database_mark_current_read();
+    }
+
+    /// Карточка текущей записи активного юнита — разложенное по виджетам содержимое
+    /// (`sub_472150`): имя, описание, статы (`left`/`right`), баннер. Пустая тема — `None`
+    /// (виджеты гасятся, `sub_472150(sheet, nullptr, ...)`).
+    fn database_card(&self) -> Option<DatabaseCard> {
+        let catalog = self.handbook_catalog.as_ref()?;
+        let page = self.database_page;
+        let unit = &crate::logic::handbook::UNITS[page];
+        let view = self.database_view(page)?;
+        let (_, records) = view
+            .topics
+            .get(self.database_cursor[page].0)?;
+        let node = records.get(self.database_cursor[page].1)?;
+        Some(DatabaseCard {
+            name: catalog.display_name(unit.side, &node.sys_name, &self.item_tables),
+            description: catalog.description(unit.side, &node.sys_name, &self.item_tables),
+            stats: catalog.stat_rows(unit.side, &node.sys_name),
+            banner: format!("{}{}.tga", unit.banner_dir, node.sys_name),
+        })
+    }
+
+    /// Состояние четырёх кнопок под-вкладок: погашена (2) у пустого архива, зажата (1) у
+    /// активной, норма (0) у остальных непустых — `sub_470E40` + `sub_471260` вместе.
+    fn database_tab_states(&self) -> [usize; 4] {
+        let mut states = [0usize; 4];
+        for (index, unit) in crate::logic::handbook::UNITS.iter().enumerate() {
+            if self.handbook.archive(unit.side).is_empty() {
+                states[index] = 2;
+            }
+        }
+        states[self.database_page] = if states[self.database_page] == 2 {
+            2
+        } else {
+            1
+        };
+        states
     }
 
     fn scroll_trade_hero(&mut self, forward: bool) {
@@ -11926,6 +12240,10 @@ impl GameScene {
                 self.ensure_trade_slot_table();
                 self.ensure_trader_table();
             }
+            // ⭐ Полный журнал: при открытии журнала лист database выбирает ПЕРВУЮ НЕПУСТУЮ
+            // под-вкладку и показывает её текущую запись (`sub_5913A0` при активации, ветка
+            // `a2 == 1`); показ гасит «непрочитано».
+            GameScreenState::Journal => self.database_activate(),
             _ => {}
         }
         // ⭐ Телеметрия headless-прогона: ЭКРАН открылся/закрылся (`None` = plain HUD).
@@ -16177,11 +16495,17 @@ impl GameScene {
             return;
         }
         self.journal_poll_due = self.clock_seconds + JOURNAL_POLL_PERIOD;
-        if !campaign.journal_changed_since(self.journal_stamp) {
+        // ⭐ Полный журнал: счётчик один на обе половины (`sub_57CBF0` = `++dword_710F24`
+        // зовётся и из `Diary::Add`, и из `Archive::Add`), поэтому «В журнал добавлена
+        // запись» честно отвечает и на info-записи реестра знаний.
+        if !campaign.journal_changed_since(self.journal_stamp)
+            && self.handbook_stamp == self.handbook_seen
+        {
             return;
         }
         // ≙ `sub_57CC60`: take the snapshot, then tell the player.
         self.journal_stamp = campaign.journal_stamp();
+        self.handbook_seen = self.handbook_stamp;
         self.post_message(self.strings.get("gf_journal_updated").to_owned());
     }
 
@@ -25989,8 +26313,23 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let mut money = 0i32;
         for instance in &instantiated.items {
             match instance {
-                // [ДИЗ 0x53C890 case 11 → 0x53D3F0 switch default]: info ничего не создаёт.
-                crate::logic::inventory::ItemInstance::Info { .. } => {}
+                // ⭐ Полный журнал (спека 2026-09-07): info(...) кладёт запись в РЕЕСТР ЗНАНИЙ,
+                // а не в инвентарь. ≙ акцепторы ThingsGiver `sub_632800/632830/632A20`: [ДИЗ
+                // 0x53D3F0, таблица 0x53D664] вид записи выбирает архив и маску; `sub_516670
+                // (this[2]) == 4` («цель — боец») здесь выполнено самим фактом найденного тела —
+                // `body_by_sys_name`/`player_body` отвечают только бойцами. Дубль гасит сам
+                // архив (`sub_56E5C0`), поэтому счётчик изменений двигается только на настоящем
+                // добавлении — «В журнал добавлена запись» молчит на повторе, как у оригинала.
+                crate::logic::inventory::ItemInstance::Info { category, key } => {
+                    let (side, mask) = crate::logic::handbook::info_slot(*category);
+                    if self.handbook.add_info(side, key, mask) {
+                        self.handbook_stamp += 1;
+                        eprintln!(
+                            "kdr level {}: give({item}) -- handbook + {key} ({side:?})",
+                            self.level_name
+                        );
+                    }
+                }
                 other => match carried::Carried::from_instance(other) {
                     carried::Carried::Money(amount) => money += amount.unwrap_or(0),
                     thing => things.push(thing),
@@ -50530,6 +50869,250 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(screen_text(&scene, "JournalSheet", "content"), "");
         assert_eq!(screen_text(&scene, "JournalSheet", "theme_number"), "00/00");
         assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "00/00");
+    }
+
+    // ───────── Полный журнал: реестр знаний и вкладка database ─────────
+
+    /// Состояние ститика-кнопки (0 норма / 1 зажата / 2 погашена) — то, чем подсвечиваются
+    /// под-вкладки листа DatabaseSheet (`sub_471260` = SetState 1 активной, 0 остальным;
+    /// `sub_470E40` гасит пустую — SetState 2).
+    fn screen_static_state(scene: &GameScene, screen: &str, widget: &str) -> usize {
+        use crate::logic::interface::Body;
+        let body = &scene
+            .in_game_screens
+            .get(screen)
+            .unwrap_or_else(|| panic!("экран {screen} не загружен"))
+            .widget(widget)
+            .unwrap_or_else(|| panic!("виджет {screen}/{widget} не найден"))
+            .body;
+        match body {
+            Body::Static(art) => art.state,
+            other => panic!("виджет {screen}/{widget} не статик: {other:?}"),
+        }
+    }
+
+    /// Сколько предметов несёт тело (все группы) — для проверки «info не трогает инвентарь».
+    fn item_count(scene: &GameScene, index: usize) -> usize {
+        scene.body(index).inventory.iter_items().count()
+    }
+
+    /// `give(database_organization)` кладёт ДЕВЯТЬ организаций в реестр знаний (архив сил,
+    /// `0x70F5C4`) — и НИ ОДНОГО предмета в инвентарь: `info(...)` вещи не создаёт
+    /// (`[ДИЗ 0x53C890 case 11 → 0x53D3F0]`). Повторный give — дубль, реестр не растёт
+    /// (`sub_56E5C0`: `Find` найден -> `jne` мимо вставки). Все записи приходят
+    /// непрочитанными (бит 0 флагов = 1), свежая — в голове списка.
+    #[test]
+    fn give_with_a_database_set_files_the_knowledge_registry() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let backpack_before = squad_body(&scene);
+        let items_before = item_count(&scene, backpack_before);
+
+        scene.give("database_organization", None);
+        let forces = scene.handbook.archive(crate::logic::handbook::Side::Forces);
+        assert_eq!(
+            forces.len(),
+            9,
+            "database_organization = 9 info(organization, ...)"
+        );
+        let names: Vec<&str> = forces.iter(0, 0).map(|n| n.sys_name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "securityservice",
+                "crusaders",
+                "army",
+                "red_eye",
+                "wild_cat",
+                "htpd",
+                "trade_coalition",
+                "freehunters",
+                "syndicate",
+            ],
+            "push-FRONT: итератор идёт от свежих к старым"
+        );
+        assert!(
+            forces.iter(0, 0).all(|node| !node.is_read()),
+            "все записи непрочитаны (флаги = 1)"
+        );
+
+        scene.give("database_organization", None);
+        assert_eq!(
+            scene.handbook.archive(crate::logic::handbook::Side::Forces).len(),
+            9,
+            "дубль = no-op: ни новых записей, ни перетасовки"
+        );
+        let items_after = item_count(&scene, backpack_before);
+        assert_eq!(
+            items_before, items_after,
+            "info(...) не создаёт инвентарных предметов"
+        );
+    }
+
+    /// Вкладка database по J: архив сил непуст -> зажата под-вкладка forces (первая непустая
+    /// юнит-вкладка, `sub_5913A0` при активации), карточка первой записи темы «Частные» —
+    /// Бар «Красный глаз» (свежая запись в голове), показ гасит «непрочитано», стрелки
+    /// листают темы (left/right) и записи (up/down) с зацикливанием, пустые под-вкладки
+    /// погашены и не отвечают на клик.
+    #[test]
+    fn the_database_tab_lists_the_collected_records_and_navigates_them() {
+        use crate::logic::screens::GameScreenState;
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.give("database_organization", None);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+
+        scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+        assert_eq!(scene.screens.current(), GameScreenState::Journal);
+        scene.frame_size = (800, 600);
+        let _frame = scene.interface_overlay(800, 600);
+
+        // Первая НЕПУСТАЯ юнит-вкладка — forces (индекс 2); остальные погашены (state 2 =
+        // SetState от sub_470E40 при disable), forces зажата (state 1 = sub_471260).
+        assert_eq!(
+            screen_static_state(&scene, "DatabaseSheet", "forces"),
+            1,
+            "активная под-вкладка зажата"
+        );
+        assert_eq!(
+            screen_static_state(&scene, "DatabaseSheet", "outfit"),
+            2,
+            "пустой архив — кнопка погашена"
+        );
+        assert!(
+            !scene
+                .in_game_screens
+                .get("DatabaseSheet")
+                .and_then(|sheet| sheet.widget("outfit"))
+                .expect("outfit есть на листе")
+                .enabled,
+            "пустой архив — кнопка не отвечает"
+        );
+        assert!(scene
+            .in_game_screens
+            .get("DatabaseSheet")
+            .and_then(|sheet| sheet.widget("forces"))
+            .expect("forces есть на листе")
+            .enabled);
+
+        // Карточка первой записи первой темы: Частные -> свежая (red_eye).
+        assert_eq!(
+            screen_text(&scene, "DatabaseSheet", "name"),
+            "Бар \"Красный глаз\"",
+            "имя из locale2 (forces.red_eye.name)"
+        );
+        assert!(
+            screen_text(&scene, "DatabaseSheet", "text")
+                .starts_with("Бар фактически контролируется Синдикатом"),
+            "описание из locale2 (forces.red_eye.description)"
+        );
+        assert_eq!(
+            screen_text(&scene, "DatabaseSheet", "left"),
+            "",
+            "у сил карточка без статов (sub_592060 кладёт пустые left/right)"
+        );
+        assert_eq!(screen_text(&scene, "DatabaseSheet", "section"), "");
+        let banner = "pictures/interface/Banners/Forces/red_eye.tga";
+        assert!(
+            scene.ui_resources.picture(banner).is_some(),
+            "баннер карточки подгружен: {banner}"
+        );
+        let forces = crate::logic::handbook::Side::Forces;
+        assert!(
+            scene
+                .handbook
+                .archive(forces)
+                .find(0, "red_eye")
+                .expect("red_eye в реестре")
+                .is_read(),
+            "показ записи гасит «непрочитано» (sub_590DB0)"
+        );
+
+        // right — тема «Правительственные», первая запись СБС (свежая в теме).
+        scene.handle_screen_widget("JournalScreen", "right");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "DatabaseSheet", "name"),
+            "Служба Безопасности Системы (СБС)",
+            "имя из locale2 (forces.securityservice.name), не колонка forces.txt"
+        );
+        // down — следующая запись темы: crusaders (архивный порядок) — «Крестоносцы».
+        scene.handle_screen_widget("JournalScreen", "down");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(screen_text(&scene, "DatabaseSheet", "name"), "Крестоносцы");
+        // left — назад к «Частным» (позиция записи сбрасывается на первую).
+        scene.handle_screen_widget("JournalScreen", "left");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(screen_text(&scene, "DatabaseSheet", "name"), "Бар \"Красный глаз\"");
+        // Цикл: left перед первой темой — последняя.
+        scene.handle_screen_widget("JournalScreen", "left");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "DatabaseSheet", "name"),
+            "Служба Безопасности Системы (СБС)"
+        );
+        // Пустая под-вкладка не отвечает на клик: активной остаётся forces.
+        scene.handle_screen_widget("JournalScreen", "outfit");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_static_state(&scene, "DatabaseSheet", "forces"),
+            1,
+            "клик по погашенной под-вкладке не переключает"
+        );
+    }
+
+    /// Стрелки работают на АКТИВНЫЙ лист: пока открыта вкладка database, они листают реестр
+    /// знаний и НЕ двигают выбор квестового лога (до этой правки порт всегда слал их в
+    /// квестовый лог — расхождение, заметное сразу: вкладка database открывается первой).
+    #[test]
+    fn the_arrows_navigate_the_active_tab_only() {
+        use crate::logic::screens::GameScreenState;
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Квестовый лог наполняется триггером start_game (__sys.act), реестр — give'ом.
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        let frame = Duration::from_millis(16);
+        for _ in 0..60 {
+            scene.tick(frame, &mut ctx);
+        }
+        let (theme_count, _) = quest_log_snapshot();
+        assert!(theme_count >= 2, "start_game обязан наполнить квестовый лог");
+        scene.give("database_organization", None);
+
+        scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+        assert_eq!(scene.screens.current(), GameScreenState::Journal);
+        scene.frame_size = (800, 600);
+        // Вкладка database активна по открытию (JOURNAL_TABS[0]); листаем ЕЁ.
+        scene.handle_screen_widget("JournalScreen", "right");
+        scene.handle_screen_widget("JournalScreen", "right");
+        let _frame = scene.interface_overlay(800, 600);
+        scene.handle_screen_widget("JournalScreen", "journal");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_number"),
+            format!("01/{theme_count:02}"),
+            "листание database не двигало выбор квестового лога"
+        );
+    }
+
+    /// Инвентарная половина не тронута: give с обычным набором (weapon/ammo) кладёт предметы
+    /// в рюкзак и НЕ пишет ничего в реестр знаний.
+    #[test]
+    fn a_thing_give_writes_nothing_into_the_knowledge_registry() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        scene.give("mac15c_normal", None);
+        assert!(scene.handbook.archive(crate::logic::handbook::Side::Forces).is_empty());
+        assert!(scene.handbook.archive(crate::logic::handbook::Side::Things).is_empty());
+        assert!(scene.handbook.archive(crate::logic::handbook::Side::Entities).is_empty());
     }
 
     // ───────── KDR-80: тесты формулы выстрела (влиты после KDR-82) ─────────
