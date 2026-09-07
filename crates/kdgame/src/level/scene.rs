@@ -46190,6 +46190,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 landing_point: None,
                 camera_pose: None,
                 rng: None,
+                maps: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
