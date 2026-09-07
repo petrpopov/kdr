@@ -675,3 +675,405 @@ fn the_two_shipped_legacy_text_files_are_rejected_by_path() {
         eprintln!("skip: neither legacy-text .SKIN file is available");
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// KDR-102: the legacy binary `"SKIN\0"` format (72 shipped files; 8 `item_model` drop skins +
+// the `What_is` fallback among them). Layout pinned by `recon/annotations/kdgame-kdr102.jsonl`
+// ([ДИЗ 0x456280/0x456190/0x456070], transcode [ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]) and
+// byte-validated by a follower over all 72 files to exact EOF before this was written.
+//
+// File: "SKIN\0" | payloadSize = size-9 | version 0x8001 | pieceCount, pieces byte-identical to
+// SKN2, then recordCount × { bone name STRING, entryCount u32, entryCount × 28B entry }.
+// Entry = { exporter-garbage u32 (never read by the original), offset f32[3], weight f32,
+// piece u32, vertex u32 }.
+// ---------------------------------------------------------------------------------------------
+
+struct LegacyEntrySpec {
+    /// The opaque first dword: heap pointers in the shipped files, never read by the original
+    /// loader — pinned verbatim here to prove the reader does not need it.
+    opaque: u32,
+    offset: [f32; 3],
+    weight: f32,
+    piece: u32,
+    vertex: u32,
+}
+
+fn push_legacy_entry(buffer: &mut Vec<u8>, entry: &LegacyEntrySpec) {
+    push_u32(buffer, entry.opaque);
+    for component in entry.offset {
+        push_f32(buffer, component);
+    }
+    push_f32(buffer, entry.weight);
+    push_u32(buffer, entry.piece);
+    push_u32(buffer, entry.vertex);
+}
+
+struct LegacyRecordSpec {
+    bone: &'static str,
+    entries: Vec<LegacyEntrySpec>,
+}
+
+fn push_legacy_record(buffer: &mut Vec<u8>, record: &LegacyRecordSpec) {
+    push_string(buffer, record.bone);
+    push_u32(buffer, record.entries.len() as u32);
+    for entry in &record.entries {
+        push_legacy_entry(buffer, entry);
+    }
+}
+
+fn build_legacy_skin(pieces: &[PieceSpec], records: &[LegacyRecordSpec]) -> Vec<u8> {
+    let mut payload = Vec::new();
+    push_u32(&mut payload, 0x8001); // version (sub_456280 gates on the same value)
+    push_u32(&mut payload, pieces.len() as u32); // pieceCount
+    for piece in pieces {
+        push_piece(&mut payload, piece);
+    }
+    push_u32(&mut payload, records.len() as u32); // recordCount
+    for record in records {
+        push_legacy_record(&mut payload, record);
+    }
+    finalize(payload)
+}
+
+fn simple_vertex(position: [f32; 3]) -> VertexSpec {
+    VertexSpec {
+        position,
+        normal: [0.0, 0.0, 1.0],
+        uv: [0.0, 0.0],
+    }
+}
+
+/// KDR-102 red test: the shipped legacy binary magic must parse into the SAME [`Skin`] shape the
+/// SKN2 reader produces (that is the whole point — every existing consumer keeps working), with
+/// the skinning section transcoded: one influence per 28-byte entry, grouped per (piece, vertex)
+/// into one bind, each influence's weight entry `[x, y, z, weight, 0.0]` (the fifth float is the
+/// bit-exact zero the original's own transcode writes, [ДИЗ 0x452450]).
+#[test]
+fn parses_the_legacy_binary_magic_into_the_skin_shape() {
+    let piece = PieceSpec {
+        name: "money_shad",
+        vertices: vec![simple_vertex([1.0, 2.0, 3.0]), simple_vertex([4.0, 5.0, 6.0])],
+        indices: vec![0, 1, 0],
+    };
+    let bytes = build_legacy_skin(
+        &[piece],
+        &[LegacyRecordSpec {
+            bone: "Bip01 R Hand",
+            entries: vec![
+                LegacyEntrySpec {
+                    opaque: 0x073B_98B0,
+                    offset: [0.5, 0.0, 0.25],
+                    weight: 1.0,
+                    piece: 0,
+                    vertex: 0,
+                },
+                LegacyEntrySpec {
+                    opaque: 0x073B_98BC,
+                    offset: [0.75, 0.5, 0.0],
+                    weight: 1.0,
+                    piece: 0,
+                    vertex: 1,
+                },
+            ],
+        }],
+    );
+    assert_eq!(&bytes[..5], b"SKIN\0");
+
+    let skin = Skin::parse("money", &bytes).expect("legacy SKIN\\0 must parse");
+    assert_eq!(skin.version, 0x8001);
+    assert_eq!(skin.pieces.len(), 1);
+    assert_eq!(skin.pieces[0].name, "money_shad");
+    assert_eq!(skin.pieces[0].vertices.len(), 2);
+    assert_eq!(skin.pieces[0].indices, vec![0, 1, 0]);
+    // Transcode: one bind per vertex, single bone slot, pad0 = piece, pad1 = vertex.
+    assert_eq!(skin.skinning.bucket_counts, [2, 0, 0, 0, 0]);
+    assert_eq!(skin.skinning.binds.len(), 2);
+    assert_eq!(skin.skinning.binds[0].bone_slots[0], "Bip01 R Hand");
+    assert_eq!(skin.skinning.binds[0].pad0, 0);
+    assert_eq!(skin.skinning.binds[0].pad1, 0);
+    assert_eq!(skin.skinning.binds[1].pad1, 1);
+    assert_eq!(
+        skin.skinning.weight_blocks[0]
+            .iter()
+            .map(|entry| entry.as_slice())
+            .collect::<Vec<_>>(),
+        vec![
+            [0.5f32, 0.0, 0.25, 1.0, 0.0].as_slice(),
+            [0.75, 0.5, 0.0, 1.0, 0.0].as_slice(),
+        ],
+        "each influence's five floats: offset xyz, weight, and the fifth float zero"
+    );
+}
+
+/// The transcode groups entries ACROSS records onto one bind when they target the same vertex:
+/// a vertex weighted between two bones has one entry in each bone's record ([ДАН] soldier.skin:
+/// Σ весов каждой вершины = 1.0, у вершины до 5 влияний). Entries land in bind slots in file
+/// order — what the original's bucket builders do too ([ДИЗ 0x452450..0x452CD0] walk the
+/// records in file order and append to the first free slot).
+#[test]
+fn legacy_entries_from_different_records_group_onto_one_multi_influence_bind() {
+    let piece = PieceSpec {
+        name: "mat",
+        vertices: vec![simple_vertex([0.0; 3]), simple_vertex([1.0; 3])],
+        indices: vec![],
+    };
+    let bytes = build_legacy_skin(
+        &[piece],
+        &[
+            LegacyRecordSpec {
+                bone: "Bip01 Spine",
+                entries: vec![
+                    LegacyEntrySpec {
+                        opaque: 1,
+                        offset: [0.1, 0.2, 0.3],
+                        weight: 0.25,
+                        piece: 0,
+                        vertex: 0,
+                    },
+                    LegacyEntrySpec {
+                        opaque: 2,
+                        offset: [1.0, 0.0, 0.0],
+                        weight: 1.0,
+                        piece: 0,
+                        vertex: 1,
+                    },
+                ],
+            },
+            LegacyRecordSpec {
+                bone: "Bip01 Head",
+                entries: vec![LegacyEntrySpec {
+                    opaque: 3,
+                    offset: [0.4, 0.5, 0.6],
+                    weight: 0.75,
+                    piece: 0,
+                    vertex: 0,
+                }],
+            },
+        ],
+    );
+
+    let skin = Skin::parse("test", &bytes).expect("legacy SKIN\\0 must parse");
+    // Vertex 0 has two influences -> bucket 1; vertex 1 stays in bucket 0.
+    assert_eq!(skin.skinning.bucket_counts, [1, 1, 0, 0, 0]);
+    assert_eq!(skin.skinning.binds.len(), 2);
+    let vertex0 = &skin.skinning.binds[0];
+    assert_eq!(vertex0.bone_slots[0], "Bip01 Spine");
+    assert_eq!(vertex0.bone_slots[1], "Bip01 Head");
+    for slot in &vertex0.bone_slots[2..] {
+        assert!(slot.is_empty(), "unused slots stay empty");
+    }
+    assert_eq!(skin.skinning.weight_blocks[1][0].len(), 10);
+    assert_eq!(skin.skinning.weight_blocks[1][0][..4], [0.1, 0.2, 0.3, 0.25]);
+    assert_eq!(skin.skinning.weight_blocks[1][0][5..9], [0.4, 0.5, 0.6, 0.75]);
+    // blockB is the original transcode's per-bucket OFFSET table: exclusive prefix sums of the
+    // bucket counts ([ПСК 0x454B60] writes the running totals next to bucketCounts).
+    assert_eq!(skin.skinning.block_b, [0, 1, 2, 2, 2]);
+}
+
+/// A vertex with MORE than five influences gets no bind at all and renders at the origin — the
+/// original has bucket builders only for k = 1..5 ([ДИЗ 0x452450..0x452CD0] each gate on
+/// `count == k`), so its transcode leaves such a vertex unbound. Measured corpus degeneracy:
+/// exactly one such vertex ships (businesswoman.SKIN piece 0 vertex 294, 7 influences).
+#[test]
+fn a_legacy_vertex_with_more_than_five_influences_is_left_unbound() {
+    let piece = PieceSpec {
+        name: "mat",
+        vertices: vec![simple_vertex([0.0; 3])],
+        indices: vec![],
+    };
+    let entries: Vec<LegacyEntrySpec> = (0..6)
+        .map(|vertex_batch| LegacyEntrySpec {
+            opaque: vertex_batch,
+            offset: [0.0, 1.0, 2.0],
+            weight: 1.0 / 6.0,
+            piece: 0,
+            vertex: 0,
+        })
+        .collect();
+    let bytes = build_legacy_skin(
+        &[piece],
+        &[LegacyRecordSpec {
+            bone: "Bip01 Spine",
+            entries,
+        }],
+    );
+
+    let skin = Skin::parse("test", &bytes).expect("legacy SKIN\\0 must parse");
+    assert!(
+        skin.skinning.binds.is_empty(),
+        "a 6-influence vertex must not produce a bind: the original has no bucket for it"
+    );
+    assert_eq!(skin.skinning.bucket_counts, [0, 0, 0, 0, 0]);
+}
+
+/// Truncation coverage for the legacy skinning section: cutting inside the record list must be a
+/// `Truncated` error, never a panic (the same contract the SKN2 path pins, now for the record
+/// loop's own fields).
+#[test]
+fn truncation_inside_the_legacy_skinning_section_is_an_error_not_a_panic() {
+    let piece = one_vertex_piece("mat");
+    let full = build_legacy_skin(
+        &[piece],
+        &[LegacyRecordSpec {
+            bone: "Bip01 R Hand",
+            entries: vec![LegacyEntrySpec {
+                opaque: 0,
+                offset: [0.0, 0.0, 0.0],
+                weight: 1.0,
+                piece: 0,
+                vertex: 0,
+            }],
+        }],
+    );
+    // Cut points land one per field: inside the bone-name bytes, inside entryCount, mid-entry
+    // (offset floats), and inside the entry's final vertex dword.
+    for cut in [full.len() - 41, full.len() - 30, full.len() - 17, full.len() - 5] {
+        let mut truncated = full[..cut].to_vec();
+        let payload_len = (cut - 9) as u32;
+        truncated[5..9].copy_from_slice(&u32_le(payload_len));
+        let error = Skin::parse("test", &truncated).expect_err("truncated legacy must not parse");
+        assert!(
+            matches!(error.kind, SkinErrorKind::Truncated { .. }),
+            "cut at {cut}: expected Truncated, got {:?}",
+            error.kind
+        );
+    }
+}
+
+/// ⭐ KDR-102: the nine shipped legacy skins the scattered-item path actually loads — the 8
+/// `item_model` skins of droppable items (`weapons.txt`..`equipment.txt` column resolved through
+/// the kdr_animations>datavz overlay, exactly what `resolve_scattered_kind` reads) plus the
+/// `What_is` fallback. Each must parse to exact EOF, build into a mesh, and carry REAL geometry
+/// in its influences (rest positions are accumulated from influence offsets, so an all-zero
+/// transcode would render every dropped item as a dot at its hex centre).
+#[test]
+fn the_shipped_legacy_item_drop_skins_parse_and_build() {
+    use kdgame::model::skin_mesh::SkinMesh;
+
+    let base = game_dir();
+    if !base.is_dir() {
+        eprintln!("skip: KDR corpus not mounted");
+        return;
+    }
+    let assets = kdgame::shell::Assets::new(base);
+    let drop_skins = [
+        "animations/skins/items/equipment/money.skin",
+        "animations/skins/items/equipment/case.skin",
+        "animations/skins/items/equipment/moneycase.skin",
+        "animations/skins/items/equipment/notebook.skin",
+        "animations/skins/items/equipment/old_key.skin",
+        "animations/skins/items/equipment/old_weapon.skin",
+        "animations/skins/items/equipment/sapper_armor.skin",
+        "animations/skins/items/shells/reactor_small.skin",
+        "animations/skins/items/what_is.skin",
+    ];
+    for logical in drop_skins {
+        let bytes = assets
+            .asset_bytes(logical)
+            .unwrap_or_else(|error| panic!("{logical}: {error}"));
+        assert_eq!(&bytes[..5], b"SKIN\0", "{logical}: expected legacy magic");
+        let skin = Skin::parse(logical, &bytes)
+            .unwrap_or_else(|error| panic!("{logical}: {error}"));
+        let mesh = SkinMesh::build(&skin)
+            .unwrap_or_else(|error| panic!("{logical}: mesh build failed: {error}"));
+        // Real geometry: the influence offsets must place vertices somewhere away from the
+        // origin (money.SKIN, the smallest, spans centimetres around its bind pose).
+        let mut deformed = kdgame::model::skin_mesh::DeformedMesh::for_mesh(&mesh);
+        mesh.rest_positions(&mut deformed);
+        let spread = mesh
+            .pieces()
+            .iter()
+            .enumerate()
+            .flat_map(|(piece, _)| deformed.piece(piece).iter())
+            .fold(0.0f32, |max, position| {
+                max.max(position.x.abs()).max(position.y.abs()).max(position.z.abs())
+            });
+        assert!(
+            spread > 0.001,
+            "{logical}: every rest position is at the origin -- the transcode lost the geometry"
+        );
+    }
+}
+
+/// Corpus pin for the legacy transcode, measured by a Python follower over all 72 shipped
+/// `SKIN\0` files before the reader existed (recon/annotations/kdgame-kdr102.jsonl): 16 546
+/// binds over 16 547 vertices — every vertex except the one 6-influence businesswoman vertex —
+/// spread over buckets {1: 14 856, 2: 1 072, 3: 409, 4: 188, 5: 21} = 19 084 influences. Also
+/// re-runs the SKN2 cross-checks in transcoded form: Σ bucketCounts == binds.len(), every
+/// (pad0, pad1) unique and inside its piece, and `SkinMesh::build` green on every file.
+#[test]
+fn every_shipped_legacy_skin_transcodes_with_the_measured_bucket_totals() {
+    let root = game_dir().join("Data_unpacked/kdr_animations/Animations/Skins");
+    if !root.is_dir() {
+        eprintln!("skip: KDR .SKIN corpus unavailable ({})", root.display());
+        return;
+    }
+    use kdgame::model::skin_mesh::SkinMesh;
+    use std::collections::BTreeSet;
+
+    let mut files = Vec::new();
+    find_skin_files(&root, &mut files);
+    files.sort();
+
+    let mut legacy_files = 0usize;
+    let mut total_binds = 0usize;
+    let mut bucket_totals = [0usize; 5];
+    let mut parsed_skn2 = 0usize;
+    for path in &files {
+        let bytes = std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let name = path.to_string_lossy();
+        let skin = match Skin::parse(&name, &bytes) {
+            Ok(skin) => skin,
+            Err(error)
+                if matches!(error.kind, SkinErrorKind::UnrecognizedMagic { got } if got == *b"Skin ") =>
+            {
+                continue;
+            }
+            Err(error) => panic!("{}: {error}", path.display()),
+        };
+        if &bytes[..5] == b"SKN2\0" {
+            parsed_skn2 += 1;
+            continue;
+        }
+        legacy_files += 1;
+        total_binds += skin.skinning.binds.len();
+        for (bucket, count) in skin.skinning.bucket_counts.iter().enumerate() {
+            bucket_totals[bucket] += *count as usize;
+        }
+        // Transcoded cross-checks (the legacy format carries no counts of its own to lie about,
+        // so these guard the transcode, not the file).
+        let bucket_sum: u32 = skin.skinning.bucket_counts.iter().sum();
+        assert_eq!(
+            bucket_sum as usize,
+            skin.skinning.binds.len(),
+            "{name}: bucket counts must sum to the bind count"
+        );
+        let mut seen = BTreeSet::new();
+        for bind in &skin.skinning.binds {
+            let piece = bind.pad0 as usize;
+            let piece_vertices = skin.pieces[piece].vertices.len();
+            assert!(
+                (bind.pad1 as usize) < piece_vertices,
+                "{name}: bind targets vertex {} of {piece_vertices}-vertex piece {piece}",
+                bind.pad1
+            );
+            assert!(
+                seen.insert((bind.pad0, bind.pad1)),
+                "{name}: two binds target the same vertex (piece {}, vertex {})",
+                bind.pad0,
+                bind.pad1
+            );
+        }
+        SkinMesh::build(&skin)
+            .unwrap_or_else(|error| panic!("{name}: mesh build failed: {error}"));
+    }
+
+    assert_eq!(legacy_files, 72, "shipped SKIN\\0 files under Skins/");
+    assert_eq!(parsed_skn2, 335, "shipped SKN2 files in the same tree");
+    assert_eq!(total_binds, 16_546, "transcoded binds across the legacy corpus");
+    assert_eq!(
+        bucket_totals,
+        [14_856, 1_072, 409, 188, 21],
+        "per-bucket influence totals across the legacy corpus"
+    );
+}
