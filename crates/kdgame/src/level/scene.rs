@@ -42519,6 +42519,80 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(scene.pressed.shift);
     }
 
+    /// ⭐ **KDR-125**: Shift+клик по земле — поворот выделенного НА МЕСТЕ к точке курсора.
+    ///
+    /// Оригинал: клик `sub_5691D0` наполняет `EntityRotateManager`, машина состояний
+    /// `sub_56AE20` -> `sub_568800`: `sub_5ADFC0(сущность, atan2(dx,-dy), цена
+    /// `sub_527760`, 0x8187)` — бит 0 слова = списание МП. Курсор выбирается Shift'ом
+    /// и ничем иным (`sub_56DCB0`).
+    ///
+    /// Тест идёт событийным путём: Shift через `on_event`, менеджер — кадровая цепочка
+    /// ([`Self::debug_cursor_over_pick`]), клик — `on_event` левой кнопки.
+    #[test]
+    fn a_shift_click_turns_the_selected_body_toward_the_point() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.frame_size = (800, 600);
+
+        let (body, body_pos) = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "player")
+            .map(|(number, placement)| (number, placement.position))
+            .expect("на h_house стоит Хакер");
+        scene.selected = Some(body);
+
+        // Клетка в стороне от тела: центр гекса — мировая точка, как `device->hex`.
+        let grid = scene.grid.as_ref().expect("h_house has a grid");
+        let (target_hex, target_point) = grid
+            .hexes
+            .iter()
+            .enumerate()
+            .find(|(_, hex)| {
+                let dx = hex.center[0] - body_pos[0];
+                let dy = hex.center[1] - body_pos[1];
+                dx * dx + dy * dy > 100.0
+            })
+            .map(|(index, hex)| (index, hex.center))
+            .expect("the level is bigger than ten units");
+        scene.debug_set_cursor_hex(Some(target_hex));
+
+        // Зажатый Shift выбирает менеджер ПОВОРОТА (кадровое решение, как у оригинала).
+        scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
+        let (manager, _kind) = scene.debug_cursor_over_pick(800, 600);
+        assert_eq!(
+            manager,
+            CursorManager::Rotate,
+            "Shift+курсор над землёй — это менеджер поворота (`sub_56DCB0`)"
+        );
+
+        // Клик: тело начинает разворот на месте К ТОЧКЕ, с МП-ценой (бит 0 слова 0x8187).
+        let before = scene.active_rotation.is_some();
+        scene.on_event(mouse_event(true), &mut ctx);
+        scene.on_event(mouse_event(false), &mut ctx);
+        let Some(rotation) = scene.active_rotation.as_ref() else {
+            panic!("поворот не начался (был до клика: {before})");
+        };
+        assert_eq!(rotation.index, body);
+        let wanted = crate::logic::facing::facing_from_heading(glam::Vec2::new(
+            target_point[0] - body_pos[0],
+            target_point[1] - body_pos[1],
+        ));
+        assert!(
+            (rotation.target_facing - wanted).abs() < 1e-3,
+            "угол = atan2(dx,-dy) к точке курсора: {}/{}",
+            rotation.target_facing,
+            wanted
+        );
+        assert!(
+            rotation.billing_enabled,
+            "0x8187 несёт бит 0 — разворот по клику списывает МП"
+        );
+    }
+
     /// M5.4 review fix #4: [`GameScene::debug_select_by_hex`] must go through the SAME
     /// [`crate::logic::squad::can_select`] gate a real tactical click does -- not just the pure
     /// predicate `tests/logic_squad.rs` already covers, but the actual scene-level call path.

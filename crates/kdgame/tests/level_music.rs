@@ -177,3 +177,106 @@ fn frame_ms(scene: &mut GameScene, ms: u64) {
     };
     scene.tick(Duration::from_millis(ms), &mut ctx);
 }
+
+// -----------------------------------------------------------------------------------------
+// ⭐ KDR-124: числа опасности по ДАННЫМ — ответ на «не было перехода даже при 6 врагах».
+//
+// [ДАН] people.txt колонка 30 (`danger_points`): soldier = 15, soldier_b = 15,
+// specops = 30, loris = 110, lor = 20, player = 0. tech.txt колонка 44:
+// patrol_drone = 5, advert_bot = 0. Пороги оригинала: пик строго > 50 → ступень 2,
+// строго > 100 → ступень 3, и пик растит только СМЕНА картины видимости.
+//
+// Отсюда поведение порта/оригинала: «6 врагов на карте» не обязаны поднимать тему —
+// решают ВИДИМЫЕ одновременно. Шесть обычных солдат = 90 — подняли бы; 2 солдата +
+// 2 дрона = 40 — нет; Лорис одна (110) — ступень 3.
+// -----------------------------------------------------------------------------------------
+
+/// Числа читаются ЗАГРУЗЧИКАМИ ПОРТА из настоящих таблиц игры, а не вписаны в тест:
+/// расхождение с выписанными выше значениями обязано уронить тест, а не тихо устареть.
+#[test]
+fn the_shipped_danger_points_match_the_numbers_given_to_the_owner() {
+    let base = game_dir();
+    if !base
+        .join("Data_unpacked/kdr_scripts/Scripts/Logic/people.txt")
+        .exists()
+    {
+        eprintln!("skip: KDR data corpus unavailable ({})", base.display());
+        return;
+    }
+    let assets = Rc::new(Assets::new(base.clone()));
+    let tables = kdgame::logic::people::PeopleTables::load(&assets)
+        .expect("shipped people/tech tables must load");
+
+    let danger = |name: &str| tables.people.get(name).map(|row| row.danger_points);
+    assert_eq!(danger("soldier"), Some(15), "people.txt: soldier");
+    assert_eq!(danger("soldier_b"), Some(15), "people.txt: soldier_b");
+    assert_eq!(danger("specops"), Some(30), "people.txt: specops");
+    assert_eq!(danger("loris"), Some(110), "people.txt: loris");
+    assert_eq!(danger("lor"), Some(20), "people.txt: lor");
+    assert_eq!(danger("player"), Some(0), "people.txt: player");
+
+    let tech_danger = |name: &str| tables.tech.get(name).map(|row| row.danger_points);
+    assert_eq!(tech_danger("patrol_drone"), Some(5), "tech.txt: patrol_drone");
+    assert_eq!(tech_danger("advert_bot"), Some(0), "tech.txt: advert_bot");
+}
+
+/// Арифметика порогов на этих же числах, через плеер: 6 солдат (90) — ступень 2,
+/// 2 солдата + 2 дрона (40) — ступень 1 (перехода НЕТ, и это как в оригинале),
+/// Лорис (110) — ступень 3. Опрос 0.5 с и задержка роста 2.0 с — «не сразу» тоже норма.
+#[test]
+fn six_plain_soldiers_cross_the_threshold_but_two_plus_two_drones_do_not() {
+    let shipped = "head\tthemes\r\n\
+        h_house\t\r\n\
+        \tcalm.ogg\r\n\talert.ogg\r\n\tcombat.ogg\r\n";
+    let mut director = kdgame::logic::music::MusicDirector::new();
+    director.enter_level(
+        kdgame::logic::music::ThemeTable::parse(shipped.as_bytes()),
+        "h_house",
+        0,
+        false,
+    );
+
+    // Шесть обычных солдат, увиденных одновременно: 6 × 15 = 90 ∈ (50, 100] → ступень 2.
+    director.notice_danger_change();
+    director.tick(1.0, true, 6 * 15);
+    director.tick(4.0, true, 6 * 15);
+    assert_eq!(
+        director.debug_theme().map(|(_, file)| file.to_owned()),
+        Some("alert.ogg".to_owned()),
+        "6 солдат = 90 > 50: боевая ступень 2"
+    );
+
+    // Новый директор: два солдата и два патрульных дрона: 2 × 15 + 2 × 5 = 40 ≤ 50.
+    let mut director = kdgame::logic::music::MusicDirector::new();
+    director.enter_level(
+        kdgame::logic::music::ThemeTable::parse(shipped.as_bytes()),
+        "h_house",
+        0,
+        false,
+    );
+    director.notice_danger_change();
+    director.tick(1.0, true, 2 * 15 + 2 * 5);
+    director.tick(4.0, true, 2 * 15 + 2 * 5);
+    assert_eq!(
+        director.debug_theme().map(|(_, file)| file.to_owned()),
+        Some("calm.ogg".to_owned()),
+        "2 солдата + 2 дрона = 40 ≤ 50: спокойная тема остаётся"
+    );
+
+    // Лорис одна: 110 > 100 → сразу третья ступень (с задержкой роста 2.0 с).
+    let mut director = kdgame::logic::music::MusicDirector::new();
+    director.enter_level(
+        kdgame::logic::music::ThemeTable::parse(shipped.as_bytes()),
+        "h_house",
+        0,
+        false,
+    );
+    director.notice_danger_change();
+    director.tick(1.0, true, 110);
+    director.tick(4.0, true, 110);
+    assert_eq!(
+        director.debug_theme().map(|(_, file)| file.to_owned()),
+        Some("combat.ogg".to_owned()),
+        "Лорис = 110 > 100: третья ступень"
+    );
+}
