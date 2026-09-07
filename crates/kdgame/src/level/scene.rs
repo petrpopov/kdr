@@ -5212,6 +5212,15 @@ impl GameScene {
         self.cursor_pick_dirty = true;
     }
 
+    /// Test/capture hook: поставить камеру в ЗАДАННУЮ позу, минуя поиск фокуса —
+    /// тот же [`Camera::place_at`], что и у [`Self::debug_place_camera_at_engine_start`], но с
+    /// позой от снимающего. Нужно измерениям, которым надо видеть конкретное место мира, а не
+    /// то, что выбрал поиск ([`Self::debug_focus_camera_on_selected`]).
+    pub fn debug_place_camera_at(&mut self, pose: crate::level::camera::CameraPose) {
+        self.camera.place_at(pose);
+        self.cursor_pick_dirty = true;
+    }
+
     /// Test/capture hook for the `Home` key's own roof cycle ([`Self::toggle_roofs`],
     /// `sub_570080`) -- a capture taken from inside a building is looking through the roof
     /// otherwise, this port having deliberately not reproduced the original's automatic roof hiding
