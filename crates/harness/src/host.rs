@@ -108,12 +108,17 @@ impl Host {
         let initial = if plan.films.is_empty() {
             route_scene(assets.clone(), &plan.route, options, &config)
         } else {
-            let sources: Vec<Box<dyn skin_ui::scene::FrameSource>> = plan
+            // ⭐ KDR-127: дорожка `Video/<stem>.ogg` едёт вместе с клипом (или немой клип).
+            let sources: Vec<kdgame::shell::scenes::FilmClip> = plan
                 .films
                 .iter()
                 .filter_map(|name| {
-                    video::Openh264Source::open(&assets.film(name))
-                        .map(|source| Box::new(source) as Box<dyn skin_ui::scene::FrameSource>)
+                    video::Openh264Source::open(&assets.film(name)).map(|source| {
+                        kdgame::shell::scenes::FilmClip {
+                            video: Box::new(source),
+                            audio: Some(assets.film_audio(name)),
+                        }
+                    })
                 })
                 .collect();
             if sources.is_empty() {
@@ -125,14 +130,14 @@ impl Host {
                         let level = level.clone();
                         let debug_options = DebugOptions::from_launch_options(options);
                         let system_config = config.clone();
-                        SceneNode::Canvas(Box::new(FilmScene::from_sources_deferred(
+                        SceneNode::Canvas(Box::new(FilmScene::from_clips_deferred(
                             sources,
                             move || {
                                 LoadingScene::node(assets, &level, debug_options, system_config)
                             },
                         )))
                     }
-                    _ => SceneNode::Canvas(Box::new(FilmScene::from_sources(
+                    _ => SceneNode::Canvas(Box::new(FilmScene::from_clips(
                         sources,
                         route_scene(assets.clone(), &plan.route, options, &config),
                     ))),

@@ -7,7 +7,7 @@ use crate::shell::instance::InstanceGuard;
 use crate::shell::loading_screen::LoadingScene;
 use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
 use crate::shell::Assets;
-use skin_ui::scene::{FrameSource, SceneNode};
+use skin_ui::scene::SceneNode;
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use skin_ui::window::WindowPolicy;
 use std::ffi::OsString;

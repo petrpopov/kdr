@@ -182,7 +182,7 @@ impl Sound {
     pub fn play_stream_once(&mut self, file: &str) -> Option<StreamHandle> {
         let (source, ctl) = self.kernel.spawn_stream(file, false)?;
         let live = Arc::new(std::sync::atomic::AtomicUsize::new(1));
-        let mut voice = Voice::new(
+        let voice = Voice::new(
             self.kernel.next_id(),
             None,
             Box::new(source),
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn a_standalone_stream_plays_and_stops_on_demand() {
         let (dir, capture) = stream_rig();
-        let mut handle = Sound::with(|s| s.play_stream_once("film.wav"))
+        let handle = Sound::with(|s| s.play_stream_once("film.wav"))
             .expect("звук поднят")
             .expect("файл из рига обязан стримиться");
         assert!(handle.is_playing(), "поток жив сразу после запуска");

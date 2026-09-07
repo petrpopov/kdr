@@ -9,6 +9,12 @@ pub mod logic;
 pub mod model;
 pub mod shell;
 
+/// Process entry: parse argv, load config, guard single-instance, run the boot→menu flow.
+/// Returns a process exit code.
+pub fn run() -> i32 {
+    shell::app::run()
+}
+
 /// Тестовая инфраструктура крейта (видна только `cfg(test)`-коду внутри).
 #[cfg(test)]
 pub(crate) mod test_support {
@@ -25,10 +31,4 @@ pub(crate) mod test_support {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-}
-
-/// Process entry: parse argv, load config, guard single-instance, run the boot→menu flow.
-/// Returns a process exit code.
-pub fn run() -> i32 {
-    shell::app::run()
 }

@@ -2837,8 +2837,6 @@ mod tests {
         let _lock = crate::test_support::audio_singleton();
         let (dir, _capture) = menu_theme_rig();
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
-        let held = TestCtx::new();
-        let mut ctx = held.ctx();
 
         // ⭐ Само слово бага: «нет музыки в главном меню — должна быть».
         let mut menu = MenuScene::open(assets.clone(), "MainMenu", SystemConfig::default());
@@ -2977,11 +2975,12 @@ mod tests {
         );
         assert!(!film.film_audio_playing());
         let held = TestCtx::new();
-        let mut ctx = held.ctx();
-        assert!(matches!(
-            film.on_event(UiEvent::MouseDown, &mut ctx),
-            SceneCmd::Switch(_)
-        ));
+        let ctx = held.ctx();
+        let cmd = {
+            let mut ctx = ctx;
+            film.on_event(UiEvent::MouseDown, &mut ctx)
+        };
+        assert!(matches!(cmd, SceneCmd::Switch(_)));
         muffle::Sound::shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
