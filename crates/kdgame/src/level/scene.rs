@@ -962,6 +962,12 @@ pub struct GameScene {
     /// branch never transitions itself away from `Walk` on its own -- module doc of that crate).
     /// `None` most of the time, set for exactly one frame each time a walk ends.
     just_stopped_movement: Option<usize>,
+    /// ⭐ KDR-113: ходоки, чью ходьбу остановило замечание врага (`Self::interrupt_walk_at_hex`),
+    /// с номером замеченного — та же пара, которую `sub_5C0F20` кладёт в код 5
+    /// (`sub_5AEB10(5, &enemy)`). Потребляет шов [`AiWorld::take_walk_interrupt`]: сторона ИИ
+    /// снимает телу «отходивший» и переснимает ход (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 →
+    /// фаза 1]. Запись живёт до Consumption — второй раз одно замечание ход не переснимает.
+    walk_sighting_interrupts: BTreeMap<usize, usize>,
     /// ⭐ KDR-92: body numbers of hostiles the player's squad has EVER spotted since this
     /// scene was loaded — «уже видели». The original keeps the same memory as the KEYS of
     /// the visibility matrix (`sub_554EF0`): a target's row/column key is inserted once,
@@ -4580,6 +4586,7 @@ impl GameScene {
             turn_counter: 0,
             autoturn: false,
             just_stopped_movement: None,
+            walk_sighting_interrupts: BTreeMap::new(),
             // ⭐ KDR-92: пусто на каждую загрузку уровня — оригинал сбрасывает память
             // «видели» ровно там же (`sub_555550` из `sub_50E610`).
             ever_seen_hostiles: std::collections::HashSet::new(),
@@ -14021,6 +14028,23 @@ impl GameScene {
             Some(enemy),
             format!("hex={hex} name={enemy_name:?}"),
         );
+        // ⭐ KDR-113: `[ДИЗ sub_5C0F20` -> `sub_5AEB10(5, &enemy)]` — замечение ДОХОДИТ до узла
+        // ходока (код 5, «увидел нового врага»), и его thinkAttack переснимает ход
+        // (фаза 1: цель → огневая позиция → разворот → выстрел, в том же своём ходе). Здесь
+        // пишется только пара (ходок, враг); доставляет её стороне шов
+        // [`AiWorld::take_walk_interrupt`]. Реакция (код 4, выстрел по ходоку) — отдельная
+        // подсистема, в порт не входит (`sub_5C0030` -> `sub_5BFE50`; долг в доке метода).
+        //
+        // Только НЕ игровая команда: у тела игрока узла нет (`PanicPlayerImp` не управляет им),
+        // а номер тела после смерти переиспользуется — устаревшее замечание могло бы достаться
+        // чужому компьютерному телу. (`sub_5C0F20` пишет в узел, которого у ходока-игрока нет.)
+        if self
+            .try_body(walker)
+            .and_then(|placement| turn::side_of_team(&placement.team))
+            .is_some_and(|side| side != turn::Side::Player)
+        {
+            self.walk_sighting_interrupts.insert(walker, enemy);
+        }
         // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой
         // режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
         self.note_trace(
@@ -33349,6 +33373,13 @@ impl AiWorld for GameScene {
             placement.shot_at_from = None;
         }
     }
+
+    /// ⭐ KDR-113: одно замечание, остановившее ходьбу `body` — `[ДИЗ sub_5C0F20` →
+    /// `sub_5AEB10(5, &enemy)]`. Снял — доставил: [`crate::logic::ai_turn::AiSide`] снимает телу
+    /// «отходивший» и подаёт узлу `Interrupt::NewEnemy` (коды 4/5 → фаза 1, ход переснимается).
+    fn take_walk_interrupt(&mut self, body: usize) -> Option<usize> {
+        self.walk_sighting_interrupts.remove(&body)
+    }
 }
 
 /// M11: how far "я увидел врага!" carries -- `sub_596A40`'s own last argument.
@@ -49860,20 +49891,27 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             best
         };
         scene.debug_teleport_body(player, target_hex);
-        eprintln!("SCRATCH player teleported to hex {target_hex} {:?}", scene.body(player).position);
+        eprintln!(
+            "SCRATCH player teleported to hex {target_hex} {:?}",
+            scene.body(player).position
+        );
         // A second patrol body with a HIGHER number than loris's, parked in a far corner:
         // while loris's walk plays, this body is still unspent, so the side's turn is alive --
         // the exact shape of td.log turn 14, where drone_1 and controller #8 acted after her.
         let rear = scene.debug_spawn_at("specops_1", 360);
         assert_ne!(rear, 0, "the rear patroller must seat");
-        eprintln!("SCRATCH rear patroller #{rear} at {:?}", scene.body(rear).position);
+        eprintln!(
+            "SCRATCH rear patroller #{rear} at {:?}",
+            scene.body(rear).position
+        );
         scene.debug_pin_combat_mode(Some(true));
         if let Some(health) = scene.body_mut(player).health.as_mut() {
             health.current = 9999;
         }
 
-        let mut side =
-            ai_turn::AiSide::new(i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"));
+        let mut side = ai_turn::AiSide::new(
+            i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"),
+        );
         side.begin_turn();
         let mut frames = 0;
         let mut loris_fired = false;
@@ -50021,8 +50059,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "the arrangement must hide the player at turn start"
         );
 
-        let mut side =
-            ai_turn::AiSide::new(i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"));
+        let mut side = ai_turn::AiSide::new(
+            i32::try_from(turn::Side::Enemy.code()).expect("a side code fits"),
+        );
         side.begin_turn();
         let mut frames = 0;
         loop {
