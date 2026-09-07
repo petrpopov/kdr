@@ -4062,6 +4062,33 @@ impl GameScene {
                 level_doors.max_clip_seconds(name, placement.anim_seconds());
             }
         }
+        // ⭐ KDR-115: память дверей этой карты — ≙ чтение `levels.dat` `level_objects_data`
+        // при входе (sub_50FD80(0), событие 1): байт каждой двери дерева 1 → `sub_524280`
+        // → `Entity::SetOpen` — булево, анимация и РЁБРА одним вызовом ([ДИЗ, idalib
+        // 2026-09-07]). `set_open` здесь тот же путь: состояние, фаза к цели, рёбра
+        // запечатанной сетки; имени нет в реестре — пропуск (оригинал выбрасывает байт,
+        // когда entity по имени не нашлась). `mark_used` — то же дерево: «already used»
+        // гейта употребления переживает выход. Восстановление стоит ПОСЛЕ `seal_all`
+        // (оно его отменяет для помнятых открытых дверей) и ПОСЛЕ `max_clip_seconds`
+        // (длительность нужна окну движения). Записи память здесь НЕ делает — только
+        // мутации живой сцены, поэтому цикл замкнут.
+        let remembered_doors = crate::logic::door_memory::level_snapshot(level_name);
+        if !remembered_doors.is_empty() {
+            for (name, open) in &remembered_doors.doors {
+                if let Some(sealed) = sealed_grid.as_mut() {
+                    level_doors.set_open(name, sealed.door_edges_mut(), *open, 0.0);
+                }
+            }
+            for name in &remembered_doors.used {
+                level_doors.mark_used(name);
+            }
+            eprintln!(
+                "kdr level {level_name}: door memory restored -- {} door(s), {} used object(s) \
+                 (levels.dat level_objects_data, sub_57A810)",
+                remembered_doors.doors.len(),
+                remembered_doors.used.len()
+            );
+        }
         // The squad this scene ends up with: the SAME one it was handed, if any (never re-formed --
         // `GameScene::squad`'s own doc), or an empty one when there is no grid at all to form or
         // land anybody against (a level whose grid fails to parse loses no squad member that was
@@ -4226,6 +4253,9 @@ impl GameScene {
             kills.begin_level(effective_phase, episode_changed);
             level_enter_sweep(&mut entities, incoming.is_some() && grid.is_some(), kills);
         });
+        // ⭐ KDR-115: смена эпизода пересоздаёт `levels.dat` пустым (`sub_5106E0`) — память
+        // дверей всех карт стирается вместе с ним. Обычный вход память не трогает.
+        crate::logic::door_memory::begin_level(episode_changed);
         if let Some(grid) = grid.as_ref() {
             let population = crate::logic::kills::with(|kills| {
                 load_population(
@@ -19982,6 +20012,10 @@ impl GameScene {
             );
         }
         doors.mark_used(name);
+        // ⭐ KDR-115: употребление пишется в память дверей — ≙ `sub_57A960`, whose ONLY
+        // caller is the click path `sub_56FE80` (tree 1 of `levels.dat`'s
+        // `level_objects_data`), so a used object stays "already used" after a revisit.
+        crate::logic::door_memory::record_used(level_name.as_str(), name);
         let was_open = doors.get(name).is_some_and(|door| door.open);
         // ⭐ KDR-76: у объекта БЕЗ регистрации в реестре проходимости (BMachine в
         // china_town.grid отсутствует) флипать нечего -- это не отказ: вскрытие уже случилось
@@ -20007,6 +20041,12 @@ impl GameScene {
             .get(&name.to_ascii_lowercase())
             .map_or(0.0, |door| door.clip_seconds)
             + doors::MOVE_TAIL_SECONDS;
+        // ⭐ KDR-115: новое состояние двери — в память кампании (оригинал пишет байт фазы
+        // `sub_522C10` при уходе с карты; порт пишет в момент мутации — итог тот же).
+        // Взрыв ([`Self::blow_doors_open`]) память НЕ пишет: `sub_56FE80` — единственный
+        // писатель дерева 1, и взрыв-`ForceOpen` мимо него, так что взрывом открытая
+        // дверь при возврате на карту снова заперта. Это оригинал, не упрощение.
+        crate::logic::door_memory::record_open(level_name.as_str(), name, open);
         let centre = grid.hex(x, y).map(|hex| hex.center);
         *grid_overlay_dirty = true;
         eprintln!(
@@ -26568,9 +26608,25 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// (у оригинала `sub_426BD0` при `|target − phase| < 0.001` движение не заводит).
     /// Неизвестное имя — `0.0`: у оригинала `+24` остаётся нулём конструктора, и акт
     /// кончается на первом же `update`.
+    ///
+    /// ⭐ KDR-114: рёбра пишутся в ЗАПЕЧАТАННУЮ таблицу ([`Self::sealed_grid`],
+    /// `SealedGrid::door_edges_mut`) — ту же, на которой `start_move_to_cursor` строит
+    /// [`crate::logic::path::PassField`] и отвечает «hex N is unreachable». Прежний
+    /// писок в сырую [`Self::grid`] (копия для `-entry N`) ничего не менял игроку:
+    /// клик-путь ([`Self::apply_object_use`]) и взрыв ([`Self::blow_doors_open`]) пишут
+    /// в запечатанную, скриптовый — нет, и «открытая» катсценой дверь оставалась стеной
+    /// (`td.log` 2026-09-07: `open(bardoormain) -- moving` и следом пачки
+    /// `hex N is unreachable`). `sub_4370A0` оригинала пишет в ЕДИНСТВЕННУЮ таблицу
+    /// клеток уровня — у порта их две, и живая из них запечатанная. Успех поднимает
+    /// [`Self::grid_overlay_dirty`] (перерисовать слой проходимости, как делает взрыв)
+    /// и пишет KDR-115-память ([`crate::logic::door_memory::record_open`]).
     fn door(&mut self, name: &str, open: bool) -> f32 {
         let key = name.to_ascii_lowercase();
-        let Some(grid) = self.grid.as_mut() else {
+        let Some(grid) = self
+            .sealed_grid
+            .as_mut()
+            .map(crate::logic::hex::SealedGrid::door_edges_mut)
+        else {
             eprintln!("kdr level {}: {name}: no grid, no doors", self.level_name);
             return 0.0;
         };
@@ -26583,6 +26639,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return 0.0;
         };
+        crate::logic::door_memory::record_open(&self.level_name, &key, open);
+        self.grid_overlay_dirty = true;
         eprintln!(
             "kdr level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
             self.level_name,
@@ -29837,6 +29895,9 @@ fn level_enter_sweep(
         // поимённые торговцы и герои (`sub_579D50`: чистка при пустом списке аргумента). Дверь
         // стоит ЗДЕСЬ, в ветке стёрки, — та же ветка, что стирает реестр.
         kills.reset_for_new_game();
+        // ⭐ KDR-115: и память дверей — `levels.dat` пересоздаётся пустым на новой игре
+        // (`sub_5106E0`, событие 1), так что ни одна «открытая» дверь новой игры не переживает.
+        crate::logic::door_memory::reset_for_new_game();
         eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
         return;
     }
