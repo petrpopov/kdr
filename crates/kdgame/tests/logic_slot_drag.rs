@@ -274,6 +274,7 @@ fn taking_money_gives_an_amount_and_never_a_held_item() {
                 footprint: (2, 2),
                 rect: [0, 0, 20, 20],
                 icon: "money.tga".to_owned(),
+                count: String::new(),
             }],
             overflow: Vec::new(),
         }],

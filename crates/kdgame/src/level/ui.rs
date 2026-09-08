@@ -588,6 +588,22 @@ impl<'a> UiBuilder<'a> {
         self.picture(logical, x, y, clip);
     }
 
+    /// Where [`Self::picture_centered`] would actually put the picture — the picture's OWN box
+    /// inside `region`, `None` when the picture is not loaded. KDR-120's count label hangs off the
+    /// ICON's own bottom band (`SEItemView`'s `text` child is `(0, H-20, W, H)` in the ICON's
+    /// coordinates, `sub_4834C0`), not off the grid cell's.
+    #[must_use]
+    pub fn centered_rect(&self, logical: &str, region: Rect) -> Option<Rect> {
+        let image = self.resources.picture(logical)?;
+        let (width, height) = (image.width as i32, image.height as i32);
+        Some([
+            region[0] + (region[2] - region[0] - width) / 2,
+            region[1] + (region[3] - region[1] - height) / 2,
+            region[0] + (region[2] - region[0] - width) / 2 + width,
+            region[1] + (region[3] - region[1] - height) / 2 + height,
+        ])
+    }
+
     /// ≙ `sub_4B9F50` (`0x4B9F50`): draw an already-laid-out paragraph inside the box whose
     /// top-left is `(box_x, box_y)` and whose size is `(box_w, box_h)`.
     ///
@@ -696,6 +712,47 @@ impl<'a> UiBuilder<'a> {
             y += line_height;
         }
         Some(pen_at_stop)
+    }
+
+    /// ⭐ KDR-120 ≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и
+    /// нарисованная в заданном боксе с явными выравниваниями — тот же путь
+    /// `sub_4C0C50` → `sub_4B9F50`, которым оригинал рисует текст ЛЮБОГО виджета, только источник
+    /// строки — код, а не таблица `interface`. Выравнивания берутся раздельными
+    /// [`HAlign`]/[`VAlign`], потому что именно в эту пару `vt[188]` раскладывает единый флаг
+    /// виджета (`crate::logic::interface::Align::horizontal`/`vertical`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_in_box(
+        &mut self,
+        face: &str,
+        text: &str,
+        box_rect: Rect,
+        halign: crate::model::text::HAlign,
+        valign: crate::model::text::VAlign,
+        color: [f32; 4],
+        clip: Rect,
+    ) {
+        let [left, top, right, bottom] = box_rect;
+        let (width, height) = (right - left, bottom - top);
+        if width <= 0 || height <= 0 || text.is_empty() {
+            return;
+        }
+        let Some(font) = self.resources.font(face) else {
+            if !face.is_empty() {
+                self.missing.insert(format!("fonts/{face}.mlf"));
+            }
+            return;
+        };
+        let bytes = cp1251_bytes(text);
+        let paragraph = layout_paragraph(
+            &font.font,
+            &bytes,
+            halign,
+            valign,
+            width as u32,
+            height as u32,
+            0,
+        );
+        self.paragraph(face, &paragraph, left, top, height, color, clip);
     }
 
     /// ≙ `sub_4B9580` (`0x4B9580`): blit one glyph and answer where the next one starts.

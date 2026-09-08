@@ -3182,17 +3182,64 @@ fn draw_inventory_slots(
                 .unwrap_or_default();
             let icon = crate::logic::slot_view::variant_path(&item.icon, variant);
             builder.picture_centered(&icon, shifted(item.rect), clip);
+            // Полоса подписи — низ ИКОНКИ (своего размера), а не ячейки: у оригинала
+            // `text`-виджет ребёнок `SEItemView` с боксом `(0, H-20, W, H)` в координатах
+            // самой картинки.
+            let icon_rect = builder
+                .centered_rect(&icon, shifted(item.rect))
+                .unwrap_or_else(|| shifted(item.rect));
+            draw_item_count(builder, &item.count, icon_rect, clip);
         }
     }
     if let (Some(held), Some((x, y))) = (held, cursor) {
-        let (left, top) = (x - held.grab.0, y - held.grab.1);
+        let left = x - held.grab.0;
+        let top = y - held.grab.1;
         let rect = crate::logic::slot_view::item_rect(
             (left, top),
             crate::logic::slots::Placed { x: 0, y: 0 },
             held.footprint,
         );
         builder.picture_centered(&held.icon, rect, clip);
+        // Цифра едет на курсоре вместе с иконкой — у оригинала это тот же объект вида
+        // (`SEItemView` с его `text`-виджетом), что и у лежащего предмета.
+        let icon_rect = builder
+            .centered_rect(&held.icon, rect)
+            .unwrap_or_else(|| rect);
+        draw_item_count(
+            builder,
+            &crate::logic::slot_view::count_label(&held.item),
+            icon_rect,
+            clip,
+        );
     }
+}
+
+/// ⭐ KDR-120: цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет
+/// `SEItemView::ctor sub_4834C0`: шрифт `"oskar"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей
+/// иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::logic::slot_view::count_label`]
+/// (≙ `sub_52C1F0`); пустая строка ничего не рисует, как пустой текст виджета у оригинала.
+fn draw_item_count(
+    builder: &mut crate::level::ui::UiBuilder<'_>,
+    count: &str,
+    rect: crate::level::ui::Rect,
+    clip: crate::level::ui::Rect,
+) {
+    const COUNT_FACE: &str = "oskar";
+    const COUNT_COLOR: u32 = 56_576;
+    const COUNT_BAND: i32 = 20;
+    if count.is_empty() {
+        return;
+    }
+    let [left, _, right, bottom] = rect;
+    builder.text_in_box(
+        COUNT_FACE,
+        count,
+        [left, bottom - COUNT_BAND, right, bottom],
+        crate::model::text::HAlign::Right,
+        crate::model::text::VAlign::Bottom,
+        crate::level::ui::text_color(COUNT_COLOR),
+        clip,
+    );
 }
 
 /// M5.3: what [`GameScene::grid_overlay`]'s cache is keyed by -- recomputing

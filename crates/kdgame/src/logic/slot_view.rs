@@ -64,6 +64,9 @@ pub struct SlotItem {
     pub rect: [i32; 4],
     /// The logical picture path — [`icon_path`], or [`WRONG_IMAGE`] when that answers `None`.
     pub icon: String,
+    /// ⭐ KDR-120: цифра-подпись количества на иконке — [`count_label`]'s answer, rebuilt with the
+    /// layout every frame. Empty for every class the original's switch does not name.
+    pub count: String,
 }
 
 /// One row of the slot table, laid out: its definition, its resolved strategy, the grid it filled,
@@ -355,6 +358,7 @@ impl SlotLayout {
                             footprint,
                             rect: item_rect((origin_x, origin_y), cell, footprint),
                             icon,
+                            count: count_label(item),
                         });
                     }
                     None => overflow.push(source_index),
@@ -460,6 +464,40 @@ pub fn item_rect(origin: (i32, i32), cell: Placed, footprint: (i32, i32)) -> [i3
 /// example (`amc4`) where `item_model` happens to resolve and `item_shader` happens not to. A
 /// whole-corpus measurement against the KDR overlay (not the stock `datavz` the old doc was read
 /// against) says the opposite: of 182 shipped items, `item_shader` resolves for 181 and
+/// ⭐ KDR-120: цифра-подпись количества на иконке предмета ≙ `sub_52C1F0` (`0x52C1F0`).
+///
+/// [ДИЗ] Вида предмета (`SEItemView::ctor sub_4834C0`) создаёт ДОЧЕРНИЙ `Text`-виджет `"text"`
+/// (`SEItemView+0x70`): шрифт `"oskar"`, цвет `56576`, прямоугольник — нижние 20 пикселей иконки,
+/// `align = 3` = `BOTTOM|RIGHT`. Текст ему ставит `DragDropManager` слотом 5 (`sub_5B2E70` ->
+/// `sub_4863E0` -> `Text::vt[41]`) — строку, которую построил `sub_52C1F0(буфер, thing)`:
+/// `ostringstream`, `switch (sub_4FB390(info))` по классу `Info+0x14`, печать `<< [thing+0x18]`.
+///
+/// Классы, которые попадают в печать:
+///
+/// * `2` (ammo) — счёт обоймы, БЕЗУСЛОВНО (пустая обойма подписана `"0"`);
+/// * `32` (medikit) — заряд, безусловно; `64` (money) — сумма, безусловно;
+/// * `1` (weapon) — ЕДИНСТВЕННЫЙ условный: печать только если `thing+0x18 != 0` (надетая
+///   обойма есть) И `[обойма+0x18] != 0` (в ней патроны); цифра — этот второй счёт. У порта
+///   надетая обойма — `Weapon::ammo`, её счёт — `Weapon::rounds`;
+/// * прочие классы — default-ветка: строка ПУСТА, виджет остаётся без текста.
+///
+/// Обновление: у оригинала слот 5 пересчитывает строку при создании вида и после каждой смены
+/// содержимого; порт строит [`SlotLayout`] заново каждый кадр, так что подпись достаточно
+/// посчитать здесь, из того же [`Carried`], из которого взяты footprint и иконка.
+#[must_use]
+pub fn count_label(item: &Carried) -> String {
+    match item {
+        Carried::Weapon { ammo, rounds, .. } if ammo.is_some() && rounds.is_some_and(|n| n > 0) => {
+            rounds.unwrap_or_default().to_string()
+        }
+        Carried::Ammo { count, .. } | Carried::Medikit { charge: count, .. } => {
+            count.unwrap_or_default().to_string()
+        }
+        Carried::Money(amount) => amount.unwrap_or_default().to_string(),
+        _ => String::new(),
+    }
+}
+
 /// `item_model` for 45. See `crate::level::hud`'s corrected doc for the numbers in full, and
 /// `crates/kdgame/tests/logic_slot_view.rs`'s corpus test for what pins them down.
 ///

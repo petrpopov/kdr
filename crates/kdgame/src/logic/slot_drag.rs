@@ -875,6 +875,7 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n";
                     footprint: (2, 2),
                     rect: [0, 0, 20, 20],
                     icon: "money.tga".to_owned(),
+                    count: String::new(),
                 }],
                 overflow: Vec::new(),
             }],

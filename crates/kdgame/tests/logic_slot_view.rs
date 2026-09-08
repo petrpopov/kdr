@@ -856,3 +856,168 @@ fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
     let placed: usize = layout.groups.iter().map(|view| view.items.len()).sum();
     assert_eq!((placed, dropped), (6, 0));
 }
+
+// -------------------------------------------------------------------------------------------
+// ⭐ KDR-120: `count_label` ≙ `sub_52C1F0` (`0x52C1F0`) — цифра на иконке предмета в инвентаре.
+//
+// [ДИЗ] `SEItemView::ctor sub_4834C0` создаёт у вида предмета ДОЧЕРНИЙ `Text`-виджет `"text"`
+// (поле `+0x70`): шрифт `"oskar"`, цвет `56576`, прямоугольник — нижние 20 пикселей иконки,
+// `align = 3` = `BOTTOM|RIGHT`. Текст ему пишет `DragDropManager` слотом 5 (`sub_5B2E70` ->
+// `sub_4863E0` -> `Text::vt[41]`) строкой, которую построил `sub_52C1F0`: switch по классу
+// предмета (`sub_4FB390` = `Info+0x14`), печать `<< count` — только классы 1/2/32/64.
+// -------------------------------------------------------------------------------------------
+
+fn kdr120_tables() -> ItemTables {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("w".to_owned(), weapon_1x1());
+    tables.ammunition.insert("mp".to_owned(), ammo_1x1());
+    tables.equipment.insert("med".to_owned(), equipment_1x1());
+    tables
+}
+
+#[test]
+fn count_label_marks_ammo_medikit_and_money_unconditionally() {
+    // Классы 2/32/64 печатаются БЕЗУСЛОВНО — switch оригинала не спрашивает, ноль ли число.
+    assert_eq!(
+        slot_view::count_label(&Carried::Ammo {
+            ammo: "mp".to_owned(),
+            count: Some(31),
+        }),
+        "31"
+    );
+    assert_eq!(
+        slot_view::count_label(&Carried::Ammo {
+            ammo: "mp".to_owned(),
+            count: Some(0),
+        }),
+        "0",
+        "пустая обойма всё равно подписана нулём — как `<< [thing+0x18]` без проверки"
+    );
+    assert_eq!(
+        slot_view::count_label(&Carried::Ammo {
+            ammo: "mp".to_owned(),
+            count: None,
+        }),
+        "0",
+        "нет колонки — это ноль родного поля, а не отсутствие подписи"
+    );
+    assert_eq!(
+        slot_view::count_label(&Carried::Medikit {
+            equipment: "med".to_owned(),
+            charge: Some(6),
+        }),
+        "6"
+    );
+    assert_eq!(slot_view::count_label(&Carried::Money(Some(198))), "198");
+    assert_eq!(slot_view::count_label(&Carried::Money(None)), "0");
+}
+
+#[test]
+fn count_label_shows_the_loaded_rounds_of_a_weapon_only_when_a_magazine_is_on() {
+    // Класс 1 — ЕДИНСТВЕННЫЙ условный: печать идёт, только если `thing+0x18` != 0 (обойма
+    // надета) И у обоймы самой `[обойма+0x18]` != 0 (патроны есть); цифра — этот второй счёт.
+    assert_eq!(
+        slot_view::count_label(&Carried::Weapon {
+            weapon: "w".to_owned(),
+            ammo: Some("mp".to_owned()),
+            rounds: Some(12),
+        }),
+        "12"
+    );
+    assert_eq!(
+        slot_view::count_label(&Carried::Weapon {
+            weapon: "w".to_owned(),
+            ammo: Some("mp".to_owned()),
+            rounds: Some(0),
+        }),
+        "",
+        "надетая ПУСТАЯ обойма не подписывается"
+    );
+    assert_eq!(
+        slot_view::count_label(&Carried::Weapon {
+            weapon: "w".to_owned(),
+            ammo: None,
+            rounds: Some(12),
+        }),
+        "",
+        "без надетой обоймы `thing+0x18` == 0 — ветка case 1 молчит"
+    );
+    assert_eq!(
+        slot_view::count_label(&Carried::Weapon {
+            weapon: "w".to_owned(),
+            ammo: None,
+            rounds: None,
+        }),
+        ""
+    );
+}
+
+#[test]
+fn count_label_is_empty_for_every_class_the_original_does_not_switch_on() {
+    // Граната (4), имплант (8), броня (16), ключ (128), камера (256), щит (512), сканер (1024) —
+    // default-ветка `sub_52C1F0`: строка пуста, виджет остаётся без текста и ничего не рисует.
+    let tables = kdr120_tables();
+    tables.armors.get("a");
+    let _ = &tables;
+    assert_eq!(
+        slot_view::count_label(&Carried::Grenade("g".to_owned())),
+        ""
+    );
+    assert_eq!(slot_view::count_label(&Carried::Armor("a".to_owned())), "");
+    assert_eq!(
+        slot_view::count_label(&Carried::Implant("i".to_owned())),
+        ""
+    );
+    assert_eq!(slot_view::count_label(&Carried::Key("k".to_owned())), "");
+    assert_eq!(slot_view::count_label(&Carried::Camera("c".to_owned())), "");
+    assert_eq!(slot_view::count_label(&Carried::Shield("s".to_owned())), "");
+    assert_eq!(
+        slot_view::count_label(&Carried::Scanner("n".to_owned())),
+        ""
+    );
+}
+
+#[test]
+fn build_carries_the_count_label_of_every_placed_item() {
+    // Раскладка считает подпись из того же `Carried`, из которого взяла footprint и иконку, —
+    // цифра обновляется сама при каждой пересборке (у оригинала её пересчитывает слот 5
+    // `DragDropManager`, у порта кадр зовёт `SlotLayout::build` заново).
+    let table = fixture();
+    let mut tables = kdr120_tables();
+    tables.armors.insert("a".to_owned(), armor_1x1());
+    let mut inventory: Inventory<Carried> = Inventory::new();
+    inventory
+        .insert(
+            Group::Backpack,
+            Carried::Weapon {
+                weapon: "w".to_owned(),
+                ammo: Some("mp".to_owned()),
+                rounds: Some(7),
+            },
+        )
+        .expect("ствол вставлен");
+    inventory
+        .insert(
+            Group::Backpack,
+            Carried::Ammo {
+                ammo: "mp".to_owned(),
+                count: Some(31),
+            },
+        )
+        .expect("обойма вставлена");
+    inventory
+        .insert(Group::Backpack, Carried::Armor("a".to_owned()))
+        .expect("броня вставлена");
+
+    let layout = SlotLayout::build(&table, &[("S_MEM", 9, None)], &inventory, &[], &tables);
+    let labels: Vec<&str> = layout.groups[0]
+        .items
+        .iter()
+        .map(|item| item.count.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        vec!["7", "31", ""],
+        "ствол с обоймой, обойма, броня"
+    );
+}
