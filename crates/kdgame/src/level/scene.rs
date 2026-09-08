@@ -12981,8 +12981,20 @@ impl GameScene {
     /// настоящий клик по слоту. Двойник [`Self::debug_take_from_box`] для харнесса
     /// (`sandbox take_shelf <имя> <подстрока>`); полка трупа читается у тела `index`
     /// (источник признака «полка открыта» — [`Self::corpse_shelf`], не боец).
+    /// Ревью 08.09: без ОТКРЫТОЙ полки шов отказывает — иначе он брал бы с пола
+    /// напрямую, воспроизводя убранный клик-подбор дропа; ввод заперт -- отказ.
     #[doc(hidden)]
     pub fn debug_take_from_corpse_shelf(&mut self, index: usize, what: &str) -> bool {
+        if self.player_input_locked() {
+            eprintln!(
+                "kdr level {}: input locked -- take_from_corpse_shelf refused",
+                self.level_name
+            );
+            return false;
+        }
+        if self.corpse_shelf.is_none() {
+            return false;
+        }
         let Some(placement) = self.try_body(index) else {
             return false;
         };
@@ -20603,6 +20615,8 @@ impl GameScene {
     /// ⭐ KDR-117: открыть полку трупа — порт-образ `sub_572110` → `sub_550E90`: тот же
     /// открыватель листа персонажа, что у KDR-86 ([`Self::open_storebox_window`]), но
     /// нижняя полка — [`Self::corpse_shelf`] (центр = труп), а не [`Self::storebox`].
+    /// Как и у прецедента KDR-86: если экран инвентаря не загружен, `open_screen`
+    /// выйдет раньше, а полка всё равно ставится (реальным уровням недоступно).
     fn open_corpse_shelf(&mut self, center: [f32; 3]) {
         self.open_screen(crate::logic::screens::GameScreenState::Inventory);
         // Обе полки кормят ОДНУ нижнюю строку `S_GROUND`: у оригинала активна та,
@@ -54760,6 +54774,76 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .iter()
                 .any(|item| item.contains("money")),
             "взятые деньги с пола ушли"
+        );
+    }
+
+    /// ⭐ **KDR-117, дополнение ревью 08.09: ВЕЩЬ с полки трупа встаёт на курсор.**
+    /// Деньги платит в кошелёк соседний тест; здесь вещь лута смерти (броня
+    /// штурмовика) через тот же клик по слоту `S_GROUND` открытой полки трупа —
+    /// паритет с веткой ящика KDR-86.
+    #[test]
+    fn a_click_on_a_corpse_shelf_item_puts_it_on_the_cursor() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+        let (victim, victim_hex) = a_dead_victim_with_money_beside(&mut scene, 2652);
+        assert!(scene.debug_teleport_body(hacker, victim_hex));
+        for _ in 0..400 {
+            if scene.player_side_has_the_turn() {
+                break;
+            }
+            scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            scene.player_side_has_the_turn(),
+            "кампания дошла до хода игрока"
+        );
+        let before = scene.debug_money();
+        scene.debug_set_cursor_corpse(victim);
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            crate::logic::cursor_manager::CursorManager::Use,
+            "клик идёт тем менеджером, который выбрал кадр"
+        );
+        scene.debug_tactical_click();
+
+        let layout = scene
+            .inventory_layout()
+            .expect("полка открыта -- раскладка строится");
+        let ground = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_GROUND")
+            .expect("S_GROUND в раскладке инвентаря");
+        let shelf_before = scene.debug_corpse_shelf_items().len();
+        let armor = ground
+            .items
+            .iter()
+            .find(|item| item.icon.contains("armors/storm"))
+            .expect("броня жертвы стоит на полке трупа");
+        let [left, top, right, bottom] = armor.rect;
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+
+        let held = scene
+            .held_item
+            .as_ref()
+            .expect("вещь с полки трупа встала на курсор");
+        assert!(
+            held.icon.contains("armors/storm"),
+            "на курсоре броня жертвы: {}",
+            held.icon
+        );
+        assert_eq!(scene.debug_money(), before, "кошелёк не тронут");
+        assert_eq!(
+            scene.debug_corpse_shelf_items().len(),
+            shelf_before - 1,
+            "взятая вещь с полки ушла"
         );
     }
 
