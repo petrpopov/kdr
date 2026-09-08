@@ -1,0 +1,73 @@
+# KDR-117 -- лут трупа: use-клик по трупу открывает полку земли, деньги -- в кошелёк.
+#
+# Оригинал (новая разведка диза, спека docs/superpowers/specs/2026-09-08-kdr117-
+# corpse-loot-shelf.md): механики «клик по дропу -- подобрать» НЕТ. ScatteredItem
+# ([ДИЗ 0x40F350]) -- только визуал, курсорная ветка `sub_567540` выходит раньше
+# записи картинки Use, и клик по деньгам на земле уходит в обычный Move. Настоящий
+# путь лута -- use-клик по ТРУПУ: `sub_569380` наполняет EntityUseManager, слот 1
+# (`sub_5683A0`, MakeMoveActivity 0x8FBB) сам ведёт бойца, по прибытии слот 6 зовёт
+# Accept, и визитор `sub_572110` открывает окно `sub_550E90` -- полку земли
+# UsualGround ВОКРУГ ТРУПА (subject формы, `sub_587FB0` this+16) радиусом 2.0
+# (`sub_569660`, 0x40000000; 5.0 из `sub_572110` -- радиус RadiusHeroScroller).
+# Деньги из полки в кошелёк отряда (`sub_52C360`), вещи -- на курсор.
+#
+# Слово владельца: «убил Лора -- деньги на земле, клик по ним не поднимает». Живой
+# сценарий воспроизводится буквально: жертва с деньгами в рюкзаке, смерть, деньги
+# на земле (клик по ним ничего не даёт -- и не должен), клик по трупу, полка,
+# деньги в кошелёк.
+#
+# Карта и вводные -- те же, что у kdr86/kdr100 (china_town, зерно 4242): жертва --
+# второй stormtrooper_2 (спавн даёт ей номер 64; 62 -- постоянный автобус), актёр --
+# свой штурмовик. Клетки -- ОТКРЫТАЯ УЛИЦА 4938 <-> 5030, проверенная KDR-87/KDR-99:
+# у киоска банкомата пик с проекции гекса уходит в крышу z=4, как и у Тролля на его
+# старом месте.
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+# Вступительный диалог карты держит экран: закрываем, пока он не выскочил посреди окна.
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+
+# Чистый старт (кдр83/кдр87): полиция нейтральна, ИИ спит -- никого не рвёт подход.
+sandbox relation player police neutral
+sandbox freeze_ai on
+
+# Актёр -- свой боец с запасом очков хода на подход.
+sandbox spawn stormtrooper_2 4000
+sandbox team stormtrooper_2 player
+sandbox select stormtrooper_2
+sandbox mp 1000 stormtrooper_2
+sandbox teleport stormtrooper_2 4938
+
+# Жертва на соседней клетке 5030, деньги в рюкзаке, смерть. Лут рассыпается
+# +-0.45 вокруг гекса смерти.
+sandbox spawn stormtrooper_2 5030
+sandbox put_backpack 64 money500
+sandbox kill 64
+
+# Деньги ЛЕЖАТ на земле, в кошельке их нет: клик по дропу не поднимает ничего.
+expect ground money(500) count>=1
+expect money == 100
+
+# Фокус камеры на актёре, затем КЛИК ПО ТРУПУ -- полный тракт: луч видит труп на
+# 5030 (запись стёрта, узел остался), кадровая цепь выбирает Use, клик строит
+# подход, полка открывается по прибытии.
+press Space
+wait 30 ticks
+click world 5030
+wait until trace has walk_end within 900 ticks timeout 1000
+expect screen InventoryScreen timeout 300
+
+# Лут смерти -- на полке трупа.
+expect shelf money(500) count>=1
+
+# Забрал: деньги -- в кошелёк отряда (100 стартовых + 500), с полки ушли.
+sandbox take_shelf stormtrooper_2 money(500)
+expect shelf money(500) count==0
+expect money == 600
+
+# Полка пуста: Esc закрывает окно, обычный мир вернулся.
+press Escape
+expect screen game
+dump trace tail 8

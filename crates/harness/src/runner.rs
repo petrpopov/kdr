@@ -1046,6 +1046,29 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 )
             }
         }
+        SandboxCmd::TakeShelf { name, what } => {
+            // ⭐ KDR-117: «забрать» с полки трупа предмет по подстроке описания. Актёр —
+            // названное тело: его чтение полки и есть вход шва, деньги же пополняют
+            // общий кошелёк отряда.
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            let taken = game.debug_take_from_corpse_shelf(number, what);
+            host.tick_frame();
+            if taken {
+                (
+                    true,
+                    format!("`{name}` забрал с полки трупа предмет «{what}»"),
+                )
+            } else {
+                (
+                    false,
+                    "взятие не состоялось: полки трупа нет, предмета с таким описанием \
+                     на ней нет или ввод заперт -- см. stderr"
+                        .to_owned(),
+                )
+            }
+        }
         SandboxCmd::Hack { target } => {
             let Some(number) = host_snapshot_number(game, target) else {
                 return (false, format!("тело под `{target}` не найдено"));
@@ -1111,6 +1134,26 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                         "у тела #{number} (`{name}`) активный предмет — не ствол, или ствол \
                          без магазина (шов счётчик не заводит)"
                     ),
+                )
+            }
+        }
+        SandboxCmd::PutBackpack { name, money } => {
+            // ⭐ KDR-117: деньги В РЮКЗАК названного тела (порт-онли выдача): жертва
+            // уносит их с собой, и смерть рассыпает их на землю рядом с трупом.
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            let put = game.debug_put_in_backpack(
+                number,
+                kdgame::logic::carried::Carried::Money(Some(*money)),
+            );
+            host.tick_frame();
+            if put {
+                (true, format!("`{name}`: деньги({money}) в рюкзаке"))
+            } else {
+                (
+                    false,
+                    "рюкзак полон или тела нет -- деньги не положены".to_owned(),
                 )
             }
         }
@@ -1314,6 +1357,7 @@ fn cond_text(cond: &Cond) -> String {
         Cond::Held(HeldWant::Contains(substring)) => format!("held {substring}"),
         Cond::Ground { substring, .. } => format!("ground {substring} …"),
         Cond::Box { substring, .. } => format!("box {substring} …"),
+        Cond::CorpseShelf { substring, .. } => format!("shelf {substring} …"),
         Cond::Picture { substring, .. } => format!("picture {substring} …"),
         Cond::Scatter { substring, .. } => format!("scatter {substring} …"),
         Cond::GameEnded { raised: false, .. } => "game_ended no".to_owned(),
