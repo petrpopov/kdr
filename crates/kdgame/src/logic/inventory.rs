@@ -145,9 +145,15 @@ pub fn instantiate<'a>(script: &ThingScript, tables: &'a ItemTables) -> Instanti
                 if let Some(equipment) =
                     resolve(&tables.equipment, name, "medikit", &mut unresolved)
                 {
+                    // ⭐ KDR-120: вызов без числа (`medikit(advanced_medikit)` в `set_backpack`)
+                    // садит аптечку ПОЛНОЙ — зарядом записи. [ДИЗ] сам парсер `sub_53D7B0`
+                    // передаёт приёмнику 0 при отсутствии числа, и «полная» аптечка на скрине
+                    // владельца — это ёмкость `charge`-колонки, которой недостающее число
+                    // восполняется; явное число (`medikit(advanced_medikit, 500)`) остаётся как
+                    // есть. `ammo(...)` в шипнутых скриптах всегда с числом — ей фолбэк не нужен.
                     items.push(ItemInstance::Medikit {
                         equipment,
-                        charge: *charge,
+                        charge: charge.or(equipment.charge),
                     });
                 }
             }
@@ -401,6 +407,27 @@ mod tests {
                 effects_visuals: String::new(),
             },
         );
+        // KDR-120: вторая медикитная запись — с НЕнулевой `charge`, как у шипнутого
+        // `advanced_medikit` (45), чтобы падёж «число в вызове не задано» был виден.
+        tables.equipment.insert(
+            "advanced_medikit".to_owned(),
+            EquipmentInfo {
+                common: common("advanced_medikit"),
+                weight: 0.0,
+                min_rank: 0,
+                equipment_type: "medic".to_owned(),
+                hold_type: String::new(),
+                wisdom: None,
+                status: String::new(),
+                mp_to_activate: None,
+                basic_effect: None,
+                charge: Some(45),
+                range: None,
+                basic_effect_type: String::new(),
+                hold_model: String::new(),
+                effects_visuals: String::new(),
+            },
+        );
         tables
     }
 
@@ -436,6 +463,38 @@ mod tests {
                 ItemInstance::Ammo {
                     ammo: tables.ammunition.get("fiery_grenade").unwrap(),
                     count: Some(5),
+                },
+            ]
+        );
+    }
+
+    /// ⭐ KDR-120: вызов `medikit(...)` БЕЗ числа — полный заряд записи, С числом — ровно это
+    /// число.
+    ///
+    /// В `item_sets.txt` рядом живут оба написания: `set_backpack`/`set_medic` дают
+    /// `medikit(advanced_medikit, 500) medikit(advanced_medikit)`. [ДИЗ] парсер `sub_53D7B0`
+    /// при отсутствии числа передаёт приёмнику 0, но в оригинале аптечка из второй записи
+    /// садится в инвентарь ПОЛНОЙ (скрин владельца 07.09): недостающее число восполняется
+    /// `charge`-колонкой записи (у шипнутого `advanced_medikit` это 45 — тот же пул, который
+    /// [`super::treatment::treat`] тратит), а явное число остаётся как есть (500).
+    #[test]
+    fn a_medikit_call_without_a_number_falls_back_to_the_records_full_charge() {
+        let tables = tables();
+        let script =
+            ThingScript::parse("medikit(advanced_medikit, 500) medikit(advanced_medikit)").unwrap();
+        let result = instantiate(&script, &tables);
+        assert!(result.unresolved.is_empty());
+        let advanced = tables.equipment.get("advanced_medikit").unwrap();
+        assert_eq!(
+            result.items,
+            [
+                ItemInstance::Medikit {
+                    equipment: advanced,
+                    charge: Some(500),
+                },
+                ItemInstance::Medikit {
+                    equipment: advanced,
+                    charge: Some(45),
                 },
             ]
         );
