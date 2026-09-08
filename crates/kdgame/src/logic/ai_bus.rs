@@ -125,7 +125,8 @@ pub enum BusState {
     Classify,
     /// `1` `sub_599AB0` -- `sub_515A60(data, 1)`: mark the bus, then hand the turn over.
     Mark,
-    /// `2` `sub_598770` -- put every passenger down on a free cell around the bus.
+    /// `2` `sub_598770` -- put every passenger down on a free cell around the bus; the tail
+    /// writes state `4` (`[ДИЗ 0x598963]`), so the turn ends and the route is NOT marked.
     DropPassengers,
     /// `3` `sub_598B80` -- drive the next leg.
     Drive,
@@ -386,7 +387,12 @@ impl BusNode {
                     if world.drop_passengers() {
                         self.last_act = Some(BusAct::DropPassengers);
                     }
-                    self.state = BusState::Mark;
+                    // `sub_598770`'s tail writes `4`, not `1`: `[ДИЗ 0x598963: mov dword ptr
+                    // [edi + 4], 4]`, then `xor al,al; ret` -- the dispatcher re-enters, the
+                    // EndTurn arm writes `3`, and the turn ends WITHOUT marking the route
+                    // (KDR-38: the port used to fall into `Mark` here, marking it in the same
+                    // tick the passengers land).
+                    self.state = BusState::EndTurn;
                     true
                 }
                 BusState::Drive => self.tick_drive(world),
@@ -534,13 +540,17 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_puts_the_passengers_down_before_marking() {
+    fn a_stop_puts_the_passengers_down_and_ends_the_turn_without_marking() {
         let mut node = BusNode::new();
         let mut world = Bench::new().kind(5, RouteCell::Stop);
         let ticked = node.tick(&mut world, false, true);
         assert_eq!(node.last_act(), Some(BusAct::DropPassengers));
-        assert_eq!(world.marks, 1, "and it still reaches state 1");
+        assert_eq!(
+            world.marks, 0,
+            "state 4 does not reach state 1 in this tick"
+        );
         assert!(ticked.turn_spent);
+        assert_eq!(node.state(), BusState::Drive, "state 4 writes 3");
     }
 
     #[test]
