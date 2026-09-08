@@ -1230,3 +1230,134 @@ fn hands_load_ignores_an_incompatible_caliber_and_falls_to_the_common_path() {
         }),
     );
 }
+
+// -------------------------------------------------------------------------------------------
+// ⭐ KDR-120 (приёмочные, по требованию владельца 08.09): «всё, что заряжается в другие
+// предметы или лечит, — цифра ёмкости и слияние до предела; простые гранаты — по одной, без
+// цифр». Слияние — `sub_5B2F50` из Drop `sub_5B1530`: пачка на пачку ТОГО ЖЕ патрона, предел —
+// `basic_quality` записи (`AmmoInfo::stack_cap`). У ракетных зарядов предел МАЛЕНЬКИЙ
+// (`standart_small_missile` = 3) — краевой случай для частичного слияния.
+// -------------------------------------------------------------------------------------------
+
+/// Две ракеты на пачку с двумя, ёмкость 3: влезает только одна — приёмник 3, курсор 1.
+#[test]
+fn kdr120_a_small_missile_pack_merges_up_to_its_tiny_cap_and_keeps_the_rest() {
+    let table = table();
+    let mut tables = ItemTables::default();
+    tables.ammunition.insert("msl".to_owned(), ammo_with_cap(3));
+    let mut inventory: Inventory<Carried> = Inventory::new();
+    let dest_slot = inventory
+        .insert(
+            Group::KneeLeft,
+            Carried::Ammo {
+                ammo: "msl".to_owned(),
+                count: Some(2),
+            },
+        )
+        .expect("inserted");
+
+    let layout = SlotLayout::build(&table, &[("S_KNEE", 4, None)], &inventory, &[], &tables);
+    let held = Held {
+        item: Carried::Ammo {
+            ammo: "msl".to_owned(),
+            count: Some(2),
+        },
+        from_group: 99,
+        from_slot: 0,
+        footprint: (1, 1),
+        icon: String::new(),
+        grab: (0, 0),
+    };
+    let outcome = drop_into(
+        &layout,
+        &held,
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &taker_ok(),
+        false,
+    );
+    match outcome {
+        DropOutcome::Merged { merge, .. } => {
+            assert!(merge.changed && !merge.consumed, "{merge:?}");
+            assert_eq!((merge.source, merge.dest), (1, 3));
+        }
+        other => panic!("ожидали Merged, получили {other:?}"),
+    }
+    assert_eq!(
+        inventory.slot(dest_slot),
+        Some(&Carried::Ammo {
+            ammo: "msl".to_owned(),
+            count: Some(3)
+        })
+    );
+}
+
+/// Разные патроны не смешиваются: пачка «r» на пачку «x» — не Merged, обычный путь
+/// (своп). Слияние — только одноимённые (`sub_403FE0` над именами `sub_537F80`).
+#[test]
+fn kdr120_different_cartridges_never_merge() {
+    let table = table();
+    let mut tables = ItemTables::default();
+    tables.ammunition.insert("x".to_owned(), ammo_with_cap(30));
+    tables.ammunition.insert("r".to_owned(), ammo_with_cap(30));
+    let mut inventory: Inventory<Carried> = Inventory::new();
+    let dest_slot = inventory
+        .insert(
+            Group::KneeLeft,
+            Carried::Ammo {
+                ammo: "x".to_owned(),
+                count: Some(10),
+            },
+        )
+        .expect("inserted");
+
+    let layout = SlotLayout::build(&table, &[("S_KNEE", 4, None)], &inventory, &[], &tables);
+    let held = Held {
+        item: Carried::Ammo {
+            ammo: "r".to_owned(),
+            count: Some(5),
+        },
+        from_group: 99,
+        from_slot: 0,
+        footprint: (1, 1),
+        icon: String::new(),
+        grab: (0, 0),
+    };
+    let outcome = drop_into(
+        &layout,
+        &held,
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &taker_ok(),
+        false,
+    );
+    assert!(
+        !matches!(outcome, DropOutcome::Merged { .. }),
+        "разные патроны не сливаются: {outcome:?}"
+    );
+    // Не-слияние — это обычный путь `sub_5B1530`: СВОП (`sub_5B1CF0`), вытесненная пачка
+    // «x» уходит на курсор, сброшенная «r» занимает её слот.
+    match outcome {
+        DropOutcome::Swapped { evicted, .. } => {
+            assert_eq!(
+                evicted.item,
+                Carried::Ammo {
+                    ammo: "x".to_owned(),
+                    count: Some(10)
+                },
+                "вытеснена та самая пачка «x»"
+            );
+        }
+        other => panic!("ожидали Swapped, получили {other:?}"),
+    }
+    assert_eq!(
+        inventory.slot(dest_slot),
+        Some(&Carried::Ammo {
+            ammo: "r".to_owned(),
+            count: Some(5)
+        }),
+        "в слоте — сброшенная «r», счётчики не смешаны"
+    );
+}
