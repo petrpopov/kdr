@@ -307,6 +307,28 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             }
             None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
         },
+        // ⭐ KDR-117: полка АКТИВНОГО ОКНА ТРУПА (`UsualGround` вокруг трупа).
+        Cond::CorpseShelf {
+            substring,
+            cmp,
+            value,
+        } => match host.game().map(|game| game.debug_corpse_shelf_items()) {
+            Some(descriptions) => {
+                let count = descriptions
+                    .iter()
+                    .filter(|description| description.contains(substring.as_str()))
+                    .count();
+                if cmp.check(count as i64, i64::from(*value)) {
+                    Verdict::Pass
+                } else {
+                    Verdict::Fail(format!(
+                        "на полке трупа {count} предмет(ов) с {substring:?} (ждём {value:?}); вся \
+                         полка: {descriptions:?}"
+                    ))
+                }
+            }
+            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        },
         // ⭐ KDR-93: НАРИСОВАННЫЙ кадр интерфейса — то, что игрок и видит. Состояние
         // (`ground`/`box`) может быть зелёным при невидимой полке: банкомат china_town
         // показывал пустое окно при лежащих в хранилище деньгах.

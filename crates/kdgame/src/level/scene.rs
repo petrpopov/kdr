@@ -1674,6 +1674,10 @@ pub struct GameScene {
     /// построил подход, слот 2 (`sub_567E20`) ждёт прибытия.
     /// См. [`GameScene::finish_object_use`].
     pending_object_use: Option<PendingObjectUse>,
+    /// ⭐ KDR-117: то же самое для ТРУПА: клик «использовать» по трупу строит подход к его
+    /// клетке, полка земли (`UsualGround`-эквивалент) открывается по прибытии.
+    /// См. [`GameScene::use_corpse_at_cursor`].
+    pending_corpse_use: Option<PendingCorpseUse>,
     /// ⭐ KDR-86: активное окно-хранилище контейнера (`StoreBoxGround2`). См. [`StoreBoxState`].
     storebox: Option<StoreBoxState>,
     /// ⭐ KDR-86: показано ли ПРЯМО СЕЙЧАС окно-хранилище (полка ящика в листе
@@ -1681,6 +1685,10 @@ pub struct GameScene {
     /// АРГУМЕНТОМ: обычный инвентарь по `I` полку ящика не показывает, даже пока
     /// [`Self::storebox`] с остатком жив; закрытие экрана гасит флаг, но не остаток.
     storebox_open: bool,
+    /// ⭐ KDR-117: активное окно полки трупа (`UsualGround`-эквивалент оригинала). Пока
+    /// оно открыто, нижняя полка `S_GROUND` листа персонажа показывает землю вокруг
+    /// ТРУПА, а не вокруг выделенного бойца. См. [`GameScene::open_corpse_shelf`].
+    corpse_shelf: Option<CorpseShelf>,
     /// ⭐ **`R4e`: чья прогулка идёт по этому номеру — то, чем порт заменяет УКАЗАТЕЛЬ `act+68`.**
     ///
     /// `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start` кладёт в `act+68` УКАЗАТЕЛЬ на ходока
@@ -1746,6 +1754,34 @@ struct PendingObjectUse {
     /// (незарегистрированный объект). Подход считается состоявшимся, только если боец
     /// дошёл именно до неё.
     goal_hex: usize,
+}
+
+/// ⭐ KDR-117: отложённая «полка трупа» — близнец [`PendingObjectUse`]: use-клик по
+/// трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна
+/// (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕНТ КЛИКА:
+/// труп никуда не уходит, но окно обязано открыться вокруг ТОГО места, по которому
+/// кликнули, — переводить позицию трупа в гекс на прибытии второй раз значило бы
+/// отвечать на два клика по-разному без причины.
+#[derive(Debug, Clone)]
+struct PendingCorpseUse {
+    /// Индекс идущего бойца в [`GameScene::bodies`] — тот же, что у
+    /// [`ActiveMovement::index`], пока идёт подход.
+    actor: usize,
+    /// Клетка трупа — у оригинала подход ведёт НА неё: запись сущности стёрта
+    /// (`sub_51F590`), клетка проходима, и волна доходит до самого трупа.
+    goal_hex: usize,
+    /// Позиция трупа (узла показа, `sub_546990`) — центр будущей полки.
+    center: [f32; 3],
+}
+
+/// ⭐ KDR-117: активное окно полки трупа — порт-состояние того, что у оригинала живёт
+/// в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли
+/// (`UsualGroundItor`, `sub_569660`) окна трупа центрируется на ТРУПЕ, а не на
+/// выделенном бойце, радиусом 2.0 (`0x40000000` — та же константа, что у Z-полки,
+/// KDR-106; 5.0 из `sub_572110` — радиус `RadiusHeroScroller`, не полки).
+struct CorpseShelf {
+    /// Позиция трупа (узла показа) — центр круга полки.
+    center: [f32; 3],
 }
 
 /// ⭐ KDR-86: активное окно-хранилище — порт синглтона `StoreBoxGround2`
@@ -4790,6 +4826,10 @@ impl GameScene {
             pending_use: None,
             pending_hack: None,
             pending_object_use: None,
+            // ⭐ KDR-117: полки трупа и подхода к нему до первого клика нет — то же
+            // состояние «окно открывать не о чем», что у `trade_with` выше.
+            pending_corpse_use: None,
+            corpse_shelf: None,
             storebox: None,
             storebox_open: false,
             script_move_tickets: BTreeMap::new(),
@@ -7824,6 +7864,26 @@ impl GameScene {
                     base: placement.position,
                 }),
         );
+        // ⭐ KDR-117: труп — такая же цель луча, как живое тело. У оригинала смерть
+        // стирает ЗАПИСЬ сущности (`sub_51F590`), но узел показа остаётся в мире, и
+        // трасса курсора (`sub_5208F0`, маска 0x10000) продолжает в него попадать —
+        // иначе use-клик по трупу (`sub_572110`, полка земли) был бы недостижим.
+        // Порт достраивает кандидатов из дома трупов: ТОЛЬКО осиротевшие (запись
+        // стёрта — у не-осиротевших, как у техники, живой кандидат уже стоит выше с
+        // тем же номером и позицией), и только пока номер НЕ живёт снова — иначе пик
+        // по трупу засчитался бы новому жильцу номера (у оригинала оба узла
+        // кликабельны по отдельности; расхождение записано в backlog).
+        scratch.extend(
+            self.corpses
+                .iter()
+                .filter(|corpse| corpse.display().orphaned)
+                .filter(|corpse| self.try_body(corpse.was_number()).is_none())
+                .filter(|corpse| Some(corpse.was_number()) != camera_body)
+                .map(|corpse| BodyCandidate {
+                    id: corpse.was_number() as u32,
+                    base: corpse.display().position,
+                }),
+        );
         self.pick_body_scratch = scratch;
         self.cursor_pick = Some(pick::pick_ray_world(
             origin,
@@ -7848,6 +7908,13 @@ impl GameScene {
             Some(Pick::Body { id, .. }) => {
                 let index = id as usize;
                 let is_selected = self.selected == Some(index);
+                // ⭐ KDR-117: `try_body` == None — это ТРУП (запись сущности стёрта
+                // смертью, `sub_51F590`, а луч по-прежнему в него попадает —
+                // [`Self::update_cursor_pick`]). Ответ цепи для такой цели —
+                // `TargetSide::Other`, то есть `side_manager(Other)` = `Use`: у
+                // оригинала наведение на чужую (не свою, не враждебную) сущность даёт
+                // ровно `UseCursorMgr` (`0x573570`: `4*(side==4)+1`), и труп — та же
+                // развилка. Никакой отдельной «трупной» ветки курсору не нужно.
                 let side = self
                     .try_body(index)
                     .map(|placement| squad::side_of(&placement.team))
@@ -7915,15 +7982,6 @@ impl GameScene {
             // «UI-подсветка/курсор» as its consumer. Recorded in `KNOWN_DIVERGENCES.md`.
             Some(Pick::Hex { hex, .. }) => match self.usable_object_on_hex(hex) {
                 Some(_) => CursorTarget::Named { walkable: false },
-                // ⭐ KDR-117: дроп на гексе -- тот же именованный объект оригинала
-                // (`ScatteredItem`, конструктор `[ДИЗ 0x40F350]` регистрирует имя+позицию в
-                // контейнер сцены), та же развилка курсора «нет сущности, именованный объект
-                // → `Move`/`Use` по `sub_5239C0`». Порт отвечает гексом -- тем же V2-приёмом,
-                // каким KDR-79 довёл до курсора двери; предикт `sub_5239C0` не расшифрован
-                // (лид аудита курсоров), расхождение записано.
-                None if self.ground_drop_on_hex(hex).is_some() => {
-                    CursorTarget::Named { walkable: false }
-                }
                 None => CursorTarget::Hex,
             },
             Some(Pick::Miss { .. }) | None => CursorTarget::Nothing,
@@ -7964,104 +8022,6 @@ impl GameScene {
                 .then(|| name.to_owned());
         }
         self.level_objects.usable_on_hex(x as i32, y as i32)
-    }
-
-    /// ⭐ KDR-117: запись реестра дропа ([`Self::world_drops`]), рассыпанная НА гексе `hex` —
-    /// первая в порядке реестра. Позиция записи — рассеянное место, где модель реально лежит
-    /// (`sub_546160`), и переводится в гекс тем же `Grid::world_to_hex`, каким оригинал
-    /// переводит позицию узла показа (`[ДИЗ 0x58236F]` `sub_546900` -> `sub_40E9F0`). Это
-    /// курсорная половина того же вопроса, что клик (`Self::take_ground_drop_at_cursor`);
-    /// курсор и клик отвечают про одну точку одинаково — иначе повторился бы разлад
-    /// менеджера и действия из `recon-cursor-managers.md` §6 п.8.
-    ///
-    /// Порядок с [`Self::usable_object_on_hex`] фиксирован: объект карты первым, дроп
-    /// вторым — тем же порядком кликается и клик ([`Self::handle_tactical_click`]).
-    fn ground_drop_on_hex(&self, hex: usize) -> Option<usize> {
-        let grid = self.grid.as_ref()?;
-        self.world_drops.iter().find_map(|(entry, ground)| {
-            (grid.world_to_hex(ground.position[0], ground.position[1]) == Some(hex))
-                .then_some(entry)
-        })
-    }
-
-    /// ⭐ KDR-117: третья попытка ветки `Use` клика — поднять дроп с гекса курсора. У
-    /// оригинала клик по дропу — use-деятельность над именованным объектом
-    /// (`sub_56C0F0(actor, name)` + `sub_56AE20`, `docs/audit/m8/recon-cursor-managers.md`
-    /// §4): дойти и взять. Порт берёт сразу, если дроп в радиусе полки пола 2.0
-    /// ([`Self::within_ground_shelf_radius`] — тот же предикт `UsualGround`, KDR-106);
-    /// подход издалека — записанный долг (спека KDR-117, «Чего НЕ делаем»).
-    ///
-    /// Хвост подъёма — хвост [`Self::take_from_ground`] без ветки ящика: деньги в кошелёк
-    /// отряда (`sub_52C360`, `TakeOutcome::Money`), вещь на курсор. `from_group`/`from_slot`
-    /// = 0: раскладки, из которой полка берёт индексы, у мирового клика нет — прецедент,
-    /// где источник сброса различает только землю, — хвост `WeaponLoad` в
-    /// [`Self::handle_drop`].
-    fn take_ground_drop_at_cursor(&mut self) -> bool {
-        // P1-17: тот же гейт, что у остальных веток клика.
-        if self.player_input_locked() {
-            return false;
-        }
-        self.refresh_cursor_pick_if_dirty();
-        let Some(hex) = self.cursor_pick.and_then(|pick| pick.hex()) else {
-            return false;
-        };
-        let Some(entry) = self.ground_drop_on_hex(hex) else {
-            return false;
-        };
-        let Some(index) = self.selected else {
-            eprintln!(
-                "kdr level {}: nobody is selected to pick up the drop on hex {hex}",
-                self.level_name
-            );
-            return false;
-        };
-        let Some(placement) = self.try_body(index) else {
-            return false;
-        };
-        let Some(ground) = self.world_drops.get(entry) else {
-            return false;
-        };
-        // Радиус полки: тот же предикт, по которому полка пола решает, что «под ногами»
-        // (KDR-106). Издалека не берём -- оригинал подошёл бы; долг записан.
-        let standing =
-            crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
-        let center = self.standing_hex_center(standing);
-        if !Self::within_ground_shelf_radius(center, ground.position) {
-            eprintln!(
-                "kdr level {}: body #{index}: the drop on hex {hex} is out of the 2.0 reach \
-                 -- the original would walk up to it (KDR-117 debt)",
-                self.level_name
-            );
-            self.post_message("слишком далеко, чтобы взять");
-            return false;
-        }
-        match ground.item.clone() {
-            carried::Carried::Money(Some(amount)) => {
-                self.world_drops.take(entry);
-                let before = self.purse.amount();
-                self.purse.set(before.saturating_add(amount));
-                self.post_message(format!("подобрано {amount} монет"));
-                true
-            }
-            item => {
-                let item_tables = self.item_tables.clone();
-                let held = crate::logic::slot_drag::Held {
-                    footprint: crate::logic::slots::footprint(&item, &item_tables)
-                        .unwrap_or((1, 1)),
-                    icon: crate::logic::slot_view::icon_path(&item, &item_tables)
-                        .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned()),
-                    item,
-                    from_group: 0,
-                    from_slot: 0,
-                    grab: (0, 0),
-                };
-                self.world_drops.take(entry);
-                let icon = held.icon.clone();
-                self.held_item = Some(held);
-                self.post_message(format!("поднято с земли: {icon}"));
-                true
-            }
-        }
     }
 
     /// P1-17: **the original's one gate on player input** -- `GameFormImp::tick`, `sub_569F30`,
@@ -9360,6 +9320,20 @@ impl GameScene {
                     .map(|(index, item)| (index, item.clone()))
                     .collect();
             }
+        }
+        // ⭐ KDR-117: пока открыто окно полки ТРУПА (`sub_572110` -> `sub_550E90`,
+        // `UsualGround` окна центрирован на subject формы -- труп, `sub_587FB0`
+        // `this+16`), нижняя полка -- ЗЕМЛЯ ВОКРУГ ТРУПА. Радиус -- тот же предикт
+        // [`Self::within_ground_shelf_radius`] (2.0, `sub_569660` `0x40000000`), что у
+        // Z-полки: отличается только ЦЕНТР. Индексы -- настоящие записи реестра.
+        if let Some(shelf) = &self.corpse_shelf {
+            let center = shelf.center;
+            return self
+                .world_drops
+                .iter()
+                .filter(|(_, ground)| Self::within_ground_shelf_radius(center, ground.position))
+                .map(|(entry, ground)| (entry, ground.item.clone()))
+                .collect();
         }
         let standing =
             crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
@@ -12940,6 +12914,25 @@ impl GameScene {
             }
             return;
         }
+        // ⭐ KDR-117: активна полка ТРУПА (`UsualGround` окна `sub_572110`) -- запись
+        // реестра освобождается, деньги уходят в кошелёк отряда (`sub_52C360`), вещь
+        // встаёт на курсор. У оригинала `GroundBin` окна — DragDrop-стратегия, и деньги
+        // (kind 64) на курсоре не ходят нигде.
+        if self.corpse_shelf.is_some() {
+            self.take_corpse_shelf_item(entry, ground_item);
+            return;
+        }
+        // ⭐ KDR-117: деньги с ПОЛА тоже не ходят на курсор — «kind 64 не ходит на
+        // курсоре нигде»: полка ящика и полка трупа платят в кошелёк (`sub_52C360`),
+        // ветка пола замыкает тройку. Сценарий владельца (скрин 2026-09-08): деньги
+        // на нижней полке листа персонажа кликом не брались.
+        if let carried::Carried::Money(Some(amount)) = ground_item {
+            self.world_drops.take(entry);
+            let before = self.purse.amount();
+            self.purse.set(before.saturating_add(amount));
+            self.post_message(format!("подобрано {amount} монет"));
+            return;
+        }
         let held = crate::logic::slot_drag::Held {
             item: ground_item,
             from_group: group,
@@ -12952,6 +12945,56 @@ impl GameScene {
         let icon = held.icon.clone();
         self.held_item = Some(held);
         self.post_message(format!("поднято с земли: {icon}"));
+    }
+
+    /// ⭐ KDR-117: хвост взятия с полки трупа — общий для клика по слоту `S_GROUND`
+    /// ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]).
+    /// Деньги (kind 64) в кошелёк отряда — `sub_52C360`, тот же исход, что у денег со
+    /// слотов и полки ящика; вещь — на курсор (у мирового взятия нет раскладки-источника,
+    /// `from_group`/`from_slot` = 0 — прецедент `WeaponLoad` в [`Self::handle_drop`]).
+    fn take_corpse_shelf_item(&mut self, entry: usize, ground_item: carried::Carried) {
+        if let carried::Carried::Money(Some(amount)) = ground_item {
+            self.world_drops.take(entry);
+            let before = self.purse.amount();
+            self.purse.set(before.saturating_add(amount));
+            self.post_message(format!("подобрано {amount} монет"));
+            return;
+        }
+        let item_tables = self.item_tables.clone();
+        let held = crate::logic::slot_drag::Held {
+            footprint: crate::logic::slots::footprint(&ground_item, &item_tables).unwrap_or((1, 1)),
+            icon: crate::logic::slot_view::icon_path(&ground_item, &item_tables)
+                .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned()),
+            item: ground_item,
+            from_group: 0,
+            from_slot: 0,
+            grab: (0, 0),
+        };
+        self.world_drops.take(entry);
+        let icon = held.icon.clone();
+        self.held_item = Some(held);
+        self.post_message(format!("поднято с земли: {icon}"));
+    }
+
+    /// ⭐ KDR-117 test/capture seam: «забрать» с полки трупа предмет, чьё описание
+    /// содержит `what`, — тот же хвост [`Self::take_corpse_shelf_item`], каким идёт
+    /// настоящий клик по слоту. Двойник [`Self::debug_take_from_box`] для харнесса
+    /// (`sandbox take_shelf <имя> <подстрока>`); полка трупа читается у тела `index`
+    /// (источник признака «полка открыта» — [`Self::corpse_shelf`], не боец).
+    #[doc(hidden)]
+    pub fn debug_take_from_corpse_shelf(&mut self, index: usize, what: &str) -> bool {
+        let Some(placement) = self.try_body(index) else {
+            return false;
+        };
+        let Some((entry, item)) = self
+            .ground_entries_under(placement)
+            .into_iter()
+            .find(|(_, item)| carried_description(item).contains(what))
+        else {
+            return false;
+        };
+        self.take_corpse_shelf_item(entry, item);
+        true
     }
 
     /// ⭐ KDR-86: забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая
@@ -13136,6 +13179,10 @@ impl GameScene {
         // исчезает от закрытия окна, повторное вскрытие его снова покажет.
         if state != GameScreenState::Inventory {
             self.storebox_open = false;
+            // ⭐ KDR-117: полка трупа гасится вместе с её экраном -- тем же правилом,
+            // каким KDR-86 гасит полку ящика (`UsualGround` окна живёт, пока открыта
+            // его форма, `sub_550E90`).
+            self.corpse_shelf = None;
         }
         // ⭐ Блок F: вместе с раскладкой умирает и «интерес» — он адресует предмет ПАРОЙ
         // `(группа, номер)` внутри неё, и та пара после перестройки означала бы другой предмет.
@@ -13373,13 +13420,12 @@ impl GameScene {
                 // а `sub_5AFC70` (слот 2 у `TraderEntity`) отвечает за ТЕЛО, до которого объектный
                 // менеджер вообще не доходит.
                 //
-                // ⭐ KDR-117: третьей попыткой идёт ДРОП на гексе курсора — у оригинала это
-                // та же use-деятельность над именованным объектом
-                // (`sub_56C0F0(actor, name)` + `sub_56AE20`, аудит курсоров §4), просто
-                // объект — `ScatteredItem` с пола. Порт берёт в радиусе полки (2.0);
-                // подход издалека — долг KDR-117 (спека, «Чего НЕ делаем»).
+                // ⭐ KDR-117: третьей попыткой идёт ТРУП: записи в реестре у него нет
+                // (`sub_51F590`), поэтому первые две попытки его не видят, а у оригинала
+                // клик по нему ведёт в тот же `EntityUseManager` (`sub_56BE00` +
+                // `sub_56AE20`) — визитор `sub_572110` открывает полку земли.
                 if !self.start_use_approach_at_cursor() && !self.use_object_at_cursor() {
-                    self.take_ground_drop_at_cursor();
+                    self.use_corpse_at_cursor();
                 }
             }
             CursorManager::Attack => {
@@ -14406,6 +14452,26 @@ impl GameScene {
                     "kdr level {}: the object use at hex {} did not land -- the actor never \
                      reached the goal, slot 2 (sub_567E20) never ran, nothing opens",
                     self.level_name, pending.goal_hex
+                );
+            }
+        }
+        // ⭐ KDR-117: то же место для полки трупа: `sub_56AE20` состояние `2` -> слот 6
+        // (`sub_56FD70`) -> `Accept` -> визитор `sub_572110`. Дошёл до клетки трупа --
+        // окно открыто; не дошёл (подход прервали, KDR-83) -- тихая отмена, один клик
+        // даёт ровно одну попытку.
+        if self
+            .pending_corpse_use
+            .as_ref()
+            .is_some_and(|pending| pending.actor == index)
+        {
+            let pending = self.pending_corpse_use.take().expect("checked above");
+            if self.try_body(pending.actor).map(|body| body.hex) == Some(pending.goal_hex) {
+                self.open_corpse_shelf(pending.center);
+            } else {
+                eprintln!(
+                    "kdr level {}: body #{} stopped short of corpse hex {} -- the approach \
+                     was interrupted, Accept never runs, nothing opens (sub_570460)",
+                    self.level_name, pending.actor, pending.goal_hex
                 );
             }
         }
@@ -20418,6 +20484,152 @@ impl GameScene {
         landed
     }
 
+    /// ⭐ **KDR-117: третья попытка ветки `Use` — ТРУП.** У оригинала клик по трупу —
+    /// тот же use-тракт, что клик по торговцу: `sub_569380` → `sub_56BE00` наполняет
+    /// `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0`
+    /// (`MakeMoveActivity 0x8FBB` — боец ИДЁТ САМ), по прибытии слот 6 (`sub_56FD70`)
+    /// зовёт `Accept`, и визитор `sub_572110` открывает окно `sub_550E90` — полку земли
+    /// `UsualGround` вокруг ЦЕЛИ (`sub_587FB0` кладёт её в `ShopFormImp+16`) с
+    /// `GroundBin`. Записи сущности у трупа нет (`sub_51F590`), поэтому тела и объекта
+    /// первые две попытки не находят — труп разрешается здесь, по дому показа.
+    ///
+    /// Гейты, в порядке оригинала:
+    /// * **бой** → отказ `gf_cant_trade` (у визитора тот же ключ стоит на враждебности
+    ///   `sub_5767A0`; разведка владельца — «в бою лут не взять» — садится на ту же
+    ///   строку порта);
+    /// * клетка трупа недостижима волной → `gf_out_of_rng`, тот же отказ, что у
+    ///   объектного подхода (`sub_55CB60`/`sub_5663A0`). Клетка трупа ПРОХОДИМА
+    ///   (запись стёрта), поэтому у оригинала подход ведёт прямо НА неё — и порт
+    ///   тоже: цель подхода = гекс трупа, а не соседняя клетка, как у занятых объектов
+    ///   ([`Self::object_use_goal`]).
+    ///
+    /// Клик съеден всегда, когда под курсором труп: дальше решает прибытие
+    /// ([`Self::pending_corpse_use`]) или открытие на месте (пустой маршрут).
+    fn use_corpse_at_cursor(&mut self) -> bool {
+        // P1-17: тот же гейт, что у остальных веток клика.
+        if self.player_input_locked() {
+            return false;
+        }
+        self.refresh_cursor_pick_if_dirty();
+        let Some(id) = self.cursor_pick.and_then(|pick| pick.body()) else {
+            return false;
+        };
+        let Ok(number) = usize::try_from(id) else {
+            return false;
+        };
+        // Живое тело с этим номером уже разобрано первой попыткой; труп — номер БЕЗ
+        // записи, но С домом показа. Не-осиротевшие трупы (техника) живы в реестре и
+        // сюда не доходят.
+        if self.try_body(number).is_some() {
+            return false;
+        }
+        let Some(corpse) = self.corpses.of_number(number).last() else {
+            return false;
+        };
+        if !corpse.display().orphaned {
+            return false;
+        }
+        let center = corpse.display().position;
+        // Гейт боя: у оригинала окно не открывается вовсе, отказ печатает визитор.
+        if self.combat_mode {
+            self.post_str_res("gf_cant_trade");
+            return true;
+        }
+        let Some(actor) = self.selected else {
+            eprintln!(
+                "kdr level {}: nobody is selected to use the corpse #{number}",
+                self.level_name
+            );
+            return false;
+        };
+        let Some(actor_hex) = self.try_body(actor).map(|body| body.hex) else {
+            return false;
+        };
+        let Some(goal) = self.corpse_hex(center) else {
+            eprintln!(
+                "kdr level {}: corpse #{number} lies off the grid at {center:?} -- nowhere \
+                 to approach",
+                self.level_name
+            );
+            return true;
+        };
+        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+            let occupancy = self.occupancy_by_hex();
+            let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+            field.path_to(sealed, goal)
+        });
+        let Some(route) = route else {
+            eprintln!(
+                "kdr level {}: corpse #{number} at hex {goal} is unreachable from hex \
+                 {actor_hex} -- sub_55CB60 refuses, gf_out_of_rng",
+                self.level_name
+            );
+            self.post_str_res("gf_out_of_rng");
+            return true;
+        };
+        if route.is_empty() {
+            // Боец уже на клетке трупа: слот 6 срабатывает сразу, полка открывается
+            // самим кликом.
+            self.open_corpse_shelf(center);
+            return true;
+        }
+        if self.start_move_along(actor, &route, activity::MASK_MOVE_PLAYER) {
+            eprintln!(
+                "kdr level {}: body #{actor} walks {} hexes to corpse #{number} (hex {goal}) \
+                 -- the ground shelf opens on arrival (sub_5683A0 -> sub_572110)",
+                self.level_name,
+                route.len()
+            );
+            self.pending_corpse_use = Some(PendingCorpseUse {
+                actor,
+                goal_hex: goal,
+                center,
+            });
+        }
+        // Клик съеден в любом случае: под курсором труп, дальше решает прибытие.
+        true
+    }
+
+    /// ⭐ KDR-117: клетка трупа — тот же перевод позиции узла показа в гекс, каким
+    /// оригинал считает гекс выпадения лута (`sub_546900` -> `sub_40E9F0`); порт-эквивалент
+    /// пары — [`crate::logic::hex::world_to_hex_coords`] + [`Grid::index`].
+    #[must_use]
+    fn corpse_hex(&self, center: [f32; 3]) -> Option<usize> {
+        let (gx, gy) = crate::logic::hex::world_to_hex_coords(center[0], center[1]);
+        let grid = self.grid.as_ref()?;
+        grid.index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
+    }
+
+    /// ⭐ KDR-117: открыть полку трупа — порт-образ `sub_572110` → `sub_550E90`: тот же
+    /// открыватель листа персонажа, что у KDR-86 ([`Self::open_storebox_window`]), но
+    /// нижняя полка — [`Self::corpse_shelf`] (центр = труп), а не [`Self::storebox`].
+    fn open_corpse_shelf(&mut self, center: [f32; 3]) {
+        self.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        // Обе полки кормят ОДНУ нижнюю строку `S_GROUND`: у оригинала активна та,
+        // чья форма открыта последней (`StoreBoxGround2`/`UsualGround` передаются
+        // открывателю аргументом), так что одновременно показываться они не могут.
+        self.storebox_open = false;
+        self.corpse_shelf = Some(CorpseShelf { center });
+        let items = self
+            .corpse_shelf
+            .as_ref()
+            .map(|shelf| {
+                self.world_drops
+                    .iter()
+                    .filter(|(_, ground)| {
+                        Self::within_ground_shelf_radius(shelf.center, ground.position)
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+        self.note_trace(
+            "corpse_shelf_open",
+            None,
+            None,
+            format!("center={center:?} items={items}"),
+        );
+    }
+
     /// Кандидаты-клетки подхода к объекту и минимум волны по ним ≙ `sub_568640`'s вход:
     /// вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции --
     /// `sub_55C9E0` («первый строго меньший», скан в порядке вектора); ни одной
@@ -20774,6 +20986,9 @@ impl GameScene {
     fn open_storebox_window(&mut self, name: &str) {
         self.open_screen(crate::logic::screens::GameScreenState::Inventory);
         self.storebox_open = true;
+        // ⭐ KDR-117: обе полки кормят одну нижнюю строку `S_GROUND` -- одновременно
+        // активна одна (см. [`Self::open_corpse_shelf`]).
+        self.corpse_shelf = None;
         let items = self.storebox.as_ref().map_or(0, |state| state.items.len());
         self.note_trace(
             "storebox_open",
@@ -24122,6 +24337,65 @@ impl GameScene {
             .iter()
             .map(|(_, ground)| carried_description(&ground.item))
             .collect()
+    }
+
+    /// ⭐ KDR-117 test/capture seam: закрепить курсор над ТРУПОМ, лежащим под прежним
+    /// номером `number` — зеркало [`Self::debug_set_cursor_body`] для `Pick::Body` по
+    /// трупу: `(id = was_number, точка = позиция показа)` из дома трупов. Пиннинг
+    /// заменяет луч камеры, которого у теста нет; настоящий луч по трупу гоняет
+    /// харнесс-сценарий (`click world <гекс смерти>`). `None` — трупов под номером нет.
+    #[doc(hidden)]
+    pub fn debug_set_cursor_corpse(&mut self, number: usize) -> Option<[f32; 3]> {
+        let point = self.corpses.of_number(number).last()?.display().position;
+        self.cursor_pick_dirty = false;
+        self.cursor_pick = Some(Pick::Body {
+            id: number as u32,
+            point,
+            distance: 0.0,
+        });
+        Some(point)
+    }
+
+    /// ⭐ KDR-117 test/capture seam: поднести предмет В РЮКЗАК живого тела — порт-онли
+    /// выдача для проверок лута, тот же [`crate::logic::death::Inventory::insert`],
+    /// каким `[ПСК sub_516F50]` кладёт вещи скрипты. Прецедент —
+    /// [`Self::debug_give_set_to`]; деньги жертвы иначе в склад не положить
+    /// (наборы `item_sets.txt` деньги ведут в кошелёк отряда, а не в слот).
+    /// `false` — тела нет или рюкзак полон.
+    #[doc(hidden)]
+    pub fn debug_put_in_backpack(&mut self, number: usize, item: carried::Carried) -> bool {
+        let Some(placement) = self.try_body_mut(number) else {
+            return false;
+        };
+        placement
+            .inventory
+            .insert(crate::logic::death::Group::Backpack, item)
+            .is_ok()
+    }
+
+    /// ⭐ KDR-117 test/capture seam: описания предметов на ПОЛКЕ ТРУПА — те же имена,
+    /// что у [`Self::debug_ground_descriptions`], для проверок и условия харнесса.
+    /// Пусто без открытого окна: полку показывает только [`Self::corpse_shelf`], как у
+    /// оригинала — `UsualGround` окна живёт, пока открыта его форма (`sub_550E90`).
+    #[must_use]
+    pub fn debug_corpse_shelf_items(&self) -> Vec<String> {
+        let Some(shelf) = &self.corpse_shelf else {
+            return Vec::new();
+        };
+        self.world_drops
+            .iter()
+            .filter(|(_, ground)| Self::within_ground_shelf_radius(shelf.center, ground.position))
+            .map(|(_, ground)| carried_description(&ground.item))
+            .collect()
+    }
+
+    /// ⭐ KDR-117 test/capture seam: отложенный подход к трупу — `(боец, клетка трупа)`,
+    /// по образцу [`Self::debug_pending_object_use`]. `None`, пока подход не идёт.
+    #[must_use]
+    pub fn debug_pending_corpse_use(&self) -> Option<(usize, usize)> {
+        self.pending_corpse_use
+            .as_ref()
+            .map(|pending| (pending.actor, pending.goal_hex))
     }
 
     /// ⭐ KDR-86 test/capture seam: описания предметов НА ПОЛКЕ активного окна-хранилища
@@ -54117,14 +54391,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ **KDR-117, КРАСНЫЙ до правки: дроп на гексе даёт курсор `Use`.** У оригинала дроп
-    /// — именованный объект (`ScatteredItem`, `[ДИЗ 0x40F350]`), и развилка курсора «нет
-    /// сущности, именованный объект → `Move` или `Use`» (`sub_5239C0`, док
-    /// `logic/cursor_manager.rs`) обязана его видеть. Порт отвечает с другого конца — тем же
-    /// V2-приёмом, каким KDR-79 довёл до курсора двери: гекс → лежащий на нём дроп. До правки
-    /// гекс с дропом читается plain ground и менеджер остаётся `Move`.
+    /// ⭐ **KDR-117 (переписано новой разведкой диза): дроп на гексе НЕ даёт курсор `Use`.**
+    /// `ScatteredItem` (`[ДИЗ 0x40F350]`) — только визуал: в реестре имён его нет, и
+    /// курсорная половина теста `UseCursorMgr` (`sub_567540`, ветка `sub_522080`)
+    /// возвращается раньше записи картинки. Курсор над дропом — обычный `Move`.
+    /// Красный до правки: прежний фикc KDR-117 отвечал `CursorTarget::Named` (= `Use`)
+    /// на гекс с дропом.
     #[test]
-    fn a_drop_on_a_hex_offers_the_use_cursor() {
+    fn a_drop_on_a_hex_reads_as_plain_ground() {
         let Some(mut scene) = real_level("china_town") else {
             return;
         };
@@ -54142,20 +54416,22 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
         assert_eq!(
             manager,
-            crate::logic::cursor_manager::CursorManager::Use,
-            "дроп на гексе -- именованный объект под курсором, а не plain ground"
+            crate::logic::cursor_manager::CursorManager::Move,
+            "дроп без имени в реестре объектов -- plain ground, курсор Move \
+             (sub_567540 выходит раньше записи картинки Use)"
         );
-        // Курсор поменян СПОСОБОМ гекса, запись дропа при этом не тронута.
+        // Курсор ничего не подобрал: запись дропа на месте.
         assert!(scene.debug_world_drops().get(entry).is_some());
     }
 
-    /// ⭐ **KDR-117, КРАСНЫЙ до правки: ЛКМ по деньгам на земле -- в кошелёк отряда**
-    /// (`sub_52C360` в хвостах DragDrop-стратегий `[0x5B2A80/0x5B2AD0/0x5B2B50]`, тот же
-    /// исход, что у полки; сам клик -- `sub_56C0F0(actor, name)` + use-деятельность).
-    /// До правки клик по гексу с деньгами разрешается в `Move` -- боец идёт, кошелёк пуст,
-    /// деньги лежат.
+    /// ⭐ **KDR-117 (переписано новой разведкой диза): ЛКМ по деньгам на земле НЕ
+    /// поднимает их.** Механики «клик по дропу — подобрать» в оригинале нет
+    /// (`sub_56C0F0` — `ObjectUseManager::set_target` для скриптовых объектов, не
+    /// подбор; курсор над дропом `Move` — `sub_567540`). Клик уходит в `Move`.
+    /// Красный до правки: прежний фикс KDR-117 брал деньги в радиусе 2.0 от
+    /// выделенного бойца (`take_ground_drop_at_cursor`) и клал их в кошелёк.
     #[test]
-    fn a_click_on_dropped_money_pays_it_into_the_purse() {
+    fn a_click_on_dropped_money_leaves_it_on_the_ground() {
         let Some(mut scene) = real_level("china_town") else {
             return;
         };
@@ -54189,26 +54465,27 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
         assert_eq!(
             manager,
-            crate::logic::cursor_manager::CursorManager::Use,
-            "клик идёт тем менеджером, который выбрал кадр"
+            crate::logic::cursor_manager::CursorManager::Move,
+            "клик идёт тем менеджером, который выбрал кадр -- над дропом это Move"
         );
         scene.debug_tactical_click();
 
         assert_eq!(
             scene.debug_money(),
-            before + 500,
-            "деньги с земли -- в кошелёк отряда, как у полки (sub_52C360)"
+            before,
+            "клик по дропу кошелёк не трогает: подбора с земли кликом в оригинале нет"
         );
         assert!(
-            scene.debug_world_drops().get(entry).is_none(),
-            "поднятая запись ушла из реестра"
+            scene.debug_world_drops().get(entry).is_some(),
+            "деньги так и лежат на земле"
         );
+        assert!(scene.held_item.is_none(), "и на курсор не встают");
     }
 
-    /// ⭐ **KDR-117, КРАСНЫЙ до правки: ЛКМ по ВЕЩИ на земле -- на курсор** (тот же хвост
-    /// полки, KDR-86: вещь с пола идёт на курсор, деньги -- нет).
+    /// ⭐ **KDR-117 (переписано новой разведкой диза): ЛКМ по ВЕЩИ на земле тоже ничего
+    /// не поднимает** — курсор `Move`, вещь лежит, курсора-предмета нет.
     #[test]
-    fn a_click_on_a_dropped_item_puts_it_on_the_cursor() {
+    fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
         let Some(mut scene) = real_level("china_town") else {
             return;
         };
@@ -54242,18 +54519,374 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
         assert_eq!(
             manager,
+            crate::logic::cursor_manager::CursorManager::Move,
+            "клик идёт тем менеджером, который выбрал кадр -- над дропом это Move"
+        );
+        scene.debug_tactical_click();
+
+        assert!(
+            scene.held_item.is_none(),
+            "вещь с земли кликом не поднимается: механики подбора кликом нет"
+        );
+        assert!(
+            scene.debug_world_drops().get(entry).is_some(),
+            "поднятая запись -- а точнее НЕподнятая -- на месте"
+        );
+    }
+
+    // ⭐ KDR-117, вторая половина (новая разведка диза): НАСТОЯЩИЙ путь лута с земли —
+    // use-клик по ТРУПУ. У оригинала клик наполняет `EntityUseManager` (`sub_569380` →
+    // `sub_56AE20`), боец сам подходит слотом 1 (`sub_5683A0`, `MakeMoveActivity
+    // 0x8FBB`), по прибытии слот 6 (`sub_56FD70`) зовёт `Accept` — и визитор
+    // `sub_572110` открывает окно `sub_550E90`: полка земли `UsualGround` вокруг ЦЕЛИ
+    // (subject формы `sub_587FB0` `this+16`), радиус полки 2.0 (`sub_569660`,
+    // `0x40000000`; 5.0 из `sub_572110` — радиус `RadiusHeroScroller`, не полки).
+    // В бою визитор отказывает (`gf_cant_trade`). Деньги из полки — в кошелёк
+    // (`sub_52C360`), вещи — на курсор.
+
+    /// Жертва с деньгами в рюкзаке на соседней клетке, умирает по-настоящему
+    /// (`debug_kill_body` → `retire_dead_body` → `die_over_hex`): лут рассыпается
+    /// ±0.45 вокруг гекса смерти, как у владельца («убил Лора — деньги на земле»).
+    /// Никакой раскладки дропа руками. Возвращает `(номер жертвы, гекс смерти)`.
+    ///
+    /// Сосед выбирается ДОСТИЖИМЫМ с клетки бойца (дистанция волны 1): первые по
+    /// индексам соседи уличных клеток бывают «киосками» вроде 2745 — клетками,
+    /// запертыми со всех шести рёбер, откуда волна не выходит вовсе.
+    fn a_dead_victim_with_money_beside(scene: &mut GameScene, killer_hex: usize) -> (usize, usize) {
+        let sealed = scene
+            .sealed_grid
+            .as_ref()
+            .expect("china_town несёт сетку")
+            .clone();
+        let (x, y) = sealed.coords(killer_hex).expect("боец в сетке");
+        let occupancy = scene.occupancy_by_hex();
+        let field = PassField::compute(&sealed, killer_hex, occupant_lookup(&occupancy));
+        let victim_hex = (0..6)
+            .filter_map(|d| hex::neighbour(x, y, d).and_then(|(nx, ny)| sealed.index(nx, ny)))
+            .find(|&candidate| field.distance(candidate) == Some(1))
+            .expect("у клетки бойца есть достижимый сосед в сетке");
+        let victim = scene.debug_spawn_at("stormtrooper_2", victim_hex);
+        assert_ne!(victim, 0, "жертва заспавнилась");
+        assert!(
+            scene.debug_put_in_backpack(victim, crate::logic::carried::Carried::Money(Some(500)),),
+            "деньги легли в рюкзак жертвы"
+        );
+        scene.debug_kill_body(victim, None);
+        (victim, victim_hex)
+    }
+
+    /// ⭐ **KDR-117, курсорная половина: над трупом порт обязан предлагать `Use`.**
+    /// У оригинала труп — сущность под лучом (запись стёрта `sub_51F590`, узел
+    /// показа остаётся), и цепь отвечает за чужую сущность `side_manager(Other)` =
+    /// `Use` (`0x573570`), картинка `CanUse`. Красная половина «луч ДОЛЖЕН попадать
+    /// в труп» здесь не мерится (пиннинг его заменяет) — её гоняет харнесс-клик
+    /// `click world` по настоящему пикингу; до правки трупа не было ни в луче, ни в
+    /// цепи вовсе.
+    #[test]
+    fn a_corpse_offers_the_use_cursor() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+        let (victim, _) = a_dead_victim_with_money_beside(&mut scene, 2652);
+
+        assert!(
+            scene.debug_set_cursor_corpse(victim).is_some(),
+            "труп под номером жертвы лежит в доме показа"
+        );
+        let (manager, kind) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            crate::logic::cursor_manager::CursorManager::Use,
+            "труп под курсором -- чужая сущность, менеджер Use"
+        );
+        assert_eq!(
+            kind,
+            Some(crate::logic::cursors::CursorKind::CanUse),
+            "картинка UseCursorMgr -- «можно использовать»"
+        );
+    }
+
+    /// ⭐ **KDR-117, главная приёмка: клик по трупу открывает полку земли ВОКРУГ ТРУПА,
+    /// деньги из полки — в кошелёк.** Боец ставится на клетку трупа (подхода нет —
+    /// ходьба нулевой длины, слот 6 срабатывает сразу). Радиус полки мерится
+    /// контрольным дропом далеко от трупа: на полке у него места нет. Красный до
+    /// правки: клик по трупу не делал ничего — ни полки, ни кошелька.
+    #[test]
+    fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+        let (victim, victim_hex) = a_dead_victim_with_money_beside(&mut scene, 2652);
+
+        // Контрольный дроп далеко от трупа: полка радиусом 2.0 вокруг ТРУПА его не
+        // видит, какой бы радиус ни был у Z-полки бойца. Волна -- от ОТКРЫТОЙ клетки
+        // 2652: от «киосковых» соседей волна не выходит вовсе.
+        let far_hex = a_far_reachable_hex(&scene, 2652);
+        let far_center = scene
+            .sealed_grid
+            .as_ref()
+            .expect("china_town несёт сетку")
+            .hexes[far_hex]
+            .center;
+        scene.debug_add_world_drop(
+            crate::logic::carried::Carried::Money(Some(1000)),
+            far_center,
+        );
+
+        // Боец встаёт на клетку трупа: подход нулевой длины, полка открывается самим
+        // кликом (слот 1 вернул пустой маршрут -- слот 6 срабатывает сразу).
+        assert!(scene.debug_teleport_body(hacker, victim_hex));
+        for _ in 0..400 {
+            if scene.player_side_has_the_turn() {
+                break;
+            }
+            scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            scene.player_side_has_the_turn(),
+            "кампания дошла до хода игрока"
+        );
+
+        let before = scene.debug_money();
+        scene.debug_set_cursor_corpse(victim);
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
             crate::logic::cursor_manager::CursorManager::Use,
             "клик идёт тем менеджером, который выбрал кадр"
         );
         scene.debug_tactical_click();
 
+        let shelf = scene.debug_corpse_shelf_items();
         assert!(
-            scene.held_item.is_some(),
-            "вещь с земли встала на курсор, как с полки"
+            shelf.iter().any(|item| item == "money(500)"),
+            "деньги жертвы (лут смерти ±0.45) на полке трупа: {shelf:?}"
         );
         assert!(
-            scene.debug_world_drops().get(entry).is_none(),
-            "поднятая запись ушла из реестра"
+            !shelf.iter().any(|item| item == "money(1000)"),
+            "далёкий контрольный дроп на полку трупа не попадает"
+        );
+
+        // КЛИК по деньгам полки -- в кошелёк отряда (sub_52C360), не на курсор.
+        let layout = scene
+            .inventory_layout()
+            .expect("полка открыта -- раскладка строится");
+        let ground = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_GROUND")
+            .expect("S_GROUND в раскладке инвентаря");
+        let money = ground
+            .items
+            .iter()
+            .find(|item| item.icon.contains("equipment/money"))
+            .expect("деньги стоят на полке трупа");
+        let [left, top, right, bottom] = money.rect;
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+
+        assert_eq!(
+            scene.debug_money(),
+            before + 500,
+            "деньги с полки трупа -- в кошелёк отряда (sub_52C360)"
+        );
+        assert!(
+            !scene
+                .debug_corpse_shelf_items()
+                .iter()
+                .any(|item| item == "money(500)"),
+            "взятые деньги с полки ушли"
+        );
+        assert!(scene.held_item.is_none(), "деньги на курсоре не ходят");
+    }
+
+    /// ⭐ **KDR-117, КРАСНЫЙ до правки: клик по ДЕНЬГАМ на полке пола листа персонажа
+    /// зачисляет их в кошелёк отряда.** Сценарий владельца (скрин 2026-09-08): хакер
+    /// стоит на трупе, нижняя полка листа показывает вещи и деньги жертвы, клик по
+    /// деньгам «ничего не делает» — ветка пола [`Self::take_from_ground`] вешала
+    /// деньги на курсор, а деньги (kind 64) не ходят на курсоре нигде: полка ящика
+    /// (KDR-86) и полка трупа платят в кошелёк (`sub_52C360`) — пол замыкает тройку.
+    #[test]
+    fn a_click_on_plain_ground_shelf_money_pays_into_the_purse() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        scene.open_screen(crate::logic::screens::GameScreenState::None);
+
+        let (_victim, victim_hex) = a_dead_victim_with_money_beside(&mut scene, 2651);
+        assert!(scene.debug_teleport_body(hacker, victim_hex));
+        scene.debug_select(hacker);
+        scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
+        // Кадр интерфейса: таблица слотов грузится лениво (то же делает рендер).
+        let _ = scene.debug_interface_picture_keys();
+        let layout = scene
+            .inventory_layout()
+            .expect("лист открыт -- раскладка строится");
+        let ground = layout
+            .groups
+            .iter()
+            .find(|group| group.def.name == "S_GROUND")
+            .expect("S_GROUND в раскладке инвентаря");
+        let money = ground
+            .items
+            .iter()
+            .find(|item| item.icon.contains("equipment/money"))
+            .expect("деньги жертвы стоят на полке пола (радиус 2.0, KDR-106)");
+        let [left, top, right, bottom] = money.rect;
+        let before = scene.debug_money();
+        scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
+
+        assert_eq!(
+            scene.debug_money(),
+            before + 500,
+            "клик по деньгам полки пола платит в кошелёк отряда (sub_52C360)"
+        );
+        assert!(scene.held_item.is_none(), "деньги на курсоре не ходят");
+        assert!(
+            !scene
+                .debug_ground_descriptions()
+                .iter()
+                .any(|item| item.contains("money")),
+            "взятые деньги с пола ушли"
+        );
+    }
+
+    /// ⭐ **KDR-117: use по трупу В БОЮ — отказ** (аналог гейта визитора `sub_572110`,
+    /// строка `gf_cant_trade`): полка не открывается, подход не строится.
+    #[test]
+    fn using_a_corpse_in_combat_is_refused() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(true));
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        assert!(scene.debug_teleport_body(hacker, 2652));
+        scene.debug_select(hacker);
+        let (victim, _) = a_dead_victim_with_money_beside(&mut scene, 2652);
+        for _ in 0..400 {
+            if scene.player_side_has_the_turn() {
+                break;
+            }
+            scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            scene.player_side_has_the_turn(),
+            "кампания дошла до хода игрока"
+        );
+
+        scene.debug_set_cursor_corpse(victim);
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            crate::logic::cursor_manager::CursorManager::Use,
+            "курсор в бою тот же Use -- отказывает клик, а не цепь выбора"
+        );
+        scene.debug_tactical_click();
+
+        let refusal = scene.strings.get("gf_cant_trade");
+        assert!(
+            scene.debug_messages().iter().any(|line| line == refusal),
+            "в бою клик по трупу печатает отказ gf_cant_trade, есть {:?}",
+            scene.debug_messages()
+        );
+        assert!(
+            scene.debug_corpse_shelf_items().is_empty(),
+            "полка трупа в бою не открывается"
+        );
+        assert!(
+            scene.debug_pending_corpse_use().is_none(),
+            "подход к трупу в бою не строится"
+        );
+    }
+
+    /// ⭐ **KDR-117: клик по ДАЛЁКОМУ трупу — боец идёт сам, полка открывается по
+    /// прибытии** (слот 1 `EntityUseManager` `sub_5683A0` → `MakeMoveActivity 0x8FBB`,
+    /// слот 6 по завершении `MoveActivity`). Красный до правки: клик по трупу не
+    /// строил ни ходьбы, ни отложенного открытия.
+    #[test]
+    fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_pin_combat_mode(Some(false));
+        neutralize_player_hostiles(&mut scene);
+        let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
+        scene.body_mut(hacker).current_mp = Some(10_000);
+        let (victim, victim_hex) = a_dead_victim_with_money_beside(&mut scene, 2652);
+
+        // Боец -- далеко от трупа, но достижимо волной (от открытой 2652, не от
+        // «киоска»).
+        let far_hex = a_far_reachable_hex(&scene, 2652);
+        assert!(scene.debug_teleport_body(hacker, far_hex));
+        scene.debug_select(hacker);
+        for _ in 0..400 {
+            if scene.player_side_has_the_turn() {
+                break;
+            }
+            scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            scene.player_side_has_the_turn(),
+            "кампания дошла до хода игрока"
+        );
+
+        scene.debug_set_cursor_corpse(victim);
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            crate::logic::cursor_manager::CursorManager::Use,
+            "Use-курсор над трупом -- с ЛЮБОГО расстояния (sub_561280 гейтит клик, не курсор)"
+        );
+        scene.debug_tactical_click();
+
+        assert!(
+            scene.debug_messages().is_empty(),
+            "в момент клика полка не открывается: {:?}",
+            scene.debug_messages()
+        );
+        let (actor, goal) = scene
+            .debug_pending_corpse_use()
+            .expect("подход к трупу отложен");
+        assert_eq!(actor, hacker);
+        assert_eq!(goal, victim_hex, "цель подхода -- клетка трупа");
+
+        let tick = std::time::Duration::from_millis(16);
+        for _ in 0..8_000 {
+            if scene.debug_pending_corpse_use().is_none() {
+                break;
+            }
+            scene.debug_advance_movement(tick);
+        }
+        assert!(
+            scene.debug_pending_corpse_use().is_none(),
+            "подход к трупу завершился за 8000 кадров"
+        );
+        assert_eq!(
+            scene.body(hacker).hex,
+            victim_hex,
+            "боец дошёл до клетки трупа -- здесь и только здесь открывают"
+        );
+        assert!(
+            scene
+                .debug_corpse_shelf_items()
+                .iter()
+                .any(|item| item == "money(500)"),
+            "по прибытии полка трупа открыта: {:?}",
+            scene.debug_corpse_shelf_items()
         );
     }
 

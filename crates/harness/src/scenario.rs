@@ -117,6 +117,17 @@ pub enum SandboxCmd {
     /// ⭐ KDR-86: подъём первого предмета полки окна-хранилища в рюкзак названного тела
     /// ([`kdgame::level::scene::GameScene::debug_take_from_box`]); деньги — в кошелёк.
     TakeFromBox(String),
+    /// ⭐ KDR-117: `sandbox take_shelf <имя> <подстрока>` — «забрать» с полки трупа
+    /// предмет, чьё описание содержит подстроку
+    /// ([`kdgame::level::scene::GameScene::debug_take_from_corpse_shelf`]); деньги —
+    /// в кошелёк отряда, вещь — на курсор.
+    TakeShelf { name: String, what: String },
+    /// ⭐ KDR-117: `sandbox put_backpack <имя> money<N>` — положить ДЕНЬГИ в рюкзак
+    /// названного тела ([`kdgame::level::scene::GameScene::debug_put_in_backpack`],
+    /// порт-онли выдача, прецедент `debug_give_set_to`): жертва уносит деньги с собой,
+    /// и смерть рассыпает их на землю. Только `money<N>` — вещевые наборы даёт
+    /// `give_set`; деньги туда ведут в кошелёк отряда, а не в слот тела.
+    PutBackpack { name: String, money: i32 },
     /// ⭐ KDR-100: `sandbox pick_ground <имя>` — клавиша `Z` названного бойца: поднять
     /// ПЕРВЫЙ предмет СВОЕГО гекса ([`kdgame::level::scene::GameScene::debug_pick_up_from_ground`],
     /// `sub_5B0FB0`). Подъём обязан уносить модель из кадра тем же жестом, что и запись
@@ -292,6 +303,15 @@ pub enum Cond {
     /// (`StoreBoxGround2`) столько предметов с такой подстрокой; описания
     /// [`kdgame::level::scene::GameScene::debug_storebox_items`].
     Box {
+        substring: String,
+        cmp: Cmp,
+        value: i32,
+    },
+    /// ⭐ KDR-117: `shelf <подстрока> count<CMP><n>` — на полке АКТИВНОГО ОКНА ТРУПА
+    /// (`UsualGround` вокруг трупа) столько предметов с такой подстрокой; описания
+    /// [`kdgame::level::scene::GameScene::debug_corpse_shelf_items`]. Пусто, когда окно
+    /// закрыто — тем же правилом, каким `box` пуст без активного ящика.
+    CorpseShelf {
         substring: String,
         cmp: Cmp,
         value: i32,
@@ -613,6 +633,24 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                         .cloned()
                         .ok_or("take_from_box жду <имя тела: кто забирает>")?,
                 ))),
+                // ⭐ KDR-117: `sandbox take_shelf <имя> <подстрока>` — взять со полки трупа.
+                "take_shelf" => Ok(Cmd::Sandbox(SandboxCmd::TakeShelf {
+                    name: args.first().cloned().ok_or("take_shelf жду <имя тела>")?,
+                    what: args
+                        .get(1)
+                        .cloned()
+                        .ok_or("take_shelf жду <подстрока описания предмета>")?,
+                })),
+                // ⭐ KDR-117: `sandbox put_backpack <имя> money<N>` — деньги в рюкзак тела.
+                "put_backpack" => {
+                    let name = args.first().cloned().ok_or("put_backpack жду <имя тела>")?;
+                    let money = args
+                        .get(1)
+                        .and_then(|token| token.strip_prefix("money"))
+                        .and_then(|digits| digits.parse::<i32>().ok())
+                        .ok_or("put_backpack жду вторым токеном `money<N>`")?;
+                    Ok(Cmd::Sandbox(SandboxCmd::PutBackpack { name, money }))
+                }
                 // ⭐ KDR-100: `sandbox pick_ground <имя>` — клавиша `Z`, подъём с пола гекса.
                 "pick_ground" => Ok(Cmd::Sandbox(SandboxCmd::PickGround(
                     args.first().cloned().ok_or("pick_ground жду <имя>")?,
@@ -664,8 +702,8 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 other => Err(format!(
                     "неизвестная sandbox-команда `{other}` \
                      (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|wisdom|\
-                     use_object|take_from_box|freeze_ai|select|board|team|hack|use_body|\
-                     open_trade|open_trade_with|seam_click|rounds)"
+                     use_object|take_from_box|take_shelf|put_backpack|freeze_ai|select|board|\
+                     team|hack|use_body|open_trade|open_trade_with|seam_click|rounds)"
                 )),
             }
         }
@@ -921,6 +959,29 @@ fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
             let (cmp, value) = parse_cmp_value(rest)?;
             Ok((
                 Cond::Box {
+                    substring: substring.clone(),
+                    cmp,
+                    value,
+                },
+                3,
+            ))
+        }
+        // ⭐ KDR-117: `shelf <подстрока> count<CMP><n>` — полка АКТИВНОГО окна трупа.
+        "shelf" => {
+            let Some(substring) = tokens.get(1) else {
+                return Err("shelf жду подстроку описания предмета полки трупа".to_owned());
+            };
+            let Some(count) = tokens.get(2) else {
+                return Err("жду `shelf <подстрока> count<CMP><n>`".to_owned());
+            };
+            let Some(rest) = count.strip_prefix("count") else {
+                return Err(format!(
+                    "второй токен shelf жду `count<CMP><n>`, а не `{count}`"
+                ));
+            };
+            let (cmp, value) = parse_cmp_value(rest)?;
+            Ok((
+                Cond::CorpseShelf {
                     substring: substring.clone(),
                     cmp,
                     value,
@@ -1695,6 +1756,29 @@ mod tests {
             Cmd::Sandbox(SandboxCmd::GiveSet {
                 name: "notebook".to_owned(),
                 to: None,
+            })
+        );
+        // ⭐ KDR-117: деньги в рюкзак, полка трупа и взятие с неё -- новый ввод задачи.
+        assert_eq!(
+            parse_one("sandbox put_backpack 62 money500"),
+            Cmd::Sandbox(SandboxCmd::PutBackpack {
+                name: "62".to_owned(),
+                money: 500,
+            })
+        );
+        assert_eq!(
+            parse_one("sandbox take_shelf stormtrooper_2 money(500)"),
+            Cmd::Sandbox(SandboxCmd::TakeShelf {
+                name: "stormtrooper_2".to_owned(),
+                what: "money(500)".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_one("expect shelf money(500) count>=1"),
+            Cmd::Expect(Cond::CorpseShelf {
+                substring: "money(500)".to_owned(),
+                cmp: Cmp::Ge,
+                value: 1,
             })
         );
         assert_eq!(
