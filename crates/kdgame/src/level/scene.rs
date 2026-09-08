@@ -23802,19 +23802,19 @@ impl GameScene {
         self.grid_overlay_dirty = true;
     }
 
-    /// ⛔ **Навык вождения пассажира — НЕПРОЧИТАННОЕ, и здесь это сказано вслух.**
+    /// ⭐ **KDR-30: навык вождения пассажира = колонка `mechanics` этой строки `people.txt`.**
     ///
-    /// `sub_5165A0` читает `+0x38` объекта `[[пассажир+0x18]+0x4C]`. Какой колонкой это поле
-    /// заполняется, разведка не установила: в `people.txt` колонки про вождение нет вовсе
-    /// (измерено по шапке — 36 колонок), а порог у носителя в `tech.txt` называется `drive`
-    /// и доходит до `800`. Подобрать сюда стат «похожего смысла» значило бы нарушить запрет 1 —
-    /// поведение совпало бы, обоснование было бы выдумано.
+    /// Читатель оригинала — `sub_5165A0` = `mov eax,[ecx+38h]` от объекта `[[пассажир+0x18]+0x4C]`;
+    /// инициализирует его `sub_511DF0` конструктор статора: `[ДИЗ 0x511EDA] a1[14] = v4[22]`, где
+    /// dword 22 `HumanInfo` = байт `+0x58`, а тот — колонка `mechanics` (смещение сверено с
+    /// загрузчиком `sub_5193A0`: mechanics → a1+88). Единственный писатель-модификатор —
+    /// `sub_514430` (перенос базовых статов `sub_5C3770` и бонус костюма `sub_589840`). Разведка:
+    /// `docs/audit/2026-09-08-kdr25-kdr30-31-driver-shipment.md`.
     ///
-    /// ⇒ пока порт отвечает «навыка не знаю», и за руль не садится никто. Наблюдаемое следствие
-    /// названо: [`Body::driver`] всегда пуст, и хвост слота 5 («найти нового водителя») отрабатывает
-    /// вхолостую. Долг — `docs/backlog.md`, раздел `N2`.
-    fn driver_skill_of(_placement: Option<&PopulationPlacement>) -> Option<i32> {
-        None
+    /// ⇒ навык — это [`PopulationPlacement::mechanics`], уже снятый при загрузке. `None` значит
+    /// «не человек» (машина, торговец) — «навыка нет», как и у любой другой колонки этого ряда.
+    fn driver_skill_of(placement: Option<&PopulationPlacement>) -> Option<i32> {
+        placement.and_then(|placement| placement.mechanics)
     }
 
     /// ⛔ **`N2` seam ВМЕСТО живой двери: у порта нет активности перевозки.**
@@ -38308,17 +38308,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .next()
             .expect("на h_house за игрока стоит Хакер");
         assert!(scene.board_carrier(vehicle, ours));
-        // Навык вождения порту неизвестен ([`GameScene::driver_skill_of`], долг `N2`), поэтому за
-        // руль сажаем хвостом слота 5 — той же дверью, которой это делает поиск замены.
-        scene
-            .entities
-            .payload_mut(vehicle)
-            .expect("носитель в реестре")
-            .crew
-            .as_mut()
-            .expect("стратегия экипажа заведена посадкой")
-            .seat_driver(ours);
-        assert_eq!(scene.driver_of(vehicle), Some(ours));
+        // ⭐ KDR-30: навык вождения = колонка `mechanics` бойца. У Хакера `mechanics = 0`, у
+        // `patrol_drone` порог `drive = 0`, а сравнение — «порог <= навык» (`sub_581EF6`):
+        // посадка САМА сажает его за руль, ручной `seat_driver` больше не нужен. КРАСНЕЕТ на
+        // прежней заглушке «навык неизвестен» — тогда за руль не садился никто.
+        assert_eq!(
+            scene.driver_of(vehicle),
+            Some(ours),
+            "mechanics=0 при drive=0 обязан посадить за руль: порог <= навык"
+        );
 
         scene.debug_pin_combat_mode(Some(false));
         scene.selected = Some(vehicle);
