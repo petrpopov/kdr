@@ -220,6 +220,44 @@ pub struct BulletResolved {
     pub reaction: Option<HitReaction>,
 }
 
+/// ⭐ KDR-28 ≙ хвост трейса первой пули: пуля, чей подобранный `sub_5BDF90`-кандидат упёрся
+/// лучом в тело, попадает в него БЕЗ броска точности — исход пишет сам трейс
+/// (`sub_5BA080`'s switch по `rec+80`), а не `hits`. Зона (шаг 7a) и урон (7b–7e) — обычные,
+/// по ЗАДЕТОМУ: его броня, его сопротивления, дистанция его цилиндра. `roll = None` — броска
+/// не было, в трейсе прилёта это читается как «certain».
+#[must_use]
+pub fn resolve_certain_hit(
+    shooter: &Shooter,
+    target: &Target,
+    accuracy_percent: i32,
+    distance: f32,
+    rng: &mut Lehmer,
+) -> BulletResolved {
+    let zone = hit_zone::roll_zone(rng);
+    let block = damage::apply_block(
+        damage::shot_slots(shooter.weapon, shooter.ammo),
+        target.armor,
+        zone,
+        target.from_rear,
+        distance,
+        damage_falloff(shooter.ammo),
+        target.resistances,
+    );
+    let total = block.total;
+    let mut health_after = target.health;
+    health_after.apply_delta(-block.health_lost);
+    let died = health_after.is_dead();
+    BulletResolved {
+        roll: None,
+        accuracy_percent,
+        distance,
+        hit: true,
+        zone: Some(zone),
+        damage: Some(block),
+        reaction: (!died).then(|| damage::hit_reaction(total)),
+    }
+}
+
 /// What one TRIGGER PULL did -- one entry per bullet the pull sent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PullResolved {

@@ -3735,6 +3735,125 @@ pub struct WeaponUnload {
     pub rounds: i32,
 }
 
+/// ⭐ KDR-27/KDR-28: «враждебен ли `other` субъекту» по `alignment.txt` — свободная половина
+/// [`GameScene::hostile_between`], чтобы выстрельные свободные функции ниже могли звать её с
+/// кусками сцены, пока тела заимствованы.
+fn hostile_between_in(
+    entities: &registry::Registry<Body>,
+    alignment: &alignment::Alignment,
+    subject: usize,
+    other: usize,
+) -> bool {
+    let (Some(subject), Some(other)) = (
+        GameScene::body_of(entities, subject),
+        GameScene::body_of(entities, other),
+    ) else {
+        return false;
+    };
+    if subject.is_gone() || other.is_gone() {
+        return false;
+    }
+    let key = |placement: &PopulationPlacement| match turn::side_of_team(&placement.team) {
+        Some(turn::Side::Player) => Some(alignment::PLAYER_FACTION.to_owned()),
+        Some(turn::Side::Enemy | turn::Side::Civilian) => {
+            (!placement.subteam.is_empty()).then(|| placement.subteam.clone())
+        }
+        _ => None,
+    };
+    let (Some(subject), Some(other)) = (key(subject), key(other)) else {
+        return false;
+    };
+    alignment.is_enemy(&subject, &other)
+}
+
+/// ⭐ KDR-28: свободная половина [`GameScene::scatter_first_miss`] — тело алгоритма
+/// `sub_5BDF90` (разбор — в доке метода). Разделение существует ради заимствований
+/// `fire_one_bullet`: тела стрелка и цели уже заняты, и подбор берёт сцену кусками.
+#[allow(clippy::too_many_arguments)]
+fn scatter_first_miss_in(
+    entities: &registry::Registry<Body>,
+    rng: &mut Lehmer,
+    alignment: &alignment::Alignment,
+    shooter_index: usize,
+    target_index: usize,
+    muzzle: Vec3,
+    aim: Vec3,
+    cone_deg: f32,
+) -> Option<(usize, f32)> {
+    let delta = aim - muzzle;
+    let len = delta.length();
+    if len <= f32::EPSILON {
+        return None;
+    }
+    let dir = delta / len;
+    // Перевёрнутый порядок компонент — как в декомпиле (v63[0]=v35, v63[1]=v34, v63[2]=v36);
+    // на строго осевом направлении вырождается в ноль — как арифметика оригинала.
+    let perp0 = Vec3::new(
+        dir.y * dir.y + dir.z * dir.z,
+        -(dir.x * dir.y),
+        -(dir.x * dir.z),
+    );
+    let perp_len = perp0.length();
+    if perp_len <= f32::EPSILON {
+        return None;
+    }
+    let perp = perp0 / perp_len;
+    let phi = rng.next_f32() * std::f32::consts::TAU;
+    // Родриг: dir·perp = 0, третья компонента выпадает.
+    let perp_rot = perp * phi.cos() + dir.cross(perp) * phi.sin();
+    let full = perp_rot * (cone_deg.to_radians().tan() * len);
+    // `{0..7}` в Fisher-Yates-порядке вперёд: j = rand % (i+1).
+    let mut order: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+    for i in 1..8 {
+        let j = rng.next_below(u32::try_from(i).unwrap() + 1) as usize;
+        order.swap(i, j);
+    }
+    let side_is_player = entities
+        .entry(shooter_index)
+        .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
+    // Кандидаты луча — все тела кроме стрелка (цель НЕ исключена: кандидат, бьющий в цель,
+    // промаху не годен — это отдельный гейт ниже).
+    let candidates: Vec<BodyCandidate> = entities
+        .walk(
+            registry::ANY_KIND,
+            registry::ANY_TEAM,
+            registry::PLACE_ON_MAP,
+        )
+        .filter(|&(number, _)| number != shooter_index)
+        .map(|(number, entry)| BodyCandidate {
+            id: number as u32,
+            base: entry.payload().placement().position,
+        })
+        .collect();
+    for frac_index in order {
+        let frac = frac_index as f32 * 0.125;
+        let cand = delta + full * frac;
+        let clen = cand.length();
+        if clen <= f32::EPSILON {
+            continue;
+        }
+        let dir_k = cand / clen;
+        match shot::line_of_fire(muzzle, muzzle + dir_k * len, None, &candidates) {
+            shot::LineOfFire::BlockedByBody { id, distance, .. } => {
+                let hit = id as usize;
+                if hit == target_index {
+                    continue;
+                }
+                if side_is_player {
+                    continue;
+                }
+                if !hostile_between_in(entities, alignment, shooter_index, hit) {
+                    continue;
+                }
+                return Some((hit, distance));
+            }
+            // Пустой луч — годен: пуля уходит мимо всех.
+            _ => return None,
+        }
+    }
+    None
+}
+
 impl GameScene {
     /// Reads and validates the data-selected start level without inventing a fallback map.
     pub fn start_level(assets: &Assets) -> Result<String, AssetError> {
@@ -16753,23 +16872,7 @@ impl GameScene {
     /// [`crate::logic::alignment::Alignment::is_enemy`].
     #[must_use]
     fn hostile_between(&self, subject: usize, other: usize) -> bool {
-        let (Some(subject), Some(other)) = (self.try_body(subject), self.try_body(other)) else {
-            return false;
-        };
-        if subject.is_gone() || other.is_gone() {
-            return false;
-        }
-        let key = |placement: &PopulationPlacement| match turn::side_of_team(&placement.team) {
-            Some(turn::Side::Player) => Some(alignment::PLAYER_FACTION.to_owned()),
-            Some(turn::Side::Enemy | turn::Side::Civilian) => {
-                (!placement.subteam.is_empty()).then(|| placement.subteam.clone())
-            }
-            _ => None,
-        };
-        let (Some(subject), Some(other)) = (key(subject), key(other)) else {
-            return false;
-        };
-        self.alignment.is_enemy(&subject, &other)
+        hostile_between_in(&self.entities, &self.alignment, subject, other)
     }
 
     /// ⭐ KDR-27 ≙ шаг 2 `sub_5B9540` (`[ДИЗ 0x5B963D..0x5B9714]`): правило «сквозь кого МОЖНО
@@ -16800,6 +16903,51 @@ impl GameScene {
                 base: placement.position,
             })
             .collect()
+    }
+
+    /// ⭐ KDR-28 ≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый
+    /// ПРОМАХ. Функция оригинала не «сыплет» разброс, а ПОДБИРАЕТ отклонение под исход: промах
+    /// ищет кандидата, который в цель не бьёт; задеть при этом можно только ВРАЖДЕБНОГО и только
+    /// если стреляет не игрок. Алгоритм, снятый дословно (`docs`-разбор в задаче KDR-28):
+    ///
+    /// 1. конус = `tan(max_scatter°·π/180)`, умолчание `10°` (`v79 = 10.0`, чтение `WeaponInfo+0x98`);
+    /// 2. случайный перпендикуляр направления прицела — буквальная арифметика движка
+    ///    (`(y²+z², −x·y, −x·z)`, нормировка), повёрнутый на случайный угол `φ ∈ [0, 2π)` вокруг
+    ///    направления (матфункции `sub_4B0950`/`sub_4B07C0` не вскрыты — поворот воспроизведён
+    ///    формулой Родрига, названное отступление);
+    /// 3. `full = перпендикуляр · конус · |прицел|`;
+    /// 4. восемь долей `{0..7} · 0.125` от `full` в перемешанном порядке — Fisher-Yates вперёд
+    ///    (`j = rand % (i+1)`, цикл `0x5BE2xx`); ⚠️ движок крутит `libc rand()`, порт — своим
+    ///    генератором сцены (`Lehmer::next_below`), генераторы различаются, устройство совпадает;
+    /// 5. кандидат `k`: направление `normalize(прицел + full·frac_k)`, широкий луч по телам
+    ///    (`sub_51FFD0`, без стрелка). При промахе ГОДЕН: пустой луч (никого) ИЛИ задел
+    ///    ВРАЖДЕБНОГО (`sub_5767A0` ≙ [`Self::hostile_between`]); НЕ ГОДЕН: бьёт в цель, задел
+    ///    кого-то при стрелке отряда игрока (`[ДИЗ 0x5BE402 cmp eax,4]`), задел невраждебного;
+    /// 6. хвосты: промах без кандидата — исходная случайная дельта (у порта, без визуала
+    ///    направления, — «мимо всех» ⇒ `None`; редкий случай «все восемь задели» оговорён),
+    ///    попадание без кандидата — отклонение 0, пуля ровно в прицел (у порта попадание уже
+    ///    в цель — поведение совпадает).
+    ///
+    /// Возвращает `(задетый, дистанция до него)` — пуля с упавшим в тело лучом попадает в него
+    /// БЕЗ броска точности (исход пишет трейс, [`attack::resolve_certain_hit`]).
+    fn scatter_first_miss(
+        &mut self,
+        shooter_index: usize,
+        target_index: usize,
+        muzzle: Vec3,
+        aim: Vec3,
+        cone_deg: f32,
+    ) -> Option<(usize, f32)> {
+        scatter_first_miss_in(
+            &self.entities,
+            &mut self.rng,
+            &self.alignment,
+            shooter_index,
+            target_index,
+            muzzle,
+            aim,
+            cone_deg,
+        )
     }
 
     /// ⭐ **`R7`: `sub_510000` + `sub_528D60` — боевая стойка последним шагом загрузки.**
@@ -19467,9 +19615,103 @@ impl GameScene {
                 carried::spend_rounds(&mut body.inventory, slot, 1);
             }
         }
+        // ⭐ KDR-28: ПЕРВАЯ пуля очереди с ПРОМАХОМ подбирает отклонение по `sub_5BDF90`
+        // (`[ДИЗ 0x5BE3C9..0x5BE458]`) — у оригинала это происходит ВНУТРИ трейса первой
+        // пули, до её полёта. Кандидат, упёршийся во враждебное тело, отправляет пулю в
+        // ЗАДЕТОГО — исход пишет трейс, без броска точности (`attack::resolve_certain_hit`);
+        // пустой кандидат и хвост «все восемь не годны» оставляют пулю мимо всех. Дальнейшие
+        // пули очереди летят по уже посчитанному направлению ([ПСК sub_5BA230]: счётчик 1 —
+        // `sub_5BDCA0`, иначе `sub_5BDE90` напрямую) — у порта это исход `bullet` без изменений.
+        //
+        // ⚠️ Стрелок строится ЗАНОВО из живого реестра, а не переиспользуется: `body_weapon`
+        // объединяет времена жизни тела и таблиц, и старый заём продлевал бы immutable borrow
+        // `self.entities` за `play_tracer_effect`/`spend_rounds` выше.
+        let first_bullet = shot.activity.manager.in_flight.is_empty();
+        let (bullet, stray_target) = if first_bullet && !bullet.hit {
+            let fresh_shooter = Self::body_of(&self.entities, shooter_index).and_then(|body| {
+                Self::body_weapon(body, &self.item_tables).map(|(weapon, ammo)| attack::Shooter {
+                    muzzle,
+                    weapon,
+                    ammo,
+                    unit_accuracy: body.accuracy.unwrap_or(0.0),
+                    sitting: body.stance == movepoints::Stance::Crouch,
+                    current_mp: shot.mp_at_pull,
+                })
+            });
+            let cone_deg = fresh_shooter
+                .as_ref()
+                .map_or(10.0, |shooter| attack::cone_angle_degrees(shooter.weapon));
+            let stray = scatter_first_miss_in(
+                &self.entities,
+                &mut self.rng,
+                &self.alignment,
+                shooter_index,
+                target_index,
+                muzzle,
+                aim,
+                cone_deg,
+            );
+            match (fresh_shooter, stray) {
+                (Some(shooter), Some((victim, distance))) => {
+                    // Target по ЗАДЕТОМУ: его броня/тыл/сопротивления/пул — как у цели выше.
+                    let mut resolved = (bullet, None);
+                    if let (Some(victim_body), Some(victim_health)) = (
+                        Self::body_of(&self.entities, victim),
+                        Self::body_of(&self.entities, victim).and_then(|body| body.health),
+                    ) {
+                        let worn = victim_body
+                            .inventory
+                            .iter_group(crate::logic::death::Group::Body)
+                            .find_map(|(_, item)| item.armor(&self.item_tables));
+                        let bare;
+                        let armor = match worn {
+                            Some(armor) => armor,
+                            None => {
+                                bare = damage::bare_body_armor();
+                                &bare
+                            }
+                        };
+                        let victim_aim = Vec3::new(
+                            victim_body.position[0],
+                            victim_body.position[1],
+                            vision::eye_height(
+                                victim_body.position[2],
+                                victim_body.stance == movepoints::Stance::Crouch,
+                            ),
+                        );
+                        let victim_target = attack::Target {
+                            aim: victim_aim,
+                            armor: Some(armor),
+                            from_rear: Self::shot_from_rear(
+                                victim_body.facing_degrees,
+                                muzzle,
+                                victim_aim,
+                            ),
+                            resistances: victim_body.resistances,
+                            health: victim_health,
+                        };
+                        resolved = (
+                            attack::resolve_certain_hit(
+                                &shooter,
+                                &victim_target,
+                                bullet.accuracy_percent,
+                                distance,
+                                &mut self.rng,
+                            ),
+                            Some(victim),
+                        );
+                    }
+                    resolved
+                }
+                _ => (bullet, None),
+            }
+        } else {
+            (bullet, None)
+        };
+
         shot.activity.push_bullet(shoot_activity::PendingHit {
             arrive_at: clock,
-            target: Some(target_index),
+            target: stray_target.or(Some(target_index)),
             outcome: bullet,
         });
     }
@@ -48293,6 +48535,114 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_messages().last().map(String::as_str),
             Some(scene.strings.get("gf_no_ent_4_hack")),
         );
+    }
+
+    /// ⭐ KDR-28 ≙ `sub_5BDF90`: подбор отклонения ПЕРВОЙ пули при ПРОМАХЕ. Два враждебных
+    /// соседа стоят вплотную к линии С ОБЕИХ СТОРОН — тогда любое ненулевое отклонение в конусе
+    /// заденет одного из них, и детерминированный исход проверяет само правило:
+    /// не-игрок получает задетого ВРАЖДЕБНОГО (никогда цель, никогда своего), игрок —
+    /// всегда «мимо всех» (кандидат, задевший хоть кого-то, стрелку отряда не годен,
+    /// `[ДИЗ 0x5BE402 cmp eax,4]`).
+    #[test]
+    fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_the_player() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let enemy = scene
+            .bodies()
+            .find(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && placement.strength.is_some()
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places an enemy with stats");
+        // Враждебность идёт по SUBTEAM (alignment.txt): «police» враждебна «player» — без этого
+        // стрелок с пустой подгруппой не враждебен никому и задевающих кандидатов не бывает.
+        scene.body_mut(enemy).subteam = "police".to_owned();
+        let target = scene
+            .bodies()
+            .find(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
+            .map(|(number, _)| number)
+            .expect("h_house places the player");
+        let near_left = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != enemy
+                    && number != target
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Civilian)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a civilian");
+        let near_right = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != enemy
+                    && number != target
+                    && number != near_left
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Civilian)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a second civilian");
+        // Соседи становятся «игроком»: цель и оба соседа — одна фракция, все враждебны стрелку.
+        for body in [near_left, near_right] {
+            scene.body_mut(body).team = squad::PLAYER_TEAM.to_owned();
+        }
+        let at = scene.body(enemy).position;
+        let sky = at[2] + 50.0;
+        scene.body_mut(enemy).position = [at[0], at[1], sky];
+        // Прицел НЕ по оси (x+6, y+2): перпендикуляр движка (|d|²·eₓ − x·d) на строго осевом
+        // направлении вырождается в ноль — как у оригинала, так и здесь; диагональ этого не даёт.
+        // Сосед ПРЯМО НА ЛИНИИ, ближе цели: горизонтальный кандидат с малой долей конуса
+        // упирается в него раньше цели. Конус трёхмерен — вертикальные кандидаты уходят над
+        // цилиндрами, исход одной попытки не константа; сид генератора сцены фиксирован, и весь
+        // тест детерминирован целиком.
+        scene.body_mut(target).position = [at[0] + 6.0, at[1] + 2.0, sky];
+        scene.body_mut(near_left).position = [at[0] + 3.0, at[1] + 1.0, sky];
+        scene.body_mut(near_right).position = [at[0] + 3.1, at[1] + 1.15, sky];
+        let muzzle = Vec3::new(at[0], at[1], sky + 1.8);
+        let aim = Vec3::new(at[0] + 6.0, at[1] + 2.0, sky + 1.8);
+
+        // ИИ: за 200 попыток задевание враждебного соседа обязано случиться, а цель и
+        // не-враждебные — не задеваются НИКОГДА (гейты кандидата).
+        let mut strays = 0;
+        for _ in 0..200 {
+            let stray = scene.scatter_first_miss(enemy, target, muzzle, aim, 10.0);
+            let stray = stray.map(|(body, _distance)| body);
+            assert!(
+                stray.is_none() || stray == Some(near_left) || stray == Some(near_right),
+                "задет обязан быть враждебный сосед или никто, выпало {stray:?}"
+            );
+            strays += usize::from(stray.is_some());
+        }
+        assert!(
+            strays > 0,
+            "за 200 подборов враждебный сосед на линии не задет ни разу"
+        );
+
+        // Игрок: всегда мимо — гейт `[ДИЗ 0x5BE402]` не пускает задевающих кандидатов вовсе.
+        let civ_enemy_side = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != enemy && turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a second enemy");
+        scene.body_mut(target).position = [at[0] - 9.0, at[1], sky];
+        scene.body_mut(near_left).position = [at[0] + 3.0, at[1], sky];
+        // теперь стреляет «игрок» — перекрашиваем civilians в enemy для симметрии соседей
+        for body in [near_left, near_right] {
+            scene.body_mut(body).team = "enemy".to_owned();
+        }
+        scene.body_mut(civ_enemy_side).position = [at[0] - 9.0, at[1] - 3.0, sky];
+        scene.entities.set_team(enemy, registry::TEAM_PLAYER_SQUAD);
+        scene.body_mut(enemy).team = squad::PLAYER_TEAM.to_owned();
+        for _ in 0..24 {
+            assert_eq!(
+                scene.scatter_first_miss(enemy, near_left, muzzle, aim, 10.0),
+                None,
+                "стрелку отряда не годен ни один задевающий кандидат"
+            );
+        }
     }
 
     /// ⭐ KDR-27 ≙ шаг 2 `sub_5B9540` (`0x5B963D..0x5B9714`): правило «сквозь кого МОЖНО
