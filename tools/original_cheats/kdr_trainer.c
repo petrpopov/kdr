@@ -79,6 +79,7 @@
 #define IDC_SQUAD   103
 #define IDC_ALL     104
 #define IDC_QUIT    105
+#define IDC_WATCH   106
 #define IDC_STATUS  200
 #define TIMER_TICK  1
 
@@ -167,9 +168,11 @@ static DWORD find_game_base(DWORD pid) {
 
 typedef struct {
     DWORD entity;     /* адрес сущности */
+    DWORD person;     /* адрес person-блока */
     DWORD stats;      /* адрес стат-блока */
     int   hp, maxhp;  /* текущее/максимум ОЗ (maxhp = 0, если цепочка не прочиталась) */
     int   mp;         /* очки действия */
+    int   parts[5];   /* «части тела» person+0x5C..0x6C (sub_51FAA0/sub_515D60) */
     int   hp_locked;  /* родной гейт записи ОЗ взведён (ctx+8 & 0x100000) */
     int   raw_ok;     /* прошла ли числовая санка (человек, а не мусор техники) */
 } body_t;
@@ -201,21 +204,32 @@ static int scan_registry(body_t *out, int max_out, int who) {
         memset(&b, 0, sizeof b);
         b.entity = ent;
         DWORD person = rd32(ent + OFF_PERSON);
+        b.person = person;
         b.stats = person >= 0x10000 ? rd32(person + OFF_STATS) : 0;
         b.raw_ok = 0;
         if (b.stats >= 0x10000) {
             b.hp = (int)rd32(b.stats + OFF_HP);
             b.mp = (int)rd32(b.stats + OFF_MP);
-            /* максимум ОЗ — дословно по writer'у sub_5142C0:
-             * ctx = *(статы+0x6C); A = *(ctx+0x18); B = *(A+0x50); max = *B */
+            /* «части тела» — person+0x5C..0x6C (sub_51FAA0 пишет, sub_515D60 читает;
+             * sub_526B50 раскидывает дельту урона по 5 частям, при полном HP зануляет) */
+            for (int j = 0; j < 5; j++)
+                b.parts[j] = (int)rd32(person + 0x5C + 4 * j);
+            /* максимум ОЗ — core[0]: core = *(person+0x50) (sub_515D10),
+             * sub_516500(core) = *(core+0); именно это HUD и sub_526B50 сравнивают
+             * с текущим. Цепочка writer'а sub_5142C0 (ctx=A,B) сохранена второй. */
+            DWORD core = rd32(person + 0x50);
+            if (core >= 0x10000)
+                b.maxhp = (int)rd32(core);
             DWORD ctx = rd32(b.stats + OFF_CTX);
             if (ctx >= 0x10000) {
                 b.hp_locked = (rd32(ctx + OFF_CTX_FLAGS) & 0x100000) != 0;
-                DWORD a = rd32(ctx + OFF_CTX_A);
-                if (a >= 0x10000) {
-                    DWORD bp = rd32(a + OFF_A_MAXPTR);
-                    if (bp >= 0x10000)
-                        b.maxhp = (int)rd32(bp);
+                if (b.maxhp == 0) {
+                    DWORD a = rd32(ctx + OFF_CTX_A);
+                    if (a >= 0x10000) {
+                        DWORD bp = rd32(a + OFF_A_MAXPTR);
+                        if (bp >= 0x10000)
+                            b.maxhp = (int)rd32(bp);
+                    }
                 }
             }
             /* санка «человек»: правдоподобные ЖИВЫЕ числа (живой прогон 2026-09-09:
@@ -260,13 +274,69 @@ static int dump_bodies(int who) {
     for (int i = 0; i < n; i++) {
         body_t *b = &bodies[i];
         int side = who ? who : (int)(rd32(b->entity + OFF_KEY) & 0xFF);
-        out("  ent=%08lx side=%s %s hp=%d/%d mp=%d%s\n",
+        out("  ent=%08lx side=%s %s hp=%d/%d mp=%d parts=%d,%d,%d,%d,%d%s\n",
             (unsigned long)b->entity, side_name(side),
             b->raw_ok ? "human-ok" : "RAW",
             b->hp, b->maxhp, b->mp,
+            b->parts[0], b->parts[1], b->parts[2], b->parts[3], b->parts[4],
             b->hp_locked ? " [hp-locked]" : "");
     }
     return n;
+}
+
+/* ------------------------------------------------------- режим слежения -- */
+/* Команда w: раз в тик сравниваем состояние PLAYER-тел с прошлым тиком и пишем
+ * в лог ТОЛЬКО изменения hp/mp/parts — юзер проживает бой, лог показывает
+ * точный момент, куда девается записанный 999 (выстрел/ход/своё пересчёт). */
+
+static int g_watch = 0;
+
+static int body_differs(const body_t *a, const body_t *b) {
+    if (a->hp != b->hp || a->mp != b->mp) return 1;
+    for (int j = 0; j < 5; j++)
+        if (a->parts[j] != b->parts[j]) return 1;
+    return 0;
+}
+
+static void watch_tick(void) {
+    static body_t prev[300];
+    static int prev_n = 0;
+    static int have_prev = 0;
+
+    body_t now[300];
+    int n = scan_registry(now, 300, SIDE_PLAYER);
+
+    for (int i = 0; i < n; i++) {
+        body_t *cur = &now[i];
+        const body_t *old = NULL;
+        for (int j = 0; have_prev && j < prev_n; j++)
+            if (prev[j].entity == cur->entity) { old = &prev[j]; break; }
+        if (!old) {
+            out("[watch] +ent=%08lx hp=%d/%d mp=%d parts=%d,%d,%d,%d,%d\n",
+                (unsigned long)cur->entity, cur->hp, cur->maxhp, cur->mp,
+                cur->parts[0], cur->parts[1], cur->parts[2], cur->parts[3], cur->parts[4]);
+            continue;
+        }
+        if (body_differs(old, cur))
+            out("[watch] ent=%08lx hp %d->%d mp %d->%d parts %d,%d,%d,%d,%d -> %d,%d,%d,%d,%d\n",
+                (unsigned long)cur->entity,
+                old->hp, cur->hp, old->mp, cur->mp,
+                old->parts[0], old->parts[1], old->parts[2], old->parts[3], old->parts[4],
+                cur->parts[0], cur->parts[1], cur->parts[2], cur->parts[3], cur->parts[4]);
+    }
+    for (int j = 0; have_prev && j < prev_n; j++) {
+        int gone = 1;
+        for (int i = 0; i < n; i++)
+            if (now[i].entity == prev[j].entity) { gone = 0; break; }
+        if (gone)
+            out("[watch] -ent=%08lx (исчез из реестра; был hp=%d parts=%d,%d,%d,%d,%d)\n",
+                (unsigned long)prev[j].entity, prev[j].hp,
+                prev[j].parts[0], prev[j].parts[1], prev[j].parts[2],
+                prev[j].parts[3], prev[j].parts[4]);
+    }
+    memcpy(prev, now, sizeof(body_t) * (size_t)n);
+    prev_n = n;
+    have_prev = 1;
 }
 
 /* ---------------------------------------------------------------- команды -- */
@@ -296,6 +366,11 @@ static int handle_cmd(char c) {
             set_status("все сущности: %d — см. kdr_trainer.log", n);
             return 0;
         }
+        case 'w': case 'W':
+            g_watch = !g_watch;
+            out("watch: %s\n", g_watch ? "ON (изменения hp/mp/parts пишутся в лог)" : "off");
+            set_status("watch %s", g_watch ? "вкл" : "выкл");
+            return 0;
         case 'k': case 'K': case 'q': case 'Q':
             out("quit command\n");
             return 1;
@@ -388,6 +463,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             make_button(hwnd, IDC_SQUAD, "P: отряд (лог)",  10, 48, 150, 32);
             make_button(hwnd, IDC_ALL,   "L: все (лог)",   170, 48, 150, 32);
             make_button(hwnd, IDC_QUIT,  "K: выход",       10, 86, 150, 32);
+            make_button(hwnd, IDC_WATCH, "W: слежение",    170, 86, 150, 32);
             CreateWindowExA(0, "STATIC",
                 "waiting for kdgame.exe ...",
                 WS_CHILD | WS_VISIBLE, 10, 128, 310, 40, hwnd,
@@ -411,6 +487,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (id == IDC_HP || id == IDC_MP || id == IDC_SQUAD || id == IDC_ALL)
                 quit = handle_cmd(id == IDC_HP ? 'a' : id == IDC_MP ? 'o' :
                                  id == IDC_SQUAD ? 'p' : 'l');
+            else if (id == IDC_WATCH)
+                quit = handle_cmd('w');
             else if (id == IDC_QUIT)
                 quit = handle_cmd('k');
             if (quit) DestroyWindow(hwnd);
@@ -453,6 +531,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
             }
+            if (g_watch && g_proc)
+                watch_tick();
             if (cmd_socket_poll() || cmd_file_poll())
                 DestroyWindow(hwnd);
             return 0;
@@ -468,7 +548,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show) {
     (void)prev; (void)cmdline; (void)show;
     g_log = fopen(LOG_FILE, "a");
-    out("\nkdr_trainer v4: start\n");
+    out("\nkdr_trainer v5: start\n");
     g_cmd_sock = cmd_socket_init();
 
     WNDCLASSA wc;
