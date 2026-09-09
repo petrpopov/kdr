@@ -630,6 +630,16 @@ pub trait AiWorld {
     /// is its writer.
     fn force_shock(&mut self, _body: usize) {}
 
+    /// ⭐ KDR-35: `sub_5AD060`'s own first half -- evaluate the body's panic selector (morale
+    /// against `panic.txt`, the `+36` flag consumed first) and return the state the singleton
+    /// parks. Called ONLY at a node's turn start, by [`AiSide::panic_gate`] with `assign`.
+    ///
+    /// `None` is "no such body / no panic table" and reads as `Normal`, which keeps every test
+    /// world that does not model panic on its old behaviour.
+    fn refresh_panic(&mut self, _body: usize) -> Option<super::panic::PanicState> {
+        None
+    }
+
     /// `sub_5AD010`'s own question: is the panic reaction of the body the singleton drives still
     /// playing?
     ///
@@ -1620,38 +1630,26 @@ impl AiSide {
     ///
     /// `assign` says whether this frame is the turn's first one; the engine only calls
     /// `sub_5AD060` then, and calls `sub_5AD010` on every frame of the wait.
-    fn panic_gate(&mut self, body: usize, mood: Mood, assign: bool, world: &dyn AiWorld) -> bool {
+    ///
+    /// ⭐ KDR-35: on `assign` the STATE ITSELF is re-rolled here, through
+    /// [`AiWorld::refresh_panic`] -- that is what `sub_5AD060` does (`sub_5AD200` evaluates the
+    /// body's own selector before parking it in the singleton). The port's former second door --
+    /// rolling panic on a hit, «Блок F-b» -- is gone by the owner's decision of 2026-09-09:
+    /// the original evaluates panic ONLY at the turn's start. The forced-shock flag (`+36`)
+    /// survives the move: it lives on the selector and is consumed by the first evaluation.
+    fn panic_gate(&mut self, body: usize, assign: bool, world: &mut dyn AiWorld) -> bool {
         if assign {
-            self.panic_player.assign(body, Self::panic_state_of(mood));
+            let state = world.refresh_panic(body).unwrap_or(PanicState::Normal);
+            self.panic_player.assign(body, state);
         }
         self.panic_player.busy(world.panic_reaction_playing(body))
-    }
-
-    /// [`Mood`] back into the state [`super::panic::PanicSelector`] chose, so the singleton can
-    /// index its behaviour table with the engine's own value.
-    ///
-    /// The two types are the same four states seen from two sides -- `level::scene::sense` builds
-    /// the `Mood` out of exactly this enum -- so this is a round trip and not a mapping decision.
-    const fn panic_state_of(mood: Mood) -> PanicState {
-        match mood {
-            Mood::Normal => PanicState::Normal,
-            Mood::Frozen => PanicState::Shock,
-            Mood::Fleeing => PanicState::Panic,
-            Mood::Berserk => PanicState::Berserk,
-        }
     }
 
     /// M12 (P1-14): one frame of a bot node -- `sub_59A520` / `sub_59AC10` / `sub_59AAE0`.
     ///
     /// The mood comes from the caller's snapshot rather than a fresh `sense`: nothing between the
     /// snapshot and here can change it, and `sense` runs a vision trace per body.
-    fn bot_step(
-        &mut self,
-        body: usize,
-        kind: BotKind,
-        mood: Mood,
-        world: &mut dyn AiWorld,
-    ) -> Option<Act> {
+    fn bot_step(&mut self, body: usize, kind: BotKind, world: &mut dyn AiWorld) -> Option<Act> {
         let in_combat = world.in_combat();
         // `sub_598390`: a `t_bot` learns where it lives the moment its node is built, and the zone
         // is a disc around that cell for the rest of the level.
@@ -1670,7 +1668,7 @@ impl AiSide {
             node.set_home(home);
         }
         let fresh = node.phase() == super::ai_bot::BotPhase::Fresh;
-        let holds = self.panic_gate(body, mood, fresh, world);
+        let holds = self.panic_gate(body, fresh, world);
         let Some(Node::Bot(node)) = self.nodes.get_mut(&body) else {
             return None;
         };
@@ -1736,10 +1734,10 @@ impl AiSide {
             };
             node.tick(&mut bound, in_combat, false)
         };
-        // ...and here the mood MUST be re-read rather than taken from the caller's snapshot: the
-        // tick above is what wrote it. `sub_5AD060` runs after the forced-shock byte, on purpose.
-        let mood = world.sense(body).mood;
-        let holds = self.panic_gate(body, mood, assign, world);
+        // ...and `sub_5AD060` runs after the forced-shock byte, on purpose: the flag the tick
+        // above set lives on the selector, and `panic_gate`'s evaluation consumes it first
+        // (`sub_5834E0`'s opening branch).
+        let holds = self.panic_gate(body, assign, world);
         if holds {
             // `sub_5AD010` answered "still playing": the node's own gate would have returned 0.0
             // and held the turn. Nothing in this port can produce that answer today.
@@ -2011,7 +2009,7 @@ impl AiSide {
             // M12 (P1-14): each of the three new classes runs its whole turn here, for the same
             // reason the civilian one does.
             Some(CivilianBehaviour::Bot { kind }) => {
-                return self.bot_step(body, kind, sensed.mood, world);
+                return self.bot_step(body, kind, world);
             }
             Some(CivilianBehaviour::Bus) => return self.bus_step(body, world),
             // Handled above, ahead of the mood dispatch.

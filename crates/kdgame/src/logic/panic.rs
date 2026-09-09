@@ -211,6 +211,15 @@ pub enum PanicState {
 /// How many evaluations a chosen `Panic` survives before it is rolled again.
 pub const PANIC_ENDURANCE: u32 = 4;
 
+/// ⭐ KDR-35: ключи строки, которую `sub_550B40` кладёт в ленту сообщений при состоянии с
+/// поведением. Формат — `%s <текст>`, `%s` = отображаемое имя бойца (`sub_52B5B0`), текст берётся
+/// из `str_res.txt`: «%s в шоке» / «%s в панике» / «%s в ярости». Для `normal` строки НЕТ —
+/// сообщений не бывает вовсе. Никакого экрана паники этот путь не открывает (в поставке КДР
+/// `PanicScreen.txt` отсутствует; у владельца — «просто в игровом логе справа внизу пишется»).
+pub const LOG_KEY_SHOCK: &str = "aiu_shock_panic";
+pub const LOG_KEY_PANIC: &str = "aiu_usual_panic";
+pub const LOG_KEY_BERSERK: &str = "aiu_berserk_panic";
+
 /// The largest cumulative total a row may reach: `1.0` plus one ulp, the original's own tolerance.
 pub const CUMULATIVE_CEILING: f32 = f32::from_bits(0x3F80_0001);
 
@@ -318,6 +327,14 @@ impl PanicTable {
 pub struct PanicSelector {
     state: PanicState,
     endurance: u32,
+    /// ⭐ KDR-35: ≙ байт `+36` тела, единственный писатель которого — `sub_59C6C0` (узел
+    /// тревожного гражданского шокирует сам себя), а читатель — ПЕРВАЯ ветка `sub_5834E0`
+    /// («флаг отвечает шоком без броска»). Порт хранит флаг здесь и читает его однократно:
+    /// взяв, [`Self::take_forced_shock`] сбрасывает. У оригинала сброс флага не разведан, а
+    /// вечный флаг держал бы шок бесконечно и противоречил бы перебросам шока каждый ход
+    /// («`normal`/`shock`/`berserk` перекатываются броском» — асимметрия `endurance` только у
+    /// `panic`); однократное чтение — названное решение порта.
+    forced_shock: bool,
 }
 
 impl Default for PanicSelector {
@@ -325,6 +342,7 @@ impl Default for PanicSelector {
         Self {
             state: PanicState::Normal,
             endurance: 0,
+            forced_shock: false,
         }
     }
 }
@@ -333,6 +351,16 @@ impl PanicSelector {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Поставить флаг `+36` — «следующая оценка отвечает шоком без броска».
+    pub fn force_shock(&mut self) {
+        self.forced_shock = true;
+    }
+
+    /// Прочитать и сбросить флаг `+36` — однократное чтение, см. поле.
+    pub fn take_forced_shock(&mut self) -> bool {
+        std::mem::take(&mut self.forced_shock)
     }
 
     /// The state chosen last time.

@@ -18581,15 +18581,15 @@ impl GameScene {
     ///                              sub_5AD010();
     /// ```
     ///
-    /// ⭐ **Гейта «своё ли это тело» здесь НЕТ, и он больше не нужен.** [`Self::roll_panic`]
-    /// держит такой гейт как решение порта, с оговоркой «КОГО обходит `sub_556CA0`, разведкой не
-    /// закрыто». Задачей `R5.6` это закрыто: обход идёт маской `(0x700, моя команда, 0x3B0000)`,
-    /// то есть каждая выданная запись УЖЕ своя.
+    /// ⭐ **Гейта «своё ли это тело» здесь НЕТ, и он не нужен.** Обход идёт маской
+    /// `(0x700, моя команда, 0x3B0000)` — каждая выданная запись УЖЕ своя (задача `R5.6`).
     ///
-    /// ⚠️ Долг: `sub_5AD060` у оригинала зовётся ТОЛЬКО отсюда, а у порта ещё и из
-    /// [`Self::roll_panic`] («Блок F-b», решение порта — экран по попаданию). Пока обе двери
-    /// открыты, экран паники показывается чаще, чем у оригинала. Записано в
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+    /// ⭐ **KDR-35 (решение владельца 2026-09-09): это ЕДИНСТВЕННАЯ дверь паники.** `sub_550B40`
+    /// — доказано дизассемблером — строит по ключам `aiu_*_panic` СТРОКУ «%s в панике/шоке/
+    /// ярости» и кладёт её в ленту сообщений (`sub_492000` + синглтон `dword_70D7B8`); никакого
+    /// экрана этот вызов не поднимает, а в поставке КДР `PanicScreen.txt` отсутствует (есть
+    /// только в стоке `datavz`). Прежняя портовая вторая дверь — оценка «по попаданию»
+    /// («Блок F-b») — снята тем же решением: оригинал оценивает панику ТОЛЬКО в начале хода.
     ///
     /// ⚠️ Побочное следствие второй двери: [`Self::open_screen`] при незагруженном экране печатает
     /// игроку строку, и отсюда она может пойти на каждом ходу, а не раз на попадание. На шипнутой
@@ -18602,18 +18602,12 @@ impl GameScene {
             self.forms.enter_game(&mut self.screens);
             return;
         };
-        let state = self
-            .try_body(number)
-            .map_or(panic::PanicState::Normal, |placement| {
-                placement.panic.state()
-            });
-        // ⭐ `sub_5AD060(сущность)` — тело передано объекту паники, тот сам выбирает поведение по
-        // состоянию; ответ и есть `sub_5ACFE0` («поведение для этого вида существует»).
-        let started = self.panic_player.assign(number, state);
-        if started {
-            // ⭐ `sub_550B40(FormMgr, слот 5 сущности)` — игроку это показывают.
-            self.open_screen(crate::logic::screens::GameScreenState::Panic);
-        }
+        // ⭐ KDR-35: `sub_556CA0` целиком — `sub_5AD060` (оценка селектора + assign), при
+        // поведении — `sub_550B40` (СТРОКА В ЛЕНТУ сообщений, не экран), затем `sub_5AD010`.
+        // Оценка и строка живут в [`Self::refresh_panic`]; `None` (нет морали/таблицы/тела)
+        // читается как `Normal`, как и у `AiSide::panic_gate`.
+        let state = AiWorld::refresh_panic(self, number).unwrap_or(panic::PanicState::Normal);
+        self.panic_player.assign(number, state);
         // ⭐ `sub_5AD010()` последней строкой шага — то самое отцепление.
         self.panic_player.busy(false);
     }
@@ -19633,10 +19627,9 @@ impl GameScene {
             );
         }
         if bullet.hit {
-            // M7.3: being shot is what makes a body panic here.
-            if !died {
-                self.roll_panic(target_index);
-            }
+            // ⭐ KDR-35 (решение владельца 2026-09-09): попадание БОЛЬШЕ не паникует тело.
+            // Прежняя дверь «Блок F-b» (roll_panic по попаданию) снята — оригинал оценивает
+            // панику ТОЛЬКО в начале хода узла (`sub_5AD060` из `AiSide::panic_gate`).
             if let Some(impact) = self
                 .try_body(target_index)
                 .map(|placement| placement.position)
@@ -20181,10 +20174,9 @@ impl GameScene {
                 // A blast has an owner too: `ParadiseExpMan` carries the thrower down into the
                 // same `sub_518BC0`, so a grenade kill is credited exactly like a bullet kill.
                 self.retire_dead_body(index, hit.torn_apart, Some(thrower_index));
-            } else if hit.health_lost > 0 {
-                // M7.3: taking damage is what makes a body panic, blast or bullet.
-                self.roll_panic(index);
             }
+            // ⭐ KDR-35: урон взрывом тоже БОЛЬШЕ не паникует — дверь «Блок F-b» снята решением
+            // владельца 2026-09-09; панику оценивает только начало хода (`sub_5AD060`).
         }
         // M11: the same damage event that panics them raises "в меня стреляли" -- `sub_5A44A0` is a
         // listener on damage, not on shooting, so a blast reaches it exactly as a bullet does. It
@@ -24604,86 +24596,6 @@ impl GameScene {
     #[must_use]
     pub fn is_gone(&self, index: usize) -> bool {
         self.try_body(index).is_none() || self.is_dead(index)
-    }
-
-    /// M7.3: one evaluation of a body's own panic selector (`sub_5834E0`).
-    ///
-    /// The four states, the single roll against the cumulative bounds of `panic.txt`, and the fact
-    /// that only `panic` is sticky all live in [`crate::logic::panic`] and are recovered. What is
-    /// NOT recovered is WHEN the original evaluates -- the parser's only caller (`sub_581930`) was
-    /// not followed through to a call site. **This port evaluates when a body is hit and survives**,
-    /// which is a port decision: it is the event that makes the state visible, and evaluating every
-    /// frame would burn the generator the whole game long.
-    ///
-    /// Both of the original's forcing flags are passed as `false`: one is a body field this port has
-    /// no equivalent for, the other is `sub_516670(body) == 8` (a vehicle), and vehicles have no
-    /// morale to roll with here anyway -- they take the `None` branch below instead.
-    ///
-    /// # ⭐ Блок F-b: результат ДОХОДИТ до `PanicPlayer` и до экрана
-    ///
-    /// До этого блока метод считал состояние, клал его в тело и печатал строку в `stderr` — и
-    /// всё. В оригинале обход реестра (`sub_556CA0` / `sub_557090`) делает ровно два шага:
-    /// `PanicPlayer::assign` (`sub_5AD060`), а если поведение для этого состояния существует —
-    /// `sub_550B40(session, имя тела)`, то есть ПОКАЗ экрана паники. Оба шага теперь здесь.
-    ///
-    /// ⚠️ **Экран открывается только за тело игрока** ([`squad::PLAYER_TEAM`]) — решение порта.
-    /// Само назначение (`assign`) гейта не имеет: оно у оригинала на всех телах.
-    ///
-    /// ⛔ **`R5f`: прежнее обоснование гейта протухло.** Оно гласило «КОГО обходит `sub_556CA0`,
-    /// разведкой не закрыто» — задача `R5.6` это закрыла: обход берёт тройку
-    /// `(0x700, моя команда, 0x3B0000)` (`[ДИЗ 0x557555..0x55758E]`), то есть у оригинала экран
-    /// паники поднимается ровно за СВОИ тела, и никакого гейта ему не нужно — за него отбирает
-    /// маска. Порт этот узел завёл отдельно ([`Self::visit_player_turn_walk`]).
-    ///
-    /// ⚠️ **Долг: у экрана паники в порту ДВЕ двери, а у оригинала одна.** `sub_5AD060`/
-    /// `sub_550B40` зовутся только из обхода хода; здесь тот же показ висит на попадании («Блок
-    /// F-b», решение порта: КОГДА оригинал оценивает панику, не установлено — единственный
-    /// вызывающий разборщика `sub_581930` не прослежен до места вызова). Пока обе двери открыты,
-    /// экран паники показывается чаще, чем у оригинала. Записано в
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
-    fn roll_panic(&mut self, body: usize) {
-        let Some(morale) = self.try_body(body).and_then(|placement| placement.morale) else {
-            return;
-        };
-        if self.panic_table.is_empty() {
-            return;
-        }
-        // The table and the generator are scene fields; the selector is the body's own, so it is
-        // taken out for the evaluation and put back.
-        let Some(mut selector) = self.try_body(body).map(|placement| placement.panic) else {
-            return;
-        };
-        let before = selector.state();
-        let state = selector.evaluate(&self.panic_table, morale, false, false, &mut self.rng);
-        if let Some(placement) = self.try_body_mut(body) {
-            placement.panic = selector;
-        }
-        if state != before {
-            let name = self
-                .try_body(body)
-                .map_or(String::new(), |placement| placement.sys_name.clone());
-            eprintln!(
-                "kdr level {}: body {body} ({name}) morale {morale}: {before:?} -> {state:?}",
-                self.level_name
-            );
-        }
-        // ⭐ Блок F-b, шаг 1 -- `sub_5AD060`: тело передано объекту паники, и он сам выбирает
-        // поведение по состоянию (`this[state + 2]`). Для `normal` это стоит ноль действий:
-        // указателя поведения там нет вовсе, и `assign` отвечает `false`.
-        let started = self.panic_player.assign(body, state);
-        // ⭐ Шаг 2 -- `sub_550B40`: есть поведение, значит игроку это показывают.
-        let players_own = self
-            .try_body(body)
-            .is_some_and(|placement| placement.team == squad::PLAYER_TEAM);
-        if started && players_own {
-            self.open_screen(crate::logic::screens::GameScreenState::Panic);
-        }
-        // ⭐ `sub_5AD010` ОТПУСКАЕТ тело, когда реакция не играет, и без этого вызова последнее
-        // запаниковавшее тело уровня осталось бы привязанным навсегда
-        // ([`crate::logic::panic::PanicPlayer::busy`]'s own doc). В этом порте реакции нет ни
-        // одной -- `Mood` разрешает состояние в один акт в том же кадре, -- поэтому ответ всегда
-        // `false`, и отпускание происходит немедленно.
-        self.panic_player.busy(false);
     }
 
     /// M7.2: the enemy this body would shoot at -- the NEAREST hostile body it can currently see.
@@ -34515,6 +34427,11 @@ impl AiWorld for GameScene {
         // из общего генератора сцены.
         let Self { entities, rng, .. } = self;
         if let Some(placement) = Self::body_of_mut(entities, body) {
+            // ⭐ KDR-35: флаг `+36` ставится НА СЕЛЕКТОРЕ и живёт до первого чтения
+            // (`sub_5834E0`'s opening branch). Немедленная оценка ниже отвечает Shock по флагу,
+            // НЕ съедая его, — флаг переживёт её и будет consumed ближайшей оценкой начала хода
+            // ([`Self::refresh_panic`]), так что шок алярмиста держится до его следующего хода.
+            placement.panic.force_shock();
             let morale = placement.morale.unwrap_or(0);
             let before = placement.panic.state();
             let after = placement.panic.evaluate(&table, morale, true, false, rng);
@@ -34526,6 +34443,59 @@ impl AiWorld for GameScene {
             }
         }
         self.panic_table = table;
+    }
+
+    /// ⭐ KDR-35 ≙ первая половина `sub_5AD060` (`sub_5AD200`): оценить селектор паники тела —
+    /// мораль против `panic.txt`, флаг `+36` съедается первым — и вернуть состояние, которым
+    /// синглтон парковал тело. Единственный вызывающий — `AiSide::panic_gate` на ПЕРВОМ кадре
+    /// хода узла: оригинал оценивает панику ТОЛЬКО там (решение владельца 2026-09-09 сняло
+    /// портовую вторую дверь «по попаданию»).
+    ///
+    /// Побочный эффект — строка в ленту сообщений (`sub_550B40`): состоянию с поведением отвечает
+    /// ключ `aiu_*_panic`, формат `%s` = отображаемое имя бойца (`sub_52B5B0`). Строка пишется
+    /// телу ЛЮБОЙ стороны — гейта «своё/чужое» у `sub_550B40` нет. Никакого экрана этот путь не
+    /// открывает: в поставке КДР `PanicScreen.txt` отсутствует, а `sub_550B40` пишет только
+    /// строку (слово владельца: «просто в игровом логе справа внизу пишется»).
+    ///
+    /// `None` — «тела нет / морали нет / таблицы нет», вызывающий читает его как `Normal`.
+    fn refresh_panic(&mut self, body: usize) -> Option<panic::PanicState> {
+        if self.panic_table.is_empty() {
+            return None;
+        }
+        let table = std::mem::take(&mut self.panic_table);
+        // Заимствование по частям — как у `force_shock` выше: селектор правится у тела, бросок
+        // идёт из общего генератора, строка — из str_res в общую ленту сообщений.
+        let Self {
+            entities,
+            rng,
+            strings,
+            messages,
+            ..
+        } = self;
+        let placement = Self::body_of_mut(entities, body)?;
+        let morale = placement.morale?;
+        let forced = placement.panic.take_forced_shock();
+        let before = placement.panic.state();
+        let state = placement.panic.evaluate(&table, morale, forced, false, rng);
+        if state != before {
+            eprintln!(
+                "body {body} ({}) morale {morale}: {before:?} -> {state:?}",
+                placement.sys_name
+            );
+        }
+        // `sub_550B40`: ключ по состоянию; у `normal` поведения нет — сообщений не бывает вовсе.
+        if panic::PanicPlayer::has_behaviour(state) {
+            let key = match state {
+                panic::PanicState::Shock => panic::LOG_KEY_SHOCK,
+                panic::PanicState::Panic => panic::LOG_KEY_PANIC,
+                panic::PanicState::Berserk => panic::LOG_KEY_BERSERK,
+                panic::PanicState::Normal => unreachable!("has_behaviour отсеял"),
+            };
+            let line = crate::logic::str_res::format1(strings.get(key), &placement.display_name);
+            messages.push(line);
+        }
+        self.panic_table = table;
+        Some(state)
     }
 
     fn turn_toward(&mut self, body: usize, target: usize) -> bool {
@@ -52034,22 +52004,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ Блок F-b: результат [`GameScene::roll_panic`] ДОХОДИТ до
-    /// [`crate::logic::panic::PanicPlayer`] и до экрана — то, чего до этого блока не было вовсе
-    /// (метод считал состояние и печатал строку в `stderr`).
+    /// ⭐ KDR-35: оценка паники начала хода пишет СТРОКУ В ЛОГ и не трогает экраны.
     ///
-    /// Настоящий уровень, настоящее тело игрока, настоящая таблица `panic.txt`, настоящий
-    /// генератор: бросок повторяется, пока не выпадет состояние с поведением. Обе стороны границы
-    /// проверены явно — `normal` экрана НЕ открывает, всё остальное открывает.
+    /// `sub_550B40` строит «<имя> <сообщение>» по ключам `aiu_shock_panic` / `aiu_usual_panic` /
+    /// `aiu_berserk_panic` (`str_res.txt`: «%s в шоке» / «%s в панике» / «%s в ярости») и кладёт
+    /// её в ленту сообщений — никакого экрана этот путь не открывает, а в поставке КДР
+    /// `PanicScreen.txt` и вовсе отсутствует (слово владельца 2026-09-09: «просто в игровом
+    /// логе справа внизу пишется»). Оценку вызывает только начало хода узла (`sub_5AD060`);
+    /// прежняя портовая дверь «по попаданию» снята тем же решением.
     #[test]
-    fn a_panic_roll_opens_the_panic_screen_for_the_players_own_body() {
+    fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
-        assert!(
-            scene.in_game_screens.contains_key("PanicScreen"),
-            "PanicScreen.txt must load, or this test measures nothing"
-        );
         assert!(
             !scene.panic_table.is_empty(),
             "panic.txt must load, or every roll is a no-op"
@@ -52059,52 +52026,63 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }) else {
             panic!("h_house must carry a player body with morale");
         };
-        // Обе половины теста ДЕТЕРМИНИРОВАНЫ шипнутой таблицей, а не удачей броска: строка
-        // `morale 0` даёт `normal` РОВНО в 0% случаев, строка `morale 60` -- ровно в 100%.
-        assert_eq!(
-            scene.screens.current(),
-            crate::logic::screens::GameScreenState::None,
-            "экран ещё не открыт"
-        );
+        // Обе половины теста ДЕТЕРМИНИРОВАНЫ шипнутой таблицей: строка `morale 0` не содержит
+        // `normal` вовсе (100% поведение), строка `morale 60` — ровно `normal` (100%).
         scene.body_mut(body).morale = Some(0);
-        scene.roll_panic(body);
-        let state = scene.body(body).panic.state();
+        let name = scene.body(body).display_name.clone();
+        let state = AiWorld::refresh_panic(&mut scene, body)
+            .expect("мораль и таблица есть — оценка обязана состояться");
         assert!(
             crate::logic::panic::PanicPlayer::has_behaviour(state),
             "строка `morale 0` шипнутой panic.txt не содержит `normal` вовсе, выпало {state:?}"
         );
         assert_eq!(
-            scene.screens.current(),
-            crate::logic::screens::GameScreenState::Panic,
-            "`sub_550B40`: у состояния есть поведение -- игроку это показывают"
+            scene.body(body).panic.state(),
+            state,
+            "оценка обязана лечь в селектор тела"
         );
-        // `sub_5AD010` отпустил тело в том же кадре: реакций в этом порте нет ни одной.
-        assert_eq!(scene.panic_player.assigned(), None);
+        let key = match state {
+            crate::logic::panic::PanicState::Shock => crate::logic::panic::LOG_KEY_SHOCK,
+            crate::logic::panic::PanicState::Panic => crate::logic::panic::LOG_KEY_PANIC,
+            crate::logic::panic::PanicState::Berserk => crate::logic::panic::LOG_KEY_BERSERK,
+            crate::logic::panic::PanicState::Normal => unreachable!("has_behaviour отсеял"),
+        };
+        let want = crate::logic::str_res::format1(scene.strings.get(key), &name);
+        assert!(
+            scene.messages.contains(&want),
+            "строка не дошла до ленты сообщений: {:?}",
+            scene.messages
+        );
+        assert_eq!(
+            scene.screens.current(),
+            crate::logic::screens::GameScreenState::None,
+            "экрана паники не существует — путь пишет только строку"
+        );
 
-        // Вторая сторона границы: у `normal` объекта поведения не существует (`sub_5AD200` пишет
-        // в этот слот ноль), поэтому экран не открывается. Селектор сбрасывается руками --
-        // «липкость» паники (счётчик выносливости `4`) иначе переиграла бы бросок.
-        scene.open_screen(crate::logic::screens::GameScreenState::None);
+        // Вторая сторона границы: `normal` поведения не имеет — сообщений не бывает вовсе.
+        // Селектор сбрасывается руками: «липкость» паники иначе переиграла бы бросок.
         scene.body_mut(body).panic = crate::logic::panic::PanicSelector::new();
         scene.body_mut(body).morale = Some(60);
+        let before = scene.messages.len();
         for _ in 0..20 {
-            scene.roll_panic(body);
-            assert_eq!(
-                scene.body(body).panic.state(),
-                crate::logic::panic::PanicState::Normal
-            );
-            assert_eq!(
-                scene.screens.current(),
-                crate::logic::screens::GameScreenState::None,
-                "`normal` поведения не имеет -- экран открываться НЕ должен"
-            );
+            let state = AiWorld::refresh_panic(&mut scene, body).expect("оценка обязана идти");
+            assert_eq!(state, crate::logic::panic::PanicState::Normal);
         }
+        assert_eq!(
+            scene.messages.len(),
+            before,
+            "`normal` не пишет строк в лог"
+        );
+        assert_eq!(
+            scene.screens.current(),
+            crate::logic::screens::GameScreenState::None
+        );
     }
 
-    /// ⭐ Блок F-b, вторая сторона гейта: тело ЧУЖОЙ стороны панику получает, а экран игроку —
-    /// нет. Гейт назван решением порта в doc-комментарии [`GameScene::roll_panic`].
+    /// ⭐ KDR-35: строка паники пишется и про ЧУЖОЕ тело — у `sub_550B40` гейта «своё/чужое»
+    /// нет, сообщение строится по имени бойца любой стороны. Экрана по-прежнему никакого.
     #[test]
-    fn a_panicking_enemy_never_opens_the_players_panic_screen() {
+    fn a_panicking_enemy_writes_the_log_line_too() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -52115,19 +52093,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         scene.body_mut(body).morale = Some(0);
-        let mut panicked = false;
+        let name = scene.body(body).display_name.clone();
+        let mut wrote = false;
         for _ in 0..1000 {
-            scene.roll_panic(body);
-            panicked |=
-                crate::logic::panic::PanicPlayer::has_behaviour(scene.body(body).panic.state());
+            let Some(_state) = AiWorld::refresh_panic(&mut scene, body) else {
+                panic!("оценка обязана состояться");
+            };
+            wrote |= scene
+                .messages
+                .iter()
+                .any(|line| line.contains(&name) && line.as_str() != name);
             assert_eq!(
                 scene.screens.current(),
                 crate::logic::screens::GameScreenState::None
             );
         }
         assert!(
-            panicked,
-            "за 1000 бросков чужое тело обязано было запаниковать"
+            wrote,
+            "за 1000 оценок чужое тело обязано было попасть в лог со строкой паники"
         );
     }
 
