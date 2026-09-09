@@ -26,21 +26,35 @@
  * Вывод пишется одновременно в консоль И в kdr_trainer.log рабочего каталога
  * (wineconsole не всегда связывает stdout с терминалом — лог-файл всегда живой).
  *
- * Управление (клавиатура глобальная — GetAsyncKeyState, в окне игры):
+ * Управление — ТРИ входа, команды одинаковые:
  *   A — 999 ОЗ всем живым бойцам отряда игрока (сторона 4)
  *   O — 999 очков действия тем же
  *   P — напечатать отряд игрока (ОЗ/макс/ОД)
  *   L — напечатать ВСЕ сущности реестра (отладка соответствий)
  *   K — выйти из трейнера
+ *
+ * 1) Клавиатура (GetAsyncKeyState в окне игры) — работает на настоящей Windows;
+ *    под wine (wow64) async key state НЕ виден чужому процессу (проверено живым
+ *    прогоном 2026-09-09: аттач есть, клавиши молчат) — там пользоваться 2/3.
+ * 2) UDP 127.0.0.1:5577 — `echo a | nc -w1 127.0.0.1 5577` из любого терминала.
+ * 3) Файл cheat.cmd в рабочем каталоге — `echo a >> cheat.cmd`; поллинг, файл
+ *    удаляется после разбора; каждая строка — команды (можно несколько букв).
+ *
+ * Не запускайте два трейнера сразу: оба прицепятся к игре и задвоят лог
+ * (второй UDP-порт не получит — напишет в лог, на остальное не влияет).
  */
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winsock2.h>
 #include <tlhelp32.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
+
+#define CMD_PORT 5577
+#define CMD_FILE "cheat.cmd"
 
 #define GAME_EXE      "kdgame.exe"
 #define LOG_FILE      "kdr_trainer.log"
@@ -226,17 +240,100 @@ static void dump_bodies(int who) {
     }
 }
 
+/* ---------------------------------------------------------------- команды -- */
+
+/* Обработать одну букву-команду. Возвращает 1, если это команда выхода. */
+static int handle_cmd(char c) {
+    switch (c) {
+        case 'a': case 'A': out("HP cheat: %d touched\n", apply_cheat(1, 0)); return 0;
+        case 'o': case 'O': out("MP cheat: %d touched\n", apply_cheat(0, 1)); return 0;
+        case 'p': case 'P': dump_bodies(SIDE_PLAYER); return 0;
+        case 'l': case 'L': dump_bodies(0); return 0;
+        case 'k': case 'K': case 'q': case 'Q': out("quit command\n"); return 1;
+        default: return 0;                      /* переводы строк и прочее молча */
+    }
+}
+
+/* Разобрать буфер команд: каждая буква — команда. */
+static int handle_cmd_buf(const char *buf, int len) {
+    int quit = 0;
+    for (int i = 0; i < len; i++)
+        quit |= handle_cmd(buf[i]);
+    return quit;
+}
+
+/* UDP 127.0.0.1:5577 — неблокирующий слушатель. */
+static SOCKET g_cmd_sock = INVALID_SOCKET;
+
+static SOCKET cmd_socket_init(void) {
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        out("cmd socket: WSAStartup failed\n");
+        return INVALID_SOCKET;
+    }
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s == INVALID_SOCKET) {
+        out("cmd socket: socket failed: %d\n", WSAGetLastError());
+        return INVALID_SOCKET;
+    }
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(CMD_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(s, (struct sockaddr *)&addr, sizeof addr) == SOCKET_ERROR) {
+        out("cmd socket: bind 127.0.0.1:%d failed: %d (второй трейнер? файл-команды живы)\n",
+            CMD_PORT, WSAGetLastError());
+        closesocket(s);
+        return INVALID_SOCKET;
+    }
+    u_long nb = 1;
+    ioctlsocket(s, FIONBIO, &nb);
+    return s;
+}
+
+static int cmd_socket_poll(void) {
+    if (g_cmd_sock == INVALID_SOCKET) return 0;
+    char buf[256];
+    for (;;) {
+        int n = recvfrom(g_cmd_sock, buf, sizeof buf - 1, 0, NULL, NULL);
+        if (n <= 0) return 0;                   // WSAEWOULDBLOCK и пр. — просто пусто
+        buf[n] = 0;
+        if (handle_cmd_buf(buf, n)) return 1;
+    }
+}
+
+/* Файл-команды: cheat.cmd в рабочем каталоге, после разбора удаляется. */
+static int cmd_file_poll(void) {
+    HANDLE h = CreateFileA(CMD_FILE, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    char buf[1024];
+    DWORD got = 0;
+    int quit = 0;
+    if (ReadFile(h, buf, sizeof buf - 1, &got, NULL) && got > 0) {
+        buf[got] = 0;
+        quit = handle_cmd_buf(buf, (int)got);
+    }
+    CloseHandle(h);
+    DeleteFileA(CMD_FILE);
+    return quit;
+}
+
 /* ------------------------------------------------------------------ main -- */
 
 int main(void) {
     SetConsoleOutputCP(65001);
     g_log = fopen(LOG_FILE, "a");
     out("\nkdr_trainer: start, waiting for " GAME_EXE " ...\n");
+    g_cmd_sock = cmd_socket_init();
 
     for (;;) {
         g_pid = find_game_pid();
         if (g_pid) break;
-        Sleep(500);
+        if (cmd_socket_poll()) goto quit;       /* команды ждать игру не мешают */
+        if (cmd_file_poll()) goto quit;
+        Sleep(200);
     }
 
     g_proc = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION |
@@ -255,7 +352,9 @@ int main(void) {
     out("attached: pid=%lu base=%08lx registry=%08lx\n",
         (unsigned long)g_pid, (unsigned long)g_base,
         (unsigned long)(g_base + REGISTRY_RVA));
-    out("keys (in the game window): A=999 hp  O=999 mp  P=dump squad  L=dump all  K=quit\n");
+    out("commands: A=999 hp  O=999 mp  P=dump squad  L=dump all  K=quit\n");
+    out("  keyboard in game window (real Windows) | `echo a | nc -w1 127.0.0.1 %d` | `echo a >> %s`\n",
+        CMD_PORT, CMD_FILE);
 
     int prevA = 0, prevO = 0, prevP = 0, prevL = 0, prevK = 0;
     for (;;) {
@@ -274,10 +373,16 @@ int main(void) {
         if (l && !prevL) dump_bodies(0);
         if (k && !prevK) { out("quit key\n"); break; }
         prevA = a; prevO = o; prevP = p; prevL = l; prevK = k;
+
+        if (cmd_socket_poll()) break;
+        if (cmd_file_poll()) break;
         Sleep(33);
     }
 
     if (g_proc) CloseHandle(g_proc);
+quit:
+    if (g_cmd_sock != INVALID_SOCKET) closesocket(g_cmd_sock);
+    WSACleanup();
     out("kdr_trainer: bye\n");
     if (g_log) fclose(g_log);
     return 0;

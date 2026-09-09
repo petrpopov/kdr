@@ -4,5 +4,5 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
-i686-w64-mingw32-gcc -O2 -Wall -Wextra -o build/kdr_trainer.exe kdr_trainer.c
+i686-w64-mingw32-gcc -O2 -Wall -Wextra -o build/kdr_trainer.exe kdr_trainer.c -lws2_32
 ls -l build/kdr_trainer.exe
