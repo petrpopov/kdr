@@ -1762,6 +1762,12 @@ struct RespawnCrew {
     rings: usize,
     /// Пассажиры, снятые с носителя «в пути» (фигуры запаркованы).
     passengers: Vec<usize>,
+    /// ⭐ Живой прогон (другой запуск, вечером): «трамвай уехал, хакер остался где сел».
+    /// Фолбэк-выброс не должен срабатывать в конце ТОГО ЖЕ кадра: листья одного акта могут
+    /// разойтись по кадрам (очередь «start ИЛИ update, никогда оба»), и мгновенная чистка
+    /// высаживала экипаж ДО того, как наследник успел встать. Выброс — только после дедлайна
+    /// (2 с игрового времени с многократным запасом поверх любых межкадровых разрывов).
+    due_tick: u64,
 }
 
 /// ⭐ **E2** (была `PendingTrade`, только про прилавок): отложенное «использовать» — кто к кому
@@ -18478,11 +18484,21 @@ impl GameScene {
     }
 
     /// ⭐ KDR-144: фолбэк ожидания пересадки — см. [`GameScene::pump_campaign`] и [`RespawnCrew`].
+    /// Выбрасывает только ПРОСРОЧЕННЫЕ записи (дедлайн 2 с): межкадровые разрывы листьев не
+    /// должны превращать переезд в высадку на месте посадки.
     fn drop_stranded_respawn_crews(&mut self) {
         if self.respawn_crew.is_empty() {
             return;
         }
-        let stranded = std::mem::take(&mut self.respawn_crew);
+        let now = self.trace_tick;
+        let stranded: Vec<RespawnCrew> = self
+            .respawn_crew
+            .iter()
+            .filter(|crew| now >= crew.due_tick)
+            .cloned()
+            .collect();
+        self.respawn_crew
+            .retain(|crew| now < crew.due_tick && !crew.passengers.is_empty());
         for crew in stranded {
             let occupied: Vec<bool> = self
                 .occupancy_by_hex()
@@ -28850,7 +28866,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 self.level_name,
                 passengers.len()
             );
-            self.respawn_crew.push(RespawnCrew { hex, rings, passengers });
+            // Дедлайн фолбэка: 2 с игрового времени — с запасом поверх любых межкадровых
+            // разрывов листьев одного акта (обычно 1–2 кадра по 16–50 мс).
+            self.respawn_crew.push(RespawnCrew {
+                hex,
+                rings,
+                passengers,
+                due_tick: self.trace_tick.saturating_add(120),
+            });
         }
         // ⭐ `N2`: уходящие пассажиры слезают с носителей ДО удаления — [`Self::leave_any_carrier`].
         for &number in &bodies {
@@ -57023,8 +57046,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         use crate::logic::pol::world::ScriptWorld as _;
         assert_eq!(scene.disappear("jeep"), 1, "jeep обязан уйти с уровня");
-        // Выброс — фолбэйком конца скриптового прогона: один кадр очереди.
-        tick_china_town(&mut scene, 1);
+        // Выброс — фолбэйком ПОСЛЕ дедлайна (2 с ≈ 120 тиков): ранние кадры экипаж просто ждёт.
+        tick_china_town(&mut scene, 130);
 
         assert_eq!(
             scene.debug_body_carrier(moru),
@@ -57092,6 +57115,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // стриггер-очередь: оба глагола напрямую, как их исполняет один ParallelAct акта).
         use crate::logic::pol::world::ScriptWorld as _;
         assert_eq!(scene.disappear("city_bus_02"), 1);
+        // Разрыв листьев «в разных кадрах» (как живая очередь могла бы разнести start/update):
+        // полсекунды тиков — фолбэк-дедлайн (2 с) ещё НЕ наступил, экипаж обязан ждать.
+        tick_china_town(&mut scene, 30);
+        assert_eq!(
+            scene.debug_body_carrier(moru),
+            None,
+            "экипаж снят с исчезнувшего корпуса"
+        );
+        assert_eq!(
+            scene.drawn_body(moru),
+            None,
+            "полсекунды ожидания не должны превращаться в высадку"
+        );
         assert_eq!(scene.spawn_by_sys_id("city_bus_02a"), 1, "наследник маршрута встал");
         let heir = scene
             .bodies()
