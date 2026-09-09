@@ -3789,26 +3789,35 @@ fn hostile_between_in(
     subject: usize,
     other: usize,
 ) -> bool {
-    let (Some(subject), Some(other)) = (
+    let (Some(subject_body), Some(other_body)) = (
         GameScene::body_of(entities, subject),
         GameScene::body_of(entities, other),
     ) else {
         return false;
     };
-    if subject.is_gone() || other.is_gone() {
+    if subject_body.is_gone() || other_body.is_gone() {
         return false;
     }
-    let key = |placement: &PopulationPlacement| match turn::side_of_team(&placement.team) {
-        Some(turn::Side::Player) => Some(alignment::PLAYER_FACTION.to_owned()),
-        Some(turn::Side::Enemy | turn::Side::Civilian) => {
-            (!placement.subteam.is_empty()).then(|| placement.subteam.clone())
+    // ⭐ KDR-144 «давить врагов»: сторона — из СЛОВА записи (`sub_516670`), не из строки
+    // расстановки. Носитель принимает сторону севшего СЛОВОМ (`sub_515A30`/`sub_518F80`), строка
+    // остаётся «none» — и машина со словом «игрок» не считалась враждебной никому. Четвёртый
+    // читатель того же второго хозяина (после `try_select`, `cursor_target`,
+    // `hidden_movement_candidate`).
+    let key = |number: usize| -> Option<String> {
+        let entry = entities.entry(number)?;
+        let placement = entry.payload().placement();
+        match entry.word().team() {
+            registry::TEAM_PLAYER_SQUAD => Some(alignment::PLAYER_FACTION.to_owned()),
+            registry::TEAM_ENEMY | registry::TEAM_CIVILIAN => {
+                (!placement.subteam.is_empty()).then(|| placement.subteam.clone())
+            }
+            _ => None,
         }
-        _ => None,
     };
-    let (Some(subject), Some(other)) = (key(subject), key(other)) else {
+    let (Some(subject_key), Some(other_key)) = (key(subject), key(other)) else {
         return false;
     };
-    alignment.is_enemy(&subject, &other)
+    alignment.is_enemy(&subject_key, &other_key)
 }
 
 /// ⭐ KDR-28 ≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый
@@ -7550,6 +7559,182 @@ impl GameScene {
         occupancy
     }
 
+    /// Клетки ПОЛОСЫ корпуса для перехода `from →dir` (без проверки занятости) — геометрия
+    /// `sub_55C860`/`sub_55C8F0`; [`Self::cut_path_at_swept_blockade`] применяет её к пути.
+    fn hull_strip_hexes(&self, walker: usize, from: usize, dir: usize) -> Vec<usize> {
+        let Some(grid) = self.sealed_grid.as_ref() else {
+            return Vec::new();
+        };
+        let rings = self
+            .try_body(walker)
+            .map_or(0, |placement| placement.footprint_rings);
+        let Some((fx, fy)) = grid.coords(from) else {
+            return Vec::new();
+        };
+        if rings == 1 {
+            // `sub_55C860`: соседи в dir-1, dir, dir+1 (6-роза).
+            let edges = crate::logic::grid::EDGES;
+            [(dir + edges - 1) % edges, dir, (dir + 1) % edges]
+                .iter()
+                .filter_map(|&d| {
+                    crate::logic::hex::neighbour(fx, fy, d)
+                        .and_then(|(qx, qy)| grid.index(qx, qy))
+                })
+                .collect()
+        } else if rings >= 2 {
+            // `sub_55C8F0`: пять последовательных клеток 12-розы.
+            const ROSE12: [[(i32, i32); 12]; 2] = [
+                [
+                    (2, 0), (1, 1), (1, 2), (0, 2), (-1, 2), (-2, 1),
+                    (-2, 0), (-2, -1), (-1, -2), (0, -2), (1, -2), (1, -1),
+                ],
+                [
+                    (2, 0), (2, 1), (1, 2), (0, 2), (-1, 2), (-1, 1),
+                    (-2, 0), (-1, -1), (-1, -2), (0, -2), (1, -2), (2, -1),
+                ],
+            ];
+            let parity = (fy & 1) as usize;
+            let k = |index: i32| ((index + 12) % 12) as usize;
+            let dir2 = 2 * dir as i32;
+            [
+                ROSE12[parity][k(dir2 - 2)],
+                ROSE12[parity][k(dir2 - 1)],
+                ROSE12[parity][k(dir2)],
+                ROSE12[parity][k(dir2 + 1)],
+                ROSE12[parity][k(dir2 + 2)],
+            ]
+            .iter()
+            .filter_map(|&(dx, dy)| {
+                let nx = fx as i64 + i64::from(dx);
+                let ny = fy as i64 + i64::from(dy);
+                if nx < 0 || ny < 0 {
+                    return None;
+                }
+                grid.index(
+                    usize::try_from(nx).ok()?,
+                    usize::try_from(ny).ok()?,
+                )
+            })
+            .collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// ⭐ KDR-144 test seam: клетки полосы корпуса — [`Self::hull_strip_hexes`].
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_hull_strip(&self, walker: usize, from: usize, dir: usize) -> Vec<usize> {
+        self.hull_strip_hexes(walker, from, dir)
+    }
+
+    /// ⭐ KDR-144 «доехал и встал»: ПОЛОСА корпуса — постфильтр пути ≙ предикат `sub_55AD30`.
+    ///
+    /// Переход `from →dir` запрещён, когда хоть одна клетка полосы занята телом, НЕ враждебным
+    /// ходоку-игроку. Полоса — таблицы самого образа (`dword_703FB0/703FB4`, `dword_704010/
+    /// 704014/704018/70401C`, сняты с копии kdgame.exe):
+    /// - `small` (`footprint_rings == 1` → `sub_55C860`): три клетки — соседи исходной в
+    ///   направлениях `dir-1`, `dir`, `dir+1` (6-роза);
+    /// - `large`/`huge` (`rings == 2` → `sub_55C8F0`): пять клеток 12-розы — поперечный веер на
+    ///   1–2 клетки вперёд: индексы `2dir-2`, `2dir-1`, `2dir`, `2dir+2` и «дальняя»
+    ///   (`704018/70401C`) при `2dir`;
+    /// - `tiny`/пешеход (`rings == 0`): только клетка входа — её уже проверила волна.
+    ///
+    /// Путь обрезается ДО первого запрещённого перехода: машина «доехала и встала» перед
+    /// препятствием. Волна о полосе не знает (её предикат не видит направления) — постфильтр
+    /// вместо объезда режет; расхождение записано в KNOWN_DIVERGENCES.
+    fn cut_path_at_swept_blockade(&self, walker: usize, path: Vec<usize>) -> Vec<usize> {
+        let Some(placement) = self.try_body(walker) else {
+            return path;
+        };
+        if placement.footprint_rings == 0 {
+            return path;
+        }
+        let Some(grid) = self.sealed_grid.as_ref() else {
+            return path;
+        };
+        let occupancy = self.occupancy_by_hex();
+        let walker_is_player_side = self
+            .entities
+            .entry(walker)
+            .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
+        // Клетка полосы свободна: пуста, занята самим ходоком или (ходок — игрок) враждебным
+        // телом («давить врагов», хвост `sub_55C3F0`).
+        let swept_clear = |hexes: &[usize]| -> bool {
+            hexes.iter().all(|&hex| {
+                let Some(&Some(occupant)) = occupancy.get(hex) else {
+                    return true;
+                };
+                occupant as usize == walker
+                    || (walker_is_player_side && self.hostile_between(walker, occupant as usize))
+            })
+        };
+        let mut from = placement.hex;
+        for (step, &next) in path.iter().enumerate() {
+            let (fx, fy) = grid.coords(from).expect("клетка пути валидна");
+            let (nx, ny) = grid.coords(next).expect("клетка пути валидна");
+            // Направление перехода в 6-розе — по смещению соседа.
+            let Some(dir) = (0..crate::logic::grid::EDGES).find(|&dir| {
+                crate::logic::hex::neighbour(fx, fy, dir)
+                    .is_some_and(|(qx, qy)| qx == nx && qy == ny)
+            }) else {
+                break;
+            };
+            let strip = self.hull_strip_hexes(walker, from, dir);
+            if !swept_clear(&strip) {
+                eprintln!(
+                    "kdr level {}: body #{walker}: the hull strip is blocked at step {step} \
+                     (hex {from} -> {next}) -- cutting the route short, \"доехал и встал\" \
+                     (sub_55AD30)",
+                    self.level_name
+                );
+                return path[..step].to_vec();
+            }
+            from = next;
+        }
+        path
+    }
+
+    /// ⭐ KDR-144 «давить врагов» ≙ `PassDrv` (`sub_5BF570`, vtable `0x698028`, разбор в
+    /// `docs/audit/2026-09-09-kdr144-vehicle-sweep-and-ranover.md` §2): звено Driver-цепочки
+    /// MoveActivity, на ходу проверяющее клетки СТОПЫ корпуса.
+    ///
+    /// Правила оригинала: оккупант-техника — СТОП (не давится); самодвижущаяся машина (робот,
+    /// `[VehicleInfo+0x34]==1`, `sub_517300`) — не давит вовсе; машина игрока давит только
+    /// врагов (`sub_576A80`; нейтралы — СТОП); гибель — `sub_518BC0(жертва, МАШИНА)`
+    /// `[ДИЗ 0x5BF715..0x5BF71F]`: гарантированное выбытие БЕЗ урона, ОЗ не читаются, движение
+    /// продолжается. Убийца — сама машина (зачёт `on_kill`).
+    ///
+    /// Порт зовёт это на каждой ВОШЕДШЕЙ клетке, по всем клеткам габарита новой позиции
+    /// (стопа путевой точки); пеший и `tiny`-робот сюда не попадают (`footprint_rings == 0`).
+    fn crush_enemies_under(&mut self, walker: usize, centre_hex: usize) {
+        let Some(placement) = self.try_body(walker) else {
+            return;
+        };
+        if placement.footprint_rings == 0 || placement.is_robot {
+            return;
+        }
+        let Some(grid) = self.grid.clone() else {
+            return;
+        };
+        let mut hull = placement.clone();
+        hull.hex = centre_hex;
+        let victims: Vec<usize> = Self::footprint_hexes(&grid, &hull)
+            .into_iter()
+            .filter_map(|hex| self.occupancy_by_hex().get(hex).copied().flatten())
+            .map(|occupant| occupant as usize)
+            .filter(|&victim| victim != walker && self.hostile_between(walker, victim))
+            .collect();
+        for victim in victims {
+            eprintln!(
+                "kdr level {}: body #{walker} runs over hostile #{victim} around hex \
+                 {centre_hex} -- crushed, guaranteed (PassDrv sub_5BF570)",
+                self.level_name
+            );
+            self.retire_dead_body(victim, true, Some(walker));
+        }
+    }
+
     /// M10: every grid cell `placement` occupies right now — its own hex plus
     /// [`PopulationPlacement::footprint_rings`] rings around it
     /// ([`crate::logic::hex::footprint`]), resolved to `grid` indices with off-grid cells dropped.
@@ -7573,53 +7758,49 @@ impl GameScene {
             .collect()
     }
 
-    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.1: «трамвай проехал мимо Джоба») — занятость,
-    /// которой поле проходимости меряет путь ТЕХНИКИ.
+    /// ⭐ KDR-144 (прогоны 09.09: «трамвай проехал мимо Джоба», затем вечер-5: «джип вообще не
+    /// мог никуда поехать — unreachable») — занятость, которой поле проходимости меряет путь
+    /// ТЕХНИКИ.
     ///
-    /// Предикат клетки у оригинала для техники — не «клетка входа свободна», а SWEEP габарита:
-    /// `sub_55AD30` прогоняет через `sub_55C3F0` 1/3/5 клеток (по `[VehicleInfo+0x30]`), и
-    /// КАЖДАЯ занята чужим телом — уже непроходима (разведка
-    /// `docs/audit/2026-09-09-kdr144-vehicle-stop-and-camera.md` §1.1). Поэтому корпус huge не
-    /// пролезает вплотную к стоящему юниту: клетки, СОСЕДНИЕ с телом, выпадают из поля — путь
-    /// обрывается раньше, машина «доехала и встала». Порт выражает тот же инвариант ДИЛАТАЦИЕЙ
-    /// занятости: клетка непроходима для ЦЕНТРА габарита, когда хоть одна клетка его footprint
-    /// занята. Ид оккупанта сохраняется — блокер-таблица волны (`Blocker`) подпишется на то же
-    /// тело, что и у оригинала.
-    ///
-    /// Собственный габарит ходока из занятости вычищается ЗДЕСЬ (тот же перенос, что раньше жил
-    /// в [`Self::start_move_to_cursor`]): волна из центра габарита обязана выйти, иначе машине
-    /// `large`/`huge` недостижим любой хекс. Для пешехода (`footprint_rings == 0`) — ровно
-    /// [`Self::occupancy_by_hex`], без копий.
-    fn walker_occupancy(&self, placement: &PopulationPlacement) -> Vec<Option<u32>> {
+    /// Оригинал (`docs/audit/2026-09-09-kdr144-vehicle-sweep-and-ranover.md`): предикат перехода
+    /// `sub_55AD30` проверяет не ПЛОЩАДЬ габарита, а ПОЛОСУ по направлению хода — `sub_55C860`
+    /// (три клетки: соседи исходной в `dir-1`/`dir`/`dir+1`, small) или `sub_55C8F0` (пять
+    /// клеток 12-розы — поперечный веер на 1–2 клетки вперёд, large/huge), и хвост `sub_55C3F0`
+    /// **выпускает враждебные ходоку-игроку тела из проверки вовсе** («давить врагов»). Прежняя
+    /// дилатация площадью footprint'а была жёстче оригинала вдвое-вчетверо и запирала машину на
+    /// людной улице («unreachable» в car1.log). Здесь остаётся:
+    /// 1. одинарная занятость + вычищенный СОБСТВЕННЫЙ габарит (волна обязана выйти из центра);
+    /// 2. враждебные тела НЕ занимают клетки для ходока стороны игрока — путь идёт сквозь, а
+    ///    смерть при проезде кладёт [`Self::crush_enemies_under`];
+    /// 3. полоса — ПОСТФИЛЬТР пути ([`Self::cut_path_at_swept_blockade`]): обрезка на первом
+    ///    переходе с занятой не-врагом полосой, «доехал и встал».
+    fn walker_occupancy(&self, walker: usize, placement: &PopulationPlacement) -> Vec<Option<u32>> {
         let mut occupancy = self.occupancy_by_hex();
-        if placement.footprint_rings == 0 {
-            return occupancy;
-        }
-        let Some(sealed) = self.sealed_grid.as_ref() else {
-            return occupancy;
-        };
-        for hex in Self::footprint_hexes(sealed, placement) {
-            if let Some(slot) = occupancy.get_mut(hex) {
-                *slot = None;
-            }
-        }
-        let rings = placement.footprint_rings;
-        let mut dilated = occupancy.clone();
-        for centre in 0..sealed.hexes.len() {
-            if occupancy[centre].is_some() {
-                continue;
-            }
-            let Some((x, y)) = sealed.coords(centre) else {
-                continue;
-            };
-            for (cx, cy) in hex::footprint(x, y, rings) {
-                if let Some(&Some(id)) = sealed.index(cx, cy).map(|hex| &occupancy[hex]) {
-                    dilated[centre] = Some(id);
-                    break;
+        if let Some(sealed) = self.sealed_grid.as_ref() {
+            for hex in Self::footprint_hexes(sealed, placement) {
+                if let Some(slot) = occupancy.get_mut(hex) {
+                    *slot = None;
                 }
             }
         }
-        dilated
+        // ⭐ «Давить врагов»: для ходока-ИГРОКА враждебные тела перестают занимать клетки
+        // (хвост `sub_55C3F0`: сторона ходока == 4 && оккупант враг по группам `sub_576A80` →
+        // клетка ПРОХОДИМА). Свои и нейтралы остаются препятствием — как у оригинала.
+        let walker_is_player_side = self
+            .entities
+            .entry(walker)
+            .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
+        if walker_is_player_side {
+            for slot in occupancy.iter_mut() {
+                if let Some(occupant) = *slot {
+                    let occupant = occupant as usize;
+                    if self.hostile_between(walker, occupant) {
+                        *slot = None;
+                    }
+                }
+            }
+        }
+        occupancy
     }
 
     /// ⭐ `PathShowDrv`'s own vector: the hexes of the CURRENT walk that are still ahead of the
@@ -13968,7 +14149,7 @@ impl GameScene {
         // сущность (`sub_55D4C0` -> `sub_55A3D0`,
         // `docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §3); детали не разобраны,
         // расхождение записано. Пешеход (`rings == 0`) получает прежнюю одинарную занятость.
-        let occupancy = self.walker_occupancy(placement);
+        let occupancy = self.walker_occupancy(index, placement);
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
         let Some(path) = field.path_to(sealed, target_hex) else {
             eprintln!(
@@ -13980,6 +14161,9 @@ impl GameScene {
         if path.is_empty() {
             return;
         }
+        // ⭐ KDR-144 «доехал и встал»: полоса корпуса — ПОСТФИЛЬТР пути (см.
+        // [`Self::walker_occupancy`]): обрезка на первом переходе, чья полоса занята не-врагом.
+        let path = self.cut_path_at_swept_blockade(index, path);
         // `sub_568480` = `EntityMoveManager` slot 1, the handler of THIS click: `sub_5AD870(entity,
         // path, 0x8FBB)` @ `0x568426`/`0x5685EA` [ДИЗ]. The word carries `0x10`, so the player's own
         // order is the one that lights the route.
@@ -15033,6 +15217,19 @@ impl GameScene {
             }
         }
         if !arrived {
+            // ⭐ KDR-144 «давить врагов»: на каждой ВОШЕДШЕЙ клетке носитель проверяет, не стоит
+            // ли на ней враждебное тело — проезд корпуса убивает (см. [`Self::crush_enemies_under`]).
+            if let Some(active) = self.active_movement.as_ref() {
+                let crossed = active.body.hexes_traveled();
+                if crossed != active.gated_hexes {
+                    let walker = active.index;
+                    let live_hex = active
+                        .body
+                        .reached_hex()
+                        .unwrap_or_else(|| self.body(walker).hex);
+                    self.crush_enemies_under(walker, live_hex);
+                }
+            }
             // ⭐ KDR-83: the walk goes on -- but the chain's slot-2 question is asked once per
             // ENTERED hex, exactly where `sub_5BBA40` asks it (bill first, then ask), and a
             // newly seen hostile closes the activity the same way a refused step does.
@@ -29626,10 +29823,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Step 5. The route. `sub_55C2E0` is preceded by `sub_55C270(entity, 0, 0, 3)` -- a fresh
         // flood -- which is what recomputing the field here is.
         // ⭐ KDR-144: занятость — walkерная: скриптовая езда техники (и пеший скрипт) строится
-        // той же волной, что и приказ игрока, со sweep'ом габарита (`sub_55AD30`), — см.
-        // [`Self::walker_occupancy`].
+        // той же волной, что и приказ игрока (полоса корпуса — [`Self::cut_path_at_swept_blockade`],
+        // враги не занимают клетки ходоку-игроку), — см. [`Self::walker_occupancy`].
         let sealed = self.sealed_grid.as_ref()?;
-        let occupancy = self.walker_occupancy(self.body(body));
+        let occupancy = self.walker_occupancy(body, self.body(body));
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
         let sealed = self.sealed_grid.as_ref()?;
         let path = field.path_to(sealed, target_hex).unwrap_or_default();
@@ -29641,6 +29838,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return None;
         }
+        // ⭐ KDR-144 «доехал и встал»: полоса корпуса — тот же постфильтр, что у приказа игрока.
+        let path = self.cut_path_at_swept_blockade(body, path);
         // Step 6. The gait row, and what it displaced.
         let saved = self.script_apply_gait(body, gait)?;
         // Step 7. The activity. On the (diagnosed) refusals `start_move_along` still has --- no
@@ -49408,8 +49607,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .map(|(number, _)| number)
             .expect("h_house places a second civilian");
         // Соседи становятся «игроком»: цель и оба соседа — одна фракция, все враждебны стрелку.
+        // ⭐ KDR-144: и строкой, и СЛОВОМ — враждебность теперь читает слово записи
+        // (`hostile_between_in`), строка остаётся вторым хозяином для остальных читателей.
         for body in [near_left, near_right] {
             scene.body_mut(body).team = squad::PLAYER_TEAM.to_owned();
+            scene.entities.set_team(body, registry::TEAM_PLAYER_SQUAD);
         }
         let at = scene.body(enemy).position;
         let sky = at[2] + 50.0;
@@ -57213,59 +57415,203 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.1: «трамвай проехал мимо Джоба»): занятость
-    /// поля проходимости ТЕХНИКИ — с sweep'ом габарита ([`GameScene::walker_occupancy`] ≙
-    /// `sub_55AD30` → `sub_55C3F0`): клетка, СВОБОДНАЯ сама по себе, но задеваемая корпусом
-    /// машины при центре на ней, обязана стать занятой — иначе huge-корпус пролезает вплотную к
-    /// стоящему юниту, вместо того чтобы «доехать и встать».
+    /// ⭐ KDR-144 (прогон 09.09 вечер-5: «в оригинале врагов можно было ДАВИТЬ»): занятость
+    /// ходока-ИГРОКА ([`GameScene::walker_occupancy`], хвост `sub_55C3F0`) — враждебное тело
+    /// НЕ занимает клетку (путь идёт сквозь — «давить»), мирное занимает как прежде.
     #[test]
-    fn a_vehicles_field_dilates_occupancy_by_its_footprint() {
+    fn hostile_bodies_do_not_block_a_player_side_walker() {
         let Some(mut scene) = china_town_for_vehicles() else {
             return;
         };
         let jeep = the_jeep(&scene);
-        assert!(
-            scene.body(jeep).footprint_rings >= 1,
-            "jeep (large) обязан иметь габаритные кольца"
-        );
-        // Пешеход на свободной клетке, НЕ под габаритом джипа.
+        // Джип — сторона отряда (после «посадки» стороны словом; тест — тем же швом).
+        scene
+            .entities
+            .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
         let grid = scene.debug_grid().expect("china_town ships a grid").clone();
         let (jx, jy) = grid.coords(scene.body(jeep).hex).expect("hex джипа валиден");
-        let walker_hex = grid
+        let hex = grid
             .index(jx + 4, jy)
             .or_else(|| grid.index(jx, jy + 4))
             .expect("на карте есть клетка в четырёх шагах от джипа");
+        assert!(scene.debug_occupant_of_hex(hex).is_none());
+        let moru = a_player_mechanic(&mut scene, hex);
+        // Второе тело — на соседнюю свободную клетку, и метим его враждебным: субкоманда
+        // «police» враждебна игроку по alignment.txt (тест-ловушка KDR-27: пустой subteam не
+        // враждебен никому).
+        let bayker = scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number != moru && placement.section == Section::People && !placement.is_gone()
+            })
+            .map(|(number, _)| number)
+            .expect("на карте есть второе тело");
+        let (hx, hy) = grid.coords(hex).expect("клетка валидна");
+        let beside = (0..6)
+            .filter_map(|dir| crate::logic::hex::neighbour(hx, hy, dir))
+            .find_map(|(x, y)| {
+                grid.index(x, y)
+                    .filter(|&candidate| scene.debug_occupant_of_hex(candidate).is_none())
+            })
+            .expect("рядом есть свободная клетка");
+        assert!(scene.debug_teleport_body(bayker, beside));
+        scene.body_mut(bayker).subteam = "police".to_owned();
         assert!(
-            scene.debug_occupant_of_hex(walker_hex).is_none(),
-            "клетка для пешехода должна быть свободна"
+            scene.hostile_between(jeep, bayker),
+            "фикстура: police враждебна игроку по alignment.txt"
         );
-        let moru = a_player_mechanic(&mut scene, walker_hex);
 
-        let plain = scene.occupancy_by_hex();
-        let placement = scene.body(jeep).clone();
-        let dilated = scene.walker_occupancy(&placement);
+        let occupancy = scene.walker_occupancy(jeep, scene.body(jeep));
+        // Мирный мору занимает свою клетку…
+        assert_eq!(occupancy[hex], Some(moru as u32));
+        // …враждебный bayker — НЕ занимает: путь ходока-игрока идёт сквозь него.
+        assert_eq!(
+            occupancy[beside],
+            None,
+            "враждебное тело обязано освободить клетку ходоку-игроку (хвост sub_55C3F0)"
+        );
+    }
 
-        // Сама клетка пешехода занята в обеих картах…
-        assert_eq!(plain[walker_hex], Some(moru as u32));
-        assert_eq!(dilated[walker_hex], Some(moru as u32));
-        // …а её СОСЕДИ для машины уже непроходимы: dilation подписал их тем же оккупантом.
-        let (wx, wy) = grid.coords(walker_hex).expect("клетка пешехода валидна");
-        let mut dilated_neighbours = 0;
-        for dir in 0..6 {
-            let Some((nx, ny)) = crate::logic::hex::neighbour(wx, wy, dir) else {
-                continue;
-            };
-            let Some(nhex) = grid.index(nx, ny) else {
-                continue;
-            };
-            if plain[nhex].is_none() && dilated[nhex] == Some(moru as u32) {
-                dilated_neighbours += 1;
+    /// ⭐ KDR-144 «доехал и встал» (прогон вечер-5: «джип вообще не мог никуда поехать»):
+    /// полоса корпуса ([`GameScene::cut_path_at_swept_blockade`] ≙ `sub_55AD30`) режет путь на
+    /// первом переходе, чья полоса занята МИРНЫМ телом; враждебное тело полосу не блокирует
+    /// (его давят).
+    #[test]
+    fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        scene
+            .entities
+            .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let jeep_hex = scene.body(jeep).hex;
+        // Ищем направление с СВОБОДНЫМ первым шагом и СВОБОДНОЙ клеткой полосы — на живой карте
+        // вокруг джипа людно, хардкод клетки не переживает чужие расстановки.
+        let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
+        let found = (0..6).find_map(|dir| {
+            let step1 = crate::logic::hex::neighbour(jx, jy, dir)
+                .and_then(|(x, y)| grid.index(x, y))?;
+            if scene.debug_occupant_of_hex(step1).is_some() {
+                return None;
+            }
+            let strip_cell = scene
+                .debug_hull_strip(jeep, jeep_hex, dir)
+                .into_iter()
+                .find(|&hex| hex != step1 && scene.debug_occupant_of_hex(hex).is_none())?;
+            let step2 = crate::logic::hex::neighbour(jx, jy, (dir + 1) % 6)
+                .and_then(|(x, y)| grid.index(x, y))
+                .filter(|&hex| scene.debug_occupant_of_hex(hex).is_none())?;
+            Some((step1, step2, strip_cell))
+        });
+        let Some((step1, step2, strip_cell)) = found else {
+            eprintln!("skip: no free strip cell around the jeep on this map seed");
+            return;
+        };
+        let path = vec![step1, step2];
+
+        // МИРНОЕ тело на клетке полосы первого перехода.
+        let moru = a_player_mechanic(&mut scene, strip_cell);
+        let cut = scene.cut_path_at_swept_blockade(jeep, path.clone());
+        assert!(
+            cut.len() < path.len(),
+            "мирное тело в полосе обязано остановить машину до перехода"
+        );
+
+        // ВРАЖДЕБНОЕ тело там же — полоса чиста, путь цел (его давят): чужое People-тело
+        // (НЕ переведённое в отряд — слово стороны остаётся 2/8 и ключ враждебности это
+        // его субкоманда) с враждебной игроку «police».
+        let enemy = scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number != moru
+                    && placement.section == Section::People
+                    && !placement.is_gone()
+                    && scene
+                        .entities
+                        .entry(*number)
+                        .is_some_and(|entry| entry.word().team() != registry::TEAM_PLAYER_SQUAD)
+            })
+            .map(|(number, _)| number)
+            .expect("на карте есть чужое тело");
+        let moru_hex = scene.body(moru).hex;
+        assert!(scene.debug_teleport_body(enemy, moru_hex));
+        scene.body_mut(enemy).subteam = "police".to_owned();
+        assert!(scene.hostile_between(jeep, enemy));
+        let full = scene.cut_path_at_swept_blockade(jeep, path.clone());
+        assert_eq!(
+            full.len(),
+            path.len(),
+            "враждебное тело не блокирует полосу — машина давит его"
+        );
+    }
+
+    /// ⭐ KDR-144 «давить врагов»: проезд корпуса по клетке враждебного тела УБИВАЕТ его
+    /// ([`GameScene::crush_enemies_under`]) — гарантированно, вне зависимости от ОЗ.
+    #[test]
+    fn a_player_side_vehicle_crushes_hostiles_it_drives_over() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        scene
+            .entities
+            .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let jeep_hex = scene.body(jeep).hex;
+        let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
+        // Ищем направление с двумя СВОБОДНЫМИ соседними клетками — жертву поставим на вторую:
+        // она и клетка проезда, и клетка полосы первого перехода.
+        let found = (0..6).find_map(|dir| {
+            let step1 = crate::logic::hex::neighbour(jx, jy, dir)
+                .and_then(|(x, y)| grid.index(x, y))?;
+            if scene.debug_occupant_of_hex(step1).is_some() {
+                return None;
+            }
+            let step2 = crate::logic::hex::neighbour(jx, jy, (dir + 1) % 6)
+                .and_then(|(x, y)| grid.index(x, y))?;
+            if scene.debug_occupant_of_hex(step2).is_some() {
+                return None;
+            }
+            Some((step1, step2))
+        });
+        let Some((step1, step2)) = found else {
+            eprintln!("skip: no free two-step corridor around the jeep on this map seed");
+            return;
+        };
+
+        let victim = scene
+            .bodies()
+            .find(|(number, placement)| {
+                placement.section == Section::People
+                    && !placement.is_gone()
+                    && scene
+                        .entities
+                        .entry(*number)
+                        .is_some_and(|entry| entry.word().team() != registry::TEAM_PLAYER_SQUAD)
+            })
+            .map(|(number, _)| number)
+            .expect("на карте есть чужое тело для давки");
+        assert!(scene.debug_teleport_body(victim, step2));
+        scene.body_mut(victim).subteam = "police".to_owned();
+        assert!(scene.hostile_between(jeep, victim));
+        let hp_before = scene.body(victim).health.map_or(1, |health| health.max);
+        assert!(hp_before >= 1, "у жертвы есть ОЗ");
+
+        assert!(
+            scene.start_move_along(jeep, &[step1, step2], activity::MASK_MOVE),
+            "джип обязан поехать сквозь врага (полоса врага не блокирует)"
+        );
+        for _ in 0..600 {
+            scene.advance_active_movement(16.0 / 1000.0);
+            if scene.active_movement.is_none() {
+                break;
             }
         }
         assert!(
-            dilated_neighbours >= 4,
-            "sweep габарита обязан пометить соседей пешехода ({dilated_neighbours} из 6) — \
-             иначе корпус машины проезжает вплотную к юниту"
+            scene.is_gone(victim),
+            "задавленный враг обязан погибнуть (проезд корпуса)"
         );
     }
 
