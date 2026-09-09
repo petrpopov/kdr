@@ -56382,7 +56382,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// игрока ЧУЖАЯ техника с capacity != 0 получает полный пул (`movepoints` прототипа, SET,
     /// не прибавление). Пул — `VehicleContext+0x40` ≙ [`PopulationPlacement::current_mp`]
     /// (M9); refilled целиком: `60 → 1 → 60`.
-    #[test]
+    ///
     /// ⭐ KDR-144 (глазной прогон 09.09, пункт 1): посадка СКРЫВАЕТ фигуру бойца с карты
     /// (`sub_548450(0)` цепочкой `sub_51FAD0` → `HumanMarker` → `sub_581620`, [ДИЗ 0x581630]),
     /// высадка возвращает её на то же место плотного списка (`sub_582180`-финал, [ДИЗ
