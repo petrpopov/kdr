@@ -2,7 +2,7 @@
  *
  * КДР/KDR-144-смежное: владелец сверяет поведение оригинала и порта глазами; в порте
  * уже есть отладочные клавиши A/O (999 ОЗ / 999 очков действия всему живому отряду).
- * Этот трейнер даёт те же клавиши оригиналу, БЕЗ правки exe и БЕЗ инъекций:
+ * Этот трейнер даёт те же команды оригиналу, БЕЗ правки exe и БЕЗ инъекций:
  * отдельный процесс читает/пишет память игры через Read/WriteProcessMemory.
  * Работает и под wine (Mac/Linux), и под настоящей Windows (Parallels).
  *
@@ -23,25 +23,18 @@
  * exe имеет ASLR (DllCharacteristics 0x8140), поэтому база модуля берётся динамически
  * из снимка модулей, а все VA пересчитываются от неё (RVA = VA - 0x400000).
  *
- * Вывод пишется одновременно в консоль И в kdr_trainer.log рабочего каталога
- * (wineconsole не всегда связывает stdout с терминалом — лог-файл всегда живой).
+ * Вывод пишется в kdr_trainer.log рабочего каталога + краткий статус в окно трейнера.
  *
- * Управление — ТРИ входа, команды одинаковые:
- *   A — 999 ОЗ всем живым бойцам отряда игрока (сторона 4)
- *   O — 999 очков действия тем же
- *   P — напечатать отряд игрока (ОЗ/макс/ОД)
- *   L — напечатать ВСЕ сущности реестра (отладка соответствий)
- *   K — выйти из трейнера
- *
- * 1) Клавиатура (GetAsyncKeyState в окне игры) — работает на настоящей Windows;
- *    под wine (wow64) async key state НЕ виден чужому процессу (проверено живым
- *    прогоном 2026-09-09: аттач есть, клавиши молчат) — там пользоваться 2/3.
- * 2) UDP 127.0.0.1:5577 — `echo a | nc -w1 127.0.0.1 5577` из любого терминала.
- * 3) Файл cheat.cmd в рабочем каталоге — `echo a >> cheat.cmd`; поллинг, файл
- *    удаляется после разбора; каждая строка — команды (можно несколько букв).
- *
- * Не запускайте два трейнера сразу: оба прицепятся к игре и задвоят лог
- * (второй UDP-порт не получит — напишет в лог, на остальное не влияет).
+ * Входы (команды одни: A/O/P/L/K):
+ * 1) Глобальные хоткеи Alt+A/Alt+O/Alt+P/Alt+L (Alt+K — выход) — RegisterHotKey;
+ *    срабатывают, когда фокус в ОКНЕ ИГРЫ (и на настоящей Windows, и под wine).
+ *    Обычные «голые» клавиши без Alt НЕ работают через чужой процесс: под wine
+ *    GetAsyncKeyState чужому процессу ввода не видит (проверено 2026-09-09).
+ * 2) Кнопки в окне трейнера.
+ * 3) UDP 127.0.0.1:5577 — `echo a | nc -u -w1 127.0.0.1 5577` (⚠️ macOS nc без -u
+ *    шлёт TCP и молча умирает).
+ * 4) Файл cheat.cmd в рабочем каталоге — `echo a >> cheat.cmd`; поллинг, файл
+ *    удаляется после разбора.
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -53,11 +46,10 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define CMD_PORT 5577
-#define CMD_FILE "cheat.cmd"
-
 #define GAME_EXE      "kdgame.exe"
 #define LOG_FILE      "kdr_trainer.log"
+#define CMD_FILE      "cheat.cmd"
+#define CMD_PORT      5577
 #define IMAGE_BASE    0x400000u
 #define REGISTRY_VA   0x70F648u          /* массив dword-слотов, 0x400 байт */
 #define REGISTRY_RVA  (REGISTRY_VA - IMAGE_BASE)
@@ -76,22 +68,39 @@
 
 #define CHEAT_VALUE    999
 
+/* id кнопок/хоткеев/таймера */
+#define IDC_HP      101
+#define IDC_MP      102
+#define IDC_SQUAD   103
+#define IDC_ALL     104
+#define IDC_QUIT    105
+#define IDC_STATUS  200
+#define TIMER_TICK  1
+
 /* ------------------------------------------------------------------- лог -- */
 
 static FILE *g_log = NULL;
 
 static void out(const char *fmt, ...) {
     va_list ap;
-    va_start(ap, fmt);
-    vprintf(fmt, ap);
-    va_end(ap);
-    fflush(stdout);
     if (g_log) {
         va_start(ap, fmt);
         vfprintf(g_log, fmt, ap);
         va_end(ap);
         fflush(g_log);
     }
+}
+
+static void set_status(const char *fmt, ...) {
+    static HWND hwnd_status = NULL;
+    if (!hwnd_status) hwnd_status = FindWindowA("KdrTrainerClass", NULL);
+    if (!hwnd_status) return;
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    _vsnprintf(buf, sizeof buf - 1, fmt, ap);
+    va_end(ap);
+    SetDlgItemTextA(hwnd_status, IDC_STATUS, buf);
 }
 
 /* ------------------------------------------------------------------ память -- */
@@ -172,6 +181,7 @@ static const char *side_name(int side) {
  * непустой слот -> сущность, фильтры ключа. who: 0 = все стороны, иначе конкретная. */
 static int scan_registry(body_t *out, int max_out, int who) {
     int n = 0;
+    if (!g_proc) return 0;
     DWORD slot0 = g_base + REGISTRY_RVA;
     for (int i = 0; i < 256 && n < max_out; i++) {
         DWORD ent = rd32(slot0 + 4 * i);
@@ -225,7 +235,7 @@ static int apply_cheat(int do_hp, int do_mp) {
     return touched;
 }
 
-static void dump_bodies(int who) {
+static int dump_bodies(int who) {
     body_t bodies[300];
     int n = scan_registry(bodies, 300, who);
     const char *title = who == 0 ? "ALL entities" : side_name(who);
@@ -238,23 +248,43 @@ static void dump_bodies(int who) {
             b->raw_ok ? "human-ok" : "RAW",
             b->hp, b->maxhp, b->mp);
     }
+    return n;
 }
 
 /* ---------------------------------------------------------------- команды -- */
 
-/* Обработать одну букву-команду. Возвращает 1, если это команда выхода. */
+/* Обработать одну букву-команду; краткий итог — в статус окна. 1 = выход. */
 static int handle_cmd(char c) {
     switch (c) {
-        case 'a': case 'A': out("HP cheat: %d touched\n", apply_cheat(1, 0)); return 0;
-        case 'o': case 'O': out("MP cheat: %d touched\n", apply_cheat(0, 1)); return 0;
-        case 'p': case 'P': dump_bodies(SIDE_PLAYER); return 0;
-        case 'l': case 'L': dump_bodies(0); return 0;
-        case 'k': case 'K': case 'q': case 'Q': out("quit command\n"); return 1;
+        case 'a': case 'A': {
+            int t = apply_cheat(1, 0);
+            out("HP cheat: %d touched\n", t);
+            set_status("HP=999: %d боец(ов)", t);
+            return 0;
+        }
+        case 'o': case 'O': {
+            int t = apply_cheat(0, 1);
+            out("MP cheat: %d touched\n", t);
+            set_status("ОД=999: %d боец(ов)", t);
+            return 0;
+        }
+        case 'p': case 'P': {
+            int n = dump_bodies(SIDE_PLAYER);
+            set_status("отряд: %d тел — см. kdr_trainer.log", n);
+            return 0;
+        }
+        case 'l': case 'L': {
+            int n = dump_bodies(0);
+            set_status("все сущности: %d — см. kdr_trainer.log", n);
+            return 0;
+        }
+        case 'k': case 'K': case 'q': case 'Q':
+            out("quit command\n");
+            return 1;
         default: return 0;                      /* переводы строк и прочее молча */
     }
 }
 
-/* Разобрать буфер команд: каждая буква — команда. */
 static int handle_cmd_buf(const char *buf, int len) {
     int quit = 0;
     for (int i = 0; i < len; i++)
@@ -262,7 +292,7 @@ static int handle_cmd_buf(const char *buf, int len) {
     return quit;
 }
 
-/* UDP 127.0.0.1:5577 — неблокирующий слушатель. */
+/* UDP 127.0.0.1:5577 — неблокирующий слушатель (с диагностикой в лог). */
 static SOCKET g_cmd_sock = INVALID_SOCKET;
 
 static SOCKET cmd_socket_init(void) {
@@ -289,6 +319,7 @@ static SOCKET cmd_socket_init(void) {
     }
     u_long nb = 1;
     ioctlsocket(s, FIONBIO, &nb);
+    out("cmd socket: listening on 127.0.0.1:%d\n", CMD_PORT);
     return s;
 }
 
@@ -299,6 +330,7 @@ static int cmd_socket_poll(void) {
         int n = recvfrom(g_cmd_sock, buf, sizeof buf - 1, 0, NULL, NULL);
         if (n <= 0) return 0;                   // WSAEWOULDBLOCK и пр. — просто пусто
         buf[n] = 0;
+        out("cmd socket: got %d bytes: %s\n", n, buf);
         if (handle_cmd_buf(buf, n)) return 1;
     }
 }
@@ -313,6 +345,7 @@ static int cmd_file_poll(void) {
     int quit = 0;
     if (ReadFile(h, buf, sizeof buf - 1, &got, NULL) && got > 0) {
         buf[got] = 0;
+        out("cmd file: got %lu bytes\n", (unsigned long)got);
         quit = handle_cmd_buf(buf, (int)got);
     }
     CloseHandle(h);
@@ -320,67 +353,131 @@ static int cmd_file_poll(void) {
     return quit;
 }
 
-/* ------------------------------------------------------------------ main -- */
+/* ------------------------------------------------------------------- GUI -- */
 
-int main(void) {
-    SetConsoleOutputCP(65001);
+static const char WND_CLASS[] = "KdrTrainerClass";
+
+static void make_button(HWND parent, int id, const char *text, int x, int y, int w, int h) {
+    CreateWindowExA(0, "BUTTON", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                    x, y, w, h, parent, (HMENU)(ULONG_PTR)id, NULL, NULL);
+}
+
+static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_CREATE: {
+            make_button(hwnd, IDC_HP,    "A: 999 здоровья", 10, 10, 150, 32);
+            make_button(hwnd, IDC_MP,    "O: 999 очков",   170, 10, 150, 32);
+            make_button(hwnd, IDC_SQUAD, "P: отряд (лог)",  10, 48, 150, 32);
+            make_button(hwnd, IDC_ALL,   "L: все (лог)",   170, 48, 150, 32);
+            make_button(hwnd, IDC_QUIT,  "K: выход",       10, 86, 150, 32);
+            CreateWindowExA(0, "STATIC",
+                "waiting for kdgame.exe ...",
+                WS_CHILD | WS_VISIBLE, 10, 128, 310, 40, hwnd,
+                (HMENU)(ULONG_PTR)IDC_STATUS, NULL, NULL);
+            SetTimer(hwnd, TIMER_TICK, 200, NULL);
+            /* Глобальные хоткеи: фокус в игре — Alt+A/Alt+O/Alt+P/Alt+L, Alt+K — выход. */
+            struct { int id; int vk; const char *name; } hks[] = {
+                {IDC_HP, 'A', "Alt+A"}, {IDC_MP, 'O', "Alt+O"}, {IDC_SQUAD, 'P', "Alt+P"},
+                {IDC_ALL, 'L', "Alt+L"}, {IDC_QUIT, 'K', "Alt+K"},
+            };
+            for (int i = 0; i < 5; i++)
+                out("hotkey %s: %s\n", hks[i].name,
+                    RegisterHotKey(hwnd, hks[i].id, MOD_ALT, hks[i].vk)
+                        ? "registered"
+                        : "FAILED (кнопки/UDP/файл живы)");
+            return 0;
+        }
+        case WM_COMMAND: {
+            int id = LOWORD(wp);
+            int quit = 0;
+            if (id == IDC_HP || id == IDC_MP || id == IDC_SQUAD || id == IDC_ALL)
+                quit = handle_cmd(id == IDC_HP ? 'a' : id == IDC_MP ? 'o' :
+                                 id == IDC_SQUAD ? 'p' : 'l');
+            else if (id == IDC_QUIT)
+                quit = handle_cmd('k');
+            if (quit) DestroyWindow(hwnd);
+            return 0;
+        }
+        case WM_HOTKEY: {
+            int quit = handle_cmd((char)wp == IDC_HP ? 'a' : (char)wp == IDC_MP ? 'o' :
+                                 (char)wp == IDC_SQUAD ? 'p' : (char)wp == IDC_ALL ? 'l' : 'k');
+            if (quit) DestroyWindow(hwnd);
+            return 0;
+        }
+        case WM_TIMER: {
+            if (wp != TIMER_TICK) return 0;
+            if (g_proc) {
+                if (WaitForSingleObject(g_proc, 0) == WAIT_OBJECT_0) {
+                    CloseHandle(g_proc);
+                    g_proc = NULL; g_pid = 0; g_base = 0;
+                    out("game process is gone, waiting again\n");
+                    set_status("игра закрылась — жду новую ...");
+                }
+            }
+            if (!g_proc) {
+                g_pid = find_game_pid();
+                if (g_pid) {
+                    g_proc = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE |
+                                         PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION |
+                                         SYNCHRONIZE, FALSE, g_pid);
+                    if (g_proc) g_base = find_game_base(g_pid);
+                    if (g_proc && g_base) {
+                        out("attached: pid=%lu base=%08lx registry=%08lx\n",
+                            (unsigned long)g_pid, (unsigned long)g_base,
+                            (unsigned long)(g_base + REGISTRY_RVA));
+                        set_status("attached pid=%lu base=%08lx", (unsigned long)g_pid,
+                                   (unsigned long)g_base);
+                    } else {
+                        out("attach failed: pid=%lu err=%lu\n",
+                            (unsigned long)g_pid, (unsigned long)GetLastError());
+                        if (g_proc) { CloseHandle(g_proc); g_proc = NULL; }
+                        set_status("attach failed — см. kdr_trainer.log");
+                    }
+                }
+            }
+            if (cmd_socket_poll() || cmd_file_poll())
+                DestroyWindow(hwnd);
+            return 0;
+        }
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return DefWindowProcA(hwnd, msg, wp, lp);
+    }
+}
+
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show) {
+    (void)prev; (void)cmdline; (void)show;
     g_log = fopen(LOG_FILE, "a");
-    out("\nkdr_trainer: start, waiting for " GAME_EXE " ...\n");
+    out("\nkdr_trainer v3: start\n");
     g_cmd_sock = cmd_socket_init();
 
-    for (;;) {
-        g_pid = find_game_pid();
-        if (g_pid) break;
-        if (cmd_socket_poll()) goto quit;       /* команды ждать игру не мешают */
-        if (cmd_file_poll()) goto quit;
-        Sleep(200);
-    }
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = wnd_proc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = WND_CLASS;
+    RegisterClassA(&wc);
 
-    g_proc = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION |
-                         PROCESS_QUERY_INFORMATION, FALSE, g_pid);
-    if (!g_proc) {
-        out("OpenProcess(%lu) failed: %lu\n", (unsigned long)g_pid, (unsigned long)GetLastError());
-        if (g_log) fclose(g_log);
-        return 1;
-    }
-    g_base = find_game_base(g_pid);
-    if (!g_base) {
-        out("module base of " GAME_EXE " not found\n");
-        if (g_log) fclose(g_log);
-        return 1;
-    }
-    out("attached: pid=%lu base=%08lx registry=%08lx\n",
-        (unsigned long)g_pid, (unsigned long)g_base,
-        (unsigned long)(g_base + REGISTRY_RVA));
-    out("commands: A=999 hp  O=999 mp  P=dump squad  L=dump all  K=quit\n");
-    out("  keyboard in game window (real Windows) | `echo a | nc -w1 127.0.0.1 %d` | `echo a >> %s`\n",
-        CMD_PORT, CMD_FILE);
+    HWND hwnd = CreateWindowExA(0, WND_CLASS,
+        "kdr_trainer — читы оригинала (Alt+A/Alt+O в окне игры)",
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        CW_USEDEFAULT, CW_USEDEFAULT, 336 + 2 * GetSystemMetrics(SM_CXDLGFRAME),
+        210 + GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYDLGFRAME),
+        NULL, NULL, inst, NULL);
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
 
-    int prevA = 0, prevO = 0, prevP = 0, prevL = 0, prevK = 0;
-    for (;;) {
-        if (!find_game_pid()) {
-            out("game process is gone, exiting\n");
-            break;
-        }
-        int a = GetAsyncKeyState('A') & 0x8000 ? 1 : 0;
-        int o = GetAsyncKeyState('O') & 0x8000 ? 1 : 0;
-        int p = GetAsyncKeyState('P') & 0x8000 ? 1 : 0;
-        int l = GetAsyncKeyState('L') & 0x8000 ? 1 : 0;
-        int k = GetAsyncKeyState('K') & 0x8000 ? 1 : 0;
-        if (a && !prevA) out("HP cheat: %d touched\n", apply_cheat(1, 0));
-        if (o && !prevO) out("MP cheat: %d touched\n", apply_cheat(0, 1));
-        if (p && !prevP) dump_bodies(SIDE_PLAYER);
-        if (l && !prevL) dump_bodies(0);
-        if (k && !prevK) { out("quit key\n"); break; }
-        prevA = a; prevO = o; prevP = p; prevL = l; prevK = k;
-
-        if (cmd_socket_poll()) break;
-        if (cmd_file_poll()) break;
-        Sleep(33);
+    MSG msg;
+    while (GetMessageA(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
     }
 
     if (g_proc) CloseHandle(g_proc);
-quit:
     if (g_cmd_sock != INVALID_SOCKET) closesocket(g_cmd_sock);
     WSACleanup();
     out("kdr_trainer: bye\n");
