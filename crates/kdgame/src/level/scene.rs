@@ -56465,6 +56465,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.selected, Some(vehicle));
     }
 
+    /// ⭐ KDR-144: второй проход `sub_5573C0` `[ДИЗ 0x55743E..0x5574B0]` на ходу игрока —
+    /// ЧУЖАЯ техника с вместимостью получает SET очков прототипа.
+    #[test]
     fn the_player_turn_refills_foreign_cars_with_capacity() {
         // Строки `city_bus_02*` стоят в china_town.txt с ПУСТОЙ фазой — при загрузке их нет,
         // ставится только скриптом. Тот же приём, что в `tests/logic_carrier_wiring.rs`.
