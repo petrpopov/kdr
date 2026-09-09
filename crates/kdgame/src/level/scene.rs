@@ -56664,5 +56664,29 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             before.contains("city_bus_02") && before.contains("city_bus_02_2"),
             "первый on_start_turn обязан заспавнить пару трамваев: {before:?}"
         );
+
+        // ⭐ KDR-144, пункт «в трамвай сесть не удалось»: скриптовый спавн у оригинала идёт БЕЗ
+        // чтения колонки team — трамвай остаётся «ничьим» (байт 1), и маска курсора `0x0D`
+        // (`[ДИЗ 0x573542]`) пускает к нему посадочный Shipment-курсор, хотя строка таблицы
+        // несёт `team=enemy` (`docs/audit/2026-09-09-kdr144-vehicle-team-byte.md`).
+        let tram = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "city_bus_02")
+            .map(|(number, _)| number)
+            .expect("трамвай на карте");
+        assert_eq!(
+            scene
+                .entities
+                .entry(tram)
+                .map_or(0, |entry| entry.word().team()),
+            registry::TEAM_CREATED,
+            "скриптовая техника рождается «ничьей» — иначе маска 0x0D не пустит посадку"
+        );
+        // Селектор уже доказан своими тестами: `is_shipment` читает `placement.is_tech`
+        // (`sub_517340`), сторона — только что проверена; пара {tech, 1} даёт Shipment.
+        assert!(
+            scene.body(tram).is_tech,
+            "city_bus_02 — tech-строка (type=tech), без неё селектор не увидит машину"
+        );
     }
 }

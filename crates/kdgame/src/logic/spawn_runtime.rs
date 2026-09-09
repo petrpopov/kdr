@@ -1252,7 +1252,20 @@ fn populate_with_rules(
                 // нагрузка — индекс тела в `placed`.
                 // ⭐ `R5b`: вид И СТОРОНА разом — фабрика `EntityBuilder` кладёт вид, а её слот 5
                 // тут же переписывает младший байт по колонке `team` ([`entity_word_for`]).
-                registry.add(entity_word_for(entry.section, &entry.team), placed.len());
+                // ⭐ KDR-144: скриптовый проход (`spawnz`, phase `-1`) у оригинала идёт СЛОТОМ
+                // спавнера БЕЗ чтения колонки team — техника остаётся «ничьей» (байт `1` от
+                // конструктора `sub_511710`); потому в скриптовый трамвай `city_bus_02`
+                // (строка с `team=enemy`, [ДАН] `_bus_turn.act`) оригинал сажает пассажиром:
+                // маска курсора `0x0D` пускает `1` и не пускает `2`. Табличная загрузка
+                // применяет team как раньше (`sub_549160`, [ДИЗ 0x54ECE0..0x54ECF3]).
+                // Скриптовые ЛЮДИ не трогаются: их скриптовая сторона не разведана —
+                // `docs/audit/2026-09-09-kdr144-vehicle-team-byte.md`.
+                let word = if phase == -1 && entry.section == Section::Vehicles {
+                    entity_word_for(entry.section, "none")
+                } else {
+                    entity_word_for(entry.section, &entry.team)
+                };
+                registry.add(word, placed.len());
                 placed.push(PlacedCharacter {
                     person: entry.people.clone(),
                     section: entry.section,
