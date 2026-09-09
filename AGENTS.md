@@ -117,6 +117,21 @@ IDA Professional **9.4** в `/Applications/IDA Professional 9.4.app`. x86-32 д�
   топ» в EN-раскладке). Собирается на стеке в exe (VA `0x4f1a00`), не хранится строкой.
   Один пароль на все паки. Распаковка: `unzip -P '<pw>' file.pak -d out/`.
 
+## 🗂 Таск-трекер — task-master (с 2026-09-08, заменил Plane)
+- **Все задачи KDR живут в task-master** (пакет `task-master-ai`, данные
+  `.taskmaster/tasks/tasks.json`, тег `master`). **id таска = номер KDR** (таска 114 =
+  KDR-114). История из Plane — в `details` каждой задачи секцией «История (комментарии
+  Plane)»; метки/state/uuid оригинала — в `metadata.plane`. Карта работ — таск **63**.
+- **Работа через MCP** (сервер `task-master` уже прописан в `~/.claude.json` для проекта,
+  `TASK_MASTER_TOOLS=all`, проект-роот задан явно): читать — `mcp__task-master__get_task`,
+  взять/закрыть — `mcp__task-master__set_task_status` (`in-progress` при старте, `done`
+  по завершении), создавать — `mcp__task-master__add_task` / `add_subtask` / `update_task`,
+  зависимости — `add_dependency` / `validate_dependencies`.
+- **CLI-фолбэк** (если MCP не поднялся): `task-master show 114`,
+  `task-master set-status --id=114 --status=done`, `task-master list --with-subtasks`.
+- ⛔ **Plane (192.168.2.43) — заморожен как архив**, новое там не заводить и статусы там
+  не менять. Прежние привычки `plane.py brief/finish` не применять к новому трекеру.
+
 ## Память
 Полная история — в engram (проект `kdr`) и в memory-файлах
 `~/.claude/projects/-Users-petrpopov-Developer-projects-main-kdr/memory/`:

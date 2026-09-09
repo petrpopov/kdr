@@ -223,6 +223,15 @@ impl SelectionSystem {
         Self { params, origin }
     }
 
+    /// ⭐ KDR-144: override the ring's radius. The original's `SetEffect` (slot 24, `sub_449A90`)
+    /// sizes the ring off the ENTITY — `max(0.5, 0.4·extent)` — rather than off the table row, so
+    /// a vehicle's ring is visibly larger than a person's and clears its hull. The table's
+    /// `Radius=0.5` is the person-sized floor; a caller that knows the owner's footprint calls
+    /// this after `from_def`.
+    pub const fn set_radius(&mut self, radius: f32) {
+        self.params.radius = radius;
+    }
+
     /// Move the ring — the original's ring is attached to the entity (slot 24), so it travels with
     /// the body rather than being respawned at each new position.
     pub const fn set_origin(&mut self, origin: [f32; 3]) {
