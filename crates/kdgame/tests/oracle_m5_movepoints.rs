@@ -69,6 +69,8 @@ fn unit_inv(factor1: f32, factor2: f32, factor3: f32, run: f32, crouch: f32) -> 
         mps_for_turn_strength_factor: 1.5,
         mps_for_turn_weight_factor: 1.1,
         movepoints_for_use: 3,
+        movepoints_for_shipment: 0,
+        movepoints_for_landing: 0,
         accuracy_common_factor: 0.0,
         accuracy_unit_factor: 0.0,
         accuracy_ammo_factor: 0.0,

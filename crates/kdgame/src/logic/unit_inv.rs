@@ -90,6 +90,16 @@ pub const UNIT_INV_LOGICAL_PATH: &str = "Scripts/pol/unit_inv.txt";
 /// stop reading the file.)
 pub const DAMAGE_FALL_OFF_FACTOR_DEFAULT: f32 = 10.0;
 
+/// The built-in value of [`UnitInv::movepoints_for_shipment`] — the shipped file carries no
+/// `movepoints_for_shipment` row, and the original's own global `dword_703F4C` lives in BSS:
+/// zero until `sub_531020` writes it, which on the shipped data never happens. Zero is the
+/// value the original RUNS with, not a placeholder of this port.
+pub const MOVEPOINTS_FOR_SHIPMENT_DEFAULT: i32 = 0;
+
+/// The built-in value of [`UnitInv::movepoints_for_landing`] — the same BSS story as
+/// [`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`], for the original's own global `dword_703F50`.
+pub const MOVEPOINTS_FOR_LANDING_DEFAULT: i32 = 0;
+
 /// 32 of `Scripts/pol/unit_inv.txt`'s 39 rows — see the module doc for why this is 32 (not 39), and
 /// for the unknown/missing-key rules. Every field name matches the shipped `name` column verbatim
 /// (`hex_cost_factor1`, not a Rust-cased rename), so a reader cross-checking this struct against the
@@ -109,6 +119,23 @@ pub struct UnitInv {
     pub mps_for_turn_strength_factor: f32,
     pub mps_for_turn_weight_factor: f32,
     pub movepoints_for_use: i32,
+
+    /// KDR-144: цена посадки в технику — глобал `dword_703F4C`, писатель которого — лоадер
+    /// `sub_531020` по ключу `"movepoints_for_shipment"`
+    /// (`[ДИЗ 0x532128: mov dword_703F4C, eax]`; соседи `movepoints_for_use`/`_landing`/`_swap`).
+    ///
+    /// **Единственный ключ этой пары, которого в шипнутом файле НЕТ** (измерено: в 39 строках
+    /// `Scripts/pol/unit_inv.txt` КДР такого имени нет, как и `_landing`/`_swap`) — поэтому у
+    /// него фолбэк, а не [`UnitInvError::MissingKey`]: у оригинала глобал лежит в BSS и до
+    /// записи лоадером равен нулю, то есть **посадка на шипнутых данных бесплатна**, и
+    /// UI-гейт `gf_no_mps` на неё не срабатывает ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]).
+    /// Разведка — `docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §1.
+    pub movepoints_for_shipment: i32,
+    /// KDR-144: цена высадки из техники — глобал `dword_703F50`, тот же лоадер
+    /// (`sub_5AD740` кладёт его в `UpdateMPDrv` активности выхода `0x34`). В шипнутом файле
+    /// ключа нет — фолбэк ноль по той же BSS-причине, что и у
+    /// [`Self::movepoints_for_shipment`] ([`MOVEPOINTS_FOR_LANDING_DEFAULT`]).
+    pub movepoints_for_landing: i32,
 
     // -- Ranged accuracy constants (M6.3/M6.4) -- the shipped file's own comment column spells the
     // formula this whole group feeds (`Scripts/pol/unit_inv.txt` row 16): `accuracy =
@@ -313,6 +340,8 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
     let mut mps_for_turn_strength_factor = None;
     let mut mps_for_turn_weight_factor = None;
     let mut movepoints_for_use = None;
+    let mut movepoints_for_shipment = None;
+    let mut movepoints_for_landing = None;
     let mut accuracy_common_factor = None;
     let mut accuracy_unit_factor = None;
     let mut accuracy_ammo_factor = None;
@@ -365,6 +394,12 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             }
             "movepoints_for_use" => {
                 movepoints_for_use = Some(integer("movepoints_for_use", value)?)
+            }
+            "movepoints_for_shipment" => {
+                movepoints_for_shipment = Some(integer("movepoints_for_shipment", value)?);
+            }
+            "movepoints_for_landing" => {
+                movepoints_for_landing = Some(integer("movepoints_for_landing", value)?);
             }
             "accuracy_common_factor" => {
                 accuracy_common_factor = Some(number("accuracy_common_factor", value)?);
@@ -457,6 +492,11 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "mps_for_turn_weight_factor",
         )?,
         movepoints_for_use: require(movepoints_for_use, "movepoints_for_use")?,
+        // KDR-144: recognized so a data overlay CAN override them; absent from the shipped file,
+        // which is why they fall back to the original's own BSS zeroes (see the field docs)
+        // rather than to `MissingKey`.
+        movepoints_for_shipment: movepoints_for_shipment.unwrap_or(MOVEPOINTS_FOR_SHIPMENT_DEFAULT),
+        movepoints_for_landing: movepoints_for_landing.unwrap_or(MOVEPOINTS_FOR_LANDING_DEFAULT),
         accuracy_common_factor: require(accuracy_common_factor, "accuracy_common_factor")?,
         accuracy_unit_factor: require(accuracy_unit_factor, "accuracy_unit_factor")?,
         accuracy_ammo_factor: require(accuracy_ammo_factor, "accuracy_ammo_factor")?,
@@ -632,6 +672,40 @@ all_visible_when_moves_unlimited\t1\r\n\
             (threshold - std::f32::consts::FRAC_PI_2).abs() > 1e-3,
             "threshold must NOT equal pi/180's result (pi/2)"
         );
+    }
+
+    // -- KDR-144: цены посадки/высадки (`dword_703F4C`/`dword_703F50`) ----------------------
+
+    /// ⛔ КРАСНЕЕТ на реализации, где отсутствие ключа — `MissingKey`: у оригинала оба глобала
+    /// живут в BSS, и лоадер на шипнутых данных их просто не пишет — игра работает с нулями,
+    /// посадка/высадка бесплатны (`docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §1).
+    #[test]
+    fn the_shipment_and_landing_prices_default_to_zero_when_the_rows_are_absent() {
+        // Фикстура — точная копия шипнутого файла: обоих ключей в нём нет.
+        let load = fixture_load();
+        assert_eq!(
+            load.inv.movepoints_for_shipment,
+            MOVEPOINTS_FOR_SHIPMENT_DEFAULT
+        );
+        assert_eq!(
+            load.inv.movepoints_for_landing,
+            MOVEPOINTS_FOR_LANDING_DEFAULT
+        );
+        assert_eq!(load.inv.movepoints_for_shipment, 0);
+        assert_eq!(load.inv.movepoints_for_landing, 0);
+    }
+
+    /// ⛔ КРАСНЕЕТ на реализации, где ключ не читается вовсе (диагностика «ключа нет в данных
+    /// КДР» должна разрешаться ОВЕРЛЕЮ данных, а не игнором в коде): строка в файле обязана
+    /// доехать до поля.
+    #[test]
+    fn the_shipment_and_landing_rows_are_read_when_an_overlay_ships_them() {
+        let mut rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
+        rows.push(("movepoints_for_shipment".to_owned(), "5".to_owned()));
+        rows.push(("movepoints_for_landing".to_owned(), "4".to_owned()));
+        let load = build(&rows).expect("build");
+        assert_eq!(load.inv.movepoints_for_shipment, 5);
+        assert_eq!(load.inv.movepoints_for_landing, 4);
     }
 
     #[test]

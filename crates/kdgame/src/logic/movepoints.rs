@@ -1239,6 +1239,8 @@ mod tests {
             mps_for_turn_strength_factor: 1.5,
             mps_for_turn_weight_factor: 1.1,
             movepoints_for_use: 3,
+            movepoints_for_shipment: 0,
+            movepoints_for_landing: 0,
             // M6 addition (`unit_inv.rs`): the 21 combat-math fields `mp_per_hex`/`turn_start_mp`
             // never read -- shipped values only, present here so this fixture keeps compiling.
             accuracy_common_factor: 1.0,
@@ -1386,6 +1388,8 @@ mod tests {
             mps_for_turn_strength_factor: 1.5,
             mps_for_turn_weight_factor: 1.1,
             movepoints_for_use: 3,
+            movepoints_for_shipment: 0,
+            movepoints_for_landing: 0,
             // M6 addition (`unit_inv.rs`): the 21 combat-math fields `mp_per_hex` never reads --
             // shipped values only, present here so this fixture keeps compiling.
             accuracy_common_factor: 1.0,

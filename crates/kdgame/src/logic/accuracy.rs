@@ -299,6 +299,8 @@ mod tests {
             mps_for_turn_strength_factor: 1.5,
             mps_for_turn_weight_factor: 1.1,
             movepoints_for_use: 3,
+            movepoints_for_shipment: 0,
+            movepoints_for_landing: 0,
             accuracy_common_factor: 1.0,
             accuracy_unit_factor: 1.2,
             accuracy_ammo_factor: 1.0,

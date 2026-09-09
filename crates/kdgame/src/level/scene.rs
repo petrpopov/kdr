@@ -1670,6 +1670,10 @@ pub struct GameScene {
     /// То же самое для ВЗЛОМА: `EntityHackManager` слот 1 построил подход, слот 6 ждёт прибытия.
     /// См. [`GameScene::start_hack_approach`].
     pending_hack: Option<PendingHack>,
+    /// ⭐ KDR-144: то же самое для ПОСАДКИ: `HumanShipmentManager` слот 1 (`sub_5683A0`) построил
+    /// подход, слот 2 (`sub_567DF0` → `ShipmentActivity`) ждёт прибытия.
+    /// См. [`GameScene::board_at_cursor`].
+    pending_shipment: Option<PendingShipment>,
     /// ⭐ KDR-85: то же самое для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`)
     /// построил подход, слот 2 (`sub_567E20`) ждёт прибытия.
     /// См. [`GameScene::finish_object_use`].
@@ -1716,6 +1720,22 @@ struct PendingHack {
     target: usize,
     /// Клетка, записанная волной рядом с целью ([`crate::logic::path::Blocker::from`]). Взлом
     /// состоится, только если боец дошёл именно до неё.
+    goal_hex: usize,
+}
+
+/// Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`] и по приёму, и по
+/// оригиналу: `HumanShipmentManager` (`0x693E68`) разделяет с ними протокол слотов, и его слот 1
+/// (`sub_5683A0`) — ТОТ ЖЕ построитель подхода, что у use- и hack-менеджеров
+/// (`docs/audit/2026-09-09-kdr-boarding-cursor-and-transit.md` §1.2). Сама посадка (слот 2,
+/// `sub_567DF0` → `ShipmentActivity` → [`GameScene::board_carrier`]) ждёт прибытия.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PendingShipment {
+    /// Кто садится — выделенный боец (`this+1` менеджера).
+    passenger: usize,
+    /// В какую технику (`this+2` менеджера).
+    carrier: usize,
+    /// Клетка, записанная волной рядом с машиной ([`crate::logic::path::Blocker::from`] через
+    /// [`GameScene::use_approach_goal`]) — на неё строился маршрут подхода.
     goal_hex: usize,
 }
 
@@ -5016,6 +5036,7 @@ impl GameScene {
             trade_with: None,
             pending_use: None,
             pending_hack: None,
+            pending_shipment: None,
             pending_object_use: None,
             // ⭐ KDR-117: полки трупа и подхода к нему до первого клика нет — то же
             // состояние «окно открывать не о чем», что у `trade_with` выше.
@@ -6620,6 +6641,14 @@ impl GameScene {
             .is_some_and(|pending| pending.actor == number || pending.target == number)
         {
             self.pending_hack = None;
+        }
+        // ⭐ KDR-144: отложенная посадка — то же наследование: освободившийся номер иначе «сел» бы
+        // в машину (или в неё сел бы ушедший пассажир заново).
+        if self
+            .pending_shipment
+            .is_some_and(|pending| pending.passenger == number || pending.carrier == number)
+        {
+            self.pending_shipment = None;
         }
         // ⭐ `R4e`, пункт 2: скриптовое движение. Само сохранённое значение лежит в акте, ВНЕ
         // сцены, — но возвращает его сцена, и здесь у неё отбирают право это сделать.
@@ -13671,10 +13700,18 @@ impl GameScene {
                 // single `ActiveMovement` cannot express.
                 self.post_message("обмен местами ещё не подключён");
             }
-            CursorManager::Landing | CursorManager::Shipment => {
-                // `sub_569020` / `sub_5692F0`. Both are vehicle seats, and no body in this port is
-                // ever seated in one ([`Self::cursor_selection`]'s `in_vehicle`).
-                self.post_message("посадка и погрузка ещё не подключены");
+            CursorManager::Landing => {
+                // ⭐ KDR-144 ≙ `sub_569020`: сидящий в машине выделенный боец кликает «выйти
+                // здесь» (`sub_56AE20` -> активность `sub_5AD740`). Селектор отдаёт `Landing`
+                // только сидящему (`visit_human`'s `in_vehicle`), поэтому без носителя тихий
+                // выход.
+                self.alight_at_cursor();
+            }
+            CursorManager::Shipment => {
+                // ⭐ KDR-144 ≙ `sub_5692F0`: клик при `Shipment`-курсоре — пойти к машине,
+                // повернуться и сесть (`HumanShipmentManager` -> `ShipmentActivity` ->
+                // `UsualCrewStrategy::board`, KDR-30).
+                self.board_at_cursor();
             }
             CursorManager::Debug => {
                 // `sub_561A90`'s manager. `sub_56ED30` never returns this index at all (module
@@ -13793,6 +13830,23 @@ impl GameScene {
         // The movement snapshot and the clip speed are checked (and diagnosed) inside
         // `Self::start_move_along`, which is what actually builds the mover.
         let occupancy = self.occupancy_by_hex();
+        // ⭐ KDR-144: СОБСТВЕННЫЙ габарит ходока себя не блокирует. У техники поле проходимости
+        // строится отдельным визитором, которому передаётся сама сущность (`sub_55D4C0` ->
+        // `sub_55A3D0`, `docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §3), то есть
+        // габарит в поле УЧИТЫВАЕТСЯ — а клетки, занятые самой машиной, стартом волны
+        // пройдены быть обязаны: иначе волна из центра габарита `large` не выходит вовсе и
+        // машине недостижим любой гекс. Детали `sub_55A3D0` не разобраны; расхождение записано.
+        let occupancy = if placement.footprint_rings > 0 {
+            let mut occupancy = occupancy;
+            for hex in Self::footprint_hexes(sealed, placement) {
+                if let Some(slot) = occupancy.get_mut(hex) {
+                    *slot = None;
+                }
+            }
+            occupancy
+        } else {
+            occupancy
+        };
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
         let Some(path) = field.path_to(sealed, target_hex) else {
             eprintln!(
@@ -13967,6 +14021,283 @@ impl GameScene {
         }
         let line = self.strings.get(carrier::NO_DRIVER_KEY).to_owned();
         self.post_message(line);
+    }
+
+    // -- ⭐ KDR-144: дверь посадки и высадки (HumanShipmentManager / LandingCursorMgr) ----------
+
+    /// Цена посадки в технику — [`crate::logic::unit_inv::UnitInv::movepoints_for_shipment`]
+    /// (`dword_703F4C`); нет `unit_inv.txt` — нет и цены, как у [`Self::rotate_to_cursor`].
+    fn shipment_price(&self) -> i32 {
+        self.unit_inv.map_or(0, |inv| inv.movepoints_for_shipment)
+    }
+
+    /// Цена высадки из техники — [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`]
+    /// (`dword_703F50`, та же фабрика `sub_5AD740`).
+    fn landing_price(&self) -> i32 {
+        self.unit_inv.map_or(0, |inv| inv.movepoints_for_landing)
+    }
+
+    /// Гейт МП посадки/высадки ≙ `sub_564520` `[0x564B00]`: в бою
+    /// `*(*(ctx(груз)+0x4C)+0xC) < цена` → `gf_no_mps` и действия нет. Вне боя цена не
+    /// спрашивается вовсе (`sub_5C3800`, тот же бой-гейт, что у [`Self::rotate_to_cursor`]).
+    fn the_passenger_cannot_afford(&self, passenger: usize, price: i32) -> bool {
+        if !self.combat_mode {
+            return false;
+        }
+        self.try_body(passenger)
+            .and_then(|placement| placement.current_mp)
+            .is_none_or(|mp| mp < price)
+    }
+
+    /// ⭐ KDR-144 ≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик при `Shipment`-курсоре над
+    /// техникой. Цепочка оригинала — `sub_569A30` (синглтон `HumanShipmentManager`) →
+    /// `sub_56C030` (запись пары «пассажир, транспорт») → `sub_56AE20` (машина состояний
+    /// «подойти → повернуться → сделать»); здесь — те же три фазы по слоям порта:
+    ///
+    /// | фаза | у оригинала | здесь |
+    /// |---|---|---|
+    /// | гейты цены/дальности/места | `test` `sub_564520`: `gf_no_mps` → `gf_no_hum`/`gf_no_veh` → `gf_out_of_rng` → `gf_full_veh` | первые три — в этом методе (веса `sub_561280`/`sub_52CBC0`/`sub_514A40`), `gf_no_hum`/`gf_no_veh` недостижимы — их ставит сам селектор курсора |
+    /// | подойти | слот 1 `sub_5683A0` → `Activity 0x8FBB` | [`Self::start_shipment_approach`] |
+    /// | повернуться | слот 3 `sub_5687D0` → `TurnActivity` | [`Self::finish_shipment_approach`] |
+    /// | сесть | слот 2 `sub_567DF0` → `ShipmentActivity` | [`GameScene::board_carrier`] (та же дверь, что у `sub_516E60` → слот 4 `sub_581EC0`) |
+    ///
+    /// ⛔ Порога «не умеешь водить» среди отказов НЕТ — ключа в `str_res.txt` не найдено
+    /// (разведка §1.4); провал порога [`carrier::takes_the_wheel`] молча оставляет бойца
+    /// пассажиром, как у оригинала.
+    fn board_at_cursor(&mut self) {
+        // Гейт 1-2 (выделен не сам, цель под курсором): тот же, что у use-ветки.
+        let Some(target) = self.body_at_cursor() else {
+            return;
+        };
+        let Some(passenger) = self.selected else {
+            return;
+        };
+        // `gf_no_veh`: транспорт — техника. До сюда селектор не пускает не-технику (ветка
+        // `is_shipment`), проверка повторена по той же причине, что у [`Self::start_use_approach`]:
+        // метод зовут и не через курсор.
+        if !self
+            .try_body(target)
+            .is_some_and(|placement| placement.is_tech)
+        {
+            self.post_str_res("gf_no_veh");
+            return;
+        }
+        // Гейт МП: в бою посадка стоит `movepoints_for_shipment` очков ПАССАЖИРА (UpdateMPDrv
+        // у `ShipmentActivity` декорирует «груз»). На шипнутых данных цена 0 — гейт спит, как у
+        // оригинала.
+        let price = self.shipment_price();
+        if self.the_passenger_cannot_afford(passenger, price) {
+            self.post_str_res("gf_no_mps");
+            return;
+        }
+        // Гейт достижимости (`sub_52CBC0`) и место (`sub_514A40`) — в порядке `sub_564520`:
+        // дальность раньше вместимости. Вместимость спрашивает ТО ЖЕ, что слот 3 стратегии
+        // ([`carrier::can_board`]), — оригинал гейтит ею наведение, порт ещё и клик.
+        let (actor_hex, target_hex) = (
+            self.try_body(passenger).map(|body| body.hex),
+            self.try_body(target).map(|body| body.hex),
+        );
+        let (Some(actor_hex), Some(target_hex)) = (actor_hex, target_hex) else {
+            return;
+        };
+        let goal = self.use_approach_goal(actor_hex, target, target_hex);
+        let Some(goal_hex) = goal else {
+            eprintln!(
+                "kdr level {}: vehicle #{target} at hex {target_hex} is unreachable from hex \
+                 {actor_hex} -- sub_52CBC0 refuses, gf_out_of_rng",
+                self.level_name
+            );
+            self.post_str_res("gf_out_of_rng");
+            return;
+        };
+        let capacity = self
+            .try_body(target)
+            .map_or(0, |placement| placement.carrier_capacity);
+        let (carrier_team, passenger_team) = (
+            self.entities
+                .entry(target)
+                .map_or(0, |entry| entry.word().team()),
+            self.entities
+                .entry(passenger)
+                .map_or(0, |entry| entry.word().team()),
+        );
+        if !carrier::can_board(
+            self.carrier_of(passenger).is_some(),
+            carrier_team,
+            passenger_team,
+            capacity,
+            self.crew_count_of(target),
+        ) {
+            self.post_str_res("gf_full_veh");
+            return;
+        }
+        self.start_shipment_approach(passenger, target, actor_hex, goal_hex);
+    }
+
+    /// Слот 1 `HumanShipmentManager` (`sub_5683A0`): построить ходьбу к намеченной клетке и
+    /// отложить посадку до прибытия. Маршрут ведёт НЕ на клетку машины: `sub_5683A0` берёт
+    /// `from` блокировщик-записи цели — ту же семантику подхода, что у use- и hack-менеджеров.
+    fn start_shipment_approach(
+        &mut self,
+        passenger: usize,
+        carrier: usize,
+        actor_hex: usize,
+        goal_hex: usize,
+    ) {
+        let route = self.sealed_grid.as_ref().and_then(|sealed| {
+            let occupancy = self.occupancy_by_hex();
+            let field = PassField::compute(sealed, actor_hex, occupant_lookup(&occupancy));
+            field.path_to(sealed, goal_hex)
+        });
+        let Some(route) = route else {
+            self.post_str_res("gf_out_of_rng");
+            return;
+        };
+        let pending = PendingShipment {
+            passenger,
+            carrier,
+            goal_hex,
+        };
+        if route.is_empty() {
+            // Боец уже стоит в намеченной клетке: подхода нет, слот 2 срабатывает сразу.
+            self.finish_shipment_approach(pending);
+            return;
+        }
+        // Подход несёт ТОТ ЖЕ `0x8FBB` [ДИЗ 0x5686D6], что приказ идти и подход к собеседнику.
+        if !self.start_move_along(passenger, &route, activity::MASK_MOVE_PLAYER) {
+            // Мувер отказался — клик съеден, разговора нет (та же конвенция, что у use-подхода).
+            return;
+        }
+        eprintln!(
+            "kdr level {}: body #{passenger} walks {} hexes to board #{carrier} (goal hex \
+             {goal_hex}) -- ShipmentActivity fires on arrival (sub_56AE20 -> sub_567DF0)",
+            self.level_name,
+            route.len()
+        );
+        self.pending_shipment = Some(pending);
+    }
+
+    /// Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`,
+    /// `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity` — срок `0.0`,
+    /// KDR-31, так что она сажает на первом же тике при свободном контексте).
+    ///
+    /// ⚠️ **Порядок у порта — «повернулся заказом, сел сразу»**: активность поворота и посадка
+    /// стартуют в один кадр. У оригинала посадка ждёт конца `TurnActivity`; наблюдаемая разница —
+    /// только порядок анимаций (записано в `KNOWN_DIVERGENCES.md`). `queue_rotation` даёт `false`
+    /// (селся вплотную к «клетке-в-одну-точку», разворота нет) — посадка от этого не зависит.
+    fn finish_shipment_approach(&mut self, pending: PendingShipment) {
+        let Some(reached) = self.try_body(pending.passenger).map(|body| body.hex) else {
+            return;
+        };
+        if !self.use_target_adjacent(pending.passenger, pending.carrier) {
+            eprintln!(
+                "kdr level {}: body #{} stopped at hex {reached}, not adjacent to vehicle #{} -- \
+                 no boarding (sub_570460's own wave re-ask, slot 4 of the manager)",
+                self.level_name, pending.passenger, pending.carrier
+            );
+            return;
+        }
+        // Слот 3. Цена поворота — оригинальная константа `1` (`sub_5ADFC0`), то есть ТАБЕЛИРОВАННЫЙ
+        // `TurnActivity` с биллингом — [`activity::MASK_ROTATE_CLICK`] несёт бит 0.
+        if let Some(wanted) = self.facing_from_body_to(pending.passenger, pending.carrier) {
+            self.queue_rotation(pending.passenger, wanted, activity::MASK_ROTATE_CLICK);
+        }
+        // Слот 2 → ShipmentActivity (срок 0) → `sub_516E60` → слот 4 стратегии.
+        let boarded = self.board_carrier(pending.carrier, pending.passenger);
+        eprintln!(
+            "kdr level {}: body #{} boarding #{} at hex {reached}: {} (sub_567DF0)",
+            self.level_name,
+            pending.passenger,
+            pending.carrier,
+            if boarded { "seated" } else { "refused" },
+        );
+    }
+
+    /// ⭐ KDR-144 ≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре —
+    /// «выйти из техники здесь». У оригинала селектор даёт `Landing` сидящему в машине выделенному
+    /// бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА (`this+1/+2`
+    /// менеджера) в активность `sub_5AD740(сущность, клетка, 0x8083)`.
+    ///
+    /// Клетка выхода у порта: свободная клетка под курсором; когда её нет (под курсором тело) или
+    /// она занята — ближайшая к курсору из свободных клеток вокруг габарита носителя
+    /// ([`carrier::drop_cells`], тот же список, что у `sub_598770`). Само правило выбора клетки
+    /// у `Landing`-активности не разобрано — расхождение записано.
+    ///
+    /// Гейт цены — [`Self::the_passenger_cannot_afford`] с
+    /// [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`]: `gf_no_mps` в бою, на
+    /// шипнутых данных цена 0 и гейт спит.
+    fn alight_at_cursor(&mut self) {
+        let Some(passenger) = self.selected else {
+            return;
+        };
+        let Some(carrier) = self.carrier_of(passenger) else {
+            return;
+        };
+        let price = self.landing_price();
+        if self.the_passenger_cannot_afford(passenger, price) {
+            self.post_str_res("gf_no_mps");
+            return;
+        }
+        let cursor_hex = match self.cursor_pick {
+            Some(Pick::Hex { hex, .. }) => Some(hex),
+            _ => None,
+        };
+        let Some(grid) = self.grid.as_ref() else {
+            return;
+        };
+        let Some(placement) = self.try_body(carrier) else {
+            return;
+        };
+        let (carrier_hex, rings) = (placement.hex, placement.footprint_rings);
+        // ⛔ «Занята», а не «пуста» — тот же разворот смысла, что в [`Self::drop_all_passengers`]
+        // (`[ДИЗ 0x55C5E9]`: годится клетка с нулевым полем занятости).
+        let occupied: Vec<bool> = self
+            .occupancy_by_hex()
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        // Точка, ОТ которой меряется «ближайшая» клетка из списка: курсор, а без него сам
+        // выходящий пассажир.
+        let from_xy: [f32; 2] = cursor_hex
+            .and_then(|hex| grid.coords(hex))
+            .map(|(x, y)| [x as f32, y as f32])
+            .or_else(|| {
+                let here = self.try_body(passenger)?.hex;
+                let (x, y) = grid.coords(here)?;
+                Some([x as f32, y as f32])
+            })
+            .unwrap_or([0.0, 0.0]);
+        let nearest_to_cursor = |cells: &[usize]| -> Option<usize> {
+            cells.iter().copied().min_by(|&a, &b| {
+                let distance = |hex: usize| {
+                    let (x, y) = grid.coords(hex).unwrap_or((0, 0));
+                    (x as f32 - from_xy[0]).powi(2) + (y as f32 - from_xy[1]).powi(2)
+                };
+                distance(a).total_cmp(&distance(b))
+            })
+        };
+        let target = cursor_hex
+            .filter(|hex| !occupied.get(*hex).copied().unwrap_or(true))
+            .or_else(|| {
+                nearest_to_cursor(&carrier::drop_cells(grid, &occupied, carrier_hex, rings))
+            });
+        let Some(cell) = target else {
+            eprintln!(
+                "kdr level {}: no free drop cell around vehicle #{carrier} for body \
+                 #{passenger} -- staying aboard",
+                self.level_name
+            );
+            return;
+        };
+        // `sub_5AD740`'s landing activity → слот 5 стратегии (`sub_5814D0`) + постановка на
+        // клетку (`sub_547930` + `sub_55CD10`); у порта обе двери уже есть.
+        self.unboard_passenger(carrier, passenger);
+        self.place_body_on_hex(passenger, cell);
+        eprintln!(
+            "kdr level {}: body #{passenger} alights from #{carrier} onto hex {cell} \
+             (sub_569020 -> sub_5AD740)",
+            self.level_name
+        );
     }
 
     /// ⭐ **E2:** [`Self::start_use_approach_at_cursor`] против названной цели, без камеры и луча
@@ -14637,6 +14968,15 @@ impl GameScene {
             let pending = self.pending_hack.take().expect("checked above");
             self.finish_hack_approach(pending);
         }
+        // ⭐ KDR-144: то же место для посадки — `sub_56AE20` состояние `2` -> слот 3 (поворот) и
+        // слот 2 (`ShipmentActivity`). Снимается всегда, дошёл или нет.
+        if self
+            .pending_shipment
+            .is_some_and(|pending| pending.passenger == index)
+        {
+            let pending = self.pending_shipment.take().expect("checked above");
+            self.finish_shipment_approach(pending);
+        }
         // ⭐ KDR-85: то же место для вскрытия объекта: `sub_56AE20` состояние `2` -> слот 2
         // `sub_567E20` (`Self::finish_object_use`). Снимается всегда, дошёл боец или нет, --
         // один клик даёт ровно одну попытку.
@@ -15023,6 +15363,14 @@ impl GameScene {
         {
             let pending = self.pending_hack.take().expect("checked above");
             self.finish_hack_approach(pending);
+        }
+        // ⭐ KDR-144: то же для посадки — снимается всегда, дошёл пассажир или нет.
+        if self
+            .pending_shipment
+            .is_some_and(|pending| pending.passenger == walker)
+        {
+            let pending = self.pending_shipment.take().expect("checked above");
+            self.finish_shipment_approach(pending);
         }
     }
 
@@ -18433,33 +18781,17 @@ impl GameScene {
     /// refill has no combat gate at all (recon note `0x51FCC0`): MP are handed out even out of
     /// combat.
     ///
-    /// # ⛔ `R5.5`: у `sub_5573C0` ДВА прохода, и второй в порту невыразим
+    /// # `R5.5`/KDR-36: у `sub_5573C0` ДВА прохода, и оба здесь
     ///
     /// `[ДИЗ 0x55743E..0x55744B]` — второй проход заходит только при стороне `4` и берёт тройку
-    /// `(0x200, 0xFF, 0x3B0000)`, то есть ОДНУ ТЕХНИКУ любой стороны:
-    ///
-    /// ```text
-    /// 0x55743e  cmp  dword ptr [eax-4], 4    ; это сторона игрока?
-    /// 0x557442  jne  выход
-    /// 0x557444  push 0x3b0000 / push 0xff / push 0x200
-    /// 0x55744b  call 0x5205f0
-    /// ```
-    ///
-    /// а внутри у машины берётся ЭКИПАЖ (слот `+28` сущности) и очки хода пополняются лишь тогда,
-    /// когда `sub_516670(экипаж) != 4` и ненулевым оказалось поле `+0x5C` его описания
-    /// (`sub_5B23E0(экипаж)`), — то есть машинам с ЧУЖИМ экипажем.
-    ///
-    /// ⚠️ `sub_4714E0` — это НЕ предикат, а `mov eax,[ecx+0x5C]; ret`, две инструкции
-    /// `[ДИЗ 0x4714E0]`, и компоновщик склеил её с одноимёнными геттерами чужих классов
-    /// (COMDAT folding), так что её список вызывающих о принадлежности не говорит ничего. Смещение
-    /// `+12` из `docs/audit/2026-08-22-registry-02-callers-a.md:268` неверно; правка и разбор —
-    /// `docs/audit/2026-08-24-registry-08-state-bits-and-player-turn.md` §2.5. Что это за поле, НЕ
-    /// установлено, и порт про него ничего не утверждает.
-    ///
-    /// **У порта экипажей нет вовсе**: [`PopulationPlacement`] не держит ни
-    /// ссылки на пассажиров, ни обратной ссылки на носитель, и бита `0x20000` («внутри носителя»)
-    /// порт никому не ставит ([`crate::logic::registry`], док модуля). Выразить второй проход
-    /// нечем, и придумывать ему замену — запрет 2. Записано долгом.
+    /// `(0x200, 0xFF, 0x3B0000)`, то есть ОДНУ ТЕХНИКУ любой стороны; тело цикла пополняет очки
+    /// САМОЙ машине при ненулевой вместимости прототипа (`VehicleInfo.capacity`). ⚠️ Прежняя
+    /// запись «машинам с ЧУЖИМ экипажем» была ошибкой разведки: vft[7] техники возвращает её же
+    /// (`sub_514BB0: mov eax, ecx; ret`), а `прототип+0x5C` — вместимость
+    /// (`docs/audit/2026-09-08-kdr25-kdr36-second-pass.md` §1–§2). Реализация — в теле
+    /// [`Self::begin_side_turn`] ниже; пул техники — [`PopulationPlacement::current_mp`] +
+    /// [`PopulationPlacement::movement`] (M9), читатели у пула появились вместе с KDR-144
+    /// (езда/посадка).
     fn begin_side_turn(&mut self, started: turn::Side) {
         let restored = {
             // ⭐ `R5.5`, проход №1: обход реестра тройкой `(0x700, сторона, 0x3B0000)`.
@@ -18519,6 +18851,61 @@ impl GameScene {
         for &(index, mp) in &restored {
             if let Some(placement) = self.try_body_mut(index) {
                 placement.current_mp = Some(mp);
+            }
+        }
+        // ⭐ **`R5.5`/KDR-36, проход №2** — `[ДИЗ 0x55743E..0x557451]`: идёт ТОЛЬКО на стороне
+        // игрока и берёт тройку `(0x200, 0xFF, 0x3B0000)` — ОДНУ ТЕХНИКУ любой стороны:
+        //
+        // ```text
+        // 0x55743e  cmp  dword ptr [eax-4], 4    ; это сторона игрока?
+        // 0x557442  jne  выход
+        // 0x557444  push 0x3b0000 / push 0xff / push 0x200
+        // 0x55744b  call 0x5205f0
+        // ```
+        //
+        // Тело цикла (`[ДИЗ 0x557484..0x5574B0]`): «экипаж» (vft[7]) у техники — сама машина
+        // (`sub_514BB0: mov eax, ecx; ret`), сторона её слова не равна 4, а `прототип+0x5C`
+        // (`VehicleInfo.capacity`, `sub_4714E0`) не нулевой → `sub_527570` пополняет очки хода
+        // САМОЙ МАШИНЕ из колонки `movepoints` (`VehicleInfo+0x54`), SET-формой `sub_51FD00`.
+        // Разбор — `docs/audit/2026-09-08-kdr25-kdr36-second-pass.md` §2.
+        //
+        // Пул техники у порта — пара [`PopulationPlacement::current_mp`] +
+        // [`PopulationPlacement::movement`] (M9: `vehicle_movement`, `turn_start_mp` = колонке
+        // `movepoints`); гейт вместимости — [`PopulationPlacement::carrier_capacity`]. Бит-гард
+        // `0x100000` («не трогать очки хода», `sub_51FD00`) у порта не заведён и писателя не
+        // имеет — хранить его нечем, записано в `KNOWN_DIVERGENCES.md`.
+        if started == turn::Side::Player {
+            let vehicles: Vec<usize> = self
+                .entities
+                .walk(
+                    registry::KIND_VEHICLE,
+                    registry::ANY_TEAM,
+                    registry::ANY_PLACE,
+                )
+                .map(|(number, _)| number)
+                .collect();
+            for number in vehicles {
+                let foreign = self
+                    .entities
+                    .entry(number)
+                    .is_some_and(|entry| entry.word().team() != registry::TEAM_PLAYER_SQUAD);
+                if !foreign {
+                    continue;
+                }
+                let Some(payload) = self.entities.payload(number) else {
+                    continue;
+                };
+                if payload.placement().carrier_capacity == 0 {
+                    continue;
+                }
+                let refill = payload
+                    .placement()
+                    .movement
+                    .as_ref()
+                    .map(|movement| movement.turn_start_mp);
+                if let (Some(mp), Some(placement)) = (refill, self.try_body_mut(number)) {
+                    placement.current_mp = Some(mp);
+                }
             }
         }
         // ⭐ turn26: шаги 2-6 `sub_530710` — тот же обход, в его же порядке, по телу на итерацию.
@@ -22203,6 +22590,15 @@ impl GameScene {
             .map(|pending| (pending.actor, pending.target))
     }
 
+    /// ⭐ KDR-144 test seam: кто к какой технике идёт садиться — оба номера
+    /// [`Self::pending_shipment`], по образцу [`Self::debug_pending_hack`]. `None`, пока подход
+    /// не идёт.
+    #[must_use]
+    pub fn debug_pending_shipment(&self) -> Option<(usize, usize)> {
+        self.pending_shipment
+            .map(|pending| (pending.passenger, pending.carrier))
+    }
+
     /// ⭐ **KDR-72 (в): шесть инвариантов целостности состояния** — список нарушений человеческим
     /// языком; пустой список = всё согласовано. Единственный читатель — DSL харнесса
     /// (`expect consistent` / `wait until consistent`) и проверки T3; мир шов не меняет.
@@ -24067,6 +24463,17 @@ impl GameScene {
     #[doc(hidden)]
     pub fn debug_board_carrier(&mut self, carrier: usize, passenger: usize) -> bool {
         self.board_carrier(carrier, passenger)
+    }
+
+    /// ⭐ KDR-144 test seam: провести КЛИК посадки над ТЕКУЩИМ пиком — [`Self::board_at_cursor`]
+    /// целиком, включая гейты цены/дальности/места. Нужен потому, что живой клик проходит через
+    /// селектор курсора, чей `hostile`-вопрос может увести менеджер от `Shipment` на враждебной
+    /// цели, а эти проверки — про гейты, а не про селектор. Баланс очков хода тест ставит
+    /// существующим швом [`Self::debug_set_current_mp`].
+    #[doc(hidden)]
+    pub fn debug_board_at_cursor(&mut self) {
+        self.refresh_cursor_pick_if_dirty();
+        self.board_at_cursor()
     }
 
     /// ⭐ `N2` test seam: высадить всех — см. док [`Self::drop_all_passengers`], там же адреса.
@@ -55575,6 +55982,489 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_ne!(
             death_hex, start_hex,
             "замер осмыслен: смерть случилась не на стартовом гексе"
+        );
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // ⭐ KDR-144: посадка и езда игроком. Данные: `china_town` ставит при загрузке `jeep`
+    // (`team = none`, tech.txt: mp 54, capacity 4, dexterity 40 → цена шага 3, drive 35,
+    // size large) и шестёрку `city_bus_02*` (team enemy, mp 60, dex 40, drive 800).
+    // -------------------------------------------------------------------------------------------
+
+    /// `china_town` с БЕЗДЕЙСТВЕНной кампанией (акты карты держали бы гейт хода) — для тестов
+    /// посадки и езды. Приём — тот же, что в `tests/logic_carrier_wiring.rs`: рантайм ставится
+    /// ДО загрузки.
+    fn china_town_for_vehicles() -> Option<GameScene> {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return None;
+        }
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            Vec::new(),
+        ));
+        pin_level_rng("china_town");
+        let assets = Rc::new(Assets::new(base));
+        let scene = GameScene::load(assets, "china_town")
+            .unwrap_or_else(|error| panic!("china_town must load: {error}"));
+        crate::logic::squad::roster::reset();
+        Some(scene)
+    }
+
+    /// `jeep` из расстановки china_town — ничья машина (side 1) с capacity 4.
+    fn the_jeep(scene: &GameScene) -> usize {
+        scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "jeep")
+            .map(|(number, _)| number)
+            .expect("china_town ставит jeep при загрузке (фаза 0)")
+    }
+
+    /// Боец отряда с механикой: `moru` стоит в стартовой расстановке china_town, его
+    /// `mechanics = 45` проходит порог jeep (`drive 35`). В отряд переводится швом
+    /// [`GameScene::debug_set_body_team`] — тем же приёмом, что `a_player_hacker_at_the_atm`;
+    /// затем телепортируется на поданный гекс.
+    fn a_player_mechanic(scene: &mut GameScene, hex: usize) -> usize {
+        let moru = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "moru")
+            .map(|(number, _)| number)
+            .expect("china_town ставит moru при загрузке (фаза 0.1.2.3)");
+        assert!(scene.debug_set_body_team(moru, registry::TEAM_PLAYER_SQUAD));
+        assert!(scene.debug_teleport_body(moru, hex));
+        assert!(scene.debug_select(moru), "свой боец выбирается");
+        moru
+    }
+
+    /// Первый свободный гекс из ОБЛОЧКИ габарита носителя ([`carrier::drop_cells`]) — место,
+    /// куда игрок бы встал, чтобы сесть.
+    fn a_free_cell_beside(scene: &GameScene, carrier: usize, step_back: usize) -> usize {
+        let placement = scene.body(carrier);
+        let grid = scene.debug_grid().expect("china_town ships a grid");
+        let occupied: Vec<bool> = (0..grid.hexes.len())
+            .map(|hex| scene.debug_occupant_of_hex(hex).is_some())
+            .collect();
+        let mut cells =
+            carrier::drop_cells(grid, &occupied, placement.hex, placement.footprint_rings);
+        assert!(!cells.is_empty(), "вокруг jeep есть свободные клетки");
+        cells.remove(step_back.min(cells.len() - 1))
+    }
+
+    fn tick_china_town(scene: &mut GameScene, frames: usize) {
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        for _ in 0..frames {
+            scene.tick(std::time::Duration::from_millis(16), &mut ctx);
+        }
+    }
+
+    /// ⭐ Шаг 1 ≙ `sub_573360` carrier-ветка `[ДИЗ 0x5734E7 -> vtable+28 -> sub_517340]`:
+    /// выделен человек, под курсором машина — селектор даёт `Shipment`-менеджер, и тот красит
+    /// картинку `CursorKind::Shipment`. Цель — НИЧЬЯ машина (`team none` → side_code 1,
+    /// `1 & 0xD != 0`), чтобы в тест не вмешивался `hostile`-вопрос, стоящий в цепи раньше.
+    ///
+    /// ⛔ КРАСНЕЕТ на реализации, где `carrier` у [`cursor_manager::EntityTarget`] снова
+    /// литеральный `None`: менеджер ответил бы `Move` (пустая земля) либо `Select`.
+    #[test]
+    fn hovering_an_unowned_vehicle_with_a_selected_squad_member_offers_the_shipment_cursor() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let hacker = a_player_mechanic(&mut scene, beside);
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_select(hacker);
+        scene.debug_set_cursor_body(Some(jeep));
+        let (manager, kind) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            CursorManager::Shipment,
+            "над ничьей техникой селектор обязан дать Shipment-менеджер"
+        );
+        assert_eq!(kind, Some(CursorKind::Shipment));
+        // Контроль той же цепи: без выделения никакого Shipment быть не может.
+        scene.debug_select(hacker);
+        scene.deselect();
+        scene.debug_set_cursor_body(Some(jeep));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_ne!(
+            manager,
+            CursorManager::Shipment,
+            "Shipment-курсор без выделенного бойца — селектор сломан"
+        );
+    }
+
+    /// ⭐ Шаг 2 ≙ `ShipmentCursorMgr::click` (`sub_5692F0`): клик по машине строит ПОДХОД
+    /// (слот 1, `sub_5683A0` → `0x8FBB`), и по прибытии боец садится (слот 2 →
+    /// `ShipmentActivity` → слот 4 `sub_581EC0`). Автобус принял сторону севшего (свойство 2
+    /// [`carrier::CrewStrategy`]).
+    #[test]
+    fn a_shipment_click_walks_the_selected_body_to_the_vehicle_and_seats_him() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        // ДВЕ клетки от габарита: маршрут подхода обязан быть непустым (при клетке вплотную
+        // `sub_5683A0` не строит ходьбы, и посадка идёт сразу).
+        let near = a_free_cell_beside(&scene, jeep, 4);
+        let start_hex = {
+            let grid = scene.debug_grid().expect("china_town ships a grid");
+            let occupied: Vec<bool> = (0..grid.hexes.len())
+                .map(|hex| scene.debug_occupant_of_hex(hex).is_some())
+                .collect();
+            carrier::drop_cells(grid, &occupied, near, 0)
+                .into_iter()
+                .find(|&hex| scene.debug_occupant_of_hex(hex).is_none())
+                .expect("у клетки вплотную есть свободный сосед")
+        };
+        let hacker = a_player_mechanic(&mut scene, start_hex);
+        scene.debug_teleport_body(hacker, start_hex);
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_select(hacker);
+        scene.debug_set_cursor_body(Some(jeep));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(manager, CursorManager::Shipment);
+        scene.debug_tactical_click();
+
+        assert_eq!(
+            scene.debug_pending_shipment(),
+            Some((hacker, jeep)),
+            "клик обязан построить подход к машине, а не посадить на месте"
+        );
+        // Пусть пассажир доходит (одна `active_movement` на сцену, мувер играет по кадрам).
+        let mut frames = 0;
+        while scene.debug_body_carrier(hacker).is_none() {
+            tick_china_town(&mut scene, 4);
+            frames += 4;
+            assert!(frames < 2400, "пассажир так и не дошёл до машины");
+        }
+        assert_eq!(
+            scene.debug_crew_count(jeep),
+            1,
+            "пассажир не посчитан экипажем"
+        );
+        assert_eq!(
+            scene.debug_body_carrier(hacker),
+            Some(jeep),
+            "севший не в той машине"
+        );
+        // Ничейная машина приняла сторону севшего: слово теперь отряд игрока.
+        assert_eq!(
+            scene
+                .entities()
+                .entry(jeep)
+                .expect("jeep в реестре")
+                .word()
+                .team(),
+            registry::TEAM_PLAYER_SQUAD,
+            "ничейный носитель не принял сторону первого севшего"
+        );
+    }
+
+    /// ⭐ Шаг 2, отказ ≙ `sub_564520` [0x564B00-область] → `sub_514A40`: в полной/чужой машине
+    /// клик отвечает `gf_full_veh` и посадки нет. Здесь сторона: `armored_vechicle` h_house —
+    /// `enemy`, боец отряда ей не свой ⇒ [`carrier::can_board`] отказывает, и гейт клика
+    /// (тот же слот 3 стратегии) обязан ответить ключом оригинала.
+    #[test]
+    fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            vec![(
+                "n2.act".to_owned(),
+                b"strigger n2_bus = context(h_house,0) : spawnz(armored_vechicle).\n".to_vec(),
+            )],
+        ));
+        pin_level_rng("h_house");
+        let assets = Rc::new(Assets::new(game_dir()));
+        let mut scene = GameScene::load(assets, "h_house").expect("h_house must load");
+        tick_china_town(&mut scene, 12);
+        let bus = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "armored_vechicle")
+            .map(|(number, _)| number)
+            .expect("акт поставил броневик");
+        let ours = scene
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house за игрока стоит Хакер");
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_select(ours);
+        scene.debug_set_cursor_body(Some(bus));
+
+        let before = scene.debug_messages().len();
+        scene.debug_board_at_cursor();
+        assert_eq!(
+            scene.debug_body_carrier(ours),
+            None,
+            "наш боец сел во вражескую машину через клик посадки"
+        );
+        let refusal = scene.strings.get("gf_full_veh").to_owned();
+        assert!(
+            scene
+                .debug_messages()
+                .iter()
+                .skip(before)
+                .any(|line| *line == refusal && !refusal.is_empty()),
+            "отказа gf_full_veh ({refusal:?}) не было: {:?}",
+            scene.debug_messages().get(before..)
+        );
+    }
+
+    /// ⭐ Шаг 3 ≙ `LandingCursorMgr::click` (`sub_569020`): сидящий выделенный боец кликает по
+    /// земле — выходит из машины на свободную клетку (активность `sub_5AD740`), экипаж теряет
+    /// его, а машина теряет и сторону, если он был последним (свойство 2 [`carrier::CrewStrategy`]).
+    #[test]
+    fn a_landing_click_unboards_the_selected_body_onto_a_free_cell() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let hacker = a_player_mechanic(&mut scene, beside);
+        scene.debug_board_carrier(jeep, hacker);
+        assert_eq!(scene.debug_crew_count(jeep), 1);
+
+        // Курсор по земле: менеджер обязан быть Landing (боец сидит).
+        let cell = a_free_cell_beside(&scene, jeep, 2);
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_select(hacker);
+        scene.debug_set_cursor_hex(Some(cell));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            CursorManager::Landing,
+            "сидящий выделенный над землёй обязан получать Landing-менеджер"
+        );
+        scene.debug_tactical_click();
+
+        assert_eq!(scene.debug_body_carrier(hacker), None, "боец не вышел");
+        assert_eq!(
+            scene.body(hacker).hex,
+            cell,
+            "вышедший встал не на клетку выхода"
+        );
+        assert_eq!(scene.debug_crew_count(jeep), 0, "экипаж не опустел");
+        // Последний вышедший возвращает машине «ничьё».
+        assert_eq!(
+            scene
+                .entities()
+                .entry(jeep)
+                .expect("jeep в реестре")
+                .word()
+                .team(),
+            registry::TEAM_CREATED,
+            "опустевший носитель остался чужим"
+        );
+    }
+
+    /// ⭐ Шаг 4, второй проход `sub_5573C0` (`[ДИЗ 0x55743E..0x5574B0]`): на НАЧАЛЕ ХОДА
+    /// игрока ЧУЖАЯ техника с capacity != 0 получает полный пул (`movepoints` прототипа, SET,
+    /// не прибавление). Пул — `VehicleContext+0x40` ≙ [`PopulationPlacement::current_mp`]
+    /// (M9); refilled целиком: `60 → 1 → 60`.
+    #[test]
+    fn the_player_turn_refills_foreign_cars_with_capacity() {
+        // Строки `city_bus_02*` стоят в china_town.txt с ПУСТОЙ фазой — при загрузке их нет,
+        // ставится только скриптом. Тот же приём, что в `tests/logic_carrier_wiring.rs`.
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            vec![(
+                "bus.act".to_owned(),
+                b"strigger bus_refill = context(china_town,0) : spawnz(city_bus_02).\n".to_vec(),
+            )],
+        ));
+        pin_level_rng("china_town");
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, "china_town")
+            .unwrap_or_else(|error| panic!("china_town must load: {error}"));
+        tick_china_town(&mut scene, 12);
+        crate::logic::squad::roster::reset();
+
+        let bus = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "city_bus_02")
+            .map(|(number, _)| number)
+            .expect("акт поставил трамвай city_bus_02");
+        let full = scene
+            .body(bus)
+            .movement
+            .as_ref()
+            .expect("у техники есть пул")
+            .turn_start_mp;
+        assert_eq!(full, 60, "tech.txt: city_bus_02 movepoints = 60");
+        assert!(
+            scene.body(bus).carrier_capacity > 0,
+            "у автобуса capacity 12"
+        );
+        scene.debug_set_current_mp(bus, 1);
+
+        // Круг ходов: Player -> (computer sides) -> Player. Второй Player ход запускает второй
+        // проход.
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        let frame = std::time::Duration::from_millis(16);
+        scene.debug_end_turn();
+        let mut frames = 0;
+        while scene.current_turn_side() != Some(turn::Side::Player) {
+            scene.tick(frame, &mut ctx);
+            frames += 1;
+            assert!(frames < 24000, "кольцо не вернулось к игроку");
+        }
+        assert_eq!(
+            scene.body(bus).current_mp,
+            Some(full),
+            "чужая техника с capacity != 0 не дозаправлена началом хода игрока (второй проход)"
+        );
+    }
+
+    /// ⭐ Шаги 5–6 ≙ `VehicleMoveStrategy` (`sub_57F2C0`): у машины с водителем приказ Move
+    /// (слот 1 `sub_568480` → `Activity 0x8FBB`) ведёт её обычным `MoveActivity`; за каждый
+    /// шаг `UpdateMPDrv` списывает `speed = 4 − dexterity/25` (dex 40 → 3) из пула МАШИНЫ
+    /// (`VehicleContext+0x40`), а не водителя; «остаётся» выражается в шагах (`sub_581B00`:
+    /// `пул / speed`). Очки водителя при езде НЕ трогаются.
+    #[test]
+    fn a_driven_vehicle_walks_and_bills_its_own_speed_per_hex() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        // Водитель: moru, `mechanics 45` >= порога jeep `drive 35` (KDR-30).
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let driver = a_player_mechanic(&mut scene, beside);
+        let mechanics = scene.body(driver).mechanics.expect("moru — человек");
+        eprintln!("kdr test: водитель jeep — тело #{driver} (mechanics {mechanics})");
+        scene.debug_board_carrier(jeep, driver);
+        assert_eq!(scene.debug_driver_of(jeep), Some(driver), "за рулём не тот");
+        scene.debug_set_current_mp(jeep, 54);
+        // Выделить машину: `possess_any` обходит строку `team`, которая (известное расхождение
+        // `N2`) после наследования слова остаётся `none`.
+        scene.set_possess_any(true);
+        assert!(scene.debug_select(jeep), "машина с водителем выделяется");
+
+        // В бою: только там езда вообще платит (`sub_5C3800`).
+        scene.debug_pin_combat_mode(Some(true));
+        let start_hex = scene.body(jeep).hex;
+        let mp_per_hex = scene
+            .body(jeep)
+            .movement
+            .as_ref()
+            .map(|movement| movement.mp_per_hex)
+            .expect("у техники есть цена шага");
+        assert_eq!(
+            mp_per_hex, 3,
+            "tech.txt: jeep dexterity 40 -> speed = 4 - 40/25 = 3, а не {mp_per_hex}"
+        );
+        // Цель — клетка в нескольких шагах: соседняя свободная клетка габарита.
+        let target = a_free_cell_beside(&scene, jeep, 0);
+        assert_ne!(start_hex, target, "машина не должна «ехать» на месте");
+        // Маршрут, который построит сцена: то же поле (собственный габарит ходока не блокирует),
+        // та же цель — длина нужна, чтобы сверить списание с числом шагов.
+        let route_len = {
+            let grid = scene.debug_sealed_grid().expect("china_town ships a grid");
+            let mut occupancy: Vec<Option<u32>> = (0..grid.hexes.len())
+                .map(|hex| scene.debug_occupant_of_hex(hex).map(|number| number as u32))
+                .collect();
+            for hex in
+                GameScene::footprint_hexes(scene.debug_grid().expect("grid"), scene.body(jeep))
+            {
+                if let Some(slot) = occupancy.get_mut(hex) {
+                    *slot = None;
+                }
+            }
+            PassField::compute(grid, start_hex, occupant_lookup(&occupancy))
+                .path_to(grid, target)
+                .expect("цель машины достижима тем же полем")
+                .len()
+        };
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_select(jeep);
+        scene.debug_set_cursor_hex(Some(target));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(manager, CursorManager::Move, "приказ машине — обычный Move");
+        scene.debug_tactical_click();
+
+        // Гекс машины переписывается ОДИН раз — при прибытии (`sub_5BB8B0`'s mover). Ждём его.
+        let mut frames = 0;
+        while scene.body(jeep).hex == start_hex {
+            tick_china_town(&mut scene, 4);
+            frames += 4;
+            assert!(frames < 2400, "машина не поехала от приказа Move");
+        }
+        assert_eq!(scene.body(jeep).hex, target, "машина доехала до цели");
+        // Списание: ровно `speed × шагов` из пула МАШИНЫ (`VehicleContext+0x40`, UpdateMPDrv
+        // visit-машина `sub_5BFA50`), а не из очков водителя.
+        let mp_left = scene.body(jeep).current_mp.expect("пул машины жив");
+        assert_eq!(
+            54 - mp_left,
+            mp_per_hex * route_len as i32,
+            "списание не равно `speed × шагов`: путь {route_len} клеток, остаток {mp_left}"
+        );
+        // Пул водителя езда не трогает (у него свои очки — `статор+0x0C`).
+        assert_eq!(
+            scene.body(driver).current_mp,
+            Some(45),
+            "очки водителя изменила езда"
+        );
+    }
+
+    /// ⭐ Шаг 7, СПАВН-половина: «трамвай едет сам» — это ДАННЫЕ, не код:
+    /// `Scripts/acts/_bus_turn.act` на `on_start_turn` ведёт `bus_turn_counter`, и его
+    /// `spawnz(city_bus_02)`/`spawnz(city_bus_02_2)` ставят трамвай на первый ход игрока
+    /// (`docs/audit/2026-09-09-kdr-boarding-cursor-and-transit.md` §2). Проверяется shipped-акт
+    /// целиком — рантайм живой, `PolRuntime::load`.
+    ///
+    /// ⚠️ **Половина disappearance здесь НЕ проверяется и почему.** `disappear(city_bus_02)` на
+    /// `counter = 2` встаёт в хвост очереди актов ЗА вступительной сценой карты и в headless
+    /// прогоне не исполняется: очередь стоит на реплике `say(job, job_join_call_start)`, которая
+    /// без окна и ввода не завершается вовсе (24000 кадров — ноль продвижения). Это дефект
+    /// ДРУГОЙ подсистемы (исполнение `say`-очереди без ввода), он записан в
+    /// `KNOWN_DIVERGENCES.md` и чинится не этой задачей. Сам механизм `disappear` тел
+    /// проверен рядом (`a_disappearing_carrier_puts_its_passengers_back_on_the_map`).
+    #[test]
+    fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
+        let assets = Rc::new(Assets::new(base));
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::load(&assets));
+        pin_level_rng("china_town");
+        let mut scene =
+            GameScene::load(Rc::clone(&assets), "china_town").expect("china_town must load");
+
+        let trams = |scene: &GameScene| -> std::collections::BTreeSet<String> {
+            scene
+                .bodies()
+                .filter(|(_, placement)| placement.sys_name.starts_with("city_bus"))
+                .map(|(_, placement)| placement.sys_name.clone())
+                .collect()
+        };
+        // Первый `on_start_turn` случился при загрузке; акты `spawnz` стоят в очереди —
+        // прокачать её кадрами, прежде чем мерить мир.
+        tick_china_town(&mut scene, 24);
+        let before = trams(&scene);
+        assert!(
+            before.contains("city_bus_02") && before.contains("city_bus_02_2"),
+            "первый on_start_turn обязан заспавнить пару трамваев: {before:?}"
         );
     }
 }
