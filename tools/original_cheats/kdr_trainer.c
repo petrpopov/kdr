@@ -17,7 +17,10 @@
  *   - person+0x4C -> стат-блок (sub_516680 = *(this+19));
  *   - статы+0x0C = очки действия (writer sub_51FCC0: this[3] = max(0, value));
  *   - статы+0x1C = текущее ОЗ (геттер sub_516340 = *(this+7), writer sub_5142C0);
- *   - статы+0x18 -> +0x50 = максимум ОЗ (health.rs порта: **(pool[6])+80) — НЕ трогаем:
+ *   - максимум ОЗ — по дизу writer'а sub_5142C0 (v3 чинит цепочку: живой прогон
+ *     юзера 2026-09-09 показал hp/mp читаются верно, а max по stats+0x18 не живёт):
+ *     ctx = *(статы+0x6C) (он же гейт: *(ctx+8) & 0x100000 блокирует родную запись
+ *     ОЗ); A = *(ctx+0x18); B = *(A+0x50); max = *B. Максимум только читается —
  *     неизвестно, шарится ли запись; чит «до первой раненой отметки», как в порте.
  *
  * exe имеет ASLR (DllCharacteristics 0x8140), поэтому база модуля берётся динамически
@@ -59,8 +62,10 @@
 #define OFF_STATS      0x4C              /* person+0x4C -> статы */
 #define OFF_MP         0x0C              /* статы+0x0C: очки действия */
 #define OFF_HP         0x1C              /* статы+0x1C: текущее ОЗ */
-#define OFF_MAXREF     0x18              /* статы+0x18 -> +0x50: максимум ОЗ (только чтение) */
-#define OFF_MAXHP      0x50
+#define OFF_CTX        0x6C              /* статы+0x6C -> контекст (гейт HP + путь к максимуму) */
+#define OFF_CTX_FLAGS  0x08              /* ctx+8: бит 0x100000 запирает родную запись ОЗ */
+#define OFF_CTX_A      0x18              /* ctx+0x18 -> A (прототип) */
+#define OFF_A_MAXPTR   0x50              /* A+0x50 -> указатель на максимум ОЗ */
 
 #define SIDE_PLAYER    4
 #define SIDE_ENEMY     2
@@ -163,8 +168,9 @@ static DWORD find_game_base(DWORD pid) {
 typedef struct {
     DWORD entity;     /* адрес сущности */
     DWORD stats;      /* адрес стат-блока */
-    int   hp, maxhp;  /* текущее/максимум ОЗ (maxhp = 0, если недоступно) */
+    int   hp, maxhp;  /* текущее/максимум ОЗ (maxhp = 0, если цепочка не прочиталась) */
     int   mp;         /* очки действия */
+    int   hp_locked;  /* родной гейт записи ОЗ взведён (ctx+8 & 0x100000) */
     int   raw_ok;     /* прошла ли числовая санка (человек, а не мусор техники) */
 } body_t;
 
@@ -200,11 +206,22 @@ static int scan_registry(body_t *out, int max_out, int who) {
         if (b.stats >= 0x10000) {
             b.hp = (int)rd32(b.stats + OFF_HP);
             b.mp = (int)rd32(b.stats + OFF_MP);
-            DWORD ref = rd32(b.stats + OFF_MAXREF);
-            b.maxhp = ref >= 0x10000 ? (int)rd32(ref + OFF_MAXHP) : 0;
-            /* санка «человек»: живые ОЗ/ОД в разумных пределах, максимум валиден */
-            if (b.hp >= 0 && b.hp <= 2000 && b.maxhp >= 1 && b.maxhp <= 2000 &&
-                b.mp >= -100 && b.mp <= 500)
+            /* максимум ОЗ — дословно по writer'у sub_5142C0:
+             * ctx = *(статы+0x6C); A = *(ctx+0x18); B = *(A+0x50); max = *B */
+            DWORD ctx = rd32(b.stats + OFF_CTX);
+            if (ctx >= 0x10000) {
+                b.hp_locked = (rd32(ctx + OFF_CTX_FLAGS) & 0x100000) != 0;
+                DWORD a = rd32(ctx + OFF_CTX_A);
+                if (a >= 0x10000) {
+                    DWORD bp = rd32(a + OFF_A_MAXPTR);
+                    if (bp >= 0x10000)
+                        b.maxhp = (int)rd32(bp);
+                }
+            }
+            /* санка «человек»: правдоподобные ЖИВЫЕ числа (живой прогон 2026-09-09:
+             * hp=20/60 mp=53/92 — реальные бойцы; maxhp сюда НЕ входит: цепочка
+             * бывает нечитаемой, и v3 на этом терял отряд целиком) */
+            if (b.hp >= 0 && b.hp <= 2000 && b.mp >= -100 && b.mp <= 500)
                 b.raw_ok = 1;
         }
         out[n++] = b;
@@ -243,10 +260,11 @@ static int dump_bodies(int who) {
     for (int i = 0; i < n; i++) {
         body_t *b = &bodies[i];
         int side = who ? who : (int)(rd32(b->entity + OFF_KEY) & 0xFF);
-        out("  ent=%08lx side=%s %s hp=%d/%d mp=%d\n",
+        out("  ent=%08lx side=%s %s hp=%d/%d mp=%d%s\n",
             (unsigned long)b->entity, side_name(side),
             b->raw_ok ? "human-ok" : "RAW",
-            b->hp, b->maxhp, b->mp);
+            b->hp, b->maxhp, b->mp,
+            b->hp_locked ? " [hp-locked]" : "");
     }
     return n;
 }
@@ -450,7 +468,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show) {
     (void)prev; (void)cmdline; (void)show;
     g_log = fopen(LOG_FILE, "a");
-    out("\nkdr_trainer v3: start\n");
+    out("\nkdr_trainer v4: start\n");
     g_cmd_sock = cmd_socket_init();
 
     WNDCLASSA wc;
