@@ -60,6 +60,15 @@ pub fn can_select(team: &str, possess_any: bool) -> bool {
     possess_any || team == PLAYER_TEAM
 }
 
+/// ⭐ KDR-144: та же дверь, но по СТОРОНЕ СЛОВА записи реестра (младший байт, `sub_516670`) —
+/// выделение носителя обязано видеть сторону, которую ему написала посадка, а она живёт в
+/// слове, не в строке расстановки. Байт `4` — отряд игрока
+/// ([`crate::logic::registry::TEAM_PLAYER_SQUAD`]).
+#[must_use]
+pub fn can_select_byte(team_byte: u8, possess_any: bool) -> bool {
+    possess_any || team_byte == crate::logic::registry::TEAM_PLAYER_SQUAD
+}
+
 /// M5.4: the coarse [`TargetSide`] a raw spawn-table `team` string resolves to --
 /// `crate::logic::cursor_manager::choose_cursor_manager`'s chain branches on this. Lives HERE,
 /// beside [`can_select`] (the other half of the same "what does this team string mean" question),

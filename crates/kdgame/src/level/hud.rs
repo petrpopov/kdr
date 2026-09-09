@@ -355,6 +355,11 @@ pub struct MonitorRow {
     pub sys_name: String,
     /// Which of the three portrait variants to show.
     pub portrait: PortraitState,
+    /// ⭐ KDR-144 ≙ бит 0 слова статуса записи (`sub_4682A0` развилки `0x468323..0x468355`):
+    /// боец сидит в носителе — панель зажигает виджет `invehicle`
+    /// (`pictures/interface/GameScreen/invehicle.tga`), и КЛИК по панели выделяет сидящего
+    /// (единственный способ: с сетки он снят).
+    pub in_vehicle: bool,
 }
 
 /// `sub_461C70` builds exactly six (`"vm0".."vm5"`, `this+88 .. this+135`, stride 8).
@@ -760,10 +765,16 @@ impl Hud {
             }
         }
         // The overlays this port has nothing to drive stay down rather than showing at random.
-        for name in ["invehicle", "inmovement", "inpanic", "levelup", "heartbeat"] {
+        // ⭐ KDR-144: `invehicle` — исключение: сидящий в носителе боец зажигает его
+        // (`sub_4682A0`, бит 0 статуса; разведка
+        // `docs/audit/2026-09-09-kdr144-vehicle-selection-visual.md` §4).
+        for name in ["inmovement", "inpanic", "levelup", "heartbeat"] {
             if let Some(widget) = monitor.widget_mut(name) {
                 set_visible(widget, false);
             }
+        }
+        if let Some(widget) = monitor.widget_mut("invehicle") {
+            set_visible(widget, row.in_vehicle);
         }
     }
 
@@ -1466,6 +1477,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
                 selected: true,
                 sys_name: String::new(),
                 portrait: PortraitState::Normal,
+                in_vehicle: false,
             }],
             in_combat: true,
             roofs_hidden: true,
@@ -1512,6 +1524,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             selected: true,
             sys_name: String::new(),
             portrait: PortraitState::Normal,
+            in_vehicle: false,
         };
         let state = |in_combat: bool| HudState {
             monitors: vec![row.clone()],
@@ -1561,6 +1574,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             selected: false,
             sys_name: String::new(),
             portrait: PortraitState::Normal,
+            in_vehicle: false,
         };
         let mut hud = hud();
         for in_combat in [true, false] {
@@ -1817,6 +1831,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             selected: false,
             sys_name: "Anna".into(),
             portrait: PortraitState::Normal,
+            in_vehicle: false,
         };
         hud.set_monitor(0, Some(&row), true);
         let icon = hud.monitors[0].widget("icon").expect("icon");
@@ -1865,6 +1880,7 @@ message_box\ttextbox\t270,240,595,470\tright_bottom\t\tsmallest\t16746632\t\tlef
             selected: false,
             sys_name: String::new(),
             portrait: PortraitState::Normal,
+            in_vehicle: false,
         };
         hud.set_monitor(0, Some(&row), true);
         let icon = hud.monitors[0].widget("icon").expect("icon");

@@ -10408,6 +10408,12 @@ impl GameScene {
                     .as_ref()
                     .map_or(0, |movement| movement.turn_start_mp),
                 selected: self.selected == Some(index),
+                // ⭐ KDR-144: сидящий в носителе — поле `carrier` записи (`HumanContext+0x118`),
+                // не строка расстановки.
+                in_vehicle: self
+                    .entities
+                    .payload(index)
+                    .is_some_and(|body| body.carrier().is_some()),
                 // Портрет — `c_str(proto + 4)` (`sub_52BD00(sub_5B23E0(entity))`), то есть имя
                 // прототипа тела. Ветки «спрятать картинку у техники» здесь больше нет и быть не
                 // должно: техника до этого места не доходит (см. фильтр выше). Раньше ветка была,
@@ -14293,6 +14299,9 @@ impl GameScene {
         // клетку (`sub_547930` + `sub_55CD10`); у порта обе двери уже есть.
         self.unboard_passenger(carrier, passenger);
         self.place_body_on_hex(passenger, cell);
+        // ⭐ KDR-144: фигура возвращается на карту — финал Landing-активности `sub_582180`
+        // показывает её обратно ([ДИЗ 0x582391]).
+        self.unpark_figure(passenger);
         eprintln!(
             "kdr level {}: body #{passenger} alights from #{carrier} onto hex {cell} \
              (sub_569020 -> sub_5AD740)",
@@ -16921,7 +16930,16 @@ impl GameScene {
             }
             return false;
         }
-        if !squad::can_select(&team, self.possess_any) {
+        // ⭐ KDR-144: сторона — из СЛОВА записи, не из строки расстановки. Носитель при
+        // посадке принимает сторону пассажира именно СЛОВОМ (`sub_515A30`/`sub_518F80` правят
+        // слово и больше ничего — док [`Self::board_carrier`]), и выделение обязано её видеть:
+        // машина со строкой `enemy`, в которую сел боец отряда, выделяется кликом как своя.
+        // Строка `team` остаётся вторым хозяином для читателей, ещё не переведённых на маску.
+        let word_team = self
+            .entities
+            .entry(index)
+            .map_or(0u8, |entry| entry.word().team());
+        if !squad::can_select_byte(word_team, self.possess_any) {
             if self.refused_selection_diagnostics.insert(index) {
                 eprintln!(
                     "kdr level {}: cannot select body #{index} sys_name={sys_name:?} (team \
@@ -24253,6 +24271,8 @@ impl GameScene {
         }
         // `[ДИЗ 0x581F38]` (и повторно `0x581F7F`) — поле «носитель» плюс пара битов места.
         self.seat_passenger(passenger, Some(carrier));
+        // ⭐ KDR-144: фигура посаженного скрывается с карты (sub_548450(0), см. park_figure).
+        self.park_figure(passenger);
         // `[ДИЗ 0x581F4F..0x581F70]` — счётчик бойцов игрока на узле носителя.
         if passenger_word.team() == registry::TEAM_PLAYER_SQUAD {
             if let Some(body) = self.entities.payload_mut(carrier) {
@@ -24395,6 +24415,9 @@ impl GameScene {
                 break;
             };
             self.unboard_passenger(carrier, passenger);
+            // ⭐ KDR-144: гибель/уход носителя выбрасывает экипаж ВИДИМЫМ (`sub_5824F0`,
+            // [ДИЗ 0x582666]) — фигура каждого возвращается на карту.
+            self.unpark_figure(passenger);
             let pick = self.rng.next_below(u32::try_from(cells.len()).unwrap_or(1)) as usize;
             let cell = cells.remove(pick.min(cells.len() - 1));
             self.place_body_on_hex(passenger, cell);
@@ -27949,6 +27972,90 @@ impl GameScene {
         self.gpu = None;
     }
 
+    /// ⭐ KDR-144 ≙ цепочка `sub_51FAD0` → `HumanMarker` (notify 7) → `sub_5836C0` →
+    /// `sub_5ACF50` → слот 6 маркера `sub_581620` → **`sub_548450(graph, 0)`** `[ДИЗ 0x581630]`:
+    /// посадка в носитель СКРЫВАЕТ фигуру бойца с карты (разбор —
+    /// `docs/audit/2026-09-09-kdr144-vehicle-selection-visual.md` §2). У порта «фигура» — это
+    /// инстанс в плотном списке `PreparedLevel::characters`, и скрытие — удаление инстанса с
+    /// ЗАПОМИНАНИЕМ слота: [`Self::unpark_figure`] вернёт его при высадке тем же способом,
+    /// каким возвращает видимость цепочка `sub_582180`-финала (`[ДИЗ 0x582391]`) и выброс
+    /// экипажа при гибели носителя (`sub_5824F0`, `[ДИЗ 0x582666]`).
+    fn park_figure(&mut self, index: usize) {
+        let Some(drawn) = self.drawn_body(index) else {
+            return;
+        };
+        let mut characters: Vec<crate::level::gpu::PlacedCharacterInstance> =
+            self.prepared.characters.to_vec();
+        if drawn >= characters.len() {
+            return;
+        }
+        let instance = characters.remove(drawn);
+        self.prepared.characters = std::sync::Arc::from(characters);
+        // Сдвиг индексов — тот же, что у [`Self::undraw_bodies`]: у всех позже удалённого
+        // слота `drawn` (и трупов тоже) минус один; самому телу — None плюс запись паркинга.
+        let numbers: Vec<usize> = self.body_numbers().collect();
+        for number in numbers {
+            let Some(body) = self.entities.payload_mut(number) else {
+                continue;
+            };
+            let Some(slot) = body.drawn else { continue };
+            if slot == drawn {
+                body.drawn = None;
+                body.drawn_parked = Some((drawn, instance.clone()));
+            } else if slot > drawn {
+                body.drawn = Some(slot - 1);
+            }
+        }
+        for corpse in self.corpses.iter_mut() {
+            let display = corpse.display_mut();
+            let Some(slot) = display.drawn else { continue };
+            if slot > drawn {
+                display.drawn = Some(slot - 1);
+            }
+        }
+        self.gpu = None;
+    }
+
+    /// ⭐ KDR-144: обратная сторона [`Self::park_figure`] — высадка возвращает фигуру в тот же
+    /// слот плотного списка, сдвигая индексы всех позже стоящих на один вверх.
+    fn unpark_figure(&mut self, index: usize) {
+        let Some((slot, instance)) = self
+            .entities
+            .payload_mut(index)
+            .and_then(|body| body.drawn_parked.take())
+        else {
+            return;
+        };
+        let mut characters: Vec<crate::level::gpu::PlacedCharacterInstance> =
+            self.prepared.characters.to_vec();
+        let slot = slot.min(characters.len());
+        characters.insert(slot, instance);
+        self.prepared.characters = std::sync::Arc::from(characters);
+        let numbers: Vec<usize> = self.body_numbers().collect();
+        for number in numbers {
+            let Some(body) = self.entities.payload_mut(number) else {
+                continue;
+            };
+            let Some(current) = body.drawn else { continue };
+            if current >= slot && number != index {
+                body.drawn = Some(current + 1);
+            }
+        }
+        for corpse in self.corpses.iter_mut() {
+            let display = corpse.display_mut();
+            let Some(current) = display.drawn else {
+                continue;
+            };
+            if current >= slot {
+                display.drawn = Some(current + 1);
+            }
+        }
+        if let Some(body) = self.entities.payload_mut(index) {
+            body.drawn = Some(slot);
+        }
+        self.gpu = None;
+    }
+
     /// The live occupancy of the running map, as the seating loop of a scripted spawn wants it —
     /// [`Self::occupancy_by_hex`] (every cell a body stands on right now, footprints included)
     /// turned into the [`Occupancy`] set `crate::logic::spawn_runtime` threads through its callers.
@@ -31232,6 +31339,10 @@ pub struct Body {
     /// (торговец, несобравшийся скин). Нумерация СВОЯ и плотная, поэтому перевод обязателен —
     /// [`GameScene::drawn_body`].
     drawn: Option<usize>,
+    /// ⭐ KDR-144: инстанс фигуры, УБРАННЫЙ с карты посадкой в носитель (см.
+    /// [`GameScene::park_figure`]) — слот в `PreparedLevel::characters` и сам инстанс,
+    /// чтобы высадка вернула фигуру на то же место плотного списка.
+    drawn_parked: Option<(usize, crate::level::gpu::PlacedCharacterInstance)>,
     /// M5.9: наборы клипов обеих стоек, `None` — тело, за которым не стоит ни один вид
     /// (техника, торговец, несобравшийся скин).
     stance_pools: Option<BodyPools>,
@@ -31845,6 +31956,7 @@ fn seat_bodies(
             });
             body.placement = placement;
             body.drawn = drawn[index];
+            body.drawn_parked = None;
             body.stance_pools = stance_pools[index].take();
             // Часы уровня у новой карты свои: заказанное движение той карты не играет.
             body.playing = None;
@@ -31858,6 +31970,7 @@ fn seat_bodies(
             death_strategy: spawn_runtime::death_strategy_for(placement.section),
             placement,
             drawn: drawn[index],
+            drawn_parked: None,
             stance_pools: stance_pools[index].take(),
             stock: trader_stock.remove(&index),
             // ⭐ `R4d`: свежепосаженное тело ещё ничего не играет по заказу — его инстанс стоит на
@@ -56270,6 +56383,88 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// не прибавление). Пул — `VehicleContext+0x40` ≙ [`PopulationPlacement::current_mp`]
     /// (M9); refilled целиком: `60 → 1 → 60`.
     #[test]
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 1): посадка СКРЫВАЕТ фигуру бойца с карты
+    /// (`sub_548450(0)` цепочкой `sub_51FAD0` → `HumanMarker` → `sub_581620`, [ДИЗ 0x581630]),
+    /// высадка возвращает её на то же место плотного списка (`sub_582180`-финал, [ДИЗ
+    /// 0x582391]). До этого фигура оставалась стоять рядом с машиной, «сливаясь» с ней.
+    #[test]
+    fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let vehicle = a_vehicle_of(&scene).expect("h_house places patrol_drone");
+        scene.body_mut(vehicle).is_tech = true;
+        scene.body_mut(vehicle).carrier_capacity = 6;
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
+        let ours = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_PLAYER_SQUAD),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("h_house carries the Hacker");
+        let figures_before = scene.prepared.characters.len();
+        let drawn_before = scene.drawn_body(ours);
+        assert!(scene.board_carrier(vehicle, ours), "посадка состоялась");
+        assert_eq!(
+            scene.drawn_body(ours),
+            None,
+            "фигура посаженного обязана уйти с карты"
+        );
+        assert_eq!(scene.prepared.characters.len(), figures_before - 1);
+
+        // Высадка возвращает фигуру: та же длина списка и тот же слот.
+        scene.selected = Some(ours);
+        scene.cursor_manager = crate::logic::cursor_manager::CursorManager::Landing;
+        let grid = scene.debug_grid().expect("grid").clone();
+        let free = vec![false; grid.hexes.len()];
+        if let Some(hex) = crate::logic::carrier::drop_cells(
+            &grid,
+            &free,
+            scene.body(vehicle).hex,
+            scene.body(vehicle).footprint_rings,
+        )
+        .first()
+        .copied()
+        {
+            scene.cursor_pick = Some(crate::logic::pick::Pick::Hex {
+                hex,
+                point: [0.0; 3],
+                distance: 0.0,
+            });
+            scene.alight_at_cursor();
+        }
+        assert_eq!(scene.prepared.characters.len(), figures_before);
+        assert_eq!(scene.drawn_body(ours), drawn_before);
+    }
+
+    /// ⭐ KDR-144 (пункт 3, вторая половина): сторона выделения — СЛОВО записи. Машина со
+    /// строкой `enemy` в расстановке, принявшая сторону отряда словом при посадке, обязана
+    /// выделяться кликом — иначе приказ «ехать» ей не построить вовсе.
+    #[test]
+    fn a_vehicle_is_selected_by_its_word_side_not_its_spawn_row() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let vehicle = a_vehicle_of(&scene).expect("h_house places patrol_drone");
+        // Строка расстановки остаётся «enemy» (второй хозяин стороны), слово — сторона отряда.
+        scene.body_mut(vehicle).is_tech = true;
+        scene.body_mut(vehicle).carrier_capacity = 6;
+        scene
+            .entities
+            .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
+        assert!(
+            scene.try_select(vehicle),
+            "выделение обязано читать сторону из слова записи"
+        );
+        assert_eq!(scene.selected, Some(vehicle));
+    }
+
     fn the_player_turn_refills_foreign_cars_with_capacity() {
         // Строки `city_bus_02*` стоят в china_town.txt с ПУСТОЙ фазой — при загрузке их нет,
         // ставится только скриптом. Тот же приём, что в `tests/logic_carrier_wiring.rs`.

@@ -735,6 +735,7 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
             selected: true,
             sys_name: String::new(),
             portrait: PortraitState::Normal,
+            in_vehicle: false,
         }],
         in_combat: true,
         roofs_hidden: false,
