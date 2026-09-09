@@ -7488,7 +7488,11 @@ impl GameScene {
         // (`registry::PLACE_ON_MAP`; байт `+0xA` — это третий байт слова `+8`, а его бит 0 и есть
         // бит 16 слова). Пассажир внутри носителя несёт `0x20000` и клетку НЕ занимает — до этой
         // правки занимал, потому что обход был широким.
-        for (index, placement) in self.bodies() {
+        // ⭐ KDR-144 (прогон 09.09): здесь опять стоял широкий [`Self::bodies`] (`ANY_PLACE`) —
+        // широким его сделал позже чей-то рефакторинг обхода, и севший в машину боец снова держал
+        // свою прежнюю клетку (`a_passenger_inside_a_carrier_stops_holding_its_own_cell`,
+        // красный с 64dbc4f). Узкий обход — [`Self::bodies_on_map`].
+        for (index, placement) in self.bodies_on_map() {
             // M7.6: a corpse does not block a route. The original walks over its dead -- and this
             // port must not let a body killed in a doorway seal a level shut.
             //
@@ -7541,6 +7545,55 @@ impl GameScene {
             .into_iter()
             .filter_map(|(cx, cy)| grid.index(cx, cy))
             .collect()
+    }
+
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.1: «трамвай проехал мимо Джоба») — занятость,
+    /// которой поле проходимости меряет путь ТЕХНИКИ.
+    ///
+    /// Предикат клетки у оригинала для техники — не «клетка входа свободна», а SWEEP габарита:
+    /// `sub_55AD30` прогоняет через `sub_55C3F0` 1/3/5 клеток (по `[VehicleInfo+0x30]`), и
+    /// КАЖДАЯ занята чужим телом — уже непроходима (разведка
+    /// `docs/audit/2026-09-09-kdr144-vehicle-stop-and-camera.md` §1.1). Поэтому корпус huge не
+    /// пролезает вплотную к стоящему юниту: клетки, СОСЕДНИЕ с телом, выпадают из поля — путь
+    /// обрывается раньше, машина «доехала и встала». Порт выражает тот же инвариант ДИЛАТАЦИЕЙ
+    /// занятости: клетка непроходима для ЦЕНТРА габарита, когда хоть одна клетка его footprint
+    /// занята. Ид оккупанта сохраняется — блокер-таблица волны (`Blocker`) подпишется на то же
+    /// тело, что и у оригинала.
+    ///
+    /// Собственный габарит ходока из занятости вычищается ЗДЕСЬ (тот же перенос, что раньше жил
+    /// в [`Self::start_move_to_cursor`]): волна из центра габарита обязана выйти, иначе машине
+    /// `large`/`huge` недостижим любой хекс. Для пешехода (`footprint_rings == 0`) — ровно
+    /// [`Self::occupancy_by_hex`], без копий.
+    fn walker_occupancy(&self, placement: &PopulationPlacement) -> Vec<Option<u32>> {
+        let mut occupancy = self.occupancy_by_hex();
+        if placement.footprint_rings == 0 {
+            return occupancy;
+        }
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return occupancy;
+        };
+        for hex in Self::footprint_hexes(sealed, placement) {
+            if let Some(slot) = occupancy.get_mut(hex) {
+                *slot = None;
+            }
+        }
+        let rings = placement.footprint_rings;
+        let mut dilated = occupancy.clone();
+        for centre in 0..sealed.hexes.len() {
+            if occupancy[centre].is_some() {
+                continue;
+            }
+            let Some((x, y)) = sealed.coords(centre) else {
+                continue;
+            };
+            for (cx, cy) in hex::footprint(x, y, rings) {
+                if let Some(&Some(id)) = sealed.index(cx, cy).map(|hex| &occupancy[hex]) {
+                    dilated[centre] = Some(id);
+                    break;
+                }
+            }
+        }
+        dilated
     }
 
     /// ⭐ `PathShowDrv`'s own vector: the hexes of the CURRENT walk that are still ahead of the
@@ -13835,24 +13888,14 @@ impl GameScene {
         }
         // The movement snapshot and the clip speed are checked (and diagnosed) inside
         // `Self::start_move_along`, which is what actually builds the mover.
-        let occupancy = self.occupancy_by_hex();
-        // ⭐ KDR-144: СОБСТВЕННЫЙ габарит ходока себя не блокирует. У техники поле проходимости
-        // строится отдельным визитором, которому передаётся сама сущность (`sub_55D4C0` ->
-        // `sub_55A3D0`, `docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §3), то есть
-        // габарит в поле УЧИТЫВАЕТСЯ — а клетки, занятые самой машиной, стартом волны
-        // пройдены быть обязаны: иначе волна из центра габарита `large` не выходит вовсе и
-        // машине недостижим любой гекс. Детали `sub_55A3D0` не разобраны; расхождение записано.
-        let occupancy = if placement.footprint_rings > 0 {
-            let mut occupancy = occupancy;
-            for hex in Self::footprint_hexes(sealed, placement) {
-                if let Some(slot) = occupancy.get_mut(hex) {
-                    *slot = None;
-                }
-            }
-            occupancy
-        } else {
-            occupancy
-        };
+        // ⭐ KDR-144: занятость — walkерная ([`Self::walker_occupancy`]): СОБСТВЕННЫЙ габарит
+        // ходока себя не блокирует (волна обязана выйти из центра footprint), а ЧУЖИЕ тела для
+        // техники блокируют ЦЕЛЫМ sweep'ом габарита (`sub_55AD30` → `sub_55C3F0`, 1/3/5 клеток) —
+        // поле проходимости оригинала строится отдельным визитором, которому передаётся сама
+        // сущность (`sub_55D4C0` -> `sub_55A3D0`,
+        // `docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §3); детали не разобраны,
+        // расхождение записано. Пешеход (`rings == 0`) получает прежнюю одинарную занятость.
+        let occupancy = self.walker_occupancy(placement);
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
         let Some(path) = field.path_to(sealed, target_hex) else {
             eprintln!(
@@ -14854,6 +14897,37 @@ impl GameScene {
         true
     }
 
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.2: «по факту он с трамваем никуда не ехал»):
+    /// финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров.
+    ///
+    /// У оригинала клетки у сидящего нет вовсе — он снят с сетки при посадке (`sub_55D000`) и ни
+    /// один писатель поля клетки при езде носителя его не трогает (разведка
+    /// `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §2: в `sub_5BB5D0`/`5BB8B0`/
+    /// `5BBA40` нет ни одного `sub_515EE0`), «где сидящий» решается запросом носителя. У порта
+    /// слепок `hex`/`position` ЕСТЬ, и устаревший экземпляр уже показал себя живым прогоном:
+    /// высадка без курсора и диагностики мерились от ТОЧКИ ПОСАДКИ. Перенос вслед за носителем —
+    /// та же инварианта, что у финала высадки `sub_582180` («вышел у машины»).
+    fn carry_riders_to(&mut self, carrier: usize, final_hex: Option<usize>, final_position: Vec3) {
+        let riders: Vec<usize> = self
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                registry::ANY_TEAM,
+                registry::PLACE_IN_CARRIER,
+            )
+            .filter(|(_, entry)| entry.payload().carrier() == Some(carrier))
+            .map(|(passenger, _)| passenger)
+            .collect();
+        for rider in riders {
+            if let Some(placement) = self.try_body_mut(rider) {
+                placement.position = final_position.to_array();
+                if let Some(hex) = final_hex {
+                    placement.hex = hex;
+                }
+            }
+        }
+    }
+
     /// M5.5b: advances [`Self::active_movement`] by `dt` real seconds -- [`Self::tick`]'s own
     /// caller, every frame. Once the walk finishes ([`crate::logic::movement::MovingBody::is_arrived`]),
     /// this updates the walked body's OWN [`PopulationPlacement`] (`hex`/`position`) to where it
@@ -14937,6 +15011,9 @@ impl GameScene {
                 placement.hex = hex;
             }
         }
+        // ⭐ KDR-144 (глазной прогон 09.09, пункт 2.2: «по факту он с трамваем никуда не ехал»):
+        // если ходок — НОСИТЕЛЬ, его пассажиры приехали вместе с ним — [`Self::carry_riders_to`].
+        self.carry_riders_to(index, final_hex, final_position);
         // ⛔ Through the seam, and AFTER the position is stored -- the push carries both, so the
         // order matters. This writer was the only one of the three that already reached the GPU,
         // and it did so by accident (it sits on the walking path); routing it here too means all
@@ -15355,6 +15432,8 @@ impl GameScene {
             placement.position = final_position.to_array();
             placement.hex = hex;
         }
+        // ⭐ KDR-144: прерванная ходьба носителя — пассажиры остаются там, где он встал.
+        self.carry_riders_to(walker, Some(hex), final_position);
         self.set_body_facing(walker, final_facing);
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
@@ -18395,24 +18474,37 @@ impl GameScene {
 
     /// M7.4: what the hidden-movement matcher sees when it looks at this body.
     ///
-    /// The categories are the camera's own, i.e. relative to the PLAYER: a body of
-    /// [`turn::Side::Enemy`] is [`hidden_movement::Category::Enemy`], the player's own side is
-    /// `Friend`, civilians are `Neutral`. A vehicle takes the crewed/empty arm instead -- and
-    /// always the empty one here, because this port models no crews at all (`aiu_in_crew`, recon
-    /// debt `sub_56CBF0`).
+    /// ⭐ KDR-144 (вторая разведка 09.09,
+    /// `docs/audit/2026-09-09-kdr144-vehicle-stop-and-camera.md` §2): классификация идёт по
+    /// СТОРОНЕ СЛОВА записи (`sub_516670` = `byte [entity+8]`), а не по строке расстановки —
+    /// носитель, принявший сторону севшего бойца словом (`sub_515A30`/`sub_518F80`), для камеры
+    /// «свой». Сторона 8 делится по КЛАССУ тела: техника → бит `civilian_vehicles`
+    /// (`0x4000`), живые → `civilian_humans_traders` (`0x10000`); ветка `+0x1C` в `sub_5284D0`
+    /// — это vtable-маркер «я техника», экипаж там не читается вовсе. Сторона 1 («ничья»,
+    /// скриптовый трамвай до посадки) — класс нейтралов; сторона 2 закреплена за классом врага
+    /// (оригинал берёт её из AI-групп `sub_576130`, порт пинит k=1).
     #[must_use]
     fn hidden_movement_candidate(&self, body: usize) -> hidden_movement::Candidate {
+        use hidden_movement::Category;
         let Some(placement) = self.try_body(body) else {
-            return hidden_movement::Candidate::Body(hidden_movement::Category::Other(-1));
+            return hidden_movement::Candidate::Body(Category::Other(-1));
         };
-        if placement.section == Section::Vehicles {
-            return hidden_movement::Candidate::Vehicle { crewed: false };
-        }
-        let category = match turn::side_of_team(&placement.team) {
-            Some(turn::Side::Enemy) => hidden_movement::Category::Enemy,
-            Some(turn::Side::Player) => hidden_movement::Category::Friend,
-            Some(turn::Side::Civilian) => hidden_movement::Category::Neutral,
-            None => hidden_movement::Category::Other(-1),
+        let word_team = self
+            .entities
+            .entry(body)
+            .map_or(0u8, |entry| entry.word().team());
+        let category = match word_team {
+            registry::TEAM_CIVILIAN => {
+                if placement.section == Section::Vehicles {
+                    Category::CivilianVehicle
+                } else {
+                    Category::CivilianHuman
+                }
+            }
+            registry::TEAM_ENEMY => Category::Enemy,
+            registry::TEAM_PLAYER_SQUAD => Category::Friend,
+            // Сторона 1 «ничья» и всё нечитаемое — нейтральный класс k=0.
+            _ => Category::Neutral,
         };
         hidden_movement::Candidate::Body(category)
     }
@@ -18638,6 +18730,16 @@ impl GameScene {
         let Some(selected) = self.selected else {
             return Vec::new();
         };
+        // ⭐ KDR-144 (глазной прогон 09.09, пункт 1: «кружочки остаются рядом с трамваем»):
+        // кольцо сидящего рисуется НЕ на его собственной клетке. У оригинала кольцо — реакция
+        // ГРАФА на выделение (`byte [ctx+0x30]` → граф vft[1] case 11 → слот 9 графа:
+        // GraphHuman `sub_548020` / GraphVehicle `sub_548410` → `sub_547D10(this,3, активен?
+        // 1:2)` → слот 24 `sub_449A90` SetEffect, разведка
+        // `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §3), а у скрытой фигуры
+        // эффекты сняты циклом `sub_4444A0` — поэтому у посаженного своего кольца НЕТ, зато
+        // `Selector` (`sub_572F80`-хвост) активирует и НОСИТЕЛЬ, и `sub_548410` рисует кольцо
+        // вокруг МАШИНЫ. Здесь то же: центр кольца — носитель выделенного сидящего.
+        let ring_owner = self.carrier_of(selected).unwrap_or(selected);
         // ⭐ **L4** (живой прогон 2026-08-19, находка 6): «где тело ПРЯМО СЕЙЧАС», а не «где стоит
         // его размещение». Идущее тело живёт на [`ActiveMovement::body`], а
         // [`PopulationPlacement::position`] дописывается только по концу ходьбы
@@ -18645,7 +18747,7 @@ impl GameScene {
         // прыгало к нему в конце. У оригинала такого разделения нет вовсе: сущность И ЕСТЬ ходок
         // ([`Self::entity_position`]'s own doc), поэтому спрашивать надо
         // [`Self::entity_world_position`], как это уже делает камера.
-        let Some(origin) = self.entity_world_position(selected) else {
+        let Some(origin) = self.entity_world_position(ring_owner) else {
             return Vec::new();
         };
         self.effect_table
@@ -28334,6 +28436,23 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // (`sub_50B960`): шаг делается ПОСЛЕ того, как текущий слот обнулён. Реестр между шагами
         // никем не занят — это и есть то свойство, ради которого курсор сделан значением, и
         // второго прохода со списком приговорённых оно не требует.
+        // ⭐ KDR-144 (глазной прогон 09.09, пункты 2.2–2.4): у ИСЧЕЗАЮЩЕГО носителя экипаж не
+        // может остаться «в никуда». У оригинала ровно так и происходит — `sub_5C6960` удаляет
+        // машину молча, поле «носитель» пассажиров висит на удалённой сущности, а фигуры остаются
+        // скрытыми навсегда (разведка `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md`
+        // §1: `sub_598770` имеет единственного caller'а — BusNode, писателей `HumanContext+0x118`
+        // три, и исчезновение среди них нет). Порт переиспользует НОМЕРА (`sub_51F590` обнуляет
+        // слот, и новый `spawnz` получает его же), поэтому «в никуда» оставило бы пассажира
+        // навсегда запаркованным на мёртвом номере: живой прогон показал, как его фигурка после
+        // телепорта трамвая (`_bus_turn.act` делает `disappear`+`spawnz` каждые 2–4 хода)
+        // «бежала от точки посадки одними кружками выделения». Выбрасываем экипаж тем же путём,
+        // каким его выбрасывает гибель носителя (`sub_5824F0` → `[ДИЗ 0x582666]` показать фигуру
+        // + `sub_598770` на свободные клетки) — осознанное расхождение, см. KNOWN_DIVERGENCES.
+        for &number in &bodies {
+            if self.crew_count_of(number) > 0 {
+                self.drop_all_passengers(number);
+            }
+        }
         // ⭐ `N2`: уходящие пассажиры слезают с носителей ДО удаления — [`Self::leave_any_carrier`].
         for &number in &bodies {
             self.leave_any_carrier(number);
@@ -29304,8 +29423,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         // Step 5. The route. `sub_55C2E0` is preceded by `sub_55C270(entity, 0, 0, 3)` -- a fresh
         // flood -- which is what recomputing the field here is.
+        // ⭐ KDR-144: занятость — walkерная: скриптовая езда техники (и пеший скрипт) строится
+        // той же волной, что и приказ игрока, со sweep'ом габарита (`sub_55AD30`), — см.
+        // [`Self::walker_occupancy`].
         let sealed = self.sealed_grid.as_ref()?;
-        let occupancy = self.occupancy_by_hex();
+        let occupancy = self.walker_occupancy(self.body(body));
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
         let sealed = self.sealed_grid.as_ref()?;
         let path = field.path_to(sealed, target_hex).unwrap_or_default();
@@ -32163,8 +32285,8 @@ const SEED_DRAW_RANGE: u32 = 1_000_000_000;
 const ALL_MOVES_SHOWN: u32 = hidden_movement::ENEMY_MOVE
     | hidden_movement::FRIEND_MOVE
     | hidden_movement::NEUTRAL_MOVE
-    | hidden_movement::TECH_CREWED
-    | hidden_movement::TECH_EMPTY;
+    | hidden_movement::CIVILIAN_VEHICLE_MOVE
+    | hidden_movement::CIVILIAN_HUMAN_MOVE;
 
 /// The three data-driven terms a shot's formula reads, resolved off the shooter's own records.
 ///
@@ -56280,9 +56402,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// ⭐ Шаг 2, отказ ≙ `sub_564520` [0x564B00-область] → `sub_514A40`: в полной/чужой машине
-    /// клик отвечает `gf_full_veh` и посадки нет. Здесь сторона: `armored_vechicle` h_house —
-    /// `enemy`, боец отряда ей не свой ⇒ [`carrier::can_board`] отказывает, и гейт клика
-    /// (тот же слот 3 стратегии) обязан ответить ключом оригинала.
+    /// клик отвечает `gf_full_veh` и посадки нет. Здесь сторона: скриптовый `armored_vechicle`
+    /// после KDR-144 (п.4, коммит про трамвай) спавнится «ничьим» — как у оригинала, где
+    /// скриптовый путь `spawnz` не читает `team`, — поэтому «чужую» сторону тест выставляет слову
+    /// сам (какую до того несла строка расстановки): боец отряда ей не свой ⇒
+    /// [`carrier::can_board`] отказывает, и гейт клика (тот же слот 3 стратегии) обязан ответить
+    /// ключом оригинала.
     #[test]
     fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
         crate::logic::pol::runtime::reset();
@@ -56308,6 +56433,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .map(|(number, _)| number)
             .next()
             .expect("на h_house за игрока стоит Хакер");
+        // Скриптовая техника «ничья» — для проверки чужой стороны переводим её слову в enemy
+        // (тем же швом, каким расстановка задала бы её таблицей).
+        scene
+            .entities
+            .set_team(bus, registry::TEAM_ENEMY);
         scene.debug_set_frame_size(1280, 720);
         scene.debug_select(ours);
         scene.debug_set_cursor_body(Some(bus));
@@ -56463,6 +56593,257 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "выделение обязано читать сторону из слова записи"
         );
         assert_eq!(scene.selected, Some(vehicle));
+    }
+
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункты 2.2–2.4): `disappear` носителя с экипажем.
+    ///
+    /// У оригинала пассажиры остаются «в никуда»: `sub_5C6960` удаляет машину молча, поле
+    /// «носитель» висит на удалённой сущности, фигуры скрыты навсегда (разведка
+    /// `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §1). Порт (чей реестр
+    /// переиспользует номера) выбрасывает экипаж тем же путём, каким его выбрасывает гибель
+    /// носителя (`sub_5824F0` → `sub_598770`): фигура возвращается на карту, тело встаёт на
+    /// свободную клетку у места, где носитель стоял. Живой прогон до правки: трамвай уехал
+    /// телепортом (`_bus_turn.act`: `disappear`+`spawnz`), хакер остался запаркованным навсегда и
+    /// «бежал от точки посадки одними кружками выделения».
+    #[test]
+    fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        assert_eq!(scene.debug_body_carrier(moru), Some(jeep));
+        assert_eq!(scene.drawn_body(moru), None, "фигура посаженного скрыта");
+        let jeep_hex = scene.body(jeep).hex;
+        let jeep_rings = scene.body(jeep).footprint_rings;
+
+        use crate::logic::pol::world::ScriptWorld as _;
+        assert_eq!(scene.disappear("jeep"), 1, "jeep обязан уйти с уровня");
+
+        assert_eq!(
+            scene.debug_body_carrier(moru),
+            None,
+            "экипаж не отцепился от исчезнувшей машины"
+        );
+        assert!(
+            scene.drawn_body(moru).is_some(),
+            "фигура пассажира обязана вернуться на карту (unpark при выбросе)"
+        );
+        // Клетка выброса — из облочки габарита носителя: |dx|/|dy| в пределах колец+2.
+        let grid = scene.debug_grid().expect("china_town ships a grid");
+        let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
+        let (mx, my) = grid
+            .coords(scene.body(moru).hex)
+            .expect("клетка выброса валидна");
+        let reach = i64::from(jeep_rings as i64 + 2);
+        assert!(
+            (mx as i64 - jx as i64).abs() <= reach && (my as i64 - jy as i64).abs() <= reach,
+            "пассажир выброшен у места исчезнувшего носителя ({jx},{jy}), а не у точки посадки: \
+             встал на ({mx},{my})"
+        );
+    }
+
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 1: «кружочки остаются рядом с трамваем»):
+    /// кольцо выделения сидящего рисуется вокруг НОСИТЕЛЯ, а не на устаревшей клетке бойца.
+    /// У оригинала кольцо — реакция графа на выделение (`sub_548020`/`sub_548410` →
+    /// `sub_547D10(this,3,…)`, разведка `…crew-of-vanishing-carrier.md` §3), у скрытой фигуры
+    /// эффекты сняты (`sub_4444A0`), а `Selector` (`sub_572F80`-хвост) активирует и носитель.
+    #[test]
+    fn the_selection_ring_of_a_seated_body_is_drawn_around_the_carrier() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        scene.debug_select(moru);
+
+        let groups = scene.debug_selection_ring_sprites();
+        let sprites: Vec<_> = groups.iter().flat_map(|(_, list)| list.iter()).collect();
+        assert!(
+            !sprites.is_empty(),
+            "кольцо выделения обязано рисоваться (эффект small_selection есть на карте)"
+        );
+        let count = sprites.len() as f32;
+        let centre = [
+            sprites.iter().map(|s| s.position[0]).sum::<f32>() / count,
+            sprites.iter().map(|s| s.position[1]).sum::<f32>() / count,
+        ];
+        let jeep_xy = [scene.body(jeep).position[0], scene.body(jeep).position[1]];
+        let moru_xy = [scene.body(moru).position[0], scene.body(moru).position[1]];
+        let distance = |a: [f32; 2], b: [f32; 2]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+        };
+        assert!(
+            distance(centre, jeep_xy) < distance(centre, moru_xy),
+            "центр кольца — носитель ({:.2},{:.2}), а не устаревшая клетка бойца ({:.2},{:.2}); \
+             фактический центр ({:.2},{:.2})",
+            jeep_xy[0],
+            jeep_xy[1],
+            moru_xy[0],
+            moru_xy[1],
+            centre[0],
+            centre[1],
+        );
+    }
+
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.5): класс камеры скрытого движения для машины —
+    /// СТОРОНА СЛОВА, а не «техника с экипажем/пустая» (гипотеза `crewed` снята разведкой
+    /// `…vehicle-stop-and-camera.md` §2: ветка `0x4000`/`0x10000` — сторона 8 по КЛАССУ тела).
+    /// Машина, принявшая сторону отряда (`sub_515A30`/`sub_518F80` при посадке), — кандидат
+    /// класса «свои» (бит `0x400`); чекбокс «техника на уровне» (`0x4000`) за неё больше не
+    /// отвечает. Пустая машина стороны 1 («ничья», скриптовый трамвай до посадки) — класс
+    /// нейтралов (`0x1000`).
+    #[test]
+    fn a_carrier_is_camera_classified_by_its_word_side() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+
+        // До посадки: слово «ничей» (1) — нейтральный класс.
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(
+            hidden_movement::NEUTRAL_MOVE | hidden_movement::CIVILIAN_VEHICLE_MOVE,
+        );
+        assert!(
+            scene.shows_move_of(jeep),
+            "пустая машина стороны 1 показывается по чекбоксу нейтралов"
+        );
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(
+            hidden_movement::CIVILIAN_VEHICLE_MOVE,
+        );
+        assert!(
+            !scene.shows_move_of(jeep),
+            "бит civilian_vehicles не отвечает за машину стороны 1"
+        );
+
+        // После посадки: слово — сторона отряда (4), класс «свои».
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(
+            hidden_movement::FRIEND_MOVE,
+        );
+        assert!(
+            scene.shows_move_of(jeep),
+            "носитель со стороной отряда показывается по чекбоксу «свои»"
+        );
+        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(
+            hidden_movement::CIVILIAN_VEHICLE_MOVE,
+        );
+        assert!(
+            !scene.shows_move_of(jeep),
+            "«техника на уровне» (civilian_vehicles) не отвечает за машину стороны игрока"
+        );
+    }
+
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.2: «по факту он с трамваем никуда не ехал»):
+    /// финал ходьбы носителя перевозит и пассажиров ([`GameScene::carry_riders_to`]) — высадка и
+    /// диагностики после езды меряются от машины, а не от точки посадки.
+    #[test]
+    fn riders_arrive_with_their_carrier() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        let boarding_hex = scene.body(moru).hex;
+        assert_ne!(boarding_hex, scene.body(jeep).hex);
+
+        // Путь в две произвольные валидные клетки от габарита джипа: `start_move_along` сам
+        // строит ходока по центрам, занятость на этом шве не спрашивается.
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let (jx, jy) = grid.coords(scene.body(jeep).hex).expect("hex джипа валиден");
+        let step1 = grid
+            .index(jx + 3, jy)
+            .or_else(|| grid.index(jx, jy + 3))
+            .expect("на карте есть клетка в трёх шагах");
+        let step2 = grid
+            .index(jx + 4, jy)
+            .or_else(|| grid.index(jx, jy + 4))
+            .expect("на карте есть клетка в четырёх шагах");
+        assert!(
+            scene.start_move_along(jeep, &[step1, step2], activity::MASK_MOVE),
+            "джип обязан поехать (у техники из tech.txt есть и пул, и скорость)"
+        );
+        for _ in 0..600 {
+            scene.advance_active_movement(16.0 / 1000.0);
+            if scene.active_movement.is_none() {
+                break;
+            }
+        }
+        assert!(
+            scene.active_movement.is_none(),
+            "поездка обязана закончиться за 600 тиков"
+        );
+        let jeep_hex = scene.body(jeep).hex;
+        assert_ne!(jeep_hex, boarding_hex, "носитель не уехал — тест пуст");
+        assert_eq!(
+            scene.body(moru).hex,
+            jeep_hex,
+            "пассажир приехал вместе с носителем, а не остался на точке посадки"
+        );
+    }
+
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.1: «трамвай проехал мимо Джоба»): занятость
+    /// поля проходимости ТЕХНИКИ — с sweep'ом габарита ([`GameScene::walker_occupancy`] ≙
+    /// `sub_55AD30` → `sub_55C3F0`): клетка, СВОБОДНАЯ сама по себе, но задеваемая корпусом
+    /// машины при центре на ней, обязана стать занятой — иначе huge-корпус пролезает вплотную к
+    /// стоящему юниту, вместо того чтобы «доехать и встать».
+    #[test]
+    fn a_vehicles_field_dilates_occupancy_by_its_footprint() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        assert!(
+            scene.body(jeep).footprint_rings >= 1,
+            "jeep (large) обязан иметь габаритные кольца"
+        );
+        // Пешеход на свободной клетке, НЕ под габаритом джипа.
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let (jx, jy) = grid.coords(scene.body(jeep).hex).expect("hex джипа валиден");
+        let walker_hex = grid
+            .index(jx + 4, jy)
+            .or_else(|| grid.index(jx, jy + 4))
+            .expect("на карте есть клетка в четырёх шагах от джипа");
+        assert!(
+            scene.debug_occupant_of_hex(walker_hex).is_none(),
+            "клетка для пешехода должна быть свободна"
+        );
+        let moru = a_player_mechanic(&mut scene, walker_hex);
+
+        let plain = scene.occupancy_by_hex();
+        let placement = scene.body(jeep).clone();
+        let dilated = scene.walker_occupancy(&placement);
+
+        // Сама клетка пешехода занята в обеих картах…
+        assert_eq!(plain[walker_hex], Some(moru as u32));
+        assert_eq!(dilated[walker_hex], Some(moru as u32));
+        // …а её СОСЕДИ для машины уже непроходимы: dilation подписал их тем же оккупантом.
+        let (wx, wy) = grid.coords(walker_hex).expect("клетка пешехода валидна");
+        let mut dilated_neighbours = 0;
+        for dir in 0..6 {
+            let Some((nx, ny)) = crate::logic::hex::neighbour(wx, wy, dir) else {
+                continue;
+            };
+            let Some(nhex) = grid.index(nx, ny) else {
+                continue;
+            };
+            if plain[nhex].is_none() && dilated[nhex] == Some(moru as u32) {
+                dilated_neighbours += 1;
+            }
+        }
+        assert!(
+            dilated_neighbours >= 4,
+            "sweep габарита обязан пометить соседей пешехода ({dilated_neighbours} из 6) — \
+             иначе корпус машины проезжает вплотную к юниту"
+        );
     }
 
     /// ⭐ KDR-144: второй проход `sub_5573C0` `[ДИЗ 0x55743E..0x5574B0]` на ходу игрока —

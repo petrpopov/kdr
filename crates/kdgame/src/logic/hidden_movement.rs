@@ -12,13 +12,19 @@
 //!
 //! # The matchers, and the shipped bug they expose
 //!
-//! `sub_5284D0` decides whether one particular body may be shown:
+//! `sub_5284D0` decides whether one particular body may be shown -- KDR-144's second recon pass
+//! (`docs/audit/2026-09-09-kdr144-vehicle-stop-and-camera.md` §2) read it byte-for-byte:
 //!
 //! * a body of type `4` is shown unconditionally -- the mask is not consulted at all;
-//! * a body of type `8` (vehicles) tests bit `0x4000` when its `+28` slot is occupied, or bit
-//!   `0x10000` when it is empty;
-//! * anything else takes its side category and tests exactly one bit: enemy `0x100`, friend
-//!   `0x400`, neutral `0x1000`.
+//! * a body of SIDE `8` (civilian) splits by CLASS, not by crew: the `+0x1C` vtable slot the
+//!   branch calls is the constant `AsVehicle` marker (`0x514BB0` `return this` on
+//!   `VehicleEntity`, `0x4ED350` `return 0` elsewhere), so a VEHICLE of side 8 tests bit
+//!   `0x4000` (`civilian_vehicles.move`) and a LIVING body of side 8 tests bit `0x10000`
+//!   (`civilian_humans_traders.move`). The older "crewed vs empty vehicle" reading of those two
+//!   bits is RETIRED: the crew is never consulted;
+//! * anything else takes its side class and tests exactly one bit: enemy `0x100`, friend
+//!   `0x400`, neutral `0x1000` (side 1 "nobody" maps to the neutral class k=0; side 4 to
+//!   friend k=2; side 2 to the AI-group class, which the port pins to enemy k=1).
 //!
 //! Those are all `move` bits. The MOVE matcher never reads `0x200`, `0x800` or `0x2000` -- the
 //! three `shoot` bits. ⭐ KDR-84: that resolved the old open question "if slot 4 is the shooting
@@ -76,14 +82,19 @@ pub const FRIEND_SHOOT: u32 = 0x800;
 pub const NEUTRAL_MOVE: u32 = 0x1000;
 /// ⭐ KDR-84: read by [`CameraMask::matches_shoot`].
 pub const NEUTRAL_SHOOT: u32 = 0x2000;
-/// The bit the matcher reads for a vehicle that carries somebody.
-pub const TECH_CREWED: u32 = 0x4000;
-/// The bit the matcher reads for a vehicle that does not.
-pub const TECH_EMPTY: u32 = 0x10000;
-/// ⭐ KDR-84: the bit `sub_5285A0` reads for a CREWED vehicle -- the SHOOT half of the pair.
-pub const TECH_CREW_SHOOT: u32 = 0x8000;
-/// ⭐ KDR-84: the bit `sub_5285A0` reads for an EMPTY vehicle.
-pub const TECH_EMPTY_SHOOT: u32 = 0x20000;
+/// The bit the matcher reads for a VEHICLE of side 8 (civilian) -- the `civilian_vehicles.move`
+/// checkbox.
+///
+/// ⭐ KDR-144: the branch is `cmp eax,8` on the SIDE byte (`sub_516670`), then a call through the
+/// entity's own vtable slot `+0x1C` (`0x528572`) -- the constant "am I a vehicle" marker, NOT a
+/// crew probe. `sub_598770`'s crew count is never read here.
+pub const CIVILIAN_VEHICLE_MOVE: u32 = 0x4000;
+/// The bit the matcher reads for a LIVING body of side 8 -- `civilian_humans_traders.move`.
+pub const CIVILIAN_HUMAN_MOVE: u32 = 0x10000;
+/// ⭐ KDR-84: the SHOOT half of the side-8 vehicle pair, read by `sub_5285A0`.
+pub const CIVILIAN_VEHICLE_SHOOT: u32 = 0x8000;
+/// ⭐ KDR-84: the SHOOT half of the side-8 living pair.
+pub const CIVILIAN_HUMAN_SHOOT: u32 = 0x20000;
 
 /// `sub_50DC20`'s checkbox scan, as a table: which settings key lights which bit.
 ///
@@ -140,6 +151,10 @@ pub enum Category {
     Enemy,
     /// Category code `2`.
     Friend,
+    /// ⭐ KDR-144: side 8, class VEHICLE -- the side-8 arm of `sub_5284D0` (bit `0x4000`).
+    CivilianVehicle,
+    /// ⭐ KDR-144: side 8, class LIVING -- the side-8 arm of `sub_5284D0` (bit `0x10000`).
+    CivilianHuman,
     /// Any other code -- never shown.
     Other(i32),
 }
@@ -165,6 +180,10 @@ impl Category {
             Category::Neutral => Some(NEUTRAL_MOVE),
             Category::Enemy => Some(ENEMY_MOVE),
             Category::Friend => Some(FRIEND_MOVE),
+            // ⭐ KDR-144: side 8 splits by CLASS -- a vehicle takes the `civilian_vehicles` bit,
+            // a living body the `civilian_humans_traders` one (`sub_5284D0` @0x528565..0x52858D).
+            Category::CivilianVehicle => Some(CIVILIAN_VEHICLE_MOVE),
+            Category::CivilianHuman => Some(CIVILIAN_HUMAN_MOVE),
             Category::Other(_) => None,
         }
     }
@@ -177,6 +196,8 @@ impl Category {
             Category::Neutral => Some(NEUTRAL_SHOOT),
             Category::Enemy => Some(ENEMY_SHOOT),
             Category::Friend => Some(FRIEND_SHOOT),
+            Category::CivilianVehicle => Some(CIVILIAN_VEHICLE_SHOOT),
+            Category::CivilianHuman => Some(CIVILIAN_HUMAN_SHOOT),
             Category::Other(_) => None,
         }
     }
@@ -187,9 +208,11 @@ impl Category {
 pub enum Candidate {
     /// Body type `4` -- shown unconditionally.
     AlwaysShown,
-    /// Body type `8`: a vehicle, and whether it is crewed.
-    Vehicle { crewed: bool },
-    /// Anything else, classified by side.
+    /// Anything else, classified by side (and, for side 8, by body class).
+    ///
+    /// ⭐ KDR-144: the old `Vehicle { crewed }` arm is retired -- the matcher's vehicle bit
+    /// belongs to SIDE 8 only, and every other side's vehicle takes that side's class like any
+    /// living body would (the `sub_576130` group class ignores body class outside side 8).
     Body(Category),
 }
 
@@ -233,13 +256,6 @@ impl CameraMask {
     pub fn matches(self, candidate: Candidate) -> bool {
         match candidate {
             Candidate::AlwaysShown => true,
-            Candidate::Vehicle { crewed } => {
-                if crewed {
-                    self.0 & TECH_CREWED != 0
-                } else {
-                    self.0 & TECH_EMPTY != 0
-                }
-            }
             Candidate::Body(category) => match category.move_bit() {
                 Some(bit) => self.0 & bit != 0,
                 None => false,
@@ -254,8 +270,8 @@ impl CameraMask {
     }
 
     /// ⭐ KDR-84 — `sub_5285A0`, the SHOOT matcher the port did not model until now: the mirror of
-    /// [`Self::matches`] that reads the SHOOT checkbox bits (`0x200`/`0x800`/`0x2000`,
-    /// `0x8000`/`0x20000` for vehicles) instead of the move ones.
+    /// [`Self::matches`] that reads the SHOOT checkbox bits (`0x200`/`0x800`/`0x2000`, and the
+    /// side-8 pair `0x8000`/`0x20000`) instead of the move ones.
     ///
     /// This is the matcher CameramanImp slot 7 asks in the SAME-TEAM arm of the shot rule
     /// (`sub_52AD60`), about the SHOOTER. The shipped checkbox defect carries over unchanged: bit
@@ -270,13 +286,6 @@ impl CameraMask {
     pub fn matches_shoot(self, candidate: Candidate) -> bool {
         match candidate {
             Candidate::AlwaysShown => true,
-            Candidate::Vehicle { crewed } => {
-                if crewed {
-                    self.0 & TECH_CREW_SHOOT != 0
-                } else {
-                    self.0 & TECH_EMPTY_SHOOT != 0
-                }
-            }
             Candidate::Body(category) => match category.shoot_bit() {
                 Some(bit) => self.0 & bit != 0,
                 None => false,
@@ -370,42 +379,49 @@ mod tests {
         );
     }
 
-    // B2 -- vehicle, four combinations + cross checks
+    // B2 -- side 8 splits by CLASS: vehicle vs living, each by its own bit (`0x528565..0x52858D`)
 
     #[test]
-    fn vehicle_crewed_with_crewed_bit() {
-        assert!(CameraMask(TECH_CREWED).matches(Candidate::Vehicle { crewed: true }));
-    }
-
-    #[test]
-    fn vehicle_crewed_without_crewed_bit() {
-        assert!(!CameraMask(0).matches(Candidate::Vehicle { crewed: true }));
-    }
-
-    #[test]
-    fn vehicle_empty_with_empty_bit() {
-        assert!(CameraMask(TECH_EMPTY).matches(Candidate::Vehicle { crewed: false }));
-    }
-
-    #[test]
-    fn vehicle_empty_without_empty_bit() {
-        assert!(!CameraMask(0).matches(Candidate::Vehicle { crewed: false }));
-    }
-
-    #[test]
-    fn vehicle_crewed_with_only_empty_bit() {
+    fn a_side8_vehicle_matches_the_civilian_vehicles_bit() {
+        assert!(CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::CivilianVehicle)));
+        assert!(!CameraMask(0).matches(Candidate::Body(Category::CivilianVehicle)));
         assert!(
-            !CameraMask(TECH_EMPTY).matches(Candidate::Vehicle { crewed: true }),
-            "crewed vehicle must not match on TECH_EMPTY"
+            !CameraMask(CIVILIAN_HUMAN_MOVE).matches(Candidate::Body(Category::CivilianVehicle)),
+            "the vehicle class must not leak onto the humans bit"
         );
     }
 
     #[test]
-    fn vehicle_empty_with_only_crewed_bit() {
+    fn a_side8_living_body_matches_the_civilian_humans_bit() {
+        assert!(CameraMask(CIVILIAN_HUMAN_MOVE).matches(Candidate::Body(Category::CivilianHuman)));
+        assert!(!CameraMask(0).matches(Candidate::Body(Category::CivilianHuman)));
         assert!(
-            !CameraMask(TECH_CREWED).matches(Candidate::Vehicle { crewed: false }),
-            "empty vehicle must not match on TECH_CREWED"
+            !CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::CivilianHuman)),
+            "the living class must not leak onto the vehicles bit"
         );
+    }
+
+    /// The shoot half of the side-8 pair, `sub_5285A0`'s own bits.
+    #[test]
+    fn side8_shoot_bits_mirror_the_move_bits() {
+        assert!(
+            CameraMask(CIVILIAN_VEHICLE_SHOOT).matches_shoot(Candidate::Body(Category::CivilianVehicle))
+        );
+        assert!(
+            CameraMask(CIVILIAN_HUMAN_SHOOT).matches_shoot(Candidate::Body(Category::CivilianHuman))
+        );
+        assert!(
+            !CameraMask(CIVILIAN_VEHICLE_MOVE).matches_shoot(Candidate::Body(Category::CivilianVehicle))
+        );
+    }
+
+    /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.5): машина стороны ИГРОКА (носитель, принявший
+    /// сторону севшего бойца) — это НЕ «техника с экипажем», а обычный кандидат класса friend:
+    /// камера следует за ней по чекбоксу «свои», а не по «техника на уровне».
+    #[test]
+    fn a_player_side_vehicle_takes_the_friend_class() {
+        assert!(CameraMask(FRIEND_MOVE).matches(Candidate::Body(Category::Friend)));
+        assert!(!CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::Friend)));
     }
 
     // B3 -- three categories, each by its own move bit

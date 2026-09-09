@@ -175,26 +175,25 @@ fn boarding_moves_the_passenger_from_the_on_map_walk_into_the_in_carrier_walk() 
 /// (`[ДИЗ 0x580503..0x58050A]`): сторона носителя равна `1` либо совпадает со стороной пассажира.
 ///
 /// ⛔ КРАСНЕЕТ на реализации без сверки сторон: боец отряда уехал бы во вражеском автобусе.
+///
+/// ⚠️ KDR-144 (п.4, скриптовый спавн техники): после разбора трамвая скриптовый `spawnz` НЕ
+/// применяет `team` строки — слово остаётся «ничьим» (`1`), как у оригинала. «Вражескую» машину
+/// для проверки сверки сторон тест выставляет слову сам — тем значением, которое до того несла
+/// строка расстановки.
 #[test]
 fn a_player_body_cannot_board_an_enemy_carrier() {
     let Some((mut scene, bus)) = h_house_with_a_bus() else {
         return;
     };
+    assert!(
+        scene.debug_set_body_team(bus, TEAM_ENEMY),
+        "слово автобуса переводится во вражескую сторону тестовым швом"
+    );
     let ours = scene
         .player_squad_people()
         .map(|(number, _)| number)
         .next()
         .expect("на h_house за игрока стоит Хакер");
-    assert_eq!(
-        scene
-            .entities()
-            .entry(bus)
-            .expect("автобус в реестре")
-            .word()
-            .team(),
-        TEAM_ENEMY,
-        "строка `armored_vechicle` в h_house.txt несёт team = enemy"
-    );
     assert!(
         !scene.debug_board_carrier(bus, ours),
         "наш боец сел во вражескую машину: сверки сторон нет"
