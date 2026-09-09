@@ -19,7 +19,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
-use super::particles::{ParticleSprite, ParticleSystem, SPRITE_SCALE};
+use super::particles::{ParticleSprite, ParticleSystem, SpriteOrientation, SPRITE_SCALE};
 
 /// Vertices per particle: two triangles, unindexed, exactly as the original builds them.
 const VERTICES_PER_SPRITE: usize = 6;
@@ -41,12 +41,17 @@ struct MaterialUniform {
     alpha_ref: [f32; 4],
 }
 
-/// The six vertices of one sprite's camera-facing quad, in the original's own order.
+/// The six vertices of one sprite's quad, in the original's own order.
 ///
 /// All four particle classes build it identically -- recon `0x4D7860` (`FireEffect`), `0x4D6690`
 /// (`SmokeEffect`), `0x4D6240` (`HeavySmokeEffect`) and `0x4D5F40` (`FlyEffect`) each take the
 /// camera's right and up axes, scale them by the particle's size and the engine-wide
 /// [`SPRITE_SCALE`], and write two triangles straight into the vertex buffer with no index buffer.
+///
+/// ⭐ KDR-48 (декали `MarkEffect`): спрайт с ориентацией [`SpriteOrientation::GroundFlat`] строит
+/// базис из ПЛОСКОСТИ ЗЕМЛИ (`right = +X`, `up = +Y`) — декаль лежит на земле, а не стоит
+/// билбордом. wgsl при этом не меняется вовсе: квад и там и там приходит готовыми мировыми
+/// вершинами.
 ///
 /// The colour goes into every one of the six vertices because that is what the materials read:
 /// `rgbGen vertex` / `alphaGen vertex` is genuine per-vertex colour here, unlike level geometry
@@ -57,6 +62,10 @@ pub fn sprite_vertices(
     right: [f32; 3],
     up: [f32; 3],
 ) -> [ParticleVertex; VERTICES_PER_SPRITE] {
+    let (right, up) = match sprite.orientation {
+        SpriteOrientation::Billboard => (right, up),
+        SpriteOrientation::GroundFlat => ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+    };
     let extent = sprite.size * SPRITE_SCALE;
     let r = [right[0] * extent, right[1] * extent, right[2] * extent];
     let u = [up[0] * extent, up[1] * extent, up[2] * extent];
@@ -551,6 +560,7 @@ mod tests {
             size: 0.5,
             color: [0.25, 0.5, 0.75, 0.125],
             uv: [0.0, 0.5, 0.5, 1.0],
+            orientation: SpriteOrientation::Billboard,
         }
     }
 
@@ -595,6 +605,31 @@ mod tests {
         // With right = +Y the quad no longer spans X at all, and spans Y instead.
         assert_eq!(vertices[1].position, [10.0, 20.0 + extent, 30.0 + extent]);
         assert_eq!(vertices[5].position, [10.0, 20.0 - extent, 30.0 - extent]);
+    }
+
+    /// ⭐ KDR-48: декаль (`MarkEffect`) игнорирует камеру и лежит на ЗЕМЛЕ -- базис квада
+    /// (+X, +Y), z всех вершин равен z центра.
+    #[test]
+    fn a_ground_flat_sprite_ignores_the_camera_and_lies_on_the_ground_plane() {
+        let mut sprite = sprite();
+        sprite.orientation = SpriteOrientation::GroundFlat;
+        let extent = 0.5 * SPRITE_SCALE;
+        // Камера «повёрнута» -- билборд бы лёг по ней, декаль нет.
+        let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        for vertex in &vertices {
+            assert_eq!(vertex.position[2], 30.0, "z не меняется: {vertex:?}");
+            assert!(
+                (vertex.position[0] - 10.0).abs() <= extent * 1.001,
+                "квад расползается по X: {vertex:?}"
+            );
+            assert!(
+                (vertex.position[1] - 20.0).abs() <= extent * 1.001,
+                "квад расползается по Y: {vertex:?}"
+            );
+        }
+        // Углы доходят ровно до extent по обеим осям земли (right-top / left-bottom).
+        assert_eq!(vertices[1].position, [10.0 + extent, 20.0 + extent, 30.0]);
+        assert_eq!(vertices[5].position, [10.0 - extent, 20.0 - extent, 30.0]);
     }
 
     /// `rgbGen vertex` / `alphaGen vertex` read the colour off the vertex, and the original writes

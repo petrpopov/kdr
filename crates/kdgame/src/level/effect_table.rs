@@ -206,8 +206,18 @@ impl EffectTable {
             if !ParticleSystem::implements_class(&def.class) || def.material.is_empty() {
                 continue;
             }
-            if seen.insert(def.material.as_str()) {
-                order.push(def.material.as_str());
+            // ⭐ KDR-48: у много-кадровых декалей `MarkEffect` ячейка материала -- СПИСОК кадров
+            // через запятую ([ДАН] `blackmark,blackmark1,...`); ключ текстуры -- первый кадр.
+            let name = if def.class == "MarkEffect" {
+                super::particles::MarkSystem::primary_material(&def.material)
+            } else {
+                def.material.as_str()
+            };
+            if name.is_empty() {
+                continue;
+            }
+            if seen.insert(name) {
+                order.push(name);
             }
         }
         order
@@ -473,14 +483,20 @@ silent\tdescription\t1\n\
 
     /// The two resolvers are independent filters over the same rows: a halo row is not a particle
     /// row, and a non-particle row in a system does not suppress the rest.
+    ///
+    /// ⭐ KDR-48: `mark` -- декали `MarkEffect` -- теперь ПАРТИКЛЬ-строка (шаг 3); halo нет.
     #[test]
     fn halo_and_mark_rows_are_not_particles() {
         let table = EffectTable::parse(TABLE);
         assert!(table.particle_effects("halo").is_empty());
-        assert!(table.particle_effects("mark").is_empty());
+        assert_eq!(
+            table.particle_effects("mark").len(),
+            1,
+            "MarkEffect рисуется"
+        );
         // `mixed` carries a halo and a mark; both resolvers see only their own.
         assert_eq!(table.effects("mixed").len(), 2);
-        assert!(table.particle_effects("mixed").is_empty());
+        assert_eq!(table.particle_effects("mixed").len(), 1);
         assert!(table.halo_system("mixed").is_some());
         assert!(table.halo_system("small_flame").is_none());
     }

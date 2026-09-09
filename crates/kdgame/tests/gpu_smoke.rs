@@ -1945,6 +1945,8 @@ fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
         // Between the test camera at y=-3 and the fixture triangle at y=0, so the particles are in
         // front of solid geometry rather than behind it.
         [0.0, -1.0, 0.2],
+        // KDR-48: second-point/to argument -- a static placement is single-point, so no direction.
+        [0.0, -1.0, 0.2],
         1.0,
         7,
         0.0,

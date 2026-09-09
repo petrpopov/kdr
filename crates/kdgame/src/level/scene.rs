@@ -64,7 +64,7 @@ use crate::logic::objects;
 use crate::logic::observers::{self, EntityEvent, EventArg, ManagerEvent, ObserverId};
 use crate::logic::panic;
 use crate::logic::path::PassField;
-use crate::logic::people::{PeopleTables, TechInfo};
+use crate::logic::people::{PeopleTables, TechDamage, TechInfo};
 use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::registry;
 use crate::logic::rng::Lehmer;
@@ -2107,6 +2107,20 @@ pub struct PopulationPlacement {
     /// ([`crate::logic::items::AmmoInfo::hit_effect`]) and is read live from the item tables at the
     /// shot, so it needs no snapshot -- and for the 47 unarmed `tech.txt` rows whose cell is blank.
     pub tech_hit_effect: String,
+    /// ⭐ **KDR-48 §5.3**: `tech.txt`'s `death_effect` — имя системы, которую `VehicleDeathStrategy`
+    /// (`sub_5824F0`) играет масштабом `1.8` в точке погибшей машины ([ДАН] `patrol_drone` →
+    /// `hit_small_explosion`, `cyber_spider` → `hit_large_g_explosion`, `mini_bus` →
+    /// `hit_huge_g_explosion`). Snapshotted at load like [`Self::tech_hit_effect`], for the same
+    /// reason: [`crate::logic::people::PeopleTables`] does not outlive the population build.
+    /// Empty for a person.
+    pub tech_death_effect: String,
+    /// ⭐ **KDR-48 §5.4**: `tech.txt`'s `death_damage` — урон по площади при гибели техники.
+    /// `sub_585100` (`EntityDamagerImp` слот 1) при бите `0x20` берёт пару «количество, тип» и
+    /// `death_radius` и проводит НАСТОЯЩИЙ взрыв (`sub_430BD0`). `TechDamage::default()` (0, None)
+    /// у человека и у строк без урона.
+    pub tech_death_damage: TechDamage,
+    /// ⭐ **KDR-48 §5.4**: `tech.txt`'s `death_radius` — радиус того взрыва. `0.0` у человека.
+    pub tech_death_radius: f32,
     /// M10: how many rings of cells AROUND [`Self::hex`] this body also occupies —
     /// [`crate::logic::people::TechSize::occupied_rings`] of its `tech.txt` row, and `0` for every
     /// `people.txt` person (the human branch of the engine's own occupancy visitor never sets a
@@ -7589,20 +7603,39 @@ impl GameScene {
             [(dir + edges - 1) % edges, dir, (dir + 1) % edges]
                 .iter()
                 .filter_map(|&d| {
-                    crate::logic::hex::neighbour(fx, fy, d)
-                        .and_then(|(qx, qy)| grid.index(qx, qy))
+                    crate::logic::hex::neighbour(fx, fy, d).and_then(|(qx, qy)| grid.index(qx, qy))
                 })
                 .collect()
         } else if rings >= 2 {
             // `sub_55C8F0`: пять последовательных клеток 12-розы.
             const ROSE12: [[(i32, i32); 12]; 2] = [
                 [
-                    (2, 0), (1, 1), (1, 2), (0, 2), (-1, 2), (-2, 1),
-                    (-2, 0), (-2, -1), (-1, -2), (0, -2), (1, -2), (1, -1),
+                    (2, 0),
+                    (1, 1),
+                    (1, 2),
+                    (0, 2),
+                    (-1, 2),
+                    (-2, 1),
+                    (-2, 0),
+                    (-2, -1),
+                    (-1, -2),
+                    (0, -2),
+                    (1, -2),
+                    (1, -1),
                 ],
                 [
-                    (2, 0), (2, 1), (1, 2), (0, 2), (-1, 2), (-1, 1),
-                    (-2, 0), (-1, -1), (-1, -2), (0, -2), (1, -2), (2, -1),
+                    (2, 0),
+                    (2, 1),
+                    (1, 2),
+                    (0, 2),
+                    (-1, 2),
+                    (-1, 1),
+                    (-2, 0),
+                    (-1, -1),
+                    (-1, -2),
+                    (0, -2),
+                    (1, -2),
+                    (2, -1),
                 ],
             ];
             let parity = fy & 1;
@@ -7622,10 +7655,7 @@ impl GameScene {
                 if nx < 0 || ny < 0 {
                     return None;
                 }
-                grid.index(
-                    usize::try_from(nx).ok()?,
-                    usize::try_from(ny).ok()?,
-                )
+                grid.index(usize::try_from(nx).ok()?, usize::try_from(ny).ok()?)
             })
             .collect()
         } else {
@@ -8000,7 +8030,10 @@ impl GameScene {
         // [`Self::alight_at_cursor`]). Волна от его собственной клетки не строится вовсе: клетка
         // сидящего — точка посадки, давно не его. Поведение оригинала для этого случая не
         // разведано — сделано по просьбе владельца, расхождение в KNOWN_DIVERGENCES.
-        if let Some(selected) = self.selected.filter(|&index| self.carrier_of(index).is_some()) {
+        if let Some(selected) = self
+            .selected
+            .filter(|&index| self.carrier_of(index).is_some())
+        {
             let Some(carrier) = self.carrier_of(selected) else {
                 return GridOverlayLayers::default();
             };
@@ -8012,18 +8045,22 @@ impl GameScene {
                 .iter()
                 .map(Option::is_some)
                 .collect();
-            let landing = carrier::drop_cells(
-                grid,
-                &occupied,
-                placement.hex,
-                placement.footprint_rings,
-            )
-            .into_iter()
-            .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
-            .collect();
+            let landing =
+                carrier::drop_cells(grid, &occupied, placement.hex, placement.footprint_rings)
+                    .into_iter()
+                    .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
+                    .collect();
             return GridOverlayLayers {
-                path: if self.marks_path { walking_path } else { Vec::new() },
-                front: if self.marks_wave_front { landing } else { Vec::new() },
+                path: if self.marks_path {
+                    walking_path
+                } else {
+                    Vec::new()
+                },
+                front: if self.marks_wave_front {
+                    landing
+                } else {
+                    Vec::new()
+                },
                 joint: Self::joint_hexes(grid),
                 land: Vec::new(),
             };
@@ -19170,6 +19207,7 @@ impl GameScene {
                 let mut system = crate::level::particles::ParticleSystem::from_def(
                     def,
                     origin,
+                    [0.0; 3],
                     // Density deliberately `1.0`: the ring is an interface marker, and the
                     // effects-quality slider must not thin it out. See `from_def`'s own arm.
                     1.0,
@@ -20817,10 +20855,10 @@ impl GameScene {
                 // оригинале идёт не из формулы урона, а из соседнего объекта-политики того же
                 // `EntityDamager`; порт вывел формулу и не заметил стоящий рядом драйвер.
                 //
-                // ⚠️ **Сегодня это ничего не рисует**: единственный слой системы -- `MeatEffect`
-                // (id 43), класс не перенесён (шаг D3). Вызов проведён всё равно -- он и есть
-                // место, куда D3 придёт, и без него `fresh_meat` снова остался бы строкой, которой
-                // в порте нет вовсе.
+                // ⭐ KDR-48, шаг 3: `MeatEffect` (id 43) перенесён, кровь РИСУЕТСЯ. Вызов переведён
+                // с `play_at` на [`effects::EffectManager::play_fresh_meat`] -- `sub_49E780` не
+                // имеет набора id, она требует у первого слоя ровно 43, и фильтр `sub_49EA10`
+                // (`play_at`) её бы молча съел.
                 //
                 // ⛔ Соседний `sub_584AF0` (тяжесть попадания 1..4) НЕ перенесён: он сравнивает с
                 // тремя глобальными float `dword_703EFC`/`703F00`/`703F04`, значений которых нет
@@ -20828,7 +20866,7 @@ impl GameScene {
                 // увереннее, чем это позволяют факты.
                 let clock = self.clock_seconds;
                 self.effects
-                    .play_at(&self.effect_table, effects::FRESH_MEAT, impact, clock);
+                    .play_fresh_meat(&self.effect_table, impact, clock);
                 // M11: "в меня стреляли" -- `sub_5A44A0`, which fires on a DAMAGE event and so
                 // needs the bullet to have landed. A killing shot still alerts the neighbours.
                 self.note_shot_landed(shooter, impact, Some(target_index));
@@ -21272,8 +21310,10 @@ impl GameScene {
         // ⭐ Блок D: и наконец ВИДЕН сам взрыв. `sub_5BE9C0` (детонация) читает `info + 0x84` =
         // `GrenadeInfo::hit_effect` и отдаёт строку в `sub_546EA0` -- ту перегрузку `play`,
         // которая САЖАЕТ ЭФФЕКТ НА ЗЕМЛЮ (`call 0x40E580` -> `fstp [ebp-4]`), а не оставляет его
-        // на высоте удара.
-        self.play_hit_effect(&grenade.hit_effect.clone(), resolved.landing);
+        // на высоте удара. ⭐ KDR-48 §1: маршрут Ground ([`effects::PlayRoute::Ground`]) -- ровно
+        // набор `sub_49CE60`, из которого порождаются вспышки/искры/дым взрыва; путь попадания
+        // (`sub_49F010`) эти id молча съел бы.
+        self.play_explosion_effect(&grenade.hit_effect.clone(), resolved.landing);
         // ⭐ Блок D: ...а взрыв с типом урона `flame` вдобавок ПОДЖИГАЕТ ЗЕМЛЮ --
         // `ParadiseExpMan` (`sub_430BD0`) -> `DSBridge` слот 3 -> `FireMan` слот 3 (`sub_52CA00`).
         // `"ground_flame"` -- одна из ровно двух строк, зашитых во всё семейство эффектов
@@ -21373,11 +21413,11 @@ impl GameScene {
         self.effects.live_systems()
     }
 
-    /// ⭐ Блок D: сыграть систему по имени в точке — тот же путь, которым идёт попадание
-    /// ([`Self::play_hit_effect`]), включая посадку на землю. Нужен капчуру: у него нет ни клика,
-    /// ни очереди активностей, а показать эффект глазами надо.
+    /// ⭐ Блок D: сыграть систему по имени в точке — тот же путь, которым идёт ВЗРЫВ
+    /// ([`Self::play_explosion_effect`], включая посадку на землю и Ground-набор id). Нужен
+    /// капчуру: у него нет ни клика, ни очереди активностей, а показать эффект глазами надо.
     pub fn debug_play_effect(&mut self, system: &str, at: [f32; 3]) {
-        self.play_hit_effect(system, at);
+        self.play_explosion_effect(system, at);
     }
 
     /// ⭐ Блок D: снимок спрайтов живых эффектов на момент `now` — вход
@@ -23390,16 +23430,37 @@ impl GameScene {
             .unwrap_or(at[2])
     }
 
-    /// ⭐ Блок D ≙ `sub_5BA3B0` — сыграть эффект попадания в точке, посадив его на землю
-    /// (`sub_546EA0` → `sub_49CE60`).
+    /// ⭐ Блок D ≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке
+    /// (`sub_5474F0`/`sub_547520` → `sub_49F010`).
     ///
     /// Пустое имя и **прочерк** одинаково значат «не играть» ([`effects::playable`]); ненайденный
     /// в `3DEffects.txt` ключ — тихий выход, без ошибки и без лога, ровно как у оригинала.
+    ///
+    /// ⭐ KDR-48 §1: маршрут [`effects::PlayRoute::Shot`] — набор id `sub_49F010`
+    /// ([`effects::OverloadIds::SHOT`]). **Вспышки, искры, огонь и дым из этого пути НЕ
+    /// порождаются** — в наборе нет ни 29/32, ни 3/4/20, ни 14/15; живы только линии и хвосты
+    /// (трассеры). Это не баг порта, а закон оригинала: попадание пули по неживому визуально
+    /// немо, взрывы рисуются только «посадкой на землю» ([`Self::play_explosion_effect`]).
     ///
     /// Звук эффекта идёт отдельным вызовом ([`Self::play_effect_sound`]) и остаётся там, где был:
     /// в оригинале это тоже два разных механизма — объект `FixedSound` в конструкторе слоя против
     /// самих частиц.
     fn play_hit_effect(&mut self, system: &str, at: [f32; 3]) {
+        let ground = self.ground_z_at(at);
+        let clock = self.clock_seconds;
+        self.effects.play(
+            &self.effect_table,
+            system,
+            [at[0], at[1], ground],
+            [at[0], at[1], ground],
+            clock,
+        );
+    }
+
+    /// ⭐ KDR-48 §1: сыграть взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут
+    /// [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники
+    /// (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только из этого набора.
+    fn play_explosion_effect(&mut self, system: &str, at: [f32; 3]) {
         let ground = self.ground_z_at(at);
         let clock = self.clock_seconds;
         self.effects
@@ -25315,7 +25376,34 @@ impl GameScene {
             );
         }
         if ran_vehicle_strategy {
+            // ⭐ **KDR-48 §5**: `VehicleDeathStrategy` (`sub_5824F0`) после экипажа играет эффект
+            // смерти и — отдельный путь (`sub_585100`, бит `0x20`) — проводит урон по площади.
+            // Данные снимаются ДО [`Self::retire_crew_of`]: он зовёт [`Self::retire_dead_body`]
+            // рекурсивно, и пассажир-техника может тронуть поля носителя раньше нас.
+            let vehicle_death = self.try_body(index).map(|placement| {
+                (
+                    placement.tech_death_effect.clone(),
+                    placement.tech_death_damage,
+                    placement.tech_death_radius,
+                    placement.position,
+                )
+            });
             self.retire_crew_of(index, killer);
+            if let Some((death_effect, death_damage, death_radius, position)) = vehicle_death {
+                // 1. Эффект: `sub_546990(entity, &pos)` + `sub_546EA0(v22, pos, pos)` — «посадка
+                //    на землю» ([`Self::play_explosion_effect`]), масштаб `1071225242 = 1.8f`
+                //    ([`effects::VEHICLE_DEATH_PLAY_ARG`], как и `1.7` наземной перегрузки, порт
+                //    не воспроизводит — назначение числа не установлено). Тело уже исчезает:
+                //    `sub_546430` освобождает слот показа, останков НЕТ.
+                if effects::playable(&death_effect) {
+                    self.play_explosion_effect(&death_effect, position);
+                }
+                // 2. Урон по площади — настоящий взрыв (`sub_585100` → `ParadiseExpMan` →
+                //    `sub_430BD0`), переиспользующий blast-механику порта; убийца — тот же.
+                //    Цепь конечна: взрыв смерти соседа-техники проходит через тот же сторож
+                //    «раздевается ровно один раз», и уже раздетое тело повторный взрыв не играет.
+                self.deliver_vehicle_death_blast(death_damage, death_radius, position, killer);
+            }
         }
         // ⭐ **`N1`: оповещение `5` — «выбывание завершено»**, `[ДИЗ 0x518C1D: push 5]`. ПОСЛЕ
         // стратегии и ПЕРЕД снятием записи: у оригинала между ними ровно `test bl,bl`.
@@ -25377,6 +25465,87 @@ impl GameScene {
         for passenger in crew {
             self.retire_dead_body(passenger, false, killer);
         }
+    }
+
+    /// ⭐ **KDR-48 §5.4** ≙ `sub_585100` (слот 1 `EntityDamagerImp`) при бите `0x20`:
+    /// урон по площади при гибели техники — «настоящий взрыв» `sub_430BD0`, проведённый
+    /// blast-механикой порта ([`crate::logic::blast::deliver`], та же, что у гранаты в
+    /// [`Self::throw_between`]).
+    ///
+    /// Пара `(death_damage, death_radius)` берётся из снапшотов `tech.txt`
+    /// ([`PopulationPlacement::tech_death_damage`]/[`PopulationPlacement::tech_death_radius`]);
+    /// нулевой урон или радиус — нечего проводить. Убийца — тот же, кто убил машину.
+    fn deliver_vehicle_death_blast(
+        &mut self,
+        damage: TechDamage,
+        radius: f32,
+        point: [f32; 3],
+        killer: Option<usize>,
+    ) {
+        let code = damage.damage_type.code().unwrap_or(0);
+        if damage.amount <= 0 || radius <= 0.0 || code == 0 {
+            return;
+        }
+        let blast = crate::logic::explosion::Blast {
+            point,
+            radius,
+            damage: [(code, damage.amount as f32), (0, 0.0), (0, 0.0)],
+        };
+        let Some(inv) = self.unit_inv else {
+            eprintln!(
+                "kdr level {}: no unit_inv.txt, vehicle death blast is silent",
+                self.level_name
+            );
+            return;
+        };
+        // Те же кандидаты, что у гранаты: каждое живое тело с пулом ОЗ.
+        let targets: Vec<crate::logic::blast::BlastTarget> = self
+            .bodies()
+            .filter(|&(index, placement)| !self.is_gone(index) && placement.health.is_some())
+            .map(|(index, placement)| crate::logic::blast::BlastTarget {
+                id: index as u32,
+                position: placement.position,
+                resistances: placement.resistances,
+                health: placement.health.unwrap_or_else(|| health::Health::full(0)),
+            })
+            .collect();
+        let hits = crate::logic::blast::deliver(&blast, &inv, &targets);
+        eprintln!(
+            "kdr level {}: vehicle death blast at {point:?}: r {radius}, dmg {damage:?}, \
+             {} bodies caught",
+            self.level_name,
+            hits.len(),
+        );
+        for hit in hits {
+            let index = hit.id as usize;
+            let before = self
+                .try_body(index)
+                .and_then(|body| body.health)
+                .map_or(0, |health| health.current);
+            if let Some(body) = self.try_body_mut(index) {
+                let delta = hit.health_after.current - before;
+                body.stat_penalties
+                    .after_health_change(delta, hit.health_after);
+                body.health = Some(hit.health_after);
+            }
+            eprintln!(
+                "kdr level {}:   death blast hit body {index}: {:.2} units out, falloff {:.4}, \
+                 hp {before} -> {}{}",
+                self.level_name,
+                hit.distance,
+                hit.falloff,
+                hit.health_after.current,
+                if hit.died { ", DEAD" } else { "" },
+            );
+            if hit.died {
+                // Та же проводка, что у гранатного взрыва: убитый уходит полным путём смерти,
+                // и его собственный `death_effect`/`death_damage` (если он техника) сработают
+                // из его `retire_dead_body`.
+                self.retire_dead_body(index, hit.torn_apart, killer);
+            }
+        }
+        self.anchored_overlay = None;
+        self.grid_overlay_dirty = true;
     }
 
     /// Test seam: the death path with a chosen killer — [`Self::retire_dead_body`] without a
@@ -28802,7 +28971,10 @@ impl GameScene {
                         "kdr level {}: respawned hull #{hull} picked up {boarded} waiting \
                          passenger(s) of a vanished carrier ({} still waiting)",
                         self.level_name,
-                        self.respawn_crew.iter().map(|crew| crew.passengers.len()).sum::<usize>()
+                        self.respawn_crew
+                            .iter()
+                            .map(|crew| crew.passengers.len())
+                            .sum::<usize>()
                     );
                 }
             }
@@ -31291,6 +31463,8 @@ fn collect_particle_systems(
             match ParticleSystem::from_def(
                 def,
                 placement.position(),
+                // ⭐ KDR-48: статические размещения одноточечные -- направление нулевое.
+                [0.0; 3],
                 density,
                 particle_seed(index, row),
                 0.0,
@@ -33659,6 +33833,20 @@ fn load_population(
                     .tech
                     .get(&body.person)
                     .map_or_else(String::new, |tech| tech.hit_effect.clone()),
+                // ⭐ KDR-48 §5.3/§5.4: три колонки смерти техники, снятые с той же строки
+                // `tech.txt`, что и `tech_hit_effect` выше, по той же причине: таблицы закрываются.
+                tech_death_effect: people
+                    .tech
+                    .get(&body.person)
+                    .map_or_else(String::new, |tech| tech.death_effect.clone()),
+                tech_death_damage: people
+                    .tech
+                    .get(&body.person)
+                    .map_or_else(TechDamage::default, |tech| tech.death_damage),
+                tech_death_radius: people
+                    .tech
+                    .get(&body.person)
+                    .map_or(0.0, |tech| tech.death_radius),
                 // M10: `tech.txt`'s `size` column, translated through the engine's own out-of-order
                 // size codes -- `PopulationPlacement::footprint_rings`' own doc. A person is not in
                 // `people.tech` at all and keeps `0`, which is what the original gives it too.
@@ -54418,8 +54606,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             live.iter()
                 .filter(|name| **name == "hit_huge_g_explosion_fire")
                 .count(),
-            2,
-            "две реализованные строки системы взрыва (SmokeEffect + FireEffect), живые: {live:?}"
+            12,
+            "все 12 реализованных слоёв системы взрыва живы (Ground-набор id): {live:?}"
         );
         assert!(
             live.contains(&effects::GROUND_FLAME),
@@ -54440,8 +54628,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         for (_, sprites) in &groups {
             for sprite in sprites {
                 let ground = scene.ground_z_at(sprite.position);
+                // ⭐ KDR-48: допустимы z-сдвиги слоёв (+0.2 у GrenadeEffect, +0.8 у
+                // ExplosionSmokeEffect, [ДИЗ] кейсы 2/12 `sub_49CE60`) -- поэтому коридор 0.85.
                 assert!(
-                    (sprite.position[2] - ground).abs() < 1e-3,
+                    (sprite.position[2] - ground).abs() < 0.85,
                     "взрыв сажается на землю ({ground}), а не остаётся на {:?}",
                     sprite.position
                 );
@@ -54461,12 +54651,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// ⭐ Реальный корпус: **попадание пули играет эффект в момент ПРИЛЁТА**, и играет тот, что
-    /// назвала колонка `hit_effect`.
+    /// назвала колонка `hit_effect` — но по ЗАКОНУ НАБОРА `sub_49F010` (⭐ KDR-48 §1): из пути
+    /// попадания порождаются только линии/хвосты, а вспышки/огонь/дым — нет.
     ///
-    /// Зовётся ровно та приватная функция, в которую проведён вызов (`apply_bullet_arrival` ≙
-    /// `sub_5BA080`), с именем системы, у которой есть реализованные слои — иначе проверить вход
-    /// нечем: `hit_small_sparks` обычного патрона состоит из `DirectSparkles`/`MarkEffect`, и
-    /// молчание порта на нём неотличимо от неподключённой проводки.
+    /// `LineEffect` (id 1, трассерная система `trace_small_line_orange`) в набор SHOT входит —
+    /// его слой жив; `hit_huge_g_explosion_fire` (огонь/дым/вспышка) — нет, и она из этого пути
+    /// МОЛЧИТ, как и в оригинале (взрывы рисуются только «посадкой на землю»).
     #[test]
     fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
         let Some(mut scene) = real_level("h_sandbox") else {
@@ -54498,13 +54688,40 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     reaction: None,
                 },
             },
-            "hit_huge_g_explosion_fire",
+            "trace_small_line_orange",
         );
 
         let live = scene.debug_effect_systems();
         assert!(
-            live.contains(&"hit_huge_g_explosion_fire"),
+            live.contains(&"trace_small_line_orange"),
             "имя системы приходит из колонки hit_effect, а не выдумывается: {live:?}"
+        );
+        // Взрывная система из пути ПОПАДАНИЯ не порождается (29/32/14/15 ∉ SHOT).
+        let mut quiet_explosion = real_level("h_sandbox").expect("уровень уже грузился");
+        quiet_explosion.apply_bullet_arrival(
+            shooter,
+            shoot_activity::PendingHit {
+                arrive_at: 0.0,
+                target: Some(target),
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    accuracy_percent: 100,
+                    distance: 0.0,
+                    hit: true,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            },
+            "hit_huge_g_explosion_fire",
+        );
+        assert!(
+            quiet_explosion
+                .debug_effect_systems()
+                .iter()
+                .all(|name| *name != "hit_huge_g_explosion_fire"),
+            "взрыв из выстрельного пути нем: {:?}",
+            quiet_explosion.debug_effect_systems()
         );
         // ...а промах не играет ничего: `sub_5B9D60` на кодах 0/1 отдаёт пустую строку.
         let mut quiet = real_level("h_sandbox").expect("уровень уже грузился");
@@ -54523,7 +54740,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                     reaction: None,
                 },
             },
-            "hit_huge_g_explosion_fire",
+            "trace_small_line_orange",
         );
         assert!(
             quiet.debug_effect_systems().is_empty(),
@@ -56940,9 +57157,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .expect("на h_house за игрока стоит Хакер");
         // Скриптовая техника «ничья» — для проверки чужой стороны переводим её слову в enemy
         // (тем же швом, каким расстановка задала бы её таблицей).
-        scene
-            .entities
-            .set_team(bus, registry::TEAM_ENEMY);
+        scene.entities.set_team(bus, registry::TEAM_ENEMY);
         scene.debug_set_frame_size(1280, 720);
         scene.debug_select(ours);
         scene.debug_set_cursor_body(Some(bus));
@@ -57011,6 +57226,71 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             registry::TEAM_CREATED,
             "опустевший носитель остался чужим"
         );
+    }
+
+    /// ⭐ **KDR-48 §5**: гибель техники = эффект смерти в точке тела + урон по площади
+    /// `death_damage` в радиусе `death_radius`, экипаж выбывает, тело исчезает. Снапшоты колонок
+    /// `tech.txt` (`patrol_drone`: `hit_small_explosion`, `12,strike`, `2.5`) делаются при
+    /// загрузке, так что настоящий дрон проверяется без ручной подмены.
+    #[test]
+    fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let vehicle = a_vehicle_of(&scene).expect("на h_house стоит patrol_drone");
+        assert!(scene.body(vehicle).is_vehicle);
+        // Экипаж: фикстура даёт вместимость (у роботов `capacity` нулевая), пассажир — враг.
+        scene.body_mut(vehicle).carrier_capacity = 6;
+        let passenger = scene
+            .entities
+            .walk(
+                registry::KIND_PEOPLE,
+                u32::from(registry::TEAM_ENEMY),
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house при фазе 0 стоят враги");
+        assert!(
+            scene.board_carrier(vehicle, passenger),
+            "посадка состоялась"
+        );
+        // Сосед придвинут в точку машины: дистанция 0, спад 1.0, урон ровно 12 (strike).
+        let at = scene.body(vehicle).position;
+        let neighbour = scene
+            .body_numbers()
+            .find(|&number| number != vehicle && number != passenger)
+            .expect("на карте есть третье тело");
+        let neighbour_health_before = scene.body(neighbour).health.expect("сосед с ОЗ").current;
+        scene.body_mut(neighbour).position = at;
+        let killer = scene
+            .body_numbers()
+            .find(|&number| number != vehicle && number != passenger && number != neighbour)
+            .expect("есть четвёртое тело -- убийца");
+        let effects_before = scene.debug_effect_systems().len();
+
+        scene.debug_kill_body(vehicle, Some(killer));
+
+        // 1. Эффект смерти -- имя из `tech.txt` `death_effect`, «посадка на землю».
+        let live = scene.debug_effect_systems();
+        assert!(
+            live[effects_before..].contains(&"hit_small_explosion"),
+            "эффект смерти длона сыгран: {live:?}"
+        );
+        // 2. Урон по площади: сосед в радиусе 2.5 получил ровно 12 (спад на нуле -- 1.0).
+        let neighbour_health_after = scene
+            .try_body(neighbour)
+            .and_then(|body| body.health)
+            .map_or(0, |health| health.current);
+        assert_eq!(
+            neighbour_health_before - neighbour_health_after,
+            12,
+            "death_damage 12,strike доставлен соседу в death_radius 2.5"
+        );
+        // 3. Экипаж выбыл вместе с носителем (уже работавший путь N2.4 не сломан).
+        assert!(scene.is_gone(passenger), "пассажир погиб вместе с машиной");
+        // 4. Тело машины исчезло из реестра (`sub_546430`: останков НЕТ).
+        assert!(scene.is_gone(vehicle));
     }
 
     /// ⭐ Шаг 4, второй проход `sub_5573C0` (`[ДИЗ 0x55743E..0x5574B0]`): на НАЧАЛЕ ХОДА
@@ -57206,7 +57486,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             None,
             "полсекунды ожидания не должны превращаться в высадку"
         );
-        assert_eq!(scene.spawn_by_sys_id("city_bus_02a"), 1, "наследник маршрута встал");
+        assert_eq!(
+            scene.spawn_by_sys_id("city_bus_02a"),
+            1,
+            "наследник маршрута встал"
+        );
         let heir = scene
             .bodies()
             .find(|(_, placement)| placement.sys_name == "city_bus_02a")
@@ -57336,7 +57620,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         ];
         let mean_radius = sprites
             .iter()
-            .map(|s| ((s.position[0] - centre[0]).powi(2) + (s.position[1] - centre[1]).powi(2)).sqrt())
+            .map(|s| {
+                ((s.position[0] - centre[0]).powi(2) + (s.position[1] - centre[1]).powi(2)).sqrt()
+            })
             .sum::<f32>()
             / sprites.len() as f32;
         let wanted = (0.4 * (2 * rings + 1) as f32).max(0.5);
@@ -57361,7 +57647,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.debug_select(moru);
 
         let layers = scene.grid_overlay_layers();
-        assert!(!layers.front.is_empty(), "круг высадки обязан подсвечиваться");
+        assert!(
+            !layers.front.is_empty(),
+            "круг высадки обязан подсвечиваться"
+        );
         let grid = scene.debug_grid().expect("china_town ships a grid").clone();
         let (jx, jy) = grid
             .coords(scene.body(jeep).hex)
@@ -57413,9 +57702,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         ];
         let jeep_xy = [scene.body(jeep).position[0], scene.body(jeep).position[1]];
         let moru_xy = [scene.body(moru).position[0], scene.body(moru).position[1]];
-        let distance = |a: [f32; 2], b: [f32; 2]| {
-            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
-        };
+        let distance =
+            |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
         assert!(
             distance(centre, jeep_xy) < distance(centre, moru_xy),
             "центр кольца — носитель ({:.2},{:.2}), а не устаревшая клетка бойца ({:.2},{:.2}); \
@@ -57451,9 +57739,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.shows_move_of(jeep),
             "пустая машина стороны 1 показывается по чекбоксу нейтралов"
         );
-        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(
-            hidden_movement::CIVILIAN_VEHICLE_MOVE,
-        );
+        scene.camera_mask =
+            hidden_movement::CameraMask::for_computer_turn(hidden_movement::CIVILIAN_VEHICLE_MOVE);
         assert!(
             !scene.shows_move_of(jeep),
             "бит civilian_vehicles не отвечает за машину стороны 1"
@@ -57463,16 +57750,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let beside = a_free_cell_beside(&scene, jeep, 0);
         let moru = a_player_mechanic(&mut scene, beside);
         assert!(scene.debug_board_carrier(jeep, moru));
-        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(
-            hidden_movement::FRIEND_MOVE,
-        );
+        scene.camera_mask =
+            hidden_movement::CameraMask::for_computer_turn(hidden_movement::FRIEND_MOVE);
         assert!(
             scene.shows_move_of(jeep),
             "носитель со стороной отряда показывается по чекбоксу «свои»"
         );
-        scene.camera_mask = hidden_movement::CameraMask::for_computer_turn(
-            hidden_movement::CIVILIAN_VEHICLE_MOVE,
-        );
+        scene.camera_mask =
+            hidden_movement::CameraMask::for_computer_turn(hidden_movement::CIVILIAN_VEHICLE_MOVE);
         assert!(
             !scene.shows_move_of(jeep),
             "«техника на уровне» (civilian_vehicles) не отвечает за машину стороны игрока"
@@ -57497,7 +57782,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Путь в две произвольные валидные клетки от габарита джипа: `start_move_along` сам
         // строит ходока по центрам, занятость на этом шве не спрашивается.
         let grid = scene.debug_grid().expect("china_town ships a grid").clone();
-        let (jx, jy) = grid.coords(scene.body(jeep).hex).expect("hex джипа валиден");
+        let (jx, jy) = grid
+            .coords(scene.body(jeep).hex)
+            .expect("hex джипа валиден");
         let step1 = grid
             .index(jx + 3, jy)
             .or_else(|| grid.index(jx, jy + 3))
@@ -57539,11 +57826,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         let jeep = the_jeep(&scene);
         // Джип — сторона отряда (после «посадки» стороны словом; тест — тем же швом).
-        scene
-            .entities
-            .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+        scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
         let grid = scene.debug_grid().expect("china_town ships a grid").clone();
-        let (jx, jy) = grid.coords(scene.body(jeep).hex).expect("hex джипа валиден");
+        let (jx, jy) = grid
+            .coords(scene.body(jeep).hex)
+            .expect("hex джипа валиден");
         let hex = grid
             .index(jx + 4, jy)
             .or_else(|| grid.index(jx, jy + 4))
@@ -57580,8 +57867,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(occupancy[hex], Some(moru as u32));
         // …враждебный bayker — НЕ занимает: путь ходока-игрока идёт сквозь него.
         assert_eq!(
-            occupancy[beside],
-            None,
+            occupancy[beside], None,
             "враждебное тело обязано освободить клетку ходоку-игроку (хвост sub_55C3F0)"
         );
     }
@@ -57596,17 +57882,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let jeep = the_jeep(&scene);
-        scene
-            .entities
-            .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+        scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
         let grid = scene.debug_grid().expect("china_town ships a grid").clone();
         let jeep_hex = scene.body(jeep).hex;
         // Ищем направление с СВОБОДНЫМ первым шагом и СВОБОДНОЙ клеткой полосы — на живой карте
         // вокруг джипа людно, хардкод клетки не переживает чужие расстановки.
         let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
         let found = (0..6).find_map(|dir| {
-            let step1 = crate::logic::hex::neighbour(jx, jy, dir)
-                .and_then(|(x, y)| grid.index(x, y))?;
+            let step1 =
+                crate::logic::hex::neighbour(jx, jy, dir).and_then(|(x, y)| grid.index(x, y))?;
             if scene.debug_occupant_of_hex(step1).is_some() {
                 return None;
             }
@@ -57669,17 +57953,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let jeep = the_jeep(&scene);
-        scene
-            .entities
-            .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+        scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
         let grid = scene.debug_grid().expect("china_town ships a grid").clone();
         let jeep_hex = scene.body(jeep).hex;
         let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
         // Ищем направление с двумя СВОБОДНЫМИ соседними клетками — жертву поставим на вторую:
         // она и клетка проезда, и клетка полосы первого перехода.
         let found = (0..6).find_map(|dir| {
-            let step1 = crate::logic::hex::neighbour(jx, jy, dir)
-                .and_then(|(x, y)| grid.index(x, y))?;
+            let step1 =
+                crate::logic::hex::neighbour(jx, jy, dir).and_then(|(x, y)| grid.index(x, y))?;
             if scene.debug_occupant_of_hex(step1).is_some() {
                 return None;
             }
@@ -57739,15 +58021,13 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         let jeep = the_jeep(&scene);
-        scene
-            .entities
-            .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+        scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
         let grid = scene.debug_grid().expect("china_town ships a grid").clone();
         let jeep_hex = scene.body(jeep).hex;
         let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
         let found = (0..6).find_map(|dir| {
-            let step1 = crate::logic::hex::neighbour(jx, jy, dir)
-                .and_then(|(x, y)| grid.index(x, y))?;
+            let step1 =
+                crate::logic::hex::neighbour(jx, jy, dir).and_then(|(x, y)| grid.index(x, y))?;
             if scene.debug_occupant_of_hex(step1).is_some() {
                 return None;
             }

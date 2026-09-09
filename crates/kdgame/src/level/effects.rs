@@ -40,7 +40,7 @@
 use std::collections::BTreeMap;
 
 use super::effect_table::EffectTable;
-use super::particles::{ParticleSprite, ParticleSystem};
+use super::particles::{MarkSystem, ParticleSprite, ParticleSystem};
 
 /// Имя системы «кровавый след», **захардкоженное в оригинале** (`sub_49E780`).
 ///
@@ -72,6 +72,11 @@ pub const GROUND_FLAME_TURNS: u32 = 3;
 /// ⚠️ **Назначение числа НЕ установлено** (масштаб? радиус? громкость?). Порт его не использует:
 /// он воспроизводит доказанную часть — посадку на землю, — и не выдумывает смысл остального.
 pub const GROUND_PLAY_ARG: f32 = 1.7;
+
+/// ⭐ KDR-48 §5.2: масштаб эффекта смерти техники — [ДИЗ] `sub_5824F0`:
+/// `1071225242 = 1.8f` перед вызовом `sub_546EA0`. Назначение числа, как и у
+/// [`GROUND_PLAY_ARG`], НЕ установлено; порт его не использует.
+pub const VEHICLE_DEATH_PLAY_ARG: f32 = 1.8;
 
 /// Сколько живых эффектов менеджер держит одновременно, прежде чем вытеснять самый старый.
 ///
@@ -149,6 +154,73 @@ pub fn playable(name: &str) -> bool {
     !name.is_empty() && name != "-"
 }
 
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// ⭐ KDR-48 §1: у оригинала СЕМЬ фабрик-перегрузок `play`, и у каждой СВОЙ набор поддерживаемых
+// type id. «Одного switch 1..44 нет»: слой с id, которого НЕТ в наборе вызванной перегрузки,
+// молча не порождается (`sub_49BF30` п.1: нет системы — тихий выход).
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+
+/// Наборы type id фабрик-перегрузок ([ДИЗ] `docs/audit/2026-09-09-kdr48-effect-classes-and-tech-
+/// death.md` §1). Все списки сняты со switch'ей соответствующих функций.
+pub struct OverloadIds;
+
+impl OverloadIds {
+    /// `sub_49F010` — `play → float` (длительность полёта): **попадание** (`sub_5BA3B0` через
+    /// `sub_5474F0`/`sub_547520`) и **трассер выстрела** (`sub_5BA690`). В наборе НЕТ ни вспышек
+    /// (29/32), ни искр (20), ни огня с дымом (14/15) — эффект попадания по неживому в оригинале
+    /// не рисует НИЧЕГО из этого; трассер жив (id 1, 38, 39).
+    pub const SHOT: [u32; 14] = [1, 7, 8, 9, 10, 11, 17, 25, 27, 28, 36, 37, 38, 39];
+
+    /// `sub_49CE60` через тханк `sub_546EA0` — **«посадка на землю»**: взрыв гранаты
+    /// (`sub_5BE9C0`), смерть техники (`sub_5824F0`). Порождает и вспышки (29/32), и искры
+    /// (3/4/20), и огонь с дымом (14/15).
+    pub const GROUND: [u32; 19] = [
+        2, 3, 4, 6, 11, 12, 13, 14, 15, 20, 26, 27, 28, 29, 31, 32, 33, 35, 40,
+    ];
+
+    /// `sub_49BF30` — двухточечная `play(name, from, to)`: эффект ПО КОСТИ живой цели
+    /// (`sub_546DD0` ← `sub_5BA440`). У порта такого вызова нет — набор записан для полноты.
+    pub const TWO_POINT: [u32; 8] = [6, 18, 19, 20, 26, 28, 31, 42];
+
+    /// `sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с handle: куст `0x52`
+    /// (огонь/взрывы земли).
+    pub const LONG_LIVED: [u32; 5] = [14, 23, 24, 33, 44];
+}
+
+/// Какой перегрузке `play` оригинала соответствует вызов порта; решает, какие слои порождаются.
+///
+/// ⚠️ `FreshMeat` — особая: `sub_49E780` (кровавый след) switch'а НЕ имеет — она играет первый
+/// слой системы и требует у него ровно id 43, иначе выходит. Фильтр «набор перегрузки» к ней
+/// неприменим, поэтому это отдельный вариант.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayRoute {
+    /// `sub_49F010` — попадание и трассер ([`OverloadIds::SHOT`]).
+    Shot,
+    /// `sub_49CE60` — «посадка на землю»: взрыв и смерть техники ([`OverloadIds::GROUND`]).
+    Ground,
+    /// `sub_49BF30` — эффект по кости ([`OverloadIds::TWO_POINT`]).
+    TwoPoint,
+    /// `sub_49EA10` — долгоживущий ([`OverloadIds::LONG_LIVED`]).
+    LongLived,
+    /// `sub_49E780` — свежее мясо: первый слой системы обязан быть `MeatEffect` (43).
+    FreshMeat,
+}
+
+impl PlayRoute {
+    /// Порождается ли слой с этим type id из этой перегрузки. «Молча нет» — как у оригинала.
+    #[must_use]
+    pub fn allows(self, id: u32) -> bool {
+        match self {
+            Self::Shot => OverloadIds::SHOT.contains(&id),
+            Self::Ground => OverloadIds::GROUND.contains(&id),
+            Self::TwoPoint => OverloadIds::TWO_POINT.contains(&id),
+            Self::LongLived => OverloadIds::LONG_LIVED.contains(&id),
+            // sub_49E780: `if (preset_id(первый слой) != 43) return;` -- один id, без набора.
+            Self::FreshMeat => id == 43,
+        }
+    }
+}
+
 /// Один живой эффект. Три слота из одиннадцати, которые у порта есть чем занять.
 ///
 /// Слоты 5–9 базового `BaseEffect` пусты или константны у всех 34 наследников (кроме слота 6, он
@@ -208,15 +280,21 @@ pub struct ParticleEffect {
     fade_started: Option<f32>,
     /// `this+152`.
     finished: bool,
+    /// ⭐ KDR-48: момент рождения (часы менеджера) — точка отсчёта [`Self::life_time`].
+    born: f32,
+    /// ⭐ KDR-48: колонка `LifeTime` разового эффекта ([`ParticleSystem::life_time`]); по её
+    /// исчерпании слот 4 объявляет эффект законченным. `None` — эффект не кончается сам.
+    life_time: Option<f32>,
 }
 
 impl ParticleEffect {
-    /// Строит эффект из уже собранной системы. `turns`/`reduce_time` берутся из той же строки
-    /// таблицы ([`ParticleSystem::turns_num`]/[`ParticleSystem::reduce_time`]).
+    /// Строит эффект из уже собранной системы. `turns`/`reduce_time`/`life_time` берутся из той же
+    /// строки таблицы; `born` — часы менеджера на момент спавна.
     #[must_use]
-    pub fn new(system: ParticleSystem, material: String) -> Self {
+    pub fn new(system: ParticleSystem, material: String, born: f32) -> Self {
         let turns = system.turns_num();
         let reduce_time = system.reduce_time().unwrap_or(0.0);
+        let life_time = system.life_time();
         Self {
             system,
             material,
@@ -224,6 +302,8 @@ impl ParticleEffect {
             reduce_time,
             fade_started: None,
             finished: false,
+            born,
+            life_time,
         }
     }
 
@@ -252,6 +332,17 @@ impl EventEffect for ParticleEffect {
             if now - start > self.reduce_time {
                 self.finished = true;
             }
+        }
+        // ⭐ KDR-48: разовый эффект кончается по своей `LifeTime` (слот 4 `FlashEffect` и
+        // соседей: `this+22` ctor'а `sub_4EA0B0`), а `MeatEffect` -- по своему правилу
+        // «время вышло И капли иссякли» (`this+184`).
+        if let Some(life) = self.life_time {
+            if now - self.born > life {
+                self.finished = true;
+            }
+        }
+        if self.system.is_exhausted(now) {
+            self.finished = true;
         }
         self.system.update(now);
     }
@@ -373,19 +464,25 @@ impl EffectManager {
     /// `3DEffects.txt` нет системы `spc_camera`, хотя `equipment.txt` на неё ссылается ⇒ у
     /// развёрнутой камеры визуала нет и в оригинале).
     ///
-    /// ⚠️ Какую из двух точек ctor кладёт в позицию системы — **не установлено**; порт берёт
-    /// `from`. Ни один из четырёх реализованных классов в шипнутых данных этой перегрузкой не
-    /// достигается (двухточечные системы — трассеры, они `LineEffect`/`TailEffect`), так что
-    /// выбор сегодня ни на что не влияет.
+    /// ⭐ KDR-48: `to` больше не игнорируется. Двухточечные классы строятся по паре:
+    /// `LineEffect` получает ОБЕ точки, `DirectSparkles`/`ShootSmokeEffect` — нормализованную
+    /// разность (`sub_49CE60` case 20), остальные — точку `from`.
+    ///
+    /// ⚠️ Маршрут — [`PlayRoute::Shot`] ([`OverloadIds::SHOT`]), а не «настоящая»
+    /// [`PlayRoute::TwoPoint`]: единственный живой вызывающий этого метода в порту — трассер
+    /// выстрела (`GameScene::play_tracer_effect` ≙ `sub_5BA690`), который в оригинале идёт через
+    /// `sub_49F010` с набором SHOT. Настоящая двухточечная перегрузка `sub_49BF30` (эффект ПО
+    /// КОСТИ живой цели) в порту вызовов не имеет — расхождение записано в
+    /// `oracle/KNOWN_DIVERGENCES.md`.
     pub fn play(
         &mut self,
         table: &EffectTable,
         name: &str,
         from: [f32; 3],
-        _to: [f32; 3],
+        to: [f32; 3],
         now: f32,
     ) -> Option<EffectHandle> {
-        self.spawn(table, name, from, now)
+        self.spawn(PlayRoute::Shot, table, name, from, to, now)
     }
 
     /// `sub_49CE60` через тханк `sub_546EA0` — **взрыв и попадание**.
@@ -394,6 +491,10 @@ impl EffectManager {
     /// ЗАМЕНЯЕТСЯ, эффект сажается на землю**; затем `mov dword [esp], 0x3FD9999A` = `1.7f`
     /// ([`GROUND_PLAY_ARG`], смысл не установлен). ⇒ класть взрыв в исходную точку удара —
     /// расхождение с оригиналом.
+    ///
+    /// ⭐ KDR-48: маршрут [`PlayRoute::Ground`] ([`OverloadIds::GROUND`]) — единственный путь,
+    /// который порождает вспышки (29/32), искры (3/4/20) и огонь с дымом (14/15). z-сдвиги слоёв
+    /// (+0.2 у `GrenadeEffect`, +0.8 у `ExplosionSmokeEffect`) применяются при спавне.
     pub fn play_ground(
         &mut self,
         table: &EffectTable,
@@ -402,7 +503,14 @@ impl EffectManager {
         ground_z: f32,
         now: f32,
     ) -> Option<EffectHandle> {
-        self.spawn(table, name, [at[0], at[1], ground_z], now)
+        self.spawn(
+            PlayRoute::Ground,
+            table,
+            name,
+            [at[0], at[1], ground_z],
+            [at[0], at[1], ground_z],
+            now,
+        )
     }
 
     /// `sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект **с выключателем**.
@@ -410,6 +518,10 @@ impl EffectManager {
     /// Возвращает ключ вставки ВСЕГДА, даже если ни одного слоя не породилось: в оригинале ключ —
     /// это `++mgr[16]`, счётчик, а не адрес объекта, и `stop` на пустой ключ просто ничего не
     /// находит (`equal_range` вернёт пустой диапазон).
+    ///
+    /// ⭐ KDR-48: маршрут [`PlayRoute::LongLived`] ([`OverloadIds::LONG_LIVED`]) — набор
+    /// `sub_49EA10`. Горящая земля (`FireEffect`, id 14) в него входит; `fresh_meat` сюда НЕ
+    /// попадает (у `sub_49E780` свой путь, см. [`Self::play_fresh_meat`]).
     pub fn play_at(
         &mut self,
         table: &EffectTable,
@@ -419,8 +531,23 @@ impl EffectManager {
     ) -> EffectHandle {
         let key = EffectHandle(self.next_key);
         self.next_key += 1;
-        self.spawn_with_key(table, name, at, now, key);
+        self.spawn_with_key(PlayRoute::LongLived, table, name, at, at, now, key);
         key
+    }
+
+    /// `sub_49E780` — «свежее мясо», кровавый след. Имя системы захардкожено
+    /// ([`FRESH_MEAT`]); перегрузки и наборов id у неё НЕТ: берётся ПЕРВЫЙ слой системы, и он
+    /// обязан иметь type id 43 (`MeatEffect`), иначе тихий выход.
+    pub fn play_fresh_meat(
+        &mut self,
+        table: &EffectTable,
+        at: [f32; 3],
+        now: f32,
+    ) -> Option<EffectHandle> {
+        let key = EffectHandle(self.next_key);
+        self.next_key += 1;
+        self.spawn_with_key(PlayRoute::FreshMeat, table, FRESH_MEAT, at, at, now, key)
+            .then_some(key)
     }
 
     /// `sub_4A0270` — **мгновенное** удаление по ключу, без затухания: `equal_range` по ключу →
@@ -532,50 +659,92 @@ impl EffectManager {
     /// Общее тело всех перегрузок `play`: новый ключ, затем слои.
     fn spawn(
         &mut self,
+        route: PlayRoute,
         table: &EffectTable,
         name: &str,
-        at: [f32; 3],
+        from: [f32; 3],
+        to: [f32; 3],
         now: f32,
     ) -> Option<EffectHandle> {
         let key = EffectHandle(self.next_key);
         self.next_key += 1;
-        self.spawn_with_key(table, name, at, now, key)
+        self.spawn_with_key(route, table, name, from, to, now, key)
             .then_some(key)
     }
 
-    /// `sub_49BF30` шаг 2–4: по каждому слою системы — `switch` по type id, `operator new`,
+    /// Шаги 2–4 фабрики: по каждому слою системы — `switch` по type id, `operator new`,
     /// ctor(from, to, params), регистрация в живом списке под ОДНИМ ключом.
     ///
-    /// `true`, если хоть один слой породился. Слой класса, которого порт не рисует, пропускается
-    /// молча — оригинал в этом месте тоже молчит.
+    /// ⭐ KDR-48 §1: слой порождается, только если (а) type id слоя входит в набор перегрузки
+    /// [`PlayRoute::allows`] и (б) класс реализован портом. Оба молчания — как у оригинала.
+    ///
+    /// `true`, если хоть один слой породился.
+    // Параметр `route` + пара точек + ключ: сигнатура повторяет тело фабрики оригинала, дробить
+    // её на структуру -- перестройка, а не перенос.
+    #[allow(clippy::too_many_arguments)]
     fn spawn_with_key(
         &mut self,
+        route: PlayRoute,
         table: &EffectTable,
         name: &str,
-        at: [f32; 3],
+        from: [f32; 3],
+        to: [f32; 3],
         now: f32,
         key: EffectHandle,
     ) -> bool {
         if !playable(name) {
             return false;
         }
+        // [ДИЗ] `sub_49CE60` case 20: направление DirectSparkles -- нормализованная разность
+        // `(to - from)`; её же получают LineEffect/ShootSmokeEffect. Вырожденная разность
+        // (одноточечный вызов) даёт нулевое направление.
+        let mut direction = [0.0f32; 3];
+        let mut length = 0.0f32;
+        for ((axis, target), start) in direction.iter_mut().zip(to).zip(from) {
+            *axis = target - start;
+            length += *axis * *axis;
+        }
+        if length > 1e-12 {
+            let inverse = 1.0 / length.sqrt();
+            for axis in &mut direction {
+                *axis *= inverse;
+            }
+        }
         let mut spawned = false;
         for def in table.effects(name) {
+            let id = preset_id(&def.class);
+            if !route.allows(id) {
+                // «Слой с id, которого нет в наборе перегрузки, молча не порождается» (§1).
+                continue;
+            }
             if !ParticleSystem::implements_class(&def.class) {
                 continue;
             }
+            // z-сдвиги фабрики `sub_49CE60` (кейс 2 и 12 -- единственные).
+            let shifted_origin = match id {
+                2 => [from[0], from[1], from[2] + 0.2],
+                12 => [from[0], from[1], from[2] + 0.8],
+                _ => from,
+            };
             self.seed = self
                 .seed
                 .wrapping_mul(1_664_525)
                 .wrapping_add(1_013_904_223);
-            let Some(system) = ParticleSystem::from_def(def, at, self.density, self.seed, now)
+            let Some(system) =
+                ParticleSystem::from_def(def, shifted_origin, to, self.density, self.seed, now)
             else {
                 continue;
+            };
+            // Материал слоя; у много-кадровых декалей (`blackmark,blackmark1,...`) рендеру
+            // достаётся ПЕРВЫЙ кадр ([ВЫВ], см. `MarkSystem`).
+            let material = match &system {
+                ParticleSystem::Mark(_) => MarkSystem::primary_material(&def.material).to_owned(),
+                _ => def.material.clone(),
             };
             self.push(LiveEffect {
                 handle: key,
                 system: name.to_owned(),
-                effect: Box::new(ParticleEffect::new(system, def.material.clone())),
+                effect: Box::new(ParticleEffect::new(system, material, now)),
             });
             spawned = true;
         }
@@ -649,7 +818,9 @@ hit_small_sparks\tdesc\t3\n\
 \t\t\tDirectSparkles\thit_spark\tstuff/ricoshot_00\t0\tSeqNum=10\tPartNum=1\tVelDisp=0.9, 0.9, 1.8\n\
 \t\t\tMarkEffect\tbullet1, bullet2\t\t\tRadius=0.05\tdmark\n\
 fresh_meat\tdesc\t1\n\
-\t\t\tMeatEffect\tfresh_meat\t\t0\tSizeBegin=0.05\tSizeEnd=0.2\tLifeTime=0.8\tFrequency=5\n";
+\t\t\tMeatEffect\tfresh_meat\t\t0\tSizeBegin=0.05\tSizeEnd=0.2\tLifeTime=0.8\tFrequency=5\n\
+trace_small_line_orange\tdesc\t1\n\
+\t\t\tLineEffect\ttracer_orange_line\t\t1\tLength=1.0\tWidthFirst=0.05\tWidthSecond=0.08\tVelFactor=50.0\n";
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
@@ -703,25 +874,88 @@ fresh_meat\tdesc\t1\n\
             .is_none());
     }
 
-    /// Система, все слои которой порт не рисует, ключа не даёт — но и не падает. Это ровно тот
-    /// случай, когда «бой нем» остаётся правдой для обычного патрона (`hit_small_sparks` целиком
-    /// из `DirectSparkles`/`MarkEffect`, ни одного реализованного класса).
+    /// **KDR-48 §1**: система, чьи id не входят в набор вызванной перегрузки, молчит. Ровно
+    /// `hit_small_sparks` из пути ПОПАДАНИЯ ([`PlayRoute::Shot`]): `DirectSparkles` (20) и
+    /// `MarkEffect` (31) в наборе `sub_49F010` отсутствуют, хотя оба класса портом реализованы.
     #[test]
-    fn a_system_of_unimplemented_classes_spawns_nothing() {
+    fn a_system_whose_ids_are_outside_the_shot_overload_spawns_nothing() {
         let mut manager = EffectManager::new(1.0);
+        // Путь попадания: искры и след НЕ порождаются, хотя классы живы.
         assert!(manager
-            .play_ground(&table(), "hit_small_sparks", [1.0, 2.0, 3.0], 0.0, 0.0)
+            .play(&table(), "hit_small_sparks", [0.0; 3], [1.0; 3], 0.0)
             .is_none());
         assert!(manager.is_empty());
-        // `fresh_meat` — то же самое: система в таблице ЕСТЬ, класс `MeatEffect` (id 43) не
-        // реализован, поэтому кровавого следа не видно.
-        assert_eq!(preset_id(&table().effects(FRESH_MEAT)[0].class), 43);
-        manager.play_at(&table(), FRESH_MEAT, [0.0; 3], 0.0);
+        // ...а через TwoPoint (`sub_49BF30`, набор содержит 20 и 31) -- порождаются.
+        let key = EffectHandle(manager.next_key);
+        assert!(manager.spawn_with_key(
+            PlayRoute::TwoPoint,
+            &table(),
+            "hit_small_sparks",
+            [0.0; 3],
+            [1.0; 3],
+            0.0,
+            key,
+        ));
+        assert_eq!(manager.len(), 2, "DirectSparkles + MarkEffect");
+    }
+
+    /// **KDR-48 §1, второе правило**: `FlashEffect` (29) НЕ порождается из выстрельного пути
+    /// (`sub_49F010`), но порождается из «посадки на землю» (`sub_49CE60`) -- взрыв виден,
+    /// попадание вспышки не даёт.
+    #[test]
+    fn a_flash_effect_is_silent_from_the_shot_route_and_alive_from_the_ground_route() {
+        let flash = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
+flash_system\tdesc\t1\n\
+\t\t\tFlashEffect\thit_flash_yellow\t\t\tSizeBegin=2.0\tSizeEnd=0.1\tSwitchTime=0.1\tLifeTime=0.7\n";
+        let table = EffectTable::parse(flash);
+        let mut shot = EffectManager::new(1.0);
+        assert!(
+            shot.play(&table, "flash_system", [0.0; 3], [1.0; 3], 0.0)
+                .is_none(),
+            "выстрел не играет вспышку: 29 ∉ SHOT"
+        );
+        assert!(shot.is_empty());
+        let mut ground = EffectManager::new(1.0);
+        assert!(
+            ground
+                .play_ground(&table, "flash_system", [1.0, 2.0, 3.0], 0.5, 0.0)
+                .is_some(),
+            "взрыв играет вспышку: 29 ∈ GROUND"
+        );
+        assert_eq!(ground.len(), 1);
+    }
+
+    /// `sub_49E780` -- свежее мясо: без набора id, но первый слой обязан быть id 43. Теперь
+    /// класс `MeatEffect` реализован, и кровь РИСУЕТСЯ (шаг D3 закрыт).
+    #[test]
+    fn fresh_meat_plays_through_its_own_route_and_draws_meat_drops() {
+        let table = table();
+        let mut manager = EffectManager::new(1.0);
+        // Через LongLived-перегрузку (`play_at`) -- 43 не в наборе `sub_49EA10`: молчит.
+        manager.play_at(&table, FRESH_MEAT, [0.0; 3], 0.0);
         assert!(manager.is_empty());
+        // Свой маршрут `sub_49E780` -- порождает, и капли с гравитацией уходят вниз.
+        assert!(manager
+            .play_fresh_meat(&table, [1.0, 2.0, 3.0], 0.0)
+            .is_some());
+        assert_eq!(manager.live_systems(), vec![FRESH_MEAT]);
+        // Капли рождаются в тике (слот 1, «одноразовый start» §5 п.1): первый тик фиксирует
+        // старт, дальше частота 5/с даёт капли.
+        manager.tick(0.0);
+        manager.tick(0.3);
+        let sprites = manager.sprites_by_material(0.3);
+        let total: usize = sprites.iter().map(|(_, group)| group.len()).sum();
+        assert!(total > 0, "кровь рисуется: {sprites:?}");
+        // Эффект кончается, когда время вышло и капли иссякли (`this+184`).
+        for step in 1..60 {
+            manager.tick(step as f32 * 0.1);
+        }
+        assert!(manager.is_empty(), "MeatEffect заканчивается сам");
     }
 
     /// Многослойная система порождает СВОИ реализованные слои и пропускает остальные — здесь
-    /// `hit_huge_g_explosion_fire` даёт дым и огонь, а искры и след не даёт.
+    /// `hit_huge_g_explosion_fire` даёт дым, искры, след и огонь (все четыре класса KDR-48
+    /// реализованы и входят в Ground-набор).
     #[test]
     fn a_multi_layer_system_spawns_exactly_the_layers_the_port_draws() {
         let table = table();
@@ -734,19 +968,27 @@ fresh_meat\tdesc\t1\n\
                 3.0,
                 0.0,
             )
-            .expect("система есть в таблице и два её слоя реализованы");
-        assert_eq!(manager.len(), 2, "SmokeEffect + FireEffect");
+            .expect("система есть в таблице и четыре её слоя реализованы");
         assert_eq!(
-            manager.live_systems(),
-            vec!["hit_huge_g_explosion_fire"; 2],
-            "оба слоя принадлежат одной системе"
+            manager.len(),
+            4,
+            "SmokeEffect + SparkleEffect + MarkEffect + FireEffect"
         );
         let materials: Vec<String> = manager
             .sprites_by_material(0.0)
             .into_iter()
             .map(|(material, _)| material)
             .collect();
-        assert_eq!(materials, vec!["smoke".to_owned(), "fire".to_owned()]);
+        assert_eq!(
+            materials,
+            vec![
+                "smoke".to_owned(),
+                "hit_grenade_grit".to_owned(),
+                // Много-кадровый материал декали: рендеру достаётся ПЕРВЫЙ кадр.
+                "blackmark".to_owned(),
+                "fire".to_owned(),
+            ]
+        );
         // Один ключ на всю систему: stop снимает её целиком.
         manager.stop(handle);
         assert!(manager.is_empty());
@@ -780,28 +1022,32 @@ fresh_meat\tdesc\t1\n\
     }
 
     /// `TurnsNum=0` + `ReduceTime`: эффект гаснет за `ReduceTime` секунд и только ТОГДА объявляет
-    /// себя законченным (слот 4), а тик (слот 1) всё это время продолжает работать.
+    /// себя законченным (слот 4), а тик (слот 1) всё это время продолжает работать. Разовые
+    /// классы KDR-48 живут по СВОЕЙ `LifeTime`: искры (`LifeTime=0.2`) умирают первыми, декаль
+    /// (`LifeTime=200`) переживает всех.
     #[test]
     fn an_event_effect_fades_over_reduce_time_and_then_reports_finished() {
         let table = table();
         let mut manager = EffectManager::new(1.0);
         manager.play_ground(&table, "hit_huge_g_explosion_fire", [0.0; 3], 0.0, 0.0);
-        assert_eq!(manager.len(), 2);
-        // Дым: ReduceTime=2.0, огонь: 3.0 -- на 2.5 с дым уже снят, огонь ещё жив.
+        assert_eq!(manager.len(), 4);
+        // Искры: LifeTime=0.2 -- мертвы к 0.3; дым: ReduceTime=2.0; огонь: 3.0; след: 200.
         manager.tick(0.0);
-        assert_eq!(manager.len(), 2, "гашение взводится, но не убивает сразу");
-        let bright = total_alpha(&manager, 0.0);
+        assert_eq!(manager.len(), 4, "гашение взводится, но не убивает сразу");
+        manager.tick(0.3);
+        assert_eq!(manager.len(), 3, "разовые искры (LifeTime=0.2) сняты");
+        let bright = total_alpha(&manager, 0.3);
         manager.tick(1.0);
         let dimmed = total_alpha(&manager, 1.0);
         assert!(dimmed < bright, "{dimmed} должно быть меньше {bright}");
         manager.tick(2.5);
         assert_eq!(
             manager.len(),
-            1,
-            "дым (ReduceTime=2.0) снят, огонь (3.0) нет"
+            2,
+            "дым (ReduceTime=2.0) снят, огонь и след живы"
         );
         manager.tick(3.5);
-        assert!(manager.is_empty(), "и огонь тоже");
+        assert_eq!(manager.len(), 1, "осталась вечная декаль (LifeTime=200)");
     }
 
     fn total_alpha(manager: &EffectManager, now: f32) -> f32 {
@@ -876,6 +1122,46 @@ fresh_meat\tdesc\t1\n\
         assert_eq!(manager.len(), 2);
         manager.stop(first);
         assert_eq!(manager.len(), 1, "stop снимает ровно свой ключ");
+    }
+
+    /// **KDR-48 B.1**: `to` больше не игнорируется. Трассер (`LineEffect`, id 1 ∈ SHOT),
+    /// сыгранный `play(from, to)`, рисует цепочку спрайтов ВДОЛЬ отрезка между двумя точками.
+    #[test]
+    fn a_tracer_played_between_two_points_spans_them() {
+        let table = table();
+        let mut manager = EffectManager::new(1.0);
+        let from = [10.0, 10.0, 3.0];
+        let to = [13.0, 10.0, 3.0];
+        assert!(
+            manager
+                .play(&table, "trace_small_line_orange", from, to, 0.0)
+                .is_some(),
+            "LineEffect (id 1) входит в SHOT-набор"
+        );
+        let sprites: Vec<_> = manager
+            .sprites_by_material(0.0)
+            .into_iter()
+            .flat_map(|(_, group)| group)
+            .collect();
+        assert!(!sprites.is_empty(), "трассер рисуется");
+        for sprite in &sprites {
+            assert!((sprite.position[1] - 10.0).abs() < 1e-4);
+            assert!(
+                (10.0..=13.0).contains(&sprite.position[0]),
+                "спрайт между дулом и целью: {sprite:?}"
+            );
+        }
+        // Первый спрайт у дульного среза, последний у цели: цепочка покрывает отрезок
+        // (позиции 10, 11, 12 при Length=1.0 и расстоянии 3).
+        let xs: Vec<f32> = sprites.iter().map(|s| s.position[0]).collect();
+        assert!(xs.iter().any(|x| *x < 10.5) && xs.iter().any(|x| *x > 11.5));
+        // ...и линия кончается по длительности полёта (dist/VelFactor = 3/50 = 0.06 c).
+        manager.tick(0.0);
+        assert_eq!(manager.len(), 1);
+        manager.tick(0.05);
+        assert_eq!(manager.len(), 1, "0.05 < 0.06 -- ещё летит");
+        manager.tick(1.0);
+        assert!(manager.is_empty(), "трассер снят после полёта");
     }
 
     /// `sub_5B9D60` целиком: 2/3/4 → имя попадания, 5 → зашитый щит, всё остальное → пусто.

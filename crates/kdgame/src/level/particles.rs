@@ -69,6 +69,21 @@ impl Rng {
     }
 }
 
+/// How a particle's quad is oriented in the world.
+///
+/// ⭐ KDR-48 шаг 3 (декали): у всего, что рисовали четыре старых класса, квад
+/// билбордный — camera right/up (`0x4D7860` и соседи). `MarkEffect` (id 31) — декаль,
+/// лежащая НА ЗЕМЛЕ: его квад строится из базиса плоскости земли (`right = +X`,
+/// `up = +Y`), а не из камеры.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SpriteOrientation {
+    /// Camera-facing quad, the only orientation the original's particle passes have.
+    #[default]
+    Billboard,
+    /// Flat on the ground plane (XY), what `MarkEffect`'s decals need.
+    GroundFlat,
+}
+
 /// One particle ready to draw: a camera-facing sprite. `color` is straight RGBA in `0..=1`; the
 /// materials read it as `rgbGen vertex`/`alphaGen vertex`, which is genuine per-vertex colour here
 /// (unlike level geometry, where the port renders those directives as identity).
@@ -82,6 +97,9 @@ pub struct ParticleSprite {
     /// `(u0, v0, u1, v1)` -- one quadrant of the material's 2x2 atlas, chosen once when the
     /// particle is first created and deliberately NOT re-rolled when it is reborn.
     pub uv: [f32; 4],
+    /// ⭐ KDR-48: базис квада, см. [`SpriteOrientation`]. Билборд по умолчанию — все четыре
+    /// старых класса и новые спрайтовые системы.
+    pub orientation: SpriteOrientation,
 }
 
 /// `1600 / (tan(pi/3) * 420)`, the half-size multiplier every sprite-drawing effect applies.
@@ -280,6 +298,7 @@ impl SelectionSystem {
                     // A single sprite, not a 2x2 atlas: the shipped textures are 16x16 with one dot
                     // in them ([ДАН] `ReadyEffects/Selection/selection.tga`).
                     uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
                 }
             })
             .collect()
@@ -481,6 +500,7 @@ impl FireSystem {
                     // `src_alpha one`, so this fades twice over and reads as a hot core.
                     color: [fade, fade * 0.7, fade * 0.5, fade],
                     uv: particle.uv,
+                    orientation: SpriteOrientation::Billboard,
                 }
             })
             .collect()
@@ -603,6 +623,7 @@ impl SmokeSystem {
                     // Flat grey: every channel and the alpha carry the same value.
                     color: [fade, fade, fade, fade],
                     uv: particle.uv,
+                    orientation: SpriteOrientation::Billboard,
                 }
             })
             .collect()
@@ -707,6 +728,7 @@ impl FlySystem {
                     color: [1.0, 1.0, 1.0, 1.0],
                     // Fireflies use the whole texture, not an atlas quadrant.
                     uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
                 }
             })
             .collect()
@@ -715,6 +737,1025 @@ impl FlySystem {
     #[must_use]
     pub fn particle_count(&self) -> usize {
         self.flies.len()
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// ⭐ KDR-48, шаг 3: классы боевых эффектов (`docs/audit/2026-09-09-kdr48-effect-classes-and-tech-
+// death.md` §2). Восемь новых законов движения + трассер-линия + декаль; все -- РАЗОВЫЕ эффекты,
+// в отличие от четырёх статических классов выше: у каждого есть `duration` (колонка `LifeTime`),
+// по исчерпании которого [`super::effects::ParticleEffect`] объявляет эффект законченным.
+//
+// Разбираются позиционно тем же правилом, что и старые классы: параметры таблицы ложатся на
+// фиксированные слоты ctor'а (слот `k` таблицы = поле `a5[7+k]` парсера `sub_4CAFC0` -- строка
+// материала занимает первые семь dword'ов).
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+
+/// Одна баллистическая частица: `p(t) = origin + v*t + a*t²/2`, размер растёт линейно.
+/// В отличие от [`Particle`] выше несёт ускорение и не перерождается.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ballistic {
+    birth: f32,
+    life: f32,
+    velocity: [f32; 3],
+    acceleration: [f32; 3],
+    size_at_birth: f32,
+    /// Скорость роста размера, единиц размера в секунду (`SlowSizeVel/FastSizeVel` фонтана).
+    size_vel: f32,
+    uv: [f32; 4],
+}
+
+/// Сколько частиц заводит класс. `SparkleEffect`/`BombSparkles` называют точное `PartNum`
+/// ([ДИЗ] `sub_4D8520`/`sub_4DA210`: `v7 = a5[17]`, массив частиц ровно `v7` штук, density НЕ
+/// множит); `GrenadeEffect` и `ExplosionSmokeEffect` колонки `PartNum` не имеют и считают из
+/// глобального density: `a2*8.0 + 1.0` (`sub_4D8240`) и `a2*4.0 + 1.0` (`sub_4D7D00`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SparkleCount {
+    Fixed(f32),
+    PerDensity { per: f32, base: f32 },
+}
+
+/// Параметры искрового класса. Колонки (`sub_4D8520`): `Vel Accel SizeBegin SizeRnd SizeRange
+/// LifeTime [PartNum] [bFull]` -- один и тот же набор у `SparkleEffect` (4), `BombSparkles` (3),
+/// `GrenadeEffect` (2) и `ExplosionSmokeEffect` (12); четыре ctor'а отличаются только тем, откуда
+/// берётся число частиц (см. [`SparkleCount`]) и z-сдвигом фабрики (+0.2 у `GrenadeEffect`,
+/// +0.8 у `ExplosionSmokeEffect` -- сдвиг делает [`super::effects::EffectManager`]).
+///
+/// ⚠️ [ВЫВ] Закон движения. Тела update'ов этих классов не прочитаны по байтам; порт честно
+/// следует СТРУКТУРЕ данных -- векторные `Vel`/`Accel` (`Vel=60, 60, 60` при `Accel=-8, -8, -10`
+/// в `hit_huge_g_explosion` -- это амплитуды разлёта и торможение, а не направления) -- и
+/// аналитическую баллистику, общую для всего семейства. `bFull` не читается вовсе: UNRESOLVED.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SparkleParams {
+    pub velocity: [f32; 3],
+    pub acceleration: [f32; 3],
+    pub size_begin: f32,
+    pub size_rnd: f32,
+    pub size_range: f32,
+    pub life_time: f32,
+    pub count: SparkleCount,
+}
+
+impl SparkleParams {
+    fn from_def(def: &EffectDef, count: SparkleCount) -> Option<Self> {
+        Some(Self {
+            velocity: vector_param(def, 0)?,
+            acceleration: vector_param(def, 1)?,
+            size_begin: def.param(2)?,
+            size_rnd: def.param(3)?,
+            size_range: def.param(4)?,
+            life_time: def.param(5)?,
+            count,
+        })
+    }
+}
+
+/// Искры, осколки и дымовой шар взрыва -- один закон для четырёх id (см. [`SparkleParams`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SparkleSystem {
+    params: SparkleParams,
+    origin: [f32; 3],
+    particles: Vec<Ballistic>,
+    rng: Rng,
+    /// Длительность эффекта = колонка `LifeTime` -- по её исчерпании эффект закончился.
+    duration: f32,
+}
+
+impl SparkleSystem {
+    #[must_use]
+    pub fn new(params: SparkleParams, origin: [f32; 3], density: f32, seed: u32, now: f32) -> Self {
+        let count = match params.count {
+            SparkleCount::Fixed(part_num) => (part_num.max(0.0) as usize).min(4096),
+            SparkleCount::PerDensity { per, base } => particle_count(per, density, base),
+        };
+        let mut system = Self {
+            params,
+            origin,
+            particles: Vec::with_capacity(count),
+            rng: Rng::new(seed),
+            duration: params.life_time,
+        };
+        for _ in 0..count {
+            let uv = atlas_quadrant(&mut system.rng);
+            let particle = system.spawn(now, 0.99, uv);
+            system.particles.push(particle);
+        }
+        system
+    }
+
+    /// [ВЫВ] разлёт: скорость каждой оси -- знаковый рандом на амплитуде колонки, ускорение --
+    /// точно колонка, жизнь -- доля `LifeTime` (тот же спред `k`, что у огня/дыма).
+    fn spawn(&mut self, now: f32, spread: f32, uv: [f32; 4]) -> Ballistic {
+        let velocity = [
+            self.rng.signed_unit() * self.params.velocity[0],
+            self.rng.signed_unit() * self.params.velocity[1],
+            self.rng.signed_unit() * self.params.velocity[2],
+        ];
+        let life = self.rng.unit().mul_add(spread, 1.0 - spread) * self.params.life_time;
+        Ballistic {
+            birth: now,
+            life,
+            velocity,
+            acceleration: self.params.acceleration,
+            size_at_birth: self
+                .params
+                .size_rnd
+                .mul_add(self.rng.unit(), self.params.size_begin),
+            size_vel: self.params.size_range,
+            uv,
+        }
+    }
+
+    /// Одноразовый эффект: частицы не перерождаются, мёртвые просто не рисуются.
+    pub fn update(&mut self, _now: f32) {}
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        self.particles
+            .iter()
+            .filter(|particle| now - particle.birth <= particle.life)
+            .map(|particle| {
+                let age = (now - particle.birth).max(0.0);
+                let half_square = 0.5 * age * age;
+                let fade = if particle.life > 0.0 {
+                    ((particle.life - age) / particle.life).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                ParticleSprite {
+                    position: [
+                        particle.velocity[0].mul_add(age, self.origin[0])
+                            + particle.acceleration[0] * half_square,
+                        particle.velocity[1].mul_add(age, self.origin[1])
+                            + particle.acceleration[1] * half_square,
+                        particle.velocity[2].mul_add(age, self.origin[2])
+                            + particle.acceleration[2] * half_square,
+                    ],
+                    size: particle.size_at_birth + self.params.size_range * age,
+                    // [ВЫВ] серое затухание, как у дыма: искровые материалы аддитивные, так что
+                    // затухание читается как остывание.
+                    color: [fade, fade, fade, fade],
+                    uv: particle.uv,
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.particles.len()
+    }
+}
+
+/// `ExplosionSmokeRing` (id 13) -- расширяющееся кольцо дыма взрыва. Колонки (`sub_4D7FE0`:
+/// `this+28 = a5[7]`, `this+29 = a5[8]`, `this+31 = a5[9]`): `SizeBegin SizeRange LifeTime`.
+///
+/// ⚠️ [ВЫВ] Число частиц -- литерал `4` ctor'а (`this+33`); форма кольца (четыре сегмента? крест?)
+/// по байтам не прочитана, порт рисует четыре квада в центре, растущие от `SizeBegin` на
+/// `SizeRange * прогресс` -- пятном, а не геометрически честным кольцом. z фабрика поднимает на
+/// +0.2 (ctor: `this+24 = a4 + 0.2`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExplosionSmokeRingSystem {
+    size_begin: f32,
+    size_range: f32,
+    /// Колонка `LifeTime` -- длительность эффекта.
+    life_time: f32,
+    origin: [f32; 3],
+    /// Литерал `4` из `sub_4D7FE0`.
+    count: usize,
+}
+
+impl ExplosionSmokeRingSystem {
+    #[must_use]
+    pub fn new(size_begin: f32, size_range: f32, life_time: f32, origin: [f32; 3]) -> Self {
+        Self {
+            size_begin,
+            size_range,
+            life_time,
+            origin,
+            count: 4,
+        }
+    }
+
+    /// Рост кольца ограничен его жизнью: после `LifeTime` менеджер снимает эффект.
+    #[must_use]
+    pub fn growth(&self, now: f32) -> f32 {
+        now.min(self.life_time)
+    }
+
+    pub fn update(&mut self, _now: f32) {}
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let now = self.growth(now);
+        (0..self.count)
+            .map(|_| ParticleSprite {
+                position: self.origin,
+                size: self.size_begin + self.size_range * now,
+                color: [1.0; 4],
+                uv: [0.0, 0.0, 1.0, 1.0],
+                orientation: SpriteOrientation::Billboard,
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.count
+    }
+}
+
+/// `WaveSpot` (6) / `WaveSpot2` (42) -- расширяющееся «пятно-волна». Колонки
+/// (`sub_4DFE00`: `this+25 = a5[7]`, `this+29 = a5[9]`): `StartSize SizeVel LifeTime`.
+///
+/// ⚠️ [ВЫВ] ctor заводит 4 частицы (`this+8 = 4`, то же у `sub_4DFAE0` для `WaveSpot2`), но их
+/// раскладка (материалы `flash_cross1`/`flash_cross2` намекают на крест) не прочитана; порт рисует
+/// четыре квада в центре, размер которых линейно растёт от `StartSize` со скоростью `SizeVel`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaveSpotSystem {
+    start_size: f32,
+    size_vel: f32,
+    /// Колонка `LifeTime`.
+    life_time: f32,
+    origin: [f32; 3],
+    count: usize,
+}
+
+impl WaveSpotSystem {
+    #[must_use]
+    pub fn new(start_size: f32, size_vel: f32, life_time: f32, origin: [f32; 3]) -> Self {
+        Self {
+            start_size,
+            size_vel,
+            life_time,
+            origin,
+            count: 4,
+        }
+    }
+
+    pub fn update(&mut self, _now: f32) {}
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let now = now.min(self.life_time);
+        (0..self.count)
+            .map(|_| ParticleSprite {
+                position: self.origin,
+                size: self.size_vel.mul_add(now, self.start_size),
+                color: [1.0; 4],
+                uv: [0.0, 0.0, 1.0, 1.0],
+                orientation: SpriteOrientation::Billboard,
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.count
+    }
+}
+
+/// `OneUpsizingSpot` (18) / `TwoUpsizingSpot` (19) -- растущее пятно, один ctor `sub_4DF850` на
+/// оба пресета (различаются только vtable). Колонки (`this+33 = a5[7]`, `this+34 = a5[8]`,
+/// `this+32 = a5[12]`): `StartVel Accel WidthFirst WidthSecond WidthVel LifeTime`.
+///
+/// ⚠️ [ВЫВ] Данные (`flash_gasjet`, `flash_*_flame`) читаются как вертикальная струя: скалярная
+/// скорость `StartVel` против торможения `Accel` по z, ширина растёт на `WidthVel` в секунду.
+/// ctor заводит 4 частицы (`this+8 = 4`); чем `Two` отличается от `One`, кроме vtable, -- UNRESOLVED,
+/// порт рисует их одинаково.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UpsizingSpotSystem {
+    start_vel: f32,
+    accel: f32,
+    width_first: f32,
+    width_vel: f32,
+    /// Колонка `LifeTime`.
+    life_time: f32,
+    origin: [f32; 3],
+    count: usize,
+}
+
+impl UpsizingSpotSystem {
+    #[must_use]
+    pub fn new(
+        start_vel: f32,
+        accel: f32,
+        width_first: f32,
+        width_vel: f32,
+        life_time: f32,
+        origin: [f32; 3],
+    ) -> Self {
+        Self {
+            start_vel,
+            accel,
+            width_first,
+            width_vel,
+            life_time,
+            origin,
+            count: 4,
+        }
+    }
+
+    pub fn update(&mut self, _now: f32) {}
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let now = now.min(self.life_time);
+        let half_square = 0.5 * now * now;
+        (0..self.count)
+            .map(|index| ParticleSprite {
+                // [ВЫВ] четыре квада разнесены по вертикали на пройденный путь, чтобы струя читалась.
+                position: [
+                    self.origin[0],
+                    self.origin[1],
+                    self.start_vel.mul_add(now, self.origin[2])
+                        + self.accel * half_square
+                        + index as f32 * 0.01,
+                ],
+                size: self.width_vel.mul_add(now, self.width_first),
+                color: [1.0; 4],
+                uv: [0.0, 0.0, 1.0, 1.0],
+                orientation: SpriteOrientation::Billboard,
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.count
+    }
+}
+
+/// `FlashEffect` (29) / `MultiTexFlashEffect` (32) -- вспышка взрыва. Один ctor `sub_4EA0B0`
+/// (мультитекс -- перезапись vtable + байт `this+41`). Колонки (`this+25 = a3[7]`,
+/// `this+26 = a3[8]`, `this+23 = a3[9]`, `this+22 = a3[10]`): `SizeBegin SizeEnd SwitchTime
+/// LifeTime`. Число частиц -- литерал `6` ctor'а (`this+8 = 6`).
+///
+/// ⚠️ [ВЫВ] Закон размера (`SizeBegin` до `SwitchTime`, затем `SizeEnd`) и затухание яркости за
+/// `LifeTime` прочитаны по именам колонок и шипнутым значениям (`SizeBegin=6.4, SizeEnd=0.1,
+/// SwitchTime=0.6, LifeTime=1.9` у `hit_large_g_explosion`), не по телу update'а. Мультитекс-флаг
+/// в порте означает полный квад текстуры вместо одного квадранта атласа.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlashSystem {
+    size_begin: f32,
+    size_end: f32,
+    switch_time: f32,
+    /// Колонка `LifeTime` (`this+22` у `sub_4EA0B0`).
+    life_time: f32,
+    origin: [f32; 3],
+    multi_tex: bool,
+    count: usize,
+}
+
+impl FlashSystem {
+    #[must_use]
+    pub fn new(
+        size_begin: f32,
+        size_end: f32,
+        switch_time: f32,
+        life_time: f32,
+        origin: [f32; 3],
+        multi_tex: bool,
+    ) -> Self {
+        Self {
+            size_begin,
+            size_end,
+            switch_time,
+            life_time,
+            origin,
+            multi_tex,
+            count: 6,
+        }
+    }
+
+    pub fn update(&mut self, _now: f32) {}
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let size = if now < self.switch_time {
+            self.size_begin
+        } else {
+            self.size_end
+        };
+        let fade = if self.life_time > 0.0 {
+            ((self.life_time - now) / self.life_time).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (0..self.count)
+            .map(|_| ParticleSprite {
+                position: self.origin,
+                size,
+                color: [fade; 4],
+                uv: if self.multi_tex {
+                    [0.0, 0.0, 1.0, 1.0]
+                } else {
+                    [0.0, 0.0, 0.5, 0.5]
+                },
+                orientation: SpriteOrientation::Billboard,
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.count
+    }
+}
+
+/// `DirectSparkles` (id 20) -- искры-конус по направлению. ctor `sub_4DB560(from, dir)`; направление
+/// считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность
+/// двух точек. Колонки: `SeqNum PartNum VelDisp` -- [ДАН] `hit_small_sparks`:
+/// `SeqNum=10 PartNum=1 VelDisp=0.9, 0.9, 1.8`.
+///
+/// ⚠️ [ВЫВ] `SeqNum` -- кадры текстуры (кадр выбирается разово при рождении, как 4 кадра
+/// `MeatEffect`); закон разброса скоростей вокруг направления не прочитан по байтам, порт даёт
+/// скорость вдоль направления, масштабированную долей `VelDisp.z`, с боковым джиттером из
+/// `VelDisp.x`/`VelDisp.y`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DirectSparklesSystem {
+    direction: [f32; 3],
+    seq_num: u32,
+    vel_disp: [f32; 3],
+    /// ⚠️ [ВЫВ] колонки `LifeTime` у класса нет; искры живут секунду (жизнь частицы).
+    life_time: f32,
+    origin: [f32; 3],
+    particles: Vec<Ballistic>,
+    rng: Rng,
+}
+
+impl DirectSparklesSystem {
+    #[must_use]
+    pub fn new(
+        direction: [f32; 3],
+        seq_num: u32,
+        part_num: u32,
+        vel_disp: [f32; 3],
+        origin: [f32; 3],
+        seed: u32,
+        now: f32,
+    ) -> Self {
+        let count = (part_num as usize).min(4096);
+        let mut system = Self {
+            direction,
+            seq_num,
+            vel_disp,
+            life_time: 1.0,
+            origin,
+            particles: Vec::with_capacity(count),
+            rng: Rng::new(seed),
+        };
+        for _ in 0..count {
+            let particle = system.spawn(now);
+            system.particles.push(particle);
+        }
+        system
+    }
+
+    fn spawn(&mut self, now: f32) -> Ballistic {
+        let speed = self.vel_disp[2] * self.rng.unit();
+        let uv = {
+            // Кадр -- целая доля `SeqNum` полос текстуры, выбирается один раз.
+            let frame = if self.seq_num == 0 {
+                0u32
+            } else {
+                (self.rng.unit() * self.seq_num as f32) as u32
+            };
+            let width = 1.0 / self.seq_num.max(1) as f32;
+            let u0 = frame as f32 * width;
+            [u0, 0.0, u0 + width, 1.0]
+        };
+        Ballistic {
+            birth: now,
+            life: self.life_time,
+            velocity: [
+                self.direction[0].mul_add(speed, self.rng.signed_unit() * self.vel_disp[0]),
+                self.direction[1].mul_add(speed, self.rng.signed_unit() * self.vel_disp[1]),
+                self.direction[2] * speed,
+            ],
+            acceleration: [0.0; 3],
+            size_at_birth: 0.02,
+            size_vel: 0.0,
+            uv,
+        }
+    }
+
+    pub fn update(&mut self, _now: f32) {}
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        self.particles
+            .iter()
+            .filter(|particle| now - particle.birth <= particle.life)
+            .map(|particle| {
+                let age = (now - particle.birth).max(0.0);
+                ParticleSprite {
+                    position: [
+                        particle.velocity[0].mul_add(age, self.origin[0]),
+                        particle.velocity[1].mul_add(age, self.origin[1]),
+                        particle.velocity[2].mul_add(age, self.origin[2]),
+                    ],
+                    size: particle.size_at_birth,
+                    color: [1.0; 4],
+                    uv: particle.uv,
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.particles.len()
+    }
+}
+
+/// `ShootSmokeEffect` (id 26) -- фонтан в точке попадания (кровь = материал `hit_blood2`).
+/// ctor `sub_4EB700(from, to, params)`; разобран по присваиваниям:
+///
+/// ```text
+/// dirH = normalize(горизонтальная проекция (to - from))     ; this+27..29 (по данным NOT по y!)
+/// частица: скорость по горизонтали = dirH * lerp(SlowVel.x, FastVel.x, rand)
+///          вертикальная скорость = lerp(SlowVel.z, FastVel.z, rand)
+///          скорость роста размера = lerp(SlowSizeVel, FastSizeVel, rand)
+/// this+31..33 = Accel.x*dirH.x, Accel.x*dirH.y, Accel.z     ; торможение + гравитация
+/// this+6 = PartNum, this+34 = StartSize, this+36 = LifeTime
+/// ```
+///
+/// Колонки: `PartNum StartSize SlowSizeVel FastSizeVel SlowVel FastVel Accel LifeTime`.
+/// [ДАН] `hit_small_blood`: `PartNum=8 StartSize=0.01 ... SlowVel=0.4, 0.4, 0.3
+/// FastVel=3.0, 3.0, 0.8 Accel=-0.8, -0.8, -2.0 LifeTime=0.4`.
+///
+/// ⚠️ Нулевая горизонтальная проекция (`to == from`, как у всех одноточечных вызовов порта)
+/// даёт чисто вертикальный фонтан -- защита от деления на ноль, которой у оригинала нет.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShootSmokeSystem {
+    /// Горизонтальная проекция направления, нормализованная (`this+27..29` ctor'а).
+    direction: [f32; 2],
+    acceleration: [f32; 3],
+    slow_vel: [f32; 3],
+    fast_vel: [f32; 3],
+    slow_size_vel: f32,
+    fast_size_vel: f32,
+    start_size: f32,
+    /// Колонка `LifeTime` (`this+36` у `sub_4EB700`) -- ею живут и снимаются частицы.
+    life_time: f32,
+    origin: [f32; 3],
+    particles: Vec<Ballistic>,
+    rng: Rng,
+}
+
+impl ShootSmokeSystem {
+    // Восемь скаляров ctor'а `sub_4EB700` -- позиционные слоты таблицы; группировать их значило
+    // бы переизобретать раскладку, снятую с присваиваний.
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn new(
+        part_num: u32,
+        start_size: f32,
+        slow_size_vel: f32,
+        fast_size_vel: f32,
+        slow_vel: [f32; 3],
+        fast_vel: [f32; 3],
+        accel: [f32; 3],
+        life_time: f32,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        seed: u32,
+        now: f32,
+    ) -> Self {
+        // Горизонтальная проекция направления, нормализованная; нулевая -- вертикальный фонтан.
+        let horizontal = [direction[0], direction[1]];
+        let length = (horizontal[0] * horizontal[0] + horizontal[1] * horizontal[1]).sqrt();
+        let direction = if length > 1e-6 {
+            [horizontal[0] / length, horizontal[1] / length]
+        } else {
+            [0.0, 0.0]
+        };
+        let count = (part_num as usize).min(4096);
+        let mut system = Self {
+            direction,
+            acceleration: [accel[0] * direction[0], accel[0] * direction[1], accel[2]],
+            slow_vel,
+            fast_vel,
+            slow_size_vel,
+            fast_size_vel,
+            start_size,
+            life_time,
+            origin,
+            particles: Vec::with_capacity(count),
+            rng: Rng::new(seed),
+        };
+        for _ in 0..count {
+            let uv = atlas_quadrant(&mut system.rng);
+            let particle = system.spawn(now, uv);
+            system.particles.push(particle);
+        }
+        system
+    }
+
+    fn spawn(&mut self, now: f32, uv: [f32; 4]) -> Ballistic {
+        let speed = self
+            .rng
+            .unit()
+            .mul_add(self.fast_vel[0] - self.slow_vel[0], self.slow_vel[0]);
+        let up = self
+            .rng
+            .unit()
+            .mul_add(self.fast_vel[2] - self.slow_vel[2], self.slow_vel[2]);
+        let size_vel = self
+            .rng
+            .unit()
+            .mul_add(self.fast_size_vel - self.slow_size_vel, self.slow_size_vel);
+        // Жизнь частиц не рандомится ctor'ом -- их снимает общий `LifeTime` эффекта
+        // (см. `sprites`), поэтому частица хранит бесконечную собственную.
+        Ballistic {
+            birth: now,
+            life: f32::INFINITY,
+            velocity: [self.direction[0] * speed, self.direction[1] * speed, up],
+            acceleration: self.acceleration,
+            size_at_birth: self.start_size,
+            size_vel,
+            uv,
+        }
+    }
+
+    pub fn update(&mut self, _now: f32) {}
+
+    /// Частицы живут и снимаются колонкой `LifeTime` системы.
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let life_time = self.life_time;
+        self.particles
+            .iter()
+            .filter(|particle| now - particle.birth <= life_time)
+            .map(|particle| {
+                let age = (now - particle.birth).max(0.0);
+                let half_square = 0.5 * age * age;
+                ParticleSprite {
+                    position: [
+                        particle.acceleration[0].mul_add(
+                            half_square,
+                            particle.velocity[0].mul_add(age, self.origin[0]),
+                        ),
+                        particle.acceleration[1].mul_add(
+                            half_square,
+                            particle.velocity[1].mul_add(age, self.origin[1]),
+                        ),
+                        particle.acceleration[2].mul_add(
+                            half_square,
+                            particle.velocity[2].mul_add(age, self.origin[2]),
+                        ),
+                    ],
+                    size: particle.size_vel.mul_add(age, particle.size_at_birth),
+                    color: [1.0; 4],
+                    uv: particle.uv,
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.particles.len()
+    }
+}
+
+/// `MeatEffect` (id 43) -- кровавый след. Полностью разобран в
+/// `docs/audit/recon-combat-effects.md` §5; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.
+///
+/// ⚠️ **У порта ОДИН источник в точке спавна, у оригинала ПЯТНАДЦАТЬ по костям тела** -- порт не
+/// имеет скелета в эффектах. Расхождение записано в `oracle/KNOWN_DIVERGENCES.md`.
+///
+/// Тик (`sub_4F0930`, там же §5): пока не вышла `LifeTime`, рождает `floor((t - start) *
+/// Frequency)` капель; размер капли линейно от `SizeBegin` к `SizeEnd` (ctor берёт ПОЛОВИНЫ:
+/// `this+25 = a5[7] * 0.5`, `this+26 = a5[8] * 0.5`); позиция `p0 + v*t`; **цвет = затухающая
+/// яркость `(1 - age/life)` на всех четырёх каналах**; случайный кадр из ЧЕТЫРЁХ
+/// (`(int)(rand01 * 4.0)`). Константы ctor: начальный разброс скорости 10.0 (аргумент `a6`,
+/// `sub_4FAB00(a6)` по каждой оси) и гравитация 6.0 (аргумент `a7`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeatSystem {
+    size_begin: f32,
+    size_end: f32,
+    life_time: f32,
+    frequency: f32,
+    origin: [f32; 3],
+    /// Начало отсчёта эффекта: первый тик (`this[37]`, «одноразовый `start`» §5 п.1).
+    started_at: Option<f32>,
+    /// Сколько капель уже рождено -- `N = (t - start) * Frequency` считается накоплением.
+    born: usize,
+    drops: Vec<Ballistic>,
+    rng: Rng,
+}
+
+/// Константы ctor `sub_4EFBC0` -- разброс начальной скорости капли и гравитация.
+const MEAT_DROP_SPEED: f32 = 10.0;
+const MEAT_GRAVITY: f32 = 6.0;
+
+impl MeatSystem {
+    #[must_use]
+    pub fn new(
+        size_begin: f32,
+        size_end: f32,
+        life_time: f32,
+        frequency: f32,
+        origin: [f32; 3],
+    ) -> Self {
+        Self {
+            // ctor берёт ПОЛОВИНЫ обеих колонок (`this+25 = a5[7] * 0.5`).
+            size_begin: size_begin * 0.5,
+            size_end: size_end * 0.5,
+            life_time,
+            frequency,
+            origin,
+            started_at: None,
+            born: 0,
+            drops: Vec::new(),
+            rng: Rng::new(0x5EED_0001),
+        }
+    }
+
+    /// Закончился, когда время вышло И список капель пуст (`this+184`, §5 п.6).
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        self.started_at
+            .is_some_and(|start| now - start > self.life_time)
+            && self.drops.is_empty()
+    }
+
+    pub fn update(&mut self, now: f32) {
+        let start = *self.started_at.get_or_insert(now);
+        if now - start > self.life_time {
+            return;
+        }
+        // N = (t - start) * Frequency, целая часть; рождаем недостающих.
+        let due = ((now - start) * self.frequency) as usize;
+        while self.born < due {
+            self.born += 1;
+            let uv = {
+                // Случайный кадр из четырёх: `(int)(rand01 * 4.0)`.
+                let frame = (self.rng.unit() * 4.0) as u32 % 4;
+                let width = 0.25;
+                let u0 = frame as f32 * width;
+                [u0, 0.0, u0 + width, 1.0]
+            };
+            self.drops.push(Ballistic {
+                birth: now,
+                life: self.life_time,
+                velocity: [
+                    self.rng.signed_unit() * MEAT_DROP_SPEED,
+                    self.rng.signed_unit() * MEAT_DROP_SPEED,
+                    self.rng.signed_unit() * MEAT_DROP_SPEED,
+                ],
+                acceleration: [0.0, 0.0, -MEAT_GRAVITY],
+                size_at_birth: self.size_begin,
+                size_vel: self.size_end - self.size_begin,
+                uv,
+            });
+        }
+    }
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        self.drops
+            .iter()
+            .filter(|drop| now - drop.birth <= drop.life)
+            .map(|drop| {
+                let age = (now - drop.birth).max(0.0);
+                let progress = if drop.life > 0.0 {
+                    (age / drop.life).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                // Цвет = затухающая яркость (1 - age/life) на ВСЕХ ЧЕТЫРЁХ каналах (§5 п.4).
+                let brightness = 1.0 - progress;
+                let half_square = 0.5 * age * age;
+                ParticleSprite {
+                    position: [
+                        drop.acceleration[0]
+                            .mul_add(half_square, drop.velocity[0].mul_add(age, self.origin[0])),
+                        drop.acceleration[1]
+                            .mul_add(half_square, drop.velocity[1].mul_add(age, self.origin[1])),
+                        drop.acceleration[2]
+                            .mul_add(half_square, drop.velocity[2].mul_add(age, self.origin[2])),
+                    ],
+                    // Размер линейно между половинками SizeBegin и SizeEnd.
+                    size: drop.size_vel.mul_add(age, drop.size_at_birth),
+                    color: [brightness; 4],
+                    uv: drop.uv,
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        self.drops.len()
+    }
+}
+
+/// `LineEffect` (id 1) -- трассер-линия между ДВУМЯ точками. Колонки (`sub_4DCBD0`):
+/// `Length WidthFirst WidthSecond VelFactor`.
+///
+/// ⚠️ [ВЫВ] Тело рендера линии не прочитано; порт честно рисует «цепочку спрайтов вдоль from→to»
+/// из спеки: сегменты шагом `Length`, ширина спрайта интерполируется `WidthFirst → WidthSecond`
+/// от источника к цели, фаза бежит со скоростью `VelFactor` (то и есть «длительность полёта»,
+/// которую возвращает `sub_49F010`). Живёт `dist / VelFactor` секунд.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineSystem {
+    length: f32,
+    width_first: f32,
+    width_second: f32,
+    vel_factor: f32,
+    from: [f32; 3],
+    to: [f32; 3],
+}
+
+impl LineSystem {
+    #[must_use]
+    pub fn new(
+        length: f32,
+        width_first: f32,
+        width_second: f32,
+        vel_factor: f32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Self {
+        Self {
+            length,
+            width_first,
+            width_second,
+            vel_factor,
+            from,
+            to,
+        }
+    }
+
+    /// Длительность полёта, которую возвращает `sub_49F010`: путь, делённый на скорость.
+    #[must_use]
+    pub fn flight_time(&self) -> f32 {
+        if self.vel_factor > 0.0 {
+            self.distance() / self.vel_factor
+        } else {
+            0.0
+        }
+    }
+
+    #[must_use]
+    fn distance(&self) -> f32 {
+        let (dx, dy, dz) = (
+            self.to[0] - self.from[0],
+            self.to[1] - self.from[1],
+            self.to[2] - self.from[2],
+        );
+        (dx * dx + dy * dy + dz * dz).sqrt()
+    }
+
+    pub fn update(&mut self, _now: f32) {}
+
+    #[must_use]
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let distance = self.distance();
+        if distance <= 1e-6 || self.length <= 1e-6 {
+            return Vec::new();
+        }
+        let direction = [
+            (self.to[0] - self.from[0]) / distance,
+            (self.to[1] - self.from[1]) / distance,
+            (self.to[2] - self.from[2]) / distance,
+        ];
+        let count = ((distance / self.length).ceil() as usize).max(1);
+        // Фаза бежит вдоль линии и зациклена на её длину.
+        let phase = if self.length > 0.0 {
+            (now * self.vel_factor) % self.length
+        } else {
+            0.0
+        };
+        (0..count)
+            .map(|index| {
+                let along = ((index as f32 * self.length + phase) % distance).max(0.0);
+                let progress = along / distance;
+                ParticleSprite {
+                    position: [
+                        self.from[0] + direction[0] * along,
+                        self.from[1] + direction[1] * along,
+                        self.from[2] + direction[2] * along,
+                    ],
+                    size: self
+                        .width_first
+                        .mul_add(1.0 - progress, self.width_second * progress),
+                    color: [1.0; 4],
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    orientation: SpriteOrientation::Billboard,
+                }
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        if self.distance() > 1e-6 && self.length > 1e-6 {
+            ((self.distance() / self.length).ceil() as usize).max(1)
+        } else {
+            0
+        }
+    }
+}
+
+/// Подвид декали `MarkEffect` (id 31) -- дискриминатор, первая СТРОКА-параметр слоя
+/// ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkKind {
+    /// Декаль-рендерер оригинала (без объекта).
+    ConstMark,
+    /// Объект `Splash` (`sub_414B50`).
+    Splash,
+    /// Обычный след (`new 0x64`, vtable `DMark`).
+    DMark,
+    /// След крови -- декаль кладётся на z+0.1 над точкой (`v89 = a5[2] + 0.1`).
+    Blood,
+}
+
+impl MarkKind {
+    /// Строка-параметр слоя: `params[1]` ([ДАН] `Radius=0.5    dmark    Color=...`).
+    fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "constmark" => Some(Self::ConstMark),
+            "splash" => Some(Self::Splash),
+            "dmark" => Some(Self::DMark),
+            "blood" => Some(Self::Blood),
+            _ => None,
+        }
+    }
+}
+
+/// `MarkEffect` (id 31) -- декаль. Колонки: `Radius kind [Color(3)] [LifeTime] [SwitchTime]`
+/// ([ДАН] `hit_small_explosion`: `Radius=0.5    dmark    Color=1.0, 1.0, 1.0    LifeTime=50.0
+/// SwitchTime=1.0`; `hit_small_sparks`: `Radius=0.05    dmark` -- без цвета и жизни).
+///
+/// ⚠️ [ВЫВ] Порт рисует ВСЕ четыре подвида одним законом: один плоский (лежащий на земле) квад
+/// радиуса `Radius` с цветом колонки (белый по умолчанию), живущий `LifeTime` (вечный без неё).
+/// `SwitchTime` не читается вовсе: UNRESOLVED, что он мигает. Материал слоя может называть список
+/// кадров через запятую (`blackmark,blackmark1,...` [ДАН]) -- порт берёт ПЕРВЫЙ.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkSystem {
+    radius: f32,
+    kind: MarkKind,
+    color: [f32; 3],
+    /// Колонка `LifeTime`; `None` -- декаль вечна ([ДАН] `hit_small_sparks`:
+    /// `Radius=0.05    dmark` -- жизни нет).
+    life_time: Option<f32>,
+    origin: [f32; 3],
+}
+
+impl MarkSystem {
+    #[must_use]
+    pub fn new(
+        radius: f32,
+        kind: MarkKind,
+        color: [f32; 3],
+        life_time: Option<f32>,
+        origin: [f32; 3],
+    ) -> Self {
+        Self {
+            radius,
+            kind,
+            color,
+            life_time,
+            origin: match kind {
+                // `blood` кладёт декаль на z+0.1 над точкой ([ДИЗ] case 31 blood-ветка).
+                MarkKind::Blood => [origin[0], origin[1], origin[2] + 0.1],
+                _ => origin,
+            },
+        }
+    }
+
+    /// Первый кадр из списка `материал` через запятую: ключ текстуры для рендера.
+    #[must_use]
+    pub fn primary_material(material_cell: &str) -> &str {
+        material_cell.split(',').next().unwrap_or("").trim()
+    }
+
+    pub fn update(&mut self, _now: f32) {}
+
+    #[must_use]
+    pub fn sprites(&self, _now: f32) -> Vec<ParticleSprite> {
+        let [r, g, b] = self.color;
+        vec![ParticleSprite {
+            position: self.origin,
+            size: self.radius,
+            color: [r, g, b, 1.0],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            orientation: SpriteOrientation::GroundFlat,
+        }]
+    }
+
+    #[must_use]
+    pub fn particle_count(&self) -> usize {
+        1
     }
 }
 
@@ -727,6 +1768,26 @@ pub enum ParticleSystem {
     /// The ring of lights under the selected body. Unlike the other three it is not scenery: it is
     /// spawned by the selection, not by a map placement.
     Selection(SelectionSystem),
+    /// ⭐ KDR-48: искры/осколки/дымовой шар -- один закон для id 4, 3, 2, 12.
+    Sparkle(SparkleSystem),
+    /// id 13: расширяющееся кольцо дыма взрыва.
+    SmokeRing(ExplosionSmokeRingSystem),
+    /// id 6 и 42: расширяющееся пятно-волна.
+    WaveSpot(WaveSpotSystem),
+    /// id 18 и 19: растущее пятно (один ctor `sub_4DF850`).
+    UpsizingSpot(UpsizingSpotSystem),
+    /// id 29 и 32: вспышка взрыва.
+    Flash(FlashSystem),
+    /// id 20: искры-конус по направлению.
+    DirectSparkles(DirectSparklesSystem),
+    /// id 26: фонтан (кровь).
+    ShootSmoke(ShootSmokeSystem),
+    /// id 43: кровавый след.
+    Meat(MeatSystem),
+    /// id 1: трассер-линия между двумя точками.
+    Line(LineSystem),
+    /// id 31: декаль.
+    Mark(MarkSystem),
 }
 
 impl ParticleSystem {
@@ -741,21 +1802,59 @@ impl ParticleSystem {
     pub fn implements_class(class: &str) -> bool {
         matches!(
             class,
-            "FireEffect" | "SmokeEffect" | "HeavySmokeEffect" | "FlyEffect" | "SelectionEffect"
+            "FireEffect"
+                | "SmokeEffect"
+                | "HeavySmokeEffect"
+                | "FlyEffect"
+                | "SelectionEffect"
+                // ⭐ KDR-48, шаг 3: классы боевых эффектов.
+                | "SparkleEffect"
+                | "BombSparkles"
+                | "GrenadeEffect"
+                | "ExplosionSmokeEffect"
+                | "ExplosionSmokeRing"
+                | "WaveSpot"
+                | "WaveSpot2"
+                | "OneUpsizingSpot"
+                | "TwoUpsizingSpot"
+                | "FlashEffect"
+                | "MultiTexFlashEffect"
+                | "DirectSparkles"
+                | "ShootSmokeEffect"
+                | "MeatEffect"
+                | "LineEffect"
+                | "MarkEffect"
         )
     }
 
-    /// Builds the system an effect definition describes, or `None` when the class is not one of the
-    /// four the shipped maps place. An unsupported class stays unresolved and gets counted, rather
+    /// Builds the system an effect definition describes, or `None` when the class is not one of
+    /// the classes the port draws. An unsupported class stays unresolved and gets counted, rather
     /// than being silently drawn as something it is not.
+    ///
+    /// ⭐ KDR-48: `to` — вторая точка для ДВУХТОЧЕЧНЫХ классов: `LineEffect` получает ОБЕ точки,
+    /// `DirectSparkles`/`ShootSmokeEffect` — нормализованную разность ([ДИЗ] `sub_49CE60` case 20).
+    /// Одноточечные вызовы передают `to == from`, что даёт нулевое направление.
     #[must_use]
     pub fn from_def(
         def: &EffectDef,
         origin: [f32; 3],
+        to: [f32; 3],
         density: f32,
         seed: u32,
         now: f32,
     ) -> Option<Self> {
+        let mut direction = [0.0f32; 3];
+        let mut squared = 0.0f32;
+        for ((axis, target), start) in direction.iter_mut().zip(to).zip(origin) {
+            *axis = target - start;
+            squared += *axis * *axis;
+        }
+        if squared > 1e-12 {
+            let inverse = 1.0 / squared.sqrt();
+            for axis in &mut direction {
+                *axis *= inverse;
+            }
+        }
         match def.class.as_str() {
             "FireEffect" => Some(Self::Fire(FireSystem::new(
                 FireParams::from_def(def)?,
@@ -785,6 +1884,148 @@ impl ParticleSystem {
                 SelectionParams::from_def(def)?,
                 origin,
             ))),
+            // ─── ⭐ KDR-48, шаг 3 ───
+            // id 4 (SparkleEffect) и 3 (BombSparkles): точное `PartNum` из колонки 7.
+            "SparkleEffect" | "BombSparkles" => Some(Self::Sparkle(SparkleSystem::new(
+                SparkleParams::from_def(def, SparkleCount::Fixed(def.param(6).unwrap_or(1.0)))?,
+                origin,
+                density,
+                seed,
+                now,
+            ))),
+            // id 2 (GrenadeEffect): `density*8 + 1` частиц (`sub_4D8240`), z+0.2 делает фабрика.
+            "GrenadeEffect" => Some(Self::Sparkle(SparkleSystem::new(
+                SparkleParams::from_def(
+                    def,
+                    SparkleCount::PerDensity {
+                        per: 8.0,
+                        base: 1.0,
+                    },
+                )?,
+                origin,
+                density,
+                seed,
+                now,
+            ))),
+            // id 12 (ExplosionSmokeEffect): `density*4 + 1` частиц (`sub_4D7D00`), z+0.8 делает
+            // фабрика.
+            "ExplosionSmokeEffect" => Some(Self::Sparkle(SparkleSystem::new(
+                SparkleParams::from_def(
+                    def,
+                    SparkleCount::PerDensity {
+                        per: 4.0,
+                        base: 1.0,
+                    },
+                )?,
+                origin,
+                density,
+                seed,
+                now,
+            ))),
+            // id 13: `SizeBegin SizeRange LifeTime`, 4 частицы.
+            "ExplosionSmokeRing" => Some(Self::SmokeRing(ExplosionSmokeRingSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                origin,
+            ))),
+            // id 6 и 42: `StartSize SizeVel LifeTime`, один ctor у `WaveSpot2`.
+            "WaveSpot" | "WaveSpot2" => Some(Self::WaveSpot(WaveSpotSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                origin,
+            ))),
+            // id 18 и 19: один ctor `sub_4DF850` на оба пресета.
+            "OneUpsizingSpot" | "TwoUpsizingSpot" => {
+                Some(Self::UpsizingSpot(UpsizingSpotSystem::new(
+                    def.param(0)?,
+                    def.param(1)?,
+                    def.param(2)?,
+                    def.param(4)?,
+                    def.param(5)?,
+                    origin,
+                )))
+            }
+            // id 29 и 32: `SizeBegin SizeEnd SwitchTime LifeTime`, один ctor `sub_4EA0B0`.
+            "FlashEffect" | "MultiTexFlashEffect" => Some(Self::Flash(FlashSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                origin,
+                def.class == "MultiTexFlashEffect",
+            ))),
+            // id 20: направление -- нормализованная разность точек, считает менеджер
+            // ([ДИЗ] `sub_49CE60` case 20).
+            "DirectSparkles" => Some(Self::DirectSparkles(DirectSparklesSystem::new(
+                direction,
+                def.param(0).unwrap_or(1.0).max(1.0) as u32,
+                def.param(1).unwrap_or(1.0).max(0.0) as u32,
+                vector_param(def, 2)?,
+                origin,
+                seed,
+                now,
+            ))),
+            // id 26: фонтан, двухточечный ctor `sub_4EB700`. Индексы -- ЯЧЕЕЧНЫЕ (вектор
+            // занимает одну ячейку таблицы): 0 PartNum, 1 StartSize, 2 SlowSizeVel, 3 FastSizeVel,
+            // 4 SlowVel, 5 FastVel, 6 Accel, 7 LifeTime.
+            "ShootSmokeEffect" => Some(Self::ShootSmoke(ShootSmokeSystem::new(
+                def.param(0).unwrap_or(1.0).max(0.0) as u32,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                vector_param(def, 4)?,
+                vector_param(def, 5)?,
+                vector_param(def, 6)?,
+                def.param(7)?,
+                origin,
+                to,
+                seed,
+                now,
+            ))),
+            // id 43: кровавый след. `direction` не читается -- у оригинала источники привязаны
+            // к костям тела, у порта один источник в точке спавна (см. тип).
+            "MeatEffect" => Some(Self::Meat(MeatSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                origin,
+            ))),
+            // id 1: трассер между двумя точками -- ctor получает ОБЕ (`sub_49BF30`-семантика).
+            "LineEffect" => Some(Self::Line(LineSystem::new(
+                def.param(0)?,
+                def.param(1)?,
+                def.param(2)?,
+                def.param(3)?,
+                origin,
+                to,
+            ))),
+            // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
+            // жизнь -- `params[3]` (опциональна).
+            "MarkEffect" => {
+                let kind_cell = def.params.get(1)?;
+                let kind = MarkKind::parse(kind_cell)?;
+                let color = def
+                    .params
+                    .get(2)
+                    .and_then(|cell| {
+                        let mut values = cell.split(',').map(|part| part.trim().parse::<f32>());
+                        let r = values.next()?.ok()?;
+                        let g = values.next()?.ok()?;
+                        let b = values.next()?.ok()?;
+                        (r.is_finite() && g.is_finite() && b.is_finite()).then_some([r, g, b])
+                    })
+                    .unwrap_or([1.0, 1.0, 1.0]);
+                Some(Self::Mark(MarkSystem::new(
+                    def.param(0)?,
+                    kind,
+                    color,
+                    def.param(3),
+                    origin,
+                )))
+            }
             _ => None,
         }
     }
@@ -796,6 +2037,16 @@ impl ParticleSystem {
             Self::Fly(system) => system.update(now),
             // The ring is a pure function of its centre and the clock -- nothing to step.
             Self::Selection(_) => {}
+            Self::Sparkle(system) => system.update(now),
+            Self::SmokeRing(system) => system.update(now),
+            Self::WaveSpot(system) => system.update(now),
+            Self::UpsizingSpot(system) => system.update(now),
+            Self::Flash(system) => system.update(now),
+            Self::DirectSparkles(system) => system.update(now),
+            Self::ShootSmoke(system) => system.update(now),
+            Self::Meat(system) => system.update(now),
+            Self::Line(system) => system.update(now),
+            Self::Mark(system) => system.update(now),
         }
     }
 
@@ -806,6 +2057,16 @@ impl ParticleSystem {
             Self::Smoke(system) => system.sprites(now),
             Self::Fly(system) => system.sprites(),
             Self::Selection(system) => system.sprites(now),
+            Self::Sparkle(system) => system.sprites(now),
+            Self::SmokeRing(system) => system.sprites(now),
+            Self::WaveSpot(system) => system.sprites(now),
+            Self::UpsizingSpot(system) => system.sprites(now),
+            Self::Flash(system) => system.sprites(now),
+            Self::DirectSparkles(system) => system.sprites(now),
+            Self::ShootSmoke(system) => system.sprites(now),
+            Self::Meat(system) => system.sprites(now),
+            Self::Line(system) => system.sprites(now),
+            Self::Mark(system) => system.sprites(now),
         }
     }
 
@@ -816,6 +2077,50 @@ impl ParticleSystem {
             Self::Smoke(system) => system.particle_count(),
             Self::Fly(system) => system.particle_count(),
             Self::Selection(system) => system.particle_count(),
+            Self::Sparkle(system) => system.particle_count(),
+            Self::SmokeRing(system) => system.particle_count(),
+            Self::WaveSpot(system) => system.particle_count(),
+            Self::UpsizingSpot(system) => system.particle_count(),
+            Self::Flash(system) => system.particle_count(),
+            Self::DirectSparkles(system) => system.particle_count(),
+            Self::ShootSmoke(system) => system.particle_count(),
+            Self::Meat(system) => system.particle_count(),
+            Self::Line(system) => system.particle_count(),
+            Self::Mark(system) => system.particle_count(),
+        }
+    }
+
+    /// ⭐ KDR-48: колонка `LifeTime` РАЗОВОГО эффекта -- по её исчерпании
+    /// [`super::effects::ParticleEffect`] объявляет эффект законченным. У оригинала это слот 4
+    /// (`isFinished`) каждого класса: `FlashEffect` гаснет за `LifeTime` (`sub_4EA0B0`:
+    /// `this+22`), `MeatEffect` кончается, когда время вышло и капли иссякли (`this+184`).
+    /// Статические классы (огонь, дым, светлячки, кольцо выделения) `None`: они не кончаются сами.
+    #[must_use]
+    pub fn life_time(&self) -> Option<f32> {
+        match self {
+            Self::Fire(_) | Self::Smoke(_) | Self::Fly(_) | Self::Selection(_) => None,
+            Self::Sparkle(system) => Some(system.duration),
+            Self::SmokeRing(system) => Some(system.life_time),
+            Self::WaveSpot(system) => Some(system.life_time),
+            Self::UpsizingSpot(system) => Some(system.life_time),
+            Self::Flash(system) => Some(system.life_time),
+            Self::DirectSparkles(system) => Some(system.life_time),
+            Self::ShootSmoke(system) => Some(system.life_time),
+            Self::Meat(system) => Some(system.life_time),
+            Self::Line(system) => Some(system.flight_time()),
+            // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
+            // (`hit_small_sparks`' `dmark` вечен).
+            Self::Mark(system) => system.life_time,
+        }
+    }
+
+    /// ⭐ KDR-48: особое правило окончания `MeatEffect` -- «время вышло И список капель пуст»
+    /// (`this+184`, `recon-combat-effects.md` §5 п.6). Все остальные классы -- `false`.
+    #[must_use]
+    pub fn is_exhausted(&self, now: f32) -> bool {
+        match self {
+            Self::Meat(system) => system.is_exhausted(now),
+            _ => false,
         }
     }
 
@@ -843,8 +2148,20 @@ impl ParticleSystem {
             Self::Smoke(system) => system.params.turns_num,
             // Neither carries the column: `FlyEffect`'s rows stop short of it, and the selection
             // ring lives exactly as long as the selection does — it is ended by a deselect, never by
-            // a turn counter.
-            Self::Fly(_) | Self::Selection(_) => None,
+            // a turn counter. То же у всех боевых классов KDR-48: их жизнь -- секунды `LifeTime`,
+            // см. [`Self::life_time`], а не ходы.
+            Self::Fly(_)
+            | Self::Selection(_)
+            | Self::Sparkle(_)
+            | Self::SmokeRing(_)
+            | Self::WaveSpot(_)
+            | Self::UpsizingSpot(_)
+            | Self::Flash(_)
+            | Self::DirectSparkles(_)
+            | Self::ShootSmoke(_)
+            | Self::Meat(_)
+            | Self::Line(_)
+            | Self::Mark(_) => None,
         }
     }
 
@@ -855,7 +2172,18 @@ impl ParticleSystem {
         match self {
             Self::Fire(system) => system.params.reduce_time,
             Self::Smoke(system) => system.params.reduce_time,
-            Self::Fly(_) | Self::Selection(_) => None,
+            Self::Fly(_)
+            | Self::Selection(_)
+            | Self::Sparkle(_)
+            | Self::SmokeRing(_)
+            | Self::WaveSpot(_)
+            | Self::UpsizingSpot(_)
+            | Self::Flash(_)
+            | Self::DirectSparkles(_)
+            | Self::ShootSmoke(_)
+            | Self::Meat(_)
+            | Self::Line(_)
+            | Self::Mark(_) => None,
         }
     }
 }
@@ -1090,10 +2418,13 @@ mod tests {
         assert!((SPRITE_SCALE - 2.199_43).abs() < 1e-4, "{SPRITE_SCALE}");
     }
 
+    /// ⭐ KDR-48: классов боевых эффектов больше НЕ «нет». `GrenadeEffect` теперь рисуется,
+    /// так что вместо него «не реализованным» стоит `SpotEffect` -- [ДИЗ] МЁРТВЫЙ пресет: ветки
+    /// нет ни в одной фабрике оригинала.
     #[test]
     fn an_unsupported_effect_class_resolves_to_nothing_rather_than_a_wrong_system() {
-        let grenade = def("GrenadeEffect", "smoke", &["1.0", "2.0"]);
-        assert!(ParticleSystem::from_def(&grenade, [0.0; 3], 1.0, 1, 0.0).is_none());
+        let spot = def("SpotEffect", "smoke", &["1.0", "2.0"]);
+        assert!(ParticleSystem::from_def(&spot, [0.0; 3], [0.0; 3], 1.0, 1, 0.0).is_none());
     }
 
     /// `implements_class` is what the effect table filters rows with, so it must agree with
@@ -1103,13 +2434,336 @@ mod tests {
     fn the_class_predicate_agrees_with_what_from_def_actually_builds() {
         for shipped in [small_flame(), vapour_1(), firefly()] {
             assert!(ParticleSystem::implements_class(&shipped.class));
-            assert!(ParticleSystem::from_def(&shipped, [0.0; 3], 1.0, 1, 0.0).is_some());
+            assert!(ParticleSystem::from_def(&shipped, [0.0; 3], [0.0; 3], 1.0, 1, 0.0).is_some());
         }
         // `HeavySmokeEffect` (`heavy_smoke_1`) is the same class as `SmokeEffect` minus three
         // columns, and must be recognised under its own name too.
         assert!(ParticleSystem::implements_class("HeavySmokeEffect"));
-        for other in ["HaloEffect", "SimpleHaloEffect", "MarkEffect", ""] {
+        // ⭐ KDR-48: и весь новый боевой набор, включая три пресета без одноимённого класса.
+        for combat in [
+            "SparkleEffect",
+            "BombSparkles",
+            "GrenadeEffect",
+            "ExplosionSmokeEffect",
+            "ExplosionSmokeRing",
+            "WaveSpot",
+            "WaveSpot2",
+            "OneUpsizingSpot",
+            "TwoUpsizingSpot",
+            "FlashEffect",
+            "MultiTexFlashEffect",
+            "DirectSparkles",
+            "ShootSmokeEffect",
+            "MeatEffect",
+            "LineEffect",
+            "MarkEffect",
+        ] {
+            assert!(ParticleSystem::implements_class(combat), "{combat}");
+        }
+        for other in ["HaloEffect", "SimpleHaloEffect", "SpotEffect", ""] {
             assert!(!ParticleSystem::implements_class(other), "{other}");
         }
+    }
+
+    // ─────────────────────────── ⭐ KDR-48, шаг 3 ───────────────────────────
+
+    /// Шипнутая строка `hit_small_blood` (verbatim), единственный слой -- `ShootSmokeEffect`.
+    fn hit_small_blood() -> EffectDef {
+        def(
+            "ShootSmokeEffect",
+            "hit_blood2",
+            &[
+                "8",                // PartNum
+                "0.01",             // StartSize
+                "0.08",             // SlowSizeVel
+                "0.12",             // FastSizeVel
+                "0.4, 0.4, 0.3",    // SlowVel
+                "3.0, 3.0, 0.8",    // FastVel
+                "-0.8, -0.8, -2.0", // Accel
+                "0.4",              // LifeTime
+            ],
+        )
+    }
+
+    /// Шипнутая строка `fresh_meat` (verbatim).
+    fn fresh_meat_row() -> EffectDef {
+        def("MeatEffect", "fresh_meat", &["0.05", "0.2", "0.8", "5"])
+    }
+
+    /// Шипнутая строка `hit_small_g_explosion`, слой вспышки (verbatim).
+    fn flash_row() -> EffectDef {
+        def(
+            "FlashEffect",
+            "hit_flash_yellow",
+            &["2.0", "0.1", "0.1", "0.7"],
+        )
+    }
+
+    /// Шипнутая строка `trace_small_line_orange` (verbatim) -- трассер `standart_shell`.
+    fn tracer_line_row() -> EffectDef {
+        def(
+            "LineEffect",
+            "tracer_orange_line",
+            &["1.0", "0.05", "0.08", "50.0"],
+        )
+    }
+
+    /// Шипнутая строка `hit_small_explosion`, слой следа (verbatim, с много-кадровым материалом).
+    fn dmark_row() -> EffectDef {
+        def(
+            "MarkEffect",
+            "blackmark,blackmark1,blackmark2,blackmark3,blackmark4,blackmark5,blackmark6,blackmark7,blackmark8",
+            &["0.5", "dmark", "1.0, 1.0, 1.0", "50.0", "1.0"],
+        )
+    }
+
+    /// Искры (`SparkleEffect`) -- векторный разлёт с ускорением, аналитическая баллистика.
+    #[test]
+    fn a_sparkle_system_flies_ballistically_and_fades() {
+        let sparkles = def(
+            "SparkleEffect",
+            "hit_grenade_sparkle",
+            &[
+                "1.5, 1.5, 4.5",
+                "-0.2, -0.2, -3.0",
+                "0.005",
+                "0.0",
+                "0.0",
+                "1.4",
+                "128",
+                "0",
+            ],
+        );
+        let system = ParticleSystem::from_def(&sparkles, [5.0; 3], [0.0; 3], 1.0, 1, 0.0)
+            .expect("shipped SparkleEffect row parses");
+        assert_eq!(
+            system.particle_count(),
+            128,
+            "PartNum без density-множителя"
+        );
+        let sprites = system.sprites(1.0);
+        for sprite in &sprites {
+            // Баллистика: за секунду частица улетела не дальше амплитуды + ускорение/2.
+            let drift = [
+                sprite.position[0] - 5.0,
+                sprite.position[1] - 5.0,
+                sprite.position[2] - 5.0,
+            ];
+            assert!(drift[2] < 4.5, "гравитация тянет вниз: {drift:?}");
+            // Цвет -- серое затухание, все каналы равны.
+            let [r, g, b, a] = sprite.color;
+            assert!((r - g).abs() < 1e-6 && (g - b).abs() < 1e-6 && (a - r).abs() < 1e-6);
+        }
+        // Разлетаются В РАЗНЫЕ стороны: знаковый рандом по каждой оси (снимок спустя время --
+        // при нулевом возрасте все частицы ещё сидят в источнике).
+        let xs: Vec<f32> = system.sprites(0.3).iter().map(|s| s.position[0]).collect();
+        assert!(xs.iter().any(|x| *x < 5.0) && xs.iter().any(|x| *x > 5.0));
+        // Разовый эффект: длительность = LifeTime колонке.
+        assert_eq!(system.life_time(), Some(1.4));
+    }
+
+    /// `GrenadeEffect` не имеет `PartNum`: число частиц = `density*8 + 1` ([ДИЗ] `sub_4D8240`).
+    #[test]
+    fn a_grenade_effect_scales_its_particles_with_density() {
+        let grenade = def(
+            "GrenadeEffect",
+            "hit_grenade_explosion",
+            &[
+                "0.1, 0.1, 0.6",
+                "-0.2, -0.2, -0.2",
+                "0.2",
+                "0.1",
+                "0.5",
+                "0.9",
+            ],
+        );
+        let full = ParticleSystem::from_def(&grenade, [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
+            .expect("row parses");
+        assert_eq!(full.particle_count(), 9, "density 1: 8*1 + 1");
+        let half = ParticleSystem::from_def(&grenade, [0.0; 3], [0.0; 3], 0.5, 1, 0.0)
+            .expect("row parses");
+        assert_eq!(half.particle_count(), 5, "density 0.5: 8*0.5 + 1");
+        assert_eq!(full.life_time(), Some(0.9));
+    }
+
+    /// Вспышка: `SizeBegin` до `SwitchTime`, затем `SizeEnd`; яркость гаснет за `LifeTime`.
+    #[test]
+    fn a_flash_switches_its_size_at_switch_time_and_fades_over_life_time() {
+        let system = ParticleSystem::from_def(&flash_row(), [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
+            .expect("shipped FlashEffect row parses");
+        assert_eq!(system.particle_count(), 6, "литерал 6 из sub_4EA0B0");
+        let early = system.sprites(0.05);
+        assert!(early.iter().all(|s| (s.size - 2.0).abs() < 1e-6));
+        assert!(early.iter().all(|s| s.color[3] > 0.9), "только родилась");
+        let late = system.sprites(0.5);
+        assert!(
+            late.iter().all(|s| (s.size - 0.1).abs() < 1e-6),
+            "после SwitchTime=0.1"
+        );
+        assert!(late.iter().all(|s| (s.color[3] - 0.2 / 0.7).abs() < 1e-3));
+        assert_eq!(system.life_time(), Some(0.7));
+    }
+
+    /// `DirectSparkles` строится по НАПРАВЛЕНИЮ (нормализованная разность точек, считает
+    /// менеджер): скорости лежат в полупространстве вдоль него.
+    #[test]
+    fn direct_sparkles_are_coned_along_the_given_direction() {
+        let row = def(
+            "DirectSparkles",
+            "hit_spark",
+            &["10", "40", "0.9, 0.9, 1.8"],
+        );
+        let direction = [0.0, 0.0, 1.0]; // вверх
+        let system = ParticleSystem::from_def(&row, [0.0; 3], direction, 1.0, 7, 0.0)
+            .expect("shipped DirectSparkles row parses");
+        let sprites = system.sprites(0.0);
+        assert_eq!(sprites.len(), 40, "PartNum");
+        // Все UV-полосы -- доли SeqNum=10, кадр выбирается разово.
+        for sprite in &sprites {
+            let width = sprite.uv[2] - sprite.uv[0];
+            assert!((width - 0.1).abs() < 1e-6, "кадр из 10: {sprite:?}");
+        }
+        // Живёт секунду ([ВЫВ], у класса нет LifeTime).
+        assert_eq!(system.life_time(), Some(1.0));
+    }
+
+    /// Фонтан (`ShootSmokeEffect`): при вырожденном направлении (одноточечный вызов) бьёт
+    /// ВВЕРХ, растёт в размере и падает под гравитацией колонки `Accel` -- точная баллистика.
+    #[test]
+    fn a_shoot_smoke_fountain_rises_ballistically_from_its_point() {
+        let system = ParticleSystem::from_def(
+            &hit_small_blood(),
+            [0.0; 3],
+            [0.0; 3], // from == to: горизонтальной проекции нет
+            1.0,
+            3,
+            0.0,
+        )
+        .expect("shipped hit_small_blood row parses");
+        assert_eq!(system.particle_count(), 8, "PartNum");
+        let born = system.sprites(0.0);
+        assert!(
+            born.iter().all(|s| s.position[2] == 0.0),
+            "стартуют в точке"
+        );
+        let rising = system.sprites(0.1);
+        assert!(
+            rising.iter().all(|s| s.position[2] > 0.0),
+            "вертикальная скорость положительна (SlowVel.z=0.3): {:?}",
+            rising.first()
+        );
+        // Точная баллистика: z(t) = v_z*t + Accel.z*t²/2 с v_z ∈ [SlowVel.z, FastVel.z] =
+        // [0.3, 0.8] и Accel.z = -2.0. На t=0.1 это окно [0.02, 0.07].
+        for sprite in &rising {
+            assert!(
+                (0.019..=0.071).contains(&sprite.position[2]),
+                "z(0.1) = v*0.1 - 0.01: {sprite:?}"
+            );
+        }
+        // Размер растёт от StartSize на (SlowSizeVel..FastSizeVel) * age.
+        for sprite in &rising {
+            assert!(sprite.size > 0.01, "рост размера: {sprite:?}");
+        }
+        assert_eq!(system.life_time(), Some(0.4));
+    }
+
+    /// Кровь (`MeatEffect`): капли с гравитацией, затухающая яркость на 4 каналах, 4 кадра.
+    #[test]
+    fn a_meat_system_drops_blood_with_gravity_and_fading_brightness() {
+        let system = ParticleSystem::from_def(&fresh_meat_row(), [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
+            .expect("shipped fresh_meat row parses");
+        // Ни одна капля ещё не родилась: «start» -- первый тик.
+        assert!(system.sprites(0.0).is_empty());
+        let mut system = system;
+        system.update(0.0);
+        system.update(0.5);
+        let sprites = system.sprites(0.5);
+        assert!(!sprites.is_empty(), "частота 5/с: за полсекунды капли есть");
+        for sprite in &sprites {
+            let [r, g, b, a] = sprite.color;
+            assert!((r - g).abs() < 1e-6 && (g - b).abs() < 1e-6 && (a - r).abs() < 1e-6);
+            assert!((0.0..=1.0).contains(&r), "яркость 1-age/life: {r}");
+            // 4 кадра: полоса текстуры шириной в четверть.
+            assert!((sprite.uv[2] - sprite.uv[0] - 0.25).abs() < 1e-6);
+        }
+        // Гравитация: капли на позднем шаге уже ниже своего бесконтактного пути. Снимаем все
+        // шаги разом: у капли с вертикальной скоростью v z(t) = v*t - 3t², что ниже нуля к
+        // концу жизни у всякой капли, не летевшей строго вверх.
+        let mut fell_below_start = false;
+        for step in 1..80 {
+            let t = step as f32 * 0.01;
+            for sprite in system.sprites(t) {
+                fell_below_start |= sprite.position[2] < 0.0;
+            }
+        }
+        assert!(fell_below_start, "гравитация уносит капли вниз");
+        // Половинки SizeBegin/SizeEnd: 0.025..0.1.
+        for sprite in &sprites {
+            assert!(
+                sprite.size >= 0.025 && sprite.size <= 0.1,
+                "size: {sprite:?}"
+            );
+        }
+    }
+
+    /// Трассер-линия строится ПО ДВУМ ТОЧКАМ: спрайты лежат на отрезке from→to.
+    #[test]
+    fn a_line_effect_spans_exactly_between_its_two_points() {
+        let system = ParticleSystem::from_def(
+            &tracer_line_row(),
+            [10.0, 10.0, 3.0], // from
+            [15.0, 10.0, 3.0], // to (нормализованная разность не нужна: Line берёт обе точки)
+            1.0,
+            1,
+            0.0,
+        )
+        .expect("shipped tracer row parses");
+        assert_eq!(system.particle_count(), 5, "5 единиц длины / Length=1.0");
+        for step in [0.0, 0.001, 0.05] {
+            for sprite in system.sprites(step) {
+                assert!((sprite.position[1] - 10.0).abs() < 1e-5);
+                assert!((sprite.position[2] - 3.0).abs() < 1e-5);
+                assert!(
+                    (10.0..=15.0).contains(&sprite.position[0]),
+                    "спрайт на отрезке: {sprite:?}"
+                );
+            }
+        }
+        // Длительность полёта = dist / VelFactor (`sub_49F010` возвращает float).
+        assert_eq!(system.life_time(), Some(0.1));
+    }
+
+    /// Декаль (`MarkEffect`): kind из строки-параметра, плоский квад, много-кадровый материал
+    /// берётся первым кадром, blood поднимается на z+0.1.
+    #[test]
+    fn a_mark_effect_reads_its_kind_lays_flat_and_lifts_blood_a_tenth() {
+        let system = ParticleSystem::from_def(&dmark_row(), [1.0, 2.0, 3.0], [0.0; 3], 1.0, 1, 0.0)
+            .expect("shipped dmark row parses");
+        let sprites = system.sprites(0.0);
+        assert_eq!(sprites.len(), 1);
+        let sprite = sprites[0];
+        assert_eq!(
+            sprite.orientation,
+            SpriteOrientation::GroundFlat,
+            "декаль лежит"
+        );
+        assert!((sprite.size - 0.5).abs() < 1e-6);
+        assert_eq!(sprite.color, [1.0, 1.0, 1.0, 1.0]);
+        assert_eq!(system.life_time(), Some(50.0));
+
+        // kind=blood: z+0.1.
+        let blood = def("MarkEffect", "blood_spots", &["0.3", "blood"]);
+        let system = ParticleSystem::from_def(&blood, [1.0, 2.0, 3.0], [0.0; 3], 1.0, 1, 0.0)
+            .expect("blood row parses");
+        assert_eq!(system.sprites(0.0)[0].position, [1.0, 2.0, 3.1]);
+
+        // dmark без колонок цвета/жизни (`hit_small_sparks`): белый и вечный.
+        let bare = def("MarkEffect", "bullet1, bullet2", &["0.05", "dmark"]);
+        let system = ParticleSystem::from_def(&bare, [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
+            .expect("bare dmark row parses");
+        assert_eq!(system.life_time(), None);
+        assert_eq!(system.sprites(0.0)[0].color, [1.0, 1.0, 1.0, 1.0]);
+        // Много-кадровый материал: ключ текстуры -- первый кадр.
+        assert_eq!(MarkSystem::primary_material("bullet1, bullet2"), "bullet1");
     }
 }

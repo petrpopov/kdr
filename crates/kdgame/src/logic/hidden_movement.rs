@@ -383,7 +383,9 @@ mod tests {
 
     #[test]
     fn a_side8_vehicle_matches_the_civilian_vehicles_bit() {
-        assert!(CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::CivilianVehicle)));
+        assert!(
+            CameraMask(CIVILIAN_VEHICLE_MOVE).matches(Candidate::Body(Category::CivilianVehicle))
+        );
         assert!(!CameraMask(0).matches(Candidate::Body(Category::CivilianVehicle)));
         assert!(
             !CameraMask(CIVILIAN_HUMAN_MOVE).matches(Candidate::Body(Category::CivilianVehicle)),
@@ -404,15 +406,12 @@ mod tests {
     /// The shoot half of the side-8 pair, `sub_5285A0`'s own bits.
     #[test]
     fn side8_shoot_bits_mirror_the_move_bits() {
-        assert!(
-            CameraMask(CIVILIAN_VEHICLE_SHOOT).matches_shoot(Candidate::Body(Category::CivilianVehicle))
-        );
-        assert!(
-            CameraMask(CIVILIAN_HUMAN_SHOOT).matches_shoot(Candidate::Body(Category::CivilianHuman))
-        );
-        assert!(
-            !CameraMask(CIVILIAN_VEHICLE_MOVE).matches_shoot(Candidate::Body(Category::CivilianVehicle))
-        );
+        assert!(CameraMask(CIVILIAN_VEHICLE_SHOOT)
+            .matches_shoot(Candidate::Body(Category::CivilianVehicle)));
+        assert!(CameraMask(CIVILIAN_HUMAN_SHOOT)
+            .matches_shoot(Candidate::Body(Category::CivilianHuman)));
+        assert!(!CameraMask(CIVILIAN_VEHICLE_MOVE)
+            .matches_shoot(Candidate::Body(Category::CivilianVehicle)));
     }
 
     /// ⭐ KDR-144 (глазной прогон 09.09, пункт 2.5): машина стороны ИГРОКА (носитель, принявший
