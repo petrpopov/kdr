@@ -16772,6 +16772,36 @@ impl GameScene {
         self.alignment.is_enemy(&subject, &other)
     }
 
+    /// ⭐ KDR-27 ≙ шаг 2 `sub_5B9540` (`[ДИЗ 0x5B963D..0x5B9714]`): правило «сквозь кого МОЖНО
+    /// стрелять», наложенное на кандидатов линии. У оригинала это гейт первой пули очереди
+    /// (`sub_5BA230 → sub_5BDCA0 → sub_5BDB10 → sub_5B9540`, один вызывающий); порт ставит тот
+    /// же вопрос на своих выстрельных дверях — и переносит правило ФИЛЬТРОМ: тело, которому
+    /// выстрел «не мешает», в кандидаты-блокеры не попадает вовсе.
+    ///
+    /// * сторона стрелка `4` (отряд игрока) — `[ДИЗ 0x5B9642 cmp eax,4; 0x5B9645 je 0x5B9714]`:
+    ///   проверка тел пропускается ЦЕЛИКОМ, ответ «можно» ⇒ кандидатов нет ни одного;
+    /// * прочий стрелок — широкий луч `sub_51FFD0` (маска `0x3B0000`): никого не задел — можно;
+    ///   задел ВРАЖДЕБНОГО (`sub_5767A0` ≙ [`Self::hostile_between`]) — можно ⇒ враждебные тела
+    ///   не блокируют; задел не-враждебного — нельзя ⇒ свои и нейтралы блокируют.
+    ///
+    /// Геометрия уровня этим правилом не трогается: шаг 1 оригинала — отдельный запрос
+    /// (`sub_521180`), у порта его роль играет `LineOfFire::BlockedByGeometry`.
+    fn line_bodies_for_shot(&self, shooter: usize, exclude: &[usize]) -> Vec<BodyCandidate> {
+        let side_is_player = self
+            .entities
+            .entry(shooter)
+            .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
+        self.bodies()
+            .filter(|&(index, _)| index != shooter && !exclude.contains(&index))
+            // Игроку тела не блокируют вовсе; не-игроку — только те, кто не враждебен ему.
+            .filter(|&(index, _)| !side_is_player && !self.hostile_between(shooter, index))
+            .map(|(index, placement)| BodyCandidate {
+                id: index as u32,
+                base: placement.position,
+            })
+            .collect()
+    }
+
     /// ⭐ **`R7`: `sub_510000` + `sub_528D60` — боевая стойка последним шагом загрузки.**
     ///
     /// `[ДИЗ 0x510009..0x51004C]` обход `(0x100, 6, 0x3B0000)`: **только люди** и **только стороны
@@ -18876,14 +18906,11 @@ impl GameScene {
         // `sub_51FFD0` (`[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`), то есть видит и
         // тех, кто сидит в носителе. Узкая маска у движка начинается только у САМОЙ пули
         // ([`Self::fire_one_bullet`], `sub_5208F0`, `0x10000`).
-        let bystanders: Vec<BodyCandidate> = self
-            .bodies()
-            .filter(|&(index, _)| index != shooter_index && index != target_index)
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-            })
-            .collect();
+        // ⭐ KDR-27: кандидаты-блокеры — ПО ПРАВИЛУ шага 2 `sub_5B9540` (см.
+        // [`Self::line_bodies_for_shot`]): стрелок отряда стреляет сквозь любые тела, чужой
+        // стрелок — только сквозь враждебных себе.
+        let bystanders: Vec<BodyCandidate> =
+            self.line_bodies_for_shot(shooter_index, &[target_index]);
         // ⭐ **ZERO rounds on purpose.** `attack::resolve_pull` runs every gate a pull has (the
         // mode's price, the move points, the line of fire) and the accuracy formula BEFORE its
         // per-bullet loop, and with a count of zero that loop does not execute -- so the factory
@@ -19089,14 +19116,8 @@ impl GameScene {
         //
         // Из кандидатов исключён один стрелок: цели здесь нет вовсе, и любое тело на линии
         // действительно оказалось бы под огнём.
-        let bystanders: Vec<BodyCandidate> = self
-            .bodies()
-            .filter(|&(index, _)| index != shooter_index)
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-            })
-            .collect();
+        // ⭐ KDR-27: те же кандидаты-блокеры по правилу шага 2 `sub_5B9540`.
+        let bystanders: Vec<BodyCandidate> = self.line_bodies_for_shot(shooter_index, &[]);
         let lof = shot::line_of_fire(
             muzzle,
             Vec3::new(aim[0], aim[1], aim[2]),
@@ -24756,14 +24777,8 @@ impl GameScene {
         // ⚠️ Само правило «сквозь кого можно стрелять» (при стороне стрелка `4` проверка тел
         // пропускается целиком, иначе ответ = «враждебен ли задетый») задачей `R6` НЕ переносится
         // — долг записан в `docs/backlog.md`, «Долги, оставленные задачей `R6`».
-        let bystanders: Vec<BodyCandidate> = self
-            .bodies()
-            .filter(|&(index, _)| index != body && index != target)
-            .map(|(index, placement)| BodyCandidate {
-                id: index as u32,
-                base: placement.position,
-            })
-            .collect();
+        // ⭐ KDR-27: те же кандидаты-блокеры по правилу шага 2 `sub_5B9540`.
+        let bystanders = self.line_bodies_for_shot(body, &[target]);
         shot::line_of_fire(muzzle, aim, Some(&self.world_trace), &bystanders).is_clear()
     }
 
@@ -48277,6 +48292,119 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             scene.debug_messages().last().map(String::as_str),
             Some(scene.strings.get("gf_no_ent_4_hack")),
+        );
+    }
+
+    /// ⭐ KDR-27 ≙ шаг 2 `sub_5B9540` (`0x5B963D..0x5B9714`): правило «сквозь кого МОЖНО
+    /// стрелять». Сторона стрелка `4` (отряд игрока) — тела на линии не проверяются ВООБЩЕ
+    /// (`[ДИЗ 0x5B9642 cmp eax,4; 0x5B9645 je]` — прыжок мимо луча); любой другой стрелок —
+    /// широкий луч `sub_51FFD0` по телам: никого не задел или задетый ВРАЖДЕБЕН стрелку
+    /// (`sub_5767A0`) — можно; задетый не враждебен — нельзя. Тела стоят высоко над землёй
+    /// (`z + 50`), чтобы мерить только правило, а не геометрию уровня.
+    #[test]
+    fn a_player_shot_passes_through_bodies_on_the_line() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let shooter = scene
+            .bodies()
+            .find(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && placement.strength.is_some()
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a player body with people.txt stats");
+        // Второго бойца отряда на h_house нет — «своим» становится гражданский (замена команды,
+        // тот же приём, что `entities.set_team` в соседних тестах, но по строке `team`, которую
+        // читает `hostile_between`).
+        let blocker = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != shooter
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Civilian)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a civilian");
+        scene.body_mut(blocker).team = squad::PLAYER_TEAM.to_owned();
+        let target = scene
+            .bodies()
+            .find(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && placement.health.is_some()
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places an enemy with an HP pool");
+        let at = scene.body(shooter).position;
+        let sky = at[2] + 50.0;
+        scene.body_mut(shooter).position = [at[0], at[1], sky];
+        scene.body_mut(blocker).position = [at[0] + 3.0, at[1], sky];
+        scene.body_mut(target).position = [at[0] + 6.0, at[1], sky];
+        scene.body_mut(shooter).current_mp = Some(100);
+        assert!(
+            scene.fire_between(shooter, target),
+            "сторона 4: тело на линии не отказывает выстрелу (шаг 2 sub_5B9540 пропущен целиком)"
+        );
+    }
+
+    /// ⭐ KDR-27, вторая половина правила: НЕ-игрок сквозь ВРАЖДЕБНОГО тела стреляет свободно
+    /// (`sub_5767A0` ответил «враг»), а сквозь СВОЕГО / НЕЙТРАЛА — отказ.
+    #[test]
+    fn an_ai_shot_through_a_hostile_body_is_allowed_and_through_a_friend_is_not() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let shooter = scene
+            .bodies()
+            .find(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+                    && placement.strength.is_some()
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places an enemy with stats");
+        let hostile_blocker = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != shooter && turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a player body");
+        // Целью «игрока» делаем гражданского той же заменой команды: на h_house игрок один.
+        let target = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != shooter
+                    && number != hostile_blocker
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Civilian)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a civilian as the target");
+        scene.body_mut(target).team = squad::PLAYER_TEAM.to_owned();
+        let friendly_blocker = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != shooter && turn::side_of_team(&placement.team) == Some(turn::Side::Enemy)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a second enemy");
+        let at = scene.body(shooter).position;
+        let sky = at[2] + 50.0;
+        scene.body_mut(shooter).position = [at[0], at[1], sky];
+        scene.body_mut(target).position = [at[0] + 6.0, at[1], sky];
+        scene.body_mut(shooter).current_mp = Some(100);
+
+        // Враждебное тело на линии (игрок для врага) — выстрелу не мешает.
+        scene.body_mut(hostile_blocker).position = [at[0] + 3.0, at[1], sky];
+        assert!(
+            scene.ai_can_fire(shooter, target),
+            "враждебный задетый не отказывает: sub_5767A0 ответил «враг»"
+        );
+
+        // Своё тело на линии — отказ, стрелять нельзя.
+        scene.body_mut(hostile_blocker).position = [at[0] - 9.0, at[1], sky];
+        scene.body_mut(friendly_blocker).position = [at[0] + 3.0, at[1], sky];
+        assert!(
+            !scene.ai_can_fire(shooter, target),
+            "невраждебный задетый отказывает выстрел не-игрока"
         );
     }
 
