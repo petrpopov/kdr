@@ -97,16 +97,18 @@ static void out(const char *fmt, ...) {
     }
 }
 
+static HWND g_hwnd_main = NULL;
+
 static void set_status(const char *fmt, ...) {
-    static HWND hwnd_status = NULL;
-    if (!hwnd_status) hwnd_status = FindWindowA("KdrTrainerClass", NULL);
-    if (!hwnd_status) return;
-    char buf[512];
+    if (!g_hwnd_main) return;
+    char utf8[512];
+    wchar_t wide[512];
     va_list ap;
     va_start(ap, fmt);
-    _vsnprintf(buf, sizeof buf - 1, fmt, ap);
+    _vsnprintf(utf8, sizeof utf8 - 1, fmt, ap);
     va_end(ap);
-    SetDlgItemTextA(hwnd_status, IDC_STATUS, buf);
+    MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, 512);
+    SetDlgItemTextW(g_hwnd_main, IDC_STATUS, wide);
 }
 
 /* ------------------------------------------------------------------ память -- */
@@ -447,25 +449,29 @@ static int cmd_file_poll(void) {
 }
 
 /* ------------------------------------------------------------------- GUI -- */
+/* Все тексты окна — через широкие (W) функции: русские строки заданы в UTF-8
+ * (исходник) и конвертятся в UTF-16 явно; ANSI-варианты рисовали кракозябры,
+ * потому что ждали CP1251. */
 
-static const char WND_CLASS[] = "KdrTrainerClass";
+static const wchar_t WND_CLASS[] = L"KdrTrainerClass";
 
-static void make_button(HWND parent, int id, const char *text, int x, int y, int w, int h) {
-    CreateWindowExA(0, "BUTTON", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+static void make_button(HWND parent, int id, const wchar_t *text, int x, int y, int w, int h) {
+    CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                     x, y, w, h, parent, (HMENU)(ULONG_PTR)id, NULL, NULL);
 }
 
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CREATE: {
-            make_button(hwnd, IDC_HP,    "A: 999 здоровья", 10, 10, 150, 32);
-            make_button(hwnd, IDC_MP,    "O: 999 очков",   170, 10, 150, 32);
-            make_button(hwnd, IDC_SQUAD, "P: отряд (лог)",  10, 48, 150, 32);
-            make_button(hwnd, IDC_ALL,   "L: все (лог)",   170, 48, 150, 32);
-            make_button(hwnd, IDC_QUIT,  "K: выход",       10, 86, 150, 32);
-            make_button(hwnd, IDC_WATCH, "W: слежение",    170, 86, 150, 32);
-            CreateWindowExA(0, "STATIC",
-                "waiting for kdgame.exe ...",
+            g_hwnd_main = hwnd;
+            make_button(hwnd, IDC_HP,    L"A: 999 здоровья", 10, 10, 150, 32);
+            make_button(hwnd, IDC_MP,    L"O: 999 очков",   170, 10, 150, 32);
+            make_button(hwnd, IDC_SQUAD, L"P: отряд (лог)",  10, 48, 150, 32);
+            make_button(hwnd, IDC_ALL,   L"L: все (лог)",   170, 48, 150, 32);
+            make_button(hwnd, IDC_QUIT,  L"K: выход",       10, 86, 150, 32);
+            make_button(hwnd, IDC_WATCH, L"W: слежение",    170, 86, 150, 32);
+            CreateWindowExW(0, L"STATIC",
+                L"жду kdgame.exe ...",
                 WS_CHILD | WS_VISIBLE, 10, 128, 310, 40, hwnd,
                 (HMENU)(ULONG_PTR)IDC_STATUS, NULL, NULL);
             SetTimer(hwnd, TIMER_TICK, 200, NULL);
@@ -541,7 +547,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostQuitMessage(0);
             return 0;
         default:
-            return DefWindowProcA(hwnd, msg, wp, lp);
+            return DefWindowProcW(hwnd, msg, wp, lp);
     }
 }
 
@@ -551,17 +557,17 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show) {
     out("\nkdr_trainer v5: start\n");
     g_cmd_sock = cmd_socket_init();
 
-    WNDCLASSA wc;
+    WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     wc.lpszClassName = WND_CLASS;
-    RegisterClassA(&wc);
+    RegisterClassW(&wc);
 
-    HWND hwnd = CreateWindowExA(0, WND_CLASS,
-        "kdr_trainer — читы оригинала (Alt+A/Alt+O в окне игры)",
+    HWND hwnd = CreateWindowExW(0, WND_CLASS,
+        L"kdr_trainer — читы оригинала (Alt+A/Alt+O в окне игры)",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 336 + 2 * GetSystemMetrics(SM_CXDLGFRAME),
         210 + GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYDLGFRAME),
@@ -570,9 +576,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show) {
     UpdateWindow(hwnd);
 
     MSG msg;
-    while (GetMessageA(&msg, NULL, 0, 0) > 0) {
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);
-        DispatchMessageA(&msg);
+        DispatchMessageW(&msg);
     }
 
     if (g_proc) CloseHandle(g_proc);
