@@ -7370,6 +7370,12 @@ impl GameScene {
                 })
                 .map(|(number, _)| number)
         })?;
+        // ⭐ KDR-144 (живой прогон car2.log: «Space сфокусировался на том месте, где я посадил
+        // хакера в трамвай, а не на трамвае»): сидящего камера показывает через его НОСИТЕЛЯ —
+        // «где сидящий» у оригинала решается запросом носителя (разведка
+        // `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §2), и фокус вслед за
+        // кольцом выделения ([`Self::selection_ring_sprites`]) едет с машиной.
+        let index = self.carrier_of(index).unwrap_or(index);
         self.entity_world_position(index)
     }
 
@@ -7599,7 +7605,7 @@ impl GameScene {
                     (-2, 0), (-1, -1), (-1, -2), (0, -2), (1, -2), (2, -1),
                 ],
             ];
-            let parity = (fy & 1) as usize;
+            let parity = fy & 1;
             let k = |index: i32| ((index + 12) % 12) as usize;
             let dir2 = 2 * dir as i32;
             [
@@ -7708,30 +7714,44 @@ impl GameScene {
     /// Правила оригинала: оккупант-техника — СТОП (не давится); самодвижущаяся машина (робот,
     /// `[VehicleInfo+0x34]==1`, `sub_517300`) — не давит вовсе; машина игрока давит только
     /// врагов (`sub_576A80`; нейтралы — СТОП); гибель — `sub_518BC0(жертва, МАШИНА)`
-    /// `[ДИЗ 0x5BF715..0x5BF71F]`: гарантированное выбытие БЕЗ урона, ОЗ не читаются, движение
-    /// продолжается. Убийца — сама машина (зачёт `on_kill`).
+    /// `[ДИЗ 0x5BF715..0x5BF71F]`: гарантированное выбытие БЕЗ урона, ОЗ не читаются.
+    /// Отвечает `true`, когда движение должно ОСТАНОВИТЬСЯ («доехал и встал» перед не-давимым).
     ///
     /// Порт зовёт это на каждой ВОШЕДШЕЙ клетке, по всем клеткам габарита новой позиции
     /// (стопа путевой точки); пеший и `tiny`-робот сюда не попадают (`footprint_rings == 0`).
-    fn crush_enemies_under(&mut self, walker: usize, centre_hex: usize) {
+    fn crush_enemies_under(&mut self, walker: usize, centre_hex: usize) -> bool {
         let Some(placement) = self.try_body(walker) else {
-            return;
+            return false;
         };
         if placement.footprint_rings == 0 || placement.is_robot {
-            return;
+            return false;
         }
         let Some(grid) = self.grid.clone() else {
-            return;
+            return false;
         };
         let mut hull = placement.clone();
         hull.hex = centre_hex;
-        let victims: Vec<usize> = Self::footprint_hexes(&grid, &hull)
+        let under: Vec<usize> = Self::footprint_hexes(&grid, &hull)
             .into_iter()
             .filter_map(|hex| self.occupancy_by_hex().get(hex).copied().flatten())
             .map(|occupant| occupant as usize)
-            .filter(|&victim| victim != walker && self.hostile_between(walker, victim))
+            .filter(|&occupant| occupant != walker)
             .collect();
-        for victim in victims {
+        let mut halt = false;
+        for victim in under {
+            // Техника не давится ВООБЩЕ — стоп (какая бы сторона ни была).
+            if self
+                .try_body(victim)
+                .is_some_and(|victim| victim.section == Section::Vehicles)
+            {
+                halt = true;
+                continue;
+            }
+            if !self.hostile_between(walker, victim) {
+                // Мирный/свой под стопой — не давится, машина останавливается.
+                halt = true;
+                continue;
+            }
             eprintln!(
                 "kdr level {}: body #{walker} runs over hostile #{victim} around hex \
                  {centre_hex} -- crushed, guaranteed (PassDrv sub_5BF570)",
@@ -7739,6 +7759,7 @@ impl GameScene {
             );
             self.retire_dead_body(victim, true, Some(walker));
         }
+        halt
     }
 
     /// M10: every grid cell `placement` occupies right now — its own hex plus
@@ -15223,8 +15244,10 @@ impl GameScene {
             }
         }
         if !arrived {
-            // ⭐ KDR-144 «давить врагов»: на каждой ВОШЕДШЕЙ клетке носитель проверяет, не стоит
-            // ли на ней враждебное тело — проезд корпуса убивает (см. [`Self::crush_enemies_under`]).
+            // ⭐ KDR-144 «давить врагов» / «доехал и встал»: на каждой ВОШЕДШЕЙ клетке носитель
+            // проверяет клетки стопы ([`Self::crush_enemies_under`] ≙ PassDrv): враги гибнут,
+            // не-давимое тело (мирный/техника) под стопой останавливает машину — маршрут
+            // обрывается тем же финишем, что и обнаружение врага.
             if let Some(active) = self.active_movement.as_ref() {
                 let crossed = active.body.hexes_traveled();
                 if crossed != active.gated_hexes {
@@ -15233,7 +15256,17 @@ impl GameScene {
                         .body
                         .reached_hex()
                         .unwrap_or_else(|| self.body(walker).hex);
-                    self.crush_enemies_under(walker, live_hex);
+                    let position = active.body.position();
+                    let facing = active.body.facing();
+                    if self.crush_enemies_under(walker, live_hex) {
+                        eprintln!(
+                            "kdr level {}: body #{walker}: a non-crushable body is under the \
+                             hull at hex {live_hex} -- halting, \"доехал и встал\" (PassDrv)",
+                            self.level_name
+                        );
+                        self.halt_walk_at_hex(walker, live_hex, position, facing);
+                        return;
+                    }
                 }
             }
             // ⭐ KDR-83: the walk goes on -- but the chain's slot-2 question is asked once per
@@ -15695,6 +15728,15 @@ impl GameScene {
         }
         // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой
         // режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
+        self.halt_walk_at_hex(walker, hex, final_position, final_facing);
+    }
+
+    /// ⭐ KDR-144 «доехал и встал» перед не-давимым телом: общий хвост обрыва ходьбы —
+    /// тот же финиш, что у [`Self::interrupt_walk_at_hex`], без чужих сообщений. `PassDrv`
+    /// (`sub_5BF570`) отвечает «нельзя» — активность завершается штатно, тело остаётся там,
+    /// где его застал отказ.
+    fn halt_walk_at_hex(&mut self, walker: usize, hex: usize, position: Vec3, facing: f32) {
+        let final_position = position.to_array();
         self.note_trace(
             "walk_end",
             Some(walker),
@@ -15706,12 +15748,12 @@ impl GameScene {
         );
         self.just_stopped_movement = Some(walker);
         if let Some(placement) = self.try_body_mut(walker) {
-            placement.position = final_position.to_array();
+            placement.position = final_position;
             placement.hex = hex;
         }
         // ⭐ KDR-144: прерванная ходьба носителя — пассажиры остаются там, где он встал.
-        self.carry_riders_to(walker, Some(hex), final_position);
-        self.set_body_facing(walker, final_facing);
+        self.carry_riders_to(walker, Some(hex), position);
+        self.set_body_facing(walker, facing);
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
         self.refresh_combat_mode();
@@ -15736,6 +15778,42 @@ impl GameScene {
         {
             let pending = self.pending_shipment.take().expect("checked above");
             self.finish_shipment_approach(pending);
+        }
+        // ⭐ KDR-85: то же место для вскрытия объекта: `sub_56AE20` состояние `2` -> слот 2
+        // `sub_567E20` (`Self::finish_object_use`). Снимается всегда, дошёл боец или нет, --
+        // один клик даёт ровно одну попытку.
+        if self
+            .pending_object_use
+            .as_ref()
+            .is_some_and(|pending| pending.actor == walker)
+        {
+            let pending = self.pending_object_use.take().expect("checked above");
+            let (landed, storebox_opened) = self.finish_object_use(pending.clone());
+            if storebox_opened {
+                self.open_storebox_window(&pending.name);
+            }
+            if !landed {
+                eprintln!(
+                    "kdr level {}: the object use at hex {} did not land -- the actor never \
+                     reached the goal, slot 2 (sub_567E20) never ran, nothing opens",
+                    self.level_name, pending.goal_hex
+                );
+            }
+        }
+        // ⭐ KDR-117: то же место для полки трупа: снятие всегда, тихая отмена при недоходе.
+        if self
+            .pending_corpse_use
+            .as_ref()
+            .is_some_and(|pending| pending.actor == walker)
+        {
+            let pending = self.pending_corpse_use.take().expect("checked above");
+            if self.try_body(pending.actor).map(|body| body.hex) != Some(pending.goal_hex) {
+                eprintln!(
+                    "kdr level {}: walk to the corpse shelf at hex {} interrupted -- the shelf \
+                     never opens (one click, one attempt)",
+                    self.level_name, pending.goal_hex
+                );
+            }
         }
     }
 
@@ -57648,6 +57726,93 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             scene.is_gone(victim),
             "задавленный враг обязан погибнуть (проезд корпуса)"
+        );
+    }
+
+    /// ⭐ KDR-144 (живой прогон car2.log: «проехал сквозь бездельника и контроллера — умер
+    /// только контроллер»): НЕ-давимое тело под стопой корпуса ОСТАНАВЛИВАЕТ машину
+    /// (`PassDrv`: «нейтралы — не давятся, остановится»), а не пропускается под колёса сбоку
+    /// от полосы. Мирный под габаритом — машина встала, он жив.
+    #[test]
+    fn a_non_hostile_under_the_hull_halts_the_vehicle_alive() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        scene
+            .entities
+            .set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let jeep_hex = scene.body(jeep).hex;
+        let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
+        let found = (0..6).find_map(|dir| {
+            let step1 = crate::logic::hex::neighbour(jx, jy, dir)
+                .and_then(|(x, y)| grid.index(x, y))?;
+            if scene.debug_occupant_of_hex(step1).is_some() {
+                return None;
+            }
+            let step2 = crate::logic::hex::neighbour(jx, jy, (dir + 1) % 6)
+                .and_then(|(x, y)| grid.index(x, y))?;
+            if scene.debug_occupant_of_hex(step2).is_some() {
+                return None;
+            }
+            Some((step1, step2))
+        });
+        let Some((step1, step2)) = found else {
+            eprintln!("skip: no free two-step corridor around the jeep on this map seed");
+            return;
+        };
+        // МИРНЫЙ пешеход на второй клетке коридора.
+        let bystander = a_player_mechanic(&mut scene, step2);
+
+        assert!(
+            scene.start_move_along(jeep, &[step1, step2], activity::MASK_MOVE),
+            "джип обязан поехать"
+        );
+        for _ in 0..600 {
+            scene.advance_active_movement(16.0 / 1000.0);
+            if scene.active_movement.is_none() {
+                break;
+            }
+        }
+        assert!(
+            scene.active_movement.is_none(),
+            "движение обязано закончиться"
+        );
+        assert!(
+            !scene.is_gone(bystander),
+            "мирный под стопой жив — техника давит только врагов"
+        );
+        assert_ne!(
+            scene.body(jeep).hex,
+            step2,
+            "машина обязана ОСТАНОВИТЬСЯ, не доехав до клетки мирного"
+        );
+    }
+
+    /// ⭐ KDR-144 (живой прогон car2.log: «Space сфокусировался на том месте, где я посадил
+    /// хакера в трамвай, а не на трамвае»): фокус камеры по выделенному СИДЯЩЕМУ — позиция
+    /// НОСИТЕЛЯ, как и кольцо выделения.
+    #[test]
+    fn space_focuses_the_seated_body_through_his_carrier() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        scene.debug_select(moru);
+
+        let focus = scene
+            .focus_subject_position()
+            .expect("фокус выделенного обязан отвечать");
+        let jeep_xy = [scene.body(jeep).position[0], scene.body(jeep).position[1]];
+        let distance = ((focus[0] - jeep_xy[0]).powi(2) + (focus[1] - jeep_xy[1]).powi(2)).sqrt();
+        assert!(
+            distance < 1.5,
+            "Space обязан наводить камеру на трамвай/машину ({distance:.2} от носителя), \
+             а не на точку посадки"
         );
     }
 
