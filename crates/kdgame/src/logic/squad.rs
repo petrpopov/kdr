@@ -89,6 +89,21 @@ pub fn side_of(team: &str) -> TargetSide {
     }
 }
 
+/// ⭐ KDR-144 (живой прогон 09.09 вечер-4): та же грубая сторона, но по СЛОВУ записи
+/// (`sub_516670` = `byte [entity+8]`) — той, которую правят посадка (`sub_515A30`/`sub_518F80`:
+/// ничейный носитель принимает сторону севшего) и приём в отряд. Строка [`side_of`] — второй
+/// хозяин, и у машины, принявшей сторону отряда, он остаётся «none»/«enemy»: селектор курсора,
+/// спрашивающий строку, не видел свою машину под курсором (seated-ветка `cmp eax,4` → Select
+/// не срабатывал, клик по машине уходил в Landing).
+#[must_use]
+pub fn side_of_word(team_byte: u8) -> TargetSide {
+    if team_byte == crate::logic::registry::TEAM_PLAYER_SQUAD {
+        TargetSide::Player
+    } else {
+        TargetSide::Other
+    }
+}
+
 /// Everything about one squad member this port carries across a level transition. Deliberately
 /// smaller than [`PlacedCharacter`]: `section` is always [`Section::People`] (see [`Squad::form`]'s
 /// own doc for why), and `hex`/`position`/`facing_degrees`/`team`/`record` are all either

@@ -1674,6 +1674,10 @@ pub struct GameScene {
     /// подход, слот 2 (`sub_567DF0` → `ShipmentActivity`) ждёт прибытия.
     /// См. [`GameScene::board_at_cursor`].
     pending_shipment: Option<PendingShipment>,
+    /// ⭐ KDR-144: экипажи исчезнувших носителей, ждущие нового корпуса того же скриптового
+    /// переезда (`disappear`+`spawnz` одним актом) — [`RespawnCrew`]. Чистится в
+    /// [`GameScene::pump_campaign`] видимым выбросом, если новый корпус не пришёл.
+    respawn_crew: Vec<RespawnCrew>,
     /// ⭐ KDR-85: то же самое для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`)
     /// построил подход, слот 2 (`sub_567E20`) ждёт прибытия.
     /// См. [`GameScene::finish_object_use`].
@@ -1737,6 +1741,27 @@ struct PendingShipment {
     /// Клетка, записанная волной рядом с машиной ([`crate::logic::path::Blocker::from`] через
     /// [`GameScene::use_approach_goal`]) — на неё строился маршрут подхода.
     goal_hex: usize,
+}
+
+/// ⭐ KDR-144 (живой прогон 09.09 вечер-4: «трамвай уехал и просто высадил хакера на том месте,
+/// где он садился»): экипаж ИСЧЕЗНУВШЕГО носителя, ждущий нового корпуса.
+///
+/// Трамвай china_town «ездит» телепортом акта `_bus_turn.act`: `disappear(city_bus_02) &
+/// spawnz(city_bus_02a)` одним триггером. Оригинал бросает экипаж «в никуда» (разведка
+/// `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §1), владелец ждёт ЕЗДУ — порт
+/// переносит пассажиров в ТОТ НОВЫЙ корпус, что появляется в этом же прогоне скриптовой очереди
+/// (FIFO: порядок `disappear`-ов совпадает с порядком `spawnz`-ов в акте). Фигуры при переносе
+/// остаются запаркованными — боец «едет» невидимым, как едущий в машине. Если нового корпуса в
+/// этом прогоне не случилось (трамвай исчез окончательно, `china_train_01_move_3`), остаток
+/// выбрасывается видимо на клетки вокруг СТАРОГО места носителя — путь гибели `sub_5824F0`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RespawnCrew {
+    /// Где стоял исчезнувший носитель — точка выброса, если новый не придёт.
+    hex: usize,
+    /// Его габаритные кольца — для [`crate::logic::carrier::drop_cells`].
+    rings: usize,
+    /// Пассажиры, снятые с носителя «в пути» (фигуры запаркованы).
+    passengers: Vec<usize>,
 }
 
 /// ⭐ **E2** (была `PendingTrade`, только про прилавок): отложенное «использовать» — кто к кому
@@ -5037,6 +5062,7 @@ impl GameScene {
             pending_use: None,
             pending_hack: None,
             pending_shipment: None,
+            respawn_crew: Vec::new(),
             pending_object_use: None,
             // ⭐ KDR-117: полки трупа и подхода к нему до первого клика нет — то же
             // состояние «окно открывать не о чем», что у `trade_with` выше.
@@ -7759,6 +7785,41 @@ impl GameScene {
             .into_iter()
             .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
             .collect();
+        // ⭐ KDR-144 (живой прогон 09.09 вечер-4: «вокруг машины с выделенным персонажем должен
+        // быть круг активных точек, куда он может высадиться»): у ВЫДЕЛЕННОГО СИДЯЩЕГО нет
+        // диапазона ходьбы — его «фронт» это круг клеток высадки вокруг НОСИТЕЛЯ
+        // ([`crate::logic::carrier::drop_cells`], тот же список, что выбирает клетку клика
+        // [`Self::alight_at_cursor`]). Волна от его собственной клетки не строится вовсе: клетка
+        // сидящего — точка посадки, давно не его. Поведение оригинала для этого случая не
+        // разведано — сделано по просьбе владельца, расхождение в KNOWN_DIVERGENCES.
+        if let Some(selected) = self.selected.filter(|&index| self.carrier_of(index).is_some()) {
+            let Some(carrier) = self.carrier_of(selected) else {
+                return GridOverlayLayers::default();
+            };
+            let Some(placement) = self.try_body(carrier) else {
+                return GridOverlayLayers::default();
+            };
+            let occupied: Vec<bool> = self
+                .occupancy_by_hex()
+                .iter()
+                .map(Option::is_some)
+                .collect();
+            let landing = carrier::drop_cells(
+                grid,
+                &occupied,
+                placement.hex,
+                placement.footprint_rings,
+            )
+            .into_iter()
+            .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
+            .collect();
+            return GridOverlayLayers {
+                path: if self.marks_path { walking_path } else { Vec::new() },
+                front: if self.marks_wave_front { landing } else { Vec::new() },
+                joint: Self::joint_hexes(grid),
+                land: Vec::new(),
+            };
+        }
         let Some(sealed) = self.sealed_grid.as_ref() else {
             return GridOverlayLayers::default();
         };
@@ -8188,10 +8249,22 @@ impl GameScene {
                 // оригинала наведение на чужую (не свою, не враждебную) сущность даёт
                 // ровно `UseCursorMgr` (`0x573570`: `4*(side==4)+1`), и труп — та же
                 // развилка. Никакой отдельной «трупной» ветки курсору не нужно.
-                let side = self
-                    .try_body(index)
-                    .map(|placement| squad::side_of(&placement.team))
-                    .unwrap_or(TargetSide::Other);
+                // ⭐ KDR-144 (живой прогон 09.09 вечер-4: «даже по самой машине кликнуть — её не
+                // получается выделить, просто высаживается»): сторона цели — из СЛОВА записи
+                // (`sub_516670` = `byte [entity+8]`), не из строки расстановки. Носитель при
+                // посадке принимает сторону пассажира СЛОВОМ (`sub_515A30`/`sub_518F80`), строка
+                // остаётся «none»/«enemy» — и seated-ветка селектора (`cmp eax,4` → Select) не
+                // видела свою машину: любой клик по ней уходил в Landing. Тот же второй хозяин
+                // стороны, что уже чинился в [`Self::try_select`] и
+                // [`Self::hidden_movement_candidate`]. Труп без записи (`entry` нет) идёт
+                // прежней строкой — слова у него нет.
+                let side = match self.entities.entry(index) {
+                    Some(entry) => squad::side_of_word(entry.word().team()),
+                    None => self
+                        .try_body(index)
+                        .map(|placement| squad::side_of(&placement.team))
+                        .unwrap_or(TargetSide::Other),
+                };
                 CursorTarget::Entity(EntityTarget {
                     is_selected,
                     side,
@@ -14325,11 +14398,12 @@ impl GameScene {
                 distance(a).total_cmp(&distance(b))
             })
         };
-        let target = cursor_hex
-            .filter(|hex| !occupied.get(*hex).copied().unwrap_or(true))
-            .or_else(|| {
-                nearest_to_cursor(&carrier::drop_cells(grid, &occupied, carrier_hex, rings))
-            });
+        // ⭐ KDR-144 (живой прогон 09.09 вечер-4: «высаживается в любом месте карты, даже на
+        // другом конце»): клетка выхода — ТОЛЬКО из круга клеток вокруг габарита НОСИТЕЛЯ
+        // (`carrier::drop_cells`, тот же список, что у `sub_598770`/`sub_55C0D0`). Прежняя
+        // «клетка курсора, если она свободна» отпускала бойца на любой свободный хекс карты —
+        // курсор при `Landing` всего лишь ВЫБИРАЕТ ближайшую клетку круга, а не назначает свою.
+        let target = nearest_to_cursor(&carrier::drop_cells(grid, &occupied, carrier_hex, rings));
         let Some(cell) = target else {
             eprintln!(
                 "kdr level {}: no free drop cell around vehicle #{carrier} for body \
@@ -18198,6 +18272,44 @@ impl GameScene {
             // inside the same `with`.
             self.poll_journal(campaign);
         });
+        // ⭐ KDR-144: прогон скриптовой очереди кончился, а чей-то экипаж так и НЕ был подобран
+        // новым корпусом (носитель исчез без `spawnz`-продолжения — финал маршрута трамвая
+        // `china_train_01_move_3`). Выбрасываем остаток видимо на клетки вокруг СТАРОГО места
+        // носителя — путь гибели `sub_5824F0` (`[ДИЗ 0x582666]` показать фигуру + `sub_598770`
+        // на свободные клетки), тот же, что и до заведения [`Self::respawn_crew`].
+        self.drop_stranded_respawn_crews();
+    }
+
+    /// ⭐ KDR-144: фолбэк ожидания пересадки — см. [`GameScene::pump_campaign`] и [`RespawnCrew`].
+    fn drop_stranded_respawn_crews(&mut self) {
+        if self.respawn_crew.is_empty() {
+            return;
+        }
+        let stranded = std::mem::take(&mut self.respawn_crew);
+        for crew in stranded {
+            let occupied: Vec<bool> = self
+                .occupancy_by_hex()
+                .iter()
+                .map(Option::is_some)
+                .collect();
+            let mut cells = self
+                .grid
+                .as_ref()
+                .map(|grid| carrier::drop_cells(grid, &occupied, crew.hex, crew.rings))
+                .unwrap_or_default();
+            for passenger in crew.passengers {
+                self.unpark_figure(passenger);
+                if let Some(&cell) = cells.first() {
+                    self.place_body_on_hex(passenger, cell);
+                    cells.remove(0);
+                }
+                eprintln!(
+                    "kdr level {}: passenger #{passenger} of a vanished carrier dropped visible \
+                     beside hex {} -- no respawned hull picked them up",
+                    self.level_name, crew.hex
+                );
+            }
+        }
     }
 
     /// ⭐ **KDR-81** ≙ the head of `GameFormImp::Do` (`sub_569F30`, vtable `0x693868` slot 2): every
@@ -18750,11 +18862,21 @@ impl GameScene {
         let Some(origin) = self.entity_world_position(ring_owner) else {
             return Vec::new();
         };
+        // ⭐ KDR-144 (живой прогон 09.09 вечер-4: «кружочки вокруг машины не появляются»):
+        // `SetEffect` (слот 24, `sub_449A90`) меряет кольцо по САМОЙ сущности —
+        // `max(0.5, 0.4·габарит)`, а не по строке таблицы (там `Radius=0.5` — человеческий
+        // минимум). Кольцо табличного радиуса у `large`/`huge`-корпуса пряталось ВНУТРИ машины и
+        // было невидимо. Габарит порта — диаметр footprint'а в гексах (`2·rings+1`, гекс = 1.0):
+        // пешеход 1 → 0.5 (пол!), `small`-техника 3 → 1.2, `large`/`huge` 5 → 2.0.
+        let extent = self
+            .try_body(ring_owner)
+            .map_or(1.0, |placement| (2 * placement.footprint_rings + 1) as f32);
+        let ring_radius = (0.4 * extent).max(0.5);
         self.effect_table
             .effects(effects::SMALL_SELECTION)
             .iter()
             .filter_map(|def| {
-                let system = crate::level::particles::ParticleSystem::from_def(
+                let mut system = crate::level::particles::ParticleSystem::from_def(
                     def,
                     origin,
                     // Density deliberately `1.0`: the ring is an interface marker, and the
@@ -18763,6 +18885,9 @@ impl GameScene {
                     0,
                     self.clock_seconds,
                 )?;
+                if let crate::level::particles::ParticleSystem::Selection(ring) = &mut system {
+                    ring.set_radius(ring_radius);
+                }
                 Some((def.material.clone(), system.sprites(self.clock_seconds)))
             })
             .filter(|(_, sprites)| !sprites.is_empty())
@@ -28215,6 +28340,17 @@ impl GameScene {
             return 0;
         };
         let occupied = self.live_occupancy(grid);
+        // ⭐ KDR-144: номера корпусов техники ДО спавна — чтобы после `seat_bodies` опознать
+        // ИМЕННО новый корпус для подбора ждущего экипажа исчезнувшего носителя.
+        let vehicles_before: Vec<usize> = self
+            .entities
+            .walk(
+                registry::KIND_VEHICLE,
+                registry::ANY_TEAM,
+                registry::ANY_PLACE,
+            )
+            .map(|(number, _)| number)
+            .collect();
         // ⭐ 2026-08-21: жребий берётся из ТОГО ЖЕ генератора, что и всё остальное — у движка он
         // один на процесс (`dword_702B40`/`dword_702B44`, `crate::logic::rng`), и отдельного
         // «зерна на проход» у скриптовой расстановки не существует. Прежняя запись выводила зерно
@@ -28339,6 +28475,47 @@ impl GameScene {
         }
         // The bodies are on the map; the picture catches up on the next frame.
         self.gpu = None;
+        // ⭐ KDR-144 (живой прогон 09.09 вечер-4): если этим же скриптовым прогоном «уехал»
+        // носитель (`disappear` положил его экипаж в [`Self::respawn_crew`]), первый
+        // заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров — трамвай телепортируется
+        // `disappear(city_bus_02) & spawnz(city_bus_02a)`, и боец «едет» с ним: фигуры остаются
+        // запаркованными, выделение и HUD не меняются. FIFO: порядок `spawnz`-ов в акте совпадает
+        // с порядком `disappear`-ов.
+        if !self.respawn_crew.is_empty() {
+            let new_hull = self
+                .entities
+                .walk(
+                    registry::KIND_VEHICLE,
+                    registry::ANY_TEAM,
+                    registry::ANY_PLACE,
+                )
+                .map(|(number, _)| number)
+                .find(|number| !vehicles_before.contains(number));
+            if let Some(hull) = new_hull {
+                if let Some(waiting) = self.respawn_crew.first().cloned() {
+                    let boarded = waiting.passengers.len();
+                    let mut missed = Vec::new();
+                    for &passenger in &waiting.passengers {
+                        if self.try_body(passenger).is_some() && self.board_carrier(hull, passenger)
+                        {
+                            continue;
+                        }
+                        missed.push(passenger);
+                    }
+                    if missed.is_empty() {
+                        self.respawn_crew.remove(0);
+                    } else {
+                        self.respawn_crew[0].passengers = missed;
+                    }
+                    eprintln!(
+                        "kdr level {}: respawned hull #{hull} picked up {boarded} waiting \
+                         passenger(s) of a vanished carrier ({} still waiting)",
+                        self.level_name,
+                        self.respawn_crew.iter().map(|crew| crew.passengers.len()).sum::<usize>()
+                    );
+                }
+            }
+        }
         eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
         // ⭐ Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
         self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));
@@ -28436,22 +28613,47 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // (`sub_50B960`): шаг делается ПОСЛЕ того, как текущий слот обнулён. Реестр между шагами
         // никем не занят — это и есть то свойство, ради которого курсор сделан значением, и
         // второго прохода со списком приговорённых оно не требует.
-        // ⭐ KDR-144 (глазной прогон 09.09, пункты 2.2–2.4): у ИСЧЕЗАЮЩЕГО носителя экипаж не
-        // может остаться «в никуда». У оригинала ровно так и происходит — `sub_5C6960` удаляет
-        // машину молча, поле «носитель» пассажиров висит на удалённой сущности, а фигуры остаются
-        // скрытыми навсегда (разведка `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md`
-        // §1: `sub_598770` имеет единственного caller'а — BusNode, писателей `HumanContext+0x118`
-        // три, и исчезновение среди них нет). Порт переиспользует НОМЕРА (`sub_51F590` обнуляет
-        // слот, и новый `spawnz` получает его же), поэтому «в никуда» оставило бы пассажира
-        // навсегда запаркованным на мёртвом номере: живой прогон показал, как его фигурка после
-        // телепорта трамвая (`_bus_turn.act` делает `disappear`+`spawnz` каждые 2–4 хода)
-        // «бежала от точки посадки одними кружками выделения». Выбрасываем экипаж тем же путём,
-        // каким его выбрасывает гибель носителя (`sub_5824F0` → `[ДИЗ 0x582666]` показать фигуру
-        // + `sub_598770` на свободные клетки) — осознанное расхождение, см. KNOWN_DIVERGENCES.
+        // ⭐ KDR-144 (глазные прогоны 09.09): у ИСЧЕЗАЮЩЕГО носителя экипаж не выбрасывается
+        // немедленно. Трамвай china_town «ездит» телепортом `_bus_turn.act`
+        // (`disappear`+`spawnz` одним триггером), и живой прогон дважды показал, что владелец
+        // ждёт от «уехал» ЕЗДУ, а не высадку на месте посадки. Оригинал бросает экипаж «в
+        // никуда» (поле носителя висит на удалённой сущности, фигуры скрыты навсегда — разведка
+        // `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §1); порт держит пассажиров
+        // «в пути» ([`RespawnCrew`]): первый же `spawnz` техники в этом же прогоне скриптовой
+        // очереди забирает их в новый корпус (фигуры остаются запаркованными — боец едет), а
+        // если корпуса не будет, [`GameScene::pump_campaign`] выбросит остаток видимо на клетки
+        // вокруг СТАРОГО места — путь гибели носителя (`sub_5824F0` → `[ДИЗ 0x582666]`).
+        // Расхождение с оригиналом записано в KNOWN_DIVERGENCES.
         for &number in &bodies {
-            if self.crew_count_of(number) > 0 {
-                self.drop_all_passengers(number);
+            if self.crew_count_of(number) == 0 {
+                continue;
             }
+            let (hex, rings) = {
+                let placement = self.body(number);
+                (placement.hex, placement.footprint_rings)
+            };
+            let passengers: Vec<usize> = self
+                .entities
+                .walk(
+                    registry::KIND_PEOPLE,
+                    registry::ANY_TEAM,
+                    registry::PLACE_IN_CARRIER,
+                )
+                .filter(|(_, entry)| entry.payload().carrier() == Some(number))
+                .map(|(passenger, _)| passenger)
+                .collect();
+            for &passenger in &passengers {
+                // Только поле+бит места: фигуры уже запаркованы посадкой, клетку никто не
+                // занимает, стратегия экипажа уходит вместе с записью носителя.
+                self.seat_passenger(passenger, None);
+            }
+            eprintln!(
+                "kdr level {}: disappear #{number} carries {} passenger(s) -- waiting for the \
+                 respawned hull (sub_5824F0's drop is the fallback, not the first move)",
+                self.level_name,
+                passengers.len()
+            );
+            self.respawn_crew.push(RespawnCrew { hex, rings, passengers });
         }
         // ⭐ `N2`: уходящие пассажиры слезают с носителей ДО удаления — [`Self::leave_any_carrier`].
         for &number in &bodies {
@@ -56595,16 +56797,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.selected, Some(vehicle));
     }
 
-    /// ⭐ KDR-144 (глазной прогон 09.09, пункты 2.2–2.4): `disappear` носителя с экипажем.
-    ///
-    /// У оригинала пассажиры остаются «в никуда»: `sub_5C6960` удаляет машину молча, поле
-    /// «носитель» висит на удалённой сущности, фигуры скрыты навсегда (разведка
-    /// `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §1). Порт (чей реестр
-    /// переиспользует номера) выбрасывает экипаж тем же путём, каким его выбрасывает гибель
-    /// носителя (`sub_5824F0` → `sub_598770`): фигура возвращается на карту, тело встаёт на
-    /// свободную клетку у места, где носитель стоял. Живой прогон до правки: трамвай уехал
-    /// телепортом (`_bus_turn.act`: `disappear`+`spawnz`), хакер остался запаркованным навсегда и
-    /// «бежал от точки посадки одними кружками выделения».
+    /// ⭐ KDR-144 (глазные прогоны 09.09): `disappear` носителя БЕЗ продолжения (`spawnz`) —
+    /// экипаж ждёт новый корпус один прогон скриптовой очереди, и, не дождавшись, выбрасывается
+    /// видимо на клетки вокруг места носителя ([`GameScene::drop_stranded_respawn_crews`] ≙ путь
+    /// гибели `sub_5824F0` → `sub_598770`). У оригинала пассажиры остаются «в никуда» (разведка
+    /// `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §1) — порт с переиспользованием
+    /// номеров себе этого позволить не может. Живой прогон до правки: трамвай уехал телепортом
+    /// (`_bus_turn.act`: `disappear`+`spawnz`), хакер остался запаркованным навсегда и «бежал от
+    /// точки посадки одними кружками выделения».
     #[test]
     fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
         let Some(mut scene) = china_town_for_vehicles() else {
@@ -56621,6 +56821,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         use crate::logic::pol::world::ScriptWorld as _;
         assert_eq!(scene.disappear("jeep"), 1, "jeep обязан уйти с уровня");
+        // Выброс — фолбэйком конца скриптового прогона: один кадр очереди.
+        tick_china_town(&mut scene, 1);
 
         assert_eq!(
             scene.debug_body_carrier(moru),
@@ -56643,6 +56845,227 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "пассажир выброшен у места исчезнувшего носителя ({jx},{jy}), а не у точки посадки: \
              встал на ({mx},{my})"
         );
+    }
+
+    /// ⭐ KDR-144 (живой прогон 09.09 вечер-4: «трамвай уехал и просто высадил хакера на том
+    /// месте, где он садился»): скриптовый ПЕРЕЕЗД носителя (`disappear`+`spawnz` одним прогоном,
+    /// как `_bus_turn.act` возит трамваи) УНОСИТ экипаж с собой — пассажиры ждут новый корпус
+    /// ([`RespawnCrew`]) и садятся в него же, оставаясь запаркованными: боец «едет».
+    /// Пара трамвая честная: `city_bus_02` → `city_bus_02a`, обе строки china_town с ПУСТОЙ фазой
+    /// (spawnz больше никого не пересоздаёт — jeep стоит фазой 0).
+    #[test]
+    fn a_respawned_carrier_picks_up_the_vanished_crew() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
+            vec![(
+                "bus.act".to_owned(),
+                b"strigger bus_spawn = context(china_town,0) : spawnz(city_bus_02).\n".to_vec(),
+            )],
+        ));
+        pin_level_rng("china_town");
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, "china_town")
+            .unwrap_or_else(|error| panic!("china_town must load: {error}"));
+        tick_china_town(&mut scene, 12);
+        crate::logic::squad::roster::reset();
+
+        let bus = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "city_bus_02")
+            .map(|(number, _)| number)
+            .expect("акт поставил трамвай city_bus_02");
+        let beside = a_free_cell_beside(&scene, bus, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(bus, moru));
+        assert_eq!(scene.drawn_body(moru), None, "фигура посаженного скрыта");
+
+        // Скриптовый переезд трамвая: исчез — появился, тем же прогоном (обойдем
+        // стриггер-очередь: оба глагола напрямую, как их исполняет один ParallelAct акта).
+        use crate::logic::pol::world::ScriptWorld as _;
+        assert_eq!(scene.disappear("city_bus_02"), 1);
+        assert_eq!(scene.spawn_by_sys_id("city_bus_02a"), 1, "наследник маршрута встал");
+        let heir = scene
+            .bodies()
+            .find(|(_, placement)| placement.sys_name == "city_bus_02a")
+            .map(|(number, _)| number)
+            .expect("spawnz поставил city_bus_02a");
+
+        assert_eq!(
+            scene.debug_body_carrier(moru),
+            Some(heir),
+            "пассажир уехал с носителем, а не высадился на месте посадки"
+        );
+        assert_eq!(
+            scene.debug_crew_count(heir),
+            1,
+            "новый корпус принял экипаж старого"
+        );
+        assert_eq!(
+            scene.drawn_body(moru),
+            None,
+            "фигура едет скрытой — как сидящий в машине"
+        );
+    }
+
+    /// ⭐ KDR-144 (живой прогон 09.09 вечер-4: «даже по самой машине кликнуть — не получается
+    /// выделить, просто высаживается»): сторона ЦЕЛИ курсора — СЛОВО записи. Носитель принял
+    /// сторону отряда словом при посадке; seated-ветка `sub_573360` (`cmp eax,4` → Select)
+    /// обязана видеть свою машину — клик по ней ВЫДЕЛЯЕТ машину, а не высаживает бойца.
+    #[test]
+    fn a_seated_body_selects_his_own_carrier_instead_of_landing() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        scene.debug_select(moru);
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_set_cursor_body(Some(jeep));
+
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(
+            manager,
+            CursorManager::Select,
+            "клик по своей машине обязан выделять её (сторона — из слова записи)"
+        );
+        scene.debug_tactical_click();
+        assert_eq!(
+            scene.debug_body_carrier(moru),
+            Some(jeep),
+            "клик по машине ВЫСАДИЛ бойца — это ветка Landing, ей тут не место"
+        );
+        assert_eq!(scene.selected, Some(jeep), "выделение не перешло на машину");
+    }
+
+    /// ⭐ KDR-144 (живой прогон 09.09 вечер-4: «высаживается в любом месте карты, даже на другом
+    /// конце»): клетка выхода — ТОЛЬКО из круга клеток вокруг габарита носителя. Клик на дальний
+    /// конец карты выбирает БЛИЖАЙШУЮ клетку круга, а не сам хекс под курсором.
+    #[test]
+    fn a_landing_click_lands_within_the_carriers_drop_ring_only() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        let jeep_hex = scene.body(jeep).hex;
+        let rings = scene.body(jeep).footprint_rings;
+
+        // Дальняя клетка: максимум евклидовой дистанции по координатам сетки.
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
+        let far = (0..grid.hexes.len())
+            .filter(|&hex| scene.debug_occupant_of_hex(hex).is_none())
+            .max_by_key(|&hex| {
+                let (x, y) = grid.coords(hex).unwrap_or((0, 0));
+                (x.abs_diff(jx), y.abs_diff(jy))
+            })
+            .expect("на карте есть свободная клетка");
+        let (fx, fy) = grid.coords(far).unwrap();
+        assert!(
+            (fx.abs_diff(jx) > rings + 2) || (fy.abs_diff(jy) > rings + 2),
+            "тесту нужна действительно дальняя клетка"
+        );
+
+        scene.debug_set_frame_size(1280, 720);
+        scene.debug_select(moru);
+        scene.debug_set_cursor_hex(Some(far));
+        let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+        assert_eq!(manager, CursorManager::Landing);
+        scene.debug_tactical_click();
+
+        assert_eq!(scene.debug_body_carrier(moru), None, "боец не вышел");
+        let (mx, my) = grid
+            .coords(scene.body(moru).hex)
+            .expect("клетка высадки валидна");
+        assert!(
+            (mx.abs_diff(jx) <= rings + 2) && (my.abs_diff(jy) <= rings + 2),
+            "вышел на ({mx},{my}) — вне круга высадки вокруг машины ({jx},{jy})"
+        );
+    }
+
+    /// ⭐ KDR-144 (живой прогон 09.09 вечер-4: «кружочки вокруг машины не появляются»): кольцо
+    /// носителя обязано выступать за корпус — `SetEffect` (слот 24 `sub_449A90`) меряет радиус по
+    /// САМОЙ сущности, `max(0.5, 0.4·габарит)`. Табличный `Radius=0.5` у `large`-корпуса прятал
+    /// кольцо внутри машины.
+    #[test]
+    fn the_carriers_selection_ring_clears_its_hull() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let rings = scene.body(jeep).footprint_rings;
+        assert!(rings >= 1, "jeep (large) обязан иметь габаритные кольца");
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        scene.debug_select(moru);
+
+        let groups = scene.debug_selection_ring_sprites();
+        let sprites: Vec<_> = groups.iter().flat_map(|(_, list)| list.iter()).collect();
+        assert!(!sprites.is_empty(), "кольцо обязано рисоваться");
+        let centre = [
+            sprites.iter().map(|s| s.position[0]).sum::<f32>() / sprites.len() as f32,
+            sprites.iter().map(|s| s.position[1]).sum::<f32>() / sprites.len() as f32,
+        ];
+        let mean_radius = sprites
+            .iter()
+            .map(|s| ((s.position[0] - centre[0]).powi(2) + (s.position[1] - centre[1]).powi(2)).sqrt())
+            .sum::<f32>()
+            / sprites.len() as f32;
+        let wanted = (0.4 * (2 * rings + 1) as f32).max(0.5);
+        assert!(
+            (mean_radius - wanted).abs() < 0.2,
+            "радиус кольца {mean_radius:.2} не соответствует габариту носителя ({wanted:.2})"
+        );
+    }
+
+    /// ⭐ KDR-144 (живой прогон 09.09 вечер-4: «должен быть круг активных точек, куда он может
+    /// высадиться»): фронт подсветки выделенного СИДЯЩЕГО — круг клеток высадки вокруг носителя
+    /// (`carrier::drop_cells`), а не волна ходьбы от устаревшей точки посадки.
+    #[test]
+    fn a_seated_body_wave_front_is_the_carriers_landing_ring() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let jeep = the_jeep(&scene);
+        let beside = a_free_cell_beside(&scene, jeep, 0);
+        let moru = a_player_mechanic(&mut scene, beside);
+        assert!(scene.debug_board_carrier(jeep, moru));
+        scene.debug_select(moru);
+
+        let layers = scene.grid_overlay_layers();
+        assert!(!layers.front.is_empty(), "круг высадки обязан подсвечиваться");
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let (jx, jy) = grid
+            .coords(scene.body(jeep).hex)
+            .expect("hex джипа валиден");
+        let rings = scene.body(jeep).footprint_rings;
+        for point in &layers.front {
+            let hex = grid
+                .hexes
+                .iter()
+                .position(|cell| {
+                    (cell.center[0] - point[0]).abs() < 1e-3
+                        && (cell.center[1] - point[1]).abs() < 1e-3
+                })
+                .expect("подсвеченная точка — центр клетки сетки");
+            let (x, y) = grid.coords(hex).unwrap();
+            assert!(
+                (x.abs_diff(jx) <= rings + 1) && (y.abs_diff(jy) <= rings + 1),
+                "подсвечена клетка вне круга высадки вокруг носителя"
+            );
+        }
     }
 
     /// ⭐ KDR-144 (глазной прогон 09.09, пункт 1: «кружочки остаются рядом с трамваем»):
