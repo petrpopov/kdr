@@ -951,6 +951,9 @@ pub struct GameScene {
     /// ровно та точка, где реально рвалась граната, — воспроизводить её в тесте вручную
     /// значило бы дублировать физику полёта.
     debug_last_blast: Option<[f32; 3]>,
+    /// ⭐ Глазная доводка 10.09: полилиния последней детонации (для приёмочных проверок
+    /// «куда легла граната»).
+    debug_last_flight: Option<crate::logic::grenade::Flight>,
     /// M8.6: how many turns have begun this session -- the number in the turn banner
     /// ([`GameScene::begin_side_turn`]). Diagnostics only; nothing reads it back.
     turn_counter: u32,
@@ -5050,6 +5053,7 @@ impl GameScene {
             active_throws: Vec::new(),
             pending_throw_action: None,
             debug_last_blast: None,
+            debug_last_flight: None,
             sweep_origin: BTreeMap::new(),
             turn_counter: 0,
             autoturn: false,
@@ -19982,6 +19986,20 @@ impl GameScene {
             return false;
         };
         let Some(Pick::Body { id, .. }) = self.cursor_pick else {
+            // ⭐ Глазная доводка 10.09 (владелец): «в оригинале с Ctrl можно кинуть гранату в
+            // рандомное место — на то она и граната». Активный предмет метательный, под
+            // курсором НЕТ тела (голая земля/геометрия) — бросок идёт В ТОЧКУ курсора
+            // (`Pick::point`, слот `+116..124` оригинального пика). В MISS-точку (луч ни во
+            // что не попал) не кидаем: прицел оригинала живёт на геометрии уровня.
+            if matches!(self.cursor_pick, Some(Pick::Hex { .. }))
+                && self
+                    .try_body(shooter_index)
+                    .and_then(Self::throw_item_slot_of)
+                    .is_some()
+            {
+                let aim = self.cursor_pick.map_or([0.0; 3], |pick| pick.point());
+                return self.throw_between(shooter_index, aim);
+            }
             eprintln!(
                 "kdr level {}: no body under the cursor to fire at",
                 self.level_name
@@ -21239,6 +21257,12 @@ impl GameScene {
         self.debug_last_blast
     }
 
+    /// ⭐ Глазная доводка 10.09: полилиния полёта последней гранаты.
+    #[must_use]
+    pub fn debug_last_flight(&self) -> Option<&crate::logic::grenade::Flight> {
+        self.debug_last_flight.as_ref()
+    }
+
     /// M13 (P1-16) test seam: how many clips the `(stance, class, action)` cell of `body` resolved.
     ///
     /// Exists so a test can tell "the port never asked for the shot animation" from "the shipped
@@ -21676,6 +21700,10 @@ impl GameScene {
                         .flight
                         .as_ref()
                         .map_or(throw.activity.aim, |(flight, _)| flight.landing);
+                    // Глазная доводка 10.09: полилиния последнего полёта — приёмочный шов
+                    // (запись здесь: ниже по ходу активность покидает очередь).
+                    self.debug_last_flight =
+                        throw.flight.as_ref().map(|(flight, _)| flight.clone());
                     self.detonate_grenade(thrower, &grenade, landing);
                     // Запись умирает вместе со взрывом: manager+60 = 0, state == 2 — активности
                     // больше нет.
@@ -21742,6 +21770,17 @@ impl GameScene {
         }
         // Полёт: один прогон, `sub_520FE0` -> `sub_40DA40`. Шаг-рейкаст — только геометрия
         // уровня, сущности не задеваются.
+        // ⭐ Глазная доводка 10.09: точка прицела поднимается ДО ТРАССИРУЕМОЙ поверхности
+        // (вниз-луч). Логический z клетки бывает НИЖЕ виденного пола (0.0999 против 0.11 на
+        // china_town) — дуга «прокусывает» пол за ~0.15 до цели, и первый отскок начинается
+        // у порога, а не в точке прицела.
+        let mut aim = resolved.landing;
+        if let Some(hit) =
+            self.world_trace
+                .cast([aim[0], aim[1], aim[2] + 2.0], [0.0, 0.0, -1.0], 50.0)
+        {
+            aim[2] = aim[2].max(hit.point[2]);
+        }
         let started = self.clock_seconds;
         let computed = {
             let trace = &self.world_trace;
@@ -21752,7 +21791,7 @@ impl GameScene {
             };
             crate::logic::grenade::flight(
                 from,
-                resolved.landing,
+                aim,
                 inv.grenade_max_bounce,
                 &crate::logic::grenade::SHIPPED,
                 &mut step,
@@ -21767,6 +21806,12 @@ impl GameScene {
             computed.duration,
             computed.bounces,
         );
+        let line: Vec<String> = computed
+            .nodes
+            .iter()
+            .map(|(t, p)| format!("{t:.2}:{},{},{}", p[0], p[1], p[2]))
+            .collect();
+        eprintln!("PROBE nodes: {}", line.join(" | "));
         *flight = Some((computed, started));
     }
 
@@ -46046,6 +46091,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_throw_between(thrower, aim),
             "with the flag down the active item IS slot 3"
         );
+        // ⭐ KDR-49: предмет снимается в КАДРЕ БРОСКА, не клика (как в сценарии 1) — доигрываем.
+        scene.debug_finish_throw();
         assert_eq!(
             slot_of(&scene, 3),
             None,
@@ -55409,6 +55456,109 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// от 80 ([ДИЗ] предикат `sub_55AB90`), так что бросок «куда попало» мог бы честно дать
     /// ноль клиньев в замурованном кармане. Проба выбирает клетку, где диск точно ложится.
     #[test]
+    /// ⭐ Глазная доводка 10.09 (владелец): «с Ctrl зажатым в оригинале можно кинуть гранату
+    /// в рандомное место». Голая земля под Attack-курсором + метательный активный предмет =
+    /// бросок В ТОЧКУ курсора, а не отказ «no body under the cursor».
+    #[test]
+    fn a_grenade_throw_goes_to_the_bare_ground_point_under_the_cursor() {
+        let base = game_dir();
+        if !base.is_dir() {
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, "china_town").expect("load");
+        let thrower = a_player_hacker_at_the_atm(&mut scene, 61);
+        {
+            let body = scene.body_mut(thrower);
+            body.strength = Some(90);
+            body.dexterity = Some(90);
+        }
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(thrower).inventory.slot_count())
+            .start;
+        scene
+            .body_mut(thrower)
+            .inventory
+            .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
+        scene.debug_select(thrower);
+        // Пустая клетка в паре клеток от бросающего: курсор-пик по земле.
+        let grid = scene.debug_grid().expect("grid").clone();
+        let at = scene.body(thrower).position;
+        let target = grid
+            .world_to_hex(at[0] + 2.0, at[1])
+            .expect("a hex two units away");
+        scene.debug_set_cursor_hex(Some(target));
+        assert!(
+            scene.debug_fire_at_cursor(),
+            "бросок в точку земли должен начаться"
+        );
+        assert!(
+            scene.debug_active_throw().is_some(),
+            "граната летит -- активность броска жива"
+        );
+    }
+
+    /// ⭐ Глазная доводка 10.09 (gr3.log: «кинул зажигательную в боевика — не умер»): дуга
+    /// обязана КОСНУТЬСЯ пола в точке прицела (первое касание), а докат после отскока —
+    /// физика оригинала (`scripts/grenade.txt`: затухание 0.6, порог 2.0) и может унести
+    /// гранату на ~3 юнита. Прежде логический z клетки был ниже виденного пола, и дуга
+    /// «прокусывала» его у порога цели.
+    #[test]
+    fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
+        let base = game_dir();
+        if !base.is_dir() {
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, "china_town").expect("load");
+        let thrower = scene
+            .bodies()
+            .find(|(_, placement)| placement.strength.is_some())
+            .map(|(number, _)| number)
+            .expect("a body with stats");
+        {
+            let body = scene.body_mut(thrower);
+            body.strength = Some(90);
+            body.dexterity = Some(90);
+        }
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(thrower).inventory.slot_count())
+            .start;
+        scene
+            .body_mut(thrower)
+            .inventory
+            .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
+        // Координаты владельца (gr3.log): прицел [30.5, 44.17], дистанция 5.3.
+        let aim = [30.5_f32, 44.167, 0.100];
+        let spot = scene
+            .debug_grid()
+            .and_then(|grid| grid.world_to_hex(35.5, 45.9))
+            .expect("his thrower hex");
+        assert!(scene.debug_teleport_body(thrower, spot), "teleport");
+        assert!(scene.debug_throw_between(thrower, aim), "бросок");
+        scene.debug_finish_throw();
+        let flight = scene
+            .debug_last_flight()
+            .expect("полёт записан детонацией")
+            .clone();
+        // Первое касание пола: первый узел, опустившийся до z виденного пола (~0.11) ПОСЛЕ
+        // снижения с высоты глаз, — узел сразу за первым «отскоком вверх».
+        let first_touch = flight
+            .nodes
+            .windows(2)
+            .find(|w| w[0].1[2] <= 0.2 && w[1].1[2] > w[0].1[2])
+            .map(|w| w[0].1)
+            .or_else(|| flight.nodes.last().map(|last| last.1));
+        let Some(touch) = first_touch else {
+            panic!("полилиния пуста: {:?}", flight.nodes);
+        };
+        let miss = ((touch[0] - aim[0]).powi(2) + (touch[1] - aim[1]).powi(2)).sqrt();
+        assert!(
+            miss <= 0.75,
+            "первое касание должно быть В точке прицела, а не у порога: {miss:.2}              (касание {touch:?}, прицел {aim:?})"
+        );
+    }
+
     /// ⭐ Глазная доводка 10.09 («знак вопроса над трупом»): деньги — ТАБЛИЧНАЯ запись
     /// (`equipment.txt: money`, item_model=equipment/money), их дроп обязан резолвиться
     /// настоящим скином, а не фолбэком `What_is.skin` («?» над каждым трупом мирного).
@@ -55490,6 +55640,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    #[test]
     fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
         let base = game_dir();
         if !base.is_dir() {
