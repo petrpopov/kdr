@@ -254,6 +254,9 @@ impl Blast {
     /// The original runs the same strength comparison twice -- once at `0x430D95` with no falloff
     /// at all, once at `0x430EBA` with it. The first pass is a pure early-out and cannot change
     /// the answer, because the falloff never exceeds `1.0`; it is not modelled.
+    ///
+    /// ⭐ KDR-145: потребитель появился -- `GameScene::smash_destructibles` прогоняет этот
+    /// предикат по AABB каждой разрушаемой записи уровня в фазе 1 взрыва.
     pub fn breaks_body(&self, low: [f32; 3], high: [f32; 3], strength: i32) -> bool {
         let distance = distance_to_box(self.point, low, high);
         if !reaches(distance, self.radius) {

@@ -1156,6 +1156,19 @@ pub struct GameScene {
     /// The `.mllev` object placements' behaviour properties, kept because a door that opens has to
     /// find its own `sounds=` slots ([`crate::logic::objects::LevelObject::sounds`]).
     level_objects: objects::LevelObjects,
+    /// ⭐ KDR-145: индексы дроу каждого размещения объектов — `индекс размещения в
+    /// `document.object_placements` → индексы дроу`. Даёт сборка
+    /// ([`StaticAssembly::object_draws`], по тем же меткам, что [`StaticAssembly::anim_draws`],
+    /// но для ВСЕХ размещений, не только анимируемых): скрыть разрушенный объект — значит
+    /// опустошить геометрию его дроу в [`Self::prepared`] ([`Debris`] и [`Self::gpu`]).
+    object_draws: BTreeMap<usize, Vec<usize>>,
+    /// ⭐ KDR-145: обломки разрушенных объектов уровня — скины
+    /// `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН], все пятнадцать в
+    /// поставке), рассыпанные вокруг центра AABB части. Рисуются тем же конвейером, что
+    /// дроп с трупа ([`Self::scattered_item_frame`]); полёт обломков (MinVelFactor/
+    /// MaxVelFactor/Accel слоя `ModelDestructEffect`, [ДИЗ] ctor `sub_4D0430`/`sub_4A0790`)
+    /// — волна 2, сейчас обломок лежит где выпал.
+    debris: Vec<Debris>,
     /// M7.2: `Scripts/Logic/alignment.txt` -- who counts as an enemy of whom, by SUBTEAM
     /// ([`PopulationPlacement::subteam`]). This is what the AI's target search asks; without it a
     /// computer side has no notion of an enemy at all. Empty when the file would not load, which
@@ -3739,6 +3752,10 @@ struct StaticAssembly {
     /// нумерация дроу зависит от деления кусков на legacy/multipass (пакеты legacy идут
     /// первыми) — знать это может только сам сборщик.
     anim_draws: BTreeMap<usize, Vec<(usize, Matrix3)>>,
+    /// ⭐ KDR-145: индексы дроу КАЖДОГО размещения объектов — `индекс размещения → [индексы
+    /// дроу]`, теми же метками, что `anim_draws`, но без требования дорожки. Скрыть
+    /// разрушенный объект — значит опустошить геометрию этих дроу.
+    object_draws: BTreeMap<usize, Vec<usize>>,
 }
 
 /// Debug/capture overrides for a level load -- `-pose`/`-entry`/`-phase`/`-possess-any`, bundled
@@ -4237,16 +4254,16 @@ impl GameScene {
                 // matter which floor(s) the level scene's toggle selects.
                 // ⭐ KDR-97: куски анимируемой детали метятся, чтобы сборка вернула их
                 // индексы дроу и локальные матрицы — на них сцена кладёт выборку дорожки.
+                // ⭐ KDR-145: метятся теперь ВСЕ размещённые куски (дорожки — `None` у
+                // статичных): сборке нужен индекс дроу каждого размещения, чтобы разрушение
+                // нашло, чью геометрию опустошать.
                 for (placement, render, local_worlds) in objects {
-                    let tag = local_worlds.map(|worlds| (placement, worlds));
                     for (index, piece) in render.pieces.into_iter().enumerate() {
-                        let part = tag.as_ref().and_then(|(_, worlds)| {
-                            worlds.get(index).map(|local| PartTag {
-                                placement,
-                                local: *local,
-                            })
-                        });
-                        pieces.push((piece, Floor::Unassigned, part));
+                        let local = local_worlds
+                            .as_ref()
+                            .and_then(|worlds| worlds.get(index).copied());
+                        let part = PartTag { placement, local };
+                        pieces.push((piece, Floor::Unassigned, Some(part)));
                     }
                 }
                 ("general/basis", pieces, bounds)
@@ -4264,17 +4281,20 @@ impl GameScene {
                 // This fallback path carries no floor classification of its own (see
                 // `project_basis_geometry`'s doc comment); its geometry is `Unassigned` too, so it
                 // stays visible under every `FloorVisibility` setting.
-                // ⭐ KDR-97: метки анимируемых деталей — как в главной ветке выше.
+                // ⭐ KDR-97/KDR-145: метки анимируемых деталей — как в главной ветке выше;
+                // метится КАЖДЫЙ размещённый кусок (`local: None` у статичных).
                 let mut pieces: Vec<(RenderPiece, Floor, Option<PartTag>)> = Vec::new();
                 for placed in renders {
-                    let (render, tag) = (placed.render, &placed.animated);
+                    let PlacedMeshes {
+                        render,
+                        placement,
+                        local_worlds,
+                    } = placed;
                     for (index, piece) in render.pieces.into_iter().enumerate() {
-                        let part = tag.as_ref().and_then(|(placement, worlds)| {
-                            worlds.get(index).map(|local| PartTag {
-                                placement: *placement,
-                                local: *local,
-                            })
-                        });
+                        let local = local_worlds
+                            .as_ref()
+                            .and_then(|worlds| worlds.get(index).copied());
+                        let part = placement.map(|placement| PartTag { placement, local });
                         pieces.push((piece, Floor::Unassigned, part));
                     }
                 }
@@ -4355,6 +4375,10 @@ impl GameScene {
                 })
                 .collect()
         };
+        // ⭐ KDR-145: индексы дроу КАЖДОГО размещения (а не только анимируемого) — тем же
+        // приёмом, что `anim_draws` выше. Сцена держит их ради разрушения: скрыть объект —
+        // значит опустошить геометрию его дроу в слепке уровня.
+        let object_draws = std::mem::take(&mut assembly.object_draws);
         // ⭐ KDR-107-двери: у каждой анимируемой детали — её грани в СЫРОМ кадре меша, по
         // одному [`WorldTrace`] на дроу (порядок параллелен [`AnimatedPart::draws`]). Запрос
         // видимости переводит сегмент обратной к `выборка дорожки × локальная` матрицей —
@@ -5091,6 +5115,8 @@ impl GameScene {
             effect_table,
             doors: level_doors,
             anim_parts,
+            object_draws,
+            debris: Vec::new(),
             level_objects: objects::LevelObjects::from_document(&document),
             alignment: alignment_graph,
             panic_table,
@@ -5660,6 +5686,40 @@ impl GameScene {
         self.try_select(index)
     }
 
+    /// ⭐ KDR-145: положить гранату в АКТИВНУЮ РУКУ тела — тестовый шов `sandbox arm`
+    /// харнесса (в игре то же делает перенос из рюкзака в слот Hands). Слот — первый
+    /// из группы Hands ([`crate::logic::death::Group::Hands`]), как в приёмочном тесте
+    /// броска. `false` — тела нет или слот занят.
+    pub fn debug_arm_grenade(&mut self, index: usize, grenade: &str) -> bool {
+        let Some(body) = self.try_body_mut(index) else {
+            return false;
+        };
+        let hands = crate::logic::death::Group::Hands
+            .range(body.inventory.slot_count())
+            .start;
+        body.inventory
+            .place(
+                hands,
+                crate::logic::carried::Carried::Grenade(grenade.to_owned()),
+            )
+            .is_some()
+    }
+
+    /// ⭐ KDR-145: поставить камеру над гексом (мгновенно) — шов `sandbox camera_to`
+    /// харнесса; тот же `camera_move_to`, каким иконка отряда приносит камеру к телу.
+    /// `false` — гекса нет в сетке.
+    pub fn debug_camera_to(&mut self, hex: usize) -> bool {
+        let Some(center) = self
+            .debug_grid()
+            .and_then(|grid| grid.hexes.get(hex))
+            .map(|cell| cell.center)
+        else {
+            return false;
+        };
+        self.center_camera_on_over(center, 0.0);
+        true
+    }
+
     /// [`Self::debug_select`], but naming a HEX instead of an already-known НОМЕР СУЩНОСТИ —
     /// selects the body with the LOWEST number standing on `hex`, per this module's own "which
     /// body owns a hex" convention ([`Self::squad_anchor_hex`]'s doc). `false` when nothing stands
@@ -5782,6 +5842,34 @@ impl GameScene {
     #[must_use]
     pub fn debug_grid(&self) -> Option<&Grid> {
         self.grid.as_ref()
+    }
+
+    /// ⭐ KDR-145: реестр разрушаемых объектов для `dump objects` харнесса:
+    /// `(имя, материал, прочность, гекс размещения, разрушен?)` — калибровка
+    /// сценариев взрыва без угадывания по данным карты.
+    pub fn debug_destructibles(&self) -> Vec<(String, String, i32, usize, bool)> {
+        self.level_objects
+            .iter()
+            .filter(|object| object.is_destructible())
+            .map(|object| {
+                let (gx, gy) =
+                    crate::logic::hex::world_to_hex_coords(object.world.0[12], object.world.0[13]);
+                let hex = self
+                    .grid
+                    .as_ref()
+                    .and_then(|grid| {
+                        grid.index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
+                    })
+                    .unwrap_or(usize::MAX);
+                (
+                    object.name.clone(),
+                    format!("{:?}", object.crush_type),
+                    object.hitpoints.unwrap_or(0),
+                    hex,
+                    self.level_objects.is_destroyed(&object.name),
+                )
+            })
+            .collect()
     }
 
     /// The very table this scene's own pathfinding reads (`Self::sealed_grid`), read-only -- what a
@@ -6069,6 +6157,41 @@ impl GameScene {
                 ],
                 rotation_degrees: look.rotation_degrees,
                 scale: look.scale,
+            });
+        }
+        // 6. ⭐ KDR-145: обломки разрушенных объектов — тот же конвейер, те же случайные
+        // угол/масштаб (брошены при разрушении) и тот же подъём над землёй; виды кэшируются
+        // в `scattered_kinds` рядом с видами дропа.
+        for debris in &self.debris {
+            if !self.scattered_kinds.contains_key(&debris.skin) {
+                let kind = resolve_scattered_kind(&self.assets, &debris.skin);
+                if kind.is_none() {
+                    eprintln!(
+                        "kdr scattered debris: skin {:?} не загрузился -- обломок без модели",
+                        debris.skin
+                    );
+                }
+                self.scattered_kinds.insert(debris.skin.clone(), kind);
+            }
+            let Some(kind) = self
+                .scattered_kinds
+                .get(&debris.skin)
+                .and_then(Option::as_ref)
+            else {
+                continue;
+            };
+            if !kinds.iter().any(|seen| Arc::ptr_eq(seen, kind)) {
+                kinds.push(kind.clone());
+            }
+            items.push(super::gpu::ScatteredItemDraw {
+                kind: kind.key.clone(),
+                position: [
+                    debris.position[0],
+                    debris.position[1],
+                    debris.position[2] + SCATTERED_GROUND_LIFT,
+                ],
+                rotation_degrees: debris.rotation_degrees,
+                scale: debris.scale,
             });
         }
         (kinds, items)
@@ -20894,6 +21017,10 @@ impl GameScene {
         shot.activity.push_bullet(shoot_activity::PendingHit {
             arrive_at: clock,
             target: stray_target.or(Some(target_index)),
+            // Точка прилёта -- прицел цели на момент спуска: пуля, промахнувшаяся мимо
+            // тела (и мимо стреляного), у оригинала ловится объектом по исходу трассы,
+            // у порта -- габаритом вокруг этой точки (KDR-145).
+            point: [aim.x, aim.y, aim.z],
             outcome: bullet,
         });
     }
@@ -20942,6 +21069,9 @@ impl GameScene {
         shot.activity.push_bullet(shoot_activity::PendingHit {
             arrive_at: clock,
             target: None,
+            // Точка прилёта -- сама точка прицела: сюда пуля трассируется у оригинала,
+            // и здесь же её ловит разрушаемый объект (KDR-145, `apply_bullet_arrival`).
+            point,
             outcome: attack::BulletResolved {
                 roll: None,
                 // A point shot has no target to roll against; the numbers are placeholders the
@@ -20974,6 +21104,35 @@ impl GameScene {
         // P1-18: a record with no target entity -- `sub_5B71F0`'s. `sub_5BA6B0` still walks it off
         // the list on the frame the clock passes its arrival, which is all that happens here: every
         // arm of `sub_5BA080`'s switch takes the target as its first argument.
+        //
+        // ⭐ KDR-145: кроме похода по списку, прилёт БЕЗ цели пробивает разрушаемые объекты —
+        // «radius <= 0» ветка `sub_430BD0`: у оригинала трассировка видит меши объектов
+        // (исход трассы «4» = именованный объект) и ломает их БЕЗУСЛОВНО, без проверки
+        // прочности. У порта `WorldTrace` построен только из general/basis (расхождение
+        // записано — scene.rs, трассировка по мешу), поэтому объект ищется габаритом
+        // ([`objects::LevelObject::box_aabb`]) вокруг точки прилёта: точка внутри или на
+        // границе AABB первой разрушаемой ещё целой записи (неравенство включительное) —
+        // разрушить. Это НЕ трассировка по
+        // мешу: пуля, летящая сквозь стекло к телу, по-прежнему долетит (тело её съест
+        // раньше); объект ловит только прилёт мимо всего живого.
+        if hit.target.is_none() {
+            let point = hit.point;
+            let victim = self
+                .level_objects
+                .iter()
+                .find(|object| {
+                    object.is_destructible()
+                        && !self.level_objects.is_destroyed(&object.name)
+                        && object.box_aabb().is_some_and(|(low, high)| {
+                            (0..3).all(|axis| low[axis] <= point[axis] && point[axis] <= high[axis])
+                        })
+                })
+                .map(|object| object.name.clone());
+            if let Some(name) = victim {
+                self.destroy_object(&name, "bullet");
+            }
+            return;
+        }
         let Some(target_index) = hit.target else {
             return;
         };
@@ -21425,9 +21584,9 @@ impl GameScene {
     ///   directly. So a grenade thrown into a wall goes off past the wall here, and the five
     ///   detonation entry points `sub_5BE6C0`'s trace outcome selects between (nothing / geometry /
     ///   entity / named object / sprites) collapse into one.
-    /// * **Scenery is not broken.** [`crate::logic::explosion::Blast::breaks_body`] is the OBJECT
-    ///   curve and this port has no destructible-object registry to hand it, so only the living are
-    ///   touched. That is why [`crate::logic::explosion::MAX_CHAIN_DEPTH`] has nothing to limit.
+    /// * ~~**Scenery is not broken.**~~ ⭐ KDR-145: больше не так -- разрушаемое ломается
+    ///   ([`Self::smash_destructibles`], тот же предикат
+    ///   [`crate::logic::explosion::Blast::breaks_body`] и [`crate::logic::explosion::MAX_CHAIN_DEPTH`]).
     /// * **The thrower is not excluded.** `sub_401760` walks the scene's entities and nothing in it
     ///   skips the one that threw; a grenade dropped at your own feet hurts you here too.
     /// * **Armour is not applied**, which is [`crate::logic::blast::BlastTarget`]'s own recorded
@@ -21910,6 +22069,10 @@ impl GameScene {
         }
         // ...and the same blast blows open any door it reaches -- `sub_430BD0`'s own second act.
         self.blow_doors_open(&blast);
+        // ⭐ KDR-145: ...и ломает разрушаемое в радиусе -- фаза 1 того же `sub_430BD0`
+        // (предикат [`explosion::Blast::breaks_body`], носитель готовил тестами ещё до
+        // потребителя).
+        self.smash_destructibles(&blast);
 
         eprintln!(
             "kdr level {}: BOOM: grenade of {thrower_index} went off at {landing:?}: \
@@ -22183,6 +22346,204 @@ impl GameScene {
                 continue;
             };
             sound.emit_at(group, &sound::plain_variant_path(name), centre);
+        }
+    }
+
+    /// ⭐ KDR-145 ≙ фаза 2 `sub_430BD0` — разрушить именованный объект уровня.
+    /// `cause` — «чем сломан», только для диагностики и трассы (`"blast"`/`"bullet"`/
+    /// `"script"`). Возврат — центр AABB разрушенной записи (то, чем оригинал кормит
+    /// `sub_4A0790`), `None` — разрушения не случилось: имени нет, оно не разрушаемо
+    /// или уже разрушено ([`objects::LevelObjects::smash`] — тот же гейт `+400`, что у
+    /// `sub_4368E0`).
+    ///
+    /// # Что делает — четыре действия фазы 2, по порядку оригинала
+    ///
+    /// 1. **Пометить разрушенным** ([`objects::LevelObjects::smash`]) — ЕДИНСТВЕННЫЙ писатель
+    ///    флага, как `sub_4368E0` у оригинала; фильтр внутри гарантирует одноразовость.
+    /// 2. **Скрыть меш.** У оригинала `sub_4368E0` снимает ви-узел объекта. Здесь —
+    ///    опустошение индексов дроу всех размещений этого имени в [`Self::prepared`]
+    ///    (индексы даёт [`Self::object_draws`]; индекс размещения == индекс записи
+    ///    [`Self::level_objects`] ПОРЯДКОВО — обе стороны строятся из одного
+    ///    `document.object_placements` в одном порядке) и [`Self::gpu`]`= None`: следующая сборка
+    ///    уровня берёт слепок уже без геометрии — тот же механизм, что у скриптового
+    ///    спавна. Трассы (пуля/камера/видимость) построены на загрузке и геометрию объекта
+    ///    не читают вовсе (объектные меши в них не входили и до этого — `scene.rs`
+    ///    KDR-123-расхождение про трассировку по мешу), так что отдельной чистки не нужно.
+    /// 3. **Освободить гексы** — [`doors::Doors::force_open`] по имени, если объект в
+    ///    реестре [`doors::DoorCells`] (вся разрушаемая мебель там — «дверь» глазами
+    ///    движка), и [`Self::grid_overlay_dirty`]. Это тот же вызов, что и у взрыва дверей.
+    /// 4. **Звук + визуал** — по материалу (`crushtype` ↔ материал оригинала `obj+88`:
+    ///    Glass→1, Metal→2, Wood→3, Stone→4):
+    ///    * **стекло** идёт веткой системы `"wood_destruct"` ([ДАН] строки `glass_destruct`
+    ///      в бинаре нет — «разбивание деревянных ящиков» с одним слоем `GlassDestruct`):
+    ///      звук — файл её слоя ([ДАН] `crush/glass_crash_04`), не хардкод; сами осколки
+    ///      (треугольники меша, `sub_4D0430`) — волна 2;
+    ///    * **дерево/металл/камень/взрыв** — система `"model_destruct"`: спрайтовые слои
+    ///      через [`effects::EffectManager::play_destruct`] (набор `sub_4A0790`), звук —
+    ///      файл первого слоя с непустым `Sound File` ([ДАН] `crush/wood_crash_01`);
+    ///      обломки-СКИНЫ — пять штук `{материал}_{1..5}.skin`, рассыпанные вокруг центра
+    ///      AABB в пределах половины `box_size` по x/y, на земле, со случайными поворотом
+    ///      и масштабом «как у лежащих предметов» ([`Debris`], рисуются
+    ///      [`Self::scattered_item_frame`]); у `blast` материала-скина нет — только спрайты
+    ///      и звук. `ModelDestructEffect` (сами летящие обломки) портом не рисуется — волна 2.
+    ///
+    /// Если звукового слоя в таблице нет — молча без звука (как у порта принято); если
+    /// у записи нет `box_size`, центр всё равно берётся из переноса размещения —
+    /// [ДАН] все destructible-записи корпуса `box_size` несут (h_house 89/89,
+    /// china_town 85/85), fallback по гексам [`doors::DoorCells`] не нужен.
+    fn destroy_object(&mut self, name: &str, cause: &str) -> Option<[f32; 3]> {
+        // (1) Фильтр фазы 2 + взведение флага. Одноразовость — здесь. Индекс записи
+        // нужен ниже: `sub_4368E0` прячет ви-узел именно НАЙДЕННОЙ сущности, а не всех
+        // одноимённых — дубликат имени (edoor×2 на h_house) остаётся стоять.
+        let placement = self.level_objects.smash(name)?;
+        let object = self.level_objects.get(placement)?;
+        let crush = object.crush_type;
+        let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
+        let box_size = object.box_size;
+        // (2) Скрыть меш: опустошить геометрию дроу разрушенной записи в слепке.
+        let draw_indices: Vec<usize> = self
+            .object_draws
+            .get(&placement)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        let mut hidden = 0;
+        if !draw_indices.is_empty() {
+            let draws = Arc::make_mut(&mut self.prepared.draws);
+            for draw_index in &draw_indices {
+                draws[*draw_index].indices.clear();
+                hidden += 1;
+            }
+        }
+        // Пересборка уровня следующим кадром -- тот же механизм, что у скриптового спавна.
+        self.gpu = None;
+        // (3) Освободить гексы, если объект их держит, -- `sub_4368E0` + `sub_4370A0`.
+        if !self.doors.cells().cells(name).is_empty() {
+            if let Some(grid) = self.sealed_grid.as_mut() {
+                if self.doors.force_open(name, grid.door_edges_mut()) {
+                    self.grid_overlay_dirty = true;
+                    eprintln!(
+                        "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
+                        self.level_name
+                    );
+                }
+            }
+        }
+        // (4а) Звук: файл из данных, не хардкод. Стекло — слой GlassDestruct системы
+        // wood_destruct, остальное — первый звучащий слой model_destruct.
+        let sound_file = match crush {
+            objects::CrushType::Glass => self
+                .effect_table
+                .effects("wood_destruct")
+                .iter()
+                .find(|def| def.class == "GlassDestruct" && !def.sound.is_empty())
+                .map(|def| def.sound.clone()),
+            _ => self
+                .effect_table
+                .effects("model_destruct")
+                .iter()
+                .find(|def| !def.sound.is_empty())
+                .map(|def| def.sound.clone()),
+        };
+        if let Some(file) = sound_file {
+            let variant = sound::plain_variant_path(&file);
+            self.sound.emit_at(sound::GROUP_AMB_ONETIME, &variant, at);
+        }
+        // (4б) Спрайтовые слои model_destruct -- набор sub_4A0790, точка = центр AABB.
+        // ⭐ Ревью KDR-145: СТЕКЛО сюда не ходит -- у sub_4A03B0 материал 1 играет
+        // ТОЛЬКО wood_destruct (слой GlassDestruct, id 30; класс в порте не реализован,
+        // система нема -- потому больше ничего и нет), а искры/дым model_destruct --
+        // ветка металла/дерева/камня.
+        if crush != objects::CrushType::Glass {
+            self.effects.play_destruct(
+                &self.effect_table,
+                "model_destruct",
+                at,
+                self.clock_seconds,
+            );
+        }
+        // (4в) Обломки-скины: пять штук на материал, вокруг центра, на земле.
+        let material = match crush {
+            objects::CrushType::Wood => Some("wood"),
+            objects::CrushType::Metal => Some("metal"),
+            objects::CrushType::Stone => Some("stone"),
+            _ => None,
+        };
+        let mut debris_spawned = 0;
+        if let (Some(material), Some(size)) = (material, box_size) {
+            for piece in 1..=5 {
+                let mut position = at;
+                position[0] += (self.rng.next_f32() - 0.5) * size[0].abs();
+                position[1] += (self.rng.next_f32() - 0.5) * size[1].abs();
+                position[2] = self.ground_z_at(position);
+                self.debris.push(Debris {
+                    skin: format!("animations/skins/items/{material}_{piece}.skin"),
+                    position,
+                    rotation_degrees: self.rng.next_f32() * SCATTERED_ROTATION_DEGREES,
+                    scale: 1.0 + self.rng.next_f32(),
+                });
+                debris_spawned += 1;
+            }
+        }
+        // (4г) Стекло: осколки треугольниками меша (sub_4D0430, направление =
+        // точка удара -> центр AABB) -- волна 2; сейчас стекло только исчезает.
+        eprintln!(
+            "kdr level {}: SMASH {name:?}: материал {crush:?}, центр {at:?}, сломал {cause}, \
+             скрыто дроу {hidden}, обломков {debris_spawned}",
+            self.level_name,
+        );
+        // ⭐ Телеметрия headless-прогона: сценарий ждёт `wait until trace has object_smash`.
+        self.note_trace(
+            "object_smash",
+            None,
+            None,
+            format!("name={name} crush={crush:?}"),
+        );
+        Some(at)
+    }
+
+    /// ⭐ KDR-145 ≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан
+    /// разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит
+    /// все части сцены, не только реестр проходимости), каждая — по своему AABB
+    /// ([`objects::LevelObject::box_aabb`]): предикат
+    /// [`explosion::Blast::breaks_body`] — дистанция до коробки, порог `dist <= radius`,
+    /// обратный куб, «сила ниже доставленного урона» — и разрушение
+    /// ([`Self::destroy_object`]).
+    ///
+    /// ⚠️ **Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`, из флага `0x100` данных
+    /// уровня) портом не парсится** — предикат применяется ко всем destructible; у
+    /// оригинала он стоит на каждой разрушаемой части, так что расхождение — только для
+    /// данных, где автор снял бит, которых в корпусе не найдено. Записи без `box_size`
+    /// пропускаются молча: [ДАН] все destructible-записи h_house (89/89) и china_town
+    /// (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
+    fn smash_destructibles(&mut self, blast: &explosion::Blast) {
+        let names: Vec<String> = self
+            .level_objects
+            .iter()
+            .filter(|object| {
+                object.is_destructible() && !self.level_objects.is_destroyed(&object.name)
+            })
+            .filter(|object| {
+                object.box_aabb().is_some_and(|(low, high)| {
+                    blast.breaks_body(low, high, object.hitpoints.unwrap_or(0))
+                })
+            })
+            .map(|object| object.name.clone())
+            .collect();
+        let mut smashed = 0usize;
+        for name in &names {
+            if self.destroy_object(name, "blast").is_some() {
+                // Ревью KDR-145: считаем ФАКТ разрушения, а не имена -- дубликат имени
+                // (обе edoor в радиусе) ломается один раз, второй вызов тихо вернёт None.
+                smashed += 1;
+            }
+        }
+        if smashed > 0 {
+            eprintln!(
+                "kdr level {}: blast smashed {smashed} destructible(s): {:?}",
+                self.level_name, names,
+            );
         }
     }
 
@@ -29767,19 +30128,30 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         bodies.len()
     }
 
-    /// ≙ `PoL::DestructAct` `0x630D10`: `10000.0f` of damage into the object with this name.
+    /// ≙ `PoL::DestructAct` `0x630D10`: `ExpMan` слот 6 `(имя, 10000.0f)` — дескриптор с
+    /// `radius = 0` ([`crate::logic::pol::act_entity::DESTRUCT_DAMAGE`], константа
+    /// декоративна: нулевой радиус уводит `sub_430BD0` в БЕЗУСЛОВНУЮ ветку, без проверки
+    /// прочности) ⇒ разрушить объект по имени.
     ///
-    /// ⛔ **A stub with a diagnostic, deliberately.** This port has no destructible object at all:
-    /// [`crate::logic::objects::is_destructible`] is a predicate with no consumer, nothing on the map
-    /// carries hit points, and building a destruction system was not part of any task of session C.
-    /// `[ДАН]` the verb occurs 0 times in the shipped `.act` files, so nothing in the campaign asks
-    /// for it. The constant that WOULD be applied lives beside the act
-    /// ([`crate::logic::pol::act_entity::DESTRUCT_DAMAGE`]).
+    /// ⭐ KDR-145: теперь настоящий глагол — [`Self::destroy_object`] с тем же фильтром
+    /// фазы 2, что у взрыва (первая destructible-запись имени, не разрушенная ранее).
+    /// Возврат (центр AABB) игнорируется: у акта нет потребителя точки. `[ДАН]` глагол
+    /// встречается 0 раз в шипнутых `.act` — кампания его не зовёт, сценарий и тесты могут.
     fn destruct(&mut self, name: &str) {
-        eprintln!(
-            "kdr level {}: destruct({name}) -- the port has no destructible objects; nothing happens",
-            self.level_name
-        );
+        match self.destroy_object(name, "script") {
+            Some(centre) => {
+                eprintln!(
+                    "kdr level {}: destruct({name}) -- разрушен, центр {centre:?}",
+                    self.level_name
+                );
+            }
+            None => {
+                eprintln!(
+                    "kdr level {}: destruct({name}) -- разрушаемой целой записи нет",
+                    self.level_name
+                );
+            }
+        }
     }
 
     /// ≙ `PoL::DoorAct::start` `0x62FFA0`: find the level object, check it carries the door
@@ -31153,13 +31525,17 @@ impl GameScene {
 /// coordinates; the safe object subset instances `shared_meshes` by applying its serialized
 /// row-vector placement in map space before the shared asset's root transform.
 /// Фолбэк-версия [`Self::project_placed_objects`]-пути: статические хранилища плюс
-/// размещения. Каждый элемент — [`PlacedMeshes`]: рендер и, для анимируемой детали,
-/// `(индекс размещения, локальные матрицы кусков)` — см. KDR-97 у `project_placed_objects`.
+/// размещения. Каждый элемент — [`PlacedMeshes`]: рендер, индекс размещения (⭐ KDR-145 —
+/// нужен сборке для меток дроу) и, для анимируемой детали, локальные матрицы кусков —
+/// см. KDR-97 у `project_placed_objects`.
 #[derive(Debug)]
 struct PlacedMeshes {
     render: RenderMesh,
-    /// `Some` у размещения с непустой дорожкой ключей.
-    animated: Option<(usize, Vec<Matrix3>)>,
+    /// Индекс размещения в `document.object_placements`; `None` — запись статических
+    /// хранилищ.
+    placement: Option<usize>,
+    /// Локальные матрицы кусков у размещения с непустой дорожкой ключей.
+    local_worlds: Option<Vec<Matrix3>>,
 }
 
 fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<PlacedMeshes> {
@@ -31171,12 +31547,14 @@ fn project_static_and_placed_meshes(document: &LevelDocument) -> Vec<PlacedMeshe
     );
     renders.extend(document.static_meshes.iter().map(|mesh| PlacedMeshes {
         render: mesh.render_mesh(),
-        animated: None,
+        placement: None,
+        local_worlds: None,
     }));
     renders.extend(project_placed_objects(document).into_iter().map(
         |(placement, render, local_worlds)| PlacedMeshes {
             render,
-            animated: local_worlds.map(|worlds| (placement, worlds)),
+            placement: Some(placement),
+            local_worlds,
         },
     ));
     renders
@@ -31688,14 +32066,16 @@ enum PiecePlan {
 }
 
 #[allow(clippy::too_many_arguments)]
-/// ⭐ KDR-97: метка куска геометрии, принадлежащего АНИМИРУЕМОЙ детали уровня (створке
-/// двери): чьё это размещение в `document.object_placements` и какая локальная матрица у
-/// куска была ДО наложения матрицы записи. Сборка (`assemble_static_level`) по меткам
-/// возвращает индексы дроу, а сцена кладёт на них выборку дорожки ключей.
+/// ⭐ KDR-97 метка куска геометрии, принадлежащего размещению объектов уровня: чьё это
+/// размещение в `document.object_placements` и — только у АНИМИРУЕМОЙ детали (створки
+/// двери) — какая локальная матрица куска была ДО наложения матрицы записи. Сборка
+/// (`assemble_static_level`) по меткам возвращает индексы дроу: анимируемые — в
+/// [`StaticAssembly::anim_draws`] (сцена кладёт на них выборку дорожки), ВСЕ размещённые —
+/// в [`StaticAssembly::object_draws`] (⭐ KDR-145: разрушение опустошает их геометрию).
 #[derive(Clone, Copy, Debug)]
 struct PartTag {
     placement: usize,
-    local: Matrix3,
+    local: Option<Matrix3>,
 }
 
 /// ⭐ KDR-97: анимируемая деталь уровня — редакторское имя, дорожки ключей размещения и
@@ -31902,21 +32282,29 @@ where
     // дописывают, базовые индексы не трогают.
     let legacy_draw_count = legacy_tags.len();
     let mut anim_draws: BTreeMap<usize, Vec<(usize, Matrix3)>> = BTreeMap::new();
+    // ⭐ KDR-145: те же метки для ВСЕХ размещений — с локальной матрицей или без неё.
+    let mut object_draws: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (position, tag) in legacy_tags.into_iter().enumerate() {
         if let Some(PartTag { placement, local }) = tag {
-            anim_draws
-                .entry(placement)
-                .or_default()
-                .push((position, local));
+            if let Some(local) = local {
+                anim_draws
+                    .entry(placement)
+                    .or_default()
+                    .push((position, local));
+            }
+            object_draws.entry(placement).or_default().push(position);
         }
     }
     for (position, tag) in multistage_tags.into_iter().enumerate() {
         if let Some(PartTag { placement, local }) = tag {
             let draw_index = legacy_draw_count + position;
-            anim_draws
-                .entry(placement)
-                .or_default()
-                .push((draw_index, local));
+            if let Some(local) = local {
+                anim_draws
+                    .entry(placement)
+                    .or_default()
+                    .push((draw_index, local));
+            }
+            object_draws.entry(placement).or_default().push(draw_index);
         }
     }
     Ok(StaticAssembly {
@@ -31928,6 +32316,7 @@ where
         folded_count,
         general_multipass_count,
         anim_draws,
+        object_draws,
     })
 }
 
@@ -32432,6 +32821,25 @@ struct ScatteredLook {
 /// префикс `unk_70BE38 = "Animations/skins/items/"` — `[ДИЗ 0x6793F0]`); файл существует
 /// в обоих деревьях поставки (`Animations/Skins/items/What_is.SKIN`, `[ДАН]`).
 const WHAT_IS_SKIN_KEY: &str = "animations/skins/items/what_is.skin";
+
+/// ⭐ KDR-145: ОБЛОМОК разрушенного объекта — тот же `ScatteredItem` оригинала
+/// (`[ДИЗ 0x40F350..0x40F632]`: позиция «пол + 0.1», случайный поворот `rand01()*100`,
+/// случайный масштаб `1.0 + rand01()`), но скин берётся не из `item_model`, а из материала
+/// объекта: `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН] — пять скинов на
+/// материал, все пятнадцать в поставке; материал оригинала `obj+88`: 2=metal, 3=wood,
+/// 4=stone). Бросается при разрушении и лежит, где выпал: полёт обломков
+/// (MinVelFactor/MaxVelFactor/Accel слоя `ModelDestructEffect`, ctor `sub_4D0430`/`sub_4A0790`)
+/// — волна 2, расхождение записано в KNOWN_DIVERGENCES.
+#[derive(Debug, Clone, PartialEq)]
+struct Debris {
+    /// Разрешаемый логический путь скина (ключ [`Self::scattered_kinds`]).
+    skin: String,
+    /// Точка, где обломок лежит: z уже посажен на [`Self::ground_z_at`]; подъём
+    /// [`SCATTERED_GROUND_LIFT`] добавит кадр.
+    position: [f32; 3],
+    rotation_degrees: f32,
+    scale: f32,
+}
 
 /// Скин ЛЕЖАЩЕГО предмета по его табличной записи: `item_model` — ровно то поле
 /// (`ThingInfo+0x58`, геттер `sub_537C50`), которое оригинал подставляет в имя скина
@@ -38457,7 +38865,7 @@ mod tests {
         assert_eq!(renders.len(), 1);
         // ⭐ KDR-97: рендер несёт кортеж; у статичного предмета дорожки нет — метки нет.
         assert!(
-            renders[0].animated.is_none(),
+            renders[0].local_worlds.is_none(),
             "нет дорожки — нет метки анимируемой детали"
         );
         assert_eq!(
@@ -55640,6 +56048,352 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-145: взрыв гранаты ЛОМАЕТ разрушаемое. Реальный бросок `army_grenade`
+    /// (90 strike — единственная шипнутая граната с большим доставляемым уроном) по
+    /// `cartonbox_05` h_house: набор разрушенного равен предикату фазы 1
+    /// ([`explosion::Blast::breaks_body`]) от ФАКТИЧЕСКОЙ точки взрыва (гранату после
+    /// касания может унести докат — физика оригинала, точка непредсказуема), повторный
+    /// прогон того же взрыва не делает ничего. Затем детерминированный взрыв в центр
+    /// самого ящика: меш скрыт из слепка уровня, гексы из реестра дверей освобождены,
+    /// пять обломков-скинов лежат на земле, звук `model_destruct` резолвится данными,
+    /// трасса несёт `object_smash`.
+    #[test]
+    fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let name = "cartonbox_05";
+        let object = scene
+            .level_objects
+            .by_name(name)
+            .find(|object| object.is_destructible())
+            .expect("h_house ставит разрушаемый CartonBox_05")
+            .clone();
+        assert_eq!(object.crush_type, objects::CrushType::Wood);
+        let centre = object.box_centre().expect("box_size есть");
+        // Снапшот ДО броска: всё разрушенное после -- дело рук этого взрыва.
+        let destroyed_before: std::collections::BTreeSet<String> = scene
+            .level_objects
+            .iter()
+            .filter(|object| scene.level_objects.is_destroyed(&object.name))
+            .map(|object| object.name.clone())
+            .collect();
+        assert!(destroyed_before.is_empty(), "на входе ничего не разрушено");
+        let thrower = scene
+            .bodies()
+            .find(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && placement.strength.is_some()
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a player body");
+        {
+            let body = scene.body_mut(thrower);
+            body.strength = Some(90);
+            body.dexterity = Some(90);
+        }
+        let grid = scene.debug_grid().expect("h_house ships a grid").clone();
+        let (bx, by) = crate::logic::hex::world_to_hex_coords(centre[0], centre[1]);
+        let (bx, by) = (bx.max(0) as usize, by.max(0) as usize);
+        let spot = (0..crate::logic::grid::EDGES)
+            .find_map(|dir| grid.neighbour(bx, by, dir))
+            .expect("у клетки ящика есть сосед");
+        assert!(scene.debug_teleport_body(thrower, spot), "телепорт к ящику");
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(thrower).inventory.slot_count())
+            .start;
+        scene
+            .body_mut(thrower)
+            .inventory
+            .place(hands, carried::Carried::Grenade("army_grenade".to_owned()));
+        assert!(
+            scene.debug_throw_between(thrower, centre),
+            "бросок состоялся"
+        );
+        scene.debug_finish_throw();
+        let blast_at = scene
+            .debug_last_blast_point()
+            .expect("граната детонировала");
+        // Разрушено ровно то, что предикат фазы 1 требует от фактической точки, -- и
+        // НЕ только то, в что целились: докат гранаты -- физика оригинала.
+        let expected: std::collections::BTreeSet<String> = scene
+            .level_objects
+            .iter()
+            .filter(|object| object.is_destructible())
+            .filter(|object| {
+                object.box_aabb().is_some_and(|(low, high)| {
+                    let blast = explosion::Blast {
+                        point: blast_at,
+                        radius: 5.0,
+                        damage: [(1, 90.0), (6, 5.0), (0, 0.0)],
+                    };
+                    blast.breaks_body(low, high, object.hitpoints.unwrap_or(0))
+                })
+            })
+            .map(|object| object.name.clone())
+            .collect();
+        assert!(
+            !expected.is_empty(),
+            "взрыв в мебели обязан что-то сломать: точка {blast_at:?}"
+        );
+        let destroyed_after: std::collections::BTreeSet<String> = scene
+            .level_objects
+            .iter()
+            .filter(|object| scene.level_objects.is_destroyed(&object.name))
+            .map(|object| object.name.clone())
+            .collect();
+        assert_eq!(
+            destroyed_after
+                .difference(&destroyed_before)
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>(),
+            expected,
+            "разрушено ровно по предикату взрыва"
+        );
+
+        // Повторный прогон ТОГО ЖЕ взрыва -- ничего: одноразовость (+400) на уровне фазы 1.
+        let debris_before = scene.debris.len();
+        scene.debug_drain_trace();
+        scene.smash_destructibles(&explosion::Blast {
+            point: blast_at,
+            radius: 5.0,
+            damage: [(1, 90.0), (6, 5.0), (0, 0.0)],
+        });
+        assert_eq!(
+            scene
+                .level_objects
+                .iter()
+                .filter(|object| scene.level_objects.is_destroyed(&object.name))
+                .count(),
+            destroyed_after.len(),
+            "повторный взрыв не ломает"
+        );
+        assert_eq!(
+            scene.debris.len(),
+            debris_before,
+            "повторный взрыв не сыплет"
+        );
+        assert!(
+            scene
+                .debug_drain_trace()
+                .iter()
+                .all(|event| event.kind != "object_smash"),
+            "повторный взрыв не трассируется"
+        );
+
+        // Детерминированный добивающий взрыв В ЦЕНТР ящика (та же фаза 1, точность
+        // абсолютная): ящик ломается, и всё его разрушение наблюдаемо.
+        scene.smash_destructibles(&explosion::Blast {
+            point: centre,
+            radius: 2.0,
+            damage: [(1, 1000.0), (0, 0.0), (0, 0.0)],
+        });
+        assert!(scene.level_objects.is_destroyed(name));
+        assert_eq!(scene.destroy_object(name, "blast"), None, "уже разрушен");
+
+        // Меш скрыт: дроу размещения опустошены в слепке, пересборка заказана.
+        let placement_index = scene
+            .level_objects
+            .iter()
+            .position(|object| object.name == name)
+            .expect("размещение с тем же индексом, что запись");
+        let draws: &[usize] = scene
+            .object_draws
+            .get(&placement_index)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        assert!(!draws.is_empty(), "у ящика есть свои дроу");
+        for &draw_index in draws {
+            assert!(
+                scene.prepared.draws[draw_index].indices.is_empty(),
+                "дроу {draw_index} разрушенного ящика не рисуется"
+            );
+        }
+        assert!(scene.gpu.is_none(), "заказана пересборка уровня");
+
+        // Гексы освобождены: ящик -- «дверь» глазами движка (DoorCells), force_open прошёл.
+        let cells = scene.doors.cells().cells(name).to_vec();
+        assert!(
+            !cells.is_empty(),
+            "cartonbox_05 в реестре динамической проходимости"
+        );
+        assert_eq!(
+            scene.doors.get(name).map(|door| (door.open, door.forced)),
+            Some((true, true)),
+            "взрыв форсировал объект (sub_4368E0)"
+        );
+        let sealed = scene.debug_sealed_grid().expect("grid");
+        assert!(
+            cells.iter().all(|&(x, y)| {
+                sealed.hex(x, y).is_some_and(|hex| {
+                    hex.costs
+                        .iter()
+                        .all(|&cost| cost < crate::logic::hex::MOVE_BLOCK_THRESHOLD)
+                })
+            }),
+            "все рёбра гексов ящика открыты"
+        );
+
+        // Обломки: пять скинов wood_1..5 лежащими предметами, на земле.
+        let drawn = scene.debug_scattered_items();
+        let kinds: BTreeSet<String> = drawn.iter().map(|item| item.kind.clone()).collect();
+        for piece in 1..=5 {
+            let skin = format!("animations/skins/items/wood_{piece}.skin");
+            assert!(kinds.contains(&skin), "нет обломка {skin}: {kinds:?}");
+        }
+        for item in &drawn {
+            if item.kind.starts_with("animations/skins/items/wood_") {
+                let hex_z = scene.ground_z_at(item.position);
+                assert!(
+                    (item.position[2] - (hex_z + 0.1)).abs() < 1e-3,
+                    "обломок на земле (+0.1): {:?} против {hex_z}",
+                    item.position
+                );
+            }
+        }
+
+        // Звук -- из данных: model_destruct несёт crush/wood_crash_01 в amb_onetime.
+        let (group, variant) = scene
+            .effect_table
+            .system_sound("model_destruct")
+            .expect("система model_destruct звучит");
+        assert_eq!(group, sound::GROUP_AMB_ONETIME);
+        assert_eq!(variant, "sounds/crush/wood_crash_01.wav");
+
+        // Телеметрия для харнесса. Ревью KDR-145: без фильтра по имени — реальный
+        // бросок сам мог сломать cartonbox_05 (посадка недетерминирована: докат),
+        // тогда его событие утекло в ПРЕДЫДУЩИЙ drain, а этот принёс только
+        // детерминированное добивание.
+        let trace = scene.debug_drain_trace();
+        assert!(
+            trace.iter().any(|event| event.kind == "object_smash"),
+            "трасса несёт object_smash: {trace:?}"
+        );
+    }
+
+    /// ⭐ KDR-145: стекло — вход ПУЛИ (прилёт без цели в AABB) и вход СКРИПТА
+    /// (`destruct(имя)`, DestructAct 0x630D10: radius 0 ⇒ безусловно). china_town ставит
+    /// 85 стеклянных записей; обе записи ломаются одноразово, прилёт мимо всех коробок
+    /// ничего не меняет.
+    #[test]
+    fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        // (а) Скриптовый destruct по имени -- первая стеклянная запись карты.
+        let glass = scene
+            .level_objects
+            .iter()
+            .find(|object| {
+                object.crush_type == objects::CrushType::Glass && object.is_destructible()
+            })
+            .expect("china_town ставит стекло")
+            .clone();
+        crate::logic::pol::world::ScriptWorld::destruct(&mut scene, &glass.name);
+        assert!(
+            scene.level_objects.is_destroyed(&glass.name),
+            "DestructAct ломает без проверки прочности (hp {:?})",
+            glass.hitpoints
+        );
+        assert_eq!(
+            scene.destroy_object(&glass.name, "script"),
+            None,
+            "повторный акт ничего не делает"
+        );
+        // Меш скрыт тем же механизмом, что у взрыва.
+        let placement_index = scene
+            .level_objects
+            .iter()
+            .position(|object| object.name == glass.name)
+            .expect("размещение найдено");
+        for &draw_index in scene
+            .object_draws
+            .get(&placement_index)
+            .into_iter()
+            .flatten()
+        {
+            assert!(scene.prepared.draws[draw_index].indices.is_empty());
+        }
+
+        // (б) Пуля: прилёт БЕЗ цели внутрь AABB ЦЕЛОГО стекла (с ненулевым
+        // габаритом -- бывают и нулевые компоненты) -- разрушение безусловное.
+        let target = scene
+            .level_objects
+            .iter()
+            .find(|object| {
+                object.crush_type == objects::CrushType::Glass
+                    && object.is_destructible()
+                    && !scene.level_objects.is_destroyed(&object.name)
+                    && object
+                        .box_size
+                        .is_some_and(|size| size.iter().all(|axis| axis.abs() > f32::EPSILON))
+            })
+            .expect("есть целое стекло с полным габаритом")
+            .clone();
+        let centre = target.box_centre().expect("box_size есть");
+        let destroyed_before = scene
+            .level_objects
+            .iter()
+            .filter(|object| scene.level_objects.is_destroyed(&object.name))
+            .count();
+        scene.apply_bullet_arrival(
+            0,
+            shoot_activity::PendingHit {
+                arrive_at: 0.0,
+                target: None,
+                point: centre,
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    accuracy_percent: 0,
+                    distance: 0.0,
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            },
+            "trace_small_line_orange",
+        );
+        assert!(scene.level_objects.is_destroyed(&target.name));
+        // (в) Прилёт мимо всех коробок не ломает ничего.
+        scene.apply_bullet_arrival(
+            0,
+            shoot_activity::PendingHit {
+                arrive_at: 0.0,
+                target: None,
+                point: [1.0e5, 1.0e5, 0.0],
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    accuracy_percent: 0,
+                    distance: 0.0,
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            },
+            "trace_small_line_orange",
+        );
+        assert_eq!(
+            scene
+                .level_objects
+                .iter()
+                .filter(|object| scene.level_objects.is_destroyed(&object.name))
+                .count(),
+            destroyed_before + 1,
+            "ровно одно новое разрушение -- мимо коробок пуля ничего не ломает"
+        );
+        let trace = scene.debug_drain_trace();
+        assert_eq!(
+            trace
+                .iter()
+                .filter(|event| event.kind == "object_smash")
+                .count(),
+            2,
+            "обе поломки в трассе: {trace:?}"
+        );
+    }
+
     #[test]
     fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
         let base = game_dir();
@@ -55818,6 +56572,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             shoot_activity::PendingHit {
                 arrive_at: 0.0,
                 target: Some(target),
+                // Точка прилёта у попадающей пули не читается: тело съедает пулю раньше.
+                point: [0.0; 3],
                 outcome: attack::BulletResolved {
                     roll: None,
                     accuracy_percent: 100,
@@ -55843,6 +56599,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             shoot_activity::PendingHit {
                 arrive_at: 0.0,
                 target: Some(target),
+                // Точка прилёта у попадающей пули не читается: тело съедает пулю раньше.
+                point: [0.0; 3],
                 outcome: attack::BulletResolved {
                     roll: None,
                     accuracy_percent: 100,
@@ -55870,6 +56628,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             shoot_activity::PendingHit {
                 arrive_at: 0.0,
                 target: Some(target),
+                // Точка прилёта у попадающей пули не читается: тело съедает пулю раньше.
+                point: [0.0; 3],
                 outcome: attack::BulletResolved {
                     roll: None,
                     accuracy_percent: 100,
@@ -55915,6 +56675,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         shoot_activity::PendingHit {
             arrive_at: 0.0,
             target: Some(target),
+            // Точка прилёта у попадающей пули не читается: тело съедает пулю раньше.
+            point: [0.0; 3],
             outcome: attack::BulletResolved {
                 roll: None,
                 accuracy_percent: 100,

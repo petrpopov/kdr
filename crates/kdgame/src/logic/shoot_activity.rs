@@ -291,6 +291,14 @@ pub struct PendingHit {
     /// such a record carries is UNRESOLVED -- see `oracle/KNOWN_DIVERGENCES.md` -- so this port
     /// lands the bullet and applies nothing, rather than inventing an outcome.
     pub target: Option<usize>,
+    /// ⭐ KDR-145: точка, куда пуля летит, — мировые координаты прилёта. У выстрела в точку
+    /// это сама точка прицела (`sub_5BA230` трассирует до неё), у выстрела по телу — точка
+    /// прицела тела на момент спуска. Читает только прилёт без цели
+    /// ([`crate::level::scene::GameScene::apply_bullet_arrival`]): у оригинала исход
+    /// трассировки «4» (именуемый объект) решается мешем объекта, у порта объект ищется
+    /// габаритом вокруг точки прилёта — записанное расхождение (объектные меши в
+    /// `WorldTrace` порта не входят).
+    pub point: [f32; 3],
     /// What the roll already decided -- fixed at the pull, applied here.
     pub outcome: BulletResolved,
 }
@@ -840,6 +848,7 @@ mod tests {
         activity.push_bullet(PendingHit {
             arrive_at: 1.0,
             target: Some(1),
+            point: [1.0, 2.0, 3.0],
             outcome: bullet(),
         });
         assert!(activity.has_fired());
@@ -872,6 +881,7 @@ mod tests {
         activity.push_bullet(PendingHit {
             arrive_at: 10.0,
             target: Some(1),
+            point: [1.0, 2.0, 3.0],
             outcome: bullet(),
         });
         activity.set_frame(frame(1.0));
@@ -976,6 +986,7 @@ mod tests {
         activity.push_bullet(PendingHit {
             arrive_at: 0.5,
             target: None,
+            point: [5.0, 5.0, 5.0],
             outcome: bullet(),
         });
         assert!(activity.has_fired());

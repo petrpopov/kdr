@@ -367,12 +367,15 @@ silent\tdescription\t1\n\
         };
         let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
         let sounds = base.join("Data_unpacked/kdr_sounds");
-        // `standart_shell`'s `hit_effect`, i.e. what the starting weapon plays on a hit, and one
-        // grenade explosion system.
+        // `standart_shell`'s `hit_effect`, i.e. what the starting weapon plays on a hit, one
+        // grenade explosion system, and (KDR-145) the two destruct systems: wood_destruct is
+        // the glass-crash system a SMASHED GLASS object goes through (no `glass_destruct`
+        // string in the binary), model_destruct -- the wood crash of the model_destruct branch.
         for (system, expected) in [
             ("hit_small_sparks", "sounds/stuff/ricoshot_00.wav"),
             ("hit_huge_g_explosion", "sounds/explodes/ex1.wav"),
             ("model_destruct", "sounds/crush/wood_crash_01.wav"),
+            ("wood_destruct", "sounds/crush/glass_crash_04.wav"),
         ] {
             let (group, variant) = table
                 .system_sound(system)

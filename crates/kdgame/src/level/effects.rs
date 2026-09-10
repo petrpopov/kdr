@@ -208,6 +208,14 @@ impl OverloadIds {
     /// `sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с handle: куст `0x52`
     /// (огонь/взрывы земли).
     pub const LONG_LIVED: [u32; 5] = [14, 23, 24, 33, 44];
+
+    /// ⭐ KDR-145: `sub_4A0790` — фабрика разрушения объекта. Набор её switch'а (id 2, 3, 4,
+    /// 6, 12, 13, 14, 15, 20, 28, 29, 31, 32, 35, 40 — тот же список, что у «посадки на
+    /// землю», минус 11/26/27/33) плюс **30** (`GlassDestruct` — единственный слой системы
+    /// `wood_destruct`) и **41** (`ModelDestructEffect` — три слоя `model_destruct`).
+    pub const DESTRUCT: [u32; 17] = [
+        2, 3, 4, 6, 12, 13, 14, 15, 20, 28, 29, 30, 31, 32, 35, 40, 41,
+    ];
 }
 
 /// Какой перегрузке `play` оригинала соответствует вызов порта; решает, какие слои порождаются.
@@ -221,6 +229,8 @@ pub enum PlayRoute {
     Shot,
     /// `sub_49CE60` — «посадка на землю»: взрыв и смерть техники ([`OverloadIds::GROUND`]).
     Ground,
+    /// ⭐ KDR-145: `sub_4A0790` — разрушение объекта уровня ([`OverloadIds::DESTRUCT`]).
+    Destruct,
     /// `sub_49BF30` — эффект по кости ([`OverloadIds::TWO_POINT`]).
     TwoPoint,
     /// `sub_49EA10` — долгоживущий ([`OverloadIds::LONG_LIVED`]).
@@ -236,6 +246,7 @@ impl PlayRoute {
         match self {
             Self::Shot => OverloadIds::SHOT.contains(&id),
             Self::Ground => OverloadIds::GROUND.contains(&id),
+            Self::Destruct => OverloadIds::DESTRUCT.contains(&id),
             Self::TwoPoint => OverloadIds::TWO_POINT.contains(&id),
             Self::LongLived => OverloadIds::LONG_LIVED.contains(&id),
             // sub_49E780: `if (preset_id(первый слой) != 43) return;` -- один id, без набора.
@@ -565,6 +576,30 @@ impl EffectManager {
         )
     }
 
+    /// ⭐ KDR-145: `sub_4A0790` — визуал разрушения объекта уровня. От «посадки на землю»
+    /// отличается ДВУМЯ вещами, обе доказаны, обе воспроизведены:
+    ///
+    /// * маршрут [`PlayRoute::Destruct`] ([`OverloadIds::DESTRUCT`], `sub_4A0790`'s switch +
+    ///   id 30 `GlassDestruct` + id 41 `ModelDestructEffect`): порождаются спрайтовые слои
+    ///   системы `model_destruct` (`SparkleEffect`/`ExplosionSmokeEffect`/`DirectSparkles`/
+    ///   `GrenadeEffect`);
+    /// * точка НЕ приземляется: фабрика принимает ЦЕНТР AABB разрушаемой части и кладёт
+    ///   эффект туда как есть, поэтому z-сдвиги кейсов 2/12 [`Self::spawn_with_key`] на этом
+    ///   маршруте не применяются.
+    ///
+    /// `ModelDestructEffect` (41, сами обломки-модели) портом пока не рисуется — слой
+    /// молча не порождается, «нет класса — нет слоя», как у оригинала на нереализованную
+    /// перегрузку; обломки волнует `GameScene::destroy_object` (скины `items/*.skin`).
+    pub fn play_destruct(
+        &mut self,
+        table: &EffectTable,
+        name: &str,
+        at: [f32; 3],
+        now: f32,
+    ) -> Option<EffectHandle> {
+        self.spawn(PlayRoute::Destruct, table, name, at, at, now)
+    }
+
     /// `sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект **с выключателем**.
     ///
     /// Возвращает ключ вставки ВСЕГДА, даже если ни одного слоя не породилось: в оригинале ключ —
@@ -842,10 +877,12 @@ impl EffectManager {
             if !ParticleSystem::implements_class(&def.class) {
                 continue;
             }
-            // z-сдвиги фабрики `sub_49CE60` (кейс 2 и 12 -- единственные).
-            let shifted_origin = match id {
-                2 => [from[0], from[1], from[2] + 0.2],
-                12 => [from[0], from[1], from[2] + 0.8],
+            // z-сдвиги фабрики `sub_49CE60` (кейс 2 и 12 -- единственные). ⭐ KDR-145: они
+            // принадлежат ИМЕННО «посадке на землю» -- разрушение (`sub_4A0790`) получает
+            // центр AABB части КАК ЕСТЬ, без сдвигов и без приземления.
+            let shifted_origin = match (route, id) {
+                (PlayRoute::Ground, 2) => [from[0], from[1], from[2] + 0.2],
+                (PlayRoute::Ground, 12) => [from[0], from[1], from[2] + 0.8],
                 _ => from,
             };
             self.seed = self
@@ -1322,6 +1359,56 @@ flash_system\tdesc\t1\n\
                 assert!((sprite.position[0] - 10.0).abs() < 1e-3);
             }
         }
+    }
+
+    /// ⭐ KDR-145: маршрут разрушения — набор `sub_4A0790` (`+30`/`+41`), точка — центр
+    /// AABB БЕЗ приземления и БЕЗ z-сдвигов кейсов 2/12. `ModelDestructEffect` (41) в
+    /// наборе есть, но класс портом не рисуется — слой молча не порождается.
+    #[test]
+    fn a_destruct_play_sits_at_the_given_point_and_spawns_the_implemented_layers() {
+        // Строки model_destruct -- ДОСЛОВНО из шипнутого `3DEffects.txt` (включая
+        // `Accel=--0.1`): параметры позиционные, усечённый ряд систему не соберёт.
+        let destruct = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
+model_destruct\tразрушение объектов через модели\t9\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\n\
+\t\t\tModelDestructEffect\t\t\t\tMinVelFactor=0.5\tMaxVelFactor=1\tExplVelFactor=1.0\tAccel=0, 0, -3\tMaxAngleVel=1.0\tDensity=50.0\tScaleFactor=6\tLifeTime=10\t\t\t\n\
+\t\t\tSparkleEffect\thit_smoke_sparks\t\t\tVel=1.5, 1.5, 1.5\tAccel=-0.2, -0.2, -3.0\tSizeBegin=0.005\tSizeRnd=0.0\tSizeRange=0.0\tLifeTime=1.4\tPartNum=128\tbFull=0\t\t\t\n\
+\t\t\tExplosionSmokeEffect\tsmoke\t\t\tVel=0.2, 0.2, 1.0\tAccel=-0.1, -0.1, -0.3\tSizeBegin=0.0\tSizeRnd=0.01\tSizeRange=0.2\tLifeTime=3.5\t\t\t\t\t\n\
+\t\t\tDirectSparkles\thit_smoke_sparks\t\t\tSeqNum=8\tPartNum=2\tVelDisp=0.1, 0.1, 0.2\tVelFactor=-0.1\tAccel=--0.1, -0.1, 0.5\tSizeBegin=0.01\tSizeRnd=0\tLifeTime=1.3\t\t\t\n\
+\t\t\tGrenadeEffect\tsmoke\tcrush/wood_crash_01\t0\tVel=0.1, 0.1, 0.6\tAccel=-0.2, -0.2, -0.2\tSizeBegin=0.2\tSizeRnd=0.1\tSizeRange=0.5\tLifeTime=0.9\t\t\t\t\t\n";
+        let table = EffectTable::parse(destruct);
+        let mut manager = EffectManager::new(1.0);
+        // Центр AABB: z = 7 -- никакой посадки на землю и никаких +0.2/+0.8.
+        assert!(manager
+            .play_destruct(&table, "model_destruct", [3.0, 4.0, 7.0], 0.0)
+            .is_some());
+        assert_eq!(
+            manager.len(),
+            4,
+            "SparkleEffect + ExplosionSmokeEffect + DirectSparkles + GrenadeEffect; \
+             ModelDestructEffect (41) не рисуется -- «нет класса, нет слоя»"
+        );
+        // До первого тика все спрайты сидят в точке вызова: z = 7 — ни приземления,
+        // ни сдвигов кейсов 2/12 «посадки на землю».
+        for (_, group) in manager.sprites_by_material(0.0) {
+            for sprite in group {
+                assert!(
+                    (sprite.position[2] - 7.0).abs() < 1e-3,
+                    "z остался центром AABB, без приземления и сдвигов: {:?}",
+                    sprite.position
+                );
+            }
+        }
+        // GlassDestruct (30) в наборе есть, но класс портом не рисуется: единственный слой
+        // wood_destruct молча не порождается — стекло в волне 1 немо и видно только
+        // исчезновением меша и звуком (GameScene::destroy_object).
+        let glass = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
+wood_destruct\tdesc\t1\n\
+\t\t\tGlassDestruct\t\tcrush/glass_crash_04\t0\tMinVelFactor=0.1\tMaxVelFactor=2\n";
+        let mut manager = EffectManager::new(1.0);
+        assert!(manager
+            .play_destruct(&EffectTable::parse(glass), "wood_destruct", [0.0; 3], 0.0)
+            .is_none());
+        assert!(manager.is_empty());
     }
 
     /// `TurnsNum=0` + `ReduceTime`: эффект гаснет за `ReduceTime` секунд и только ТОГДА объявляет

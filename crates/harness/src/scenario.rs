@@ -15,6 +15,10 @@ pub enum Cmd {
     ClickUi(String),
     /// `click world <hex>` — клик по гексу карты (проекция гекса на экран).
     ClickWorld(u32),
+    /// ⭐ KDR-145: `hover world <hex>` — навести мышь на гекс БЕЗ клика: проекция гекса
+    /// на экран + [`Host::move_mouse`]; после этого `press V` бросает гранату в точку
+    /// под курсором, не трогая тактический клик.
+    HoverWorld(u32),
     /// `click body <имя> [alt]` — клик по телу; `alt` держит Alt (курсор «использовать»).
     ClickBody { name: String, alt: bool },
     /// ⭐ KDR-79: `click object <имя>` — полный клик-тракт над ОБЪЕКТОМ карты: курсор на
@@ -62,6 +66,9 @@ pub enum Cmd {
     DumpBodies,
     /// `dump cursor` — что под курсором сейчас (диагностика кликов).
     DumpCursor,
+    /// ⭐ KDR-145: `dump objects` — реестр разрушаемых объектов текущей карты
+    /// (имя/материал/прочность/гекс/разрушен?) — калибровка взрывов в сценариях.
+    DumpObjects,
     /// `dump trade` — партнёр/прилавок/кошелёк и последние сообщения экрана.
     DumpTrade,
     /// ⭐ `R9`: `dump exits` — зоны выхода текущей карты (слот → гексы), чтобы сценарий не
@@ -100,6 +107,15 @@ pub enum SandboxCmd {
     FreezeAi(bool),
     /// `sandbox select <имя>` — выделить тело.
     Select(String),
+    /// ⭐ KDR-145: `sandbox arm <имя> <граната>` — положить гранату в активную руку
+    /// тела ([`kdgame::level::scene::GameScene::debug_arm_grenade`]); после этого
+    /// `press V` бросает её в точку под курсором (клик по объекту ставит курсор на
+    /// его гекс размещения).
+    Arm { name: String, grenade: String },
+    /// ⭐ KDR-145: `sandbox camera_to <hex>` — поставить камеру над гексом
+    /// ([`kdgame::level::scene::GameScene::debug_camera_to`]); наведение и клики по
+    /// миру требуют, чтобы гекс проецировался в кадр.
+    CameraTo(u32),
     /// `sandbox use_body <имя>` — тестовый шов клика по телу без курсора
     /// ([`kdgame::level::scene::GameScene::debug_use_body`]).
     UseBody(String),
@@ -524,6 +540,13 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
             }
         }
         "wheel" => Ok(Cmd::Wheel(parse_f32(rest.first())?)),
+        "hover" => {
+            let (kind, args) = rest.split_first().ok_or("hover жду вид и адрес")?;
+            match kind.as_str() {
+                "world" => Ok(Cmd::HoverWorld(parse_u32(args.first())?)),
+                other => Err(format!("hover жду `world <hex>`, а не `{other}`")),
+            }
+        }
         "wait" => {
             // `wait <n> ticks` -- число идёт ПЕРВЫМ (постфиксная форма спеки).
             if rest
@@ -609,6 +632,11 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 "select" => Ok(Cmd::Sandbox(SandboxCmd::Select(
                     args.first().cloned().ok_or("select жду имя")?,
                 ))),
+                "arm" => Ok(Cmd::Sandbox(SandboxCmd::Arm {
+                    name: args.first().cloned().ok_or("arm жду <имя> <граната>")?,
+                    grenade: args.get(1).cloned().ok_or("arm жду <имя> <граната>")?,
+                })),
+                "camera_to" => Ok(Cmd::Sandbox(SandboxCmd::CameraTo(parse_u32(args.first())?))),
                 "use_body" => Ok(Cmd::Sandbox(SandboxCmd::UseBody(
                     args.first().cloned().ok_or("use_body жду имя")?,
                 ))),
@@ -713,6 +741,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
             match kind.as_str() {
                 "bodies" => Ok(Cmd::DumpBodies),
                 "cursor" => Ok(Cmd::DumpCursor),
+                "objects" => Ok(Cmd::DumpObjects),
                 "trade" => Ok(Cmd::DumpTrade),
                 // ⭐ `R9`: зоны выхода текущей карты — слот 1..=8 и его гексы.
                 "exits" => Ok(Cmd::DumpExits),

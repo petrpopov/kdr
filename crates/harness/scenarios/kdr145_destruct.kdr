@@ -1,0 +1,46 @@
+# KDR-145 — разрушаемые объекты уровня: бросок гранаты ломает стеклянный объект.
+#
+# Оригинал: пуля/взрыв/скриптовый destruct(имя) → ядро sub_430BD0 (ParadiseExpMan):
+# взрыв (radius>0) сканит ВСЕ части уровня — дистанция точки взрыва до AABB,
+# порог dist<=radius, затухание 1/dist³ (плато 1 м), разрушение если прочность
+# (obj+0x64, у порта hitpoints) < урон_категории*k; фаза 2 по имени (sub_4368E0):
+# скрыть меш ЗАПИСИ (per-record, дубликат имени не трогается), флаг destroyed
+# (+400, одноразово), освободить гексы, визуал по материалу (sub_4A03B0):
+# wood/metal/stone → система model_destruct (искры/дым + обломки-скины
+# items/{wood|metal|stone}_1..5.skin, звук слоя crush/wood_crash_01), стекло →
+# wood_destruct/GlassDestruct (звук crush/glass_crash_04; осколки треугольниками
+# меша — волна 2, KNOWN_DIVERGENCES).
+#
+# Путь игрока (та же карта, что у KDR-86: h_house стартовыми актами уводит отряд
+# на china_town, на голой же china_town героя нет — актёр спавнится sandbox'ом):
+# граната в активную руку (sandbox arm), Ctrl-клик по голой земле в скоплении
+# хрупкой рыночной мебели (гекс 3891 рядом с вазой vase01 hp 6 — «в оригинале с
+# Ctrl можно кинуть гранату в рандомное место», владелец, глазная доводка
+# 10.09): Pick::Hex + метательный активный предмет = throw_between В ТОЧКУ.
+# Взрыв у рынка сносит всё хрупкое в радиусе (закреплено зерном: window_08,
+# counter_03, vase01, toruneon_14 — стекло исчезает со звуком glass_crash_04,
+# дерево сыплет обломки wood_1..5 и звучит wood_crash_01); trace несёт
+# object_smash на каждый объект, dump objects показывает [РАЗРУШЕН].
+
+launch -level china_town -rngseed 4242 -nointro -possess-any
+wait screen game timeout 1800
+wait screen DialogScreen timeout 900
+press Escape
+expect screen game
+sandbox spawn stormtrooper_2 4000
+sandbox team stormtrooper_2 player
+sandbox god stormtrooper_2 on
+sandbox select stormtrooper_2
+sandbox arm stormtrooper_2 army_grenade
+dump objects
+# Боец в 3887 (4 гекса от точки клика: пик под курсором не должен ловить своё
+# тело — Ctrl-клик по телу означал бы выстрел, а не бросок), камера над рынком.
+sandbox teleport stormtrooper_2 3887
+sandbox camera_to 3892
+press Ctrl down
+click world 3891
+press Ctrl up
+wait until trace has object_smash within 900 ticks timeout 1500
+screenshot smash_after_blast
+dump trace tail 8
+dump objects

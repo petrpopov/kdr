@@ -289,6 +289,32 @@ fn execute_step(
             )
         }
         Cmd::ClickUi(name) => click_ui(host, name),
+        Cmd::HoverWorld(hex) => {
+            let Some(point) = host.world_hex_to_screen(*hex) else {
+                return (
+                    false,
+                    format!(
+                        "гекс {hex} не проецируется на экран (сцена {:?})",
+                        host.scene_id()
+                    ),
+                );
+            };
+            if point.0 < 0.0
+                || point.1 < 0.0
+                || point.0 >= f64::from(SURFACE.0)
+                || point.1 >= f64::from(SURFACE.1)
+            {
+                return (
+                    false,
+                    format!(
+                        "гекс {hex} вне кадра ({point:?}) -- камера смотрит в другое место карты"
+                    ),
+                );
+            }
+            host.move_mouse(point);
+            host.tick_frame();
+            (true, format!("курсор наведён на гекс {hex} -> ({point:?})"))
+        }
         Cmd::ClickWorld(hex) => {
             let Some(point) = host.world_hex_to_screen(*hex) else {
                 return (
@@ -503,6 +529,31 @@ fn execute_step(
                     snapshot.bodies.len()
                 ),
             )
+        }
+        Cmd::DumpObjects => {
+            let Some(game) = host.game() else {
+                return (
+                    false,
+                    format!("объекты печатаются в игре, сцена {:?}", host.scene_id()),
+                );
+            };
+            let rows = game.debug_destructibles();
+            eprintln!(
+                "разрушаемые объекты ({}, разрушено {}):",
+                rows.len(),
+                rows.iter().filter(|r| r.4).count()
+            );
+            for (name, crush, hp, hex, destroyed) in &rows {
+                eprintln!(
+                    "  {name:<24} {crush:<6} hp {hp:<4} hex {hex}{}",
+                    if *destroyed {
+                        "  [РАЗРУШЕН]"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            (true, format!("напечатано {} объектов", rows.len()))
         }
         Cmd::DumpCursor => {
             let Some(game) = host.game_mut() else {
@@ -883,6 +934,30 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                     false,
                     format!("выделить тело #{number} (`{name}`) отказалось"),
                 )
+            }
+        }
+        SandboxCmd::Arm { name, grenade } => {
+            let Some(number) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено"));
+            };
+            if game.debug_arm_grenade(number, grenade) {
+                (
+                    true,
+                    format!("граната {grenade} в руке #{number} (`{name}`)"),
+                )
+            } else {
+                (
+                    false,
+                    format!("руку #{number} (`{name}`) занять гранатой {grenade} не удалось"),
+                )
+            }
+        }
+        SandboxCmd::CameraTo(hex) => {
+            if game.debug_camera_to(*hex as usize) {
+                host.tick_frame();
+                (true, format!("камера над гексом {hex}"))
+            } else {
+                (false, format!("гекс {hex} не найден в сетке уровня"))
             }
         }
         SandboxCmd::Board { passenger, carrier } => {

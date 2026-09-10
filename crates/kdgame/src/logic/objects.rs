@@ -23,6 +23,7 @@
 
 use super::params::{DatabaseSpec, StorageSpec};
 use crate::level::document::{LevelDocument, ObjectPlacement};
+use std::collections::BTreeSet;
 use vis::algebra::Matrix3;
 
 /// Sound slots a `sounds=` property carries.
@@ -206,12 +207,52 @@ impl LevelObject {
         !matches!(self.crush_type, CrushType::None | CrushType::Unknown)
             && self.hitpoints.is_some_and(|points| points > 0)
     }
+
+    /// ⭐ KDR-145: ось-выровненный габарит размещения — пара углов `low..high`, собранная из
+    /// редакторского `box_size` (ПОЛНЫЙ размер) и переноса мировой матрицы (`world.0[12..15]`,
+    /// та же конвенция позиции, что у [`Self::usable_on_hex`]). `None` — у записи нет
+    /// `box_size`: измерение корпуса (h_house 89/89, china_town 85/85 destructible-записей)
+    /// показывает, что разрушаемое размещение его всегда несёт, поэтому у записи без него
+    /// разрушение не даёт геометрии ни для взрыва, ни для эффектов.
+    ///
+    /// Компоненты взяты по модулю: в корпусе есть нулевые и отрицательные (`Window_36`
+    /// china_town: `vector3(0, 2.00778, 1.3817)`; `burdock`: x = −2.27) — размер без знака,
+    /// и половинки обязаны давать `low <= high` на любой оси.
+    #[must_use]
+    pub fn box_aabb(&self) -> Option<([f32; 3], [f32; 3])> {
+        let size = self.box_size?;
+        let centre = [self.world.0[12], self.world.0[13], self.world.0[14]];
+        let low_high = |axis: usize| {
+            let half = size[axis].abs() / 2.0;
+            (centre[axis] - half, centre[axis] + half)
+        };
+        let (lx, hx) = low_high(0);
+        let (ly, hy) = low_high(1);
+        let (lz, hz) = low_high(2);
+        Some(([lx, ly, lz], [hx, hy, hz]))
+    }
+
+    /// Центр [`Self::box_aabb`] без пары углов — то, чем оригинал ([ДИЗ] `sub_4A0790`,
+    /// фабрика визуала разрушения) кормит эффекты и что возвращает
+    /// `GameScene::destroy_object` своим вызывающим.
+    #[must_use]
+    pub fn box_centre(&self) -> Option<[f32; 3]> {
+        self.box_size
+            .map(|_| [self.world.0[12], self.world.0[13], self.world.0[14]])
+    }
 }
 
 /// Every object of one level, indexed the way the tactical grid addresses them.
 #[derive(Debug, Clone, Default)]
 pub struct LevelObjects {
     objects: Vec<LevelObject>,
+    /// ⭐ KDR-145: имена, уже разрушенные в этой сцене — порт-локальный эквивалент байта
+    /// `+400` оригинала (`StaticObj`/`DynObject`), который `Entity::ForceOpen`/разрушение
+    /// ([ДИЗ] `sub_4368E0`) взводит и проверяет: `byte(base+400) == 0` — единственный гейт
+    /// повторного срабатывания. Ключ — имя (в нижнем регистре, как хранит
+    /// [`LevelObject::name`]), потому что и реестр дверей, и поиск «первой записи» у
+    /// оригинала идут по имени: одно разрушение — на имя, навсегда.
+    destroyed: BTreeSet<String>,
 }
 
 impl LevelObjects {
@@ -223,6 +264,7 @@ impl LevelObjects {
                 .iter()
                 .map(LevelObject::from_placement)
                 .collect(),
+            destroyed: BTreeSet::new(),
         }
     }
 
@@ -275,6 +317,51 @@ impl LevelObjects {
             .storage
             .take()?;
         Some((storage.items, storage.experience))
+    }
+
+    /// ⭐ KDR-145 ≙ `byte(base+400) != 0` оригинала: разрушен ли объект с этим именем.
+    /// Имя — то, по которому оригинал держит сущности (`sub_42D340` ищет «первую запись»),
+    /// поэтому состояние здесь ИМЕННОЕ, а не поразмещенческое.
+    #[must_use]
+    pub fn is_destroyed(&self, name: &str) -> bool {
+        self.destroyed.contains(&name.to_ascii_lowercase())
+    }
+
+    /// ⭐ KDR-145 ≙ взведение `+400` (`sub_4368E0` пишет его на выходе): отметить имя
+    /// разрушенным. `true` — впервые (флаг только что встал), `false` — уже стоял:
+    /// повторное разрушение ничего не делает, ровно как гейт `byte(base+400) == 0`
+    /// оригинала.
+    pub fn mark_destroyed(&mut self, name: &str) -> bool {
+        self.destroyed.insert(name.to_ascii_lowercase())
+    }
+
+    /// ⭐ KDR-145 ≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, которая ещё НЕ
+    /// разрушена (`+400 == 0`) и разрушаема (`+401 != 0` — бит `0x80` данных уровня; у
+    /// порта его отвечает предикат [`LevelObject::is_destructible`], см. там же про бит 2
+    /// флагов взрыва) — и разрушить её, взведя флаг. Возврат — ИНДЕКС разрушенной
+    /// записи (≡ индексу размещения в `LevelDocument::object_placements`, сборка
+    /// поэлементная), `None` — имени нет, оно не разрушаемо или уже разрушено.
+    ///
+    /// «Первая destructible-запись» побеждает — то же правило первой записи, что у
+    /// [`Self::by_name`]/[`Self::take_container`]. Возврат — индекс, а не ссылка:
+    /// сцена прячет меш и играет эффекты ПО ЗАПИСИ, как `sub_4368E0` прячет ви-узел
+    /// именно найденной сущности — дубликат того же имени (в корпусе есть: `edoor`×2
+    /// на h_house, `light03`×2 на china_town) остаётся стоять.
+    pub fn smash(&mut self, name: &str) -> Option<usize> {
+        if self.is_destroyed(name) {
+            return None;
+        }
+        let index = self.objects.iter().position(|object| {
+            object.name.eq_ignore_ascii_case(name) && object.is_destructible()
+        })?;
+        self.mark_destroyed(name);
+        Some(index)
+    }
+
+    /// Запись по индексу [`Self::smash`] (поэлементная сборка из placements).
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<&LevelObject> {
+        self.objects.get(index)
     }
 
     #[must_use]
@@ -435,6 +522,7 @@ mod tests {
                     "wisdom(60), items(money1000),weight(0), experience(100)",
                 ),
             ]))],
+            ..Default::default()
         };
         assert_eq!(
             objects.take_container("bmachine"),
@@ -474,6 +562,7 @@ mod tests {
                 LevelObject::from_placement(&placement(&[("Name", "EDoor"), ("floor", "1")])),
                 LevelObject::from_placement(&placement(&[("Name", "edoor"), ("floor", "2")])),
             ],
+            ..Default::default()
         };
         let floors: Vec<Option<u32>> = objects
             .by_name("edoor")
@@ -486,5 +575,99 @@ mod tests {
     fn a_malformed_box_size_reads_as_absent() {
         let object = LevelObject::from_placement(&placement(&[("box_size", "vector3(1,2)")]));
         assert_eq!(object.box_size, None);
+    }
+
+    /// ⭐ KDR-145: разрушение одноразово — гейт `byte(+400)` оригинала.
+    #[test]
+    fn destruction_is_once_only() {
+        let mut objects = LevelObjects {
+            objects: vec![LevelObject::from_placement(&placement(&[
+                ("Name", "cartonbox_05"),
+                ("box_size", "vector3(0.6,1.4,0.95)"),
+                ("crushtype", "wood"),
+                ("hitpoints", "30"),
+            ]))],
+            ..Default::default()
+        };
+        assert!(!objects.is_destroyed("cartonbox_05"));
+        assert!(
+            objects.smash("cartonbox_05").is_some(),
+            "первое разрушение находит запись"
+        );
+        assert!(
+            objects.is_destroyed("CARTONBOX_05"),
+            "имя регистронезависимо"
+        );
+        // Повторное -- ничего: +400 уже взведён (sub_4368E0 refuses).
+        assert!(objects.smash("cartonbox_05").is_none());
+        assert!(!objects.mark_destroyed("cartonbox_05"), "флаг уже стоял");
+    }
+
+    /// `is_destroyed` отвечает по первой записи имени -- как `by_name`, -- даже когда
+    /// записей несколько (h_house ставит две двери `edoor`).
+    #[test]
+    fn is_destroyed_follows_the_first_record_of_the_name() {
+        let mut objects = LevelObjects {
+            objects: vec![
+                LevelObject::from_placement(&placement(&[
+                    ("Name", "edoor"),
+                    ("floor", "1"),
+                    ("crushtype", "metal"),
+                    ("hitpoints", "40"),
+                ])),
+                LevelObject::from_placement(&placement(&[("Name", "edoor"), ("floor", "2")])),
+            ],
+            ..Default::default()
+        };
+        assert!(!objects.is_destroyed("edoor"));
+        objects.mark_destroyed("edoor");
+        // Имя, а не запись: обе записи теперь за одним флагом.
+        assert!(objects.is_destroyed("edoor"));
+        assert!(!objects.is_destroyed("other"));
+    }
+
+    /// Неразрушаемая запись (`crushtype no` / без hitpoints) фильтром фазы 2 не проходит,
+    /// и имя остаётся чистым.
+    #[test]
+    fn an_indestructible_record_is_never_smashed() {
+        let mut objects = LevelObjects {
+            objects: vec![
+                LevelObject::from_placement(&placement(&[
+                    ("Name", "wall"),
+                    ("crushtype", "no"),
+                    ("hitpoints", "800"),
+                ])),
+                LevelObject::from_placement(&placement(&[("Name", "bare")])),
+            ],
+            ..Default::default()
+        };
+        assert!(
+            objects.smash("wall").is_none(),
+            "crushtype no -- не ломается"
+        );
+        assert!(
+            objects.smash("bare").is_none(),
+            "без hitpoints -- не ломается"
+        );
+        assert!(!objects.is_destroyed("wall"));
+        assert!(!objects.is_destroyed("bare"));
+    }
+
+    /// Габарит из `box_size` + переноса матрицы: полный размер пополам вокруг переноса,
+    /// знак компонент не влияет (`burdock` china_town несёт отрицательный x).
+    #[test]
+    fn the_box_aabb_halves_the_authored_size_around_the_placement_translation() {
+        let mut object = LevelObject::from_placement(&placement(&[
+            ("Name", "box"),
+            ("box_size", "vector3(2, -4, 1)"),
+        ]));
+        let (low, high) = object.box_aabb().expect("box_size есть");
+        assert_eq!(low, [-1.0, -2.0, -0.5]);
+        assert_eq!(high, [1.0, 2.0, 0.5]);
+        assert_eq!(object.box_centre(), Some([0.0, 0.0, 0.0]));
+        // Без box_size геометрии нет -- и центра нет.
+        object.box_size = None;
+        assert_eq!(object.box_aabb(), None);
+        assert_eq!(object.box_centre(), None);
     }
 }

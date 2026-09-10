@@ -94,14 +94,14 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
             let removed = ctx.world().disappear(name);
             eprintln!("kdr pol: disappear({name}) -> {removed} body(ies)");
         }
-        // `PoL::DestructAct` `0x630D10`, see `DESTRUCT_DAMAGE`. The damage is in the diagnostic
-        // rather than in an argument on purpose: the world has nothing to apply it to yet, and a
-        // parameter nobody reads would look like the mechanic exists.
+        // `PoL::DestructAct` `0x630D10`, see `DESTRUCT_DAMAGE`. ⭐ KDR-145: мир принял глагол
+        // (`ScriptWorld::destruct` -> `GameScene::destroy_object`); урон в диагностике
+        // потому и «декоративен», что радиус дескриптора нулевой -- разрушение
+        // безусловное, число никуда не идёт.
         ActVerbKind::Destruct => {
             ctx.world().destruct(name);
             eprintln!(
-                "kdr pol: destruct({name}) -- {} damage, nothing takes it yet",
-                DESTRUCT_DAMAGE
+                "kdr pol: destruct({name}) -- radius 0: безусловно, {DESTRUCT_DAMAGE} damage декоративен"
             );
         }
         // ⭐ `PoL::HeroAct` `0x5D11E0` — ONE class behind all three verbs, and the roster write is
