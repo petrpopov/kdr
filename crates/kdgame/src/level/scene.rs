@@ -22357,11 +22357,11 @@ impl GameScene {
             return false;
         }
         let center = corpse.display().position;
-        // Гейт боя: у оригинала окно не открывается вовсе, отказ печатает визитор.
-        if self.combat_mode {
-            self.post_str_res("gf_cant_trade");
-            return true;
-        }
+        // ⭐ Глазная доводка 10.09 (владелец): «в бою торговля запрещена — НЕТ ТАКОГО, половина
+        // игры в бою проходит, всё разрешено». Прежний гейт боя здесь печатал `gf_cant_trade`
+        // МГНЕННО, без подхода — «труп разговаривает на расстоянии». Гейт снят: клик по трупу
+        // в бою строит подход и открывает полку, как вне боя. Строка `gf_cant_trade` остаётся
+        // только на своём месте у визитора ЖИВОГО торговца (гейт 6, `sub_5767A0`).
         let Some(actor) = self.selected else {
             eprintln!(
                 "kdr level {}: nobody is selected to use the corpse #{number}",
@@ -32412,8 +32412,12 @@ fn scattered_skin_path(item: &carried::Carried, tables: &ItemTables) -> Option<S
         | carried::Carried::Medikit {
             equipment: name, ..
         } => tables.equipment.get(name).map(|e| &e.common.item_model),
-        // Денег и записок в пяти таблицах предметов нет -- скином будет `What_is`.
-        carried::Carried::Money(_) | carried::Carried::Info { .. } => None,
+        // ⭐ Глазная доводка 10.09 («знак вопроса над трупом»): у денег ЕСТЬ табличная запись —
+        // `equipment.txt` строка `money`, `item_model = equipment/money` [ДАН]. Прежде ветка
+        // отдавала `None`, и КАЖДЫЙ труп мирного с деньгами рисовал фолбэк `What_is.skin`
+        // вопросом. Записок в таблицах нет -- их фолбэк остаётся честным.
+        carried::Carried::Money(_) => tables.equipment.get("money").map(|e| &e.common.item_model),
+        carried::Carried::Info { .. } => None,
     }?;
     let item_model = item_model.trim();
     if item_model.is_empty() || item_model == "-" {
@@ -55405,6 +55409,47 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// от 80 ([ДИЗ] предикат `sub_55AB90`), так что бросок «куда попало» мог бы честно дать
     /// ноль клиньев в замурованном кармане. Проба выбирает клетку, где диск точно ложится.
     #[test]
+    /// ⭐ Глазная доводка 10.09 («знак вопроса над трупом»): деньги — ТАБЛИЧНАЯ запись
+    /// (`equipment.txt: money`, item_model=equipment/money), их дроп обязан резолвиться
+    /// настоящим скином, а не фолбэком `What_is.skin` («?» над каждым трупом мирного).
+    #[test]
+    fn money_drops_resolve_to_their_real_skin_not_the_question_mark() {
+        let base = game_dir();
+        if !base.is_dir() {
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, "china_town").expect("china_town must load");
+        let civilians: Vec<usize> = scene
+            .bodies()
+            .filter(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Civilian)
+            })
+            .map(|(number, _)| number)
+            .collect();
+        assert!(!civilians.is_empty(), "china_town places civilians");
+        for index in civilians {
+            scene.debug_kill_body(index, None);
+        }
+        let money_drops = scene
+            .world_drops
+            .iter()
+            .filter(|(_, ground)| matches!(ground.item, carried::Carried::Money(_)))
+            .count();
+        assert!(money_drops > 0, "у мирных есть деньги в карманах");
+        for (_, ground) in scene.world_drops.iter() {
+            if matches!(ground.item, carried::Carried::Money(_)) {
+                assert_eq!(
+                    scattered_skin_path(&ground.item, &scene.item_tables)
+                        .as_deref()
+                        .unwrap_or_default(),
+                    "animations/skins/items/equipment/money.skin",
+                    "деньги рисуются моделью денег, не What_is"
+                );
+            }
+        }
+    }
+
     /// ⭐ Глазной прогон 10.09 («огней на земле после огненной гранаты не было»): НАСТОЯЩИЙ
     /// бросок fiery_grenade на настоящей карте обязан зажечь диск. Причина прошлого провала:
     /// диск считался по СИЛЁНОМУ гриду, а клетка посадки бывает заперта в нём целиком (мебель/
@@ -57659,10 +57704,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ **KDR-117: use по трупу В БОЮ — отказ** (аналог гейта визитора `sub_572110`,
-    /// строка `gf_cant_trade`): полка не открывается, подход не строится.
+    /// ⭐ Глазная доводка 10.09: гейт боя у трупа СНЯТ (владелец: «в бою всё разрешено»).
+    /// В бою клик по трупу строит подход — отказа `gf_cant_trade` нет, полка откроется
+    /// по прибытии, как вне боя.
     #[test]
-    fn using_a_corpse_in_combat_is_refused() {
+    fn using_a_corpse_in_combat_builds_the_approach() {
         let Some(mut scene) = real_level("china_town") else {
             return;
         };
@@ -57688,23 +57734,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             manager,
             crate::logic::cursor_manager::CursorManager::Use,
-            "курсор в бою тот же Use -- отказывает клик, а не цепь выбора"
+            "курсор тот же Use и в бою"
         );
         scene.debug_tactical_click();
 
         let refusal = scene.strings.get("gf_cant_trade");
         assert!(
-            scene.debug_messages().iter().any(|line| line == refusal),
-            "в бою клик по трупу печатает отказ gf_cant_trade, есть {:?}",
+            !scene.debug_messages().iter().any(|line| line == refusal),
+            "труп не «отказывает торговать» -- строки быть не должно: {:?}",
             scene.debug_messages()
         );
         assert!(
-            scene.debug_corpse_shelf_items().is_empty(),
-            "полка трупа в бою не открывается"
-        );
-        assert!(
-            scene.debug_pending_corpse_use().is_none(),
-            "подход к трупу в бою не строится"
+            scene.debug_pending_corpse_use().is_some()
+                || !scene.debug_corpse_shelf_items().is_empty(),
+            "в бою клик по трупу строит подход (или открывает полку, если боец уже на месте)"
         );
     }
 
