@@ -66,7 +66,13 @@ pub fn sprite_vertices(
         SpriteOrientation::Billboard => (right, up),
         SpriteOrientation::GroundFlat => ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
     };
-    let extent = sprite.size * SPRITE_SCALE;
+    // ⭐ Глазная доводка 10.09: ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель --
+    // её `Radius` из данных уже мировые единицы (blackmark Radius=1.0 ≈ гекс). Умножение
+    // раздувало след взрыва до 4+ клеток «чёрными ромбами».
+    let extent = match sprite.orientation {
+        SpriteOrientation::Billboard => sprite.size * SPRITE_SCALE,
+        SpriteOrientation::GroundFlat => sprite.size,
+    };
     let r = [right[0] * extent, right[1] * extent, right[2] * extent];
     let u = [up[0] * extent, up[1] * extent, up[2] * extent];
     let center = sprite.position;
@@ -613,7 +619,9 @@ mod tests {
     fn a_ground_flat_sprite_ignores_the_camera_and_lies_on_the_ground_plane() {
         let mut sprite = sprite();
         sprite.orientation = SpriteOrientation::GroundFlat;
-        let extent = 0.5 * SPRITE_SCALE;
+        // ⭐ Глазная доводка 10.09: декаль НЕ умножается на камерный SPRITE_SCALE — её Radius
+        // из данных уже мировые единицы (blackmark Radius=1.0 ≈ гекс).
+        let extent = 0.5;
         // Камера «повёрнута» -- билборд бы лёг по ней, декаль нет.
         let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
         for vertex in &vertices {

@@ -924,17 +924,26 @@ pub struct ExplosionSmokeRingSystem {
     origin: [f32; 3],
     /// Литерал `4` из `sub_4D7FE0`.
     count: usize,
+    /// Один квадрант атласа на систему: у оригинала кадр выбирается в `start()`.
+    uv: [f32; 4],
 }
 
 impl ExplosionSmokeRingSystem {
     #[must_use]
-    pub fn new(size_begin: f32, size_range: f32, life_time: f32, origin: [f32; 3]) -> Self {
+    pub fn new(
+        size_begin: f32,
+        size_range: f32,
+        life_time: f32,
+        origin: [f32; 3],
+        uv: [f32; 4],
+    ) -> Self {
         Self {
             size_begin,
             size_range,
             life_time,
             origin,
             count: 4,
+            uv,
         }
     }
 
@@ -948,13 +957,24 @@ impl ExplosionSmokeRingSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        let now = self.growth(now);
+        // ⭐ Глазная доводка 10.09: рост по ПРОГРЕССУ жизни (не по секундам -- SizeRange=10
+        // при LifeTime=6 давал полразмер 60 юнитов, квад закрывал сцену), яркость гаснет
+        // `1 - progress` (как у огня/дыма), кадр -- ОДИН квадрант атласа (полная текстура
+        // показывала все четыре тайла разом). Данные кольца -- мировые единицы, поэтому
+        // компенсируем камерный множитель пасса.
+        let progress = if self.life_time > 0.0 {
+            (self.growth(now) / self.life_time).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let size = (self.size_begin + self.size_range * progress) / SPRITE_SCALE;
+        let brightness = 1.0 - progress;
         (0..self.count)
             .map(|_| ParticleSprite {
                 position: self.origin,
-                size: self.size_begin + self.size_range * now,
-                color: [1.0; 4],
-                uv: [0.0, 0.0, 1.0, 1.0],
+                size,
+                color: [brightness; 4],
+                uv: self.uv,
                 orientation: SpriteOrientation::Billboard,
             })
             .collect()
@@ -980,17 +1000,26 @@ pub struct WaveSpotSystem {
     life_time: f32,
     origin: [f32; 3],
     count: usize,
+    /// Один квадрант атласа (выбор кадра `start()`).
+    uv: [f32; 4],
 }
 
 impl WaveSpotSystem {
     #[must_use]
-    pub fn new(start_size: f32, size_vel: f32, life_time: f32, origin: [f32; 3]) -> Self {
+    pub fn new(
+        start_size: f32,
+        size_vel: f32,
+        life_time: f32,
+        origin: [f32; 3],
+        uv: [f32; 4],
+    ) -> Self {
         Self {
             start_size,
             size_vel,
             life_time,
             origin,
             count: 4,
+            uv,
         }
     }
 
@@ -998,13 +1027,21 @@ impl WaveSpotSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        let now = now.min(self.life_time);
+        // ⭐ Глазная доводка 10.09: та же тройка правил, что у кольца взрыва -- прогресс
+        // вместо секунд, затухание к концу жизни, один квадрант атласа.
+        let progress = if self.life_time > 0.0 {
+            (now.min(self.life_time) / self.life_time).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let size = self.size_vel.mul_add(progress, self.start_size) / SPRITE_SCALE;
+        let brightness = 1.0 - progress;
         (0..self.count)
             .map(|_| ParticleSprite {
                 position: self.origin,
-                size: self.size_vel.mul_add(now, self.start_size),
-                color: [1.0; 4],
-                uv: [0.0, 0.0, 1.0, 1.0],
+                size,
+                color: [brightness; 4],
+                uv: self.uv,
                 orientation: SpriteOrientation::Billboard,
             })
             .collect()
@@ -1034,6 +1071,8 @@ pub struct UpsizingSpotSystem {
     life_time: f32,
     origin: [f32; 3],
     count: usize,
+    /// Один квадрант атласа (выбор кадра `start()`).
+    uv: [f32; 4],
 }
 
 impl UpsizingSpotSystem {
@@ -1045,6 +1084,7 @@ impl UpsizingSpotSystem {
         width_vel: f32,
         life_time: f32,
         origin: [f32; 3],
+        uv: [f32; 4],
     ) -> Self {
         Self {
             start_vel,
@@ -1054,6 +1094,7 @@ impl UpsizingSpotSystem {
             life_time,
             origin,
             count: 4,
+            uv,
         }
     }
 
@@ -1063,6 +1104,14 @@ impl UpsizingSpotSystem {
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         let now = now.min(self.life_time);
         let half_square = 0.5 * now * now;
+        // ⭐ Глазная доводка 10.09: затухание `1 - progress` и один квадрант атласа --
+        // полная текстура показывала все четыре тайла разом.
+        let progress = if self.life_time > 0.0 {
+            (now / self.life_time).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let brightness = 1.0 - progress;
         (0..self.count)
             .map(|index| ParticleSprite {
                 // [ВЫВ] четыре квада разнесены по вертикали на пройденный путь, чтобы струя читалась.
@@ -1074,8 +1123,8 @@ impl UpsizingSpotSystem {
                         + index as f32 * 0.01,
                 ],
                 size: self.width_vel.mul_add(now, self.width_first),
-                color: [1.0; 4],
-                uv: [0.0, 0.0, 1.0, 1.0],
+                color: [brightness; 4],
+                uv: self.uv,
                 orientation: SpriteOrientation::Billboard,
             })
             .collect()
@@ -1487,6 +1536,9 @@ impl MeatSystem {
 
     pub fn update(&mut self, now: f32) {
         let start = *self.started_at.get_or_insert(now);
+        // Просроченные капли УДАЛЯЛЯЮТСЯ: иначе список не пустеет никогда, `is_exhausted`
+        // не срабатывает, и эффект висит в пуле до вытеснения (глазной прогон 10.09).
+        self.drops.retain(|drop| now - drop.birth <= drop.life);
         if now - start > self.life_time {
             return;
         }
@@ -1923,21 +1975,33 @@ impl ParticleSystem {
                 now,
             ))),
             // id 13: `SizeBegin SizeRange LifeTime`, 4 частицы.
-            "ExplosionSmokeRing" => Some(Self::SmokeRing(ExplosionSmokeRingSystem::new(
-                def.param(0)?,
-                def.param(1)?,
-                def.param(2)?,
-                origin,
-            ))),
+            "ExplosionSmokeRing" => {
+                let mut frame_rng = Rng::new(seed ^ 0x5EED_0001);
+                let uv = atlas_quadrant(&mut frame_rng);
+                Some(Self::SmokeRing(ExplosionSmokeRingSystem::new(
+                    def.param(0)?,
+                    def.param(1)?,
+                    def.param(2)?,
+                    origin,
+                    uv,
+                )))
+            }
             // id 6 и 42: `StartSize SizeVel LifeTime`, один ctor у `WaveSpot2`.
-            "WaveSpot" | "WaveSpot2" => Some(Self::WaveSpot(WaveSpotSystem::new(
-                def.param(0)?,
-                def.param(1)?,
-                def.param(2)?,
-                origin,
-            ))),
+            "WaveSpot" | "WaveSpot2" => {
+                let mut frame_rng = Rng::new(seed ^ 0x5EED_0002);
+                let uv = atlas_quadrant(&mut frame_rng);
+                Some(Self::WaveSpot(WaveSpotSystem::new(
+                    def.param(0)?,
+                    def.param(1)?,
+                    def.param(2)?,
+                    origin,
+                    uv,
+                )))
+            }
             // id 18 и 19: один ctor `sub_4DF850` на оба пресета.
             "OneUpsizingSpot" | "TwoUpsizingSpot" => {
+                let mut frame_rng = Rng::new(seed ^ 0x5EED_0003);
+                let uv = atlas_quadrant(&mut frame_rng);
                 Some(Self::UpsizingSpot(UpsizingSpotSystem::new(
                     def.param(0)?,
                     def.param(1)?,
@@ -1945,6 +2009,7 @@ impl ParticleSystem {
                     def.param(4)?,
                     def.param(5)?,
                     origin,
+                    uv,
                 )))
             }
             // id 29 и 32: `SizeBegin SizeEnd SwitchTime LifeTime`, один ctor `sub_4EA0B0`.

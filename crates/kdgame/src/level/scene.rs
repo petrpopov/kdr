@@ -19326,25 +19326,28 @@ impl GameScene {
     fn grenade_flight_sprites(
         &self,
     ) -> Vec<(String, Vec<crate::level::particles::ParticleSprite>)> {
-        // Материал — от первой системы `small_selection`: канал кольца выделения проверен, его
-        // материал уже зарегистрирован в атласе рендера. Нет системы — маркер не рисуется.
-        let Some(material) = self
-            .effect_table
-            .effects(effects::SMALL_SELECTION)
-            .first()
-            .map(|def| def.material.clone())
-        else {
-            return Vec::new();
-        };
-        let mut sprites: Vec<crate::level::particles::ParticleSprite> = Vec::new();
+        // ⭐ Глазная доводка 10.09 («жёлтый шарик»): материал маркёра — ПЕРВЫЙ слой системы
+        // `trace_effect` САМОЙ гранаты (колонка grenades.txt, напр. trace_parabola_gray →
+        // материал tracer_gray_rocket_smoke). Прежний материал кольца выделения рисовал
+        // ярко-жёлтый шар. Системы у гранаты нет (прочерк/нет в таблице) — маркёр не рисуется:
+        // у оригинала летит МОДЕЛЬ (fiery_granade.skel, см. KNOWN_DIVERGENCES), а не частица.
+        let mut groups: Vec<(String, Vec<crate::level::particles::ParticleSprite>)> = Vec::new();
         for throw in &self.active_throws {
             let Some((flight, started)) = throw.flight.as_ref() else {
+                continue;
+            };
+            let Some(def) = self
+                .effect_table
+                .effects(&throw.grenade.trace_effect)
+                .first()
+                .cloned()
+            else {
                 continue;
             };
             let t = (self.clock_seconds - started).clamp(0.0, flight.duration);
             // Линейная интерполяция по полилинии `sub_40DA40`: узлы пишутся на каждом шаге
             // интегрирования, так что ломаная и есть траектория оригинала.
-            let position =
+            let position_at = |t: f32| {
                 flight
                     .nodes
                     .windows(2)
@@ -19358,21 +19361,30 @@ impl GameScene {
                             a[1] + (b[1] - a[1]) * k,
                             a[2] + (b[2] - a[2]) * k + 0.15,
                         ]
-                    });
-            sprites.push(crate::level::particles::ParticleSprite {
-                position,
-                size: 0.12,
-                // Горячий жёлтый, полностью непрозрачный — метка на фоне уровня.
-                color: [1.0, 0.8, 0.25, 1.0],
-                uv: [0.0, 0.0, 1.0, 1.0],
-                orientation: crate::level::particles::SpriteOrientation::Billboard,
-            });
+                    })
+            };
+            // Голова дуги + короткий затухающий хвост из недавних точек: читается как полёт,
+            // а не одинокая пуля-спрайт.
+            let mut sprites = Vec::with_capacity(5);
+            for step in 0..5 {
+                let step = step as f32;
+                let tail = step * 0.035;
+                let brightness = 1.0 - step * 0.2;
+                sprites.push(crate::level::particles::ParticleSprite {
+                    position: position_at((t - tail).max(0.0)),
+                    size: 0.09 - step * 0.012,
+                    color: [brightness, brightness, brightness, brightness],
+                    uv: [0.0, 0.0, 0.5, 0.5],
+                    orientation: crate::level::particles::SpriteOrientation::Billboard,
+                });
+            }
+            if let Some(group) = groups.iter_mut().find(|(name, _)| name == &def.material) {
+                group.1.extend(sprites);
+            } else {
+                groups.push((def.material, sprites));
+            }
         }
-        if sprites.is_empty() {
-            Vec::new()
-        } else {
-            vec![(material, sprites)]
-        }
+        groups
     }
 
     fn selection_ring_sprites(
@@ -21826,14 +21838,18 @@ impl GameScene {
                 .iter()
                 .find_map(|&(kind, amount)| (Some(kind) == flame_kind).then_some(amount))
                 .unwrap_or(0.0);
+            // ⭐ СТАТИЧЕСКИЙ (`self.grid`), не силёный грид: клетка посадки бывает заперта в
+            // силёной таблице (мебель/закрытые двери -- все рёбра 100), и диск умирал в одной
+            // клетке: огонь взрывался «на столе» и не расползался вовсе. Расползание огня --
+            // статическая геометрия (z-гейты + евклид + базовые рёбра), как у `sub_55AB90`.
             let Self {
                 effects,
                 effect_table,
-                sealed_grid,
+                grid,
                 rng,
                 ..
             } = self;
-            let Some(grid) = sealed_grid.as_deref() else {
+            let Some(grid) = grid.as_ref() else {
                 return;
             };
             effects.ignite_ground(
@@ -55389,6 +55405,46 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// от 80 ([ДИЗ] предикат `sub_55AB90`), так что бросок «куда попало» мог бы честно дать
     /// ноль клиньев в замурованном кармане. Проба выбирает клетку, где диск точно ложится.
     #[test]
+    /// ⭐ Глазной прогон 10.09 («огней на земле после огненной гранаты не было»): НАСТОЯЩИЙ
+    /// бросок fiery_grenade на настоящей карте обязан зажечь диск. Причина прошлого провала:
+    /// диск считался по СИЛЁНОМУ гриду, а клетка посадки бывает заперта в нём целиком (мебель/
+    /// закрытые двери -- все рёбра 100) -- огонь взрывался «на столе» и не расползался.
+    #[test]
+    fn a_fiery_grenade_sets_real_ground_fire_on_h_house() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let thrower = scene
+            .bodies()
+            .find(|(_, placement)| {
+                turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                    && placement.strength.is_some()
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a player body");
+        let at = scene.body(thrower).position;
+        let aim = [at[0] + 2.0, at[1], at[2]];
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(thrower).inventory.slot_count())
+            .start;
+        scene
+            .body_mut(thrower)
+            .inventory
+            .place(hands, carried::Carried::Grenade("fiery_grenade".to_owned()));
+        assert!(scene.debug_throw_between(thrower, aim), "бросок состоялся");
+        scene.debug_finish_throw();
+        assert!(
+            scene.debug_ground_fire_count() > 1,
+            "диск клиньев, а не один очаг: {}",
+            scene.debug_ground_fire_count()
+        );
+        assert!(
+            scene.debug_burning_cells().len() >= 6,
+            "клинья несут по три клетки: {:?}",
+            scene.debug_burning_cells()
+        );
+    }
+
     fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
         let base = game_dir();
         if !base.is_dir() {
