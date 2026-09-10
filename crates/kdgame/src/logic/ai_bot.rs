@@ -48,9 +48,10 @@
 //! # ⚠️ What this port cannot answer, and does not pretend to
 //!
 //! * **`sub_5B4CB0`'s mask `256`.** All three bots pass it and nothing in the corpus says which
-//!   relation the bit encodes (`docs/audit/recon-bots-and-buses.md`, negative result 8). The seam
-//!   [`BotWorld::visible_targets`] is therefore answered with this port's own vision and no
-//!   relation filter -- recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+//!   relation the bit encodes (`docs/audit/recon-bots-and-buses.md`, negative result 8). KDR-51:
+//!   the seam [`BotWorld::visible_targets`] now filters by this port's own subteam hostility
+//!   (`GameScene::hostile_between`, `sub_5767A0`) instead of letting EVERY visible body through;
+//!   the bit itself is still unmapped, recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
 //! * ~~**the repair bot's shot.**~~ **CLOSED at P1-18.** The engine queues a `ShootActivity` at a
 //!   POINT ([`BotWorld::shoot_above_self`]), and the reason this port had no such path was a wrong
 //!   reading rather than a missing subsystem: `sub_5B71F0` builds its target descriptor from the
@@ -195,8 +196,11 @@ pub trait BotWorld {
 
     /// `sub_5B4CB0(myId, &out, 256)`, or `sub_5B4E00(myId, &out, 256, zone)` when a zone is given.
     ///
-    /// ⚠️ The mask is NOT reproduced -- see the module doc. The zone argument IS: the trading bot's
-    /// candidate targets must additionally stand on one of its own cells (`sub_5B5C70`).
+    /// ⚠️ The mask's bit `256` is still UNMAPPED -- KDR-51 replaced the old "no filter at all"
+    /// with this port's own subteam hostility (`GameScene::hostile_between`), which is the honest
+    /// rule the port already had, not a bit reading. See the module doc and
+    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`. The zone argument IS reproduced: the trading
+    /// bot's candidate targets must additionally stand on one of its own cells (`sub_5B5C70`).
     fn visible_targets(&mut self, zone: Option<BotZone>) -> Vec<usize>;
 
     /// `sub_55C270(entity, 0, &out, 4)` -- the cells this body can reach this turn.
@@ -915,6 +919,28 @@ mod tests {
         node.begin_turn();
         let _ = run(&mut node, &mut world);
         assert_eq!(node.state(), BotState::Rest);
+    }
+
+    /// ⭐ KDR-51: «к цели нельзя подойти - на отдых» (`0x6956B0`) — `approach_cell == None`
+    /// (цель-«остров», волна в неё ни разу не упёрлась) уводит узел в `Rest` этим же тиком, без
+    /// единой попытки маршрута; ход отдан, сторона не виснет.
+    #[test]
+    fn an_unapproachable_target_sends_the_bot_to_rest_without_a_walk() {
+        let mut node = BotNode::new(BotKind::Advertising);
+        let mut world = Bench::new();
+        world.visible = vec![5];
+        let _ = run(&mut node, &mut world);
+        assert_eq!(node.state(), BotState::Attack);
+        world.approach = None;
+        node.begin_turn();
+        let ticked = run(&mut node, &mut world);
+        assert_eq!(
+            node.state(),
+            BotState::Rest,
+            "«к цели нельзя подойти - на отдых»"
+        );
+        assert!(ticked.turn_spent, "ход отдан сразу, а не застрял");
+        assert!(world.walked.is_empty(), "в никуда узел не идёт");
     }
 
     // -- the trading zone --------------------------------------------------------------------

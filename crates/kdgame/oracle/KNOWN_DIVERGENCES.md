@@ -4037,11 +4037,17 @@ meaning; the two are the same thing.
 
 ### Not reproduced, with the reason
 
-- **`sub_5B4CB0`'s mask `256` is dropped.** All three bots pass it and nothing in the corpus says
-  which relation the bit encodes (recon negative result 8). `GameScene::bot_visible_targets`
-  answers this port's own vision with **no relation filter at all**, so an `a_bot`/`t_bot` follows
-  the first body it can see rather than whatever class the bit selects. The ZONE half of
-  `sub_5B4E00` **is** reproduced.
+- **`sub_5B4CB0`'s mask `256` is UNMAPPED; the filter is the port's own subteam hostility.**
+  All three bots pass `ctx[2] & 0x700` with `0x100`, and nothing in the corpus says which
+  relation the bit encodes (recon negative result 8) — the reading is not invented. Instead
+  KDR-51 gives `GameScene::bot_visible_targets` an honest rule the port already had:
+  `GameScene::hostile_between` (`sub_5767A0`, the `alignment.txt` graph, `player`/`2`/`8`
+  keyed by side word or subteam). A peaceful passer-by and a fellow bot no longer flip a bot
+  into `Attack` — before KDR-51 the seam was answered with plain vision, no filter at all,
+  which is what sent street bots chasing pedestrians and burning their turns
+  (`docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md`). When the bit's relation is
+  recovered, the filter's predicate is the one place to rewrite. The ZONE half of `sub_5B4E00`
+  **is** reproduced.
 - ~~**The repair bot's shot never happens.**~~ **CLOSED at P1-18 — and the entry above was wrong
   about WHY.** It read: "every shot path in this port needs a target BODY, because the damage chain
   is written against one". The damage chain was never the obstacle. `sub_5B71F0` builds its target
@@ -4089,12 +4095,25 @@ meaning; the two are the same thing.
   passenger drops the game in the original (string `0x6954D0`); `bus_drop_passengers` returns
   `false` instead. Deliberate: crashing a level because a passenger has nowhere to stand is a
   fidelity nobody asked for.
-- **`sub_55CC20`/`sub_55CAA0` are answered with the target's OWN cell.** The engine asks a
-  `PassFieldCalcer` which cell it would approach a target on; this port has no such object, so a
-  bot walks at its target rather than to the cell beside it the calcer would have chosen.
+- ~~**`sub_55CC20`/`sub_55CAA0` are answered with the target's OWN cell.**~~ **CLOSED at KDR-51.**
+  The engine's answer lives in `dword_70FFD0`, the wave's own "what did the wave hit" table
+  (`docs/audit/2026-09-09-kdr51-approach-cell.md` §1): per occupant, the cheapest bump distance
+  and the FREE frontier cell the wave backed off from (`[ДИЗ 0x55AD0B]` — the EXPANDING hex, not
+  the occupied one). This port's wave already builds exactly that table —
+  [`crate::logic::path::PassField`]'s blocker map, min-rule and frontier hex included — so
+  `GameScene::bot_approach_cell` now floods from the bot's own cell and answers the target's
+  recorded frontier cell, `None` when the wave never met the body (the engine's «к цели нельзя
+  подойти», rest gate `0x6956B0`). The old answer routed every chase into an occupied cell — no
+  route, a parked node, a lost turn, `0..2` of five street bots moving per turn.
 - **The two pass-field MODES are collapsed.** `thinkSearching` floods in mode `4`
   (`0x59c116 push 4`) and `thinkAttack` in mode `5` (`0x59b03b push 5`); this port has one flood
-  (`PassField`, bounded by move points) and cannot tell them apart.
+  (`PassField`, bounded by move points) and cannot tell them apart. What KDR-51 recovered narrows
+  the gap without closing it: per the mode table (`docs/audit/2026-09-09-kdr51-approach-cell.md`
+  §3), mode `4` is the border-vector flood and mode `5` is the same flood WRITING the approach
+  records — the record-writing half of mode `5` is now reproduced (the blocker table the approach
+  seam reads), but the searching state still reuses one bounded flood for both questions, and the
+  exact bit semantics of the mode argument (b0 records / b1 occupant-relaxation / b3 step-through,
+  ГИП) stay unrecovered.
 - **Event `7` («кончились мувпоинты») is read off `Sensed::can_act`.** This port has no activity
   observer, so `AiSide::tick` delivers the event when the body has no move points left. The node
   then ends its own turn from inside the machine, which is the part that matters — the caller does

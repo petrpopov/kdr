@@ -568,7 +568,9 @@ pub trait AiWorld {
     fn bot_target_in_zone(&self, _body: usize, _target: usize, _zone: BotZone) -> bool {
         false
     }
-    /// `sub_55CC20(target)` + `sub_55CAA0(target)`.
+    /// `sub_55CC20(target)` + `sub_55CAA0(target)` -- the free cell beside the target the wave
+    /// recorded when it bumped into it (KDR-51: [`crate::logic::path::PassField`]'s own blocker
+    /// table), `None` for the engine's «к цели нельзя подойти» (`0x6956B0`).
     fn bot_approach_cell(&mut self, _body: usize, _target: usize) -> Option<usize> {
         None
     }

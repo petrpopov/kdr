@@ -36406,14 +36406,18 @@ impl AiWorld for GameScene {
 
     // -- M12 (P1-14): the BOT seams ------------------------------------------------------------
 
-    /// `sub_5B4CB0(myId, &out, 256)`, and the mask is **not** reproduced.
+    /// `sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`.
     ///
-    /// ⚠️ **A port DECISION, recorded in `oracle/KNOWN_DIVERGENCES.md`.** The bit `256` is one of
-    /// `sub_516AC0`'s relation flags and `docs/audit/recon-bots-and-buses.md` records, as a
-    /// negative result, that nothing in the corpus says which relation it encodes. What is
-    /// answered here is this port's own vision -- every OTHER living body this one can see -- with
-    /// no relation filter at all. The consequence is that an `a_bot` follows the first thing it
-    /// sees rather than whatever class the bit selects.
+    /// ⭐ KDR-51: «на кого кидаться» — фильтр по враждебности стоит, и это [`Self::hostile_between`]
+    /// (=`sub_5767A0`, ключ стороны: `4` → `"player"`, `2`/`8` → подкоманда). Прежний ответ
+    /// «всякое видимое тело» переводил бота в атаку на мирного прохожего, после чего
+    /// [`Self::bot_approach_cell`] (тогда ещё отвечавший клеткой самой цели) сжигал ему ход —
+    /// `docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md`.
+    ///
+    /// ⚠️ **Сам бит `256` так и не сопоставлен**: маска `ctx[2] & 0x700`, боты зовут с `0x100`,
+    /// и ничего в корпусе не говорит, какое отношение бит кодирует (recon negative result 8).
+    /// Вместо выдуманного соответствия бит↔сторона стоит честное правило порта — subteam-граф
+    /// `alignment.txt`; расхождение записано в `oracle/KNOWN_DIVERGENCES.md`.
     ///
     /// The ZONE half of `sub_5B4E00` IS reproduced: a trading bot's candidate must additionally
     /// stand on one of its own cells (`sub_5B5C70`).
@@ -36421,6 +36425,9 @@ impl AiWorld for GameScene {
         let cells = zone.map(|zone| self.bot_zone_cells(zone));
         self.visible_bodies_matching(body, |other| {
             if self.is_gone(other) {
+                return false;
+            }
+            if !self.hostile_between(body, other) {
                 return false;
             }
             match (&cells, self.body_hex(other)) {
@@ -36473,19 +36480,39 @@ impl AiWorld for GameScene {
             .is_some_and(|hex| self.bot_zone_cells(zone).contains(&hex))
     }
 
-    /// `sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach a target.
+    /// ⭐ KDR-51: `sub_55CC20(target)` + `sub_55CAA0(target)` -- where to walk in order to reach
+    /// a target: the APPROACH CELL, not the target's own cell.
     ///
-    /// The engine asks a `PassFieldCalcer` for the cell it would approach the target on; this port
-    /// has no such object, so it answers the target's OWN cell, which is what
-    /// [`Self::ai_patrol_path`] then routes toward. A port decision, in
-    /// `oracle/KNOWN_DIVERGENCES.md`: the bot walks at its target rather than to the cell the
-    /// engine's calcer would have chosen beside it.
+    /// The engine's answer lives in `dword_70FFD0` -- the "what did the wave hit" table the
+    /// flood's own callbacks write (`docs/audit/2026-09-09-kdr51-approach-cell.md` §1): per
+    /// occupant, `[0]` the cheapest wave distance of bumping into it, `[1]/[2]` the FREE frontier
+    /// cell the wave backed off from (`[ДИЗ 0x55AD0B/0x55AD12]`: `sub_55AC80` stores its
+    /// `a2`/`a3`, the EXPANDING hex). `thinkAttack` floods in mode 5 (`0x59b03b push 5`) and reads
+    /// the target's record back; `rec[0] == -1` is the engine's «к цели нельзя подойти» gate
+    /// (`sub_55CC20`, `0x6956B0`).
+    ///
+    /// This port does not need to build that table beside the wave, because the wave ALREADY
+    /// builds it: [`crate::logic::path::PassField`]'s blocker map is the same record set, written
+    /// by the same min-rule (`nd < existing.cost`), with [`crate::logic::path::Blocker::from`] the
+    /// same free frontier hex. The per-flood reset (`sub_55A080`'s preamble, all 256 triples =
+    /// −1) is a fresh [`PassField::compute`] here. So the whole seam is: flood from the bot's own
+    /// cell over the live occupancy, read the target's record, answer the recorded cell -- and
+    /// `None` when the wave never met the body (an unreachable/"island" target among them), which
+    /// parks the node in its rest state exactly like the engine's own empty answer.
     fn bot_approach_cell(&mut self, body: usize, target: usize) -> Option<usize> {
-        let _ = body;
-        if self.is_gone(target) {
+        if self.is_gone(body) || self.is_gone(target) {
             return None;
         }
-        self.body_hex(target)
+        let here = self.body_hex(body)?;
+        let sealed = self.sealed_grid.as_ref()?;
+        // Волна погони (`sub_55A080`, mode 5): занятые клетки блокируют и ПИШУТСЯ в таблицу
+        // подходов. Хвост «давить врагов» `sub_55C3F0` здесь не при чём — он ветки ТЕХНИКИ, а
+        // боты пешие (портаводской механизм [`Self::walker_occupancy`] остаётся при своих
+        // вызывающих).
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, here, occupant_lookup(&occupancy));
+        let id = u32::try_from(target).ok()?;
+        field.blocker(id).map(|blocker| blocker.from)
     }
 
     /// `sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` -- the repair bot's "repair".
@@ -54539,6 +54566,146 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-51: подходная клетка бота — СВОБОДНАЯ клетка РЯДОМ с целью, не сама цель, и маршрут
+    /// к ней строится. Именно на этом горел дефект
+    /// `docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md`: прежний ответ «клетка самой
+    /// цели» не имел маршрута никогда, `walk_to` отвечал `false`, узел садился в отдых, ход
+    /// пропадал. Замер того раунда: все 15 пар «бот — видимая цель» на этой карте — маршрут в
+    /// клетку цели НЕТ, в свободные соседние ЕСТЬ; здесь те же пары меряются швом целиком.
+    #[test]
+    fn a_bots_approach_cell_is_a_free_ring_cell_of_the_target_and_a_route_reaches_it() {
+        let Some(mut scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let bots = bots_of(&scene);
+        assert!(!bots.is_empty(), "{CIVIL_LEVEL} must carry bot rows");
+        let occupancy = scene.occupancy_by_hex();
+
+        let mut pairs = 0;
+        for bot in bots {
+            let Some(seen) = scene.visible_bodies(bot) else {
+                continue;
+            };
+            for target in seen {
+                let Some(cell) = AiWorld::bot_approach_cell(&mut scene, bot, target) else {
+                    panic!("волна обязана упереться в видимое тело {target}");
+                };
+                let target_hex = scene.body(target).hex;
+                assert_ne!(
+                    cell, target_hex,
+                    "подходная клетка — не клетка самой цели (тот самый дефект)"
+                );
+                assert_ne!(
+                    occupancy.get(cell).copied().flatten(),
+                    Some(target as u32),
+                    "клетка {cell} занята целью"
+                );
+                let grid = scene.grid.as_ref().expect("{CIVIL_LEVEL} has a grid");
+                let (tx, ty) = grid.coords(target_hex).expect("hex of a placed body");
+                assert!(
+                    (0..crate::logic::grid::EDGES)
+                        .any(|dir| grid.neighbour(tx, ty, dir) == Some(cell)),
+                    "клетка {cell} — не сосед цели {target_hex}: записана не frontier-клетка"
+                );
+                assert!(
+                    scene.ai_patrol_path(bot, cell).is_some(),
+                    "маршрут к подходной клетке {cell} не строится — ход опять потерян"
+                );
+                pairs += 1;
+            }
+        }
+        assert!(
+            pairs > 0,
+            "нужна хотя бы одна пара «бот — видимая цель», иначе тест меряет пустоту"
+        );
+    }
+
+    /// ⭐ KDR-51: цель-«остров» — волна ни разу в неё не упёрлась ⇒ `bot_approach_cell` отвечает
+    /// `None`, и это гейт «к цели нельзя подойти» (`sub_55CC20`, строка `0x6956B0`), а не паника.
+    /// Остров честный для движка: закрытая дверь пишет в рёбра `100` тем же манером
+    /// (`sub_437170`, [`crate::logic::hex::SealedGrid::door_edges_mut`] — тот доступ и для этого).
+    #[test]
+    fn an_unreachable_target_yields_no_approach_cell() {
+        let Some(mut scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let bot = bots_of(&scene)
+            .first()
+            .copied()
+            .expect("{CIVIL_LEVEL} must carry bot rows");
+        let target = scene
+            .body_numbers()
+            .find(|&other| other != bot)
+            .expect("a second body");
+        let target_hex = scene.body(target).hex;
+
+        // Замуровать цель: её исходящие рёбра и все встречные — по 100.
+        {
+            let sealed = scene.sealed_grid.as_mut().expect("{CIVIL_LEVEL} grid");
+            let grid = sealed.door_edges_mut();
+            let (tx, ty) = grid.coords(target_hex).expect("hex of a placed body");
+            grid.hexes[target_hex].costs = [100; crate::logic::grid::EDGES];
+            for dir in 0..crate::logic::grid::EDGES {
+                if let Some(neighbour) = grid.neighbour(tx, ty, dir) {
+                    grid.hexes[neighbour].costs[(dir + 3) % crate::logic::grid::EDGES] = 100;
+                }
+            }
+        }
+
+        assert_eq!(
+            AiWorld::bot_approach_cell(&mut scene, bot, target),
+            None,
+            "волна до цели не дошла — подходной клетки нет"
+        );
+    }
+
+    /// ⭐ KDR-51: фильтр «на кого кидаться» (`sub_5B4CB0`, маска `0x100`). Мирный прохожий НЕ
+    /// переводит бота в атаку: подкоманды ботов `tradebot`/`advertbot` строк в `alignment.txt` не
+    /// имеют, «неизвестная фракция никому не враг» — и кандидатов атаки нет вовсе. Враждебное
+    /// тело проходит: достаточно свести пару к известной вражде графа (`police` ↔ `player`).
+    #[test]
+    fn a_bot_only_throws_itself_at_a_body_its_subteam_is_at_war_with() {
+        let Some(mut scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let (bot, passerby) = bots_of(&scene)
+            .into_iter()
+            .find_map(|bot| {
+                scene
+                    .visible_bodies(bot)
+                    .and_then(|seen| seen.into_iter().next().map(|other| (bot, other)))
+            })
+            .expect("нужна пара «бот — видимое тело»");
+
+        assert!(
+            AiWorld::bot_visible_targets(&mut scene, bot, None).is_empty(),
+            "мирный прохожий {passerby} не должен быть кандидатом атаки"
+        );
+
+        scene.body_mut(bot).subteam = "police".to_owned();
+        scene.body_mut(passerby).subteam = "player".to_owned();
+        let targets = AiWorld::bot_visible_targets(&mut scene, bot, None);
+        assert!(
+            targets.contains(&passerby),
+            "враждебное тело (subteam police против player) — кандидат: {targets:?}"
+        );
+    }
+
+    /// Тела-боты [`CIVIL_LEVEL`] — `a_bot`/`t_bot`/`r_bot` строки.
+    fn bots_of(scene: &GameScene) -> Vec<usize> {
+        scene
+            .body_numbers()
+            .filter(|&body| {
+                matches!(
+                    scene.body(body).behaviour,
+                    ai_table::Behaviour::AdvertisingBot
+                        | ai_table::Behaviour::TradingBot
+                        | ai_table::Behaviour::RepairBot
+                )
+            })
+            .collect()
+    }
+
     /// The closest thing to running the game by eye that a test can be: `china_town` -- three
     /// `a_bot`, two `t_bot` and six `bus(...)` placements -- given a whole civilian turn on the
     /// real scene, with the walks actually played out frame by frame.
@@ -54548,11 +54715,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// * **the five new machines do not hang the game.** Every failure mode this task could have
     ///   had (a bot that queues a walk every frame for ever, a bus that never ends its turn, an
     ///   alarmist that holds the side open) shows up here as a side that never plays out;
-    /// * **bots actually move — но это утверждение о СУММЕ по трём зёрнам, а не про один прогон.**
-    ///   Стоять на месте — ровно то, что давало `CivilianBehaviour::Still` до этой задачи, поэтому
-    ///   одного «не подвисло» мало. Но на ОДНОМ зерне счёт сдвинувшихся — жребий (замер `U3`
-    ///   ниже: `1, 0, 1, 1, 0, 0` по шести зёрнам ДО перестановки секций), поэтому проверка берёт
-    ///   три зерна и требует не меньше двух сдвигов на все три. Мерено `3`; см. `⛔` ниже.
+    /// * **bots actually move — и с KDR-51 это уже не жребий.** Пока был жив дефект
+    ///   `bot_approach_cell`, счёт сдвинувшихся на одном зерне колебался `0..2` из пяти (замеры
+    ///   `U3`: `1, 0, 1, 1, 0, 0` и `0, 2, 1, 2, 1, 2` по шести зёрнам) — потому каждый ушедший в
+    ///   атаку бот терял ход. С подходной клеткой из волны ([`Self::bot_approach_cell`]) ход в
+    ///   атаке строится в СВОБОДНУЮ клетку у цели, и все пять ботов сдвигаются на каждом зерне.
     ///
     /// ⚠️ `combat_mode` is forced on EVERY iteration, and that is not a cheat: `china_town` ships
     /// no player squad at all, so [`Self::recompute_combat_mode`] -- which runs again after every
@@ -54561,62 +54728,37 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// committed to), so without the force this test would measure nothing at all. That it has to
     /// be forced is itself worth knowing.
     ///
-    /// ⭐ **C4: the campaign is emptied for the duration of this test.** Since task C4 wired the
-    /// script engine into the level, `china_town`'s own trigger `china_train_01_spawn` seats two
-    /// buses (`spawnz(city_bus_02)`, `spawnz(city_bus_02_2)`) on the very first turn, and with them
-    /// on the map the number of bots that walk drops from 1 of 5 to 0 of 5 — which is exactly the
-    /// number this test asserts on.
+    /// ⭐ **KDR-51: обход «пустая кампания» СНЯТ.** История вопроса: с тех пор как задача C4
+    /// подключила скриптовый движок, триггер `china_train_01_spawn` сажает два трамвая
+    /// (`spawnz(city_bus_02)`, `spawnz(city_bus_02_2)`) на первом же ходу, и этот тест подменял
+    /// кампанию пустой — иначе счёт ходящих падал до нуля. Замер 2026-08-19 доказал, что трамваи
+    /// ни при чём: их ~19-клеточные следы вынимают ~20 клеток из ~1500 и ничего не запирают;
+    /// «сжигание N чисел» вместо посадки давало тот же жребий `1, 0, 0, 1, 1, 2, 0, 1`; на
+    /// `2b658cf` (до подключения скриптов) — те же 1 из 5. Причиной был
+    /// [`Self::bot_approach_cell`], отвечавший клеткой САМОЙ цели: все 15 пар «бот — видимая
+    /// цель» на этой карте имеют маршрут в свободные соседние клетки и не имеют его в клетку
+    /// цели, узел садился в `Rest` с назначенной целью, ход пропадал. Подмена камеры была
+    /// обходом ЧУЖОГО дефекта, а не изоляцией подсистемы; с починкой возвращена НАСТОЯЩАЯ
+    /// кампания (`PolRuntime::load`, как в трамвайной проверке) — трамваи на карте, а ботов
+    /// ходит больше всех прежних замеров.
     ///
-    /// ⚠️ **The note that stood here blamed the buses' mere presence, «through
-    /// `BotWorld::reachable_cells`/`roll_int`». That reading is WRONG, and it was measured out on
-    /// 2026-08-19:**
-    ///
-    /// * `reachable_cells` is never empty and hardly moves. Without the buses the five bots reach
-    ///   1907 / 1467 / 1360 / 1667 / 1451 cells; with them, 1888 / 1447 / 1332 / 1667 / 1451. Two
-    ///   19-cell `huge` footprints take ~20 cells out of ~1500 and seal nothing off;
-    /// * the bots do not walk WITHOUT the buses either — 1 of 5 on the untouched stream. Burning N
-    ///   numbers off [`Self::rng`] instead of seating anything gives 1, 0, 0, 1, 1, 2, 0, 1 moved
-    ///   for N = 1..8, so the count is a coin toss that ANY perturbation re-flips;
-    /// * the same run on `2b658cf`, the commit before session C, also reports 1 of 5 in 3523 frames
-    ///   — identical to this tree with an empty campaign. The defect predates the wiring entirely.
-    ///
-    /// The real cause is [`crate::logic::ai_turn::AiWorld::bot_approach_cell`] answering the
-    /// TARGET'S OWN cell (`oracle/KNOWN_DIVERGENCES.md`, `sub_55CC20`/`sub_55CAA0`).
-    /// [`ai_bot::BotNode`]'s `thinkSearching` sends a bot into `Attack` the moment it sees ANY body
-    /// — and on this map all five see at least one at the top of the turn — after which
-    /// `thinkAttack` walks it at that cell. That cell is occupied by the target itself, so
-    /// [`crate::logic::path::PassField`] refuses to route to it, `walk_to` answers `false`,
-    /// `leave_attack` parks the node in `Rest`, and the body's whole turn is gone. Measured: all 15
-    /// (bot, visible target) pairs on this map route `false` to the target's own cell and `true` to
-    /// its free ring neighbours, and every one of the five nodes ends this turn in `Rest` with a
-    /// `target` set. Closing it needs the cell the engine's `PassFieldCalcer` picks, which no recon
-    /// pass has read — a task of its own. Until then the campaign is replaced by an empty one so
-    /// that this test keeps measuring what it was written to measure.
-    ///
-    /// ⛔ **Проверка идёт по ТРЁМ зёрнам, и это не перестраховка.** Счёт сдвинувшихся ботов на
-    /// ОДНОМ зерне — жребий; замер задачи `U3` по шести зёрнам подряд (`sweep_china_town_bot_walks`)
-    /// на дереве ДО перестановки секций дал `1, 0, 1, 1, 0, 0`, то есть ноль на половине зёрен.
-    /// Одно зерно эту проверку делало лотереей, которая просто выпала зелёной, и любая правка,
-    /// трогающая поток жребия, перещёлкивала её в красное — так 2026-08-21 был откачен верный
-    /// порядок секций по вердикту «правка останавливает всех ботов». На тех же шести зёрнах ПОСЛЕ
-    /// перестановки счёт стал `0, 2, 1, 2, 1, 2`, то есть ботов ходит БОЛЬШЕ, а не меньше.
-    ///
-    /// Что делает лотерею возможной — известный дефект
-    /// [`crate::logic::ai_turn::AiWorld::bot_approach_cell`], описанный ниже: бот, ушедший в
-    /// `Attack`, идёт в клетку САМОЙ цели, маршрут туда невозможен, и ход тела пропадает.
-    /// Пока он жив, сумма по семейству зёрен — самое сильное, что здесь можно утверждать честно.
-    ///
-    /// ⚠️ **Порог `>= 2` при измеренных `3`.** На трёх взятых зёрнах сумма равна `0 + 2 + 1 = 3`
-    /// (замер `U3`, 2026-08-22). Порог стоит ниже измеренного нарочно — жребий гуляет, — но не на
-    /// «хоть что-нибудь произошло»: `> 0` пережил бы падение до одного сдвига из пятнадцати ходов,
-    /// а это уже регрессия, которую видно глазами. Просело до `2` — считать, что жребий не при
-    /// чём, и идти в `sweep_china_town_bot_walks` за распределением.
+    /// ⛔ **Проверка идёт по СУММЕ ТРЁХ зёрен — форма осталась, изменился масштаб.** Пока дефект
+    /// был жив, сумма по трём зёрнам (`0 + 2 + 1 = 3`, замер `U3` 2026-08-22) была самым сильным
+    /// честным утверждением: одно зерно — лотерея `0..2`, которую перещёлкивает любое
+    /// возмущение потока жребия (так 2026-08-21 откатили верный порядок секций по одному прогону
+    /// «0 из 5»). Теперь механизм потери хода устранён, и замер KDR-51 на тех же зёрнах даёт
+    /// `5 + 5 + 5`, а свип по шести — `5, 5, 5, 5, 5, 5` из пяти ботов. Порог держится на `10`
+    /// — заметно ниже измеренного (поток жребия по-прежнему не контракт), но далеко не «хоть
+    /// что-нибудь произошло»: просело ниже — идти в `sweep_china_town_bot_walks` за
+    /// распределением, а не крутить порог.
     #[test]
     fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
-        /// Измерено 2026-08-22 задачей `U3` на этих же трёх зёрнах: `0 + 2 + 1`.
-        const MEASURED_TOTAL: usize = 3;
-        /// Ниже измеренного, но не «хоть что-нибудь» — см. доку проверки.
-        const FLOOR: usize = 2;
+        /// Измерено 2026-09-09 задачей KDR-51 на этих же трёх зёрнах: `5 + 5 + 5`
+        /// (с настоящей кампанией и трамваями; свип по шести зёрнам — `5, 5, 5, 5, 5, 5`).
+        const MEASURED_TOTAL: usize = 15;
+        /// Заметно ниже измеренного — поток жребия не контракт, — но не «хоть что-нибудь»:
+        /// прежний дефект давал `0..2` из пятнадцати ходов, и порог `10` такой провал ловит.
+        const FLOOR: usize = 10;
 
         let mut moved_total = 0;
         let mut seen: Vec<(u32, usize, usize)> = Vec::new();
@@ -54630,7 +54772,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             moved_total >= FLOOR,
             "боты {CIVIL_LEVEL} сдвинулись {moved_total} раз(а) за три хода при пороге {FLOOR} \
-             (мерено {MEASURED_TOTAL} 2026-08-22). По зёрнам (зерно, сдвинулось, всего ботов): \
+             (мерено {MEASURED_TOTAL} 2026-09-09). По зёрнам (зерно, сдвинулось, всего ботов): \
              {seen:?}. Распределение — sweep_china_town_bot_walks --ignored"
         );
     }
@@ -54642,9 +54784,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// оригинала. Прошлая попытка той же правки (2026-08-21) была откачена по одному прогону
     /// «0 из 5», и разобрать это одним прогоном нельзя: счёт ходящих ботов — жребий, который
     /// перещёлкивает ЛЮБОЕ возмущение потока. Мерить надо распределение, а не одно значение.
-    ///
     /// Замеры задачи `U3` на семействе `зерно уровня + 0..5`, снятые ЭТИМ свипом:
     /// `1, 0, 1, 1, 0, 0` до перестановки секций, `0, 2, 1, 2, 1, 2` после.
+    ///
+    /// ⭐ KDR-51 (2026-09-09): с подходной клеткой из волны и НАСТОЯЩЕЙ кампанией распределение
+    /// `5, 5, 5, 5, 5, 5` — ходят все пятеро на каждом зерне. Жребий исчез вместе с дефектом
+    /// `bot_approach_cell`: больше некому терять ход в атаке.
     ///
     /// ⚠️ Есть и более ранний замер того же жребия — «сжечь N чисел вместо посадки тел» даёт
     /// `1, 0, 0, 1, 1, 2, 0, 1` для N = 1..8, — но он ЧУЖОЙ (сессия 2026-08-19,
@@ -54678,9 +54823,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// потому что на одном счёт сдвинувшихся ботов — жребий (см. `sweep_china_town_bot_walks`).
     /// Удобной ветки «возьми зерно по умолчанию» здесь нет, чтобы её нельзя было позвать случайно.
     fn china_town_civilian_turn(seed: u32) -> Option<(usize, Vec<(usize, usize)>)> {
-        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
-            Vec::new(),
-        ));
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::squad::roster::reset();
         let base = game_dir();
         if !base.is_dir() {
             eprintln!("skip: KDR game dir unavailable ({})", base.display());
@@ -54688,6 +54833,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         crate::logic::rng::pin_seed(Some(seed));
         let assets = Rc::new(Assets::new(base));
+        // ⭐ KDR-51: обход «пустая кампания» СНЯТ — рантайм грузит НАСТОЯЩУЮ кампанию, и
+        // `china_train_01_spawn` сажает свою пару трамваев на первом `on_start_turn` (как в
+        // `the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn`). С подходной
+        // клеткой из волны присутствие трамваев ботам больше не мешает: их ~20 клеток из ~1500
+        // ничего не запирают, а ход в атаке теперь строится в СВОБОДНУЮ клетку у цели.
+        crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::load(&assets));
         let mut scene = GameScene::load(assets, CIVIL_LEVEL)
             .unwrap_or_else(|error| panic!("{CIVIL_LEVEL} must load: {error}"));
         let sound = SilentPlayer;
