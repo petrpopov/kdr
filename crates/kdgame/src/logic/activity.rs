@@ -127,6 +127,18 @@ pub const MASK_MOVE_PLAYER: u32 = 0x8FBB;
 /// carries it as an argument of its own mover construction rather than assuming an answer.
 pub const DRV_PATH_SHOW: u32 = 0x10;
 
+/// ⭐ **KDR-50.** `sub_5AD870`'s decorator bit for `PassDrv` — the driver of walking THROUGH
+/// dangerous ground. [ДИЗ] `0x5AD95D`: `test bl, 0x20` / `or eax, 6` — the bit puts `PassDrv`
+/// in mode 6, and `PassDrv::ctor` (`sub_5BEF60`) turns mode 6 into bit 4 of its own flag word
+/// (`test al, 4`): «разрешение урона опасной зоны». `PassDrv`'s tick (`sub_5BF2B0`) applies
+/// its every-5th-step flame damage ONLY while that bit is set.
+///
+/// Every walking word carries it — [`MASK_MOVE`], [`MASK_MOVE_REMEMBERED`],
+/// [`MASK_MOVE_PLAYER`] and [`MASK_MOVE_SCRIPT`] alike — so in this port every ordinary walk
+/// permits the zone damage, and only a word WITHOUT the bit would walk fire unharmed. The
+/// rotate words (`0x187`, `0x87`) lack it, but they produce no route at all.
+pub const DRV_ZONE_DAMAGE: u32 = 0x20;
+
 /// ⭐ **Task D1.** `sub_5AD870`'s decorator bit for `UpdateMPDrv` — the ONE class in the chain that
 /// takes movement points off a body.
 ///

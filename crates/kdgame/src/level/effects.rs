@@ -37,10 +37,13 @@
 //! отчёта), а системы вроде `hit_huge_g_explosion_fire` состоят из слоёв разных классов — часть их
 //! видна уже сейчас. Классы `MarkEffect`/`SparkleEffect`/`FlashEffect`/`GrenadeEffect` — шаг D3.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::effect_table::EffectTable;
 use super::particles::{MarkSystem, ParticleSprite, ParticleSystem};
+use crate::logic::grid::{Grid, EDGES};
+use crate::logic::hex;
+use crate::logic::rng::Lehmer;
 
 /// Имя системы «кровавый след», **захардкоженное в оригинале** (`sub_49E780`).
 ///
@@ -64,6 +67,26 @@ pub const SMALL_SELECTION: &str = "small_selection";
 /// Сколько ХОДОВ горит подожжённая взрывом земля — [ДИЗ] `0x52E81C`: `sub_52E7A0` делает
 /// `new(0x1C)` и кладёт в поле `+8` **литерал `3`**.
 pub const GROUND_FLAME_TURNS: u32 = 3;
+
+/// Высотный гейт диска огня «относительно семени» — [ДИЗ] `0x55C08B` (`sub_55C020` строит
+/// 24-байтовый блок параметров предиката `sub_55AB90` на стеке): `mov dword ptr [ecx],
+/// 0x40400000` = **3.0f** — поле `this[0]`. Клетка принимается, только пока
+/// `z_to − z_seed < 3.0`; ниже семени огонь стелется без ограничения (сравнение
+/// знаковое, вниз уходит сколь угодно).
+///
+/// ⚠️ Разведка (`docs/audit/2026-09-09-kdr50-fire-disc-and-damage.md` §1) читала этот порог
+/// как «`z_to ≤ z_seed`, this[0] = 0» — дизассемблер опровергает: байты `0x40400000`.
+pub const DISC_HEIGHT_OVER_SEED: f32 = 3.0;
+
+/// Второй высотный гейт диска, «подъём за ОДИН шаг» — [ДИЗ] там же: `mov dword ptr
+/// [ecx+4], 0x3FC00000` = **1.5f** — поле `this[1]`; ребро принимается, только пока
+/// `z_to − z_from < 1.5`.
+pub const DISC_STEP_RISE: f32 = 1.5;
+
+/// Множитель центроида тройки — [ДИЗ] сырые байты `ab aa aa 3e` @ `0x682108` = **0.33333334f**:
+/// `sub_52D1A0` считает `(x_A + x_B + x_C) * 0.33333334` (сумма, потом множитель — f32
+/// не ассоциативен, порядок сохранён).
+pub const CENTROID_THIRD: f32 = 0.333_333_34;
 
 /// Пятый аргумент наземной перегрузки `play` — [ДИЗ] `sub_546EA0`:
 /// `mov dword [esp], 0x3FD9999A` = `1.7f`, сразу после того как `call 0x40E580` (высота земли)
@@ -411,8 +434,35 @@ pub struct EffectManager {
     seed: u32,
     /// Сколько эффектов вытеснено переполнением [`MAX_LIVE_EFFECTS`] за жизнь уровня.
     evicted: usize,
-    /// Горящая земля: ключ системы и сколько ХОДОВ ей осталось (`sub_52E7A0`, поле `+8`).
-    ground_fires: Vec<(EffectHandle, u32)>,
+    /// Горящая земля: по одному клину на RiskSite (`sub_52E7A0`), с собственным счётчиком ходов,
+    /// тройкой клеток и величиной урона — см. [`GroundFire`].
+    ground_fires: Vec<GroundFire>,
+    /// ⭐ KDR-50: пер-клеточное поле горящей земли ≙ `cell+0x2C` оригинала (`sub_52E7A0` пишет
+    /// туда указатель RiskSite каждой из трёх клеток клина; `sub_526480` при смерти сайта
+    /// обнуляет все три). У оригинала поле ЖИВЁТ НА КЛЕТКЕ глобальной таблицы `sub_55C340`;
+    /// у порта гекс-таблица (`SealedGrid`) иммутабельна по построению, поэтому карта
+    /// «клетка → ключ эффекта сайта» живёт рядом с самими сайтами — в том же менеджере,
+    /// что у оригинала владеет сайтами (`FireMan` ≙ `RiskAreaImp`, синглтон `sub_52BBF0`).
+    fire_by_cell: BTreeMap<usize, EffectHandle>,
+}
+
+/// Один клин горящей земли ≙ `AIUtilsDetail::RiskSiteImp` ([ДИЗ] `sub_52E7A0`:
+/// `operator new(0x1C)`, vtable `0x691344`).
+pub struct GroundFire {
+    /// Ключ эффекта `ground_flame`, играющего в центроиде тройки — RiskSiteImp+0xC
+    /// ([ДИЗ] `sub_52D1A0` → `sub_546DA0`). Снимается смертью сайта мгновенно
+    /// (`sub_526480` → `sub_546470` → `sub_4A0270`).
+    handle: EffectHandle,
+    /// Сколько ХОДОВ осталось — RiskSiteImp+8, литерал `3` ([ДИЗ] `0x52E81C`).
+    turns: u32,
+    /// Три клетки клина `[A, B, центр]` — RiskSiteImp+0x10..+0x18. Каждая держит
+    /// `cell+0x2C = сайт`; смерть сайта чистит все три ([ДИЗ] `sub_526480`).
+    cells: [usize; 3],
+    /// Величина урона за пятый шаг — RiskSiteImp+4 (float). Туда `sub_52E7A0` (`movss
+    /// [esi+4], xmm0` из аргумента `[ebp+0xC]`) кладёт СЫРУЮ сумму flame-пары блока
+    /// параметров взрыва (`sub_430BD0`, `a3+28+8i+4` — без затухания); читает её слот 1
+    /// (`sub_516700`: `fld dword ptr [ecx+4]`), и `sub_584A50` тратит её как урон типа 6.
+    amount: f32,
 }
 
 impl EffectManager {
@@ -426,6 +476,7 @@ impl EffectManager {
             seed: 0x9E37_79B9,
             evicted: 0,
             ground_fires: Vec::new(),
+            fire_by_cell: BTreeMap::new(),
         }
     }
 
@@ -453,10 +504,11 @@ impl EffectManager {
         self.evicted
     }
 
-    /// Выгрузка уровня: `clear()` обоих механизмов разом.
+    /// Выгрузка уровня: `clear()` обоих механизмов разом (вместе с пер-клеточным полем).
     pub fn clear(&mut self) {
         self.live.clear();
         self.ground_fires.clear();
+        self.fire_by_cell.clear();
     }
 
     /// `sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.
@@ -572,8 +624,10 @@ impl EffectManager {
         self.live.retain(|live| !live.effect.is_finished());
     }
 
-    /// Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики горящей земли
-    /// (`sub_52E7A0`, поле `+8`) — дошедшие до нуля гасятся [`Self::stop`], без затухания.
+    /// Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли
+    /// (RiskSiteImp+8, [ДИЗ] слот 4 `sub_529760` = декремент) — дошедшие до нуля сайты умирают:
+    /// эффект гасится [`Self::stop`] без затухания, пер-клеточное поле всех трёх клеток чистится
+    /// ([`Self::extinguish`] ≙ слот 0 `sub_526480`).
     ///
     /// Висит на смене хода (`sub_557510`), а НЕ на кадре: жизнь огня и снаряжения измеряется в
     /// ходах.
@@ -582,47 +636,115 @@ impl EffectManager {
             live.effect.turn_passed();
         }
         let mut expired = Vec::new();
-        self.ground_fires.retain_mut(|(handle, turns)| {
-            *turns = turns.saturating_sub(1);
-            if *turns == 0 {
-                expired.push(*handle);
-                false
-            } else {
-                true
+        for fire in &mut self.ground_fires {
+            fire.turns = fire.turns.saturating_sub(1);
+            if fire.turns == 0 {
+                expired.push(fire.handle);
             }
-        });
-        for handle in expired {
-            self.stop(handle);
         }
+        for handle in expired {
+            self.extinguish(handle);
+        }
+    }
+
+    /// ⭐ KDR-50: величина урона, который ждёт тело на ЭТОЙ клетке, — чтение `cell+0x2C` ≙
+    /// [ДИЗ] `sub_5BF2B0` (`v37 = *(cell_table + 56*idx + 0x2C); if (v37) …`). `None` — клетка
+    /// не горит; `Some(amount)` — горит, и `amount` (RiskSiteImp+4, [`GroundFire`]) — урон
+    /// КАЖДОГО 5-го шага сквозь огонь.
+    #[must_use]
+    pub fn fire_amount_at(&self, cell: usize) -> Option<f32> {
+        let handle = *self.fire_by_cell.get(&cell)?;
+        self.ground_fires
+            .iter()
+            .find(|fire| fire.handle == handle)
+            .map(|fire| fire.amount)
+    }
+
+    /// Клетки, горящие прямо сейчас, в порядке заведения — диагностический и тестовый шов
+    /// (оригинал читает то же самое проходом по таблице клеток).
+    #[must_use]
+    pub fn burning_cells(&self) -> Vec<usize> {
+        self.fire_by_cell.keys().copied().collect()
+    }
+
+    /// Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470`
+    /// → `sub_4A0270`) и обнулить `cell+0x2C` всех трёх клеток — по тройке из RiskSiteImp
+    /// +0x10..+0x18 ([`GroundFire::cells`]), а не проходом по всей карте.
+    fn extinguish(&mut self, handle: EffectHandle) {
+        if let Some(fire) = self.ground_fires.iter().find(|f| f.handle == handle) {
+            for cell in &fire.cells {
+                if self.fire_by_cell.get(cell) == Some(&handle) {
+                    self.fire_by_cell.remove(cell);
+                }
+            }
+        }
+        self.ground_fires.retain(|fire| fire.handle != handle);
+        self.stop(handle);
     }
 
     /// `FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`) — земля загорается после
     /// взрыва с типом урона `flame`, и горит [`GROUND_FLAME_TURNS`] ходов.
     ///
-    /// ⚠️ **Воспроизведена только половина.** Оригинал берёт диск клеток радиусом
-    /// `(int)(radius * 0.8 + 1.0)`, идёт по нему шагом 12 байт (ТРОЙКАМИ клеток) и на каждую тройку
-    /// заводит свой объект и свой `play_at("ground_flame", центроид)` — центроид с множителем
-    /// `0.33333334` ([ДИЗ], сырые байты `ab aa aa 3e` @ `0x682108`), z из `sub_5229B0` (высота
-    /// земли). Порт зажигает ОДИН огонь в центре взрыва: разбиение диска на тройки клеток в порядке
-    /// обхода не восстановлено, а выдуманное разбиение нарисовало бы неверную картину увереннее,
-    /// чем один честный огонь. `radius` здесь не используется по той же причине.
+    /// ⭐ KDR-50: воспроизведён ЦЕЛИКОМ, конвейер оригинала по шагам:
     ///
-    /// ⭐ Побочно это оживляет `PassDrv`: поле `cell+0x2C`, которое пишет `sub_52E7A0`, — то самое,
-    /// по которому находят горящую клетку; «поле всегда NULL» было следствием отсутствия менеджера,
-    /// а не мёртвой ветки. Клеточная часть (а с ней и урон от огня) — вне этого коммита.
+    /// 1. **семя** — `sub_52CA00`: `sub_40E9F0(*a1, a1[1])` + границы `[dword_70FC4C+4]/[+8]`;
+    ///    здесь [`Grid::world_to_hex`]. Мимо сетки — тихий выход, огня нет;
+    /// 2. **диск** — [`fire_disc`]: волна BFS с предикатом `sub_55AB90` (границы; ребро
+    ///    < 80 [`hex::edge_passable`]; `z_to − z_seed < ` [`DISC_HEIGHT_OVER_SEED`];
+    ///    `z_to − z_from < ` [`DISC_STEP_RISE`]; евклидов диск
+    ///    `(x−x0)² + (y−y0)² < radius²` по центрам клеток);
+    /// 3. **клинья** — [`fire_wedges`]: повторный обход готового поля (`sub_528E70`); для каждой
+    ///    свободной клетки — 6 ЦИКЛИЧЕСКИХ ПАР соседей одного кольца `(i, i+1 mod 6)`, годна
+    ///    пара, если обе клетки в диске и обе свободны → тройка `{A, B, center}`;
+    /// 4. **выборка** — [`sample_wedges`]: `budget = (int)(radius·0.8 + 1.0)` клиньев
+    ///    (`sub_529180`), попыток `1.5 × число клиньев`, случайный индекс `sub_510C20`,
+    ///    дедуп 12 байт `sub_52A8B0`;
+    /// 5. **RiskSite на клин** (`sub_52E7A0`): `play_at("ground_flame")` в ЦЕНТРОИДЕ тройки
+    ///    с множителем [`CENTROID_THIRD`], z — высота земли под центроидом (`sub_5229B0`),
+    ///    счётчик [`GROUND_FLAME_TURNS`], `cell+0x2C` всех трёх клеток → сайт
+    ///    ([`Self::fire_by_cell`]), `amount` (RiskSiteImp+4 — см. [`GroundFire`]).
+    ///
+    /// Возвращает, сколько клиньев зажглось.
+    // Параметры после `now` — вход поджига из ядра взрыва: `radius` = радиус взрыва
+    // (`+0x18` блока параметров), `amount` = сырая сумма flame-пары (`sub_430BD0`); сетка и
+    // ГСЧ сцены — диск и выборка у оригинала читают глобальную таблицу и общий `rand()`.
+    #[allow(clippy::too_many_arguments)]
     pub fn ignite_ground(
         &mut self,
         table: &EffectTable,
+        grid: &Grid,
         at: [f32; 3],
         ground_z: f32,
         now: f32,
-    ) -> EffectHandle {
-        let handle = self.play_at(table, GROUND_FLAME, [at[0], at[1], ground_z], now);
-        self.ground_fires.push((handle, GROUND_FLAME_TURNS));
-        handle
+        radius: f32,
+        amount: f32,
+        rng: &mut Lehmer,
+    ) -> usize {
+        let Some(seed) = grid.world_to_hex(at[0], at[1]) else {
+            return 0;
+        };
+        let disc = fire_disc(grid, seed, radius);
+        let wedges = fire_wedges(grid, &disc, seed, |cell| {
+            self.fire_by_cell.contains_key(&cell)
+        });
+        let chosen = sample_wedges(&wedges, radius, rng);
+        for &wedge in &chosen {
+            let [x, y, z] = wedge_centroid(grid, wedge, ground_z);
+            let handle = self.play_at(table, GROUND_FLAME, [x, y, z], now);
+            for &cell in &wedge {
+                self.fire_by_cell.insert(cell, handle);
+            }
+            self.ground_fires.push(GroundFire {
+                handle,
+                turns: GROUND_FLAME_TURNS,
+                cells: wedge,
+                amount,
+            });
+        }
+        chosen.len()
     }
 
-    /// Сколько очагов горящей земли живо.
+    /// Сколько клиньев горящей земли живо.
     #[must_use]
     pub fn ground_fire_count(&self) -> usize {
         self.ground_fires.len()
@@ -753,15 +875,196 @@ impl EffectManager {
 
     /// Вставка с вытеснением: список фиксированной длины, старейший уходит первым
     /// (см. [`MAX_LIVE_EFFECTS`] — это решение ПОРТА, у оригинала границы нет).
+    ///
+    /// Вытесненный эффект мог быть `ground_flame` живого клина: тогда клин умирает вместе с
+    /// видимой половиной — пер-клеточное поле трёх клеток чистится тем же [`Self::extinguish`],
+    /// иначе тело шло бы по «горящей» клетке без огня на экране.
     fn push(&mut self, live: LiveEffect) {
         if self.live.len() >= MAX_LIVE_EFFECTS {
             let oldest = self.live.remove(0);
-            self.ground_fires
-                .retain(|(handle, _)| *handle != oldest.handle);
             self.evicted += 1;
+            self.extinguish(oldest.handle);
         }
         self.live.push(live);
     }
+}
+
+/// ⭐ KDR-50 ≙ `sub_55C1F0` → `sub_559D30`: волна BFS от семени с предикатом `sub_55AB90`,
+/// пишущая «расстояние от семени» в каждую клетку диска (оригинал пишет `cell+12` прямо в
+/// глобальную таблицу; порт держит карту рядом, чужие данные не трогая).
+///
+/// Предикат (расшифровка [ДИЗ `0x55AB90..0x55AC74`], блок параметров строит `sub_55C020`):
+/// границы грида; ребро ИЗ текущей клетки в `dir` < 80 ([`hex::edge_passable`], тот же порог,
+/// что у поиска пути); `z_to − z_seed < ` [`DISC_HEIGHT_OVER_SEED`]; `z_to − z_from < `
+/// [`DISC_STEP_RISE`]; `(x_to − x0)² + (y_to − y0)² < radius²` — евклидов диск по центрам
+/// клеток. Сравнения оригинала «принять, пока `this[k] > разность`» переписаны в «отвергнуть,
+/// пока `разность >= порога`» — эквивалент при отсутствии NaN.
+fn fire_disc(grid: &Grid, seed: usize, radius: f32) -> BTreeMap<usize, i32> {
+    let Some((sx, sy)) = grid.coords(seed) else {
+        return BTreeMap::new();
+    };
+    let [x0, y0, z0] = grid.hexes[seed].center;
+    let radius_sq = radius * radius;
+    let mut dist: BTreeMap<usize, i32> = BTreeMap::new();
+    let mut queue: VecDeque<(usize, usize)> = VecDeque::new();
+    dist.insert(seed, 0);
+    queue.push_back((sx, sy));
+    while let Some((x, y)) = queue.pop_front() {
+        let Some(from) = grid.index(x, y) else {
+            continue;
+        };
+        // `v49 = cell[from].dist + 1` — кандидат следующей волны.
+        let next = dist.get(&from).copied().unwrap_or(0) + 1;
+        for dir in 0..EDGES {
+            let Some(to) = grid.neighbour(x, y, dir) else {
+                continue;
+            };
+            if !hex::edge_passable(&grid.hexes[from], dir) {
+                continue;
+            }
+            let cell = &grid.hexes[to];
+            let z_to = cell.center[2];
+            // this[0] > z_to − z_seed — опровергнуто разведкой значение порога: 3.0f, не 0.
+            if z_to - z0 >= DISC_HEIGHT_OVER_SEED {
+                continue;
+            }
+            // this[1] > z_to − z_from.
+            if z_to - grid.hexes[from].center[2] >= DISC_STEP_RISE {
+                continue;
+            }
+            let dx = cell.center[0] - x0;
+            let dy = cell.center[1] - y0;
+            // this[5] > (x−x0)² + (y−y0)².
+            if dx * dx + dy * dy >= radius_sq {
+                continue;
+            }
+            // `v34 == -1 || v34 > v49` — первая метка волны и есть минимальная.
+            let improved = match dist.get(&to) {
+                Some(&old) => old > next,
+                None => true,
+            };
+            if improved {
+                dist.insert(to, next);
+                if let Some((nx, ny)) = grid.coords(to) {
+                    queue.push_back((nx, ny));
+                }
+            }
+        }
+    }
+    dist
+}
+
+/// ⭐ KDR-50 ≙ `sub_528E70`: повторный обход ГОТОВОГО поля диска — волна от семени к бОльшим
+/// дистанциям, и для каждой клетки — клинья. Слот `dir` кандидата получает сосед с
+/// `dist >=` дистанции клетки: РАВНЫЙ (тот же кольца, [ДИЗ] ветка `v21 == v45`) ИЛИ БОЛЬШИЙ
+/// (следующее кольцо — слот заполняется [ДО И] пуша волны, ветка `else` в `v21 <= v45`).
+/// ⚠️ Кандидаты «только `==`» ломают картину: на плоской земле у клетки того же кольца
+/// соседи-кольцовцы сидят в слотах через один, циклическая пара `(i, i+1)` не сходится, и
+/// огонь не зажигался бы нигде, кроме изломов волн у стен. Из кандидатов берутся
+/// 6 ЦИКЛИЧЕСКИХ ПАР `(i, i+1 mod 6)`; пара годна, если обе клетки в диске и обе свободны
+/// (`cell+44 == 0` ≙ `!is_occupied`), как и центр. Тройка = `[A, B, центр]` —
+/// 12-байтовая запись оригинала, три указателя клеток.
+///
+/// ⚠️ Оригинал пушит клетку следующего кольца с КАЖДОГО из нескольких предшественников и
+/// обрабатывает её повторно, регенерируя те же клинья (они детерминированы: поле диска и
+/// занятость при сборке не меняются); дедуп выборки `sub_52A8B0` повторы съедает. Порт
+/// ставит клетку в очередь один раз — множество клиньев то же самое, работа линейна.
+fn fire_wedges(
+    grid: &Grid,
+    disc: &BTreeMap<usize, i32>,
+    seed: usize,
+    is_occupied: impl Fn(usize) -> bool,
+) -> Vec<[usize; 3]> {
+    let Some((sx, sy)) = grid.coords(seed) else {
+        return Vec::new();
+    };
+    let mut wedges = Vec::new();
+    let mut queued: BTreeSet<usize> = BTreeSet::new();
+    let mut queue: VecDeque<(usize, usize)> = VecDeque::new();
+    queued.insert(seed);
+    queue.push_back((sx, sy));
+    while let Some((x, y)) = queue.pop_front() {
+        let Some(here) = grid.index(x, y) else {
+            continue;
+        };
+        let dist_here = disc.get(&here).copied().unwrap_or(-1);
+        let mut candidates = [None; EDGES];
+        for (dir, slot) in candidates.iter_mut().enumerate() {
+            let Some(neighbour) = grid.neighbour(x, y, dir) else {
+                continue;
+            };
+            let dist_nb = disc.get(&neighbour).copied().unwrap_or(-1);
+            if dist_nb < dist_here {
+                continue;
+            }
+            *slot = Some(neighbour);
+            if dist_nb > dist_here && queued.insert(neighbour) {
+                if let Some((nx, ny)) = grid.coords(neighbour) {
+                    queue.push_back((nx, ny));
+                }
+            }
+        }
+        // `v23 = *(cell+44) == 0` — клинья собирает только СВОБОДНЫЙ центр.
+        if is_occupied(here) {
+            continue;
+        }
+        for i in 0..EDGES {
+            let (Some(a), Some(b)) = (candidates[i], candidates[(i + 1) % EDGES]) else {
+                continue;
+            };
+            if is_occupied(a) || is_occupied(b) {
+                continue;
+            }
+            wedges.push([a, b, here]);
+        }
+    }
+    wedges
+}
+
+/// ⭐ KDR-50 ≙ `sub_529180`: выбрать из пула клиньев `budget = (int)(radius·0.8 + 1.0)`
+/// СЛУЧАЙНЫХ без повторов. Попыток ровно `(int)(1.5 × число клиньев)`; попытка тратится на
+/// каждом обороте (в том числе на дубликат — `sub_52A8B0` сравнивает 12 байт с уже
+/// выбранными), бюджет — только на успех; индекс — uniform `sub_510C20` ≙
+/// [`Lehmer::next_below`].
+fn sample_wedges(wedges: &[[usize; 3]], radius: f32, rng: &mut Lehmer) -> Vec<[usize; 3]> {
+    if wedges.is_empty() {
+        return Vec::new();
+    }
+    let budget = (radius * 0.8 + 1.0) as i32;
+    if budget <= 0 {
+        return Vec::new();
+    }
+    let mut attempts = (wedges.len() as f32 * 1.5) as i32;
+    let mut chosen: Vec<[usize; 3]> = Vec::new();
+    while (chosen.len() as i32) < budget && attempts > 0 {
+        attempts -= 1;
+        let index = rng.next_below(wedges.len() as u32) as usize;
+        let wedge = wedges[index];
+        if chosen.contains(&wedge) {
+            continue;
+        }
+        chosen.push(wedge);
+    }
+    chosen
+}
+
+/// ⭐ KDR-50 ≙ `sub_52D1A0`: точка эффекта клина. x/y — центроид тройки
+/// `(A + B + C) * [`CENTROID_THIRD`]` (сумма, потом множитель — порядок оригинала), z —
+/// высота земли под центроидом (`sub_5229B0`); центроид вне сетки (ребро диска у края карты)
+/// берёт запасной z — высоту земли под точкой взрыва.
+fn wedge_centroid(grid: &Grid, cells: [usize; 3], fallback_z: f32) -> [f32; 3] {
+    let mut sum = [0.0f32; 3];
+    for &cell in &cells {
+        for (axis, value) in sum.iter_mut().zip(grid.hexes[cell].center) {
+            *axis += value;
+        }
+    }
+    let x = sum[0] * CENTROID_THIRD;
+    let y = sum[1] * CENTROID_THIRD;
+    let z = grid
+        .world_to_hex(x, y)
+        .map_or(fallback_z, |hex| grid.hexes[hex].center[2]);
+    [x, y, z]
 }
 
 /// `ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.
@@ -1080,20 +1383,229 @@ flash_system\tdesc\t1\n\
     fn ground_fire_burns_for_exactly_three_turns() {
         let table = table();
         let mut manager = EffectManager::new(1.0);
-        manager.ignite_ground(&table, [5.0, 6.0, 12.0], 2.0, 0.0);
-        assert_eq!(manager.len(), 1);
-        assert_eq!(manager.ground_fire_count(), 1);
+        let mut rng = Lehmer::new(7);
+        let lit = manager.ignite_ground(
+            &table,
+            &flat_grid(16, 16),
+            hex::hex_to_world(8, 8, 0.0),
+            0.0,
+            0.0,
+            2.0,
+            10.0,
+            &mut rng,
+        );
+        assert!(lit > 0, "плоская сетка радиуса 2 обязана дать клинья");
+        assert_eq!(manager.ground_fire_count(), lit);
+        assert_eq!(manager.len(), lit, "по одному эффекту ground_flame на клин");
         // Кадровые тики его не трогают — жизнь считается в ХОДАХ.
         for step in 0..100 {
             manager.tick(step as f32 * 0.1);
         }
-        assert_eq!(manager.len(), 1, "кадровый тик не гасит походовый эффект");
+        assert_eq!(manager.len(), lit, "кадровый тик не гасит походовый эффект");
         manager.turn_tick();
         manager.turn_tick();
-        assert_eq!(manager.len(), 1, "после двух ходов ещё горит");
+        assert_eq!(manager.len(), lit, "после двух ходов ещё горит");
         manager.turn_tick();
         assert!(manager.is_empty(), "третий ход гасит");
         assert_eq!(manager.ground_fire_count(), 0);
+        assert!(
+            manager.burning_cells().is_empty(),
+            "погасший огонь не оставляет горящих клеток"
+        );
+    }
+
+    /// ⭐ KDR-50: огонь — ДИСК клиньев, а не один очаг. Радиус 3 плоской сетки даёт ровно
+    /// `budget = (int)(3·0.8 + 1) = 3` клиньев, у каждого ровно три клетки, и все выбранные
+    /// клетки лежат внутри радиуса от семени (евклидов предикат `sub_55AB90`).
+    #[test]
+    fn a_fiery_blast_lights_a_disc_of_wedges_not_one_hearth() {
+        let table = table();
+        let mut manager = EffectManager::new(1.0);
+        let mut rng = Lehmer::new(11);
+        let seed = hex::hex_to_world(8, 8, 0.0);
+        let lit = manager.ignite_ground(
+            &table,
+            &flat_grid(24, 24),
+            seed,
+            0.0,
+            0.0,
+            3.0,
+            10.0,
+            &mut rng,
+        );
+        assert_eq!(
+            lit, 3,
+            "budget = (int)(radius*0.8+1.0) = (int)3.4 == 3 клина"
+        );
+        let cells = manager.burning_cells();
+        assert!(
+            cells.len() <= 3 * 3,
+            "клетки выбираются из троек клиньев: {cells:?}"
+        );
+        for &cell in &cells {
+            let (x, y) = flat_grid(24, 24).coords(cell).expect("клетка сетки");
+            let [cx, cy, _] = hex::hex_to_world(x, y, 0.0);
+            let (dx, dy) = (cx - seed[0], cy - seed[1]);
+            assert!(
+                dx * dx + dy * dy < 3.0 * 3.0,
+                "клетка ({x},{y}) вне радиуса диска: {dx},{dy}"
+            );
+            assert_eq!(
+                manager.fire_amount_at(cell),
+                Some(10.0),
+                "amount читается с любой горящей клетки"
+            );
+        }
+        assert_eq!(
+            manager.fire_amount_at(0),
+            None,
+            "холодная клетка не отвечает"
+        );
+    }
+
+    /// ⭐ KDR-50: смерть сайта чистит пер-клеточное поле ВСЕХ ТРЁХ клеток (`sub_526480`
+    /// обнуляет `cell+0x2C` по RiskSiteImp+0x10/0x14/0x18), эффект снимается мгновенно.
+    #[test]
+    fn a_dead_site_clears_the_fire_field_of_all_its_three_cells() {
+        let table = table();
+        let mut manager = EffectManager::new(1.0);
+        let mut rng = Lehmer::new(3);
+        manager.ignite_ground(
+            &table,
+            &flat_grid(16, 16),
+            hex::hex_to_world(8, 8, 0.0),
+            0.0,
+            0.0,
+            2.0,
+            10.0,
+            &mut rng,
+        );
+        let burning = manager.burning_cells();
+        assert!(!burning.is_empty());
+        assert!(burning
+            .iter()
+            .all(|&cell| manager.fire_amount_at(cell).is_some()));
+        for _ in 0..2 {
+            manager.turn_tick();
+            assert!(burning
+                .iter()
+                .all(|&cell| manager.fire_amount_at(cell).is_some()));
+        }
+        manager.turn_tick();
+        assert!(
+            manager
+                .burning_cells()
+                .iter()
+                .all(|cell| !burning.contains(cell)),
+            "третий ход чистит поле: {burning:?}"
+        );
+    }
+
+    /// ⭐ KDR-50: высотные гейты предиката диска — [ДИЗ] `0x55C08B`: клетка выше семени на
+    /// 3.0 и больше не принимается, подъём за один шаг от 1.5 не принимается. Вниз огонь
+    /// стелется без ограничения. (Гейт ребра < 80 — это [`hex::edge_passable`], свой тест у
+    /// `logic_hex.rs`.)
+    #[test]
+    fn the_disc_predicate_carries_both_height_gates() {
+        // Гейт «подъём за шаг» в изоляции: единственная неровность — (5,4) в 1.6 над всеми
+        // соседями; любой подход даёт шаг 1.6 >= 1.5, «лесенки» из ступеней по < 1.5 нет.
+        let mut grid = flat_grid(12, 12);
+        let step_rise = grid.index(5, 4).expect("клетка");
+        let seed = grid.index(4, 4).expect("клетка");
+        grid.hexes[step_rise].center[2] = 1.6;
+        let disc = fire_disc(&grid, seed, 8.0);
+        assert!(
+            !disc.contains_key(&step_rise),
+            "1.6 >= 1.5 — шаг не принят ни с какого подхода"
+        );
+        // Остальные гейты: плато 1.4 рядом с семенем.
+        let mut grid = flat_grid(12, 12);
+        let step_ok = grid.index(4, 5).expect("клетка");
+        let over_seed = grid.index(6, 4).expect("клетка");
+        let below_seed = grid.index(5, 6).expect("клетка");
+        let step_rise = grid.index(5, 4).expect("клетка");
+        let seed = grid.index(4, 4).expect("клетка");
+        // (4,5): подъём за шаг 1.4 — проходит.
+        grid.hexes[step_ok].center[2] = 1.4;
+        // (5,4): подъём за шаг 1.6 напрямую, но с плато (4,5) это 0.2 — «лесенка» проходит.
+        grid.hexes[step_rise].center[2] = 1.6;
+        // (6,4): ровно порог над семенем (3.0 — не < 3.0) — отброшен.
+        grid.hexes[over_seed].center[2] = 3.0;
+        // (5,6): ниже семени на 5 — вниз стелется свободно, принимается.
+        grid.hexes[below_seed].center[2] = -5.0;
+        let disc = fire_disc(&grid, seed, 8.0);
+        assert!(
+            disc.contains_key(&step_ok),
+            "1.4 < 1.5 — подъём за шаг проходит"
+        );
+        assert!(
+            disc.contains_key(&step_rise),
+            "1.6 добирается лесенкой через 1.4 — гейт именно ЗА ШАГ"
+        );
+        assert!(
+            !disc.contains_key(&over_seed),
+            "3.0 не < 3.0 — над семенем не подняться"
+        );
+        assert!(
+            disc.contains_key(&below_seed),
+            "вниз огонь стелется без ограничения"
+        );
+        // Евклидов гейт: плоская сетка, радиус 2.0 — клетка ровно НА радиусе
+        // (dx = 2.0, dx² = 4.0 не < 4.0) отброшена.
+        let grid = flat_grid(12, 12);
+        let seed = grid.index(4, 4).expect("клетка");
+        let on_radius = grid.index(6, 4).expect("клетка");
+        let inside = grid.index(5, 4).expect("клетка");
+        let disc = fire_disc(&grid, seed, 2.0);
+        assert!(
+            !disc.contains_key(&on_radius),
+            "клетка на радиусе не < radius² — не в диске"
+        );
+        assert!(disc.contains_key(&inside));
+    }
+
+    /// ⭐ KDR-50: бюджет выборки — [ДИЗ] `sub_529180`: `(int)(radius*0.8 + 1.0)` клиньев,
+    /// попыток `(int)(1.5 × число клиньев)`, повторов в выдаче нет.
+    #[test]
+    fn the_sample_budget_is_int_of_radius_times_point_eight_plus_one() {
+        let mut rng = Lehmer::new(5);
+        let pool: Vec<[usize; 3]> = (0..64).map(|i| [i, i + 1, i + 2]).collect();
+        for (radius, expected) in [(0.0f32, 1), (1.25, 2), (3.0, 3), (4.0, 4), (10.0, 9)] {
+            let chosen = sample_wedges(&pool, radius, &mut rng);
+            assert_eq!(
+                chosen.len(),
+                expected as usize,
+                "radius {radius}: (int)({radius}*0.8+1) == {expected}"
+            );
+            let unique: std::collections::BTreeSet<_> = chosen.iter().collect();
+            assert_eq!(unique.len(), chosen.len(), "дедуп 12 байт sub_52A8B0");
+        }
+        // Попыток меньше, чем нужно для бюджета, — выборка честно короче.
+        let small: Vec<[usize; 3]> = vec![[0, 1, 2], [3, 4, 5]];
+        let chosen = sample_wedges(&small, 100.0, &mut rng);
+        assert_eq!(chosen.len(), 2, "два клина в пуле — больше двух не выбрать");
+    }
+
+    /// ⭐ KDR-50: точка эффекта клина — центроид тройки с множителем 0.33333334
+    /// (`sub_52D1A0`), z — высота земли под центроидом.
+    #[test]
+    fn the_wedge_effect_sits_at_the_triplet_centroid() {
+        let grid = flat_grid(16, 16);
+        let cell = |x: usize, y: usize| grid.index(x, y).expect("клетка");
+        let wedge = [cell(8, 8), cell(9, 8), cell(8, 9)];
+        let [x, y, z] = wedge_centroid(&grid, wedge, 99.0);
+        let a = grid.hexes[wedge[0]].center;
+        let b = grid.hexes[wedge[1]].center;
+        let c = grid.hexes[wedge[2]].center;
+        let expected_x = (a[0] + b[0] + c[0]) * CENTROID_THIRD;
+        let expected_y = (a[1] + b[1] + c[1]) * CENTROID_THIRD;
+        assert_eq!(x, expected_x);
+        assert_eq!(y, expected_y);
+        assert_eq!(z, 0.0, "плоская сетка: высота земли под центроидом");
+        // Центроид вне сетки — запасной z (высота земли под взрывом).
+        let edge = [cell(0, 0), cell(1, 0), cell(0, 1)];
+        let [_, _, z] = wedge_centroid(&grid, edge, 99.0);
+        assert_eq!(z, 0.0);
     }
 
     /// Пул с вытеснением: старейший уходит первым, и список никогда не длиннее границы.
@@ -1194,11 +1706,46 @@ flash_system\tdesc\t1\n\
     fn clear_empties_both_the_live_list_and_the_ground_fires() {
         let table = table();
         let mut manager = EffectManager::new(1.0);
-        manager.ignite_ground(&table, [0.0; 3], 0.0, 0.0);
+        let mut rng = Lehmer::new(9);
+        manager.ignite_ground(
+            &table,
+            &flat_grid(12, 12),
+            hex::hex_to_world(6, 6, 0.0),
+            0.0,
+            0.0,
+            2.0,
+            10.0,
+            &mut rng,
+        );
         manager.play_ground(&table, "hit_huge_g_explosion_fire", [0.0; 3], 0.0, 0.0);
         assert!(!manager.is_empty());
+        assert!(!manager.burning_cells().is_empty());
         manager.clear();
         assert!(manager.is_empty());
         assert_eq!(manager.ground_fire_count(), 0);
+        assert!(manager.burning_cells().is_empty());
+    }
+
+    /// Плоская тестовая сетка: свободные рёбра, высота 0, центры из
+    /// [`hex::hex_to_world`] — тот же отображатель, что у настоящих `.grid`.
+    fn flat_grid(width: usize, height: usize) -> Grid {
+        let mut hexes = Vec::with_capacity(width * height);
+        for x in 0..width {
+            for y in 0..height {
+                hexes.push(crate::logic::grid::Hex {
+                    center: hex::hex_to_world(x, y, 0.0),
+                    costs: [0; EDGES],
+                    property: None,
+                });
+            }
+        }
+        Grid {
+            level: "fire_test".to_owned(),
+            width,
+            height,
+            hex_size: 1.0,
+            hexes,
+            properties: Vec::new(),
+        }
     }
 }

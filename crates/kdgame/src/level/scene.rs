@@ -1908,6 +1908,18 @@ struct ActiveMovement {
     /// the chain's slot 2 once per ENTERED hex (`sub_5BBA40`'s own order: bill, then ask), not
     /// every frame, and so does this.
     gated_hexes: u32,
+    /// ⭐ KDR-50: whether this walk carries the «разрешение урона опасной зоны» — the order's
+    /// own flag word had [`crate::logic::activity::DRV_ZONE_DAMAGE`] ([ДИЗ] `test bl, 0x20` @
+    /// `0x5AD95D` → `PassDrv` mode 6 → бит 4 флаг-слова, при котором тик `sub_5BF2B0` наносит
+    /// урон). Every walking word carries the bit; the field exists so the behaviour follows the
+    /// word, not a constant.
+    zone_damage: bool,
+    /// ⭐ KDR-50: how many hexes the FIRE gate has already billed — the flame damage is due
+    /// once per ENTERED hex (`sub_5BF2B0`'s own «на каждом шаге»), and it must not ride the
+    /// interrupt gate's counter above: a SCRIPTED walk ([`activity::MASK_MOVE_SCRIPT`]) is not
+    /// interruptible, its [`Self::gated_hexes`] never moves, and the frame-rate-granular crush
+    /// check would turn fire steps into fire FRAMES.
+    fire_billed_hexes: u32,
 }
 
 /// M8.3: a body turning ON THE SPOT -- the port's `RotateActivity` (vtable `0x697F50`, tick
@@ -2737,6 +2749,12 @@ pub struct PopulationPlacement {
     /// and moves with the body's health, instead of being a formula only its own unit tests ever
     /// called.
     pub stat_penalties: crate::logic::treatment::StatPenalties,
+    /// ⭐ **KDR-50** ≙ счётчик шагов сквозь опасную зону на стратегии тела — `strategy[+88]`
+    /// ([ДИЗ] `sub_5BF2B0`: `sub_470F70 + 1` → `sub_471FA0`, проверка `counter % 5 == 0`).
+    /// Считается ЗА ВСЮ ЖИЗНЬ тела (не за один маршрут): каждый ВОШЕДШИЙ шаг на горящую
+    /// клетку инкрементирует, КАЖДЫЙ ПЯТЫЙ наносит урон `amount` типом flame
+    /// ([`GameScene::scorch_walker_on_fire`]).
+    pub fire_steps: u32,
     /// M11-fix: `sub_582180`'s closing branch, once this body has died and been emptied --
     /// [`crate::logic::death::corpse_fate`]. `None` while it is alive, and `None` is also what a
     /// body this port tracks no health for keeps forever.
@@ -7826,6 +7844,70 @@ impl GameScene {
             self.retire_dead_body(victim, true, Some(walker));
         }
         halt
+    }
+
+    /// ⭐ KDR-50 ≙ тик опасной зоны `PassDrv` (слот 3 `sub_5BF2B0`, разбор в
+    /// `docs/audit/2026-09-09-kdr50-fire-disc-and-damage.md` §3): вызывается на каждом
+    /// ВОШЕДШЕМ шаге маршрута. Тело смотрит клетку под собой (`cell+0x2C` ≙
+    /// [`EffectManager::fire_amount_at`]); если клетка горит и слово активности несло бит
+    /// «разрешение урона зоны» ([`activity::DRV_ZONE_DAMAGE`], бит 4 флаг-слова `PassDrv` —
+    /// [`ActiveMovement::zone_damage`]), счётчик `strategy[+88]`
+    /// ([`PopulationPlacement::fire_steps`]) инкрементируется, и КАЖДЫЙ ПЯТЫЙ шаг наносит
+    /// урон `amount` (RiskSiteImp+4 — сумма flame-пары взрыва-поджигателя) типом 6 = flame
+    /// ([ДИЗ] `sub_584A50`: величина из слота 1 источника `sub_516700` = `fld [ecx+4]`,
+    /// тип захардкожен) — по существующему damage-пути: резист flame из `people.txt`
+    /// ([`damage::route`]), flame НЕ входит в порог разрыва тела.
+    ///
+    /// Урон ТОЛЬКО за шаги: стоящее в огне тело не горит — отдельной ветки «начала хода в
+    /// огне» в `sub_5BF2B0` нет. Счётчик живёт на теле, а не на маршруте: 5 шагов по огню
+    /// двумя разными прогулками дают тот же один урон, что одна пятишаговая.
+    fn scorch_walker_on_fire(&mut self, walker: usize, hex: usize, zone_damage: bool) {
+        if !zone_damage {
+            return;
+        }
+        let Some(amount) = self.effects.fire_amount_at(hex) else {
+            return;
+        };
+        let Some(placement) = self.try_body_mut(walker) else {
+            return;
+        };
+        let Some(health) = placement.health else {
+            return;
+        };
+        placement.fire_steps = placement.fire_steps.wrapping_add(1);
+        if placement.fire_steps % 5 != 0 {
+            return;
+        }
+        let resistances = placement.resistances;
+        // Flame доходит до пула здоровья после сопротивления — другой исход на этом пути
+        // недостижим (см. заметку «UnmodelledPool» у `blast::deliver`).
+        let crate::logic::damage::DamageOutcome::Health(points) =
+            damage::route(amount, crate::logic::items::DamageType::Flame, resistances)
+        else {
+            return;
+        };
+        let before = health.current;
+        let mut after = health;
+        after.apply_delta(-points);
+        let died = after.is_dead();
+        let placement = self.body_mut(walker);
+        placement
+            .stat_penalties
+            .after_health_change(after.current - before, after);
+        placement.health = Some(after);
+        let fire_steps = placement.fire_steps;
+        eprintln!(
+            "kdr level {}: body #{walker} crossed burning hex {hex} -- fire step {fire_steps}, \
+             {points} flame damage, hp {before} -> {}{}",
+            self.level_name,
+            after.current,
+            if died { ", DEAD" } else { "" },
+        );
+        if died {
+            // У огня нет владельца: EntityDamagerImp обнуляет атакующего (`sub_584A50`:
+            // `[edi+0x30] = 0`), значит подвиг не кому кредитовать. Flame и не рвёт тело.
+            self.retire_dead_body(walker, false, None);
+        }
     }
 
     /// M10: every grid cell `placement` occupies right now — its own hex plus
@@ -15197,6 +15279,9 @@ impl GameScene {
         // inserts a target's key into the original's matrix, walk interrupted or not.
         let interruptible = mask & activity::DRV_SPOT_INTERRUPT != 0;
         let spot_message = mask & activity::DRV_SPOT_MESSAGE != 0;
+        // ⭐ KDR-50: бит 0x20 = «разрешение урона опасной зоны» (`PassDrv` mode 6, см.
+        // [`activity::DRV_ZONE_DAMAGE`]) — читается с того же слова, что и соседние биты.
+        let zone_damage = mask & activity::DRV_ZONE_DAMAGE != 0;
         let known_hostiles = if interruptible {
             let placement = self.body(index);
             let mut known: std::collections::HashSet<usize> = self
@@ -15229,6 +15314,8 @@ impl GameScene {
             spot_message,
             known_hostiles,
             gated_hexes: 0,
+            zone_damage,
+            fire_billed_hexes: 0,
         });
         // ⭐ Телеметрия headless-прогона: ходьба НАЧАЛАСЬ.
         self.note_trace(
@@ -15331,6 +15418,8 @@ impl GameScene {
                         .unwrap_or_else(|| self.body(walker).hex);
                     let position = active.body.position();
                     let facing = active.body.facing();
+                    let zone_damage = active.zone_damage;
+                    let fire_asked = active.fire_billed_hexes;
                     if self.crush_enemies_under(walker, live_hex) {
                         eprintln!(
                             "kdr level {}: body #{walker}: a non-crushable body is under the \
@@ -15339,6 +15428,17 @@ impl GameScene {
                         );
                         self.halt_walk_at_hex(walker, live_hex, position, facing);
                         return;
+                    }
+                    // ⭐ KDR-50 ≙ тик опасной зоны `PassDrv` (слот 3 `sub_5BF2B0`): на каждом
+                    // ВОШЕДШЕМ шаге маршрута тело смотрит клетку под собой (`cell+0x2C`) и
+                    // горит, если шаг был по огню — счётчик `strategy[+88]`, КАЖДЫЙ 5-й шаг —
+                    // урон. Свой счётчик спросанных гексов: общий с давкой гейт живёт с
+                    // частотой кадров, а шагам сквозь огонь нужна строгая пошаговость.
+                    if crossed != fire_asked {
+                        self.scorch_walker_on_fire(walker, live_hex, zone_damage);
+                        if let Some(active) = self.active_movement.as_mut() {
+                            active.fire_billed_hexes = crossed;
+                        }
                     }
                 }
             }
@@ -15357,6 +15457,11 @@ impl GameScene {
             .body
             .reached_hex()
             .or_else(|| self.try_body(index).map(|p| p.hex));
+        // ⭐ KDR-50: финальный шаг маршрута — тоже шаг. Гейт огня живёт в `!arrived`-ветке,
+        // а кадр прибытия туда не доходит: счётчики снимаем ДО обнуления активности.
+        let fire_crossed = active.body.hexes_traveled();
+        let fire_asked = active.fire_billed_hexes;
+        let zone_damage = active.zone_damage;
         // M8.1: a walk the camera was NOT following still ran, hex by hex, for as many frames as
         // any other -- this line is here to make that visible in a live run, because the previous
         // revision skipped such walks entirely and nothing in the log said so.
@@ -15371,6 +15476,13 @@ impl GameScene {
             );
         }
         self.active_movement = None;
+        // ⭐ KDR-50: и сразу гейт огня по ФИНАЛЬНОМУ гексу — тело вошло на него в этом же
+        // кадре, где маршрут объявил себя дошедшим.
+        if fire_crossed != fire_asked {
+            if let Some(hex) = final_hex {
+                self.scorch_walker_on_fire(index, hex, zone_damage);
+            }
+        }
         // M5.5c: this body's `crate::level::skin_pass::Instance` is (still) playing `Action::Walk`
         // -- record it so the NEXT `Self::render` pushes exactly one `Action::Stay` request
         // (`Self::just_stopped_movement`'s own doc), the same way it already pushes one for a body
@@ -21703,8 +21815,37 @@ impl GameScene {
         {
             let ground = self.ground_z_at(landing);
             let clock = self.clock_seconds;
-            self.effects
-                .ignite_ground(&self.effect_table, landing, ground, clock);
+            // ⭐ KDR-50: радиус диска = радиус взрыва (`+0x18` блока параметров, `sub_52CA00`
+            // считает от него `(int)(radius*0.8+1)` клиньев), amount = СЫРАЯ сумма flame-пары
+            // БЕЗ затухания: `sub_430BD0` (строка 199) отдаёт слоту с kind == 6 ровно
+            // `a3+28+8i+4` — то, что ляжет в RiskSiteImp+4 и станет уроном КАЖДОГО 5-го шага
+            // ([ДИЗ] `sub_584A50`: величина из слота 1 источника, тип 6 захардкожен).
+            let flame_kind = crate::logic::items::DamageType::Flame.code();
+            let flame_amount = blast
+                .damage
+                .iter()
+                .find_map(|&(kind, amount)| (Some(kind) == flame_kind).then_some(amount))
+                .unwrap_or(0.0);
+            let Self {
+                effects,
+                effect_table,
+                sealed_grid,
+                rng,
+                ..
+            } = self;
+            let Some(grid) = sealed_grid.as_deref() else {
+                return;
+            };
+            effects.ignite_ground(
+                effect_table,
+                grid,
+                landing,
+                ground,
+                clock,
+                blast.radius,
+                flame_amount,
+                rng,
+            );
         }
         // ...and the same blast blows open any door it reaches -- `sub_430BD0`'s own second act.
         self.blow_doors_open(&blast);
@@ -21766,6 +21907,54 @@ impl GameScene {
     /// M11-fix wave 3 test/capture seam: throws exactly the way the `V` key does.
     pub fn debug_throw_at_cursor(&mut self) -> bool {
         self.throw_at_cursor()
+    }
+
+    /// ⭐ KDR-50 test/capture seam: поджечь землю в точке — тот же вызов, что делает
+    /// [`Self::detonate_grenade`] для огненного слота взрыва. Возвращает, сколько клиньев
+    /// зажглось (0 — точка мимо сетки или диск без клиньев).
+    pub fn debug_ignite_ground(&mut self, at: [f32; 3], radius: f32, amount: f32) -> usize {
+        let ground = self.ground_z_at(at);
+        let clock = self.clock_seconds;
+        let Self {
+            effects,
+            effect_table,
+            sealed_grid,
+            rng,
+            ..
+        } = self;
+        let Some(grid) = sealed_grid.as_deref() else {
+            return 0;
+        };
+        effects.ignite_ground(effect_table, grid, at, ground, clock, radius, amount, rng)
+    }
+
+    /// ⭐ KDR-50 test/capture seam: клетки, горящие прямо сейчас —
+    /// [`EffectManager::burning_cells`] (поле `cell+0x2C` оригинала).
+    #[must_use]
+    pub fn debug_burning_cells(&self) -> Vec<usize> {
+        self.effects.burning_cells()
+    }
+
+    /// ⭐ KDR-50 test/capture seam: величина огня на клетке —
+    /// [`EffectManager::fire_amount_at`] (`cell+0x2C` → RiskSiteImp+4).
+    #[must_use]
+    pub fn debug_fire_amount_at(&self, hex: usize) -> Option<f32> {
+        self.effects.fire_amount_at(hex)
+    }
+
+    /// ⭐ KDR-50 test/capture seam: сколько клиньев огня живо —
+    /// [`EffectManager::ground_fire_count`] (число RiskSite'ов).
+    #[must_use]
+    pub fn debug_ground_fire_count(&self) -> usize {
+        self.effects.ground_fire_count()
+    }
+
+    /// ⭐ KDR-50 test/capture seam: счётчик шагов сквозь огонь тела — `strategy[+88]`
+    /// ([`PopulationPlacement::fire_steps`]).
+    #[must_use]
+    pub fn debug_fire_steps(&self, index: usize) -> u32 {
+        self.try_body(index)
+            .map_or(0, |placement| placement.fire_steps)
     }
 
     /// ⭐ Блок D, тестовый и капчур-шов: имена ЖИВЫХ систем событийных эффектов, в порядке
@@ -34509,6 +34698,8 @@ fn load_population(
                 // M11-fix: a freshly placed body is whole, and `sub_526B50` resets all five slots
                 // at full health anyway, so an unwounded body's penalty is zero by both routes.
                 stat_penalties: crate::logic::treatment::StatPenalties::default(),
+                // ⭐ KDR-50: ни одного шага сквозь огонь — счётчик `strategy[+88]` тела.
+                fire_steps: 0,
                 // M11-fix: alive.
                 corpse: None,
                 // C2: on the level. Only `disappear(X)` ever sets this.
@@ -55038,6 +55229,164 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-50: огненная граната поджигает ДИСК клиньев, а не один очаг — `fiery_grenade`
+    /// (range 4 ⇒ `budget = (int)(4·0.8+1) = 3` клиньев) зажигает RiskSite'ы, каждая горящая
+    /// клетка отвечает `amount`-ом flame-пары (10.0) через `cell+0x2C`, и гаснет в свои
+    /// [`effects::GROUND_FLAME_TURNS`] ходов (пошаговый тик), очистив всё поле.
+    ///
+    /// Точка броска — ПРОБНАЯ открытая клетка: диск огня не кладётся на рёбра стоимостью
+    /// от 80 ([ДИЗ] предикат `sub_55AB90`), так что бросок «куда попало» мог бы честно дать
+    /// ноль клиньев в замурованном кармане. Проба выбирает клетку, где диск точно ложится.
+    #[test]
+    fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");
+        let Some(thrower) = scene
+            .bodies()
+            .find(|(_, placement)| placement.team == crate::logic::squad::PLAYER_TEAM)
+            .map(|(number, _)| number)
+        else {
+            panic!("h_sandbox расставляет бойца игрока");
+        };
+        // Пробная клетка: первая свободная, где диск радиуса 4 действительно даёт клинья.
+        let grid = scene.debug_grid().expect("h_sandbox ships a grid").clone();
+        let probe = (0..grid.hexes.len())
+            .find(|&candidate| {
+                scene.debug_occupant_of_hex(candidate).is_none()
+                    && scene.debug_ignite_ground(grid.hexes[candidate].center, 4.0, 10.0) > 0
+            })
+            .expect("h_sandbox имеет открытую поляну");
+        // Погасить пробу: клинья броска должны лечь на чистое поле.
+        for _ in 0..effects::GROUND_FLAME_TURNS {
+            scene.effects.turn_tick();
+        }
+        assert!(scene.debug_burning_cells().is_empty(), "проба погашена");
+        assert!(scene.debug_teleport_body(thrower, probe), "бросок отсюда");
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(thrower).inventory.slot_count())
+            .start;
+        scene
+            .body_mut(thrower)
+            .inventory
+            .place(hands, carried::Carried::Grenade("fiery_grenade".to_owned()));
+        let from = grid.hexes[probe].center;
+        let aim = [from[0] + 2.0, from[1], from[2]];
+        assert!(scene.debug_throw_between(thrower, aim), "бросок состоялся");
+        scene.debug_finish_throw();
+
+        // Диск, а не очаг: клиньев несколько, горящих клеток — минимум на один полный клин.
+        let fires = scene.debug_ground_fire_count();
+        assert!(
+            fires > 1,
+            "один очаг — это старая половинчатая проводка: {fires}"
+        );
+        let burning = scene.debug_burning_cells();
+        assert!(burning.len() >= 3, "клин несёт три клетки: {burning:?}");
+        // RiskSiteImp+4 = сумма flame-пары fiery_grenade (basic 10 strike / additional 10
+        // flame) — БЕЗ затухания: `sub_430BD0` передаёт сырую пару.
+        assert!(burning
+            .iter()
+            .all(|&cell| scene.debug_fire_amount_at(cell) == Some(10.0)));
+        // ground_flame на каждый клин: «диск» видно и в живом списке эффектов.
+        assert_eq!(
+            scene
+                .debug_effect_systems()
+                .iter()
+                .filter(|name| **name == effects::GROUND_FLAME)
+                .count(),
+            fires,
+            "по одному ground_flame на клин"
+        );
+
+        // Жизнь в ХОДАХ: три походовых тика гасят ВСЕ клинья и чистят поле клеток
+        // (слот 4 `sub_529760` + слот 0 `sub_526480`).
+        for _ in 0..effects::GROUND_FLAME_TURNS {
+            scene.effects.turn_tick();
+        }
+        assert_eq!(scene.debug_ground_fire_count(), 0);
+        assert!(scene.debug_burning_cells().is_empty());
+    }
+
+    /// ⭐ KDR-50 §3: тело, ИДУЩЕЕ по горящим клеткам, получает урон flame КАЖДЫЙ ПЯТЫЙ шаг
+    /// (счётчик `strategy[+88]` ≙ [`PopulationPlacement::fire_steps`]); СТОЯЩЕЕ в огне —
+    /// ноль (`sub_5BF2B0` не имеет ветки стояния).
+    #[test]
+    fn walking_ten_burning_cells_hurts_twice_and_standing_in_fire_hurts_never() {
+        let base = game_dir();
+        if !base.is_dir() {
+            eprintln!("skip: KDR game dir unavailable ({})", base.display());
+            return;
+        }
+        let assets = Rc::new(Assets::new(base));
+        let mut scene = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");
+        let Some(walker) = scene
+            .bodies()
+            .find(|(_, placement)| placement.team == crate::logic::squad::PLAYER_TEAM)
+            .map(|(number, _)| number)
+        else {
+            panic!("h_sandbox расставляет бойца игрока");
+        };
+        // Маршрут: 10 РАЗЛИЧНЫХ свободных проходимых клеток от текущей (DFS с откатами);
+        // сплайновый «вход» в клетку — её середина ребра, зигзаг туда-сюда середины схлопывает.
+        let grid = scene.debug_grid().expect("h_sandbox ships a grid").clone();
+        let route = fire_route_of(&mut scene, &grid, 10)
+            .expect("от старта есть цепь из 10 свободных клеток");
+
+        // Поджиг БЕЗ броска: каждая клетка маршрута уже ОБЖЕЧЕНА пробой в DFS (шаг кладётся
+        // только на клетку, которая реально загорелась), сумма flame-пары 10.0.
+        assert!(
+            route
+                .iter()
+                .all(|&cell| scene.debug_fire_amount_at(cell) == Some(4.0)),
+            "весь маршрут горит"
+        );
+
+        // Стояние: сколько кадров ни тикай, шагов нет — урона нет.
+        let before = scene.body(walker).health.map(|health| health.current);
+        for _ in 0..120 {
+            scene.advance_active_movement(16.0 / 1000.0);
+        }
+        assert_eq!(
+            scene.debug_fire_steps(walker),
+            0,
+            "стояние не инкрементирует"
+        );
+        assert_eq!(scene.body(walker).health.map(|h| h.current), before);
+        assert!(
+            scene.start_move_along(walker, &route, activity::MASK_MOVE_SCRIPT),
+            "скриптовое слово (0x80020): бит 0x20 = разрешение урона, без прерываний и ОД"
+        );
+        for _ in 0..2000 {
+            scene.advance_active_movement(16.0 / 1000.0);
+            if scene.active_movement.is_none() {
+                break;
+            }
+        }
+        assert!(scene.active_movement.is_none(), "маршрут доиграл");
+
+        // 10 горящих шагов => счётчик 10 => урон на 5-м и 10-м: два применения
+        // `damage::route(4.0, flame)` — резист flame, как у взрыва (4.0, чтобы боец с
+        // двадцатью HP пережил оба и его запись не снималась смертью).
+        assert_eq!(scene.debug_fire_steps(walker), 10, "каждый горящий шаг");
+        let resistances = scene.body(walker).resistances;
+        let crate::logic::damage::DamageOutcome::Health(points) =
+            damage::route(4.0, crate::logic::items::DamageType::Flame, resistances)
+        else {
+            panic!("flame доходит до пула здоровья");
+        };
+        let after = scene.body(walker).health.map(|health| health.current);
+        assert_eq!(
+            before.unwrap_or(0) - after.unwrap_or(0),
+            2 * points,
+            "урон на 5-м и 10-м шагах"
+        );
+    }
+
     /// ⭐ Реальный корпус: **попадание пули играет эффект в момент ПРИЛЁТА**, и играет тот, что
     /// назвала колонка `hit_effect` — но по ЗАКОНУ НАБОРА `sub_49F010` (⭐ KDR-48 §1): из пути
     /// попадания порождаются только линии/хвосты, а вспышки/огонь/дым — нет.
@@ -58707,5 +59056,66 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.body(tram).is_tech,
             "city_bus_02 — tech-строка (type=tech), без неё селектор не увидит машину"
         );
+    }
+
+    /// Путь из `depth` РАЗЛИЧНЫХ СГОРАЮЩИХ клеток от гекса тела — DFS с откатами; шаг
+    /// кладётся только на клетку, которую реально удалось поджечь пробным поджигом
+    /// (сумма 10.0): «негорючий» карман за стеной диск клиньев не даёт.
+    fn fire_route_of(scene: &mut GameScene, grid: &Grid, depth: usize) -> Option<Vec<usize>> {
+        let walker = scene
+            .bodies()
+            .find(|(_, placement)| placement.team == crate::logic::squad::PLAYER_TEAM)
+            .map(|(number, _)| number)?;
+        let mut path = Vec::new();
+        if fire_route_dfs(scene, grid, scene.body(walker).hex, depth, &mut path) {
+            Some(path)
+        } else {
+            None
+        }
+    }
+
+    fn fire_route_dfs(
+        scene: &mut GameScene,
+        grid: &Grid,
+        current: usize,
+        depth: usize,
+        path: &mut Vec<usize>,
+    ) -> bool {
+        if path.len() == depth {
+            return true;
+        }
+        let Some((x, y)) = grid.coords(current) else {
+            return false;
+        };
+        for dir in 0..crate::logic::grid::EDGES {
+            let Some(next) = grid.neighbour(x, y, dir) else {
+                continue;
+            };
+            if path.contains(&next) {
+                continue;
+            }
+            if !hex::edge_passable(&grid.hexes[current], dir) {
+                continue;
+            }
+            if scene.debug_occupant_of_hex(next).is_some() {
+                continue;
+            }
+            // Проба горючести: ретраи до тех пор, пока случайная выборка клиньев не накроет
+            // саму клетку; так в маршрут попадают только реально горящие клетки.
+            let mut tries = 0;
+            while scene.debug_fire_amount_at(next) != Some(4.0) && tries < 12 {
+                scene.debug_ignite_ground(grid.hexes[next].center, 3.0, 4.0);
+                tries += 1;
+            }
+            if scene.debug_fire_amount_at(next) != Some(4.0) {
+                continue;
+            }
+            path.push(next);
+            if fire_route_dfs(scene, grid, next, depth, path) {
+                return true;
+            }
+            path.pop();
+        }
+        false
     }
 }
