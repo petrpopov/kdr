@@ -96,6 +96,7 @@ pub mod str_res;
 pub mod table;
 pub mod tables;
 pub mod things;
+pub mod throw_activity;
 pub mod tips;
 pub mod trade;
 pub mod transitions;

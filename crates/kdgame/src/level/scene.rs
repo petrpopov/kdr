@@ -78,6 +78,7 @@ use crate::logic::spawn_runtime::{
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
+use crate::logic::throw_activity::{self, ThrowOrder};
 use crate::logic::transitions::{self, resolve_exit, CrossingPoints, ExitOutcome};
 use crate::logic::turn;
 use crate::logic::turn_ring::{self, TurnEvent, TurnRing};
@@ -938,6 +939,18 @@ pub struct GameScene {
     /// `crate::level::skin_pass::Instance::request_action` is an EVENT, not a state, and the scene
     /// cannot reach the renderer from inside its own tick.
     pending_shot_action: Option<(usize, Action)>,
+    /// ⭐ KDR-49: летящие гранаты — `GrenadeThrowManager`+`ThrowActivity` (`sub_5AE600`), тикаются
+    /// в [`Self::advance_active_throw`]. Вектор, а не один слот: активности живут на телах, и
+    /// бросок одного тела не обязан ждать чужой детонации.
+    active_throws: Vec<ActiveThrow>,
+    /// ⭐ KDR-49: разовый заказ клипа броска ([`Self::pending_shot_action`]'s twin) —
+    /// [`Self::take_throw_action`], тот же шов `GraphEntity` slot 6.
+    pending_throw_action: Option<(usize, Action)>,
+    /// ⭐ KDR-49 test seam: точка ПОСЛЕДНЕЙ детонации ([`Self::detonate_grenade`]). Двери
+    /// взрываются по 3D-дистанции, и проверке «уже взломанную дверь не пишут дважды» нужна
+    /// ровно та точка, где реально рвалась граната, — воспроизводить её в тесте вручную
+    /// значило бы дублировать физику полёта.
+    debug_last_blast: Option<[f32; 3]>,
     /// M8.6: how many turns have begun this session -- the number in the turn banner
     /// ([`GameScene::begin_side_turn`]). Diagnostics only; nothing reads it back.
     turn_counter: u32,
@@ -2036,6 +2049,26 @@ struct ActiveShot {
     /// Старое поле `camera_follows: bool` не различало «камера едет» от «на кого едет» — ровно
     /// это и было дефектом KDR-84.
     watched: Option<usize>,
+}
+
+/// ⭐ KDR-49: одна летящая граната — `GrenadeThrowManager` (`sub_5BE4D0`) + `ThrowActivity`
+/// (`sub_5BC4A0`) этой сцены.
+struct ActiveThrow {
+    /// Машина [`throw_activity::ThrowActivity`] — поворот, замах (12), бросок (13).
+    activity: throw_activity::ThrowActivity,
+    /// Строка `grenades.txt` брошенного: урон/эффекты нужны в кадре детонации, а слот к тому
+    /// моменту уже пуст (`sub_5BE6C0` снимает предмет с хранения, `sub_5BE9C0` уничтожает).
+    grenade: crate::logic::items::GrenadeInfo,
+    /// Бросающий — владелец активности (`activity+44`) и хозяин урона взрыва.
+    thrower: usize,
+    /// Слот, из которого предмет снимается в кадре броска (`sub_51F670`).
+    slot: usize,
+    /// Полёт, посчитанный в кадре броска (`sub_40DA40`): полилиния + момент старта на часах
+    /// сцены — для спрайт-маркера полёта. `None`, пока кадр 13 не наступил.
+    flight: Option<(crate::logic::grenade::Flight, f32)>,
+    /// Отложенная детонация: порог `GrenadeThrowManager+52` — длительность проигранного эффекта
+    /// полёта; взрыв, когда часы сцены СТРОГО больше (`sub_5BE9C0`). `None` до кадра броска.
+    detonate_at: Option<f32>,
 }
 
 /// M8 блок 3: чем кончилась попытка подобрать предмет с земли
@@ -4996,6 +5029,9 @@ impl GameScene {
             active_rotation: None,
             active_shot: None,
             pending_shot_action: None,
+            active_throws: Vec::new(),
+            pending_throw_action: None,
+            debug_last_blast: None,
             sweep_origin: BTreeMap::new(),
             turn_counter: 0,
             autoturn: false,
@@ -16256,13 +16292,16 @@ impl GameScene {
         let walking = self.active_movement_action();
         let stopped = self.take_stopped_movement_action();
         let shot = self.take_shot_action();
+        // ⭐ KDR-49: замах/бросок (`ThrowActivity`) в той же цепочке, что и выстрел, — побеждает
+        // последний заказ, как у пары ходьба/выстрел выше.
+        let thrown = self.take_throw_action();
         // ⭐ `R4d`: **запись узнаёт о движении ЗДЕСЬ, там же, где делается разовый пуш.** Порядок
         // тот же, что у самого списка `actions` ниже (ходок, дошедший, стреляющий), потому что
         // побеждает последний — и в записи обязан победить тот же, кто победит в рендере.
         // ⭐ KDR-34 п. 2: заказ несёт и выбранный вариант клипа (`note_action_played` крутит
         // жребий `sub_44A000` на стороне записи) — тот же номер едет в пуш и в пересборку.
         let mut actions = Vec::new();
-        for (index, action) in walking.iter().chain(&stopped).chain(&shot) {
+        for (index, action) in walking.iter().chain(&stopped).chain(&shot).chain(&thrown) {
             let clip = self.note_action_played(*index, *action);
             actions.push((*index, *action, clip));
         }
@@ -19164,6 +19203,66 @@ impl GameScene {
     /// `small_selection`, or when the selected body has no placement — the same silent-skip rule
     /// `set_event_effect_sprites` already applies to a material the level never registered.
     #[must_use]
+    /// ⭐ KDR-49, шаг 3: спрайт-маркер летящей гранаты — заглушка ПОЛИГОНА полёта.
+    ///
+    /// У оригинала летит МОДЕЛЬ предмета (`sub_537C50` = `item_model`, колонка `trace_effect`
+    /// движком не читается); у порта временного скин-инстанса для предмета нет, поэтому по
+    /// полилинии ([`grenade::Flight`]) едет один яркий спрайт. Расхождение записано в
+    /// `oracle/KNOWN_DIVERGENCES.md`. Материал — тот же зарегистрированный, что у кольца
+    /// выделения: канал [`Self::selection_ring_sprites`] проверен, любые другие материалы
+    /// пришлось бы сначала регистрировать в атласе.
+    fn grenade_flight_sprites(
+        &self,
+    ) -> Vec<(String, Vec<crate::level::particles::ParticleSprite>)> {
+        // Материал — от первой системы `small_selection`: канал кольца выделения проверен, его
+        // материал уже зарегистрирован в атласе рендера. Нет системы — маркер не рисуется.
+        let Some(material) = self
+            .effect_table
+            .effects(effects::SMALL_SELECTION)
+            .first()
+            .map(|def| def.material.clone())
+        else {
+            return Vec::new();
+        };
+        let mut sprites: Vec<crate::level::particles::ParticleSprite> = Vec::new();
+        for throw in &self.active_throws {
+            let Some((flight, started)) = throw.flight.as_ref() else {
+                continue;
+            };
+            let t = (self.clock_seconds - started).clamp(0.0, flight.duration);
+            // Линейная интерполяция по полилинии `sub_40DA40`: узлы пишутся на каждом шаге
+            // интегрирования, так что ломаная и есть траектория оригинала.
+            let position =
+                flight
+                    .nodes
+                    .windows(2)
+                    .find(|w| w[1].0 >= t)
+                    .map_or(flight.landing, |w| {
+                        let (t0, a) = w[0];
+                        let (t1, b) = w[1];
+                        let k = if t1 > t0 { (t - t0) / (t1 - t0) } else { 0.0 };
+                        [
+                            a[0] + (b[0] - a[0]) * k,
+                            a[1] + (b[1] - a[1]) * k,
+                            a[2] + (b[2] - a[2]) * k + 0.15,
+                        ]
+                    });
+            sprites.push(crate::level::particles::ParticleSprite {
+                position,
+                size: 0.12,
+                // Горячий жёлтый, полностью непрозрачный — метка на фоне уровня.
+                color: [1.0, 0.8, 0.25, 1.0],
+                uv: [0.0, 0.0, 1.0, 1.0],
+                orientation: crate::level::particles::SpriteOrientation::Billboard,
+            });
+        }
+        if sprites.is_empty() {
+            Vec::new()
+        } else {
+            vec![(material, sprites)]
+        }
+    }
+
     fn selection_ring_sprites(
         &self,
     ) -> Vec<(String, Vec<crate::level::particles::ParticleSprite>)> {
@@ -20937,6 +21036,12 @@ impl GameScene {
         self.pending_shot_action.take()
     }
 
+    /// ⭐ KDR-49: consumes [`Self::pending_throw_action`] — [`Self::take_shot_action`]'s twin for
+    /// the `ThrowActivity` clips (`sub_5BC750`'s codes 12/13).
+    pub fn take_throw_action(&mut self) -> Option<(usize, Action)> {
+        self.pending_throw_action.take()
+    }
+
     /// M13 (P1-16) test/capture seam: run [`Self::active_shot`] to completion right now, jumping the
     /// level clock forward to each animation deadline instead of waiting for real frames.
     ///
@@ -20962,6 +21067,52 @@ impl GameScene {
             }
         }
         played
+    }
+
+    /// ⭐ KDR-49 test/capture seam: run every [`ActiveThrow`] to its DETONATION, jumping the
+    /// level clock past each animation deadline and each flight duration the way a real frame
+    /// loop would ([`Self::debug_finish_shot`]'s twin).
+    ///
+    /// Returns every clip request the throws made, in order — the
+    /// `(index, action)` pairs [`Self::take_throw_action`] hands the renderer. A bounded loop,
+    /// so a throw that can never finish fails the test instead of hanging it.
+    pub fn debug_finish_throw(&mut self) -> Vec<(usize, Action)> {
+        let dt = 1.0 / 30.0;
+        let mut played = Vec::new();
+        for _ in 0..4096 {
+            if self.active_throws.is_empty() {
+                break;
+            }
+            let next = self
+                .active_throws
+                .iter()
+                .map(|throw| {
+                    throw
+                        .detonate_at
+                        .unwrap_or_else(|| throw.activity.deadline())
+                })
+                .fold(self.clock_seconds, f32::max);
+            self.clock_seconds = next + dt;
+            self.advance_active_throw(dt);
+            if let Some(request) = self.take_throw_action() {
+                played.push(request);
+            }
+        }
+        played
+    }
+
+    /// ⭐ KDR-49 test seam: is a grenade flying right now, and where is its detonation due?
+    #[must_use]
+    pub fn debug_active_throw(&self) -> Option<(usize, f32)> {
+        self.active_throws
+            .first()
+            .map(|throw| (throw.thrower, throw.detonate_at.unwrap_or(f32::MAX)))
+    }
+
+    /// ⭐ KDR-49 test seam: где рвалась последняя граната (см. поле [`Self::debug_last_blast`]).
+    #[must_use]
+    pub fn debug_last_blast_point(&self) -> Option<[f32; 3]> {
+        self.debug_last_blast
     }
 
     /// M13 (P1-16) test seam: how many clips the `(stance, class, action)` cell of `body` resolved.
@@ -21269,26 +21420,246 @@ impl GameScene {
         };
         let thrower_name = thrower.sys_name.clone();
 
+        // ⭐ KDR-49: точность броска считается на ФАБРИКЕ (`sub_5B6E20`/`sub_567EE0`:
+        // `sub_527310 * 0.01f`), и она же проверяет дальность до построения активности. Расход
+        // ГЕНЕРАТОРА (оба draw разброса) остаётся на кадр 13 — `sub_5BC640` зовётся только там.
+        let accuracy_percent =
+            crate::logic::grenade::throw_accuracy_percent(&inv, dexterity, distance);
+        if distance > crate::logic::grenade::max_throw_distance(&inv, strength) {
+            eprintln!(
+                "kdr level {}: throw {thrower_index} -> {aim:?} rejected: out of range \
+                 ({distance:.1} units, acc {accuracy_percent}%)",
+                self.level_name
+            );
+            return false;
+        }
+        let probability = attack::hit_probability(accuracy_percent);
+
+        // ⭐ KDR-49: активность вместо мгновенного взрыва. `sub_5AE600` строит
+        // `GrenadeThrowManager`+`ThrowActivity` (состояние 5); сам бросок, полёт и детонация
+        // переезжают в [`Self::advance_active_throw`].
+        self.active_throws.push(ActiveThrow {
+            activity: throw_activity::ThrowActivity::new(thrower_index, aim, probability),
+            grenade,
+            thrower: thrower_index,
+            slot,
+            flight: None,
+            detonate_at: None,
+        });
+
+        eprintln!(
+            "kdr level {}: THROW {thrower_index} ({thrower_name}) -> {aim:?}: \
+             {distance:.1} units, acc {accuracy_percent}%, activity queued",
+            self.level_name,
+        );
+        true
+    }
+
+    /// ⭐ KDR-49, шаги 2-4: кадр летящей гранаты — `sub_5BC8F0`, слот 1 `ThrowActivity`.
+    ///
+    /// Машина ([`throw_activity::ThrowActivity`]) даёт заказы:
+    /// * [`ThrowOrder::Turn`] — доворот, тот же [`movement::step_turn`], что у выстрела;
+    /// * [`ThrowOrder::Play`] — заказ клипа через [`Self::pending_throw_action`] и дедлайн из
+    ///   длины клипа (`anim_seconds`);
+    /// * [`ThrowOrder::ThrowNow`] — `sub_5BE6C0`: resolve разброса (оба draw), полёт-парабола
+    ///   ([`grenade::flight`] по [`Self::world_trace`], константы `scripts/grenade.txt`), снятие
+    ///   предмета с хранения (`sub_51F670`), и ПОРОГ ДЕТОНАЦИИ = длительность полёта (длина
+    ///   эффекта полёта в `manager+52`; у выстрела ту же роль играет время прилёта пули).
+    ///
+    /// Затем детонация: часы СТРОГО больше порога — `sub_5BE9C0` рвёт гранату
+    /// ([`Self::detonate_grenade`]). Активность живёт до детонации, даже когда машина уже в `2`.
+    fn advance_active_throw(&mut self, dt: f32) {
+        if self.active_throws.is_empty() {
+            return;
+        }
+        let mut throws = core::mem::take(&mut self.active_throws);
+        for throw in &mut throws {
+            let clock = self.clock_seconds;
+            // Кадр мира: направление и выравнивание на ТОЧКУ прицела (у выстрела — на тело).
+            let (heading, turned) =
+                self.try_body(throw.thrower)
+                    .map_or((None, true), |placement| {
+                        let delta = glam::Vec2::new(
+                            throw.activity.aim[0] - placement.position[0],
+                            throw.activity.aim[1] - placement.position[1],
+                        );
+                        if delta.length_squared() <= f32::EPSILON {
+                            (None, true)
+                        } else {
+                            let wanted = facing::facing_from_heading(delta);
+                            (
+                                Some(wanted),
+                                activity::is_shot_aligned(
+                                    placement.facing_degrees.to_radians(),
+                                    wanted,
+                                ),
+                            )
+                        }
+                    });
+            throw.activity.set_frame(throw_activity::ThrowFrame {
+                clock,
+                heading_to_target: heading,
+                turned_onto_target: turned,
+            });
+            throw.activity.tick();
+            for order in throw_activity::take_orders(&mut throw.activity) {
+                match order {
+                    ThrowOrder::Turn { facing } => {
+                        if let Some(placement) = self.try_body(throw.thrower) {
+                            let current = placement.facing_degrees.to_radians();
+                            let (next, _) = movement::step_turn(current, facing, dt, self.anispeed);
+                            self.set_body_facing(throw.thrower, next);
+                        }
+                    }
+                    ThrowOrder::Play {
+                        code,
+                        sets_deadline,
+                    } => {
+                        let Some(action) = shoot_activity::anim_action(code) else {
+                            // Код без строки (`sub_545CF0`'s `fldz`): ничего не играет, «act
+                            // again at once».
+                            if sets_deadline {
+                                throw.activity.set_deadline(0.0);
+                            }
+                            continue;
+                        };
+                        self.pending_throw_action = Some((throw.thrower, action));
+                        if sets_deadline {
+                            let end = clock + self.anim_seconds(throw.thrower, action);
+                            throw.activity.set_deadline(end);
+                        }
+                    }
+                    ThrowOrder::ThrowNow => {
+                        let aim = throw.activity.aim;
+                        self.release_grenade(throw.thrower, throw.slot, aim, &mut throw.flight);
+                        if let Some((flight, started)) = throw.flight.as_ref() {
+                            // Порог `manager+52`: длительность проигранного эффекта полёта.
+                            throw.detonate_at = Some(started + flight.duration);
+                        }
+                    }
+                }
+            }
+        }
+        self.active_throws = throws;
+        // Детонации в том же кадре, ПОСЛЕ тика всех машин — `sub_5BC8F0` зовёт `sub_5BE9C0`
+        // после диспетчера. Часы СТРОГО больше порога: порог == часы всё ещё «в полёте».
+        let mut remaining = Vec::new();
+        for throw in core::mem::take(&mut self.active_throws) {
+            match throw.detonate_at {
+                Some(due) if self.clock_seconds > due => {
+                    let (thrower, grenade) = (throw.thrower, throw.grenade.clone());
+                    let landing = throw
+                        .flight
+                        .as_ref()
+                        .map_or(throw.activity.aim, |(flight, _)| flight.landing);
+                    self.detonate_grenade(thrower, &grenade, landing);
+                    // Запись умирает вместе со взрывом: manager+60 = 0, state == 2 — активности
+                    // больше нет.
+                }
+                _ => remaining.push(throw),
+            }
+        }
+        self.active_throws = remaining;
+    }
+
+    /// ⭐ KDR-49: кадр раскрытия руки — `sub_5BE6C0`, manager vtbl[2].
+    ///
+    /// Resolve разброса (оба draw — тот же вызов, что был в [`Self::throw_between`]), ПОЛЁТ по
+    /// параболе ([`grenade::flight`], шаг-рейкаст по [`Self::world_trace`], константы
+    /// `scripts/grenade.txt` через [`grenade::SHIPPED`]) и снятие предмета с хранения
+    /// (`sub_516A10` + `sub_51F670` — первое действие оригинального слота). Эффект полёта —
+    /// спрайт-маркер по полилинии ([`Self::grenade_flight_sprites`]), его длительность и есть
+    /// порог детонации.
+    fn release_grenade(
+        &mut self,
+        thrower: usize,
+        slot: usize,
+        aim: [f32; 3],
+        flight: &mut Option<(crate::logic::grenade::Flight, f32)>,
+    ) {
+        let Some(inv) = self.unit_inv else {
+            return;
+        };
+        let Some(placement) = self.try_body(thrower) else {
+            return;
+        };
+        // ⭐ Точка вылета — НАД полом, как дуло у выстрела. У оригинала трассер строится от
+        // `manager+16..24` (точка B), чей писатель не разведан (хвост §7 аудита KDR-49), но
+        // старт с уровня ног кладёт НАЧАЛО дуги на 4e-5 НИЖЕ поверхности пола — один-сторонние
+        // треугольники оттуда не ловятся, и граната проваливается сквозь мир до потолка
+        // времени. Высота глаз — тот же литерал, которым порт поднимает дуло (`vision::eye_height`).
+        let mut from = placement.position;
+        from[2] = vision::eye_height(
+            placement.position[2],
+            placement.stance == movepoints::Stance::Crouch,
+        );
+        let (Some(strength), Some(dexterity)) = (placement.strength, placement.dexterity) else {
+            return;
+        };
+        let distance = {
+            let (dx, dy, dz) = (aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]);
+            (dx * dx + dy * dy + dz * dz).sqrt()
+        };
         let resolved =
             match blast::resolve_throw(&inv, dexterity, strength, distance, aim, &mut self.rng) {
                 Ok(resolved) => resolved,
                 Err(rejected) => {
                     eprintln!(
-                        "kdr level {}: throw {thrower_index} -> {aim:?} rejected: {rejected:?}",
+                        "kdr level {}: grenade {thrower} release rejected: {rejected:?}",
                         self.level_name
                     );
-                    return false;
+                    return;
                 }
             };
-
-        // The grenade leaves the hand whether or not it lands where it was aimed --
-        // `sub_5BE6C0` pulls it out of the storage as its FIRST act (`sub_516A10` then
-        // `sub_51F670`) and `sub_5BE9C0` destroys it once it goes off.
-        if let Some(body) = self.try_body_mut(thrower_index) {
+        // Граната покидает руку в кадре броска, что бы ни было дальше — `sub_5BE6C0` снимает её
+        // первым делом.
+        if let Some(body) = self.try_body_mut(thrower) {
             body.inventory.take(slot);
         }
+        // Полёт: один прогон, `sub_520FE0` -> `sub_40DA40`. Шаг-рейкаст — только геометрия
+        // уровня, сущности не задеваются.
+        let started = self.clock_seconds;
+        let computed = {
+            let trace = &self.world_trace;
+            let mut step = |origin: [f32; 3], direction: [f32; 3], max_distance: f32| {
+                trace
+                    .cast(origin, direction, max_distance)
+                    .map(|hit| (hit.point, hit.normal, hit.distance))
+            };
+            crate::logic::grenade::flight(
+                from,
+                resolved.landing,
+                inv.grenade_max_bounce,
+                &crate::logic::grenade::SHIPPED,
+                &mut step,
+            )
+        };
+        eprintln!(
+            "kdr level {}: grenade {thrower} released: scatter r {:.2}, landed {:?}, \
+             flight {:.2}s, {} bounces",
+            self.level_name,
+            resolved.scatter_radius,
+            computed.landing,
+            computed.duration,
+            computed.bounces,
+        );
+        *flight = Some((computed, started));
+    }
 
-        let blast = explosion::Blast::from_grenade(&grenade, resolved.landing);
+    /// ⭐ KDR-49: детонация — `sub_5BE9C0`: эффект/звук/урон/двери/поджиг в КОНЕЧНОЙ точке
+    /// полилинии, когда часы догнали порог. Механика взрыва — прежняя, перенесена из
+    /// [`Self::throw_between`] без изменений (только точка и момент).
+    fn detonate_grenade(
+        &mut self,
+        thrower_index: usize,
+        grenade: &crate::logic::items::GrenadeInfo,
+        landing: [f32; 3],
+    ) {
+        self.debug_last_blast = Some(landing);
+        let Some(inv) = self.unit_inv.as_ref() else {
+            return;
+        };
+        let blast = explosion::Blast::from_grenade(grenade, landing);
         // Every living body with an HP pool is a candidate; `blast::deliver` drops the ones outside
         // the radius itself. The thrower is in this list on purpose -- see this method's own doc.
         let targets: Vec<blast::BlastTarget> = self
@@ -21298,22 +21669,22 @@ impl GameScene {
                 id: index as u32,
                 position: placement.position,
                 resistances: placement.resistances,
-                health: placement.health.unwrap_or_else(|| health::Health::full(0)),
+                health: placement.health.unwrap_or(health::Health::full(0)),
             })
             .collect();
-        let hits = blast::deliver(&blast, &inv, &targets);
+        let hits = blast::deliver(&blast, inv, &targets);
         // The explosion's own sound, where it actually went off. Named by data end to end:
         // `grenades.txt`'s `hit_effect` column for the system, that system's `Sound File` cell for
         // the file. `hit_shine_explosion1` and its siblings carry no sound cell, so a grenade whose
         // effect names none is silent -- the shipped table's answer, not a gap here.
-        self.play_effect_sound(&grenade.hit_effect.clone(), resolved.landing);
+        self.play_effect_sound(&grenade.hit_effect.clone(), landing);
         // ⭐ Блок D: и наконец ВИДЕН сам взрыв. `sub_5BE9C0` (детонация) читает `info + 0x84` =
         // `GrenadeInfo::hit_effect` и отдаёт строку в `sub_546EA0` -- ту перегрузку `play`,
         // которая САЖАЕТ ЭФФЕКТ НА ЗЕМЛЮ (`call 0x40E580` -> `fstp [ebp-4]`), а не оставляет его
         // на высоте удара. ⭐ KDR-48 §1: маршрут Ground ([`effects::PlayRoute::Ground`]) -- ровно
         // набор `sub_49CE60`, из которого порождаются вспышки/искры/дым взрыва; путь попадания
         // (`sub_49F010`) эти id молча съел бы.
-        self.play_explosion_effect(&grenade.hit_effect.clone(), resolved.landing);
+        self.play_explosion_effect(&grenade.hit_effect.clone(), landing);
         // ⭐ Блок D: ...а взрыв с типом урона `flame` вдобавок ПОДЖИГАЕТ ЗЕМЛЮ --
         // `ParadiseExpMan` (`sub_430BD0`) -> `DSBridge` слот 3 -> `FireMan` слот 3 (`sub_52CA00`).
         // `"ground_flame"` -- одна из ровно двух строк, зашитых во всё семейство эффектов
@@ -21330,23 +21701,18 @@ impl GameScene {
         if grenade.basic_damage_type == crate::logic::items::DamageType::Flame
             || grenade.additional_damage_type == crate::logic::items::DamageType::Flame
         {
-            let ground = self.ground_z_at(resolved.landing);
+            let ground = self.ground_z_at(landing);
             let clock = self.clock_seconds;
             self.effects
-                .ignite_ground(&self.effect_table, resolved.landing, ground, clock);
+                .ignite_ground(&self.effect_table, landing, ground, clock);
         }
         // ...and the same blast blows open any door it reaches -- `sub_430BD0`'s own second act.
         self.blow_doors_open(&blast);
 
         eprintln!(
-            "kdr level {}: throw {thrower_index} ({thrower_name}) -> {aim:?}: \
-             {} at {distance:.1} units, acc {}%, scatter r {:.2}, landed {:?}, \
+            "kdr level {}: BOOM: grenade of {thrower_index} went off at {landing:?}: \
              blast r {:.1}, dmg {:?}, {} bodies caught",
             self.level_name,
-            grenade.common.sys_name,
-            resolved.accuracy_percent,
-            resolved.scatter_radius,
-            resolved.landing,
             blast.radius,
             blast.damage,
             hits.len(),
@@ -21389,13 +21755,12 @@ impl GameScene {
         // has no single target, so only the `NEAR_MISS_RADIUS` half of the test applies, measured
         // from where the grenade actually landed.
         if !hits.is_empty() {
-            self.note_shot_landed(thrower_index, resolved.landing, None);
+            self.note_shot_landed(thrower_index, landing, None);
         }
 
         // The move-range overlay was priced against a world where those bodies were still standing.
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
-        true
     }
 
     /// M11-fix wave 3 test/capture seam: throws exactly the way the `V` key does.
@@ -36304,6 +36669,10 @@ impl GpuScene for GameScene {
         // reason the other two are: in the original all three sit in the node's slot `+0x10` and
         // `sub_5B8750` ticks whatever is there, once per frame, without caring which class it is.
         self.advance_active_shot(dt.as_secs_f32());
+        // ⭐ KDR-49: ...and every FLYING GRENADE -- `sub_5BC8F0`, slot 1 of `ThrowActivity`. It
+        // lives beside the three node activities for the same reason: an object ticked once per
+        // frame that answers for itself whether it is still playing.
+        self.advance_active_throw(dt.as_secs_f32());
         // ⭐ KDR-94: событийная жизнь списка значков замеченных врагов — пополнение
         // («враг вошёл в поле зрения отряда сам, без ходьбы») и честные вычитания
         // (смерть/исчезновение, потеря враждебности). После тика активностей: замеченным
@@ -37387,6 +37756,8 @@ impl GpuScene for GameScene {
         // только снимок.
         let mut event_sprites = self.effects.sprites_by_material(self.clock_seconds);
         event_sprites.extend(self.selection_ring_sprites());
+        // ⭐ KDR-49: маркер летящей гранаты — тот же событийный канал, что кольцо выше.
+        event_sprites.extend(self.grenade_flight_sprites());
         // ⭐ KDR-97: матрицы анимируемых деталей (створок дверей) на этот кадр — снятые до
         // `&mut self.gpu` по той же причине борроу-чекера, что и спрайты выше.
         let door_part_pushes = self.door_part_pushes();
@@ -45383,6 +45754,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_throw_between(thrower, aim),
             "`sub_516A10(inv, 772)` answers slot 24 and `sub_5AE600` throws it"
         );
+        // ⭐ KDR-49: предмет снимается с хранения в КАДРЕ БРОСКА (`sub_5BE6C0`), не в кадре
+        // клика — доигрываем активность до конца.
+        scene.debug_finish_throw();
         assert_eq!(
             slot_of(&scene, 24),
             None,
@@ -47661,6 +48035,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_throw_between(thrower, aim),
             "the throw must happen"
         );
+        // ⭐ KDR-49: взрыв больше не в кадре броска — активность доигрывает до детонации.
+        scene.debug_finish_throw();
 
         let after = scene
             .body(victim)
@@ -47746,6 +48122,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_throw_between(thrower, centre),
             "the throw lands"
         );
+        // ⭐ KDR-49: детонация отложена до конца полёта.
+        scene.debug_finish_throw();
 
         assert_eq!(
             blocked(&scene),
@@ -47769,6 +48147,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
 
         // ...and a second blast changes nothing: `sub_4368E0` returns early once `+400` is set.
+        // ⭐ KDR-49: точка второго взрыва = точка РЕАЛЬНОЙ детонации (двери меряются по 3D,
+        // и посадка параболы не обязана совпадать с центром гекса по высоте).
         let grid = scene
             .sealed_grid
             .as_mut()
@@ -47776,7 +48156,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .door_edges_mut()
             .clone();
         let blast = explosion::Blast {
-            point: centre,
+            point: scene
+                .debug_last_blast_point()
+                .expect("the throw detonated and recorded its blast point"),
             radius: 4.0,
             damage: [(0, 0.0); crate::logic::explosion::DAMAGE_ENTRIES],
         };
@@ -50144,6 +50526,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.fire_between(thrower, victim),
             "the attack must happen"
         );
+        // ⭐ KDR-49: детонация отложена до конца полёта — доигрываем активность.
+        scene.debug_finish_throw();
         let thrower_after = scene
             .body(thrower)
             .health
@@ -52091,6 +52475,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.fire(thrower, target),
             "ИИ не бросил гранату там, где вопрос безопасности пройден"
         );
+        // ⭐ KDR-49: предмет снимается в кадре броска — доигрываем активность до детонации.
+        scene.debug_finish_throw();
         assert!(
             GameScene::throw_item_slot_of(scene.body(thrower)).is_none(),
             "граната осталась в руках после состоявшегося броска"
@@ -54600,6 +54986,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_throw_between(thrower, aim),
             "боец с гранатой в руках должен её бросить"
         );
+        // ⭐ KDR-49: взрыв играет в конце полёта — доигрываем активность.
+        scene.debug_finish_throw();
 
         let live = scene.debug_effect_systems();
         assert_eq!(

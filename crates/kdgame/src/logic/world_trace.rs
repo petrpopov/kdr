@@ -141,6 +141,11 @@ pub struct Hit {
     pub distance: f32,
     /// The world-space point the ray reached.
     pub point: [f32; 3],
+    /// ⭐ KDR-49: единичная нормаль треугольника, в который пришли (`cross(e1, e2)`
+    /// нормализованный, двусторонний — как и сам трейс). Нужна отскоку параболы гранаты
+    /// (`sub_40DA40` читает нормаль попадания из своего шаг-рейкаста `sub_40DF10`); остальные
+    /// потребители [`WorldTrace::cast`] поле просто не читают.
+    pub normal: [f32; 3],
 }
 
 /// Triangles of one level, in a bounding-volume hierarchy.
@@ -272,7 +277,8 @@ impl WorldTrace {
         // a SEARCH CUTOFF (often a level's whole far plane), not the true length of a purpose-built
         // segment, so a fraction of it would be a wildly oversized dead zone right at the origin.
         const NEAR_EPSILON: f32 = 1e-5;
-        let mut best: Option<f32> = None;
+        // ⭐ KDR-49: best carries the triangle with it, so the hit comes back with a normal.
+        let mut best: Option<(f32, [[f32; 3]; 3])> = None;
         let mut stack = vec![0usize];
         while let Some(index) = stack.pop() {
             match self.nodes[index] {
@@ -284,9 +290,9 @@ impl WorldTrace {
                         if let Some(t) = intersect(origin, scaled, triangle) {
                             if t > NEAR_EPSILON
                                 && t <= 1.0
-                                && best.is_none_or(|closest| t < closest)
+                                && best.as_ref().is_none_or(|(closest, _)| t < *closest)
                             {
-                                best = Some(t);
+                                best = Some((t, *triangle));
                             }
                         }
                     }
@@ -299,14 +305,44 @@ impl WorldTrace {
                 }
             }
         }
-        best.map(|t| Hit {
-            distance: t * max_distance,
-            point: [
-                origin[0] + scaled[0] * t,
-                origin[1] + scaled[1] * t,
-                origin[2] + scaled[2] * t,
-            ],
+        best.map(|(t, triangle)| {
+            let edge1 = sub(triangle[1], triangle[0]);
+            let edge2 = sub(triangle[2], triangle[0]);
+            let normal = normalized(cross(edge1, edge2));
+            Hit {
+                distance: t * max_distance,
+                point: [
+                    origin[0] + scaled[0] * t,
+                    origin[1] + scaled[1] * t,
+                    origin[2] + scaled[2] * t,
+                ],
+                normal,
+            }
         })
+    }
+}
+
+/// `sub(a, b)`, shared with [`intersect`] and the [`Hit::normal`] computation.
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// A unit-length copy of `v`; the zero vector stays the zero vector rather than turning into a
+/// non-finite value a caller would have to second-guess.
+fn normalized(v: [f32; 3]) -> [f32; 3] {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if length > f32::EPSILON {
+        [v[0] / length, v[1] / length, v[2] / length]
+    } else {
+        v
     }
 }
 
@@ -369,18 +405,6 @@ fn intersect(origin: [f32; 3], direction: [f32; 3], triangle: &[[f32; 3]; 3]) ->
         return None;
     }
     Some(dot(edge2, qvec) * inv_determinant)
-}
-
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {

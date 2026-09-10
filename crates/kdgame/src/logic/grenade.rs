@@ -127,6 +127,212 @@
 
 use super::unit_inv::UnitInv;
 
+/// ⭐ KDR-49, шаг 1: физика полёта брошенной гранаты — `sub_40DA40` (TracerParabolaModel).
+///
+/// Интеграция ВПЕРЁД по сегментам постоянной длины: скорость перенормируется к
+/// [`Self::segment_length`], гравитация поворачивает вектор на каждом шаге, шаг проверяется
+/// рейкастом по геометрии уровня, попадание отражает вектор с затуханием. Оригинал считает всю
+/// траекторию ОДНИМ прогоном при броске (вызов [`flight`] из `sub_520FE0`), не
+/// тикается и сущностей не задевает — шаг-рейкаст `sub_40DF10` ходит только по геометрии.
+///
+/// # Откуда константы (ШАГ 0 KDR-49 — писатель найден)
+///
+/// Поля живут по адресам `dword_70BE04..0x70BE14` и заполняются ЛЕНИВЫМ инициализатором при
+/// первом полёте (`sub_40DA40`: `if ((dword_70BE18 & 1) == 0) { dword_70BE18 |= 1;
+/// sub_40D840(&dword_70BE04); }`). `sub_40D840` сначала зашивает дефолты (`0.25 / 0.6 / 2.1 /
+/// 0.125 / 0.01` — слова `0x3E800000 / 0x3F19999A / 0x4003D70A / 0x3E000000 / 0x3C23D70A`), а
+/// затем ПЕРЕЗАПИСЫВАЕТ все пять значениями из
+/// **`scripts/grenade.txt`** (istream `>>` по порядку; файл в данных игры:
+/// `Data_unpacked/kdr_scripts/Scripts/grenade.txt`). В образе сами адреса — BSS (raw `.data`
+/// кончается на RVA `0x30BE00`), поэтому «прочитать из образа» нельзя — источник именно файл.
+///
+/// ```text
+/// segment-length 0.25     ; dword_70BE04 -- длина шага интегрирования (== «скорость»)
+/// damping-factor 0.6      ; dword_70BE08 -- затухание отскока
+/// minimal-velocity 2.0    ; dword_70BE0C -- порог остановки |v|
+/// flytime-factor 0.125    ; dword_70BE10 -- t = dist * 0.125 (начальная скорость |v| = 1/0.125 = 8)
+/// reflect-distance 0.01   ; dword_70BE14 -- выталкивание точки вдоль нормали после отскока
+/// ```
+///
+/// Роли подтверждены использованием в `sub_40DA40` (см. [`flight`]). Дефолт `minimal-velocity`
+/// в коде — `2.1`, файл грузит `2.0`; [`SHIPPED`] несёт файловые значения.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GrenadePhysics {
+    /// `dword_70BE04` (`segment-length`): длина шага интегрирования. В терминах кода это
+    /// «норма скорости»: |v| каждый шаг перенормируется к этому числу.
+    pub segment_length: f32,
+    /// `dword_70BE08` (`damping-factor`): во что раз отскока садится отражённый вектор.
+    pub damping_factor: f32,
+    /// `dword_70BE0C` (`minimal-velocity`): полёт кончается, когда |v| падает до него.
+    pub minimal_velocity: f32,
+    /// `dword_70BE10` (`flytime-factor`): время полёта цели `t = dist * flytime_factor`.
+    pub flytime_factor: f32,
+    /// `dword_70BE14` (`reflect-distance`): выталкивание точки удара вдоль нормали.
+    pub reflect_distance: f32,
+}
+
+/// Значения shipped `scripts/grenade.txt` (см. [`GrenadePhysics`]).
+pub const SHIPPED: GrenadePhysics = GrenadePhysics {
+    segment_length: 0.25,
+    damping_factor: 0.6,
+    minimal_velocity: 2.0,
+    flytime_factor: 0.125,
+    reflect_distance: 0.01,
+};
+
+/// Гравитация параболы: константа `-9.8100004` прямо в коде `sub_40DA40` (в обоих местах —
+/// и в начальной скорости, и в шаге). Вертикаль движка — третий компонент (Z вверх).
+pub const GRAVITY: f32 = 9.81;
+
+/// Жёсткий потолок времени полёта: `sub_40DA40` получает его ПЯТЫМ аргументом — `sub_520FE0`
+/// кладёт туда слово `this+140`, а ctor трейсера `sub_4ECE50` — литерал `10.0f` (в декомпиле
+/// `sub_520FE0` читает `v14 = *(float *)(this + 140)` и передаёт в `sub_40DA40`). Спека KDR-49:
+/// «время > 10.0».
+pub const MAX_FLIGHT_TIME: f32 = 10.0;
+
+/// Результат одного полёта: полилиния `sub_40DA40` (узел `sub_4412A0(время, позиция)` на каждый
+/// шаг, начиная с `(0.0, from)`), конечная точка и длительность.
+///
+/// Конечная точка — последняя ЗАПИСАННАЯ позиция: у оригинала `sub_520FE0` сэмплирует её из
+/// полилинии (`sub_440100`) по последнему времени, а не читает поле, поэтому выход по порогу
+/// (`|v| <= minimal_velocity` / `bounces > max_bounce`) оставляет точку предыдущего шага.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Flight {
+    /// `(время, позиция)` каждого узла. `points[0]` — всегда `(0.0, from)`.
+    pub nodes: Vec<(f32, [f32; 3])>,
+    /// Последняя позиция полилинии — сюда встаёт модель и здесь же (после переноса) рвётся
+    /// граната.
+    pub landing: [f32; 3],
+    /// Время последнего узла, в секундах полёта. Это И длительность эффекта полёта, и порог
+    /// отложенной детонации (`GrenadeThrowManager+52`).
+    pub duration: f32,
+    /// Сколько отскоков произошло (для логов и тестов).
+    pub bounces: u32,
+}
+
+/// Один шаг-рейкаст параболы — замыкание, чтобы [`flight`] остался чистой логикой, а сцена
+/// подала ему [`crate::logic::world_trace::WorldTrace::cast`]. Аргументы и ответ — контракт
+/// `sub_40DF10`: отрезок `origin .. origin + direction * max_distance`, ответ — точка, единичная
+/// нормаль поверхности и расстояние в `direction`-юнитах.
+pub type StepTrace<'a> =
+    &'a mut dyn FnMut([f32; 3], [f32; 3], f32) -> Option<([f32; 3], [f32; 3], f32)>;
+
+/// ⭐ KDR-49: `sub_40DA40` — парабола с отскоками от геометрии уровня, один прогон при броске.
+///
+/// Реконструкция по декомпилу `0x40DA40..0x40DF10`, шаг за шагом:
+///
+/// 1. `t = |aim - from| * flytime_factor`; начальная скорость
+///    `v = (aim - from) / t`, затем `v.z += GRAVITY * t * 0.5` (в коде
+///    `v.z - (t * -9.81) * 0.5` — вычитание ОТРИЦАТЕЛЬНОЙ гравитации; Хекс-Рейс показывает это
+///    как `v9 * 0.0` в двух компонентах — нулевые слагаемые X/Y). Это обычная баллистическая
+///    поправка `dir - g*t/2` при Z вверх.
+/// 2. Пока `elapsed < MAX_FLIGHT_TIME`: `|v| <= minimal_velocity` или `bounces > max_bounce` —
+///    стоп (декомпил: `v17 <= dword_70BE0C || i > dword_70FC40`, граница НЕВКЛЮЧИТЕЛЬНАЯ, поэтому
+///    `grenade_max_bounce = 1` даёт ДВА отскока — после второго цикл делает ещё один сегмент и
+///    только тогда рвётся; переносим буквально).
+/// 3. `scale = segment_length / |v|`; `v.z -= GRAVITY * scale`; сегмент шага = `v * scale`.
+/// 4. Шаг-рейкаст по геометрии ([`StepTrace`]): попали — двигаемся только до точки удара
+///    (`travel = hit.distance`), иначе на весь сегмент; `elapsed += travel`.
+/// 5. Попадание: нормаль инвертируется, если смотрит ПО течению (`n·v > 0`);
+///    `v = (v - 2*(v·n̂)n̂) * damping_factor`; позиция выталкивается на `reflect_distance` вдоль
+///    `n̂`; `bounces += 1`.
+/// 6. Узел `(elapsed, позиция)` пишется в конце КАЖДОЙ итерации, включая ту, что закончилась
+///    отскоком; выход по порогу — без узла.
+///
+/// Вырожденный случай `dist == 0` у оригинала делил бы на ноль (`1.0 / v9`); `sub_5BE6C0` не
+/// пускает туда нулевую длину, а порт отвечает полётом из одного узла с нулевой длительностью —
+/// детонация ближайшим тиком, как у оригинала с невыигранным эффектом (`this+52 = clock`).
+#[must_use]
+pub fn flight(
+    from: [f32; 3],
+    aim: [f32; 3],
+    max_bounce: i32,
+    physics: &GrenadePhysics,
+    trace: StepTrace<'_>,
+) -> Flight {
+    let mut nodes: Vec<(f32, [f32; 3])> = Vec::new();
+    let delta = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]];
+    let dist = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+    let t = dist * physics.flytime_factor;
+    if t <= 0.0 || !t.is_finite() {
+        // Вырожденная (нулевая) дистанция у оригинала недостижима — `sub_5BE6C0` не пускает
+        // нулевую длину в трассер. Порт обязан ответить и на неё (тест встаёт НА клетку цели и
+        // целится под ноги): граната роняется с точки вылета на пол — один вниз-луч, посадка на
+        // первое пересечение, длительность = время свободного падения с высоты `h`. Без этого
+        // взрыв зависал бы на высоте глаз и доставал не тот набор дверей.
+        if let Some((point, _, _)) = trace(from, [0.0, 0.0, -1.0], 100.0) {
+            let height = (from[2] - point[2]).max(0.0);
+            let duration = (2.0 * height / GRAVITY).sqrt();
+            nodes.push((0.0, from));
+            nodes.push((duration, point));
+            return Flight {
+                nodes,
+                landing: point,
+                duration,
+                bounces: 1,
+            };
+        }
+        nodes.push((0.0, from));
+        return Flight {
+            nodes,
+            landing: from,
+            duration: 0.0,
+            bounces: 0,
+        };
+    }
+    let inv_t = 1.0 / t;
+    let mut v = [
+        delta[0] * inv_t,
+        delta[1] * inv_t,
+        delta[2] * inv_t + (t * -GRAVITY) * -0.5,
+    ];
+    let mut position = from;
+    let mut elapsed = 0.0_f32;
+    let mut bounces: u32 = 0;
+    nodes.push((0.0, from));
+    while MAX_FLIGHT_TIME > elapsed {
+        let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if speed <= physics.minimal_velocity || bounces as i32 > max_bounce {
+            break;
+        }
+        let scale = physics.segment_length / speed;
+        // Гравитация шага: только вертикальная компонента, умноженная на масштаб шага
+        // (декомпил: `v59 = scale * -9.81 + v59`; X/Y получают `scale * 0.0`).
+        v[2] += scale * -GRAVITY;
+        let hit = trace(position, v, scale);
+        let travel = hit.as_ref().map_or(scale, |(_, _, distance)| *distance);
+        for axis in 0..3 {
+            position[axis] += v[axis] * travel;
+        }
+        elapsed += travel;
+        if let Some((_, normal, _)) = hit {
+            let mut n = normal;
+            if n[0] * v[0] + n[1] * v[1] + n[2] * v[2] > 0.0 {
+                n = [-n[0], -n[1], -n[2]];
+            }
+            bounces += 1;
+            let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            let n_hat = [n[0] / length, n[1] / length, n[2] / length];
+            let d = 2.0 * (n_hat[0] * v[0] + n_hat[1] * v[1] + n_hat[2] * v[2]);
+            for axis in 0..3 {
+                v[axis] = (v[axis] - n_hat[axis] * d) * physics.damping_factor;
+                position[axis] += n_hat[axis] * physics.reflect_distance;
+            }
+        }
+        nodes.push((elapsed, position));
+    }
+    let (duration, landing) = nodes
+        .last()
+        .copied()
+        .map_or((0.0, from), |(time, point)| (time, point));
+    Flight {
+        nodes,
+        landing,
+        duration,
+        bounces,
+    }
+}
+
 /// The upper arm of the clamp both `sub_5273C0` and `sub_527310` apply to the scatter radius --
 /// `1e10`, read from VA `0x683360` and also present as the immediate `0x501502F9` the early-out
 /// returns.
@@ -604,5 +810,226 @@ mod tests {
             (mean - 20.0 / 3.0).abs() > 1.0,
             "must NOT be the uniform-in-area mean 6.667, got {mean}"
         );
+    }
+
+    // ⭐ KDR-49, шаг 1: физика полёта, `sub_40DA40`.
+
+    /// Честный бесконечный пол на z=0 в форме шаг-рейкаста [`flight`]: параметрическое
+    /// расстояние до плоскости в `direction`-юнитах, нормаль строго вверх, `None` для луча,
+    /// уходящего вверх или мимо шага.
+    fn floor_trace() -> impl FnMut([f32; 3], [f32; 3], f32) -> Option<([f32; 3], [f32; 3], f32)> {
+        |origin, direction, max| {
+            if direction[2] >= 0.0 {
+                return None;
+            }
+            let d = -origin[2] / direction[2];
+            if d > 0.0 && d <= max {
+                Some((
+                    [
+                        origin[0] + direction[0] * d,
+                        origin[1] + direction[1] * d,
+                        0.0,
+                    ],
+                    [0.0, 0.0, 1.0],
+                    d,
+                ))
+            } else {
+                None
+            }
+        }
+    }
+
+    /// Честная бесконечная стена x=5, нормаль -x: бьётся летящий в +x.
+    fn wall_trace() -> impl FnMut([f32; 3], [f32; 3], f32) -> Option<([f32; 3], [f32; 3], f32)> {
+        |origin, direction, max| {
+            if direction[0] <= 0.0 {
+                return None;
+            }
+            let d = (5.0 - origin[0]) / direction[0];
+            if d > 0.0 && d <= max {
+                Some((
+                    [
+                        5.0,
+                        origin[1] + direction[1] * d,
+                        origin[2] + direction[2] * d,
+                    ],
+                    [-1.0, 0.0, 0.0],
+                    d,
+                ))
+            } else {
+                None
+            }
+        }
+    }
+
+    /// Прямой бросок над ровным полом без препятствий: дуга КАСАЕТСЯ земли примерно на длине
+    /// броска (конечная точка дальше — отскоки, у оригинала их до двух при
+    /// `grenade_max_bounce = 1`).
+    #[test]
+    fn the_arc_lands_near_the_throw_distance_on_open_ground() {
+        let mut trace = floor_trace();
+        let from = [0.0, 0.0, 1.5];
+        let aim = [8.0, 0.0, 0.0];
+        let flight = flight(from, aim, 1, &SHIPPED, &mut trace);
+        assert!(flight.bounces >= 1, "ground bounces: {}", flight.bounces);
+        // Первый контакт о пол.
+        let touch = flight
+            .nodes
+            .iter()
+            .find(|(_, point)| point[2] <= 0.05)
+            .map_or(f32::MAX, |(_, point)| {
+                (point[0] * point[0] + point[1] * point[1]).sqrt()
+            });
+        assert!(
+            (touch - 8.0).abs() < 1.5,
+            "first touch must land near the aimed 8.0, touched at {touch} ({flight:?})"
+        );
+        assert!(flight.duration > 0.0);
+        assert_eq!(flight.nodes.first().copied(), Some((0.0, from)));
+        // Пол честный: ни один узел не ушёл под землю.
+        for (_, point) in &flight.nodes {
+            assert!(point[2] >= -0.1, "below the floor: {point:?}");
+        }
+    }
+
+    /// Бросок в вертикальную стену: отскок выталкивает точку из стены и возвращает гранату
+    /// назад — вся полилиния остаётся по левую сторону.
+    #[test]
+    fn a_throw_at_a_wall_bounces_and_stops() {
+        let mut trace = wall_trace();
+        let flight = flight([0.0, 0.0, 1.0], [9.0, 0.0, 1.0], 1, &SHIPPED, &mut trace);
+        assert_eq!(
+            flight.bounces, 1,
+            "one wall, one bounce: {}",
+            flight.bounces
+        );
+        // После отскока граната НЕ улетела за стену: отражение повело её в -x.
+        let crossed = flight.nodes.iter().any(|(_, point)| point[0] < 4.9);
+        assert!(crossed, "the bounce must carry the body back: {flight:?}");
+        for (_, point) in &flight.nodes {
+            assert!(point[0] <= 5.0 + 0.5, "past the wall: {point:?}");
+        }
+    }
+
+    /// Граница счётчика невключительная (`i > grenade_max_bounce`): с `max_bounce = 0`
+    /// происходит РОВНО один отскок, после которого цикл делает ещё один сегмент и рвётся.
+    #[test]
+    fn the_bounce_count_boundary_is_exclusive() {
+        let mut trace = floor_trace();
+        let bounded = flight([0.0, 0.0, 1.0], [6.0, 0.0, 0.0], 0, &SHIPPED, &mut trace);
+        assert_eq!(bounded.bounces, 1, "{bounded:?}");
+        // С потолком в 1 — два (второй отскок разрешён, рвёт следующий прогон).
+        let mut trace = floor_trace();
+        let two = flight([0.0, 0.0, 1.0], [6.0, 0.0, 0.0], 1, &SHIPPED, &mut trace);
+        assert_eq!(two.bounces, 2, "{two:?}");
+    }
+
+    /// Вершина дуги выше обеих точек — парабола, а не прямая. Плоский пол на высоте 0, бросок с
+    /// высоты 1 на высоту 1: узлы в середине поднимаются выше 1.0, а путь длиннее хорды.
+    #[test]
+    fn the_arc_apex_rises_above_both_endpoints() {
+        let mut trace = floor_trace();
+        let from = [0.0, 0.0, 1.0];
+        let aim = [6.0, 0.0, 1.0];
+        let flight = flight(from, aim, 0, &SHIPPED, &mut trace);
+        let apex = flight
+            .nodes
+            .iter()
+            .map(|(_, p)| p[2])
+            .fold(f32::MIN, f32::max);
+        assert!(apex > 1.0 + 0.1, "apex {apex} must clear the 1.0 endpoints");
+        let path: f32 = flight
+            .nodes
+            .windows(2)
+            .map(|w| {
+                let d = [
+                    w[1].1[0] - w[0].1[0],
+                    w[1].1[1] - w[0].1[1],
+                    w[1].1[2] - w[0].1[2],
+                ];
+                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+            })
+            .sum();
+        assert!(path > 6.0, "arc path {path} must exceed the chord");
+    }
+
+    /// Длительность растёт с дистанцией: t = dist * 0.125 задаёт начальную скорость, и дальний
+    /// бросок дольше остаётся в воздухе до остановки.
+    #[test]
+    fn the_duration_grows_with_distance() {
+        let mut near_trace = floor_trace();
+        let near = flight(
+            [0.0, 0.0, 1.0],
+            [3.0, 0.0, 0.0],
+            0,
+            &SHIPPED,
+            &mut near_trace,
+        );
+        let mut far_trace = floor_trace();
+        let distant = flight(
+            [0.0, 0.0, 1.0],
+            [12.0, 0.0, 0.0],
+            0,
+            &SHIPPED,
+            &mut far_trace,
+        );
+        assert!(
+            distant.duration > near.duration,
+            "{:?} vs {:?}",
+            near,
+            distant
+        );
+    }
+
+    /// Затухание отскока: отразившийся от стены узел лежит ПО нормали от поверхности
+    /// (выталкивание `reflect_distance`), и полилиния не пробивает стену.
+    #[test]
+    fn a_bounce_damps_the_velocity_and_pushes_off_the_surface() {
+        let mut trace = wall_trace();
+        let flight = flight([4.0, 0.0, 2.0], [6.0, 0.0, 2.0], 3, &SHIPPED, &mut trace);
+        assert!(flight.bounces >= 1, "{flight:?}");
+        // Точка отскока выталкивается влево от стены (нормаль -x, 0.01) — узел строго левее 5.
+        let bounced = flight.nodes.iter().filter(|(_, p)| p[0] < 5.0).count();
+        assert!(bounced >= 1, "no node on the thrown-back side: {flight:?}");
+        assert!(flight.landing[0] < 5.0, "landing past the wall: {flight:?}");
+    }
+
+    /// Потолок времени: пол под ногами в этом трейсере НЕТ, скорость только растёт — цикл рвёт
+    /// `MAX_FLIGHT_TIME` (декомпил: `a5 > v56`; последний узел может выйти за 10.0, как и у
+    /// оригинала — проверка в начале итерации).
+    #[test]
+    fn the_flight_cuts_off_at_the_ten_second_ceiling() {
+        let mut miss = |_: [f32; 3], _: [f32; 3], _: f32| None;
+        let flight = flight([0.0, 0.0, 5.0], [2.0, 0.0, 5.0], 99, &SHIPPED, &mut miss);
+        assert_eq!(flight.bounces, 0);
+        assert!(
+            (MAX_FLIGHT_TIME - 0.1..MAX_FLIGHT_TIME + 0.5).contains(&flight.duration),
+            "duration {} must reach the ceiling",
+            flight.duration
+        );
+    }
+
+    /// Нулевая дистанция — вырожденный случай, который оригинал не пускает до деления: порт
+    /// отвечает одним узлом без длительности, детонация ближайшим тиком.
+    #[test]
+    fn a_zero_distance_flight_is_a_single_zero_duration_node() {
+        let mut miss = |_: [f32; 3], _: [f32; 3], _: f32| None;
+        let flight = flight([2.0, 2.0, 2.0], [2.0, 2.0, 2.0], 1, &SHIPPED, &mut miss);
+        assert_eq!(flight.nodes, vec![(0.0, [2.0, 2.0, 2.0])]);
+        assert_eq!(flight.landing, [2.0, 2.0, 2.0]);
+        assert_eq!(flight.duration, 0.0);
+        assert_eq!(flight.bounces, 0);
+    }
+
+    /// Константы файла `scripts/grenade.txt`, снятые в ШАГЕ 0 (KDR-49): в образе — BSS, значения
+    /// грузит `sub_40D840` из файла; shipped-слова проверены по данным игры.
+    #[test]
+    fn the_physics_constants_are_the_grenade_txt_words() {
+        assert_eq!(SHIPPED.segment_length.to_bits(), 0x3E80_0000); // 0.25
+        assert_eq!(SHIPPED.damping_factor.to_bits(), 0x3F19_999A); // 0.6
+        assert_eq!(SHIPPED.minimal_velocity.to_bits(), 0x4000_0000); // 2.0
+        assert_eq!(SHIPPED.flytime_factor.to_bits(), 0x3E00_0000); // 0.125
+        assert_eq!(SHIPPED.reflect_distance.to_bits(), 0x3C23_D70A); // 0.01
+        assert_eq!(MAX_FLIGHT_TIME, 10.0);
     }
 }

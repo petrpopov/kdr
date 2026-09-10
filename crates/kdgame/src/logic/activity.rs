@@ -494,6 +494,9 @@ pub enum Kind {
     Rotate,
     /// `ShootActivity`, vtable `0x697ED4`.
     Shoot,
+    /// ⭐ KDR-49: `ThrowActivity` (ctor `sub_5BC4A0`; vtable в tsv-разметке GrenadeThrowManager
+    /// `0x697FC8` — это МЕНЕДЖЕР, у самой активности своя).
+    Throw,
 }
 
 impl Kind {
@@ -504,6 +507,7 @@ impl Kind {
             Self::Move => "MoveActivity",
             Self::Rotate => "RotateActivity",
             Self::Shoot => "ShootActivity",
+            Self::Throw => "ThrowActivity",
         }
     }
 
@@ -518,6 +522,9 @@ impl Kind {
             // move-chain builder -- it is built by `sub_5AE2E0`, whose own switch board this word
             // drives -- but it has a mask all the same, and `sub_5B7360`'s is the one the AI uses.
             Self::Shoot => MASK_SHOOT_AI,
+            // ⭐ KDR-49: бросок тоже строится своей фабрикой (`sub_5AE600`), не `sub_5AD870` —
+            // слово здесь её маска «метательного» (772 = 4|256|512), ради полноты карты.
+            Self::Throw => 772,
         }
     }
 }
