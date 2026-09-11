@@ -1,0 +1,1118 @@
+{
+  "date": "2026-09-11",
+  "kind": "static_source_and_PE_checks_NOT_runtime_oracle",
+  "port_baseline": "6da2774",
+  "binary_sha256": "d712d652cf2291668accef61106b262e27361f0a6ac6a0db87d77d848dcb15d0",
+  "instruction_checks": [
+    {
+      "va": "0x5302e7",
+      "expected": "833804",
+      "actual": "833804",
+      "matched": true
+    },
+    {
+      "va": "0x5302ee",
+      "expected": "83780400",
+      "actual": "83780400",
+      "matched": true
+    },
+    {
+      "va": "0x530310",
+      "expected": "8b4010",
+      "actual": "8b4010",
+      "matched": true
+    },
+    {
+      "va": "0x529760",
+      "expected": "ff4908",
+      "actual": "ff4908",
+      "matched": true
+    },
+    {
+      "va": "0x529768",
+      "expected": "0f98c0",
+      "actual": "0f98c0",
+      "matched": true
+    },
+    {
+      "va": "0x51706b",
+      "expected": "83fb06",
+      "actual": "83fb06",
+      "matched": true
+    },
+    {
+      "va": "0x58aa18",
+      "expected": "e823eeffff",
+      "actual": "e823eeffff",
+      "matched": true
+    },
+    {
+      "va": "0x516ac0",
+      "expected": "8b41082500070000",
+      "actual": "8b41082500070000",
+      "matched": true
+    }
+  ],
+  "constants": [
+    {
+      "va": "0x703e90",
+      "type": "i",
+      "value": 100
+    },
+    {
+      "va": "0x703e94",
+      "type": "i",
+      "value": 180
+    },
+    {
+      "va": "0x703e98",
+      "type": "i",
+      "value": 200
+    },
+    {
+      "va": "0x703e9c",
+      "type": "i",
+      "value": 160
+    },
+    {
+      "va": "0x703ea0",
+      "type": "i",
+      "value": 200
+    },
+    {
+      "va": "0x703ef0",
+      "type": "f",
+      "value": 1.0
+    },
+    {
+      "va": "0x703ef4",
+      "type": "i",
+      "value": 20
+    }
+  ],
+  "tracer_clock_reads": [
+    {
+      "va": "0x49f1ce",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49f2fe",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49f437",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49f56b",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49f696",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49f835",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49f99f",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49fb18",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49fc46",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x49fd4a",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x4a0041",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    },
+    {
+      "va": "0x4a0191",
+      "instruction": "addss xmm0, dword ptr [0x70d960]"
+    }
+  ],
+  "reviewed_sources": [
+    {
+      "name": "sub_49F010",
+      "va": "0x49f010",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00490000/0049F010_sub_49F010.c",
+      "sha256": "c335266d72d66d7a906842ee12737dcccf37931628fc09b25a4679290464b05d"
+    },
+    {
+      "name": "sub_50DBC0",
+      "va": "0x50dbc0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00500000/0050DBC0_sub_50DBC0.c",
+      "sha256": "17ebb8c7d930ec461e0fa69b99826d4664403a3cb60d80052de20c8d0520236d"
+    },
+    {
+      "name": "sub_50E530",
+      "va": "0x50e530",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00500000/0050E530_sub_50E530.c",
+      "sha256": "c9cddff82f98cf9b0b0e6153d87bf93654c10862fc2ead80360fa6f466bbbac6"
+    },
+    {
+      "name": "sub_510000",
+      "va": "0x510000",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00510000_sub_510000.c",
+      "sha256": "47381eb27a428794e280da5effa2820cf7884791c69dc05edd2af4eca1c9166d"
+    },
+    {
+      "name": "sub_511210",
+      "va": "0x511210",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00511210_sub_511210.c",
+      "sha256": "57983cdabe92308dc79b0730f3ba037e66c515ab4baaa18a5a946303d96e744f"
+    },
+    {
+      "name": "sub_511880",
+      "va": "0x511880",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00511880_sub_511880.c",
+      "sha256": "c08c7b21dd7d77af6ec5ac7428e053de2f8f6eb7407f951de0dc10107ef342cb"
+    },
+    {
+      "name": "sub_511B70",
+      "va": "0x511b70",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00511B70_sub_511B70.c",
+      "sha256": "7fac96cbc4bbe41e27e7626ee89e6e1af94013febd95b481f992c780d9698d9b"
+    },
+    {
+      "name": "sub_511DF0",
+      "va": "0x511df0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00511DF0_sub_511DF0.c",
+      "sha256": "a6d4c23a8ec67495e77e0ec5bcae194f8f3e0afc01ab2b596372daba8fc67b5e"
+    },
+    {
+      "name": "sub_514350",
+      "va": "0x514350",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00514350_sub_514350.c",
+      "sha256": "d5bb3080b281a72381daa46ea34727b325f70a48954762dd6f020ce3e20f1992"
+    },
+    {
+      "name": "sub_514AF0",
+      "va": "0x514af0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00514AF0_sub_514AF0.c",
+      "sha256": "244dad6dd4718d679f680cb978bef72445071014647cb3a4742d77c64cedd278"
+    },
+    {
+      "name": "sub_514BC0",
+      "va": "0x514bc0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00514BC0_sub_514BC0.c",
+      "sha256": "086edf7475f9c2f4e34e8373dd115a22b6ca18ef4bab2a79db2197862c63aadb"
+    },
+    {
+      "name": "sub_515D00",
+      "va": "0x515d00",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00515D00_sub_515D00.c",
+      "sha256": "bf6d2c7cdfd35c22fd2414c2235af99ebdaa2f1f2f8b3f539ce6fa1fe92b723b"
+    },
+    {
+      "name": "sub_515D10",
+      "va": "0x515d10",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00515D10_sub_515D10.c",
+      "sha256": "e22e5e297ac871979a3007ccc8ece46b3df19842f344d5f30f4caaa725030dd3"
+    },
+    {
+      "name": "sub_515EE0",
+      "va": "0x515ee0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00515EE0_sub_515EE0.c",
+      "sha256": "ec085c8b5c3194d5741570ce49dd4c8d119467fbbab5d6472bf26358e3f06595"
+    },
+    {
+      "name": "sub_516340",
+      "va": "0x516340",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00516340_sub_516340.c",
+      "sha256": "41a20ba0087a891c6ef48f68a1c122baa6dcc14314261994c36a47ed56522994"
+    },
+    {
+      "name": "sub_5164E0",
+      "va": "0x5164e0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/005164E0_sub_5164E0.c",
+      "sha256": "cbae963fbd3604969b3d4cb8e4c9e3162c6b0441334b37c2522e47a40f034e41"
+    },
+    {
+      "name": "sub_516680",
+      "va": "0x516680",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00516680_sub_516680.c",
+      "sha256": "0166dc6dcba78ddfcd5fd2ff94e06845ef0901891eefb880a0ba1858c532da71"
+    },
+    {
+      "name": "sub_516AC0",
+      "va": "0x516ac0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00516AC0_sub_516AC0.c",
+      "sha256": "6b8b955d1e6e2a98cb2d69b3f694625e2d0a7a79605b23a82c5bf75e6f75c5b5"
+    },
+    {
+      "name": "sub_516CD0",
+      "va": "0x516cd0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00516CD0_sub_516CD0.c",
+      "sha256": "20c129f36bd2dcb692147aee06fb5e0af586cdba5d2bc2a9b8abf1ecb4ad231a"
+    },
+    {
+      "name": "sub_516F50",
+      "va": "0x516f50",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00516F50_sub_516F50.c",
+      "sha256": "7cfd5b50a02988f049dc8cd30ed5c4d2a83afe184e050c267fa53b36d6c174db"
+    },
+    {
+      "name": "sub_517210",
+      "va": "0x517210",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00517210_sub_517210.c",
+      "sha256": "3efad25b4336c6c76f13af640187bbbf0d4d6bae3131c7ce058f81def2ad3ea9"
+    },
+    {
+      "name": "sub_51F670",
+      "va": "0x51f670",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/0051F670_sub_51F670.c",
+      "sha256": "536e650558752dbe6f030a4f18bcf04fcca702e4eca64a1c343f1ae3f67342ed"
+    },
+    {
+      "name": "sub_51FC30",
+      "va": "0x51fc30",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/0051FC30_sub_51FC30.c",
+      "sha256": "34db3d24ee6c96bb99d6c0be08e681c4ddd6967d84515b495f08cf034b09dd1b"
+    },
+    {
+      "name": "sub_51FED0",
+      "va": "0x51fed0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/0051FED0_sub_51FED0.c",
+      "sha256": "d9ade844362264dd88993080b05ccd5b86c4d986dde78a34700eacffe3ed853f"
+    },
+    {
+      "name": "sub_525250",
+      "va": "0x525250",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00525250_sub_525250.c",
+      "sha256": "58e41f9b890ca8f303b1b5c5c3cc491ce29e3c5d0c8026029a1f412e8869d354"
+    },
+    {
+      "name": "sub_52BBF0",
+      "va": "0x52bbf0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/0052BBF0_sub_52BBF0.c",
+      "sha256": "c9169cc4631c96d12baf16b1cce84f45f37174bd2df54ef92d6e19c924378c81"
+    },
+    {
+      "name": "sub_52C4C0",
+      "va": "0x52c4c0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/0052C4C0_sub_52C4C0.c",
+      "sha256": "4bb9ce89d8cbcbc2f747cb4e855858d08f6f08fc664a24100ea01d18d0755295"
+    },
+    {
+      "name": "sub_52E700",
+      "va": "0x52e700",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/0052E700_sub_52E700.c",
+      "sha256": "a3930c6e3cd4672a673e594e4f263348c59283bf59066d5a9f925d6b73195060"
+    },
+    {
+      "name": "sub_52F680",
+      "va": "0x52f680",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/0052F680_sub_52F680.c",
+      "sha256": "b87eb290619a7cfb2b32b6c8c8538cc4b76ebc699453191d2831e9bb3c9cd842"
+    },
+    {
+      "name": "sub_52F6B0",
+      "va": "0x52f6b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/0052F6B0_sub_52F6B0.c",
+      "sha256": "e3d17e77774c904f1a0414d088344664ba3f4fbcefe0d8206840e0ea63adc253"
+    },
+    {
+      "name": "sub_52FCB0",
+      "va": "0x52fcb0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/0052FCB0_sub_52FCB0.c",
+      "sha256": "6408ee42038df9b6329ff3771b7cb7e9f316f7caf1b68f88480cefbfab554b39"
+    },
+    {
+      "name": "sub_5302E0",
+      "va": "0x5302e0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00530000/005302E0_sub_5302E0.c",
+      "sha256": "0ed4630f4c50ddfc9563ddd260e379c0609e78f56d8c5d38785db57255bdcb48"
+    },
+    {
+      "name": "sub_530710",
+      "va": "0x530710",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00530000/00530710_sub_530710.c",
+      "sha256": "9758693acf2621042af0c09f798df86e22e3969e10f416f13ea3264d25a251fa"
+    },
+    {
+      "name": "sub_561140",
+      "va": "0x561140",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/00561140_sub_561140.c",
+      "sha256": "28cebd0615e0497ca677f62b0c8d473bc8127870b2d526d335b3ae7050f48f4c"
+    },
+    {
+      "name": "sub_5658F0",
+      "va": "0x5658f0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/005658F0_sub_5658F0.c",
+      "sha256": "85a1f7d096ed87d3385a0d74d9d43370bac18374324893fe8815255120c20bfd"
+    },
+    {
+      "name": "sub_568050",
+      "va": "0x568050",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/00568050_sub_568050.c",
+      "sha256": "401a651042c577350c56801413baefbe84118fb19b984f145e839811e08ba53b"
+    },
+    {
+      "name": "sub_568750",
+      "va": "0x568750",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/00568750_sub_568750.c",
+      "sha256": "adb99b6ff8c3766447fde4abfda012ad7c93ac39112fd4b437898222b4aaef23"
+    },
+    {
+      "name": "sub_5687D0",
+      "va": "0x5687d0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/005687D0_sub_5687D0.c",
+      "sha256": "d492050786007103aaa10df91f426602d559e33517e8db7dc8106b8cab2c4d8c"
+    },
+    {
+      "name": "sub_569350",
+      "va": "0x569350",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/00569350_sub_569350.c",
+      "sha256": "e6c27c45314d87f015a75e99aa3073c47907df3adcb7f5d0fb0cd51aa6a3a762"
+    },
+    {
+      "name": "sub_56C230",
+      "va": "0x56c230",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/0056C230_sub_56C230.c",
+      "sha256": "884ffe6d813e79ed546233a65ef65b6b90a85d8849165d70c4d7728bd26a8a79"
+    },
+    {
+      "name": "sub_56DA70",
+      "va": "0x56da70",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/0056DA70_sub_56DA70.c",
+      "sha256": "92f03ae28873468f1e0f02158a923bab00a77402f452f267f81c7f74d2d21b3b"
+    },
+    {
+      "name": "sub_56DB50",
+      "va": "0x56db50",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/0056DB50_sub_56DB50.c",
+      "sha256": "6723def13cbd04588d514292636fab5d689765795927deb48be6328dee9823ea"
+    },
+    {
+      "name": "sub_56DBF0",
+      "va": "0x56dbf0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/0056DBF0_sub_56DBF0.c",
+      "sha256": "b398b640f6dd3efce93060eb2f865a3b0df56b1c7f6bbaef3cfb7e6dc342d73c"
+    },
+    {
+      "name": "sub_56FED0",
+      "va": "0x56fed0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00560000/0056FED0_sub_56FED0.c",
+      "sha256": "146e0b850e952f76dc46ac9a17c8015a5b7a055baef078d2d20fb3defdcd77ca"
+    },
+    {
+      "name": "sub_5844B0",
+      "va": "0x5844b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/005844B0_sub_5844B0.c",
+      "sha256": "f75fba9295a5f6490779f7bebfbd44f3859f9c659cb31408fea19f58b82f2bc0"
+    },
+    {
+      "name": "sub_587B70",
+      "va": "0x587b70",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00587B70_sub_587B70.c",
+      "sha256": "0b7d05b20bef0a4ff06ce197daddc333788a98f33ca2e5d25dabfa2cf22a3279"
+    },
+    {
+      "name": "sub_587BA0",
+      "va": "0x587ba0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00587BA0_sub_587BA0.c",
+      "sha256": "3b04df73945a4c89a081f9bfc1b53b4eded289687c0902c8be0afca831bf09f6"
+    },
+    {
+      "name": "sub_587CC0",
+      "va": "0x587cc0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00587CC0_sub_587CC0.c",
+      "sha256": "86ae04b942a1c6b2a5c179315d7679b5cb63987f9f79c86bf2e262dbead7e1fa"
+    },
+    {
+      "name": "sub_587FB0",
+      "va": "0x587fb0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00587FB0_sub_587FB0.c",
+      "sha256": "877646fc6f8060e7f85adfdc391f7f78e843636705c2e2d12b6c92372ba81600"
+    },
+    {
+      "name": "sub_588520",
+      "va": "0x588520",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00588520_sub_588520.c",
+      "sha256": "ce6fa21026bdd360d5b94ab43523338fbcd4076c158c3b26052d97b7e9c09ab2"
+    },
+    {
+      "name": "sub_5885C0",
+      "va": "0x5885c0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/005885C0_sub_5885C0.c",
+      "sha256": "8e465ae8ed4c4b84460ee5030de39d122bc086062cfb6bcb1f37a17e99f47257"
+    },
+    {
+      "name": "sub_5885E0",
+      "va": "0x5885e0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/005885E0_sub_5885E0.c",
+      "sha256": "b42770e2350f1b96dd2d03d7d95e803ceb4010a59a6c1b1ff1889e4f83c662f5"
+    },
+    {
+      "name": "sub_588620",
+      "va": "0x588620",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00588620_sub_588620.c",
+      "sha256": "d205aceac13a3fccb575a09d6d0c87d3638d2ae57fa5e9af32fd3a174890ff63"
+    },
+    {
+      "name": "sub_589060",
+      "va": "0x589060",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00589060_sub_589060.c",
+      "sha256": "c974ff9a274c1a0f38eaf8bb652dc7803cb8fde671b213888223e2c5d71efc17"
+    },
+    {
+      "name": "sub_5897B0",
+      "va": "0x5897b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/005897B0_sub_5897B0.c",
+      "sha256": "6d9578f394eccef1338f53d285f813fa5c99a352a4c6501ba16bb6598995a557"
+    },
+    {
+      "name": "sub_589840",
+      "va": "0x589840",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00589840_sub_589840.c",
+      "sha256": "bfb8e4cf629481bff456801dcca63ccdb517204882b4d3ae204b28deb38124be"
+    },
+    {
+      "name": "sub_5899B0",
+      "va": "0x5899b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/005899B0_sub_5899B0.c",
+      "sha256": "a87b21cb20b45c3fb1ac4eab62885b5e645c7e9751901cf26f85f0a3a8127ae7"
+    },
+    {
+      "name": "sub_589AF0",
+      "va": "0x589af0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00589AF0_sub_589AF0.c",
+      "sha256": "45857b5d132a92dcbb220bbdedfd42f27ac35f1bb54a61ed966c02e2dfc2377a"
+    },
+    {
+      "name": "sub_589BE0",
+      "va": "0x589be0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00589BE0_sub_589BE0.c",
+      "sha256": "cc143a6015d9109ca8e9f62e5ac42962397843dfd97578a786b9115c36069cf4"
+    },
+    {
+      "name": "sub_589CC0",
+      "va": "0x589cc0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00589CC0_sub_589CC0.c",
+      "sha256": "69f01c99cb2aca167223bb3009ea477b1eee8ac6fbd94bde25c2fdf7893b6def"
+    },
+    {
+      "name": "sub_58A030",
+      "va": "0x58a030",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A030_sub_58A030.c",
+      "sha256": "badf878195ee56d2d432f6e8f983a60359c3311253e92aff938ee998b208b4ac"
+    },
+    {
+      "name": "sub_58A060",
+      "va": "0x58a060",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A060_sub_58A060.c",
+      "sha256": "dd17982ed653fc730c5e613fa943332ded078f8ff249aba7682a6eb039e1477d"
+    },
+    {
+      "name": "sub_58A140",
+      "va": "0x58a140",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A140_sub_58A140.c",
+      "sha256": "7143863f3454d13988053ba80501b28e8a45dd14efbf0d58e7ee7c4461316a36"
+    },
+    {
+      "name": "sub_58A310",
+      "va": "0x58a310",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A310_sub_58A310.c",
+      "sha256": "7107c5b46ba36f83e9e9c02918ecd011f5fddebb85856dce23edf44d63abae91"
+    },
+    {
+      "name": "sub_58A330",
+      "va": "0x58a330",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A330_sub_58A330.c",
+      "sha256": "0a239228cba78a32b933847a15e5b9a5709b746945313d560177bc91043b9800"
+    },
+    {
+      "name": "sub_58A380",
+      "va": "0x58a380",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A380_sub_58A380.c",
+      "sha256": "eadf7be2d4cbcb7788ba6e9540950f475a88d424a07495dfe104afd47e611a24"
+    },
+    {
+      "name": "sub_58A3B0",
+      "va": "0x58a3b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A3B0_sub_58A3B0.c",
+      "sha256": "4e27dbfa046df1d0efb42691872d090bf3337410a86686a74f83680ae7444664"
+    },
+    {
+      "name": "sub_58A3E0",
+      "va": "0x58a3e0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A3E0_sub_58A3E0.c",
+      "sha256": "4465d54b6cd77424e0928d7edd62ef9754958ea5d1b25320845bdd906a60b3da"
+    },
+    {
+      "name": "sub_58A410",
+      "va": "0x58a410",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A410_sub_58A410.c",
+      "sha256": "3579f0606687bedbb60c48b5d85b1de5421f4c3c17e236c0a06013ab23d6b52e"
+    },
+    {
+      "name": "sub_58A440",
+      "va": "0x58a440",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058A440_sub_58A440.c",
+      "sha256": "bb50c8b2feef88272eea5547948d09f850cc4f63945eaa92e2d61c57d6b2fa4c"
+    },
+    {
+      "name": "sub_58AA00",
+      "va": "0x58aa00",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058AA00_sub_58AA00.c",
+      "sha256": "28ec0b29798bac4b06f3e60b669f0cf2c4852566a360de7a68a469fbc4e1c16a"
+    },
+    {
+      "name": "sub_58AB00",
+      "va": "0x58ab00",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058AB00_sub_58AB00.c",
+      "sha256": "1ec52c1c70f963a2bb019a8c121bec88ea56e1425762b04284d7fcd0c9bc0763"
+    },
+    {
+      "name": "sub_58AD60",
+      "va": "0x58ad60",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058AD60_sub_58AD60.c",
+      "sha256": "9d7dbe6fdfa40cea5e0cd5aac92faee7b79bcd8db26f858e318bce34e56bc819"
+    },
+    {
+      "name": "sub_58B1B0",
+      "va": "0x58b1b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058B1B0_sub_58B1B0.c",
+      "sha256": "1afcf87f265ffa40ca8c1eb678fdefbc66bbdd39e43f08994f67aca4c218958d"
+    },
+    {
+      "name": "sub_58CF40",
+      "va": "0x58cf40",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058CF40_sub_58CF40.c",
+      "sha256": "b8c1e54791f8a0b6cfdce7d926d9f065a8eb0506de816984ae4bb56eea913f06"
+    },
+    {
+      "name": "sub_58D9F0",
+      "va": "0x58d9f0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058D9F0_sub_58D9F0.c",
+      "sha256": "271f9c531a0c0f5315468c613504f24457bc6fcf5ce510d36cef7e2be23b4d5b"
+    },
+    {
+      "name": "sub_58E680",
+      "va": "0x58e680",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058E680_sub_58E680.c",
+      "sha256": "0f96477b7926487d13cf32fa7b2c1b268cd7341f2fa5130b519a1727ed29a878"
+    },
+    {
+      "name": "sub_58E960",
+      "va": "0x58e960",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058E960_sub_58E960.c",
+      "sha256": "6693f12bf1457bd27c6563293cdfba3ac054835da1c89ea3fce962350052fb34"
+    },
+    {
+      "name": "sub_58E990",
+      "va": "0x58e990",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058E990_sub_58E990.c",
+      "sha256": "7bc9ba9e58db8daf45a64d01b4b3ee03d1c14c78657fe2a956aa383a22f7bb40"
+    },
+    {
+      "name": "sub_58EAF0",
+      "va": "0x58eaf0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058EAF0_sub_58EAF0.c",
+      "sha256": "aace98a332345a25911491502727809fe59ab0d7eb4cb680c88f277de8b1599d"
+    },
+    {
+      "name": "sub_58F240",
+      "va": "0x58f240",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058F240_sub_58F240.c",
+      "sha256": "72744c6cb6291c17ffa70f4dff2db2ad9ef01741573cc409a0fea31811ea09c1"
+    },
+    {
+      "name": "sub_58F260",
+      "va": "0x58f260",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058F260_sub_58F260.c",
+      "sha256": "403987273b46ccd0d6162827274b1a30d2fd95f3c6d8eec76332d32dd5ec2c45"
+    },
+    {
+      "name": "sub_5918D0",
+      "va": "0x5918d0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/005918D0_sub_5918D0.c",
+      "sha256": "44a5762db3311cb392ce8af137eec46ae9fcd326e8c79b3df112afdcb12bb19b"
+    },
+    {
+      "name": "sub_591A70",
+      "va": "0x591a70",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00591A70_sub_591A70.c",
+      "sha256": "e0fabf1eeed308fe96d3323ae2a6a2c9c7252bc20f6fc431aae69d682151588e"
+    },
+    {
+      "name": "sub_5952C0",
+      "va": "0x5952c0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/005952C0_sub_5952C0.c",
+      "sha256": "e7cca24a4358b669ee00ab4a21c2c263f8664bfca70592c630df4da006079a39"
+    },
+    {
+      "name": "sub_598550",
+      "va": "0x598550",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00598550_sub_598550.c",
+      "sha256": "4f2e24a7348cb5c07ea3a311418346c759c9b391d2ab89d8c3eb498d6c8181b0"
+    },
+    {
+      "name": "sub_598770",
+      "va": "0x598770",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00598770_sub_598770.c",
+      "sha256": "5b47709ebc509629e4a97d90800af398d08d0357e76b73da66a18be7d3ea2dce"
+    },
+    {
+      "name": "sub_598A00",
+      "va": "0x598a00",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00598A00_sub_598A00.c",
+      "sha256": "eab6c4715da5b2425c75a95f0c8f3fdc68dfb1231e390e27079838ae17722122"
+    },
+    {
+      "name": "sub_598B80",
+      "va": "0x598b80",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00598B80_sub_598B80.c",
+      "sha256": "189629a590a67bb3c769367f6e1d7a74e3dce7479fad35acd4a8f0f4af6780c9"
+    },
+    {
+      "name": "sub_598CB0",
+      "va": "0x598cb0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00598CB0_sub_598CB0.c",
+      "sha256": "ef8686122016e7a0554a59810c6466e5668741a11364ea41819fe72307a72370"
+    },
+    {
+      "name": "sub_598EB0",
+      "va": "0x598eb0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00598EB0_sub_598EB0.c",
+      "sha256": "c3ffeaf827ebf0f268380d8675a61076ab5b9c3e149f8f403aabb379585de247"
+    },
+    {
+      "name": "sub_598F90",
+      "va": "0x598f90",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00598F90_sub_598F90.c",
+      "sha256": "c04665ef609d3b2f8d264a9a6cb50bf41922d15b1dbfea1742ac994fb31e4951"
+    },
+    {
+      "name": "sub_599020",
+      "va": "0x599020",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00599020_sub_599020.c",
+      "sha256": "4c8ad85288279d5699ff7490d018f424f717ba10925ca08784f736b881face81"
+    },
+    {
+      "name": "sub_5991B0",
+      "va": "0x5991b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/005991B0_sub_5991B0.c",
+      "sha256": "8f57ec3c72bbe6d4518ccdfe684dac7a7961869c009c456bb4ad4a099bbb89f7"
+    },
+    {
+      "name": "sub_5993A0",
+      "va": "0x5993a0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/005993A0_sub_5993A0.c",
+      "sha256": "88ace018fb17bf413be5dde99cdd9a3ec14f832773adaf1332c066886a5f69fa"
+    },
+    {
+      "name": "sub_5997F0",
+      "va": "0x5997f0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/005997F0_sub_5997F0.c",
+      "sha256": "32b36a518fd1d4acfd5a330a56d61a7ac43f37af7a4ff8961e34d19dc7404804"
+    },
+    {
+      "name": "sub_599AB0",
+      "va": "0x599ab0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00599AB0_sub_599AB0.c",
+      "sha256": "7103dc460921edb4df03350e5819e6d24e62da9cdc90ed3d19145f248f59b377"
+    },
+    {
+      "name": "sub_599AF0",
+      "va": "0x599af0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00599AF0_sub_599AF0.c",
+      "sha256": "f00a76396071d1aa042f89d84e595af85f1c06c5c834f46bb40ea242602687e5"
+    },
+    {
+      "name": "sub_599B30",
+      "va": "0x599b30",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00599B30_sub_599B30.c",
+      "sha256": "647747d9fea7cc515d93587cc8c8a2113ec9fe22c2bdb67be65e5eb657211849"
+    },
+    {
+      "name": "sub_599CB0",
+      "va": "0x599cb0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00599CB0_sub_599CB0.c",
+      "sha256": "7b7cbce1d640e2842c467afa229d019083de3e64aab7070c6ba42a6bd58599c3"
+    },
+    {
+      "name": "sub_599EA0",
+      "va": "0x599ea0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00599EA0_sub_599EA0.c",
+      "sha256": "9169ef637e5c6ec6a28c05a0cb62e68d5243283e309ad2b3fbd717ae2c069928"
+    },
+    {
+      "name": "sub_59AEA0",
+      "va": "0x59aea0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059AEA0_sub_59AEA0.c",
+      "sha256": "886212d0b1cc5794b050b05833602905008d8439ed3c16ce7c72b647718f4891"
+    },
+    {
+      "name": "sub_59B200",
+      "va": "0x59b200",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059B200_sub_59B200.c",
+      "sha256": "b1f2bb8d354fda00d3e1e5ced655bd49b8a0d86f2702957fe05552ca06c3a42b"
+    },
+    {
+      "name": "sub_59B4F0",
+      "va": "0x59b4f0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059B4F0_sub_59B4F0.c",
+      "sha256": "838911c5ac412d2110d04865efc9fbd3d60b5d8b7f03b3dcf96dec7a17077922"
+    },
+    {
+      "name": "sub_59B880",
+      "va": "0x59b880",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059B880_sub_59B880.c",
+      "sha256": "cfc5c80b719f9586ced1c65be586ab93e31a2991a7400b000cdf23514356a5ff"
+    },
+    {
+      "name": "sub_59BC00",
+      "va": "0x59bc00",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059BC00_sub_59BC00.c",
+      "sha256": "6eb797649ee482343a7151c8984399e2e1a6b3ddbac2e65180a844f8bf68dd1f"
+    },
+    {
+      "name": "sub_59BCF0",
+      "va": "0x59bcf0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059BCF0_sub_59BCF0.c",
+      "sha256": "64a3398c46fa6c97ca2a33f6dd7c63e2546ee8848f2114fe170d520806669693"
+    },
+    {
+      "name": "sub_59BDE0",
+      "va": "0x59bde0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059BDE0_sub_59BDE0.c",
+      "sha256": "b8cf43cc6bfec28424caf951c1c630f2e6b39fe648091fedf2934989a421c274"
+    },
+    {
+      "name": "sub_59C1D0",
+      "va": "0x59c1d0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059C1D0_sub_59C1D0.c",
+      "sha256": "68f8d627704eb6c93d39b5916173e364db479e67d7e4aa36d4ee475f0dbfeebd"
+    },
+    {
+      "name": "sub_59CEB0",
+      "va": "0x59ceb0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059CEB0_sub_59CEB0.c",
+      "sha256": "19c774a0b8d3ee2a2099a088a51fdfbd763fe87d512c8f7afb976f48587168ca"
+    },
+    {
+      "name": "sub_59D950",
+      "va": "0x59d950",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059D950_sub_59D950.c",
+      "sha256": "a38e5e81b2b00f093bd6eea93ec3254a28f148ceaeaf559968abedc042efb575"
+    },
+    {
+      "name": "sub_59E110",
+      "va": "0x59e110",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059E110_sub_59E110.c",
+      "sha256": "d3993e69bd2ebc0444050bcc874dfb2f97a2b3ee42e3f9755ba93a4e985c4cd7"
+    },
+    {
+      "name": "sub_59E8E0",
+      "va": "0x59e8e0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/0059E8E0_sub_59E8E0.c",
+      "sha256": "96cc82197f7097612275081b0a6b60ec4a402e55e5350424d61574bd0f0c95e3"
+    },
+    {
+      "name": "sub_5A00D0",
+      "va": "0x5a00d0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A00D0_sub_5A00D0.c",
+      "sha256": "7aa883e6921727ed39db89709ba158ddf531d249a625f3e84bdee99634679c6d"
+    },
+    {
+      "name": "sub_5A0BB0",
+      "va": "0x5a0bb0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A0BB0_sub_5A0BB0.c",
+      "sha256": "5aa5dd9d36a30560598569dc96e18c1de0013b9ce4b46e82cfeeb2ba77f85373"
+    },
+    {
+      "name": "sub_5A13D0",
+      "va": "0x5a13d0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A13D0_sub_5A13D0.c",
+      "sha256": "683494174c1d1129baafefeba0e0f289bf86d8230a36ddb2310f5eb7de013551"
+    },
+    {
+      "name": "sub_5A1E80",
+      "va": "0x5a1e80",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A1E80_sub_5A1E80.c",
+      "sha256": "139ba000dbfb265b06e71f088cf47566df13df35fec1dd8a48643a8d05879eb4"
+    },
+    {
+      "name": "sub_5A2330",
+      "va": "0x5a2330",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A2330_sub_5A2330.c",
+      "sha256": "5dc57a4022f9297dfdc6de8d909bad826f311afa8447da5b6720a050adf070cf"
+    },
+    {
+      "name": "sub_5A2B60",
+      "va": "0x5a2b60",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A2B60_sub_5A2B60.c",
+      "sha256": "2f4608d633a66eb63dfa5e96bf70c796ba611e09e21e933d175edb1eea29cf15"
+    },
+    {
+      "name": "sub_5A30A0",
+      "va": "0x5a30a0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A30A0_sub_5A30A0.c",
+      "sha256": "598b306727080b456b9d0d03130d5591d643e6beb96d632f53938f3aae0d77fc"
+    },
+    {
+      "name": "sub_5A5B10",
+      "va": "0x5a5b10",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A5B10_sub_5A5B10.c",
+      "sha256": "acb0d79d135461512e3e414b58545d3c8715d7f189aaa669a3f7c0d5148c6c75"
+    },
+    {
+      "name": "sub_5A6650",
+      "va": "0x5a6650",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A6650_sub_5A6650.c",
+      "sha256": "a66c6df48d3035291b0d7afa2de79073cadcb5bbc918b11abcadd254917ef905"
+    },
+    {
+      "name": "sub_5A6AC0",
+      "va": "0x5a6ac0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A6AC0_sub_5A6AC0.c",
+      "sha256": "aa565f54b91a972eb1c809985df569c0dc3dc3fd1b2e97e9406e518cd95a74e9"
+    },
+    {
+      "name": "sub_5A6F40",
+      "va": "0x5a6f40",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A6F40_sub_5A6F40.c",
+      "sha256": "8bcbe62af0e1657b10be8881369be0185c259dfb253fce3e3efcf76c1e94c68f"
+    },
+    {
+      "name": "sub_5A6F70",
+      "va": "0x5a6f70",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A6F70_sub_5A6F70.c",
+      "sha256": "4276b7d03aa9b7b8ce614dac15eec9491fdc4b13b96d12cc744d6dab511bdbc8"
+    },
+    {
+      "name": "sub_5A7430",
+      "va": "0x5a7430",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A7430_sub_5A7430.c",
+      "sha256": "287566eb7c1a3c288a31d7554e987e3ad638f8fb840bf4b20b919c8cfe29ab59"
+    },
+    {
+      "name": "sub_5A7480",
+      "va": "0x5a7480",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A7480_sub_5A7480.c",
+      "sha256": "bac27619b9eec1ddb750959e7518fce81661b9b780b8ceb94701eee1e487a78c"
+    },
+    {
+      "name": "sub_5A7860",
+      "va": "0x5a7860",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A7860_sub_5A7860.c",
+      "sha256": "3c4faed7ca78c8a8fafef2b7a1d53d4dcf7301ae0e407324bb1562758be11cce"
+    },
+    {
+      "name": "sub_5A7960",
+      "va": "0x5a7960",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A7960_sub_5A7960.c",
+      "sha256": "b9a40a0988364485679455f2072b31837be18a8dbda2e22745038b0323e9b1d5"
+    },
+    {
+      "name": "sub_5A80B0",
+      "va": "0x5a80b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A80B0_sub_5A80B0.c",
+      "sha256": "349071d18697aace49baf3d5a7b5bc1bc42bc0e7779c518c3731a1fe3a09b5f9"
+    },
+    {
+      "name": "sub_5A86B0",
+      "va": "0x5a86b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A86B0_sub_5A86B0.c",
+      "sha256": "eacbc0caab412ae88eb6d08ca2ab2ef9690326324762b684cfe7998c20d11ff8"
+    },
+    {
+      "name": "sub_5A8910",
+      "va": "0x5a8910",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A8910_sub_5A8910.c",
+      "sha256": "ff0c729da0e2a3ff9684a8be871b41a36e4482d554df3030edf13c9a328698d3"
+    },
+    {
+      "name": "sub_5A9000",
+      "va": "0x5a9000",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A9000_sub_5A9000.c",
+      "sha256": "84c6b97147419b352dd065bd91167b3b2e41e8cb1334dd1b5fdc0c8d5be08042"
+    },
+    {
+      "name": "sub_5A9A70",
+      "va": "0x5a9a70",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005A9A70_sub_5A9A70.c",
+      "sha256": "e8330fca58e20643247084b7339610c6bad3c38bb7b66d9d2eb2db406435c930"
+    },
+    {
+      "name": "sub_5AA330",
+      "va": "0x5aa330",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005AA330_sub_5AA330.c",
+      "sha256": "9aec1a76ffd2ec6321a98d2bec15a46b954b7b4ce21e464ccab943ffc931f396"
+    },
+    {
+      "name": "sub_5AB170",
+      "va": "0x5ab170",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005AB170_sub_5AB170.c",
+      "sha256": "eb00ea4b92a14e7b4130700ba9127a998d727f3647909127d9ad52e88b7794fe"
+    },
+    {
+      "name": "sub_5ABBF0",
+      "va": "0x5abbf0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005ABBF0_sub_5ABBF0.c",
+      "sha256": "fbc744fd2bc073bb269e52fb876d265b2d86d13ed23095aa592f6593610476a1"
+    },
+    {
+      "name": "sub_5AC340",
+      "va": "0x5ac340",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005A0000/005AC340_sub_5AC340.c",
+      "sha256": "17d1af65fcc14a20622002624974d371e35d0c1957a7a00bc9649c6c825b21fb"
+    },
+    {
+      "name": "sub_5B2CA0",
+      "va": "0x5b2ca0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B2CA0_sub_5B2CA0.c",
+      "sha256": "c0b5dbec74974739f541f81e90d121981ae562ee3695b93992023ffbe41a6106"
+    },
+    {
+      "name": "sub_5B4310",
+      "va": "0x5b4310",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B4310_sub_5B4310.c",
+      "sha256": "62b6220dc4d7c457c63914fbf0a2939dc52a74b84c5ddf2343a43d75e344f96a"
+    },
+    {
+      "name": "sub_5B4510",
+      "va": "0x5b4510",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B4510_sub_5B4510.c",
+      "sha256": "488d48be316eebf2cfdb663dffde84b74a2bdb85ccc899911635318853d409fd"
+    },
+    {
+      "name": "sub_5B4950",
+      "va": "0x5b4950",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B4950_sub_5B4950.c",
+      "sha256": "89edf6e865e1e25dccafab8cc17b8afb0c729b451e65b852c111cec42bca7794"
+    },
+    {
+      "name": "sub_5B4CB0",
+      "va": "0x5b4cb0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B4CB0_sub_5B4CB0.c",
+      "sha256": "3d53ff17e8d63c9fca4d57e35d4d8b0f261491d1e374e3bff51e47d79624b51d"
+    },
+    {
+      "name": "sub_5B4E00",
+      "va": "0x5b4e00",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B4E00_sub_5B4E00.c",
+      "sha256": "06e0a463bec16bfe84a80fc20eb2fd945851308c57833b0974aa6174914c112c"
+    },
+    {
+      "name": "sub_5B51F0",
+      "va": "0x5b51f0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B51F0_sub_5B51F0.c",
+      "sha256": "1269aeab0dea2a68c465f250975f7acda468beb5be7da4fe7e1a6f8230a46df8"
+    },
+    {
+      "name": "sub_5B5240",
+      "va": "0x5b5240",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B5240_sub_5B5240.c",
+      "sha256": "a40ad3f68e11e1858254305a9bff9e5275e5db7a0d5851c320fe7422f2ee505c"
+    },
+    {
+      "name": "sub_5B55B0",
+      "va": "0x5b55b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B55B0_sub_5B55B0.c",
+      "sha256": "730a50674071775b2346472794892dbd0d91f454ad12763e8831195d5d01c152"
+    },
+    {
+      "name": "sub_5B56C0",
+      "va": "0x5b56c0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B56C0_sub_5B56C0.c",
+      "sha256": "3ee16d5f35a8b55dda2b796e5ff7c01843a3a366a7fd88ae4381d3505cc9486d"
+    },
+    {
+      "name": "sub_5B57C0",
+      "va": "0x5b57c0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B57C0_sub_5B57C0.c",
+      "sha256": "03262fe163562b12e4c575bd6d8fccf5e63526390b10e58c6fd56a635ce69c84"
+    },
+    {
+      "name": "sub_5B59A0",
+      "va": "0x5b59a0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B59A0_sub_5B59A0.c",
+      "sha256": "1f0318ce7395f30ddbf83b190411950685fdeb43ef57d389949db1bc4cccd4ff"
+    },
+    {
+      "name": "sub_5B5B70",
+      "va": "0x5b5b70",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B5B70_sub_5B5B70.c",
+      "sha256": "d3f9091d609e2698b4a6e7bef30a4dd10e6ab679970f9ab1ba96087cb58628f0"
+    },
+    {
+      "name": "sub_5B5C30",
+      "va": "0x5b5c30",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B5C30_sub_5B5C30.c",
+      "sha256": "ec2b0372f4e7c3f7c93fb572c1d07bfed42c7b6a939b192328defdcdb6761718"
+    },
+    {
+      "name": "sub_5B6130",
+      "va": "0x5b6130",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B6130_sub_5B6130.c",
+      "sha256": "14a36ab4ac5635bd2bc9cabb57c3db7c1b3405f2c58278d20adca6ef7cd5bae4"
+    },
+    {
+      "name": "sub_5B6320",
+      "va": "0x5b6320",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B6320_sub_5B6320.c",
+      "sha256": "47e9e936a1aa2477e677129517077e62efd242ceb2f1e7588889142403a44fc1"
+    },
+    {
+      "name": "sub_5B64B0",
+      "va": "0x5b64b0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B64B0_sub_5B64B0.c",
+      "sha256": "537d12a32773b16788e82a6e57d69775498b87be2a4eab9a8343c4dbde255d60"
+    },
+    {
+      "name": "sub_5B6640",
+      "va": "0x5b6640",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B6640_sub_5B6640.c",
+      "sha256": "ed44ac986fe00371bb83208262bb43ccbc171e568abf44cec1e8ffe722391d1f"
+    },
+    {
+      "name": "sub_5B6A90",
+      "va": "0x5b6a90",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B6A90_sub_5B6A90.c",
+      "sha256": "96f2130f15816821762e21afe56f91922681571321111553f8c98c13032f1c12"
+    },
+    {
+      "name": "sub_5B6CA0",
+      "va": "0x5b6ca0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B6CA0_sub_5B6CA0.c",
+      "sha256": "7b0b0d996492645219fcfe7c55b9d31d1e242d88559e105426852ab860d08298"
+    },
+    {
+      "name": "sub_5B77E0",
+      "va": "0x5b77e0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B77E0_sub_5B77E0.c",
+      "sha256": "8e8155231f8d8435c40ac7303a39e9d43a1cf0627d160de34730f7240ca647ca"
+    },
+    {
+      "name": "sub_5B7900",
+      "va": "0x5b7900",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B7900_sub_5B7900.c",
+      "sha256": "b4d04018fa3b8977366a7e4fe34d3421740858ccafe521a9dbcc68a4a8942117"
+    },
+    {
+      "name": "sub_5B8460",
+      "va": "0x5b8460",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B8460_sub_5B8460.c",
+      "sha256": "b920f0a76e1b3283ff17719d944fcef3ae0873d8db892a0886ed29987c0c5f04"
+    },
+    {
+      "name": "sub_5B8840",
+      "va": "0x5b8840",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B8840_sub_5B8840.c",
+      "sha256": "c91682726098769cb2a3888bd876bf6a3314af3be2cb0389dac6dd44df9f9894"
+    }
+  ],
+  "scope_note": "Sources were inspected for this audit; the list does not certify all transitive callees, visual output, or arbitrary custom data."
+}

@@ -424,24 +424,27 @@
       "name": "sub_515D00",
       "size": 7,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x515d10",
       "name": "sub_515D10",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x515ee0",
       "name": "sub_515EE0",
       "size": 7,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x515ef0",
@@ -456,8 +459,9 @@
       "name": "sub_5164E0",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5164f0",
@@ -504,8 +508,9 @@
       "name": "sub_516680",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x516740",
@@ -528,8 +533,9 @@
       "name": "sub_516F50",
       "size": 702,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x518c80",
@@ -560,8 +566,9 @@
       "name": "sub_51F670",
       "size": 492,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x51f950",
@@ -688,8 +695,9 @@
       "name": "sub_52E700",
       "size": 29,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x530fd0",
@@ -1152,8 +1160,9 @@
       "name": "sub_561140",
       "size": 5,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x56e350",
@@ -1264,128 +1273,144 @@
       "name": "sub_598550",
       "size": 542,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x598770",
       "name": "sub_598770",
       "size": 650,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x598a00",
       "name": "sub_598A00",
       "size": 172,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x598b80",
       "name": "sub_598B80",
       "size": 299,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x598cb0",
       "name": "sub_598CB0",
       "size": 506,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x598eb0",
       "name": "sub_598EB0",
       "size": 217,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x598f90",
       "name": "sub_598F90",
       "size": 143,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x599020",
       "name": "sub_599020",
       "size": 398,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5991b0",
       "name": "sub_5991B0",
       "size": 486,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5993a0",
       "name": "sub_5993A0",
       "size": 929,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5997f0",
       "name": "sub_5997F0",
       "size": 476,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x599ab0",
       "name": "sub_599AB0",
       "size": 52,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x599af0",
       "name": "sub_599AF0",
       "size": 55,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x599b30",
       "name": "sub_599B30",
       "size": 377,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x599cb0",
       "name": "sub_599CB0",
       "size": 482,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x599ea0",
       "name": "sub_599EA0",
       "size": 575,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59a0e0",
@@ -1472,64 +1497,72 @@
       "name": "sub_59AEA0",
       "size": 860,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59b200",
       "name": "sub_59B200",
       "size": 742,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59b4f0",
       "name": "sub_59B4F0",
       "size": 903,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59b880",
       "name": "sub_59B880",
       "size": 895,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59bc00",
       "name": "sub_59BC00",
       "size": 230,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59bcf0",
       "name": "sub_59BCF0",
       "size": 230,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59bde0",
       "name": "sub_59BDE0",
       "size": 996,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59c1d0",
       "name": "sub_59C1D0",
       "size": 1084,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59c6c0",
@@ -1576,32 +1609,36 @@
       "name": "sub_59CEB0",
       "size": 2695,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59d950",
       "name": "sub_59D950",
       "size": 1984,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59e110",
       "name": "sub_59E110",
       "size": 1993,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59e8e0",
       "name": "sub_59E8E0",
       "size": 926,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x59ec80",
@@ -1656,56 +1693,63 @@
       "name": "sub_5A00D0",
       "size": 2773,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a0bb0",
       "name": "sub_5A0BB0",
       "size": 2074,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a13d0",
       "name": "sub_5A13D0",
       "size": 2722,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a1e80",
       "name": "sub_5A1E80",
       "size": 1187,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a2330",
       "name": "sub_5A2330",
       "size": 2082,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a2b60",
       "name": "sub_5A2B60",
       "size": 1334,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a30a0",
       "name": "sub_5A30A0",
       "size": 637,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a33e0",
@@ -1784,72 +1828,81 @@
       "name": "sub_5A5B10",
       "size": 2869,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a6650",
       "name": "sub_5A6650",
       "size": 1134,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a6ac0",
       "name": "sub_5A6AC0",
       "size": 1141,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a6f40",
       "name": "sub_5A6F40",
       "size": 36,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a6f70",
       "name": "sub_5A6F70",
       "size": 1205,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a7430",
       "name": "sub_5A7430",
       "size": 67,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a7480",
       "name": "sub_5A7480",
       "size": 977,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a7860",
       "name": "sub_5A7860",
       "size": 253,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a7960",
       "name": "sub_5A7960",
       "size": 547,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a7b90",
@@ -1872,24 +1925,27 @@
       "name": "sub_5A80B0",
       "size": 1533,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a86b0",
       "name": "sub_5A86B0",
       "size": 603,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a8910",
       "name": "sub_5A8910",
       "size": 452,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a8ae0",
@@ -1912,24 +1968,27 @@
       "name": "sub_5A9000",
       "size": 2660,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5a9a70",
       "name": "sub_5A9A70",
       "size": 2236,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5aa330",
       "name": "sub_5AA330",
       "size": 1481,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5aa900",
@@ -1952,24 +2011,27 @@
       "name": "sub_5AB170",
       "size": 2660,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5abbf0",
       "name": "sub_5ABBF0",
       "size": 1865,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5ac340",
       "name": "sub_5AC340",
       "size": 1474,
       "decomp_status": "decompiled",
-      "audit_status": "mapped_state_body_not_reread",
-      "expand_direct_children": true
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": true,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5ad010",
@@ -2072,8 +2134,9 @@
       "name": "sub_5B4310",
       "size": 312,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b4450",
@@ -2096,8 +2159,9 @@
       "name": "sub_5B4510",
       "size": 648,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b47a0",
@@ -2128,8 +2192,9 @@
       "name": "sub_5B4950",
       "size": 367,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b4ac0",
@@ -2144,16 +2209,18 @@
       "name": "sub_5B4CB0",
       "size": 324,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b4e00",
       "name": "sub_5B4E00",
       "size": 351,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b5100",
@@ -2168,16 +2235,18 @@
       "name": "sub_5B51F0",
       "size": 67,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b5240",
       "name": "sub_5B5240",
       "size": 54,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b5280",
@@ -2240,16 +2309,18 @@
       "name": "sub_5B55B0",
       "size": 166,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b56c0",
       "name": "sub_5B56C0",
       "size": 117,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b5740",
@@ -2264,32 +2335,36 @@
       "name": "sub_5B57C0",
       "size": 478,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b59a0",
       "name": "sub_5B59A0",
       "size": 458,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b5b70",
       "name": "sub_5B5B70",
       "size": 185,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b5c30",
       "name": "sub_5B5C30",
       "size": 59,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b5c70",
@@ -2320,32 +2395,36 @@
       "name": "sub_5B6130",
       "size": 487,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b6320",
       "name": "sub_5B6320",
       "size": 398,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b64b0",
       "name": "sub_5B64B0",
       "size": 398,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b6640",
       "name": "sub_5B6640",
       "size": 398,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b6960",
@@ -2368,8 +2447,9 @@
       "name": "sub_5B6CA0",
       "size": 141,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b6d30",
@@ -2424,16 +2504,18 @@
       "name": "sub_5B77E0",
       "size": 281,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b7900",
       "name": "sub_5B7900",
       "size": 221,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b79e0",
@@ -2512,8 +2594,9 @@
       "name": "sub_5B8460",
       "size": 331,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5b85b0",
@@ -2544,8 +2627,9 @@
       "name": "sub_5B8840",
       "size": 57,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_11",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-11-recon-contracts.md; original pseudocode; critical contracts disassembled"
     },
     {
       "address": "0x5bb5d0",
@@ -11224,5 +11308,14 @@
       "type": "virtual_slot_2_leaf",
       "source": "body + vtable; concrete nesting still needs constructor walkthrough"
     }
-  ]
+  ],
+  "updated_at": "2026-09-11",
+  "state_handler_bodies_reviewed": 56,
+  "state_dispatch_research_complete": true,
+  "completion_note": "All 56 state handler bodies have now been reviewed. Complete remains false for the original unrestricted transitive-callgraph criterion; unchanged frontier entries are not silently relabelled as verified libraries. See the 2026-09-11 contract addendum for resolved implementation questions and remaining evidence limits.",
+  "audit_counts": {
+    "frontier_not_audited": 195,
+    "body_read_this_session": 41,
+    "body_reviewed_2026_09_11": 84
+  }
 }
