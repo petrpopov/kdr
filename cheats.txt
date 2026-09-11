@@ -6,3 +6,4 @@
 # Сними # с нужной строки и нажми D ещё раз:
 # notebook
 # money500
+army_grenade
