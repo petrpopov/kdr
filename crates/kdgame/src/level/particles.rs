@@ -2264,6 +2264,7 @@ mod tests {
             sound: String::new(),
             sound_moves: false,
             params: params.iter().map(|value| (*value).to_owned()).collect(),
+            param_keys: Vec::new(),
         }
     }
 

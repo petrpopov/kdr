@@ -41,6 +41,15 @@ press Ctrl down
 click world 3891
 press Ctrl up
 wait until trace has object_smash within 900 ticks timeout 1500
-screenshot smash_after_blast
+screenshot smash_moment
+# KDR-146 (волна 2): обломки ЛЕТЯТ (ModelDestructEffect, sub_4EE760/sub_4EF230;
+# дерево/металл/камень) и осколки стекла (GlassDestruct, sub_4D0C30). Земли у них
+# НЕТ (как в оригинале): Accel 0,0,-3..-8 за ~1 с уносит куски под пол, дальше они
+# живут невидимо до LifeTime слоя (10/7/12 с у model_destruct, 3.5 с у стекла) --
+# разлёт снимаем на +40 тиков (~0.6 с), затем до 900 тиков: всё исчезло в полёте.
+wait 40 ticks
+screenshot debris_in_flight
+wait 860 ticks
+screenshot debris_gone
 dump trace tail 8
 dump objects

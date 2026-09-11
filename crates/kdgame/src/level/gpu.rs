@@ -589,6 +589,12 @@ pub struct ScatteredItemDraw {
     pub kind: String,
     pub position: [f32; 3],
     pub rotation_degrees: f32,
+    /// ⭐ KDR-146: наклон летящего обломка вокруг мировой Y (тангаж) и мировой X (крен),
+    /// градусы — как [`Self::rotation_degrees`]. Лежащие предметы несут нули и рисуются
+    /// прежней матрицей `T·Rz·S`; обломок в полёте кувыркается по всем трём осям
+    /// (`T·Rz·Ry·Rx·S`, [`super::skin_pass::SkinPass::set_scattered_items`]).
+    pub tilt_y_degrees: f32,
+    pub tilt_x_degrees: f32,
     pub scale: f32,
 }
 
@@ -5537,6 +5543,7 @@ mod tests {
                     .iter()
                     .map(|value| (*value).to_owned())
                     .collect(),
+                param_keys: Vec::new(),
             },
             [0.0; 3],
             [0.0; 3],

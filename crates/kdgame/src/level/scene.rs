@@ -9,8 +9,9 @@ use super::effects;
 use super::gpu::{
     camera_clearance_geometry, draw_raw_triangles, gameplay_trace_geometry, vision_trace_geometry,
     CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
-    GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial, PlacedCharacterInstance,
-    PlacedParticles, PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
+    GpuVertex, GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial,
+    PlacedCharacterInstance, PlacedParticles, PreparedDraw, PreparedLevel, ShadowMaterial,
+    StageInput, StageTextureInput,
 };
 use super::grid_pass::GridOverlayLayers;
 use super::halo::{HaloCollection, HaloInstance};
@@ -1164,11 +1165,24 @@ pub struct GameScene {
     object_draws: BTreeMap<usize, Vec<usize>>,
     /// ⭐ KDR-145: обломки разрушенных объектов уровня — скины
     /// `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН], все пятнадцать в
-    /// поставке), рассыпанные вокруг центра AABB части. Рисуются тем же конвейером, что
-    /// дроп с трупа ([`Self::scattered_item_frame`]); полёт обломков (MinVelFactor/
-    /// MaxVelFactor/Accel слоя `ModelDestructEffect`, [ДИЗ] ctor `sub_4D0430`/`sub_4A0790`)
-    /// — волна 2, сейчас обломок лежит где выпал.
+    /// поставке), вылетающие из объёма части. Рисуются тем же конвейером, что дроп с трупа
+    /// ([`Self::scattered_item_frame`]); полёт — [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230`
+    /// (слои `ModelDestructEffect`), двигает [`Self::advance_destruction`] в [`Self::tick`].
     debris: Vec<Debris>,
+    /// ⭐ KDR-146: ОСКОЛКИ стекла — треугольники меша разрушенного объекта ([ДИЗ] ctor
+    /// `sub_4D0430` + тик `sub_4D1570`, слой `GlassDestruct` системы `wood_destruct`).
+    /// Геометрия каждого живёт отдельным дроу в [`Self::prepared`] (`shard:{obj}:{i}`),
+    /// матрица положения/вращения пушится в рендер каждый кадр
+    /// ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`], механизм
+    /// дверей KDR-97); тик — [`Self::advance_destruction`] в [`Self::tick`].
+    shards: Vec<Shard>,
+    /// ⭐ KDR-146 «исход 4»: ленивые трейсы мешей destructible-размещений —
+    /// `индекс размещения → WorldTrace` мировых треугольников его дроу. Строится по
+    /// первому запросу пули ([`Self::destructible_mesh_hit`]) из
+    /// [`super::gpu::draw_raw_triangles`] с модельной матрицей дроу; уже разрушенные имена
+    /// не запрашиваются (гейт в вызывающем), поэтому кэш не инвалидируется никогда —
+    /// геометрия объекта статична.
+    object_traces: BTreeMap<usize, WorldTrace>,
     /// M7.2: `Scripts/Logic/alignment.txt` -- who counts as an enemy of whom, by SUBTEAM
     /// ([`PopulationPlacement::subteam`]). This is what the AI's target search asks; without it a
     /// computer side has no notion of an enemy at all. Empty when the file would not load, which
@@ -5117,6 +5131,8 @@ impl GameScene {
             anim_parts,
             object_draws,
             debris: Vec::new(),
+            shards: Vec::new(),
+            object_traces: BTreeMap::new(),
             level_objects: objects::LevelObjects::from_document(&document),
             alignment: alignment_graph,
             panic_table,
@@ -6156,12 +6172,15 @@ impl GameScene {
                     ground.position[2] + SCATTERED_GROUND_LIFT,
                 ],
                 rotation_degrees: look.rotation_degrees,
+                tilt_y_degrees: 0.0,
+                tilt_x_degrees: 0.0,
                 scale: look.scale,
             });
         }
-        // 6. ⭐ KDR-145: обломки разрушенных объектов — тот же конвейер, те же случайные
-        // угол/масштаб (брошены при разрушении) и тот же подъём над землёй; виды кэшируются
-        // в `scattered_kinds` рядом с видами дропа.
+        // 6. ⭐ KDR-145/146: обломки разрушенных объектов — тот же конвейер видов, но
+        // летящий обломок отдаёт ТЕКУЩУЮ точку и полный поворот Rz·Ry·Rx
+        // ([`Debris::angles`], тик [`Self::advance_destruction`] ≙ sub_4EF230); подъёма
+        // «пол + 0.1» у летящего обломка нет — z у него свой, из полёта.
         for debris in &self.debris {
             if !self.scattered_kinds.contains_key(&debris.skin) {
                 let kind = resolve_scattered_kind(&self.assets, &debris.skin);
@@ -6185,12 +6204,10 @@ impl GameScene {
             }
             items.push(super::gpu::ScatteredItemDraw {
                 kind: kind.key.clone(),
-                position: [
-                    debris.position[0],
-                    debris.position[1],
-                    debris.position[2] + SCATTERED_GROUND_LIFT,
-                ],
-                rotation_degrees: debris.rotation_degrees,
+                position: debris.position,
+                rotation_degrees: debris.angles[0],
+                tilt_y_degrees: debris.angles[1],
+                tilt_x_degrees: debris.angles[2],
                 scale: debris.scale,
             });
         }
@@ -21014,6 +21031,38 @@ impl GameScene {
             (bullet, None)
         };
 
+        // ⭐ KDR-146 «исход 4»: трасса от дула к цели ловит меш целого destructible-объекта
+        // ДО тела ([ДИЗ] исход трассы «4 = именованный объект»): СТЕКЛО ломается
+        // ([`Self::destroy_object`], точка пересечения — точка удара для разлёта), урон
+        // телу НЕ наносится, пуля израсходована (прилёт БЕЗ цели — тот же вид записи, что
+        // у точки прилёта; разрушенное имя в AABB-поиск прилёта больше не попадает).
+        // Линия огня НЕ различает исход 4 (расхождение — `KNOWN_DIVERGENCES.md`): прицел
+        // сквозь стекло разрешён, перехват — только у летящей пули.
+        let aim_point = [aim.x, aim.y, aim.z];
+        if let Some((name, point)) = self.destructible_mesh_hit(muzzle.into(), aim_point) {
+            eprintln!(
+                "kdr level {}: bullet {shooter_index} -> {target_index} caught by object \
+                 {name:?} (исход 4) at [{:.1}, {:.1}, {:.1}] -- тело без урона, пуля израсходована",
+                self.level_name, point[0], point[1], point[2],
+            );
+            self.destroy_object(&name, "bullet", Some(point));
+            shot.activity.push_bullet(shoot_activity::PendingHit {
+                arrive_at: clock,
+                target: None,
+                point,
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    accuracy_percent: bullet.accuracy_percent,
+                    distance: bullet.distance,
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            });
+            return;
+        }
+
         shot.activity.push_bullet(shoot_activity::PendingHit {
             arrive_at: clock,
             target: stray_target.or(Some(target_index)),
@@ -21066,6 +21115,32 @@ impl GameScene {
              entity: sub_5B71F0's descriptor names the shooter)",
             self.level_name, point[0], point[1], point[2],
         );
+        // ⭐ KDR-146 «исход 4»: тот же перехват мешем, что и у выстрела по телу — сегмент
+        // дуло → точка прицела, ближайший целый destructible ДО точки. Пуля израсходована
+        // стеклом: прилёт переносится в ТОЧКУ ПЕРЕСЕЧЕНИЯ (за стекло она уже не летит).
+        if let Some((name, hit_point)) = self.destructible_mesh_hit(muzzle, point) {
+            eprintln!(
+                "kdr level {}: bullet {shooter_index} -> point caught by object {name:?} \
+                 (исход 4) at [{:.1}, {:.1}, {:.1}]",
+                self.level_name, hit_point[0], hit_point[1], hit_point[2],
+            );
+            self.destroy_object(&name, "bullet", Some(hit_point));
+            shot.activity.push_bullet(shoot_activity::PendingHit {
+                arrive_at: clock,
+                target: None,
+                point: hit_point,
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    accuracy_percent: 0,
+                    distance: 0.0,
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            });
+            return;
+        }
         shot.activity.push_bullet(shoot_activity::PendingHit {
             arrive_at: clock,
             target: None,
@@ -21108,13 +21183,14 @@ impl GameScene {
         // ⭐ KDR-145: кроме похода по списку, прилёт БЕЗ цели пробивает разрушаемые объекты —
         // «radius <= 0» ветка `sub_430BD0`: у оригинала трассировка видит меши объектов
         // (исход трассы «4» = именованный объект) и ломает их БЕЗУСЛОВНО, без проверки
-        // прочности. У порта `WorldTrace` построен только из general/basis (расхождение
-        // записано — scene.rs, трассировка по мешу), поэтому объект ищется габаритом
+        // прочности. ⭐ KDR-146: у порта есть и СООТВЕТСТВУЮЩИЙ ПЕРЕХВАТ В ПОЛЁТЕ
+        // ([`Self::fire_one_bullet`]/[`Self::fire_one_bullet_at_point`] →
+        // [`Self::destructible_mesh_hit`], «исход 4»), так что сюда пуля доходит, только
+        // если объектный меш её не поймал; объект ищется габаритом
         // ([`objects::LevelObject::box_aabb`]) вокруг точки прилёта: точка внутри или на
         // границе AABB первой разрушаемой ещё целой записи (неравенство включительное) —
-        // разрушить. Это НЕ трассировка по
-        // мешу: пуля, летящая сквозь стекло к телу, по-прежнему долетит (тело её съест
-        // раньше); объект ловит только прилёт мимо всего живого.
+        // разрушить. Линия огня исход 4 по-прежнему НЕ различает (расхождение —
+        // `KNOWN_DIVERGENCES.md`).
         if hit.target.is_none() {
             let point = hit.point;
             let victim = self
@@ -21129,7 +21205,7 @@ impl GameScene {
                 })
                 .map(|object| object.name.clone());
             if let Some(name) = victim {
-                self.destroy_object(&name, "bullet");
+                self.destroy_object(&name, "bullet", Some(point));
             }
             return;
         }
@@ -21469,6 +21545,28 @@ impl GameScene {
     /// пришлось бы воспроизводить весь путь наведения, а он к делу не относится.
     pub fn debug_fire_between(&mut self, shooter: usize, target: usize) -> bool {
         self.fire_between(shooter, target)
+    }
+
+    /// ⭐ KDR-146 test/capture seam: выстрел В ТОЧКУ ([`Self::shoot_at_point`] ≙
+    /// `sub_5B71F0`) — «исход 4» (пуля ловится мешом объекта) проверяется именно на нём:
+    /// точка за стеклом, тело не нужно.
+    pub fn debug_shoot_at_point(&mut self, shooter: usize, aim: [f32; 3]) -> bool {
+        self.shoot_at_point(shooter, aim)
+    }
+
+    /// ⭐ KDR-146 test seam: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта
+    /// осколков/обломков ([`Self::advance_destruction`] ≙ `sub_4D1570`/`sub_4EF230`) — то,
+    /// что [`Self::tick`] делает каждый кадр, для тестов без окна.
+    pub fn debug_advance_destruction(&mut self, dt: f32) {
+        self.clock_seconds += dt;
+        self.advance_destruction(dt);
+    }
+
+    /// ⭐ KDR-146 test seam: сколько осколков стекла живо и их кадровые матрицы —
+    /// движение меряется по трансляции матрицы (сама геометрия — в дроу слепка).
+    #[must_use]
+    pub fn debug_shard_pushes(&self) -> Vec<(usize, [f32; 16])> {
+        self.shard_pushes()
     }
 
     /// P1-18 test/capture seam: what the pull running right now is aimed at.
@@ -22366,32 +22464,46 @@ impl GameScene {
     ///    [`Self::level_objects`] ПОРЯДКОВО — обе стороны строятся из одного
     ///    `document.object_placements` в одном порядке) и [`Self::gpu`]`= None`: следующая сборка
     ///    уровня берёт слепок уже без геометрии — тот же механизм, что у скриптового
-    ///    спавна. Трассы (пуля/камера/видимость) построены на загрузке и геометрию объекта
-    ///    не читают вовсе (объектные меши в них не входили и до этого — `scene.rs`
-    ///    KDR-123-расхождение про трассировку по мешу), так что отдельной чистки не нужно.
+    ///    спавна. Трассы (камера/видимость) построены на загрузке и геометрию объекта
+    ///    не читают; пуля с KDR-146 ходит по [`Self::object_traces`] — лениво, и для
+    ///    разрушенного имени не строится вовсе, так что отдельной чистки не нужно.
     /// 3. **Освободить гексы** — [`doors::Doors::force_open`] по имени, если объект в
     ///    реестре [`doors::DoorCells`] (вся разрушаемая мебель там — «дверь» глазами
     ///    движка), и [`Self::grid_overlay_dirty`]. Это тот же вызов, что и у взрыва дверей.
     /// 4. **Звук + визуал** — по материалу (`crushtype` ↔ материал оригинала `obj+88`:
-    ///    Glass→1, Metal→2, Wood→3, Stone→4):
+    ///    Glass→1, Metal→2, Wood→3, Stone→4), гейты — [ДИЗ] switch материала в `sub_4A03B0`,
+    ///    чей `default` НЕ порождает ни осколков, ни обломков, ни спрайтов, ни звука:
     ///    * **стекло** идёт веткой системы `"wood_destruct"` ([ДАН] строки `glass_destruct`
     ///      в бинаре нет — «разбивание деревянных ящиков» с одним слоем `GlassDestruct`):
-    ///      звук — файл её слоя ([ДАН] `crush/glass_crash_04`), не хардкод; сами осколки
-    ///      (треугольники меша, `sub_4D0430`) — волна 2;
-    ///    * **дерево/металл/камень/взрыв** — система `"model_destruct"`: спрайтовые слои
-    ///      через [`effects::EffectManager::play_destruct`] (набор `sub_4A0790`), звук —
+    ///      звук — файл её слоя ([ДАН] `crush/glass_crash_04`); осколки — треугольники меша
+    ///      ([`Self::spawn_glass_shards`] ≙ `sub_4D0430`), летят и исчезают по `LifeTime`
+    ///      ([`Self::advance_destruction`] ≙ тик `sub_4D1570`);
+    ///    * **дерево/металл/камень** — система `"model_destruct"`: спрайтовые слои через
+    ///      [`effects::EffectManager::play_destruct`] (набор `sub_4A0790`), звук —
     ///      файл первого слоя с непустым `Sound File` ([ДАН] `crush/wood_crash_01`);
-    ///      обломки-СКИНЫ — пять штук `{материал}_{1..5}.skin`, рассыпанные вокруг центра
-    ///      AABB в пределах половины `box_size` по x/y, на земле, со случайными поворотом
-    ///      и масштабом «как у лежащих предметов» ([`Debris`], рисуются
-    ///      [`Self::scattered_item_frame`]); у `blast` материала-скина нет — только спрайты
-    ///      и звук. `ModelDestructEffect` (сами летящие обломки) портом не рисуется — волна 2.
+    ///      обломки-СКИНЫ `{материал}_{1..5}.skin` вылетают из объёма части и летят до
+    ///      `LifeTime` слоя `ModelDestructEffect` ([`Self::spawn_debris_flight`] ≙
+    ///      `sub_4EE760`/`sub_4EF230`), рисуются [`Self::scattered_item_frame`];
+    ///    * **взрыв (`blast`)** — материал НЕ определяется (switch оригинала default):
+    ///      НЕТ ни осколков, ни обломков, ни спрайтов, ни звука таблицы — ТОЛЬКО
+    ///      дополнительный эффект `hit_medium_g_explosion` в центре AABB (хвост
+    ///      `sub_4A03B0`: `obj+96 == 1` → `sub_49CE60`, маршрут Ground как у детонации
+    ///      гранаты).
     ///
     /// Если звукового слоя в таблице нет — молча без звука (как у порта принято); если
     /// у записи нет `box_size`, центр всё равно берётся из переноса размещения —
     /// [ДАН] все destructible-записи корпуса `box_size` несут (h_house 89/89,
     /// china_town 85/85), fallback по гексам [`doors::DoorCells`] не нужен.
-    fn destroy_object(&mut self, name: &str, cause: &str) -> Option<[f32; 3]> {
+    ///
+    /// `hitpoint` — точка удара, откуда дует разлёт (`dir = normalize(центр − hitpoint)`):
+    /// взрыв даёт [`explosion::Blast::point`], пуля — точку прилёта/пересечения с мешем,
+    /// скрипт — `None` (тогда разлёт вертикальный, dir = `0,0,1`).
+    fn destroy_object(
+        &mut self,
+        name: &str,
+        cause: &str,
+        hitpoint: Option<[f32; 3]>,
+    ) -> Option<[f32; 3]> {
         // (1) Фильтр фазы 2 + взведение флага. Одноразовость — здесь. Индекс записи
         // нужен ниже: `sub_4368E0` прячет ви-узел именно НАЙДЕННОЙ сущности, а не всех
         // одноимённых — дубликат имени (edoor×2 на h_house) остаётся стоять.
@@ -22399,7 +22511,14 @@ impl GameScene {
         let object = self.level_objects.get(placement)?;
         let crush = object.crush_type;
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
-        let box_size = object.box_size;
+        let aabb = object.box_aabb();
+        // (2а) ⭐ KDR-146: стекло — собрать мировые треугольники ДО скрытия дроу и нарезать
+        // осколки (sub_4D0430); их дроу добавляются к слепку уровня.
+        let shards_spawned = if crush == objects::CrushType::Glass {
+            self.spawn_glass_shards(placement, name, hitpoint)
+        } else {
+            0
+        };
         // (2) Скрыть меш: опустошить геометрию дроу разрушенной записи в слепке.
         let draw_indices: Vec<usize> = self
             .object_draws
@@ -22431,7 +22550,8 @@ impl GameScene {
             }
         }
         // (4а) Звук: файл из данных, не хардкод. Стекло — слой GlassDestruct системы
-        // wood_destruct, остальное — первый звучащий слой model_destruct.
+        // wood_destruct, дерево/металл/камень — первый звучащий слой model_destruct,
+        // blast — switch оригинала default: звука таблицы НЕТ (sub_4A03B0).
         let sound_file = match crush {
             objects::CrushType::Glass => self
                 .effect_table
@@ -22439,23 +22559,26 @@ impl GameScene {
                 .iter()
                 .find(|def| def.class == "GlassDestruct" && !def.sound.is_empty())
                 .map(|def| def.sound.clone()),
-            _ => self
-                .effect_table
-                .effects("model_destruct")
-                .iter()
-                .find(|def| !def.sound.is_empty())
-                .map(|def| def.sound.clone()),
+            objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone => {
+                self.effect_table
+                    .effects("model_destruct")
+                    .iter()
+                    .find(|def| !def.sound.is_empty())
+                    .map(|def| def.sound.clone())
+            }
+            _ => None,
         };
         if let Some(file) = sound_file {
             let variant = sound::plain_variant_path(&file);
             self.sound.emit_at(sound::GROUP_AMB_ONETIME, &variant, at);
         }
         // (4б) Спрайтовые слои model_destruct -- набор sub_4A0790, точка = центр AABB.
-        // ⭐ Ревью KDR-145: СТЕКЛО сюда не ходит -- у sub_4A03B0 материал 1 играет
-        // ТОЛЬКО wood_destruct (слой GlassDestruct, id 30; класс в порте не реализован,
-        // система нема -- потому больше ничего и нет), а искры/дым model_destruct --
-        // ветка металла/дерева/камня.
-        if crush != objects::CrushType::Glass {
+        // ⭐ KDR-146: ТОЛЬКО дерево/металл/камень. СТЕКЛО у sub_4A03B0 играет ТОЛЬКО
+        // wood_destruct (осколки выше), BLAST у switch default -- ни спрайтов, ни обломков.
+        if matches!(
+            crush,
+            objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone
+        ) {
             self.effects.play_destruct(
                 &self.effect_table,
                 "model_destruct",
@@ -22463,34 +22586,17 @@ impl GameScene {
                 self.clock_seconds,
             );
         }
-        // (4в) Обломки-скины: пять штук на материал, вокруг центра, на земле.
-        let material = match crush {
-            objects::CrushType::Wood => Some("wood"),
-            objects::CrushType::Metal => Some("metal"),
-            objects::CrushType::Stone => Some("stone"),
-            _ => None,
-        };
-        let mut debris_spawned = 0;
-        if let (Some(material), Some(size)) = (material, box_size) {
-            for piece in 1..=5 {
-                let mut position = at;
-                position[0] += (self.rng.next_f32() - 0.5) * size[0].abs();
-                position[1] += (self.rng.next_f32() - 0.5) * size[1].abs();
-                position[2] = self.ground_z_at(position);
-                self.debris.push(Debris {
-                    skin: format!("animations/skins/items/{material}_{piece}.skin"),
-                    position,
-                    rotation_degrees: self.rng.next_f32() * SCATTERED_ROTATION_DEGREES,
-                    scale: 1.0 + self.rng.next_f32(),
-                });
-                debris_spawned += 1;
-            }
+        // (4в) Обломки-скины: слои ModelDestructEffect, вылет из объёма части, полёт до
+        // LifeTime слоя (sub_4EE760/sub_4EF230).
+        let debris_spawned = self.spawn_debris_flight(crush, at, aabb, hitpoint, name);
+        // (4г) ⭐ KDR-146: blast — ТОЛЬКО доп. эффект `hit_medium_g_explosion` в центре AABB
+        // (sub_4A03B0: `obj+96 == 1` → sub_49CE60, «посадка на землю», маршрут Ground).
+        if crush == objects::CrushType::Blast {
+            self.play_explosion_effect(BLAST_EFFECT_SYSTEM, at);
         }
-        // (4г) Стекло: осколки треугольниками меша (sub_4D0430, направление =
-        // точка удара -> центр AABB) -- волна 2; сейчас стекло только исчезает.
         eprintln!(
             "kdr level {}: SMASH {name:?}: материал {crush:?}, центр {at:?}, сломал {cause}, \
-             скрыто дроу {hidden}, обломков {debris_spawned}",
+             скрыто дроу {hidden}, обломков {debris_spawned}, осколков {shards_spawned}",
             self.level_name,
         );
         // ⭐ Телеметрия headless-прогона: сценарий ждёт `wait until trace has object_smash`.
@@ -22533,7 +22639,12 @@ impl GameScene {
             .collect();
         let mut smashed = 0usize;
         for name in &names {
-            if self.destroy_object(name, "blast").is_some() {
+            // Точка удара для разлёта осколков/обломков — центр самого взрыва
+            // ([`explosion::Blast::point`]).
+            if self
+                .destroy_object(name, "blast", Some(blast.point))
+                .is_some()
+            {
                 // Ревью KDR-145: считаем ФАКТ разрушения, а не имена -- дубликат имени
                 // (обе edoor в радиусе) ломается один раз, второй вызов тихо вернёт None.
                 smashed += 1;
@@ -22545,6 +22656,508 @@ impl GameScene {
                 self.level_name, names,
             );
         }
+    }
+
+    /// ⭐ KDR-146 ≙ `sub_4D0430` — осколки СТЕКЛА: мировые треугольники меша части,
+    /// нарезанные до `MaxSquare` слоя, по осколку на треугольник. Параметры — [ДАН] слой
+    /// `GlassDestruct` системы `wood_destruct`, читаются ИМЕНОВАННО
+    /// ([`EffectDef::param_named`]): MinVelFactor/MaxVelFactor/Accel/VelDisp/MaxAngleVel/
+    /// FrictionFactor/MaxSquare/LifeTime. Пропуск слоя или любого параметра — осколков нет
+    /// («нет класса — нет слоя», как у оригинала без строки таблицы).
+    ///
+    /// Скорость осколка ([ДИЗ] хвост ctor: `v44 = MinVel + rand()·(MaxVel−MinVel)·2⁻¹⁵`,
+    /// `v56..40 = dir_k + ξ·VelDisp_k` с `ξ = 1 − rand()·6.1035e-5 ∈ (−1,1]` — случайный
+    /// ЗНАК; `vel = speed·normalize(d)`); спин — `ξ·MaxAngleVel` по каждой оси независимо.
+    ///
+    /// Рендер: НА ОДИН осколок — один дроу в слепке уровня (клон дроу-источника: та же
+    /// текстура/состояние/этаж, вершины = ЛОКАЛЬНЫЕ `vi = Pi − центроид` с исходными UV и
+    /// нормалями, `indices = [0,1,2]`, матрица `T(центроид)`), имя `shard:{obj}:{i}`;
+    /// матрицу `T(pos)·Rz·Ry·Rx` каждый кадр даёт [`Self::shard_pushes`] оверрайдом
+    /// (механизм дверей KDR-97). Кап [`SHARD_CAP`] на объект. Возврат — сколько создано.
+    fn spawn_glass_shards(
+        &mut self,
+        placement: usize,
+        name: &str,
+        hitpoint: Option<[f32; 3]>,
+    ) -> usize {
+        let Some(layer) = self
+            .effect_table
+            .effects("wood_destruct")
+            .iter()
+            .find(|def| def.class == "GlassDestruct")
+        else {
+            return 0;
+        };
+        let single = |key: &str| {
+            layer
+                .param_named(key)
+                .and_then(|values| values.first().copied())
+        };
+        let triple = |key: &str| {
+            layer
+                .param_named(key)
+                .and_then(|values| <[f32; 3]>::try_from(values).ok())
+        };
+        let (
+            Some(min_vel),
+            Some(max_vel),
+            Some(accel),
+            Some(vel_disp),
+            Some(max_angle_vel),
+            Some(friction),
+            Some(max_square),
+            Some(lifetime),
+        ) = (
+            single("MinVelFactor"),
+            single("MaxVelFactor"),
+            triple("Accel"),
+            triple("VelDisp"),
+            single("MaxAngleVel"),
+            single("FrictionFactor"),
+            single("MaxSquare"),
+            single("LifeTime"),
+        )
+        else {
+            eprintln!(
+                "kdr level {}: у слоя GlassDestruct неполные параметры -- стекло без осколков",
+                self.level_name
+            );
+            return 0;
+        };
+        // 1. Треугольники дроу размещения в МИРОВЫХ координатах (вершины дроу локальные,
+        // матрица размещения — в `PreparedDraw::model`), с UV/нормалями; за каждым — его
+        // дроу-источник: текстура осколка = материал объекта (п.7 контракта).
+        let mut collected: Vec<(ShardTriangle, usize)> = Vec::new();
+        for draw_index in self
+            .object_draws
+            .get(&placement)
+            .into_iter()
+            .flatten()
+            .copied()
+        {
+            let Some(draw) = self.prepared.draws.get(draw_index) else {
+                continue;
+            };
+            let model = glam::Mat4::from_cols_array(&draw.model);
+            let vertex = |index: u16| {
+                let vertex = &draw.vertices[index as usize];
+                (
+                    model
+                        .transform_point3(glam::Vec3::from(vertex.position))
+                        .to_array(),
+                    vertex.uv,
+                    vertex.lm_uv,
+                    vertex.normal,
+                )
+            };
+            for corners in draw.indices.chunks_exact(3) {
+                let (p0, uv0, lm0, n0) = vertex(corners[0]);
+                let (p1, uv1, lm1, n1) = vertex(corners[1]);
+                let (p2, uv2, lm2, n2) = vertex(corners[2]);
+                collected.push((
+                    ShardTriangle {
+                        position: [p0, p1, p2],
+                        uv: [uv0, uv1, uv2],
+                        lm_uv: [lm0, lm1, lm2],
+                        normal: [n0, n1, n2],
+                    },
+                    draw_index,
+                ));
+            }
+        }
+        if collected.is_empty() {
+            return 0;
+        }
+        // 2. dir по центру AABB ВСЕХ собранных вершин ([ДИЗ] sub_4D0430: sub_4B1D50).
+        let mut low = [f32::INFINITY; 3];
+        let mut high = [f32::NEG_INFINITY; 3];
+        for (triangle, _) in &collected {
+            for point in &triangle.position {
+                for axis in 0..3 {
+                    low[axis] = low[axis].min(point[axis]);
+                    high[axis] = high[axis].max(point[axis]);
+                }
+            }
+        }
+        let centre = [
+            (low[0] + high[0]) * 0.5,
+            (low[1] + high[1]) * 0.5,
+            (low[2] + high[2]) * 0.5,
+        ];
+        let dir = normalized_dir(centre, hitpoint);
+        // 3. Нарезка до MaxSquare: делить на три по двум длинным рёбрам, t ∈ [0.5, 0.75].
+        let pieces = subdivide_into_shards(collected, max_square, SHARD_CAP, &mut self.rng);
+        let max_area = pieces
+            .iter()
+            .map(|(triangle, _)| triangle.area())
+            .fold(0.0f32, f32::max);
+        // 4. Дроу-осколки: клон дроу-источника, вершины ЛОКАЛЬНЫЕ вокруг центроида.
+        let base_draw = self.prepared.draws.len();
+        let mut draws = self.prepared.draws.to_vec();
+        draws.reserve(pieces.len());
+        let mut shards = Vec::with_capacity(pieces.len());
+        for (index, (triangle, source)) in pieces.into_iter().enumerate() {
+            let centroid = [
+                (triangle.position[0][0] + triangle.position[1][0] + triangle.position[2][0]) / 3.0,
+                (triangle.position[0][1] + triangle.position[1][1] + triangle.position[2][1]) / 3.0,
+                (triangle.position[0][2] + triangle.position[1][2] + triangle.position[2][2]) / 3.0,
+            ];
+            let template = &self.prepared.draws[source];
+            draws.push(PreparedDraw {
+                name: format!("shard:{name}:{index}"),
+                vertices: triangle
+                    .position
+                    .iter()
+                    .zip(&triangle.uv)
+                    .zip(&triangle.lm_uv)
+                    .zip(&triangle.normal)
+                    .map(|(((point, uv), lm_uv), normal)| GpuVertex {
+                        position: [
+                            point[0] - centroid[0],
+                            point[1] - centroid[1],
+                            point[2] - centroid[2],
+                        ],
+                        uv: *uv,
+                        lm_uv: *lm_uv,
+                        normal: *normal,
+                    })
+                    .collect(),
+                indices: vec![0, 1, 2],
+                texture: template.texture,
+                // Перенос в центроид; кадровые T(pos)·Rz·Ry·Rx дает оверрайд.
+                model: glam::Mat4::from_translation(glam::Vec3::from(centroid)).to_cols_array(),
+                uv_scale: template.uv_scale,
+                state: template.state,
+                centroid,
+                floor: template.floor,
+                stages: template.stages.clone(),
+                folds_lightmap: template.folds_lightmap,
+                polarity: template.polarity,
+            });
+            // 5. Скорость/спин осколка ([ДИЗ] хвост sub_4D0430).
+            let jitter = [0, 1, 2].map(|axis| (1.0 - 2.0 * self.rng.next_f32()) * vel_disp[axis]);
+            let d = normalized3([dir[0] + jitter[0], dir[1] + jitter[1], dir[2] + jitter[2]]);
+            let speed = min_vel + self.rng.next_f32() * (max_vel - min_vel);
+            let spin = [0, 1, 2].map(|_| (1.0 - 2.0 * self.rng.next_f32()) * max_angle_vel);
+            shards.push(Shard {
+                draw_index: base_draw + index,
+                position: centroid,
+                vel: [d[0] * speed, d[1] * speed, d[2] * speed],
+                spin,
+                accel,
+                friction,
+                birth: self.clock_seconds,
+                lifetime,
+            });
+        }
+        let spawned = shards.len();
+        self.prepared.draws = Arc::from(draws);
+        self.shards.extend(shards);
+        eprintln!(
+            "kdr level {}: SHARDS {name}: {spawned} осколков, макс area {max_area:.4} \
+             (MaxSquare {max_square})",
+            self.level_name,
+        );
+        spawned
+    }
+
+    /// ⭐ KDR-146 ≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы
+    /// `model_destruct`: на КАЖДЫЙ слой своя волна
+    /// `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по
+    /// индексу обломка (первый цикл ctor), позиции — случайно ВНУТРИ объёма части
+    /// ([ДИЗ] `sub_4EF4A0`: центр ± половина экстента по каждой оси), скорость —
+    /// `normalize(центр − hitpoint)·ExplVelFactor + покомпонентно ±U[MinVelFactor..
+    /// MaxVelFactor]` (цикл скоростей ctor; знак z-компоненты в декомпиляте не читан —
+    /// применён ко всем трём, [ВЫВ]), спин — `U[0..MaxAngleVel]` по оси, старт-углы —
+    /// `U[0..π]` (ctor: `sub_4FAB00(π)`), срок жизни — `LifeTime` СЛОЯ (10/7/12 сек).
+    ///
+    /// ⚠️ Масштаб обломка — `1.0 + rand01()` (волна 1), НЕ формула ctor
+    /// `(rand01()·0.8 + 0.2·ScaleFactor)·(dx·dy·dz)^¼`: это масштаб скелетной модели
+    /// `bone.skel`, а скины-предметы порта уже соразмерны лежащим вещам. См.
+    /// `KNOWN_DIVERGENCES.md`. Кап [`DEBRIS_CAP`] на объект суммарно. Возврат — сколько.
+    fn spawn_debris_flight(
+        &mut self,
+        crush: objects::CrushType,
+        at: [f32; 3],
+        aabb: Option<([f32; 3], [f32; 3])>,
+        hitpoint: Option<[f32; 3]>,
+        name: &str,
+    ) -> usize {
+        let material = match crush {
+            objects::CrushType::Wood => Some("wood"),
+            objects::CrushType::Metal => Some("metal"),
+            objects::CrushType::Stone => Some("stone"),
+            _ => None,
+        };
+        let Some(material) = material else {
+            return 0;
+        };
+        let layers: Vec<&super::effect_table::EffectDef> = self
+            .effect_table
+            .effects("model_destruct")
+            .iter()
+            .filter(|def| def.class == "ModelDestructEffect")
+            .collect();
+        if layers.is_empty() {
+            return 0;
+        }
+        // Объём части — по |разностям| габарита размещения ([ДИЗ] sub_4EE760:
+        // v75 = (dx·dy·dz)^¼; sub_4EF4A0: позиции = центр ± половина экстента). Без
+        // `box_size` объёма нет — [ДАН] корпус таких destructible-записей не знает.
+        let Some((low, high)) = aabb else {
+            return 0;
+        };
+        let extents = [
+            (high[0] - low[0]).abs(),
+            (high[1] - low[1]).abs(),
+            (high[2] - low[2]).abs(),
+        ];
+        let volume_root = (extents[0] * extents[1] * extents[2]).max(0.0).powf(0.25);
+        let dir = normalized_dir(at, hitpoint);
+        let before = self.debris.len();
+        for layer in &layers {
+            let single = |key: &str| layer.param_named(key).and_then(|v| v.first().copied());
+            let triple = |key: &str| {
+                layer
+                    .param_named(key)
+                    .and_then(|v| <[f32; 3]>::try_from(v).ok())
+            };
+            let (
+                Some(min_vel),
+                Some(max_vel),
+                Some(expl_vel),
+                Some(accel),
+                Some(max_angle_vel),
+                Some(density),
+                Some(lifetime),
+            ) = (
+                single("MinVelFactor"),
+                single("MaxVelFactor"),
+                single("ExplVelFactor"),
+                triple("Accel"),
+                single("MaxAngleVel"),
+                single("Density"),
+                single("LifeTime"),
+            )
+            else {
+                continue;
+            };
+            let count = (density * volume_root) as usize + 3;
+            for piece in 0..count {
+                if self.debris.len() >= before + DEBRIS_CAP {
+                    break;
+                }
+                let position = [
+                    low[0] + self.rng.next_f32() * (high[0] - low[0]),
+                    low[1] + self.rng.next_f32() * (high[1] - low[1]),
+                    low[2] + self.rng.next_f32() * (high[2] - low[2]),
+                ];
+                // vel = dir·ExplVel + покомпонентно ±U[Min..Max]; знак — независимый.
+                let scatter = [0, 1, 2].map(|_| {
+                    let magnitude = min_vel + self.rng.next_f32() * (max_vel - min_vel);
+                    let sign = 1.0 - 2.0 * self.rng.next_f32();
+                    sign * magnitude
+                });
+                let vel = [
+                    dir[0] * expl_vel + scatter[0],
+                    dir[1] * expl_vel + scatter[1],
+                    dir[2] * expl_vel + scatter[2],
+                ];
+                let angvel = [0, 1, 2]
+                    .map(|_| self.rng.next_f32() * max_angle_vel)
+                    .map(f32::to_degrees);
+                let angles = [0, 1, 2]
+                    .map(|_| self.rng.next_f32() * std::f32::consts::PI)
+                    .map(f32::to_degrees);
+                self.debris.push(Debris {
+                    skin: format!("animations/skins/items/{}_{}.skin", material, piece % 5 + 1),
+                    position,
+                    angles,
+                    angvel,
+                    vel,
+                    accel: [accel[0], accel[1], accel[2]],
+                    scale: 1.0 + self.rng.next_f32(),
+                    birth: self.clock_seconds,
+                    lifetime,
+                });
+            }
+            if self.debris.len() >= before + DEBRIS_CAP {
+                break;
+            }
+        }
+        let spawned = self.debris.len() - before;
+        eprintln!(
+            "kdr level {}: DEBRIS {name}: {} обломков ({} слоёв ModelDestructEffect, объём^¼ \
+             {volume_root:.3})",
+            self.level_name,
+            spawned,
+            layers.len(),
+        );
+        spawned
+    }
+
+    /// ⭐ KDR-146: тик ПОЛЁТА осколков и обломков — подшаг кадра, ровно как оригинал:
+    /// * осколок ([ДИЗ] `sub_4D1570`): `vel += Accel·dt; vel −= vel·(FrictionFactor·dt)`
+    ///   (сопротивление ВОЗДУХУ — земли/столкновений НЕТ вовсе); `pos += vel·dt`;
+    ///   ориентация считается в рендере как `Rz·Ry·Rx` от `спин·T`;
+    /// * обломок ([ДИЗ] `sub_4EF230`): `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²;
+    ///   углы += спин·dt (fmod 2π)`.
+    ///
+    /// Смерть обоих — `T = clock − birth > LifeTime` слоя: оригинал УДАЛЯЕТ летящий
+    /// осколок/обломок (не оседает). Просроченные осколки прячутся нулевой матрицей дроу
+    /// (без кадровой перезаписи — рендер пересобирает уровень этим же кадром).
+    fn advance_destruction(&mut self, dt: f32) {
+        if self.shards.is_empty() && self.debris.is_empty() {
+            return;
+        }
+        let now = self.clock_seconds;
+        for shard in &mut self.shards {
+            for axis in 0..3 {
+                shard.vel[axis] += shard.accel[axis] * dt;
+                shard.vel[axis] -= shard.vel[axis] * (shard.friction * dt);
+                shard.position[axis] += shard.vel[axis] * dt;
+            }
+        }
+        for piece in &mut self.debris {
+            for axis in 0..3 {
+                piece.vel[axis] += piece.accel[axis] * dt;
+                piece.position[axis] += piece.vel[axis] * dt + 0.5 * piece.accel[axis] * dt * dt;
+                piece.angles[axis] =
+                    (piece.angles[axis] + piece.angvel[axis] * dt).rem_euclid(360.0);
+            }
+        }
+        // Смерть по LifeTime (у трёх слоёв обломков сроки разные — 10/7/12 сек).
+        self.debris
+            .retain(|piece| now - piece.birth <= piece.lifetime);
+        let expired: Vec<usize> = self
+            .shards
+            .iter()
+            .enumerate()
+            .filter(|(_, shard)| now - shard.birth > shard.lifetime)
+            .map(|(index, _)| index)
+            .collect();
+        if !expired.is_empty() {
+            let mut draws = self.prepared.draws.to_vec();
+            for index in &expired {
+                draws[self.shards[*index].draw_index].model = [0.0; 16];
+            }
+            self.prepared.draws = Arc::from(draws);
+            self.gpu = None;
+            let survivors = expired.len();
+            self.shards
+                .retain(|shard| now - shard.birth <= shard.lifetime);
+            eprintln!(
+                "kdr level {}: осколков истекло {survivors}, живо {}",
+                self.level_name,
+                self.shards.len()
+            );
+        }
+    }
+
+    /// ⭐ KDR-146: матрицы осколков этого кадра — `(индекс дроу, модель)` для
+    /// [`super::gpu::GpuLevel::set_draw_model_override`], механизм дверей KDR-97:
+    /// `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, где углы = `спин·T`, `T = clock − birth`
+    /// ([ДИЗ] `sub_4D1570`: три осевых поворота домножаются в порядке x, y, z —
+    /// итог `Rz·Ry·Rx`; углы НЕ интегрируются, fmod 2π). Кадровый список —
+    /// [`Self::render`] пушит его целиком, пересборка уровня ничего не теряет.
+    fn shard_pushes(&self) -> Vec<(usize, [f32; 16])> {
+        let now = self.clock_seconds;
+        self.shards
+            .iter()
+            .map(|shard| {
+                let t = (now - shard.birth).max(0.0);
+                let rotation = glam::Mat4::from_rotation_z(shard.spin[2] * t)
+                    * glam::Mat4::from_rotation_y(shard.spin[1] * t)
+                    * glam::Mat4::from_rotation_x(shard.spin[0] * t);
+                let model =
+                    glam::Mat4::from_translation(glam::Vec3::from(shard.position)) * rotation;
+                (shard.draw_index, model.to_cols_array())
+            })
+            .collect()
+    }
+
+    /// ⭐ KDR-146 «исход 4»: трейс меша destructible-размещения — ЛЕНИВО, по первому
+    /// запросу пули, из мировых треугольников его дроу (образец пер-объектного трейса —
+    /// дверный [`Self::vision_occluded`]/`door_vision`). Кэш не инвалидируется никогда:
+    /// геометрия объекта статична, а разрушенные имена в запрос не попадают (гейт
+    /// [`Self::destructible_mesh_hit`]).
+    fn object_mesh_trace(&mut self, placement: usize) -> &WorldTrace {
+        self.object_traces.entry(placement).or_insert_with(|| {
+            let mut triangles = Vec::new();
+            for draw_index in self
+                .object_draws
+                .get(&placement)
+                .into_iter()
+                .flatten()
+                .copied()
+            {
+                let Some(draw) = self.prepared.draws.get(draw_index) else {
+                    continue;
+                };
+                if draw.indices.is_empty() {
+                    continue;
+                }
+                let model = glam::Mat4::from_cols_array(&draw.model);
+                let position = |index: u16| {
+                    model
+                        .transform_point3(glam::Vec3::from(draw.vertices[index as usize].position))
+                        .to_array()
+                };
+                for corners in draw.indices.chunks_exact(3) {
+                    triangles.push([
+                        position(corners[0]),
+                        position(corners[1]),
+                        position(corners[2]),
+                    ]);
+                }
+            }
+            WorldTrace::build(triangles)
+        })
+    }
+
+    /// ⭐ KDR-146 «исход 4» ≙ исход трассы оригинала «4 = именованный объект»: ближайшее
+    /// пересечение отрезка `from → to` с мешом ЦЕЛОГО destructible-объекта. Отсев —
+    /// [`segment_touches_aabb`] по габариту размещения; среди зацепивших берется
+    /// БЛИЖАЙШИЙ (`t` вдоль отрезка, строго внутри). Возврат — `(имя, точка)` или `None`.
+    fn destructible_mesh_hit(
+        &mut self,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Option<(String, [f32; 3])> {
+        let candidates: Vec<(usize, String, [f32; 3], [f32; 3])> = self
+            .level_objects
+            .iter()
+            .enumerate()
+            .filter(|(_, object)| {
+                object.is_destructible() && !self.level_objects.is_destroyed(&object.name)
+            })
+            .filter_map(|(index, object)| {
+                let (low, high) = object.box_aabb()?;
+                Some((index, object.name.clone(), low, high))
+            })
+            .collect();
+        let direction = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let mut best: Option<(f32, String, [f32; 3])> = None;
+        for (index, name, low, high) in candidates {
+            if !segment_touches_aabb(from, to, low, high) {
+                continue;
+            }
+            let trace = self.object_mesh_trace(index);
+            // max_distance = 1.0: направление НЕ нормализовано, `Hit::distance` = t ∈ [0,1].
+            let Some(hit) = trace.cast(from, direction, 1.0) else {
+                continue;
+            };
+            if hit.distance >= 1.0 {
+                continue;
+            }
+            if best
+                .as_ref()
+                .is_none_or(|(closest, _, _)| hit.distance < *closest)
+            {
+                best = Some((hit.distance, name, hit.point));
+            }
+        }
+        best.map(|(_, name, point)| (name, point))
     }
 
     /// The player uses the object under the cursor — the `U` key, and the SECOND runtime door
@@ -30138,7 +30751,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// Возврат (центр AABB) игнорируется: у акта нет потребителя точки. `[ДАН]` глагол
     /// встречается 0 раз в шипнутых `.act` — кампания его не зовёт, сценарий и тесты могут.
     fn destruct(&mut self, name: &str) {
-        match self.destroy_object(name, "script") {
+        match self.destroy_object(name, "script", None) {
             Some(centre) => {
                 eprintln!(
                     "kdr level {}: destruct({name}) -- разрушен, центр {centre:?}",
@@ -32807,6 +33420,21 @@ const SCATTERED_ROTATION_DEGREES: f32 = 100.0;
 /// (`[ДИЗ 0x40F5C2]` `addss xmm0, [0x682d40]` между `call sub_40E580` и записью `+0x10`).
 const SCATTERED_GROUND_LIFT: f32 = 0.1;
 
+/// ⭐ KDR-146: кап осколков стекла на ОДИН объект — защита от мегамешей; при переполнении
+/// остаются ПЕРВЫЕ [`SHARD_CAP`] (расхождение с оригиналом, у которого капа нет, — в
+/// `KNOWN_DIVERGENCES.md`).
+const SHARD_CAP: usize = 512;
+
+/// ⭐ KDR-146: кап обломков на ОДИН объект, суммарно по трём слоям `ModelDestructEffect`
+/// (Density=50/150/50 — на крупной части оригинал выдал бы сотни; расхождение в
+/// `KNOWN_DIVERGENCES.md`).
+const DEBRIS_CAP: usize = 384;
+
+/// ⭐ KDR-146: система доп. эффекта РАЗРУШЕНИЯ blast-объекта — хвост `sub_4A03B0`
+/// (`obj+96 == 1` → `sub_49CE60`, игра «взрыв» в центре AABB). [ДАН] система есть в
+/// шипнутой `3DEffects.txt` (9 слоёв).
+const BLAST_EFFECT_SYSTEM: &str = "hit_medium_g_explosion";
+
 /// ⭐ KDR-100: случайный облик одной лежащей вещи — поворот и масштаб из её
 /// `ScatteredItem` (`+0x14`/`+0x18`, `[ДИЗ 0x40F350..0x40F632]`). Бросаются один раз на
 /// запись реестра и живут, пока запись жива.
@@ -32823,22 +33451,290 @@ struct ScatteredLook {
 const WHAT_IS_SKIN_KEY: &str = "animations/skins/items/what_is.skin";
 
 /// ⭐ KDR-145: ОБЛОМОК разрушенного объекта — тот же `ScatteredItem` оригинала
-/// (`[ДИЗ 0x40F350..0x40F632]`: позиция «пол + 0.1», случайный поворот `rand01()*100`,
-/// случайный масштаб `1.0 + rand01()`), но скин берётся не из `item_model`, а из материала
-/// объекта: `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН] — пять скинов на
-/// материал, все пятнадцать в поставке; материал оригинала `obj+88`: 2=metal, 3=wood,
-/// 4=stone). Бросается при разрушении и лежит, где выпал: полёт обломков
-/// (MinVelFactor/MaxVelFactor/Accel слоя `ModelDestructEffect`, ctor `sub_4D0430`/`sub_4A0790`)
-/// — волна 2, расхождение записано в KNOWN_DIVERGENCES.
+/// (`[ДИЗ 0x40F350..0x40F632]`: случайные поворот и масштаб `1.0 + rand01()`), но скин
+/// берётся не из `item_model`, а из материала объекта:
+/// `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН] — пять скинов на материал,
+/// все пятнадцать в поставке; материал оригинала `obj+88`: 2=metal, 3=wood, 4=stone),
+/// round-robin по индексу обломка — [ДИЗ `sub_4EE760`, первый цикл: `i % число скинов`].
+///
+/// ⭐ KDR-146 (волна 2): обломок ЛЕТИТ — слой `ModelDestructEffect` (id 41) системы
+/// `model_destruct`, [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230`:
+/// * позиция — случайно ВНУТРИ объёма части (`sub_4EF4A0`: центр ± половина экстента по
+///   каждой оси), не на земле;
+/// * скорость — `normalize(центр AABB − hitpoint)·ExplVelFactor + покомпонентно
+///   ±U[MinVelFactor..MaxVelFactor]` (ctor-цикл скоростей: смещение вдоль направления
+///   взрыва плюс случайный вектор-разброс; знак z-компоненты в декомпиляте не читан —
+///   применён к всем трём, [ВЫВ]);
+/// * спин — `U[0..MaxAngleVel]` по каждой оси (знака нет и у оригинала: три вызова
+///   `sub_4FAB00(param+24)` без смены знака), старт-углы — `U[0..π]` (ctor читает
+///   `sub_4FAB00(π)`; [ВЫВ] ТЗ «[0..2π]» заменён на бинарный);
+/// * тик — `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt (fmod 2π)`;
+/// * смерть — `T > LifeTime` СЛОЯ (у трёх слоёв 10/7/12 сек): обломок ИСЧЕЗАЕТ в полёте,
+///   земли у оригинала нет вовсе.
+///
+/// ⚠️ Масштаб — порт-сторонний `1.0 + rand01()` (волна 1), НЕ формула оригинала
+/// `sub_4EE760`: `(rand01()·0.8 + 0.2·ScaleFactor)·(dx·dy·dz)^¼` — это масштаб СКЕЛЕТНОЙ
+/// модели `bone.skel`, а порт рисует скины-предметы, уже соразмерные лежащим вещам.
+/// Расхождение записано в `KNOWN_DIVERGENCES.md`.
 #[derive(Debug, Clone, PartialEq)]
 struct Debris {
     /// Разрешаемый логический путь скина (ключ [`Self::scattered_kinds`]).
     skin: String,
-    /// Точка, где обломок лежит: z уже посажен на [`Self::ground_z_at`]; подъём
-    /// [`SCATTERED_GROUND_LIFT`] добавит кадр.
+    /// Точка, где обломок НАХОДИТСЯ: при спавне — случайно внутри объёма части, дальше —
+    /// двигается тиком ([`Self::advance_destruction`]).
     position: [f32; 3],
-    rotation_degrees: f32,
+    /// Углы, градусы: `[рысканье Z, тангаж Y, крен X]` — полный поворот
+    /// `Rz·Ry·Rx` рендерит [`super::skin_pass`].
+    angles: [f32; 3],
+    /// Угловая скорость по тем же осям, градусов/сек.
+    angvel: [f32; 3],
+    /// Линейная скорость, мировая.
+    vel: [f32; 3],
+    /// Ускорение слоя (гравитационный дрейф оригинала — `Accel=0,0,-N`).
+    accel: [f32; 3],
     scale: f32,
+    /// Часы сцены ([`Self::clock_seconds`]) в момент спавна — начало отсчёта `LifeTime`.
+    birth: f32,
+    /// Срок жизни слоя `ModelDestructEffect`, сек.
+    lifetime: f32,
+}
+
+/// ⭐ KDR-146: ОСКОЛОК стекла — один треугольник меша разрушенного объекта, нарезанный до
+/// `MaxSquare`, летящий по [ДИЗ] ctor `sub_4D0430` + тик `sub_4D1570` (система
+/// `wood_destruct`, слой класса `GlassDestruct` id 30):
+/// * вершины осколка ЛОКАЛЬНЫЕ (`vi = Pi − центроид`), центроид — точка отсчёта;
+/// * скорость — `speed·normalize(dir + ξ·VelDisp)`, `speed = MinVel + u·(MaxVel−MinVel)`,
+///   `ξ = 1 − 2·rand01 ∈ (−1,1]` — случайный ЗНАК, `dir = normalize(центр AABB собранных
+///   вершин − hitpoint)`;
+/// * спин — `ξ·MaxAngleVel` по каждой оси (независимый `ξ`);
+/// * тик — `vel += Accel·dt; vel −= vel·(FrictionFactor·dt)` (сопротивление воздуху; земли
+///   НЕТ, столкновений нет вовсе); `pos += vel·dt`; ориентация `Rz(γ)·Ry(β)·Rx(α)`, где
+///   углы = `спин·T`, `T` — время от старта (НЕ интегрируются, fmod 2π);
+/// * `T > LifeTime` — осколок УДАЛЯЕТСЯ (исчезает в полёте, не оседает).
+#[derive(Debug, Clone, PartialEq)]
+struct Shard {
+    /// Индекс дроу-осколка в [`Self::prepared`]`::draws` — добавлен при разрушении
+    /// (`shard:{объект}:{i}`), рисуется с оверрайдом матрицы каждый кадр
+    /// ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`]).
+    draw_index: usize,
+    /// Позиция осколка в мире — центроид треугольника при рождении, дальше двигает тик.
+    position: [f32; 3],
+    vel: [f32; 3],
+    /// Угловая скорость по осям `x, y, z`, рад/сек.
+    spin: [f32; 3],
+    accel: [f32; 3],
+    friction: f32,
+    /// Часы сцены в момент разрушения — `T = clock − birth`.
+    birth: f32,
+    lifetime: f32,
+}
+
+/// Треугольник меша с атрибутами для нарезки: мировые позиции, UV, lightmap-UV и нормали
+/// вершин — все интерполируются при дроблении теми же `t`, что и позиции ([ДАН] контракт
+/// `sub_4D0430`: осколок несёт текстуру исходного меша; lm_uv — порт-полнота: слепок
+/// уровня светит осколок атласом, и брать его с нулевой точки атласа значило бы
+/// засветить осколок чужим углом).
+#[derive(Debug, Clone, Copy)]
+struct ShardTriangle {
+    position: [[f32; 3]; 3],
+    uv: [[f32; 2]; 3],
+    lm_uv: [[f32; 2]; 3],
+    normal: [[f32; 3]; 3],
+}
+
+impl ShardTriangle {
+    /// `|(P1−P0)×(P2−P0)|/2` — площадь мирового треугольника.
+    fn area(&self) -> f32 {
+        let a = [
+            self.position[1][0] - self.position[0][0],
+            self.position[1][1] - self.position[0][1],
+            self.position[1][2] - self.position[0][2],
+        ];
+        let b = [
+            self.position[2][0] - self.position[0][0],
+            self.position[2][1] - self.position[0][1],
+            self.position[2][2] - self.position[0][2],
+        ];
+        let cross = [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        0.5 * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt()
+    }
+
+    /// Деление НА ТРИ: две новые точки на ДВУХ ДЛИННЕЙШИХ рёбрах (те всегда сходятся в
+    /// вершине, противолежащей короткому ребру), `t = 0.5 + rand01·0.25 ∈ [0.5, 0.75]`;
+    /// UV/нормали интерполируются теми же `t`. Порядок детей сохраняет обход: исходный
+    /// порядок треугольников + depth-first внутри каждого ([ВЫВ] порядок не важен
+    /// оригиналу — осколки случайны).
+    fn split_into_three(&self, t: f32) -> [Self; 3] {
+        let edge = |a: usize, b: usize| {
+            let length = (0..3)
+                .map(|axis| {
+                    let d = self.position[b][axis] - self.position[a][axis];
+                    d * d
+                })
+                .sum::<f32>()
+                .sqrt();
+            (length, a, b)
+        };
+        let edges = [edge(0, 1), edge(1, 2), edge(2, 0)];
+        // Короткое ребро: две длинных делят его противолежащую вершину C.
+        let shortest = edges
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(index, _)| index)
+            .expect("ровно три ребра");
+        let a = match shortest {
+            0 => 2, // короткое AB -> длинные BC, CA, общая вершина C = 2
+            1 => 0, // короткое BC -> длинные CA, AB, общая A = 0
+            _ => 1, // короткое CA -> длинные AB, BC, общая B = 1
+        };
+        let b = (a + 1) % 3;
+        let c = (a + 2) % 3;
+        // Точки на длинных рёбрах BC и CA; UV/lm_uv/нормали — теми же t.
+        let lerp = |i: usize, j: usize| {
+            (
+                [
+                    self.position[i][0] + (self.position[j][0] - self.position[i][0]) * t,
+                    self.position[i][1] + (self.position[j][1] - self.position[i][1]) * t,
+                    self.position[i][2] + (self.position[j][2] - self.position[i][2]) * t,
+                ],
+                [
+                    self.uv[i][0] + (self.uv[j][0] - self.uv[i][0]) * t,
+                    self.uv[i][1] + (self.uv[j][1] - self.uv[i][1]) * t,
+                ],
+                [
+                    self.lm_uv[i][0] + (self.lm_uv[j][0] - self.lm_uv[i][0]) * t,
+                    self.lm_uv[i][1] + (self.lm_uv[j][1] - self.lm_uv[i][1]) * t,
+                ],
+                [
+                    self.normal[i][0] + (self.normal[j][0] - self.normal[i][0]) * t,
+                    self.normal[i][1] + (self.normal[j][1] - self.normal[i][1]) * t,
+                    self.normal[i][2] + (self.normal[j][2] - self.normal[i][2]) * t,
+                ],
+            )
+        };
+        let (p, p_uv, p_lm, p_n) = lerp(b, c);
+        let (q, q_uv, q_lm, q_n) = lerp(c, a);
+        // Триангуляция: (A,B,P) + (A,P,Q) + (P,Q,C) — диагональ A–P разбивает остаток.
+        [
+            Self {
+                position: [self.position[a], self.position[b], p],
+                uv: [self.uv[a], self.uv[b], p_uv],
+                lm_uv: [self.lm_uv[a], self.lm_uv[b], p_lm],
+                normal: [self.normal[a], self.normal[b], p_n],
+            },
+            Self {
+                position: [self.position[a], p, q],
+                uv: [self.uv[a], p_uv, q_uv],
+                lm_uv: [self.lm_uv[a], p_lm, q_lm],
+                normal: [self.normal[a], p_n, q_n],
+            },
+            Self {
+                position: [p, q, self.position[c]],
+                uv: [p_uv, q_uv, self.uv[c]],
+                lm_uv: [p_lm, q_lm, self.lm_uv[c]],
+                normal: [p_n, q_n, self.normal[c]],
+            },
+        ]
+    }
+}
+
+/// Нарезка собранных треугольников до `max_square` (контракт `sub_4D0430`, п.2: пока
+/// `area > MaxSquare` — делить на три; мелкие НЕ склеиваются). `T` — груз, едущий с
+/// треугольником сквозь деления (у порта — индекс дроу-источника с текстурой осколка).
+/// `cap` — защита от мегамешей: при переполнении остаются ПЕРВЫЕ `cap` нарезанных
+/// (расхождение — в `KNOWN_DIVERGENCES.md`).
+fn subdivide_into_shards<T: Copy>(
+    input: Vec<(ShardTriangle, T)>,
+    max_square: f32,
+    cap: usize,
+    rng: &mut crate::logic::rng::Lehmer,
+) -> Vec<(ShardTriangle, T)> {
+    let mut out: Vec<(ShardTriangle, T)> = Vec::new();
+    let mut work = input;
+    while let Some((triangle, payload)) = work.pop() {
+        // NaN-площадь трактуется как «мелкий» — осколок не вечный цикл деления.
+        let area = triangle.area();
+        if !area.is_finite() || area <= max_square {
+            out.push((triangle, payload));
+            if out.len() >= cap {
+                break;
+            }
+            continue;
+        }
+        // t = 0.5 + rand01·0.25 ∈ [0.5, 0.75] — точка на каждом из двух длинных рёбер.
+        let t = 0.5 + rng.next_f32() * 0.25;
+        work.extend(triangle.split_into_three(t).map(|child| (child, payload)));
+    }
+    out.truncate(cap);
+    out
+}
+
+/// `normalize(центр − hitpoint)` — направление разлёта оригинала (`sub_4D0430`:
+/// `центр AABB − a3`; `sub_4EE760`: `центр − a6`). `hitpoint: None` (скриптовый destruct
+/// без точки удара) даёт вертикальный разлёт `0,0,1`.
+fn normalized_dir(centre: [f32; 3], hitpoint: Option<[f32; 3]>) -> [f32; 3] {
+    let from = hitpoint.unwrap_or([centre[0], centre[1], centre[2] - 1.0]);
+    let d = [
+        centre[0] - from[0],
+        centre[1] - from[1],
+        centre[2] - from[2],
+    ];
+    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if length > f32::EPSILON {
+        [d[0] / length, d[1] / length, d[2] / length]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
+}
+
+/// Единичная копия произвольного вектора; нулевой вектор остаётся нулевым
+/// (`sub_4D0430` нормализует `dir + ξ·VelDisp` — вырождение возможно только на
+/// вырожденных данных).
+fn normalized3(v: [f32; 3]) -> [f32; 3] {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if length > f32::EPSILON {
+        [v[0] / length, v[1] / length, v[2] / length]
+    } else {
+        v
+    }
+}
+
+/// Дешёвый отсев «сегмент касается AABB» — slab-тест (`t`-окно пересечения `[0,1]`,
+/// вырожденная по оси — попадание проверяется диапазоном начала). Образец —
+/// `logic::world_trace::Aabb::intersects_segment`; отдельная копия, потому что там
+/// тест приватен, а отсев нужен ДО построения ленивого трейса объекта.
+fn segment_touches_aabb(from: [f32; 3], to: [f32; 3], low: [f32; 3], high: [f32; 3]) -> bool {
+    let mut enter = 0.0f32;
+    let mut exit = 1.0f32;
+    for axis in 0..3 {
+        let delta = to[axis] - from[axis];
+        if delta.abs() < 1e-12 {
+            // Сегмент параллелен плоскости: ось ограничивает только если начало вне слоя.
+            if from[axis] < low[axis] || from[axis] > high[axis] {
+                return false;
+            }
+            continue;
+        }
+        let inverse = 1.0 / delta;
+        let near = (low[axis] - from[axis]) * inverse;
+        let far = (high[axis] - from[axis]) * inverse;
+        let (near, far) = if near <= far {
+            (near, far)
+        } else {
+            (far, near)
+        };
+        enter = enter.max(near);
+        exit = exit.min(far);
+        if enter > exit {
+            return false;
+        }
+    }
+    true
 }
 
 /// Скин ЛЕЖАЩЕГО предмета по его табличной записи: `item_model` — ровно то поле
@@ -37351,6 +38247,10 @@ impl GpuScene for GameScene {
         // то есть строка под этой. Порядок сохранён.
         self.sounds.tick(self.clock_seconds, &mut self.sound);
         self.effects.tick(self.clock_seconds);
+        // ⭐ KDR-146: полёт осколков стекла и обломков — [ДИЗ] тики `sub_4D1570`/`sub_4EF230`,
+        // которые у оригинала зовёт тот же кадровый `EffectManager::tick` (оба класса —
+        // эффекты менеджера, у порта геометрия живёт в слепке уровня, поэтому шаг — рядом).
+        self.advance_destruction(dt.as_secs_f32());
         // M5.5b: the one active walker, if any, advances on the same real-time `dt` the camera
         // just did.
         self.advance_active_movement(dt.as_secs_f32());
@@ -38452,6 +39352,9 @@ impl GpuScene for GameScene {
         // ⭐ KDR-97: матрицы анимируемых деталей (створок дверей) на этот кадр — снятые до
         // `&mut self.gpu` по той же причине борроу-чекера, что и спрайты выше.
         let door_part_pushes = self.door_part_pushes();
+        // ⭐ KDR-146: матрицы ЛЕТЯЩИХ осколков стекла — тот же приём «снял до заимствования
+        // gpu», тот же оверрайд-канал, что у дверей.
+        let shard_pushes = self.shard_pushes();
         // ⭐ KDR-100: модели лежащих предметов на этот кадр — до `&mut self.gpu` по той же
         // причине (построитель берёт `&mut self`: разрешение новых скинов грузит ресурсы).
         let (scattered_kinds, scattered_items) = self.scattered_item_frame();
@@ -38509,6 +39412,12 @@ impl GpuScene for GameScene {
             // пушатся КАЖДЫЙ кадр, а не по флагу: пересборка уровня роняет `GpuLevel`,
             // и следующий кадр сам восстанавливает оверрайды — как у тел выше.
             for (draw_index, model) in door_part_pushes {
+                gpu.set_draw_model_override(draw_index, model);
+            }
+            // ⭐ KDR-146: осколки стекла — тот же контракт «вызывающий кладёт, render
+            // заливает»; матрица летящего осколка меняется КАЖДЫЙ кадр, поэтому пуш
+            // ежекадровый (пересборка уровня восстанавливает их, как и дверные).
+            for (draw_index, model) in shard_pushes {
                 gpu.set_draw_model_override(draw_index, model);
             }
             // ⭐ KDR-100: модели лежащих предметов — тот же контракт «вызывающий кладёт,
@@ -56189,7 +57098,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             damage: [(1, 1000.0), (0, 0.0), (0, 0.0)],
         });
         assert!(scene.level_objects.is_destroyed(name));
-        assert_eq!(scene.destroy_object(name, "blast"), None, "уже разрушен");
+        assert_eq!(
+            scene.destroy_object(name, "blast", None),
+            None,
+            "уже разрушен"
+        );
 
         // Меш скрыт: дроу размещения опустошены в слепке, пересборка заказана.
         let placement_index = scene
@@ -56234,7 +57147,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "все рёбра гексов ящика открыты"
         );
 
-        // Обломки: пять скинов wood_1..5 лежащими предметами, на земле.
+        // Обломки: скины wood_1..5 (round-robin), стартуют ВНУТРИ объёма СВОЕЙ части и
+        // ЛЕТЯТ (KDR-146: тик sub_4EF230 двигает их, LifeTime слоёв 10/7/12 сек убирает).
+        // Реальный бросок сломал несколько частей -- каждый обломок меряется габаритом
+        // СВОЕГО источника, то есть попадает хотя бы в один из разрушенных габаритов.
+        let smashed_aabbs: Vec<([f32; 3], [f32; 3])> = scene
+            .level_objects
+            .iter()
+            .filter(|object| scene.level_objects.is_destroyed(&object.name))
+            .filter_map(objects::LevelObject::box_aabb)
+            .collect();
         let drawn = scene.debug_scattered_items();
         let kinds: BTreeSet<String> = drawn.iter().map(|item| item.kind.clone()).collect();
         for piece in 1..=5 {
@@ -56243,14 +57165,47 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
         for item in &drawn {
             if item.kind.starts_with("animations/skins/items/wood_") {
-                let hex_z = scene.ground_z_at(item.position);
                 assert!(
-                    (item.position[2] - (hex_z + 0.1)).abs() < 1e-3,
-                    "обломок на земле (+0.1): {:?} против {hex_z}",
+                    smashed_aabbs.iter().any(|(low, high)| {
+                        (0..3).all(|axis| {
+                            low[axis] <= item.position[axis] && item.position[axis] <= high[axis]
+                        })
+                    }),
+                    "обломок стартовал в объёме своей части: {:?} против {smashed_aabbs:?}",
                     item.position
                 );
             }
         }
+        assert!(
+            !scene.debris.is_empty(),
+            "взрыв в ящике сыплет обломки (слой Density=150 на мелкой части)"
+        );
+        // Полёт: один подшаг времени меняет позиции; полный срок (12 сек > LifeTime всех
+        // трёх слоёв) убирает ВСЕ обломки -- они исчезают в полёте, не оседая.
+        let before: Vec<[f32; 3]> = scene
+            .debug_scattered_items()
+            .iter()
+            .map(|item| item.position)
+            .collect();
+        scene.debug_advance_destruction(0.25);
+        let after: Vec<[f32; 3]> = scene
+            .debug_scattered_items()
+            .iter()
+            .map(|item| item.position)
+            .collect();
+        assert_ne!(before, after, "обломки летят: подшаг двигает их");
+        for step in 0..240 {
+            scene.debug_advance_destruction(0.05); // 240 * 0.05 = 12.0 сек
+            let _ = step;
+        }
+        assert!(
+            scene.debris.is_empty(),
+            "после 12 сек (LifeTime слоёв 10/7/12) обломков нет"
+        );
+        assert!(
+            scene.debug_shard_pushes().is_empty(),
+            "дерево осколков стекла не даёт"
+        );
 
         // Звук -- из данных: model_destruct несёт crush/wood_crash_01 в amb_onetime.
         let (group, variant) = scene
@@ -56296,7 +57251,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             glass.hitpoints
         );
         assert_eq!(
-            scene.destroy_object(&glass.name, "script"),
+            scene.destroy_object(&glass.name, "script", None),
             None,
             "повторный акт ничего не делает"
         );
@@ -56314,6 +57269,21 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         {
             assert!(scene.prepared.draws[draw_index].indices.is_empty());
         }
+        // ⭐ KDR-146: скриптовый destruct БЕЗ точки удара тоже даёт осколки — треугольники
+        // меша (dir = 0,0,1), каждый отдельным дроу `shard:{имя}:{i}` в слепке уровня.
+        let shards = scene.debug_shard_pushes();
+        assert!(
+            !shards.is_empty(),
+            "разбитое стекло оставило осколки-треугольники"
+        );
+        assert!(
+            scene
+                .prepared
+                .draws
+                .iter()
+                .any(|draw| draw.name.starts_with(&format!("shard:{}:", glass.name))),
+            "осколкам заведены свои дроу в слепке"
+        );
 
         // (б) Пуля: прилёт БЕЗ цели внутрь AABB ЦЕЛОГО стекла (с ненулевым
         // габаритом -- бывают и нулевые компоненты) -- разрушение безусловное.
@@ -56391,6 +57361,243 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 .count(),
             2,
             "обе поломки в трассе: {trace:?}"
+        );
+        // ⭐ KDR-146: LifeTime слоя (3.5 сек) убирает осколки В ПОЛЁТЕ — и они же двигались
+        // до того (тик sub_4D1570: sub-шаг меняет матрицы).
+        let before: Vec<[f32; 16]> = scene.debug_shard_pushes().iter().map(|(_, m)| *m).collect();
+        scene.debug_advance_destruction(0.25);
+        let after: Vec<[f32; 16]> = scene.debug_shard_pushes().iter().map(|(_, m)| *m).collect();
+        assert!(
+            !before.is_empty() && before != after,
+            "осколки летают: подшаг тика двигает их"
+        );
+        for _ in 0..80 {
+            scene.debug_advance_destruction(0.05); // 4.0 сек > LifeTime 3.5
+        }
+        assert!(
+            scene.debug_shard_pushes().is_empty(),
+            "осколки исчезают по LifeTime, не оседая"
+        );
+    }
+
+    /// ⭐ KDR-146: нарезка стекла (п.2 контракта `sub_4D0430`) — крупный треугольник
+    /// делится, пока площадь не упадёт ниже MaxSquare, мелкий живёт один; сумма площадей
+    /// детей равна площади родителя (деление не теряет и не удваивает стекло); кап
+    /// [`SHARD_CAP`] не даёт мегамешу съесть память.
+    #[test]
+    fn glass_triangles_are_cut_until_max_square_and_area_is_conserved() {
+        let mut rng = crate::logic::rng::Lehmer::new(4242);
+        let triangle = |points: [[f32; 3]; 3]| ShardTriangle {
+            position: points,
+            uv: [[0.0, 0.0]; 3],
+            lm_uv: [[0.0, 0.0]; 3],
+            normal: [[0.0, 0.0, 1.0]; 3],
+        };
+        // Мелкий: 0.5 × 0.1 = 0.025 ≤ MaxSquare 0.1 — НЕ делится.
+        let small = triangle([[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.0, 0.1, 0.0]]);
+        let kept = subdivide_into_shards(vec![(small, 7usize)], 0.1, SHARD_CAP, &mut rng);
+        assert_eq!(kept.len(), 1, "мелкий треугольник -- один осколок");
+        assert_eq!(kept[0].1, 7, "груз (дроу-источник) едет с осколком");
+
+        // Крупный: 2.0 × 2.0 / 2 = 2.0 > 0.1 — делится до MaxSquare.
+        let big = triangle([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]]);
+        let parent_area = big.area();
+        let cut = subdivide_into_shards(vec![(big, 0usize)], 0.1, SHARD_CAP, &mut rng);
+        assert!(
+            cut.len() >= 24,
+            "осколков много ( area/max_square ≈ 20 × запас на неравные деления): {}",
+            cut.len()
+        );
+        let child_area: f32 = cut.iter().map(|(piece, _)| piece.area()).sum();
+        assert!(
+            (child_area - parent_area).abs() < 1e-2,
+            "площадь сохраняется: {child_area} против {parent_area}"
+        );
+        for (piece, _) in &cut {
+            assert!(
+                piece.area() <= 0.1 + 1e-3,
+                "всякий осколок не крупнее MaxSquare+ε: {}",
+                piece.area()
+            );
+        }
+
+        // Кап: треугольник 40×40 (площадь 800 ≈ 8000 осколков) обрезается до SHARD_CAP.
+        let huge = triangle([[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [0.0, 40.0, 0.0]]);
+        let capped = subdivide_into_shards(vec![(huge, 0usize)], 0.1, SHARD_CAP, &mut rng);
+        assert_eq!(capped.len(), SHARD_CAP, "кап защищает от мегамеша");
+    }
+
+    /// ⭐ KDR-146: `blast`-объект (crushtype blast; на h_house их 22) при разрушении НЕ
+    /// даёт ни осколков, ни обломков, ни звука таблицы — ТОЛЬКО эффект
+    /// `hit_medium_g_explosion` в центре AABB (sub_4A03B0: `obj+96 == 1` → sub_49CE60).
+    #[test]
+    fn a_blast_object_plays_only_the_extra_explosion_effect() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let blast = scene
+            .level_objects
+            .iter()
+            .find(|object| {
+                object.crush_type == objects::CrushType::Blast && object.is_destructible()
+            })
+            .expect("h_house ставит blast-объекты")
+            .clone();
+        scene.destroy_object(
+            &blast.name,
+            "blast",
+            Some(blast.box_centre().unwrap_or([0.0; 3])),
+        );
+        assert!(scene.level_objects.is_destroyed(&blast.name));
+        // Виден ровно доп. взрыв (9 слоёв системы -- по живому эффекту на слой) — и
+        // ничего больше: ни model_destruct, ни wood_destruct.
+        let systems = scene.debug_effect_systems();
+        assert!(
+            systems.contains(&"hit_medium_g_explosion"),
+            "доп. эффект взрыва сыгран: {systems:?}"
+        );
+        assert!(
+            systems
+                .iter()
+                .all(|system| *system == "hit_medium_g_explosion"),
+            "никаких спрайтов model_destruct: {systems:?}"
+        );
+        assert!(scene.debris.is_empty(), "blast не даёт обломков-скинов");
+        assert!(
+            scene.debug_shard_pushes().is_empty(),
+            "blast не даёт осколков"
+        );
+        // И звука таблицы нет: system_sound у model_destruct есть, но разрушение blast
+        // его не звало -- проверяется тем, что модель_деструкт вообще не игралась бы для
+        // взрыва: у blast ветка звука отсутствует (switch default sub_4A03B0).
+    }
+
+    /// ⭐ KDR-146 «исход 4»: пуля видит меш объекта. Выстрел В ТОЧКУ сквозь целое стекло:
+    /// стекло разрушается точкой ПЕРЕСЕЧЕНИЯ (не прицела), прилёт за стекло не летит —
+    /// разрушено ровно одно, и это стекло.
+    #[test]
+    fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
+        let Some(mut scene) = real_level("china_town") else {
+            return;
+        };
+        // Стекло с полным габаритом и СВОИМИ дроу: по чему трассировать, то и ловить.
+        // Габарит кандидата не должен пересекаться с ЧУЖИМ destructible-габаритом —
+        // иначе прилёт пули в точку пересечения поймает и соседа, а проверка требует
+        // ровно одно разрушение.
+        let glass = scene
+            .level_objects
+            .iter()
+            .enumerate()
+            .find(|(_, object)| {
+                object.crush_type == objects::CrushType::Glass
+                    && object.is_destructible()
+                    && !scene.level_objects.is_destroyed(&object.name)
+                    && object
+                        .box_size
+                        .is_some_and(|size| size.iter().all(|axis| axis.abs() > 0.2))
+                    && object.box_aabb().is_some_and(|own| {
+                        scene.level_objects.iter().all(|other| {
+                            other.name == object.name
+                                || !other.is_destructible()
+                                || scene.level_objects.is_destroyed(&other.name)
+                                || !other.box_aabb().is_some_and(|(low, high)| {
+                                    // Пересечение AABB по всем осям; касающиеся коробки
+                                    // (общая грань, зазор < 1e-3) тоже считаются — прилёт
+                                    // пули в точку на грани ловит соседа включительно.
+                                    (0..3).all(|axis| {
+                                        low[axis] - 1e-3 < own.1[axis]
+                                            && own.0[axis] < high[axis] + 1e-3
+                                    })
+                                })
+                        })
+                    })
+            })
+            .map(|(index, object)| (index, object.clone()))
+            .expect("china_town ставит уединённое стекло");
+        let draws: Vec<usize> = scene
+            .object_draws
+            .get(&glass.0)
+            .cloned()
+            .unwrap_or_default();
+        assert!(!draws.is_empty(), "у стекла есть свои дроу");
+        let centre = glass.1.box_centre().expect("box_size есть");
+        // Стрелок: игрок с оружием и ходами, в 2 гексах от стекла.
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let (gx, gy) = crate::logic::hex::world_to_hex_coords(centre[0], centre[1]);
+        let (gx, gy) = (gx.max(0) as usize, gy.max(0) as usize);
+        let near = (0..crate::logic::grid::EDGES)
+            .filter_map(|dir| grid.neighbour(gx, gy, dir))
+            .find(|&hex| scene.debug_occupant_of_hex(hex).is_none())
+            .or_else(|| grid.neighbour(gx, gy, 0))
+            .expect("у стекла есть соседний гекс");
+        let shooter = scene
+            .bodies()
+            .map(|(number, _)| number)
+            .next()
+            .expect("china_town расставляет тела — любой годится в стрелки");
+        assert!(
+            scene.debug_teleport_body(shooter, near),
+            "телепорт к стеклу"
+        );
+        {
+            let body = scene.body_mut(shooter);
+            body.current_mp = Some(50);
+            body.fire_mode = crate::logic::accuracy::FireMode::Aimed;
+        }
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(shooter).inventory.slot_count())
+            .start;
+        scene.body_mut(shooter).inventory.place(
+            hands,
+            carried::Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: Some("standart_shell".to_owned()),
+                rounds: Some(10),
+            },
+        );
+        // Точка ЗА стеклом: центр + направление «от стрелка через центр», 1.2 юнита дальше.
+        let shooter_pos = scene
+            .debug_body_world_position(shooter)
+            .expect("тело на месте");
+        let forward = normalized_dir(centre, Some(shooter_pos));
+        let aim = [
+            centre[0] + forward[0] * 1.2,
+            centre[1] + forward[1] * 1.2,
+            centre[2] + forward[2] * 1.2,
+        ];
+        // Разрушение ИМЕННОЕ (одно имя — один флаг), счёт по УНИКАЛЬНЫМ именам: у
+        // china_town есть дубликаты записей (light03×2) с общим флагом.
+        let destroyed_before: usize = scene
+            .level_objects
+            .iter()
+            .filter(|object| scene.level_objects.is_destroyed(&object.name))
+            .map(|object| object.name.clone())
+            .collect::<BTreeSet<_>>()
+            .len();
+        assert!(
+            scene.debug_shoot_at_point(shooter, aim),
+            "выстрел в точку состоялся (линия огня чиста)"
+        );
+        scene.debug_finish_shot();
+        assert!(
+            scene.level_objects.is_destroyed(&glass.1.name),
+            "стекло разрушено пулей «исходом 4»"
+        );
+        let destroyed_names: BTreeSet<String> = scene
+            .level_objects
+            .iter()
+            .filter(|object| scene.level_objects.is_destroyed(&object.name))
+            .map(|object| object.name.clone())
+            .collect();
+        assert_eq!(
+            destroyed_names.len(),
+            destroyed_before + 1,
+            "ровно одно разрушение (разрушено: {destroyed_names:?}): прилёт в точку \
+             пересечения больше ничего не сломал"
+        );
+        assert!(
+            !scene.debug_shard_pushes().is_empty(),
+            "разбитое пулей стекло оставило осколки"
         );
     }
 

@@ -44,6 +44,17 @@ pub struct EffectDef {
     /// shot at the point it was created at).
     pub sound_moves: bool,
     pub params: Vec<String>,
+    /// ⭐ KDR-146: имена параметров, параллельно [`Self::params`] — префикс `Key=` каждой
+    /// ячейки, пустая строка у флага без `=` (`constmark`). Позиционное чтение
+    /// ([`Self::param`]) не тронуто; именованное — [`Self::param_named`] — живёт рядом.
+    ///
+    /// ⚠️ Это НЕ отказ от «параметры позиционны» (заголовок модуля): конструкторы оригинала
+    /// читают блок параметров по СМЕЩЕНИЯМ, и парсер обязан держать порядок. Имена нужны
+    /// только читателю данных — система `wood_destruct` (`GlassDestruct`, KDR-146) несёт
+    /// восемь именованных чисел, и разбирать их позиционными индексами значило бы
+    /// дублировать их список с [ДАН]-комментарием. У шипнутой таблицы имена уникальны
+    /// внутри своей строки, поэтому «найти по имени» здесь однозначно.
+    pub param_keys: Vec<String>,
 }
 
 impl EffectDef {
@@ -51,6 +62,23 @@ impl EffectDef {
     #[must_use]
     pub fn param(&self, index: usize) -> Option<f32> {
         self.params.get(index)?.parse::<f32>().ok()
+    }
+
+    /// ⭐ KDR-146: значения именованного параметра — ячейка `Key=v[,v2,v3]`, разбитая по
+    /// запятым (`Accel=0, 0, -8` → `[0.0, 0.0, -8.0]`; пробелы после запятой шипнутая
+    /// таблица ставит). `None` — параметра с этим именем в строке нет или его значения не
+    /// читаются числами; одиночное число вернётся списком из одного.
+    #[must_use]
+    pub fn param_named(&self, name: &str) -> Option<Vec<f32>> {
+        let raw = self
+            .param_keys
+            .iter()
+            .zip(&self.params)
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)?;
+        raw.split(',')
+            .map(|part| part.trim().parse::<f32>().ok())
+            .collect()
     }
 }
 
@@ -97,13 +125,18 @@ impl EffectTable {
                 .get(MATERIAL_COLUMN)
                 .map_or("", |cell| cell.trim())
                 .to_owned();
-            let params = columns
-                .iter()
-                .skip(FIRST_PARAM_COLUMN)
-                .map(|cell| strip_param_name(cell.trim()))
-                .take_while(|value| !value.is_empty())
-                .map(str::to_owned)
-                .collect();
+            // ⭐ KDR-146: значения и имена снимаются одним проходом, чтобы оба списка были
+            // параллельны и обрывались на ТОЙ ЖЕ ячейке, что и раньше (первая пустая).
+            let mut cells: Vec<(String, String)> = Vec::new();
+            for cell in columns.iter().skip(FIRST_PARAM_COLUMN) {
+                let value = strip_param_name(cell.trim());
+                if value.is_empty() {
+                    break;
+                }
+                cells.push((param_name(cell.trim()).to_owned(), value.to_owned()));
+            }
+            let params: Vec<String> = cells.iter().map(|(_, value)| value.clone()).collect();
+            let param_keys: Vec<String> = cells.into_iter().map(|(key, _)| key).collect();
             let sound = columns
                 .get(SOUND_COLUMN)
                 .map_or("", |cell| cell.trim())
@@ -120,6 +153,7 @@ impl EffectTable {
                 sound,
                 sound_moves,
                 params,
+                param_keys,
             });
         }
         Self { systems }
@@ -274,6 +308,14 @@ fn strip_param_name(cell: &str) -> &str {
     match cell.split_once('=') {
         Some((_, value)) => value.trim(),
         None => cell,
+    }
+}
+
+/// ⭐ KDR-146: имя `Key=`-префикса ячейки параметра; пустая строка у флага без `=`.
+fn param_name(cell: &str) -> &str {
+    match cell.split_once('=') {
+        Some((name, _)) => name.trim(),
+        None => "",
     }
 }
 
@@ -521,6 +563,85 @@ silent\tdescription\t1\n\
         let table = EffectTable::parse(truncated);
         assert_eq!(table.effects("halo_broken").len(), 1);
         assert!(table.halo_system("halo_broken").is_none());
+    }
+
+    /// ⭐ KDR-146: именованное чтение — та же строка, что и позиционное (`mark` несёт и
+    /// именованный `Radius=1.0`, и флаг `constmark` без `=`); значение с запятыми читается
+    /// списком, промах по имени — `None`, а не ноль.
+    #[test]
+    fn a_parameter_is_readable_by_name_as_a_number_list() {
+        let table = EffectTable::parse(TABLE);
+        let mark = &table.effects("mark")[0];
+        assert_eq!(mark.param_named("Radius"), Some(vec![1.0]));
+        assert_eq!(
+            mark.param_named("radius"),
+            Some(vec![1.0]),
+            "регистр свободен"
+        );
+        assert_eq!(mark.param_named("constmark"), None, "флаг не число");
+        assert_eq!(mark.param_named("Nope"), None, "нет имени -- нет значения");
+
+        // Векторный параметр: запятые внутри значения, пробелы после запятой шипнутой таблицы.
+        let smoke = &table.effects("two_part")[1];
+        assert_eq!(smoke.param_named("Accel"), Some(vec![-0.3, -0.3, 0.1]));
+        assert_eq!(smoke.param_named("Vel"), Some(vec![0.2, 0.2, 1.3]));
+        // Позиционное чтение не сломалось: порядок ячеек прежний.
+        assert_eq!(mark.param(0), Some(1.0));
+    }
+
+    /// ⭐ KDR-146: ШИПНУТАЯ таблица — восемь именованных чисел слоя `GlassDestruct` системы
+    /// `wood_destruct` (параметры осколков стекла) и три слоя `ModelDestructEffect` системы
+    /// `model_destruct` (параметры обломков) читаются по именам. Это тест данных, а не парсера:
+    /// порви таблицу — порт узнает здесь.
+    #[test]
+    fn the_shipped_destruct_layers_read_their_named_parameters() {
+        let base = std::path::PathBuf::from(
+            std::env::var_os("KDR_GAME_DIR")
+                .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+        );
+        let scripts = base.join("Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt");
+        let Ok(bytes) = std::fs::read(&scripts) else {
+            return;
+        };
+        let table = EffectTable::parse(&String::from_utf8_lossy(&bytes));
+        let glass = &table
+            .effects("wood_destruct")
+            .iter()
+            .find(|def| def.class == "GlassDestruct")
+            .expect("wood_destruct несёт слой GlassDestruct");
+        assert_eq!(glass.param_named("MinVelFactor"), Some(vec![0.1]));
+        assert_eq!(glass.param_named("MaxVelFactor"), Some(vec![2.0]));
+        assert_eq!(glass.param_named("Accel"), Some(vec![0.0, 0.0, -8.0]));
+        assert_eq!(glass.param_named("VelDisp"), Some(vec![1.0, 1.0, 10.0]));
+        assert_eq!(glass.param_named("MaxAngleVel"), Some(vec![1.0]));
+        assert_eq!(glass.param_named("FrictionFactor"), Some(vec![0.0]));
+        assert_eq!(glass.param_named("MaxSquare"), Some(vec![0.1]));
+        assert_eq!(glass.param_named("LifeTime"), Some(vec![3.5]));
+
+        let model: Vec<&EffectDef> = table
+            .effects("model_destruct")
+            .iter()
+            .filter(|def| def.class == "ModelDestructEffect")
+            .collect();
+        assert_eq!(
+            model.len(),
+            3,
+            "три слоя ModelDestructEffect в шипнутой строке"
+        );
+        let layer1 = model[0];
+        assert_eq!(layer1.param_named("MinVelFactor"), Some(vec![0.5]));
+        assert_eq!(layer1.param_named("MaxVelFactor"), Some(vec![1.0]));
+        assert_eq!(layer1.param_named("ExplVelFactor"), Some(vec![1.0]));
+        assert_eq!(layer1.param_named("Accel"), Some(vec![0.0, 0.0, -3.0]));
+        assert_eq!(layer1.param_named("MaxAngleVel"), Some(vec![1.0]));
+        assert_eq!(layer1.param_named("Density"), Some(vec![50.0]));
+        assert_eq!(layer1.param_named("ScaleFactor"), Some(vec![6.0]));
+        assert_eq!(layer1.param_named("LifeTime"), Some(vec![10.0]));
+        let lifetimes: Vec<f32> = model
+            .iter()
+            .filter_map(|def| def.param_named("LifeTime").and_then(|v| v.first().copied()))
+            .collect();
+        assert_eq!(lifetimes, [10.0, 7.0, 12.0], "три слоя -- три срока жизни");
     }
 
     #[test]

@@ -761,8 +761,21 @@ impl SkinPass {
             let Some(rest) = kind.rest.as_ref() else {
                 continue;
             };
+            // ⭐ KDR-146: обломок в полёте кувыркается по всем трём осям — полный поворот
+            // `T·Rz·Ry·Rx·S`; ненулевые тангаж/крен включают его, лежащий предмет (нули)
+            // рисуется прежней матрицей `T·Rz·S`. Порядок рысканье→тангаж→крен — тот же, что
+            // у оригинальных осколков `Rz(γ)·Ry(β)·Rx(α)` ([ДИЗ sub_4D1570] — порядок
+            // домножения трёх осевых матриц в тике стекла).
+            let rotation = Mat4::from_rotation_z(item.rotation_degrees.to_radians());
+            let rotation = if item.tilt_y_degrees != 0.0 || item.tilt_x_degrees != 0.0 {
+                rotation
+                    * Mat4::from_rotation_y(item.tilt_y_degrees.to_radians())
+                    * Mat4::from_rotation_x(item.tilt_x_degrees.to_radians())
+            } else {
+                rotation
+            };
             let matrix = Mat4::from_translation(Vec3::from(item.position))
-                * Mat4::from_rotation_z(item.rotation_degrees.to_radians())
+                * rotation
                 * Mat4::from_scale(Vec3::splat(item.scale));
             let mut pieces = staging_pieces(device, &kind.mesh, "scattered item vertices");
             for (piece, local) in pieces.iter_mut().zip(rest) {

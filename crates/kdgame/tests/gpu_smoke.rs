@@ -1929,6 +1929,7 @@ fn small_flame_def() -> EffectDef {
             .iter()
             .map(|value| (*value).to_owned())
             .collect(),
+        param_keys: Vec::new(),
     }
 }
 

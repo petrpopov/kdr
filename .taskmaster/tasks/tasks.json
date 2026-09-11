@@ -3208,17 +3208,18 @@
         "title": "KDR-146: Хвост KDR-145 — осколки стекла мешем, полёт обломков, биты разрушения, трассировка пули по мешам (волна 2)",
         "description": "Волна 2 разрушаемых объектов. Разведка ГОТОВА: контракт sub_4D0430/sub_4A0790 в отчёте разведки сессии 10.09 (кеш ~/.cache/kdr-recon) + раздел KDR-145 в oracle/KNOWN_DIVERGENCES.md.",
         "details": "Что сделать (все расхождения волны 1):\n\n1. Осколки стекла ТРЕУГОЛЬНИКАМИ МЕША: sub_4D0430 (DestructObject 0x830 байт, 108 байт/осколок): меш части режется на треугольники, направление разлёта = точка удара → центр AABB (this+517..519, нормировка), физика слоя GlassDestruct из 3DEffects.txt (MinVelFactor/MaxVelFactor/Accel/VelDisp/MaxAngleVel/FrictionFactor/MaxSquare/LifeTime).\n2. Полёт обломков ModelDestructEffect (id 41, класс не реализован в particles.rs): скины {metal,wood,stone}_N.skin летят (MinVelFactor/MaxVelFactor/ExplVelFactor/Accel/MaxAngleVel/Density/ScaleFactor/LifeTime), сейчас лежат.\n3. Бит «разрушаемо взрывом» (флаг 0x100 данных уровня → DynObject+80 бит 2) — парсинг и фильтр фазы 1.\n4. Флаг obj+96==1 → доп. эффект hit_medium_g_explosion в центре AABB.\n5. Трассировка пули по мешам объектов (исход 4): пуля ловит стекло в полёте, не летит сквозь к телу.\n\nМетки: видно-глазами. M–L.",
-        "status": "pending",
+        "status": "in-progress",
         "priority": "high",
         "dependencies": [],
-        "subtasks": []
+        "subtasks": [],
+        "updatedAt": "2026-09-11T15:10:06.740Z"
       }
     ],
     "metadata": {
       "version": "1.0.0",
-      "lastModified": "2026-09-10T18:19:07.090Z",
-      "taskCount": 93,
-      "completedCount": 62,
+      "lastModified": "2026-09-11T15:10:06.740Z",
+      "taskCount": 94,
+      "completedCount": 63,
       "tags": [
         "master"
       ]
