@@ -160,160 +160,183 @@
       "name": "sub_401160",
       "size": 63,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x403b20",
       "name": "sub_403B20",
       "size": 206,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x4048d0",
       "name": "sub_4048D0",
       "size": 68,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x408270",
       "name": "sub_408270",
       "size": 26,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x40e9f0",
       "name": "sub_40E9F0",
       "size": 472,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x411da0",
       "name": "sub_411DA0",
       "size": 131,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x415200",
       "name": "sub_415200",
       "size": 39,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x44e640",
       "name": "sub_44E640",
       "size": 31,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x4548b0",
       "name": "sub_4548B0",
       "size": 94,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x45b5d0",
       "name": "sub_45B5D0",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x473d30",
       "name": "sub_473D30",
       "size": 81,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x489f90",
       "name": "sub_489F90",
       "size": 13,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x491c00",
       "name": "nullsub_1",
       "size": 1,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "native_boundary_verified_2026_09_12",
+      "expand_direct_children": false,
+      "boundary_instructions": [
+        "ret "
+      ],
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; PE disassembly of no-op/CRT/IAT thunk"
     },
     {
       "address": "0x4ab860",
       "name": "sub_4AB860",
       "size": 189,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x4b7320",
       "name": "sub_4B7320",
       "size": 164,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x4b77c0",
       "name": "sub_4B77C0",
       "size": 395,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x4fb390",
       "name": "sub_4FB390",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x50d1c0",
       "name": "sub_50D1C0",
       "size": 74,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x50de00",
       "name": "sub_50DE00",
       "size": 295,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x50f660",
       "name": "sub_50F660",
       "size": 282,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x510280",
@@ -328,96 +351,108 @@
       "name": "sub_510BE0",
       "size": 56,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x510c20",
       "name": "sub_510C20",
       "size": 40,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x511f70",
       "name": "sub_511F70",
       "size": 347,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x513af0",
       "name": "sub_513AF0",
       "size": 71,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x513b40",
       "name": "sub_513B40",
       "size": 74,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x514120",
       "name": "sub_514120",
       "size": 20,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5144d0",
       "name": "sub_5144D0",
       "size": 51,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x514900",
       "name": "sub_514900",
       "size": 101,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x515920",
       "name": "sub_515920",
       "size": 45,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x515a20",
       "name": "sub_515A20",
       "size": 12,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x515a60",
       "name": "sub_515A60",
       "size": 27,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x515c40",
       "name": "sub_515C40",
       "size": 171,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x515d00",
@@ -451,8 +486,9 @@
       "name": "sub_515EF0",
       "size": 21,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5164e0",
@@ -468,40 +504,45 @@
       "name": "sub_5164F0",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x516510",
       "name": "sub_516510",
       "size": 15,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x516550",
       "name": "sub_516550",
       "size": 53,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x516640",
       "name": "sub_516640",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x516670",
       "name": "sub_516670",
       "size": 5,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x516680",
@@ -517,16 +558,18 @@
       "name": "sub_516740",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x516a10",
       "name": "sub_516A10",
       "size": 156,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x516f50",
@@ -542,24 +585,27 @@
       "name": "sub_518C80",
       "size": 84,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x51d110",
       "name": "sub_51D110",
       "size": 717,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x51f650",
       "name": "sub_51F650",
       "size": 27,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x51f670",
@@ -575,120 +621,135 @@
       "name": "sub_51F950",
       "size": 34,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x51fcc0",
       "name": "sub_51FCC0",
       "size": 50,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5205f0",
       "name": "sub_5205F0",
       "size": 62,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x520630",
       "name": "sub_520630",
       "size": 109,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5206f0",
       "name": "sub_5206F0",
       "size": 42,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x520720",
       "name": "sub_520720",
       "size": 38,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5230e0",
       "name": "sub_5230E0",
       "size": 256,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x527160",
       "name": "sub_527160",
       "size": 420,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x527720",
       "name": "sub_527720",
       "size": 59,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x527930",
       "name": "sub_527930",
       "size": 902,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x527f80",
       "name": "sub_527F80",
       "size": 391,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x528330",
       "name": "sub_528330",
       "size": 128,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x52b850",
       "name": "sub_52B850",
       "size": 56,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x52b9d0",
       "name": "sub_52B9D0",
       "size": 129,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x52e540",
       "name": "sub_52E540",
       "size": 212,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x52e700",
@@ -704,232 +765,261 @@
       "name": "sub_530FD0",
       "size": 71,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x537850",
       "name": "sub_537850",
       "size": 7,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x537860",
       "name": "sub_537860",
       "size": 7,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x537bd0",
       "name": "sub_537BD0",
       "size": 66,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x537c20",
       "name": "sub_537C20",
       "size": 33,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x537f70",
       "name": "sub_537F70",
       "size": 7,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x537f80",
       "name": "sub_537F80",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x538050",
       "name": "sub_538050",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x53bcf0",
       "name": "sub_53BCF0",
       "size": 102,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x544d00",
       "name": "sub_544D00",
       "size": 100,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x544dc0",
       "name": "sub_544DC0",
       "size": 77,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x545330",
       "name": "sub_545330",
       "size": 209,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x545510",
       "name": "sub_545510",
       "size": 34,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x545f70",
       "name": "sub_545F70",
       "size": 80,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5466c0",
       "name": "sub_5466C0",
       "size": 31,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x546900",
       "name": "sub_546900",
       "size": 58,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x546990",
       "name": "sub_546990",
       "size": 42,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x546a00",
       "name": "sub_546A00",
       "size": 98,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x547930",
       "name": "sub_547930",
       "size": 84,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x547e90",
       "name": "sub_547E90",
       "size": 77,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x54f5d0",
       "name": "sub_54F5D0",
       "size": 101,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5511d0",
       "name": "sub_5511D0",
       "size": 212,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x551490",
       "name": "sub_551490",
       "size": 155,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5517b0",
       "name": "sub_5517B0",
       "size": 155,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5518f0",
       "name": "sub_5518F0",
       "size": 155,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x551a30",
       "name": "sub_551A30",
       "size": 155,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x551db0",
       "name": "sub_551DB0",
       "size": 34,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x551de0",
       "name": "sub_551DE0",
       "size": 34,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x551ea0",
       "name": "sub_551EA0",
       "size": 34,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x552ff0",
@@ -960,56 +1050,63 @@
       "name": "sub_554350",
       "size": 33,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x554ef0",
       "name": "sub_554EF0",
       "size": 101,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x554fe0",
       "name": "sub_554FE0",
       "size": 363,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x555150",
       "name": "sub_555150",
       "size": 531,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x555370",
       "name": "sub_555370",
       "size": 65,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5556a0",
       "name": "sub_5556A0",
       "size": 20,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x556c40",
       "name": "sub_556C40",
       "size": 83,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x557040",
@@ -1032,128 +1129,144 @@
       "name": "sub_558090",
       "size": 101,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x558c60",
       "name": "sub_558C60",
       "size": 464,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x559a40",
       "name": "sub_559A40",
       "size": 12,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55a8d0",
       "name": "sub_55A8D0",
       "size": 55,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55a910",
       "name": "sub_55A910",
       "size": 21,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55c0d0",
       "name": "sub_55C0D0",
       "size": 288,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55c270",
       "name": "sub_55C270",
       "size": 103,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55c2e0",
       "name": "sub_55C2E0",
       "size": 96,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55c340",
       "name": "sub_55C340",
       "size": 174,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55caa0",
       "name": "sub_55CAA0",
       "size": 23,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55cc20",
       "name": "sub_55CC20",
       "size": 29,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55cd10",
       "name": "sub_55CD10",
       "size": 202,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55d640",
       "name": "sub_55D640",
       "size": 40,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x55d670",
       "name": "sub_55D670",
       "size": 157,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5603d0",
       "name": "sub_5603D0",
       "size": 124,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x560450",
       "name": "sub_560450",
       "size": 99,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x561140",
@@ -1169,24 +1282,27 @@
       "name": "sub_56E350",
       "size": 320,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x576700",
       "name": "sub_576700",
       "size": 148,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5961b0",
       "name": "sub_5961B0",
       "size": 155,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x596620",
@@ -1241,32 +1357,36 @@
       "name": "sub_5977D0",
       "size": 475,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x597ba0",
       "name": "sub_597BA0",
       "size": 99,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x597c10",
       "name": "sub_597C10",
       "size": 99,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x597c80",
       "name": "sub_597C80",
       "size": 106,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x598550",
@@ -1417,16 +1537,18 @@
       "name": "sub_59A0E0",
       "size": 126,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x59a160",
       "name": "sub_59A160",
       "size": 280,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x59a520",
@@ -1577,24 +1699,27 @@
       "name": "sub_59C750",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x59c760",
       "name": "sub_59C760",
       "size": 402,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x59c9d0",
       "name": "sub_59C9D0",
       "size": 44,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x59cce0",
@@ -1661,8 +1786,9 @@
       "name": "sub_59F2A0",
       "size": 439,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x59f910",
@@ -1677,16 +1803,18 @@
       "name": "sub_59FAD0",
       "size": 43,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x59fd00",
       "name": "sub_59FD00",
       "size": 969,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a00d0",
@@ -1756,32 +1884,36 @@
       "name": "sub_5A33E0",
       "size": 175,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a3490",
       "name": "sub_5A3490",
       "size": 31,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a35c0",
       "name": "sub_5A35C0",
       "size": 475,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a37a0",
       "name": "sub_5A37A0",
       "size": 714,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a4560",
@@ -1796,24 +1928,27 @@
       "name": "sub_5A4980",
       "size": 524,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a5000",
       "name": "sub_5A5000",
       "size": 555,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a5230",
       "name": "sub_5A5230",
       "size": 552,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a5730",
@@ -1909,8 +2044,9 @@
       "name": "sub_5A7B90",
       "size": 271,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a7f20",
@@ -1952,8 +2088,9 @@
       "name": "sub_5A8AE0",
       "size": 373,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5a8e80",
@@ -1995,8 +2132,9 @@
       "name": "sub_5AA900",
       "size": 373,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5aaec0",
@@ -2038,32 +2176,36 @@
       "name": "sub_5AD010",
       "size": 73,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5ad060",
       "name": "sub_5AD060",
       "size": 20,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5ad550",
       "name": "sub_5AD550",
       "size": 202,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5ad6d0",
       "name": "sub_5AD6D0",
       "size": 101,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5ad870",
@@ -2078,56 +2220,63 @@
       "name": "sub_5AE170",
       "size": 53,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5ae2e0",
       "name": "sub_5AE2E0",
       "size": 786,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5aeb10",
       "name": "sub_5AEB10",
       "size": 22,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b23e0",
       "name": "sub_5B23E0",
       "size": 4,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b30d0",
       "name": "sub_5B30D0",
       "size": 30,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b30f0",
       "name": "sub_5B30F0",
       "size": 30,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b31c0",
       "name": "sub_5B31C0",
       "size": 30,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b4310",
@@ -2143,8 +2292,9 @@
       "name": "sub_5B4450",
       "size": 59,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b4490",
@@ -2168,24 +2318,27 @@
       "name": "sub_5B47A0",
       "size": 46,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b47d0",
       "name": "sub_5B47D0",
       "size": 199,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b48a0",
       "name": "sub_5B48A0",
       "size": 163,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b4950",
@@ -2201,8 +2354,9 @@
       "name": "sub_5B4AC0",
       "size": 483,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b4cb0",
@@ -2227,8 +2381,9 @@
       "name": "sub_5B5100",
       "size": 227,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b51f0",
@@ -2253,56 +2408,63 @@
       "name": "sub_5B5280",
       "size": 91,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b5370",
       "name": "sub_5B5370",
       "size": 87,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b5400",
       "name": "sub_5B5400",
       "size": 74,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b5450",
       "name": "sub_5B5450",
       "size": 29,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b5470",
       "name": "sub_5B5470",
       "size": 45,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b54a0",
       "name": "sub_5B54A0",
       "size": 73,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b54f0",
       "name": "sub_5B54F0",
       "size": 185,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b55b0",
@@ -2327,8 +2489,9 @@
       "name": "sub_5B5740",
       "size": 127,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b57c0",
@@ -2371,24 +2534,27 @@
       "name": "sub_5B5C70",
       "size": 114,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b5cf0",
       "name": "sub_5B5CF0",
       "size": 106,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b60f0",
       "name": "sub_5B60F0",
       "size": 55,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b6130",
@@ -2431,16 +2597,18 @@
       "name": "sub_5B6960",
       "size": 301,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b6c50",
       "name": "sub_5B6C50",
       "size": 69,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b6ca0",
@@ -2456,48 +2624,54 @@
       "name": "sub_5B6D30",
       "size": 69,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b6d80",
       "name": "sub_5B6D80",
       "size": 69,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b6dd0",
       "name": "sub_5B6DD0",
       "size": 69,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b71a0",
       "name": "sub_5B71A0",
       "size": 70,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b71f0",
       "name": "sub_5B71F0",
       "size": 367,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b7360",
       "name": "sub_5B7360",
       "size": 421,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b77e0",
@@ -2522,40 +2696,45 @@
       "name": "sub_5B79E0",
       "size": 233,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b7ad0",
       "name": "sub_5B7AD0",
       "size": 224,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b7e70",
       "name": "sub_5B7E70",
       "size": 67,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b7ec0",
       "name": "sub_5B7EC0",
       "size": 74,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b7f10",
       "name": "sub_5B7F10",
       "size": 220,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b8160",
@@ -2570,16 +2749,18 @@
       "name": "sub_5B81B0",
       "size": 50,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b81f0",
       "name": "sub_5B81F0",
       "size": 58,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b8230",
@@ -2611,8 +2792,9 @@
       "name": "sub_5B8690",
       "size": 192,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5b8750",
@@ -2636,40 +2818,45 @@
       "name": "sub_5BB5D0",
       "size": 305,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5bef60",
       "name": "sub_5BEF60",
       "size": 235,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5bf7c0",
       "name": "sub_5BF7C0",
       "size": 48,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5bf9c0",
       "name": "sub_5BF9C0",
       "size": 47,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5bfa80",
       "name": "sub_5BFA80",
       "size": 496,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5bfe50",
@@ -2684,16 +2871,18 @@
       "name": "sub_5C0190",
       "size": 146,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5c03a0",
       "name": "sub_5C03A0",
       "size": 54,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5c05b0",
@@ -2724,72 +2913,99 @@
       "name": "sub_5C07E0",
       "size": 250,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5c0b00",
       "name": "sub_5C0B00",
       "size": 119,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5c0cf0",
       "name": "sub_5C0CF0",
       "size": 245,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x5c3800",
       "name": "sub_5C3800",
       "size": 15,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "body_reviewed_2026_09_12",
+      "expand_direct_children": false,
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; original function body inspected"
     },
     {
       "address": "0x63fa5a",
       "name": "??3@YAXPAX@Z",
       "size": 6,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "native_boundary_verified_2026_09_12",
+      "expand_direct_children": false,
+      "boundary_instructions": [
+        "jmp dword ptr [0x68121c]"
+      ],
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; PE disassembly of no-op/CRT/IAT thunk"
     },
     {
       "address": "0x63fa60",
       "name": "??2@YAPAXI@Z",
       "size": 6,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "native_boundary_verified_2026_09_12",
+      "expand_direct_children": false,
+      "boundary_instructions": [
+        "jmp dword ptr [0x681218]"
+      ],
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; PE disassembly of no-op/CRT/IAT thunk"
     },
     {
       "address": "0x63fa6c",
       "name": "@__security_check_cookie@4",
       "size": 15,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "native_boundary_verified_2026_09_12",
+      "expand_direct_children": false,
+      "boundary_instructions": [
+        "cmp ecx, dword ptr [0x70bc2c]",
+        "jne 0x63fa76",
+        "repz ret ",
+        "jmp 0x63fe11"
+      ],
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; PE disassembly of no-op/CRT/IAT thunk"
     },
     {
       "address": "0x63fb92",
       "name": "_CxxThrowException",
       "size": 6,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "native_boundary_verified_2026_09_12",
+      "expand_direct_children": false,
+      "boundary_instructions": [
+        "jmp dword ptr [0x681224]"
+      ],
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; PE disassembly of no-op/CRT/IAT thunk"
     },
     {
       "address": "0x63ffea",
       "name": "__libm_sse2_atan2",
       "size": 6,
       "decomp_status": "decompiled",
-      "audit_status": "frontier_not_audited",
-      "expand_direct_children": false
+      "audit_status": "native_boundary_verified_2026_09_12",
+      "expand_direct_children": false,
+      "boundary_instructions": [
+        "jmp dword ptr [0x6812dc]"
+      ],
+      "review_evidence": "docs/audit/2026-09-12-ai-inventory-finish.md; PE disassembly of no-op/CRT/IAT thunk"
     },
     {
       "address": "0x67d130",
@@ -11309,13 +11525,1290 @@
       "source": "body + vtable; concrete nesting still needs constructor walkthrough"
     }
   ],
-  "updated_at": "2026-09-11",
+  "updated_at": "2026-09-12",
   "state_handler_bodies_reviewed": 56,
   "state_dispatch_research_complete": true,
-  "completion_note": "All 56 state handler bodies have now been reviewed. Complete remains false for the original unrestricted transitive-callgraph criterion; unchanged frontier entries are not silently relabelled as verified libraries. See the 2026-09-11 contract addendum for resolved implementation questions and remaining evidence limits.",
+  "completion_note": "The original finite 320-node inventory is fully reviewed (56/56 state handlers; 189 previous source-frontier bodies plus 6 native boundaries read on the final pass). complete is retained as false for the different, unrestricted transitive-EXE criterion; outgoing references beyond the inventory are exposed separately and are NOT asserted to have been recursively audited.",
   "audit_counts": {
-    "frontier_not_audited": 195,
+    "body_reviewed_2026_09_12": 189,
+    "native_boundary_verified_2026_09_12": 6,
     "body_read_this_session": 41,
     "body_reviewed_2026_09_11": 84
-  }
+  },
+  "inventory_review_complete": true,
+  "unread_inventory_nodes": 0,
+  "outgoing_references_beyond_inventory": [
+    {
+      "address": "0x4020D0",
+      "name": "sub_4020D0",
+      "from": [
+        "0x403B20",
+        "0x511F70",
+        "0x51D110",
+        "0x59A160",
+        "0x5B6960"
+      ]
+    },
+    {
+      "address": "0x402380",
+      "name": "sub_402380",
+      "from": [
+        "0x403B20"
+      ]
+    },
+    {
+      "address": "0x403F60",
+      "name": "sub_403F60",
+      "from": [
+        "0x5466C0",
+        "0x546900",
+        "0x546990",
+        "0x546A00",
+        "0x547930"
+      ]
+    },
+    {
+      "address": "0x403FE0",
+      "name": "sub_403FE0",
+      "from": [
+        "0x558C60"
+      ]
+    },
+    {
+      "address": "0x404050",
+      "name": "sub_404050",
+      "from": [
+        "0x4B77C0"
+      ]
+    },
+    {
+      "address": "0x405100",
+      "name": "sub_405100",
+      "from": [
+        "0x4B7320"
+      ]
+    },
+    {
+      "address": "0x407940",
+      "name": "sub_407940",
+      "from": [
+        "0x5230E0"
+      ]
+    },
+    {
+      "address": "0x40AD40",
+      "name": "sub_40AD40",
+      "from": [
+        "0x55C340",
+        "0x5B47D0",
+        "0x5B54F0"
+      ]
+    },
+    {
+      "address": "0x40E8F0",
+      "name": "sub_40E8F0",
+      "from": [
+        "0x40E9F0"
+      ]
+    },
+    {
+      "address": "0x410760",
+      "name": "sub_410760",
+      "from": [
+        "0x415200"
+      ]
+    },
+    {
+      "address": "0x4296A0",
+      "name": "sub_4296A0",
+      "from": [
+        "0x55A910",
+        "0x5BB5D0",
+        "0x5BEF60",
+        "0x5C0190"
+      ]
+    },
+    {
+      "address": "0x43D520",
+      "name": "sub_43D520",
+      "from": [
+        "0x5B4510"
+      ]
+    },
+    {
+      "address": "0x449CA0",
+      "name": "sub_449CA0",
+      "from": [
+        "0x51D110"
+      ]
+    },
+    {
+      "address": "0x45B4F0",
+      "name": "sub_45B4F0",
+      "from": [
+        "0x59A160",
+        "0x5B6960"
+      ]
+    },
+    {
+      "address": "0x464590",
+      "name": "sub_464590",
+      "from": [
+        "0x56E350"
+      ]
+    },
+    {
+      "address": "0x464BA0",
+      "name": "sub_464BA0",
+      "from": [
+        "0x56E350"
+      ]
+    },
+    {
+      "address": "0x4714C0",
+      "name": "sub_4714C0",
+      "from": [
+        "0x516F50",
+        "0x52E540"
+      ]
+    },
+    {
+      "address": "0x4714D0",
+      "name": "sub_4714D0",
+      "from": [
+        "0x516F50",
+        "0x5B5C30",
+        "0x5B71F0",
+        "0x5B7360"
+      ]
+    },
+    {
+      "address": "0x475000",
+      "name": "sub_475000",
+      "from": [
+        "0x5511D0"
+      ]
+    },
+    {
+      "address": "0x481690",
+      "name": "sub_481690",
+      "from": [
+        "0x5511D0",
+        "0x56E350"
+      ]
+    },
+    {
+      "address": "0x481B90",
+      "name": "sub_481B90",
+      "from": [
+        "0x56E350"
+      ]
+    },
+    {
+      "address": "0x482490",
+      "name": "sub_482490",
+      "from": [
+        "0x5511D0"
+      ]
+    },
+    {
+      "address": "0x4AA6D0",
+      "name": "sub_4AA6D0",
+      "from": [
+        "0x4AB860"
+      ]
+    },
+    {
+      "address": "0x4AC7C0",
+      "name": "sub_4AC7C0",
+      "from": [
+        "0x4AB860"
+      ]
+    },
+    {
+      "address": "0x4B72B0",
+      "name": "sub_4B72B0",
+      "from": [
+        "0x511F70"
+      ]
+    },
+    {
+      "address": "0x4B79C0",
+      "name": "sub_4B79C0",
+      "from": [
+        "0x511F70"
+      ]
+    },
+    {
+      "address": "0x50B750",
+      "name": "sub_50B750",
+      "from": [
+        "0x510C20"
+      ]
+    },
+    {
+      "address": "0x50BB20",
+      "name": "sub_50BB20",
+      "from": [
+        "0x50DE00"
+      ]
+    },
+    {
+      "address": "0x50E310",
+      "name": "sub_50E310",
+      "from": [
+        "0x555370"
+      ]
+    },
+    {
+      "address": "0x50E6A0",
+      "name": "sub_50E6A0",
+      "from": [
+        "0x50D1C0"
+      ]
+    },
+    {
+      "address": "0x510E40",
+      "name": "sub_510E40",
+      "from": [
+        "0x510BE0"
+      ]
+    },
+    {
+      "address": "0x5120D0",
+      "name": "sub_5120D0",
+      "from": [
+        "0x511F70"
+      ]
+    },
+    {
+      "address": "0x512910",
+      "name": "sub_512910",
+      "from": [
+        "0x5603D0"
+      ]
+    },
+    {
+      "address": "0x5142C0",
+      "name": "sub_5142C0",
+      "from": [
+        "0x52E540"
+      ]
+    },
+    {
+      "address": "0x514A70",
+      "name": "sub_514A70",
+      "from": [
+        "0x545F70"
+      ]
+    },
+    {
+      "address": "0x514BA0",
+      "name": "sub_514BA0",
+      "from": [
+        "0x527F80"
+      ]
+    },
+    {
+      "address": "0x515CF0",
+      "name": "sub_515CF0",
+      "from": [
+        "0x527160"
+      ]
+    },
+    {
+      "address": "0x516340",
+      "name": "sub_516340",
+      "from": [
+        "0x52E540",
+        "0x5B5100"
+      ]
+    },
+    {
+      "address": "0x516500",
+      "name": "sub_516500",
+      "from": [
+        "0x5B5100"
+      ]
+    },
+    {
+      "address": "0x516650",
+      "name": "sub_516650",
+      "from": [
+        "0x5AD010"
+      ]
+    },
+    {
+      "address": "0x516690",
+      "name": "sub_516690",
+      "from": [
+        "0x5B5100"
+      ]
+    },
+    {
+      "address": "0x516AC0",
+      "name": "sub_516AC0",
+      "from": [
+        "0x5B4CB0",
+        "0x5B4E00"
+      ]
+    },
+    {
+      "address": "0x516C40",
+      "name": "sub_516C40",
+      "from": [
+        "0x5AE2E0"
+      ]
+    },
+    {
+      "address": "0x516CD0",
+      "name": "sub_516CD0",
+      "from": [
+        "0x516F50"
+      ]
+    },
+    {
+      "address": "0x5172E0",
+      "name": "sub_5172E0",
+      "from": [
+        "0x544DC0"
+      ]
+    },
+    {
+      "address": "0x517310",
+      "name": "sub_517310",
+      "from": [
+        "0x55C0D0"
+      ]
+    },
+    {
+      "address": "0x517350",
+      "name": "sub_517350",
+      "from": [
+        "0x55C0D0"
+      ]
+    },
+    {
+      "address": "0x518BA0",
+      "name": "sub_518BA0",
+      "from": [
+        "0x53BCF0",
+        "0x544DC0",
+        "0x545F70"
+      ]
+    },
+    {
+      "address": "0x518DF0",
+      "name": "sub_518DF0",
+      "from": [
+        "0x52E540",
+        "0x5B6320",
+        "0x5B64B0",
+        "0x5B6640"
+      ]
+    },
+    {
+      "address": "0x518E40",
+      "name": "sub_518E40",
+      "from": [
+        "0x5B77E0",
+        "0x5B7900",
+        "0x5B7AD0"
+      ]
+    },
+    {
+      "address": "0x518ED0",
+      "name": "sub_518ED0",
+      "from": [
+        "0x516F50"
+      ]
+    },
+    {
+      "address": "0x520450",
+      "name": "sub_520450",
+      "from": [
+        "0x514900",
+        "0x59C760",
+        "0x59F2A0",
+        "0x5A35C0",
+        "0x5A37A0",
+        "0x5A8AE0",
+        "0x5AA900",
+        "0x5AD6D0"
+      ]
+    },
+    {
+      "address": "0x5231E0",
+      "name": "sub_5231E0",
+      "from": [
+        "0x5230E0"
+      ]
+    },
+    {
+      "address": "0x524420",
+      "name": "sub_524420",
+      "from": [
+        "0x5230E0"
+      ]
+    },
+    {
+      "address": "0x526B50",
+      "name": "sub_526B50",
+      "from": [
+        "0x52E540"
+      ]
+    },
+    {
+      "address": "0x526BE0",
+      "name": "sub_526BE0",
+      "from": [
+        "0x52E540"
+      ]
+    },
+    {
+      "address": "0x527130",
+      "name": "sub_527130",
+      "from": [
+        "0x5B6130"
+      ]
+    },
+    {
+      "address": "0x5275C0",
+      "name": "sub_5275C0",
+      "from": [
+        "0x527F80"
+      ]
+    },
+    {
+      "address": "0x527830",
+      "name": "sub_527830",
+      "from": [
+        "0x5AE170"
+      ]
+    },
+    {
+      "address": "0x5278D0",
+      "name": "sub_5278D0",
+      "from": [
+        "0x5B6320",
+        "0x5B64B0",
+        "0x5B6640"
+      ]
+    },
+    {
+      "address": "0x527CC0",
+      "name": "sub_527CC0",
+      "from": [
+        "0x5B6130"
+      ]
+    },
+    {
+      "address": "0x5283B0",
+      "name": "sub_5283B0",
+      "from": [
+        "0x5B71F0",
+        "0x5B7360"
+      ]
+    },
+    {
+      "address": "0x529C10",
+      "name": "sub_529C10",
+      "from": [
+        "0x52E540"
+      ]
+    },
+    {
+      "address": "0x52B5B0",
+      "name": "sub_52B5B0",
+      "from": [
+        "0x59A160",
+        "0x5B6960"
+      ]
+    },
+    {
+      "address": "0x52BB60",
+      "name": "sub_52BB60",
+      "from": [
+        "0x5C0CF0"
+      ]
+    },
+    {
+      "address": "0x52CC20",
+      "name": "sub_52CC20",
+      "from": [
+        "0x527F80"
+      ]
+    },
+    {
+      "address": "0x52CC90",
+      "name": "sub_52CC90",
+      "from": [
+        "0x527F80"
+      ]
+    },
+    {
+      "address": "0x52D0E0",
+      "name": "sub_52D0E0",
+      "from": [
+        "0x527F80"
+      ]
+    },
+    {
+      "address": "0x52E620",
+      "name": "sub_52E620",
+      "from": [
+        "0x527F80"
+      ]
+    },
+    {
+      "address": "0x52F380",
+      "name": "sub_52F380",
+      "from": [
+        "0x5B71F0",
+        "0x5B7360"
+      ]
+    },
+    {
+      "address": "0x530F60",
+      "name": "sub_530F60",
+      "from": [
+        "0x5B6130"
+      ]
+    },
+    {
+      "address": "0x5362F0",
+      "name": "sub_5362F0",
+      "from": [
+        "0x545330",
+        "0x560450",
+        "0x5B57C0",
+        "0x5B59A0"
+      ]
+    },
+    {
+      "address": "0x537780",
+      "name": "sub_537780",
+      "from": [
+        "0x527160"
+      ]
+    },
+    {
+      "address": "0x537820",
+      "name": "sub_537820",
+      "from": [
+        "0x527930"
+      ]
+    },
+    {
+      "address": "0x537830",
+      "name": "sub_537830",
+      "from": [
+        "0x527160",
+        "0x5B6130"
+      ]
+    },
+    {
+      "address": "0x537B50",
+      "name": "sub_537B50",
+      "from": [
+        "0x527930"
+      ]
+    },
+    {
+      "address": "0x537B70",
+      "name": "sub_537B70",
+      "from": [
+        "0x527160"
+      ]
+    },
+    {
+      "address": "0x537EF0",
+      "name": "sub_537EF0",
+      "from": [
+        "0x528330",
+        "0x5AE2E0",
+        "0x5B55B0"
+      ]
+    },
+    {
+      "address": "0x537F40",
+      "name": "sub_537F40",
+      "from": [
+        "0x52E540"
+      ]
+    },
+    {
+      "address": "0x537FB0",
+      "name": "sub_537FB0",
+      "from": [
+        "0x527930"
+      ]
+    },
+    {
+      "address": "0x53BC40",
+      "name": "sub_53BC40",
+      "from": [
+        "0x527F80"
+      ]
+    },
+    {
+      "address": "0x53DD60",
+      "name": "sub_53DD60",
+      "from": [
+        "0x5B4510"
+      ]
+    },
+    {
+      "address": "0x544E10",
+      "name": "sub_544E10",
+      "from": [
+        "0x52E540"
+      ]
+    },
+    {
+      "address": "0x545410",
+      "name": "sub_545410",
+      "from": [
+        "0x5B57C0",
+        "0x5B59A0"
+      ]
+    },
+    {
+      "address": "0x545B60",
+      "name": "sub_545B60",
+      "from": [
+        "0x544D00"
+      ]
+    },
+    {
+      "address": "0x545FC0",
+      "name": "sub_545FC0",
+      "from": [
+        "0x5B6D30",
+        "0x5B6D80"
+      ]
+    },
+    {
+      "address": "0x546870",
+      "name": "sub_546870",
+      "from": [
+        "0x5C0190"
+      ]
+    },
+    {
+      "address": "0x546940",
+      "name": "sub_546940",
+      "from": [
+        "0x5B57C0",
+        "0x5B59A0"
+      ]
+    },
+    {
+      "address": "0x5478C0",
+      "name": "sub_5478C0",
+      "from": [
+        "0x5C0190"
+      ]
+    },
+    {
+      "address": "0x547BB0",
+      "name": "sub_547BB0",
+      "from": [
+        "0x5C0190"
+      ]
+    },
+    {
+      "address": "0x548450",
+      "name": "sub_548450",
+      "from": [
+        "0x597C10",
+        "0x597C80"
+      ]
+    },
+    {
+      "address": "0x54EF60",
+      "name": "sub_54EF60",
+      "from": [
+        "0x54F5D0"
+      ]
+    },
+    {
+      "address": "0x551530",
+      "name": "sub_551530",
+      "from": [
+        "0x551DE0"
+      ]
+    },
+    {
+      "address": "0x551AD0",
+      "name": "sub_551AD0",
+      "from": [
+        "0x551EA0"
+      ]
+    },
+    {
+      "address": "0x5547F0",
+      "name": "sub_5547F0",
+      "from": [
+        "0x554FE0",
+        "0x555150"
+      ]
+    },
+    {
+      "address": "0x554C20",
+      "name": "sub_554C20",
+      "from": [
+        "0x554EF0"
+      ]
+    },
+    {
+      "address": "0x554F60",
+      "name": "sub_554F60",
+      "from": [
+        "0x50D1C0",
+        "0x5B4950",
+        "0x5B4AC0",
+        "0x5B4CB0",
+        "0x5B4E00",
+        "0x5B5CF0",
+        "0x5BFA80"
+      ]
+    },
+    {
+      "address": "0x5553C0",
+      "name": "sub_5553C0",
+      "from": [
+        "0x597C10",
+        "0x597C80"
+      ]
+    },
+    {
+      "address": "0x555470",
+      "name": "sub_555470",
+      "from": [
+        "0x597C10",
+        "0x597C80"
+      ]
+    },
+    {
+      "address": "0x555650",
+      "name": "sub_555650",
+      "from": [
+        "0x5BFA80"
+      ]
+    },
+    {
+      "address": "0x555890",
+      "name": "sub_555890",
+      "from": [
+        "0x555150"
+      ]
+    },
+    {
+      "address": "0x5559B0",
+      "name": "sub_5559B0",
+      "from": [
+        "0x554FE0",
+        "0x555150"
+      ]
+    },
+    {
+      "address": "0x555A50",
+      "name": "sub_555A50",
+      "from": [
+        "0x555150"
+      ]
+    },
+    {
+      "address": "0x557700",
+      "name": "sub_557700",
+      "from": [
+        "0x558090"
+      ]
+    },
+    {
+      "address": "0x558100",
+      "name": "sub_558100",
+      "from": [
+        "0x56E350"
+      ]
+    },
+    {
+      "address": "0x5583F0",
+      "name": "sub_5583F0",
+      "from": [
+        "0x558C60"
+      ]
+    },
+    {
+      "address": "0x558BF0",
+      "name": "sub_558BF0",
+      "from": [
+        "0x56E350"
+      ]
+    },
+    {
+      "address": "0x55A930",
+      "name": "sub_55A930",
+      "from": [
+        "0x55D640"
+      ]
+    },
+    {
+      "address": "0x55AA70",
+      "name": "sub_55AA70",
+      "from": [
+        "0x5977D0"
+      ]
+    },
+    {
+      "address": "0x55AAA0",
+      "name": "sub_55AAA0",
+      "from": [
+        "0x5977D0"
+      ]
+    },
+    {
+      "address": "0x55AE60",
+      "name": "sub_55AE60",
+      "from": [
+        "0x55C340"
+      ]
+    },
+    {
+      "address": "0x55B580",
+      "name": "sub_55B580",
+      "from": [
+        "0x55CD10"
+      ]
+    },
+    {
+      "address": "0x55C560",
+      "name": "sub_55C560",
+      "from": [
+        "0x55C0D0"
+      ]
+    },
+    {
+      "address": "0x55C680",
+      "name": "sub_55C680",
+      "from": [
+        "0x55C0D0"
+      ]
+    },
+    {
+      "address": "0x55C730",
+      "name": "sub_55C730",
+      "from": [
+        "0x55C0D0"
+      ]
+    },
+    {
+      "address": "0x55D000",
+      "name": "sub_55D000",
+      "from": [
+        "0x597C10",
+        "0x597C80"
+      ]
+    },
+    {
+      "address": "0x573A30",
+      "name": "sub_573A30",
+      "from": [
+        "0x558C60"
+      ]
+    },
+    {
+      "address": "0x575A80",
+      "name": "sub_575A80",
+      "from": [
+        "0x473D30",
+        "0x5977D0"
+      ]
+    },
+    {
+      "address": "0x575C00",
+      "name": "sub_575C00",
+      "from": [
+        "0x576700"
+      ]
+    },
+    {
+      "address": "0x576080",
+      "name": "sub_576080",
+      "from": [
+        "0x5B4950",
+        "0x5B4AC0"
+      ]
+    },
+    {
+      "address": "0x5767A0",
+      "name": "sub_5767A0",
+      "from": [
+        "0x5B4950",
+        "0x5B4AC0"
+      ]
+    },
+    {
+      "address": "0x578450",
+      "name": "sub_578450",
+      "from": [
+        "0x516F50",
+        "0x5B4CB0",
+        "0x5B4E00"
+      ]
+    },
+    {
+      "address": "0x580740",
+      "name": "sub_580740",
+      "from": [
+        "0x516A10"
+      ]
+    },
+    {
+      "address": "0x5853B0",
+      "name": "sub_5853B0",
+      "from": [
+        "0x554FE0",
+        "0x555150"
+      ]
+    },
+    {
+      "address": "0x5A3320",
+      "name": "sub_5A3320",
+      "from": [
+        "0x5A33E0"
+      ]
+    },
+    {
+      "address": "0x5A3380",
+      "name": "sub_5A3380",
+      "from": [
+        "0x5A3490"
+      ]
+    },
+    {
+      "address": "0x5A3A70",
+      "name": "sub_5A3A70",
+      "from": [
+        "0x5A37A0"
+      ]
+    },
+    {
+      "address": "0x5A4BA0",
+      "name": "sub_5A4BA0",
+      "from": [
+        "0x5A37A0"
+      ]
+    },
+    {
+      "address": "0x5A4BF0",
+      "name": "sub_5A4BF0",
+      "from": [
+        "0x5A37A0"
+      ]
+    },
+    {
+      "address": "0x5A4CA0",
+      "name": "sub_5A4CA0",
+      "from": [
+        "0x5A33E0"
+      ]
+    },
+    {
+      "address": "0x5AC910",
+      "name": "sub_5AC910",
+      "from": [
+        "0x50F660"
+      ]
+    },
+    {
+      "address": "0x5ACA00",
+      "name": "sub_5ACA00",
+      "from": [
+        "0x514900",
+        "0x59C760",
+        "0x59F2A0",
+        "0x5A35C0",
+        "0x5A37A0",
+        "0x5A8AE0",
+        "0x5AA900",
+        "0x5AD6D0"
+      ]
+    },
+    {
+      "address": "0x5ACAE0",
+      "name": "sub_5ACAE0",
+      "from": [
+        "0x5BFA80",
+        "0x5C07E0"
+      ]
+    },
+    {
+      "address": "0x5AD080",
+      "name": "sub_5AD080",
+      "from": [
+        "0x5AD060"
+      ]
+    },
+    {
+      "address": "0x5AD200",
+      "name": "sub_5AD200",
+      "from": [
+        "0x5AD010",
+        "0x5AD060"
+      ]
+    },
+    {
+      "address": "0x5AD4F0",
+      "name": "sub_5AD4F0",
+      "from": [
+        "0x50F660"
+      ]
+    },
+    {
+      "address": "0x5ADFC0",
+      "name": "sub_5ADFC0",
+      "from": [
+        "0x5AE170"
+      ]
+    },
+    {
+      "address": "0x5AE9D0",
+      "name": "sub_5AE9D0",
+      "from": [
+        "0x5AD550"
+      ]
+    },
+    {
+      "address": "0x5AEA70",
+      "name": "sub_5AEA70",
+      "from": [
+        "0x5AD550"
+      ]
+    },
+    {
+      "address": "0x5B3080",
+      "name": "sub_5B3080",
+      "from": [
+        "0x5B5240"
+      ]
+    },
+    {
+      "address": "0x5B3110",
+      "name": "sub_5B3110",
+      "from": [
+        "0x5B30D0",
+        "0x5B30F0",
+        "0x5B31C0"
+      ]
+    },
+    {
+      "address": "0x5B31A0",
+      "name": "sub_5B31A0",
+      "from": [
+        "0x59FD00"
+      ]
+    },
+    {
+      "address": "0x5B5D60",
+      "name": "sub_5B5D60",
+      "from": [
+        "0x5B71F0",
+        "0x5B7360"
+      ]
+    },
+    {
+      "address": "0x5B67D0",
+      "name": "sub_5B67D0",
+      "from": [
+        "0x5B8460"
+      ]
+    },
+    {
+      "address": "0x5B6A90",
+      "name": "sub_5B6A90",
+      "from": [
+        "0x5B77E0"
+      ]
+    },
+    {
+      "address": "0x5B6E20",
+      "name": "sub_5B6E20",
+      "from": [
+        "0x5B71A0"
+      ]
+    },
+    {
+      "address": "0x5B7BB0",
+      "name": "sub_5B7BB0",
+      "from": [
+        "0x5B7E70"
+      ]
+    },
+    {
+      "address": "0x5B7FF0",
+      "name": "sub_5B7FF0",
+      "from": [
+        "0x59C760",
+        "0x59F2A0",
+        "0x5A35C0",
+        "0x5A37A0"
+      ]
+    },
+    {
+      "address": "0x5B9460",
+      "name": "sub_5B9460",
+      "from": [
+        "0x5AE2E0"
+      ]
+    },
+    {
+      "address": "0x5B9990",
+      "name": "sub_5B9990",
+      "from": [
+        "0x5AE2E0"
+      ]
+    },
+    {
+      "address": "0x5BAE00",
+      "name": "sub_5BAE00",
+      "from": [
+        "0x5AE2E0"
+      ]
+    },
+    {
+      "address": "0x5BB530",
+      "name": "sub_5BB530",
+      "from": [
+        "0x5BB5D0"
+      ]
+    },
+    {
+      "address": "0x5BBA80",
+      "name": "sub_5BBA80",
+      "from": [
+        "0x5AE2E0"
+      ]
+    },
+    {
+      "address": "0x5BD9C0",
+      "name": "sub_5BD9C0",
+      "from": [
+        "0x5AE2E0"
+      ]
+    },
+    {
+      "address": "0x5C1130",
+      "name": "sub_5C1130",
+      "from": [
+        "0x5BB5D0"
+      ]
+    },
+    {
+      "address": "0x63FB77",
+      "name": "sub_63FB77",
+      "from": [
+        "0x50DE00",
+        "0x516550",
+        "0x5230E0",
+        "0x52B850",
+        "0x52B9D0",
+        "0x537BD0",
+        "0x545330",
+        "0x54F5D0",
+        "0x554EF0",
+        "0x556C40",
+        "0x558090",
+        "0x5A37A0"
+      ]
+    },
+    {
+      "address": "0x63FB9E",
+      "name": "__libm_sse2_tanf",
+      "from": [
+        "0x527930"
+      ]
+    },
+    {
+      "address": "0x63FBA4",
+      "name": "memset",
+      "from": [
+        "0x516550"
+      ]
+    },
+    {
+      "address": "0x63FD54",
+      "name": "_CIfmod",
+      "from": [
+        "0x5B7EC0"
+      ]
+    },
+    {
+      "address": "0x6402EA",
+      "name": "__libm_sse2_powf",
+      "from": [
+        "0x527930"
+      ]
+    }
+  ],
+  "supplemental_virtual_policy_review": [
+    {
+      "name": "sub_5B3720",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B3720_sub_5B3720.c"
+    },
+    {
+      "name": "sub_5B4F60",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B4F60_sub_5B4F60.c"
+    },
+    {
+      "name": "sub_5B36A0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B36A0_sub_5B36A0.c"
+    },
+    {
+      "name": "sub_5B3B90",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B3B90_sub_5B3B90.c"
+    },
+    {
+      "name": "sub_5B4090",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B4090_sub_5B4090.c"
+    },
+    {
+      "name": "sub_5B3110",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B3110_sub_5B3110.c"
+    },
+    {
+      "name": "sub_5B7FF0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B7FF0_sub_5B7FF0.c"
+    },
+    {
+      "name": "sub_537FB0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00530000/00537FB0_sub_537FB0.c"
+    },
+    {
+      "name": "sub_537830",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00530000/00537830_sub_537830.c"
+    },
+    {
+      "name": "sub_537FF0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00530000/00537FF0_sub_537FF0.c"
+    },
+    {
+      "name": "sub_5B3880",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B3880_sub_5B3880.c"
+    },
+    {
+      "name": "sub_5B3C10",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B3C10_sub_5B3C10.c"
+    },
+    {
+      "name": "sub_5B31E0",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B31E0_sub_5B31E0.c"
+    },
+    {
+      "name": "sub_5B4130",
+      "source": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005B0000/005B4130_sub_5B4130.c"
+    }
+  ],
+  "supplemental_virtual_policy_review_complete": true
 }
