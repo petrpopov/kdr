@@ -1,0 +1,4754 @@
+{
+  "schema": 1,
+  "kind": "static-evidence-not-runtime-oracle",
+  "audited_commit": "14c905b2169781d96f74600ebe525d11464d0489",
+  "game_root": "/Volumes/T7/Games/ParadiseCrackedRemaster",
+  "source_fingerprints": [
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00440000/00443FA0_sub_443FA0.c",
+      "sha256": "edf88ec2bd07c901e4c3fb6af25924abc8e84718a715f86cbdc40fae297bd952"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046B020_sub_46B020.c",
+      "sha256": "3f5c9d05d02f9149564bde3d264be469bcfdcb593b3d8f5c2ce0cc6b5455ed1b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046BCE0_sub_46BCE0.c",
+      "sha256": "b049fea3d8e3c553feebdea7ef30bdbf5c36fd0d552d6a78bb782225afe6350d"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046ECB0_sub_46ECB0.c",
+      "sha256": "815e43d1193c63faf92a596e2bd6c3ab97ee7a87472cf3028f3f21cb867963a5"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470080_sub_470080.c",
+      "sha256": "7bb4b9910bd7038c93a843c5c532ad70c2e52b38059342cfd2fe6fe8c2e1ec73"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470610_sub_470610.c",
+      "sha256": "1bb30da4112429e1da13d2011c5bc1e7e7bc1a01b3637066f259b71fe879638c"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470830_sub_470830.c",
+      "sha256": "b0e30c7a179763b8daa5572b6f8df80b4402828033d990aeaa5f790a0630283b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004714F0_sub_4714F0.c",
+      "sha256": "8189f861a2fb71e6070fe8f2303ffcf3e72a74053656b383e3be4b2743a69b24"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004717E0_sub_4717E0.c",
+      "sha256": "63ea5870d5c19016892fcd8a7a4556af0c49133565daafd381a15504de866e77"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471BB0_sub_471BB0.c",
+      "sha256": "eaed0f96d644b29d04fb1309a23aff8555a01e2b97683c1eaf6544a29093c2b7"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471CC0_sub_471CC0.c",
+      "sha256": "fb194f0a66c2a00a337f770bf70066760d00a6d94009669bc44127a255a6578a"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471D80_sub_471D80.c",
+      "sha256": "a9ab689a5fbd8b76cb08a45d917daf919db671bb8fc379f9e0a573194e1d2ed5"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471EB0_sub_471EB0.c",
+      "sha256": "7468aa193f0454257f3f4df78e28fff5f8ccda018ffea3b24f0f44ae2f13fb5d"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00472980_sub_472980.c",
+      "sha256": "67042f6a8daa09a8a26122563183e0cb4cffd146fffde7215025141a3466f72b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004799F0_sub_4799F0.c",
+      "sha256": "fcc293382bfcced1d01cb87fcdc2fa679d57fad0aa08b4f747150cbed7e27626"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/0047A1F0_sub_47A1F0.c",
+      "sha256": "6da6c376c1f288d257cac1767ba0895ce86f784f82a9ba3a8e96088fbb5397d9"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/0047A4F0_sub_47A4F0.c",
+      "sha256": "ac9969724b6c4afd72221930ba67dde544cc498651d6117673b436a31c87e9b4"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/0047A9C0_sub_47A9C0.c",
+      "sha256": "8c3d47cb7e85d95ce1f14c803a103a07d6c7770ea8d523692dc1d1543802991b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_004E0000/004EE760_sub_4EE760.c",
+      "sha256": "0c363ed4197737b79465e844228aa3e6f7f0efda8b7a2aa6a4804095803e7747"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_004E0000/004EF230_sub_4EF230.c",
+      "sha256": "244da25bbd6b83e94aae0f47cfb3beb040a9e02b7ec2d3ef913bf1123ac3a0b2"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_004E0000/004EF5E0_sub_4EF5E0.c",
+      "sha256": "bfd7859c86034946eaa28d5d2225a4d995517fcb311abcc9d754c6a28c200e2b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00500000/0050E530_sub_50E530.c",
+      "sha256": "c9cddff82f98cf9b0b0e6153d87bf93654c10862fc2ead80360fa6f466bbbac6"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00500000/0050F7F0_sub_50F7F0.c",
+      "sha256": "df4b98c948ad13096c8591e01b64b1d9e21f6fdc15f48641fde4d2f4f7f355b6"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00526770_sub_526770.c",
+      "sha256": "ce9f645fdfeead7df2861382bafb3c20bd3a7d179dcc0aa1314a76e198c17016"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00529C10_sub_529C10.c",
+      "sha256": "0eab2252b62e507d925a1d7bae085082a358693cde4b5c14e34c86a227b43f6e"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577840_sub_577840.c",
+      "sha256": "4b3487ba5f462f22ba9f2b2b478724db750512c74207ec1389851a67c25681df"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577A20_sub_577A20.c",
+      "sha256": "a43516e72efae35e02eb19786b9166dd6d2c716126594facdb5df90e99061137"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577D30_sub_577D30.c",
+      "sha256": "a13ef0a676e3c2e1d7118b8b058c31d395d9f0e4405f406da911adcf3d17479a"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00583800_sub_583800.c",
+      "sha256": "aa5022bc88e5819fc2003c00f119c6aeba8132437483ba88c86781c3ac21503b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00583B20_sub_583B20.c",
+      "sha256": "d9fc31b0feeb85b3819f94419723f17422c2ac8b508fd6bcb78e49f71252a19d"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058E9A0_sub_58E9A0.c",
+      "sha256": "b2b8f7822d97878e392e73aca34dc5d9a156d6addb7abfe359e61b2b638f009b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058EAF0_sub_58EAF0.c",
+      "sha256": "aace98a332345a25911491502727809fe59ab0d7eb4cb680c88f277de8b1599d"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C28F0_sub_5C28F0.c",
+      "sha256": "260cfecfc4702fc95ee0e860e104e4846e6273a79059e61407b6b669aab26e76"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C2970_sub_5C2970.c",
+      "sha256": "2b9fa9bcd295acc21873dfa98f9b74fba4e32bc997d81338ecad88ce232a4dd0"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005CAC80_sub_5CAC80.c",
+      "sha256": "1efa0310d8cd878a6bcf0ec55c6cf54e86c2addf17021748b75ec80f082c10d8"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005CBCF0_sub_5CBCF0.c",
+      "sha256": "d831b19251ea2efc5c236144d980546575d618c13205666893d053536094cdd1"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005D0000/005D06B0_sub_5D06B0.c",
+      "sha256": "c469bcd02a11e232e67a2bd027606f2ee6f95f177fc3af79fd61c5b230c8098e"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625750_sub_625750.c",
+      "sha256": "c9dc12e95ccadc2bcbda1b69a3513850bcb951bcca76b2458f51d02b82bc2d02"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625870_sub_625870.c",
+      "sha256": "d5c7759d14da2b958e693d8e66cb77d09cb73f63fb4b198448c8f3c5ce3f0d18"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625B20_sub_625B20.c",
+      "sha256": "62b65517b13d1b74e88e1f817428bf1c6d7e1c5699d069460ec6f70dbce76f61"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625D40_sub_625D40.c",
+      "sha256": "b8548dc2bd17f528b86c51406c913efed86afa2a7fb7a345892bfcd9a25bbf92"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00629330_sub_629330.c",
+      "sha256": "8a8916a415ed608a964d263b60acfa3feb583cc8f975988ab9cd6a79e0442428"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062C070_sub_62C070.c",
+      "sha256": "be08cbe49372b6983a6e6e39b191c9170bfaf7c19f655fb1520a3b3a77b2f5d4"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062C740_sub_62C740.c",
+      "sha256": "bda0a85cfad994c2f400fb2e1258e70cb7c4fa70cf1453cb7882e3949b05fdd0"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CBF0_sub_62CBF0.c",
+      "sha256": "5eceb16d19d5f8238c23458ea2d080004d0c5859b812ada7efc7fb13dfd6b896"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CC60_sub_62CC60.c",
+      "sha256": "79d31cd3a9f69170bf430bb1b35723e9c4517d5f4cb7735abb461fc57b479536"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CD50_sub_62CD50.c",
+      "sha256": "acfd2c7b2b3b792b9a2b954e477d8297ce60b04b42f4345f128773b2f152882a"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CEA0_sub_62CEA0.c",
+      "sha256": "d741f2586e2dfe940900968c3c51f37c5fd9238d98b0a4109c1590925d0723ac"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CED0_sub_62CED0.c",
+      "sha256": "23d238392985ef069c7efdba08f9f3d9f86b07de1ccafdd815ef96e5e6650eb0"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CEE0_sub_62CEE0.c",
+      "sha256": "877e9d30bb2355eea6306c6be692a700aa6a490939d4a4cd575679370f1319f4"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CFD0_sub_62CFD0.c",
+      "sha256": "051a4222eb719fbab22fcc09468860fe6cb0dfaef7fc994c654b44e09782e176"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062D070_sub_62D070.c",
+      "sha256": "85625a41be0e1cbb41aafa03f77b3c3fdeeab48d820afb18406887a8bd090dd8"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062D5D0_sub_62D5D0.c",
+      "sha256": "9541c3596928ef212ff00a660be364f862f9bbcec06bbff9ef4541e39099820d"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062D840_sub_62D840.c",
+      "sha256": "f406fed5ae4456ef74e320f3bbe6f4d5e1506dc846937a8bde7db801a558bdb4"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00630110_sub_630110.c",
+      "sha256": "5756406a4e084d2b4f903ea235dff4b7acfa5ca71b6405c14ae0b2ff5346ebc1"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00630D40_sub_630D40.c",
+      "sha256": "053d3f2a476280396875b6e751e3f6a9056546c4680cc0779ed88c52ffa58185"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00630EE0_sub_630EE0.c",
+      "sha256": "1ddecb70429a58875ca3b8191457760d9053b8c06fb18b6ee5e8a9c47b7cfc02"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00630F10_sub_630F10.c",
+      "sha256": "217b069be5df93338bf2352bd11f9dd1c0da954939b09e3ba1dca3480a6bc97f"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00631170_sub_631170.c",
+      "sha256": "77aa268fc9302c1aa54b4277d7234189d4c2732a7326d8b6f0a08565cbc31ee7"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00631CD0_sub_631CD0.c",
+      "sha256": "21a2c744b7f2ec6596b312fa4e3393e33ab1c87803bfeca48f4805bed1fbf133"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/core/boot.rs",
+      "sha256": "16c694a2dfd9540922ca31b4179b37b1a315213de4c5a6cb5e8609b2c2eafa12"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/effect_table.rs",
+      "sha256": "849ea0373f06df42cf4b1b4f952fcf301d863812fea157c58f449493a01af4af"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/effects.rs",
+      "sha256": "f1b41ea461a9b1ff5ff761cf25284b1f5906638cd80236af778ab72d4c5bd8f5"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/hud.rs",
+      "sha256": "7e43a35037367e92bd6543621686a30411a749e23ad6ec9d1f2c757b9a2e5720"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/particles.rs",
+      "sha256": "4934aad560a101e14e31af9d2816d215b640b61bc058a433c0412e9f873607e0"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/scene.rs",
+      "sha256": "a034b3dcc61e4de9fb92625df3702d8a52824ac276e070cbe965dadde0f4ad46"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/ui.rs",
+      "sha256": "ad477e727536fba9e0c682adfa6bf7c97dd90469969fd92d33550784b9c836bd"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/alignment.rs",
+      "sha256": "dd3353d246610c7b94fa367606ae80666ef04d7dd1cad54264b2dadc2cce7074"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/act.rs",
+      "sha256": "ff2e1b7aec4eacb410e860c0fe5bc0a2c3c608d66bbeb890acb0d88ccf76e9d4"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/act_campaign.rs",
+      "sha256": "bbc39db8f7f14a51e8f2fd98a581aca40ff1e51411aeaa919e1c8b7548109567"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/act_entity.rs",
+      "sha256": "adf5f12ec4aeb3cd0a9f63f20c98a065da20b89cbec6300ccdc9a663aec8a049"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/act_world.rs",
+      "sha256": "2a939d595daedfaf91224a5e2c9f71197740eb70d44574a4878a6ae3a3a911fb"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/cond.rs",
+      "sha256": "9263abf9ece43f4950933a9fd489f0011606c605caad880e141d62a1829e69dc"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/quest.rs",
+      "sha256": "7452a986a7ce1fd126de8264bcccd8916b13e0849501879cec56472c72178578"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/registry.rs",
+      "sha256": "5588d382bbc9fba44e498c1ad3e4aa9d20a735812078fa4d83250767a016fa75"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/runtime.rs",
+      "sha256": "147d16b1ea7d823a2d99fe213d01bfbcba274c0aac8bf1bb52948729a92eb01a"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/sched.rs",
+      "sha256": "b7ab1f7ae0735e994f3855b0c4333e420d9f55849ee4e78891b80d1ae2dd139a"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/task.rs",
+      "sha256": "69c746bf26ec4788d400fcf1fbaf86f5222da87df68ebcfbcda6f99322ff7720"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/sound.rs",
+      "sha256": "d016c9d92f033225410075743cfe786dc1379a473df17ce7135dd752e0bb7333"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/shell/app.rs",
+      "sha256": "726a1ac9cfec04eb1642081ee5007a8dd43d94a9c7335d3057f1bbbe85df7617"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/shell/assets.rs",
+      "sha256": "0ca11dce62c025276603fae00e7e3964699d189690bb0a2987b1d509f95a8204"
+    },
+    {
+      "path": "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/shell/scenes.rs",
+      "sha256": "69bb52da79aa2860bcd5083765e16116b3ca65fe4e7b87975ab22f3a07678d4f"
+    }
+  ],
+  "source_paths": [
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00440000/00443FA0_sub_443FA0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046B020_sub_46B020.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046BCE0_sub_46BCE0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046ECB0_sub_46ECB0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470080_sub_470080.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470610_sub_470610.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470830_sub_470830.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004714F0_sub_4714F0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004717E0_sub_4717E0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471BB0_sub_471BB0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471CC0_sub_471CC0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471D80_sub_471D80.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471EB0_sub_471EB0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00472980_sub_472980.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004799F0_sub_4799F0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/0047A1F0_sub_47A1F0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/0047A4F0_sub_47A4F0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/0047A9C0_sub_47A9C0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_004E0000/004EE760_sub_4EE760.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_004E0000/004EF230_sub_4EF230.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_004E0000/004EF5E0_sub_4EF5E0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00500000/0050E530_sub_50E530.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00500000/0050F7F0_sub_50F7F0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00526770_sub_526770.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00529C10_sub_529C10.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577840_sub_577840.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577A20_sub_577A20.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577D30_sub_577D30.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00583800_sub_583800.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00583B20_sub_583B20.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058E9A0_sub_58E9A0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058EAF0_sub_58EAF0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C28F0_sub_5C28F0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C2970_sub_5C2970.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005CAC80_sub_5CAC80.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005CBCF0_sub_5CBCF0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005D0000/005D06B0_sub_5D06B0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625750_sub_625750.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625870_sub_625870.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625B20_sub_625B20.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625D40_sub_625D40.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00629330_sub_629330.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062C070_sub_62C070.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062C740_sub_62C740.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CBF0_sub_62CBF0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CC60_sub_62CC60.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CD50_sub_62CD50.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CEA0_sub_62CEA0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CED0_sub_62CED0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CEE0_sub_62CEE0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062CFD0_sub_62CFD0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062D070_sub_62D070.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062D5D0_sub_62D5D0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062D840_sub_62D840.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00630110_sub_630110.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00630D40_sub_630D40.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00630EE0_sub_630EE0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00630F10_sub_630F10.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00631170_sub_631170.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00630000/00631CD0_sub_631CD0.c",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/core/boot.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/effect_table.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/effects.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/hud.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/particles.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/scene.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/level/ui.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/alignment.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/act.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/act_campaign.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/act_entity.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/act_world.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/cond.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/quest.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/registry.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/runtime.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/sched.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/pol/task.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/logic/sound.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/shell/app.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/shell/assets.rs",
+    "/Users/petrpopov/Developer/projects/main/kdr/crates/kdgame/src/shell/scenes.rs"
+  ],
+  "original_exe_sha256": "d712d652cf2291668accef61106b262e27361f0a6ac6a0db87d77d848dcb15d0",
+  "pe_checks": [
+    {
+      "name": "quit_question_call",
+      "va": "0x479a59",
+      "bytes": "e8620f0000"
+    },
+    {
+      "name": "quit_answer_test",
+      "va": "0x479a8a",
+      "bytes": "85f6"
+    },
+    {
+      "name": "quit_flag_only_after_answer",
+      "va": "0x479a93",
+      "bytes": "c6400c01"
+    },
+    {
+      "name": "film_space",
+      "va": "0x46c2cc",
+      "bytes": "803dc1dc700000"
+    },
+    {
+      "name": "film_escape",
+      "va": "0x46c2d5",
+      "bytes": "803d89dc700000"
+    },
+    {
+      "name": "journal_up_field",
+      "va": "0x46ee79",
+      "bytes": "894674"
+    },
+    {
+      "name": "journal_down_field",
+      "va": "0x46eebb",
+      "bytes": "894678"
+    },
+    {
+      "name": "journal_left_field",
+      "va": "0x46eefd",
+      "bytes": "89467c"
+    },
+    {
+      "name": "journal_right_field",
+      "va": "0x46ef47",
+      "bytes": "898680000000"
+    },
+    {
+      "name": "journal_index_origin",
+      "va": "0x47151c",
+      "bytes": "8d4774"
+    },
+    {
+      "name": "journal_pass_index",
+      "va": "0x47154c",
+      "bytes": "56"
+    },
+    {
+      "name": "journal_repeat_tab_news",
+      "va": "0x471991",
+      "bytes": "6a04"
+    },
+    {
+      "name": "faction_pair_notify",
+      "va": "0x577e36",
+      "bytes": "e805faffff"
+    },
+    {
+      "name": "faction_entity_notify",
+      "va": "0x577e51",
+      "bytes": "e8cafbffff"
+    },
+    {
+      "name": "faction_manager_event9",
+      "va": "0x577e5d",
+      "bytes": "6a09"
+    },
+    {
+      "name": "faction_manager_dispatch",
+      "va": "0x577e63",
+      "bytes": "e8f877f9ff"
+    },
+    {
+      "name": "new_game_persistent_reset_slot",
+      "va": "0x5cac98",
+      "bytes": "ff5018"
+    },
+    {
+      "name": "task_predicate_compare",
+      "va": "0x62d846",
+      "bytes": "3b4114"
+    },
+    {
+      "name": "task_predicate_equal",
+      "va": "0x62d849",
+      "bytes": "0f94c0"
+    },
+    {
+      "name": "task_predicate_notify",
+      "va": "0x62d866",
+      "bytes": "e845bdffff"
+    },
+    {
+      "name": "debris_x_sign_rng",
+      "va": "0x4eecb8",
+      "bytes": "e8e3be0000"
+    },
+    {
+      "name": "debris_y_sign_rng",
+      "va": "0x4eed02",
+      "bytes": "e899be0000"
+    },
+    {
+      "name": "debris_initial_angle_two_pi",
+      "va": "0x4eee45",
+      "bytes": "c70424db0fc940"
+    },
+    {
+      "name": "debris_scale_factor_read",
+      "va": "0x4eef04",
+      "bytes": "f30f104620"
+    },
+    {
+      "name": "debris_scale_rng",
+      "va": "0x4eef0f",
+      "bytes": "e8ecbb0000"
+    }
+  ],
+  "resources": [
+    {
+      "pack": "kdr_pictures",
+      "logical": "pictures/interface/gamescreen/monitor.tga",
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_pictures/Pictures/Interface/GameScreen/monitor.tga",
+      "sha256": "1377826f0b9c3b8f0e966acd25f9e952382907a7917d62db26a620960f8ee901",
+      "archive_equals_unpacked": true,
+      "dimensions": [
+        108,
+        56
+      ]
+    },
+    {
+      "pack": "datavz",
+      "logical": "pictures/interface/gamescreen/monitor.tga",
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/datavz/Pictures/interface/GameScreen/monitor.tga",
+      "sha256": "5e0b84b5fe29a4b64dcd97edd5ed1cb74c36ca291e9b485b9c4900cea1e1c84d",
+      "archive_equals_unpacked": true,
+      "dimensions": [
+        108,
+        56
+      ]
+    },
+    {
+      "pack": "kdr_scripts",
+      "logical": "scripts/interface/personmonitor.txt",
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/interface/PersonMonitor.txt",
+      "sha256": "4a00e5c8a019c10d1940e7bb961bf00aa93664ae618f96ded1ed5ff29a0791d7",
+      "archive_equals_unpacked": true
+    }
+  ],
+  "films": [
+    {
+      "name": "pub_logo",
+      "files": {
+        ".bik": {
+          "exists": true,
+          "size": 5427744
+        },
+        ".h264": {
+          "exists": true,
+          "size": 479339
+        },
+        ".fps": {
+          "exists": true,
+          "size": 3
+        },
+        ".ogg": {
+          "exists": true,
+          "size": 116630
+        }
+      }
+    },
+    {
+      "name": "mist_logo",
+      "files": {
+        ".bik": {
+          "exists": true,
+          "size": 15043496
+        },
+        ".h264": {
+          "exists": true,
+          "size": 1510870
+        },
+        ".fps": {
+          "exists": true,
+          "size": 3
+        },
+        ".ogg": {
+          "exists": true,
+          "size": 217581
+        }
+      }
+    },
+    {
+      "name": "intro",
+      "files": {
+        ".bik": {
+          "exists": true,
+          "size": 3293144
+        },
+        ".h264": {
+          "exists": true,
+          "size": 196466
+        },
+        ".fps": {
+          "exists": true,
+          "size": 3
+        },
+        ".ogg": {
+          "exists": true,
+          "size": 48322
+        }
+      }
+    },
+    {
+      "name": "episode1",
+      "files": {
+        ".bik": {
+          "exists": true,
+          "size": 66806880
+        },
+        ".h264": {
+          "exists": true,
+          "size": 26206129
+        },
+        ".fps": {
+          "exists": true,
+          "size": 3
+        },
+        ".ogg": {
+          "exists": true,
+          "size": 2944712
+        }
+      }
+    },
+    {
+      "name": "episode2",
+      "files": {
+        ".bik": {
+          "exists": true,
+          "size": 16678844
+        },
+        ".h264": {
+          "exists": true,
+          "size": 3500463
+        },
+        ".fps": {
+          "exists": true,
+          "size": 3
+        },
+        ".ogg": {
+          "exists": true,
+          "size": 966574
+        }
+      }
+    },
+    {
+      "name": "episode3",
+      "files": {
+        ".bik": {
+          "exists": true,
+          "size": 20095556
+        },
+        ".h264": {
+          "exists": true,
+          "size": 11914452
+        },
+        ".fps": {
+          "exists": true,
+          "size": 3
+        },
+        ".ogg": {
+          "exists": true,
+          "size": 1002318
+        }
+      }
+    },
+    {
+      "name": "episode4",
+      "files": {
+        ".bik": {
+          "exists": true,
+          "size": 19493416
+        },
+        ".h264": {
+          "exists": true,
+          "size": 5100524
+        },
+        ".fps": {
+          "exists": true,
+          "size": 3
+        },
+        ".ogg": {
+          "exists": true,
+          "size": 681498
+        }
+      }
+    },
+    {
+      "name": "add_final",
+      "files": {
+        ".bik": {
+          "exists": true,
+          "size": 42548944
+        },
+        ".h264": {
+          "exists": true,
+          "size": 27750512
+        },
+        ".fps": {
+          "exists": true,
+          "size": 3
+        },
+        ".ogg": {
+          "exists": true,
+          "size": 2661108
+        }
+      }
+    }
+  ],
+  "effect_table": {
+    "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/Effects/3DEffects.txt",
+    "sha256": "c865922f65f8828e4a5a5238ce4e1f8fc594077e6c2543d56ec7d602a83c53ee",
+    "scope": "class support only; route allowlists and specialized halo/glass/debris are separate",
+    "supported_classes": [
+      "BombSparkles",
+      "DirectSparkles",
+      "ExplosionSmokeEffect",
+      "ExplosionSmokeRing",
+      "FireEffect",
+      "FlashEffect",
+      "FlyEffect",
+      "GrenadeEffect",
+      "HeavySmokeEffect",
+      "LineEffect",
+      "MarkEffect",
+      "MeatEffect",
+      "MultiTexFlashEffect",
+      "OneUpsizingSpot",
+      "SelectionEffect",
+      "ShootSmokeEffect",
+      "SmokeEffect",
+      "SparkleEffect",
+      "TwoUpsizingSpot",
+      "WaveSpot",
+      "WaveSpot2"
+    ],
+    "systems": {
+      "hit_shine_explosion1": [
+        {
+          "line": 4,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 5,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 6,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 7,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 8,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        }
+      ],
+      "small_fountain": [
+        {
+          "line": 10,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        },
+        {
+          "line": 11,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        }
+      ],
+      "model_destruct": [
+        {
+          "line": 13,
+          "class": "ModelDestructEffect",
+          "id": 41,
+          "common_particle_factory": false
+        },
+        {
+          "line": 14,
+          "class": "ModelDestructEffect",
+          "id": 41,
+          "common_particle_factory": false
+        },
+        {
+          "line": 15,
+          "class": "ModelDestructEffect",
+          "id": 41,
+          "common_particle_factory": false
+        },
+        {
+          "line": 16,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 17,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 18,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 19,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 20,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 21,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        }
+      ],
+      "model": [
+        {
+          "line": 23,
+          "class": "TracerLineModel",
+          "id": 38,
+          "common_particle_factory": false
+        }
+      ],
+      "model_parabola": [
+        {
+          "line": 25,
+          "class": "TracerParabolaModel",
+          "id": 39,
+          "common_particle_factory": false
+        }
+      ],
+      "glass_destruct": [
+        {
+          "line": 27,
+          "class": "GlassDestruct",
+          "id": 30,
+          "common_particle_factory": false
+        }
+      ],
+      "wood_destruct": [
+        {
+          "line": 29,
+          "class": "GlassDestruct",
+          "id": 30,
+          "common_particle_factory": false
+        }
+      ],
+      "heavy_smoke_1": [
+        {
+          "line": 31,
+          "class": "HeavySmokeEffect",
+          "id": 16,
+          "common_particle_factory": true
+        }
+      ],
+      "heavy_smoke_2": [
+        {
+          "line": 33,
+          "class": "HeavySmokeEffect",
+          "id": 16,
+          "common_particle_factory": true
+        }
+      ],
+      "firefly": [
+        {
+          "line": 35,
+          "class": "FlyEffect",
+          "id": 34,
+          "common_particle_factory": true
+        }
+      ],
+      "vapour_1": [
+        {
+          "line": 37,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        }
+      ],
+      "vapour_2": [
+        {
+          "line": 39,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        }
+      ],
+      "halo": [
+        {
+          "line": 41,
+          "class": "HaloEffect",
+          "id": 21,
+          "common_particle_factory": false
+        }
+      ],
+      "halo_text": [
+        {
+          "line": 43,
+          "class": "SimpleHaloEffect",
+          "id": 22,
+          "common_particle_factory": false
+        }
+      ],
+      "mark": [
+        {
+          "line": 45,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "splash": [
+        {
+          "line": 47,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "bloodspot": [
+        {
+          "line": 49,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_blood": [
+        {
+          "line": 51,
+          "class": "ShootSmokeEffect",
+          "id": 26,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_medium_blood": [
+        {
+          "line": 53,
+          "class": "ShootSmokeEffect",
+          "id": 26,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_large_blood": [
+        {
+          "line": 55,
+          "class": "ShootSmokeEffect",
+          "id": 26,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_blood": [
+        {
+          "line": 57,
+          "class": "ShootSmokeEffect",
+          "id": 26,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_blood_spot": [
+        {
+          "line": 59,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_lightning": [
+        {
+          "line": 61,
+          "class": "LightningEffect",
+          "id": 37,
+          "common_particle_factory": false
+        }
+      ],
+      "flash_gasjet": [
+        {
+          "line": 63,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        },
+        {
+          "line": 64,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        },
+        {
+          "line": 65,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        },
+        {
+          "line": 66,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        },
+        {
+          "line": 67,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_double_flame": [
+        {
+          "line": 70,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_nuke": [
+        {
+          "line": 74,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_medium_nuke": [
+        {
+          "line": 76,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_large_nuke": [
+        {
+          "line": 78,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_direct_explosion": [
+        {
+          "line": 80,
+          "class": "DirectExplosion",
+          "id": 35,
+          "common_particle_factory": false
+        }
+      ],
+      "halo_top": [
+        {
+          "line": 84,
+          "class": "HaloEffect",
+          "id": 21,
+          "common_particle_factory": false
+        }
+      ],
+      "halo_new": [
+        {
+          "line": 86,
+          "class": "SimpleHaloEffect",
+          "id": 22,
+          "common_particle_factory": false
+        }
+      ],
+      "halo_middle": [
+        {
+          "line": 88,
+          "class": "HaloEffect",
+          "id": 21,
+          "common_particle_factory": false
+        }
+      ],
+      "redlamp": [
+        {
+          "line": 90,
+          "class": "HaloEffect",
+          "id": 21,
+          "common_particle_factory": false
+        }
+      ],
+      "halo_bottom": [
+        {
+          "line": 92,
+          "class": "HaloEffect",
+          "id": 21,
+          "common_particle_factory": false
+        }
+      ],
+      "halo_blink": [
+        {
+          "line": 94,
+          "class": "BlinkingHaloEffect",
+          "id": 23,
+          "common_particle_factory": false
+        }
+      ],
+      "simple_halo": [
+        {
+          "line": 96,
+          "class": "SimpleHaloEffect",
+          "id": 22,
+          "common_particle_factory": false
+        }
+      ],
+      "small_flame": [
+        {
+          "line": 98,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "medium_flame": [
+        {
+          "line": 100,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "large_flame": [
+        {
+          "line": 102,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "huge_flame": [
+        {
+          "line": 104,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "small_smoke": [
+        {
+          "line": 106,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        }
+      ],
+      "medium_smoke": [
+        {
+          "line": 108,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        }
+      ],
+      "black_smoke": [
+        {
+          "line": 110,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        }
+      ],
+      "small_selection": [
+        {
+          "line": 113,
+          "class": "SelectionEffect",
+          "id": 24,
+          "common_particle_factory": true
+        },
+        {
+          "line": 114,
+          "class": "SelectionEffect",
+          "id": 24,
+          "common_particle_factory": true
+        }
+      ],
+      "medium_selection": [
+        {
+          "line": 116,
+          "class": "SelectionEffect",
+          "id": 24,
+          "common_particle_factory": true
+        }
+      ],
+      "large_selection": [
+        {
+          "line": 118,
+          "class": "SelectionEffect",
+          "id": 24,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_small_flame": [
+        {
+          "line": 122,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        },
+        {
+          "line": 123,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_medium_flame": [
+        {
+          "line": 125,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        },
+        {
+          "line": 126,
+          "class": "WaveSpot2",
+          "id": 42,
+          "common_particle_factory": true
+        },
+        {
+          "line": 127,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_large_flame": [
+        {
+          "line": 129,
+          "class": "OneUpsizingSpot",
+          "id": 18,
+          "common_particle_factory": true
+        },
+        {
+          "line": 130,
+          "class": "WaveSpot2",
+          "id": 42,
+          "common_particle_factory": true
+        },
+        {
+          "line": 131,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_wave": [
+        {
+          "line": 133,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 134,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_smoke": [
+        {
+          "line": 136,
+          "class": "ShootSmokeEffect",
+          "id": 26,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_small_snow": [
+        {
+          "line": 138,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 139,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_medium_snow": [
+        {
+          "line": 141,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 142,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "flash_large_snow": [
+        {
+          "line": 144,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 145,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_small_line_orange": [
+        {
+          "line": 149,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_small_line_red": [
+        {
+          "line": 151,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_line_orange": [
+        {
+          "line": 153,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_line_red": [
+        {
+          "line": 155,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_line_white": [
+        {
+          "line": 157,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_line_gray": [
+        {
+          "line": 159,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_long_line_orange": [
+        {
+          "line": 161,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 162,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_long_line_red": [
+        {
+          "line": 164,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 165,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_long_line_blue": [
+        {
+          "line": 167,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 168,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_long_line_white": [
+        {
+          "line": 170,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 171,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_large_line_orange": [
+        {
+          "line": 173,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 174,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_large_line_red": [
+        {
+          "line": 176,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 177,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_large_line_blue": [
+        {
+          "line": 179,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 180,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_large_line_white": [
+        {
+          "line": 182,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 183,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_large_line_fiery": [
+        {
+          "line": 185,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 186,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 187,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_large_explosive": [
+        {
+          "line": 189,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 190,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        },
+        {
+          "line": 191,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 192,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_fat_orange": [
+        {
+          "line": 194,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 195,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_fat_red": [
+        {
+          "line": 197,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 198,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_fat_white": [
+        {
+          "line": 200,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 201,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        }
+      ],
+      "traceplasmatic_blue": [
+        {
+          "line": 203,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 204,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 205,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "coldplasmatic_blue": [
+        {
+          "line": 207,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 208,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 209,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 210,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "xenoplasmatic_blue": [
+        {
+          "line": 212,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 213,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 214,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 215,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_long_explosive": [
+        {
+          "line": 217,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 218,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 219,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 220,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_fat_explosive": [
+        {
+          "line": 222,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 223,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 224,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 225,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_fat_fiery": [
+        {
+          "line": 227,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 228,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 229,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 230,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_fat_shock": [
+        {
+          "line": 232,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 233,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 234,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 235,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_fiery": [
+        {
+          "line": 237,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 238,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 239,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_shock": [
+        {
+          "line": 241,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 242,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 243,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_bursting": [
+        {
+          "line": 245,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 246,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 247,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_small_electric": [
+        {
+          "line": 249,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 250,
+          "class": "LineBallEffect",
+          "id": 27,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_electric": [
+        {
+          "line": 252,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 253,
+          "class": "LineBallEffect",
+          "id": 27,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_shot_white": [
+        {
+          "line": 255,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_shot_gray": [
+        {
+          "line": 257,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_shot_red": [
+        {
+          "line": 259,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_energy_blust": [
+        {
+          "line": 261,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        },
+        {
+          "line": 262,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_small_tail_gray": [
+        {
+          "line": 264,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        },
+        {
+          "line": 265,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 266,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 267,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 268,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 269,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 270,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 271,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 272,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 273,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 274,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 275,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 276,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 277,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 278,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 279,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 280,
+          "class": "TracerLineModel",
+          "id": 38,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_small_tail_black": [
+        {
+          "line": 282,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        },
+        {
+          "line": 283,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 284,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 285,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 286,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 287,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 288,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 289,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 290,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 291,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 292,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 293,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 294,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 295,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 296,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 297,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 298,
+          "class": "TracerLineModel",
+          "id": 38,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_small_tail_cyan": [
+        {
+          "line": 300,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        },
+        {
+          "line": 301,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 302,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 303,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 304,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 305,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 306,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 307,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 308,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 309,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 310,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 311,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 312,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 313,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 314,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 315,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 316,
+          "class": "TracerLineModel",
+          "id": 38,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_large_tail_gray": [
+        {
+          "line": 318,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        },
+        {
+          "line": 319,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 320,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 321,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 322,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 323,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 324,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 325,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 326,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 327,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 328,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 329,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 330,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 331,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 332,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 333,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 334,
+          "class": "TracerLineModel",
+          "id": 38,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_large_tail_black": [
+        {
+          "line": 336,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        },
+        {
+          "line": 337,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 338,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 339,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 340,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 341,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 342,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 343,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 344,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 345,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 346,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 347,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 348,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 349,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 350,
+          "class": "LensFlareEffect",
+          "id": 17,
+          "common_particle_factory": false
+        },
+        {
+          "line": 351,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 352,
+          "class": "TracerLineModel",
+          "id": 38,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_large_plasma_ball": [
+        {
+          "line": 354,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 355,
+          "class": "TracerLineModel",
+          "id": 38,
+          "common_particle_factory": false
+        },
+        {
+          "line": 356,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 357,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_cannon_orange": [
+        {
+          "line": 359,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        },
+        {
+          "line": 360,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 361,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 362,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 363,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_cannon_red": [
+        {
+          "line": 365,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        },
+        {
+          "line": 366,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 367,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_cannon_blue": [
+        {
+          "line": 369,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        },
+        {
+          "line": 370,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 371,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_cannon_fiery": [
+        {
+          "line": 373,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        },
+        {
+          "line": 374,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 375,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 376,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_cannon_explosive": [
+        {
+          "line": 378,
+          "class": "RotateSpotEffect",
+          "id": 11,
+          "common_particle_factory": false
+        },
+        {
+          "line": 379,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 380,
+          "class": "SpangleEffect",
+          "id": 8,
+          "common_particle_factory": false
+        },
+        {
+          "line": 381,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_parabola_gray": [
+        {
+          "line": 383,
+          "class": "TailParabolaEffect",
+          "id": 10,
+          "common_particle_factory": false
+        },
+        {
+          "line": 384,
+          "class": "TracerParabolaModel",
+          "id": 39,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_parabola_black": [
+        {
+          "line": 386,
+          "class": "TailParabolaEffect",
+          "id": 10,
+          "common_particle_factory": false
+        },
+        {
+          "line": 387,
+          "class": "TracerParabolaModel",
+          "id": 39,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_parabola_cyan": [
+        {
+          "line": 389,
+          "class": "TailParabolaEffect",
+          "id": 10,
+          "common_particle_factory": false
+        },
+        {
+          "line": 390,
+          "class": "TracerParabolaModel",
+          "id": 39,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_parabola_white": [
+        {
+          "line": 392,
+          "class": "TailParabolaEffect",
+          "id": 10,
+          "common_particle_factory": false
+        },
+        {
+          "line": 393,
+          "class": "TracerParabolaModel",
+          "id": 39,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_parabola_xeno_1": [
+        {
+          "line": 395,
+          "class": "TailParabolaEffect",
+          "id": 10,
+          "common_particle_factory": false
+        },
+        {
+          "line": 396,
+          "class": "TracerParabolaModel",
+          "id": 39,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_parabola_xeno": [
+        {
+          "line": 398,
+          "class": "TailParabolaEffect",
+          "id": 10,
+          "common_particle_factory": false
+        },
+        {
+          "line": 399,
+          "class": "TracerParabolaModel",
+          "id": 39,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_tail_particles_gray": [
+        {
+          "line": 401,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_tail_particles_cyan": [
+        {
+          "line": 403,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_plasma_beam": [
+        {
+          "line": 405,
+          "class": "PlasmaBeamEffect",
+          "id": 36,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_small_energy": [
+        {
+          "line": 407,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_medium_energy": [
+        {
+          "line": 409,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_big_energy": [
+        {
+          "line": 411,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        }
+      ],
+      "trace_termo_energy": [
+        {
+          "line": 413,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 414,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_small_energy_new": [
+        {
+          "line": 417,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 418,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 419,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 420,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_medium_energy_new": [
+        {
+          "line": 422,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 423,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 424,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 425,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_big_energy_new": [
+        {
+          "line": 427,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 428,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 429,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 430,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "trace_termo_energy_new": [
+        {
+          "line": 432,
+          "class": "LineEffect",
+          "id": 1,
+          "common_particle_factory": true
+        },
+        {
+          "line": 433,
+          "class": "ShineSpotEffect",
+          "id": 7,
+          "common_particle_factory": false
+        },
+        {
+          "line": 434,
+          "class": "LineDLightEffect",
+          "id": 25,
+          "common_particle_factory": false
+        },
+        {
+          "line": 435,
+          "class": "TailEffect",
+          "id": 9,
+          "common_particle_factory": false
+        }
+      ],
+      "hit_small_g_explosion": [
+        {
+          "line": 439,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 440,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 441,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 442,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 443,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 444,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 445,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 446,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_medium_g_explosion": [
+        {
+          "line": 448,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 449,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 450,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 451,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 452,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 453,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 454,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 455,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 456,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_large_g_explosion": [
+        {
+          "line": 458,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 459,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 460,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 461,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 462,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 463,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 464,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 465,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 466,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 467,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 468,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 469,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 470,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_huge_g_explosion": [
+        {
+          "line": 472,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        },
+        {
+          "line": 473,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 474,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 475,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 476,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 477,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 478,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 479,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 480,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_g_explosion_fire": [
+        {
+          "line": 482,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 483,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 484,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 485,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 486,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 487,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 488,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 489,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 490,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        },
+        {
+          "line": 491,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 492,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_medium_g_explosion_fire": [
+        {
+          "line": 494,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 495,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 496,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 497,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 498,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 499,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 500,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 501,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 502,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 503,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        },
+        {
+          "line": 504,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 505,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_huge_g_explosion_fire": [
+        {
+          "line": 507,
+          "class": "SmokeEffect",
+          "id": 15,
+          "common_particle_factory": true
+        },
+        {
+          "line": 508,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 509,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 510,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 511,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 512,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 513,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 514,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 515,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 516,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        },
+        {
+          "line": 517,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 518,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_tiny_explosion": [
+        {
+          "line": 520,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 521,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 522,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 523,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 524,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 525,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_explosion": [
+        {
+          "line": 527,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 528,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 529,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 530,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 531,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 532,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_xeno": [
+        {
+          "line": 534,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 535,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 536,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 537,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 538,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 539,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_medium_xeno": [
+        {
+          "line": 541,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 542,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 543,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 544,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 545,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 546,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 547,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 548,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 549,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 550,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        },
+        {
+          "line": 551,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 552,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_explosion_fire": [
+        {
+          "line": 554,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 555,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 556,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 557,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 558,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 559,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_large_v_explosion": [
+        {
+          "line": 561,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 562,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 563,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 564,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 565,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_huge_v_explosion": [
+        {
+          "line": 567,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 568,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 569,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 570,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 571,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 572,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 573,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_discharge": [
+        {
+          "line": 575,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 576,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_discharge": [
+        {
+          "line": 578,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 579,
+          "class": "TailCircleEffect",
+          "id": 28,
+          "common_particle_factory": false
+        },
+        {
+          "line": 580,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_sparks": [
+        {
+          "line": 582,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 583,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 584,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_medium_sparks": [
+        {
+          "line": 586,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 587,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 588,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_large_sparks": [
+        {
+          "line": 590,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 591,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 592,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 593,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 594,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_cannon_sparks": [
+        {
+          "line": 596,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 597,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 598,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 599,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 600,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_large_energy_sparks": [
+        {
+          "line": 602,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 603,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 604,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 605,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_energy_sparks": [
+        {
+          "line": 607,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 608,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 609,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_plasma_explosion": [
+        {
+          "line": 611,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 612,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 613,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 614,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 615,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 616,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 617,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 618,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_large_plasma_explosion": [
+        {
+          "line": 620,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 621,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 622,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 623,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 624,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 625,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 626,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 627,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 628,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_huge_plasma_explosion": [
+        {
+          "line": 630,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 631,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 632,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 633,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 634,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_shock_explosion": [
+        {
+          "line": 636,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 637,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_vacuum_explosion": [
+        {
+          "line": 639,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 640,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 641,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 642,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 643,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 644,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 645,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 646,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 647,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 648,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 649,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 650,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 651,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 652,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 653,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 654,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 655,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 656,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 657,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 658,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_xeno_vacuum_explosion": [
+        {
+          "line": 660,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 661,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 662,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 663,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 664,
+          "class": "ExplosionSmokeRing",
+          "id": 13,
+          "common_particle_factory": true
+        },
+        {
+          "line": 665,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 666,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 667,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 668,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 669,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 670,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 671,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 672,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 673,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 674,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 675,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 676,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 677,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 678,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 679,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_shine_explosion": [
+        {
+          "line": 681,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 682,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_reactor_explosion": [
+        {
+          "line": 684,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 685,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 686,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 687,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_wave": [
+        {
+          "line": 689,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_shock": [
+        {
+          "line": 691,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 692,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_wave": [
+        {
+          "line": 694,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 695,
+          "class": "BombSparkles",
+          "id": 3,
+          "common_particle_factory": true
+        },
+        {
+          "line": 696,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_wave_gray": [
+        {
+          "line": 698,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 699,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_spots_gray": [
+        {
+          "line": 701,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_spots_red": [
+        {
+          "line": 703,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_a_explosion": [
+        {
+          "line": 705,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 706,
+          "class": "MultiTexFlashEffect",
+          "id": 32,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_flame": [
+        {
+          "line": 708,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        },
+        {
+          "line": 709,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 710,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_cannon_flame": [
+        {
+          "line": 712,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        },
+        {
+          "line": 713,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 714,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_medium_flame": [
+        {
+          "line": 716,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_large_flame": [
+        {
+          "line": 718,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_huge_flame": [
+        {
+          "line": 720,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_smoke": [
+        {
+          "line": 722,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        },
+        {
+          "line": 723,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_medium_smoke": [
+        {
+          "line": 725,
+          "class": "DirectSparkles",
+          "id": 20,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_small_smoke_explosion": [
+        {
+          "line": 728,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 729,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 730,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 731,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 732,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_flash_grenade_explosion": [
+        {
+          "line": 734,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 735,
+          "class": "SparkleEffect",
+          "id": 4,
+          "common_particle_factory": true
+        },
+        {
+          "line": 736,
+          "class": "ExplosionSmokeEffect",
+          "id": 12,
+          "common_particle_factory": true
+        },
+        {
+          "line": 737,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 738,
+          "class": "GrenadeEffect",
+          "id": 2,
+          "common_particle_factory": true
+        },
+        {
+          "line": 739,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        }
+      ],
+      "spc_shield": [
+        {
+          "line": 743,
+          "class": "FlyCylinderEffect",
+          "id": 44,
+          "common_particle_factory": false
+        }
+      ],
+      "spc_advanced_shield": [
+        {
+          "line": 745,
+          "class": "FlyCylinderEffect",
+          "id": 44,
+          "common_particle_factory": false
+        }
+      ],
+      "hit_medikit": [
+        {
+          "line": 747,
+          "class": "RotateSpotEffect2",
+          "id": 33,
+          "common_particle_factory": false
+        },
+        {
+          "line": 748,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_shield": [
+        {
+          "line": 750,
+          "class": "FlashEffect",
+          "id": 29,
+          "common_particle_factory": true
+        },
+        {
+          "line": 751,
+          "class": "ShieldEffect",
+          "id": 40,
+          "common_particle_factory": false
+        }
+      ],
+      "spc_camera2": [
+        {
+          "line": 753,
+          "class": "RotateSpotEffect2",
+          "id": 33,
+          "common_particle_factory": false
+        },
+        {
+          "line": 754,
+          "class": "BlinkingHaloEffect",
+          "id": 23,
+          "common_particle_factory": false
+        }
+      ],
+      "ground_flame": [
+        {
+          "line": 756,
+          "class": "FireEffect",
+          "id": 14,
+          "common_particle_factory": true
+        }
+      ],
+      "fresh_meat": [
+        {
+          "line": 758,
+          "class": "MeatEffect",
+          "id": 43,
+          "common_particle_factory": true
+        }
+      ],
+      "hit_scanner": [
+        {
+          "line": 760,
+          "class": "WaveSpot",
+          "id": 6,
+          "common_particle_factory": true
+        },
+        {
+          "line": 761,
+          "class": "MarkEffect",
+          "id": 31,
+          "common_particle_factory": true
+        },
+        {
+          "line": 762,
+          "class": "RotateSpotEffect2",
+          "id": 33,
+          "common_particle_factory": false
+        }
+      ]
+    },
+    "ignored_non_class_cells": [
+      {
+        "line": 81,
+        "text": "фиолетовый -  0/1(bool)"
+      }
+    ]
+  },
+  "task_condition_data_sites": [
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 358,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "strigger tony_join_trigger = context(stone_park) & completed(eliminate(police,stone_park)) & tony_join = 0 : sscene((run(tony,26,35) | camfollow(tony)) & say(tony,tony_join__start)) & inc(tony_join)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 638,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "strigger cyber_tony_a = context(cybercenter) & cybercenter_kill_counter = 8 & completed(eliminate(s_service,cybercenter)) & started(elizabeth_2) & hero(tony) & hero(job) : inc(cybercenter_kill_counter) & cybr_tony_act_a."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 639,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "strigger cyber_tony_b = context(cybercenter) & cybercenter_kill_counter = 8 & completed(eliminate(s_service,cybercenter)) & started(elizabeth_2) & hero(tony) & nohero(job) : inc(cybercenter_kill_counter) & cybr_tony_act_b."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 792,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "strigger we_wiiiiin = context(final) & completed(eliminate(s_service,final)) : wait(3) & movie(add_final) & wingame."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_airbus.act",
+      "line": 14,
+      "source_sha256": "ddd936c39460954f6f2c54e10b54b6f565b7233b50ccb9a05ede784f812720cb",
+      "text": "trigger club_kill_trigger = context(club_out) & club_infin_airbus = 0 & notcompleted(eliminate(s_service,club_out)) & (on_kill(specops) | on_kill(agent) | on_kill(rocket_tank_army) | on_kill(guard_bot)) : inc(club_infin_airbus)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_airbus.act",
+      "line": 17,
+      "source_sha256": "ddd936c39460954f6f2c54e10b54b6f565b7233b50ccb9a05ede784f812720cb",
+      "text": "trigger club_bus_extra_arriv_r = context(club_out) & club_infin_airbus > 0 & completed(eliminate(s_service,club_out)) : reset(club_infin_airbus)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_airbus.act",
+      "line": 25,
+      "source_sha256": "ddd936c39460954f6f2c54e10b54b6f565b7233b50ccb9a05ede784f812720cb",
+      "text": "trigger croad_bus_extra_arriv_a = (context(crossroad,0) | context(crossroad,1)) & completed(eliminate(army,crossroad)) : add(airbus_turns,4)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_airbus.act",
+      "line": 26,
+      "source_sha256": "ddd936c39460954f6f2c54e10b54b6f565b7233b50ccb9a05ede784f812720cb",
+      "text": "trigger croad_bus_extra_arriv_s = (context(crossroad,2) | context(crossroad,3)) & completed(eliminate(s_service,crossroad)) : add(airbus_turns,4)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_airbus.act",
+      "line": 27,
+      "source_sha256": "ddd936c39460954f6f2c54e10b54b6f565b7233b50ccb9a05ede784f812720cb",
+      "text": "trigger croad_bus_extra_arriv_n = (context(crossroad,4) | context(crossroad,5)) & completed(eliminate(new_order,crossroad)) : add(airbus_turns,4)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_monorail.act",
+      "line": 14,
+      "source_sha256": "997dfe82daf03e247b8391597c499ae11489c9e83f20ca4ac2fa5ab0a8f6f709",
+      "text": "trigger giga_trains_extra_arriv_p = context(gigamarket) & completed(eliminate(police,gigamarket)) : add(monorail_turns,4)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_monorail.act",
+      "line": 15,
+      "source_sha256": "997dfe82daf03e247b8391597c499ae11489c9e83f20ca4ac2fa5ab0a8f6f709",
+      "text": "trigger giga_trains_extra_arriv_s = (context(gigamarket,1) | context(gigamarket,2) | context(gigamarket,3)) & completed(eliminate(s_service,gigamarket)) : add(monorail_turns,4)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_monorail.act",
+      "line": 23,
+      "source_sha256": "997dfe82daf03e247b8391597c499ae11489c9e83f20ca4ac2fa5ab0a8f6f709",
+      "text": "trigger pol_trains_extra_arriv_p = context(police_dept) & completed(eliminate(police,police_dept)) : add(monorail_turns,4)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_monorail.act",
+      "line": 24,
+      "source_sha256": "997dfe82daf03e247b8391597c499ae11489c9e83f20ca4ac2fa5ab0a8f6f709",
+      "text": "trigger pol_trains_extra_arriv_s = (context(police_dept,1) | context(police_dept,2) | context(police_dept,3)) & completed(eliminate(s_service,police_dept)) : add(monorail_turns,4)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_monorail.act",
+      "line": 32,
+      "source_sha256": "997dfe82daf03e247b8391597c499ae11489c9e83f20ca4ac2fa5ab0a8f6f709",
+      "text": "trigger sub_kill_trigger = context(suburbia) & sub_infin_monorail = 0 & notcompleted(eliminate(rich_guard,suburbia)) & (on_kill(amiem) | on_kill(jane) | on_kill(guard2) | on_kill(guard_drone)) : inc(sub_infin_monorail)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_monorail.act",
+      "line": 35,
+      "source_sha256": "997dfe82daf03e247b8391597c499ae11489c9e83f20ca4ac2fa5ab0a8f6f709",
+      "text": "trigger sub_trains_extra_arriv_r = context(suburbia) & sub_infin_monorail > 0 & completed(eliminate(rich_guard,suburbia)) : reset(sub_infin_monorail)."
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/_syndicate.act",
+      "line": 20,
+      "source_sha256": "e701dc6fb1479a84545388ffb13bb6da5a8dd883097105e4ca1d2888906393d4",
+      "text": "task\t\t:\tkill(mercenaries);"
+    }
+  ],
+  "scripted_death_data_sites": [
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 425,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entr_01) | open(door_entr_01) | kill(jerom,gate_1)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 427,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entrance02) | open(door_entrance02) | kill(jerom,gate_2)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 437,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entr_01) | open(door_entr_01) | kill(jerom,gate_1)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 439,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entrance02) | open(door_entrance02) | kill(jerom,gate_2)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 449,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entr_01) | open(door_entr_01) | kill(tony,gate_1)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 451,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entrance02) | open(door_entrance02) | kill(tony,gate_2)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 461,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entr_01) | open(door_entr_01) | kill(tony,gate_1)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 463,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entrance02) | open(door_entrance02) | kill(tony,gate_2)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 473,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entr_01) | open(door_entr_01) | kill(job,gate_1)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 475,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entrance02) | open(door_entrance02) | kill(job,gate_2)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 485,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entr_01) | open(door_entr_01) | kill(job,gate_1)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 487,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (camfocus(door_entrance02) | open(door_entrance02) | kill(job,gate_2)) & wait(1)"
+    },
+    {
+      "path": "/Volumes/T7/Games/ParadiseCrackedRemaster/Data_unpacked/kdr_scripts/Scripts/acts/__sys.act",
+      "line": 630,
+      "source_sha256": "4e8b0ae4ebd721c73e6ec2859339106e5341b4c240e8ca0ef83d167892abd300",
+      "text": "& (die(gem) | camfocus(gem) | open(door_1)) & wait(3)"
+    }
+  ],
+  "probe_run": {
+    "command": "cargo test -p kdgame --test audit_20260912_top_down -- --test-threads=1 --nocapture",
+    "passed": 0,
+    "failed": 5,
+    "ignored": 0,
+    "filtered_out": 0,
+    "seconds": 1.29,
+    "exit_code": 101,
+    "kind": "contract probes, not original runtime capture",
+    "log": "/tmp/kdr-audit-20260912-top-down.log"
+  }
+}
