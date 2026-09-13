@@ -9,6 +9,26 @@
       "sha256": "edf88ec2bd07c901e4c3fb6af25924abc8e84718a715f86cbdc40fae297bd952"
     },
     {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045D1B0_sub_45D1B0.c",
+      "sha256": "bc859542f4706845fa9d686c85a06fa89d49a38180ca23cdbe3f1a8f4fcb4a83"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045DCF0_sub_45DCF0.c",
+      "sha256": "4a1fce2e50b0b08067cbd6a8e9e56a0590766d373b9a883a36ecef6c2163cccb"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045EA50_sub_45EA50.c",
+      "sha256": "558538a8e56c9cafe4778b512f5072ccdf947094572170db7f43eb93522afdf7"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045EE50_sub_45EE50.c",
+      "sha256": "1582ba25450c9df03947256b8f410d0b157443805612c336f83e5a608621ca31"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045F7E0_sub_45F7E0.c",
+      "sha256": "bf71ca0f8c351176f2a14cf9d838c3d53803c1f391096dfae5bca8612749df71"
+    },
+    {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046B020_sub_46B020.c",
       "sha256": "3f5c9d05d02f9149564bde3d264be469bcfdcb593b3d8f5c2ce0cc6b5455ed1b"
     },
@@ -21,6 +41,14 @@
       "sha256": "815e43d1193c63faf92a596e2bd6c3ab97ee7a87472cf3028f3f21cb867963a5"
     },
     {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046F210_sub_46F210.c",
+      "sha256": "0c476b78319ac2b4b3774d2baba37fe0f8650efdf602aa91be8d14d163c5f4a1"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046F5B0_sub_46F5B0.c",
+      "sha256": "b7bcc41a776ad7a1d295e90323b97b5b455454b341bce67b307bc8ddfbf7e215"
+    },
+    {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470080_sub_470080.c",
       "sha256": "7bb4b9910bd7038c93a843c5c532ad70c2e52b38059342cfd2fe6fe8c2e1ec73"
     },
@@ -29,16 +57,32 @@
       "sha256": "1bb30da4112429e1da13d2011c5bc1e7e7bc1a01b3637066f259b71fe879638c"
     },
     {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470780_sub_470780.c",
+      "sha256": "23544c132b1b0143ad01f510bca91e118c681b4bf22953c33ae974be61f8aad0"
+    },
+    {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470830_sub_470830.c",
       "sha256": "b0e30c7a179763b8daa5572b6f8df80b4402828033d990aeaa5f790a0630283b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470CF0_sub_470CF0.c",
+      "sha256": "f9a96e3eada680d1165b4bb323daf1b2a772cc02fa91fee60f78f2d1a870d3eb"
     },
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004714F0_sub_4714F0.c",
       "sha256": "8189f861a2fb71e6070fe8f2303ffcf3e72a74053656b383e3be4b2743a69b24"
     },
     {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471560_sub_471560.c",
+      "sha256": "780360a0d6f9a7947ae7e0be7a54a52ccfc491c16926284edd9588204ec3fb90"
+    },
+    {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004717E0_sub_4717E0.c",
       "sha256": "63ea5870d5c19016892fcd8a7a4556af0c49133565daafd381a15504de866e77"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004719E0_sub_4719E0.c",
+      "sha256": "7fd9e833e332a31be5d5779b7f8d2a585a2f319605f8263dff08b1794cbdbb52"
     },
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471BB0_sub_471BB0.c",
@@ -55,6 +99,10 @@
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471EB0_sub_471EB0.c",
       "sha256": "7468aa193f0454257f3f4df78e28fff5f8ccda018ffea3b24f0f44ae2f13fb5d"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004728C0_sub_4728C0.c",
+      "sha256": "7d0278e32bc92e6f9d882d06fae201a23ee682841b9ca01658129239beb769d8"
     },
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00472980_sub_472980.c",
@@ -97,12 +145,60 @@
       "sha256": "df4b98c948ad13096c8591e01b64b1d9e21f6fdc15f48641fde4d2f4f7f355b6"
     },
     {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00512CB0_sub_512CB0.c",
+      "sha256": "6209b2de80702c7cc66ab9a810fb808542ff0bcbfc7aac9f3851d5ed21ebb148"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00513ED0_sub_513ED0.c",
+      "sha256": "4da37bdc011d9864a86d1e7bf95d7ab08d6a2f6967e0e5e907acab622bfe8e20"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00513FF0_sub_513FF0.c",
+      "sha256": "e0f2de8d6a2b449cb2c284cbde9d474f29fb52f7fd76f5a457491033e7d6f737"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00515A30_sub_515A30.c",
+      "sha256": "608e37efbdd566f835f9899804dbbd92dc64e24559ac2e6b972bf4cb69e08269"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00518F80_sub_518F80.c",
+      "sha256": "2ae7c5240521a2226e79e49fa5d5a360dba5d16adec1e626f4bb7c067edf4cbf"
+    },
+    {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00526770_sub_526770.c",
       "sha256": "ce9f645fdfeead7df2861382bafb3c20bd3a7d179dcc0aa1314a76e198c17016"
     },
     {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/005287F0_sub_5287F0.c",
+      "sha256": "fcbc5a08b29c2245e82ea3eca46e877c9307a2eecaf6b9ebc6e863599c2dd2c1"
+    },
+    {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00529C10_sub_529C10.c",
       "sha256": "0eab2252b62e507d925a1d7bae085082a358693cde4b5c14e34c86a227b43f6e"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00540000/0054B1B0_sub_54B1B0.c",
+      "sha256": "d18a9ab0d36fa91b37fd391c4e904a065b1869b41e15bb8592e47255869e4562"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00540000/0054BF60_sub_54BF60.c",
+      "sha256": "5605b1474af9932cd73d8cb1d844ba9f28062c0f58660fa5bd425e6619de4c03"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00540000/0054DD60_sub_54DD60.c",
+      "sha256": "7781836abb9992228657126e40fccff591a8b2afba7236fdc678e626d4189c71"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00550000/00553D20_sub_553D20.c",
+      "sha256": "a7a03e9b7e6e693620b83711d3f88de609c7bcfd4cc5706e5c8e1a668383f3b4"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00550000/00556210_sub_556210.c",
+      "sha256": "10e26e3cab42721f24b67f4b15b4fec25355747c62e3a0aa49afbb7f44ddec3f"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00550000/00556470_sub_556470.c",
+      "sha256": "53e75a5f47b4b203b31ec0e58a2a5d73c9ef40eb458cbc62593c1de518a36c57"
     },
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577840_sub_577840.c",
@@ -131,6 +227,42 @@
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058EAF0_sub_58EAF0.c",
       "sha256": "aace98a332345a25911491502727809fe59ab0d7eb4cb680c88f277de8b1599d"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058ED90_sub_58ED90.c",
+      "sha256": "2aaa101fbfd2dad58d04a60792f498088ca3b95af6b1fcb2f709a37dee8752ed"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058F1B0_sub_58F1B0.c",
+      "sha256": "0809ba45b33e40fd0118cd5f157f08fdb01eae0cbff85da5d9c891422442ff26"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00591210_sub_591210.c",
+      "sha256": "f4bc6ed85780046b4dcd1726105a4b7ed3c9e94554f4f611c75b212ed106fed4"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00591650_sub_591650.c",
+      "sha256": "04118363c97959126d3f49b0aae7d2b55777389c7433651e044c513ec2ad8489"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00591CE0_sub_591CE0.c",
+      "sha256": "be33b9ba91b8f21fcda76134ade4f8285b16971b163d0b208fd9dc9f06db01a7"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C20D0_sub_5C20D0.c",
+      "sha256": "c5213e1e566b0407d8b66aaf593919f206b4a8763abd5521f5a1ce6c652674ea"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C21D0_sub_5C21D0.c",
+      "sha256": "67a4d20c32b0cd30d36e623fd638905214dd6eefa88bd3bc46714da4f5a2e722"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C2250_sub_5C2250.c",
+      "sha256": "16f75554d5c483c8cef4ed55d023bce72ab35b4e17a9fec5a3453e52ea8eef3b"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C2350_sub_5C2350.c",
+      "sha256": "8be5b2823ab651028fc982b9d9e0ecf0bb9ce8d06200d1f864f4032babeafac5"
     },
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C28F0_sub_5C28F0.c",
@@ -169,6 +301,10 @@
       "sha256": "c469bcd02a11e232e67a2bd027606f2ee6f95f177fc3af79fd61c5b230c8098e"
     },
     {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005D0000/005DE4F0_sub_5DE4F0.c",
+      "sha256": "2c003103fbbc6fc723088240b6997df984ab3bfe87b0c64e7f59c7fb1c77a9a7"
+    },
+    {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005D0000/005DF260_sub_5DF260.c",
       "sha256": "0711d280bf85834f2d70cf776c1ea4ca271400d348eedef7086e9fae44732d79"
     },
@@ -177,8 +313,20 @@
       "sha256": "3223c59ab13a0c6d1f830f72c842d2af51b001e83bff4709bd0fc311189c87d4"
     },
     {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005E0000/005E4570_sub_5E4570.c",
+      "sha256": "04527eb6af6b7e960bc4233093d13ba256d443015e5dff9c40cd9c477d6098c3"
+    },
+    {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005F0000/005F32C0_sub_5F32C0.c",
       "sha256": "56e07a1b3230b8755fd9135c09d906c7aad21d5000f427e7cc51509397d3c16f"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00620860_sub_620860.c",
+      "sha256": "26ff63a4e389da66fa5b7d8bdbf68b80268a4bae22c43625987a64410de361a7"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00620DA0_sub_620DA0.c",
+      "sha256": "9df694a5e45c7f63f5d08d4c29311179693dcd4b8beefdb56e82556ec9c0588a"
     },
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00621E00_sub_621E00.c",
@@ -207,6 +355,22 @@
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625D40_sub_625D40.c",
       "sha256": "b8548dc2bd17f528b86c51406c913efed86afa2a7fb7a345892bfcd9a25bbf92"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/006279B0_sub_6279B0.c",
+      "sha256": "e23fcd613c3700200be218708546e38213d4038b5742c3abe02dabc198f0f8cd"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00627CD0_sub_627CD0.c",
+      "sha256": "72960f383ce7bf8355d3544726a831cda45bdf904b520302439f546fa6294bfa"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00627D40_sub_627D40.c",
+      "sha256": "a057e6b4b35c75971155842d165934586c73fc53ccf22ea11125153961f994d1"
+    },
+    {
+      "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00627D70_sub_627D70.c",
+      "sha256": "290f6a6ff4687f81b46f720db79faa639c4b8433c965b853a2b742745841e130"
     },
     {
       "path": "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00629330_sub_629330.c",
@@ -379,18 +543,30 @@
   ],
   "source_paths": [
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00440000/00443FA0_sub_443FA0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045D1B0_sub_45D1B0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045DCF0_sub_45DCF0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045EA50_sub_45EA50.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045EE50_sub_45EE50.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00450000/0045F7E0_sub_45F7E0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046B020_sub_46B020.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046BCE0_sub_46BCE0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046ECB0_sub_46ECB0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046F210_sub_46F210.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00460000/0046F5B0_sub_46F5B0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470080_sub_470080.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470610_sub_470610.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470780_sub_470780.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470830_sub_470830.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00470CF0_sub_470CF0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004714F0_sub_4714F0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471560_sub_471560.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004717E0_sub_4717E0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004719E0_sub_4719E0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471BB0_sub_471BB0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471CC0_sub_471CC0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471D80_sub_471D80.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00471EB0_sub_471EB0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004728C0_sub_4728C0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/00472980_sub_472980.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/004799F0_sub_4799F0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00470000/0047A1F0_sub_47A1F0.c",
@@ -401,8 +577,20 @@
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_004E0000/004EF5E0_sub_4EF5E0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00500000/0050E530_sub_50E530.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00500000/0050F7F0_sub_50F7F0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00512CB0_sub_512CB0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00513ED0_sub_513ED0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00513FF0_sub_513FF0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00515A30_sub_515A30.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00510000/00518F80_sub_518F80.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00526770_sub_526770.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/005287F0_sub_5287F0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00520000/00529C10_sub_529C10.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00540000/0054B1B0_sub_54B1B0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00540000/0054BF60_sub_54BF60.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00540000/0054DD60_sub_54DD60.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00550000/00553D20_sub_553D20.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00550000/00556210_sub_556210.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00550000/00556470_sub_556470.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577840_sub_577840.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577A20_sub_577A20.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00570000/00577D30_sub_577D30.c",
@@ -410,6 +598,15 @@
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/00583B20_sub_583B20.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058E9A0_sub_58E9A0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058EAF0_sub_58EAF0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058ED90_sub_58ED90.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00580000/0058F1B0_sub_58F1B0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00591210_sub_591210.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00591650_sub_591650.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00590000/00591CE0_sub_591CE0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C20D0_sub_5C20D0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C21D0_sub_5C21D0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C2250_sub_5C2250.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C2350_sub_5C2350.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C28F0_sub_5C28F0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005C2970_sub_5C2970.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005CAC80_sub_5CAC80.c",
@@ -419,9 +616,13 @@
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005CFDF0_sub_5CFDF0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005C0000/005CFEB0_sub_5CFEB0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005D0000/005D06B0_sub_5D06B0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005D0000/005DE4F0_sub_5DE4F0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005D0000/005DF260_sub_5DF260.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005E0000/005E4060_sub_5E4060.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005E0000/005E4570_sub_5E4570.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_005F0000/005F32C0_sub_5F32C0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00620860_sub_620860.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00620DA0_sub_620DA0.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00621E00_sub_621E00.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00622690_sub_622690.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00623AD0_sub_623AD0.c",
@@ -429,6 +630,10 @@
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625870_sub_625870.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625B20_sub_625B20.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00625D40_sub_625D40.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/006279B0_sub_6279B0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00627CD0_sub_627CD0.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00627D40_sub_627D40.c",
+    "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00627D70_sub_627D70.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/00629330_sub_629330.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062AF10_sub_62AF10.c",
     "/Users/petrpopov/.cache/kdr-recon/kdgame/index_src/seg_00620000/0062C070_sub_62C070.c",
@@ -628,6 +833,46 @@
       "name": "shoot_flag_shoot",
       "va": "0x623b06",
       "bytes": "6a01"
+    },
+    {
+      "name": "task_dead_tests_mode_flag",
+      "va": "0x627cdb",
+      "bytes": "807e1c00"
+    },
+    {
+      "name": "task_dead_banks_completion",
+      "va": "0x627cfe",
+      "bytes": "c7461001000000"
+    },
+    {
+      "name": "task_kill_banks_failure",
+      "va": "0x627d29",
+      "bytes": "c7461002000000"
+    },
+    {
+      "name": "task_kill_banks_completion",
+      "va": "0x627d66",
+      "bytes": "c7461001000000"
+    },
+    {
+      "name": "spawn_created_event3",
+      "va": "0x54bf70",
+      "bytes": "6a03"
+    },
+    {
+      "name": "spawn_created_flag0",
+      "va": "0x54bf7d",
+      "bytes": "c645fc00"
+    },
+    {
+      "name": "human_destructor_manager8",
+      "va": "0x512d23",
+      "bytes": "6a08"
+    },
+    {
+      "name": "human_destructor_dispatch",
+      "va": "0x512d29",
+      "bytes": "e832c9ffff"
     }
   ],
   "resources": [
@@ -4835,5 +5080,37 @@
     "exit_code": 101,
     "kind": "contract probes, not original runtime capture",
     "log": "/tmp/kdr-audit-20260912-top-down.log"
-  }
+  },
+  "additional_probe_runs": [
+    {
+      "target": "audit_20260913_bring",
+      "audited_commit": "913cb62",
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0,
+      "filtered_out": 0,
+      "seconds": 7.76,
+      "exit_code": 101,
+      "observation": "one k52 consumed; first=Completed, second=TaskDone",
+      "log": "/tmp/kdr-audit-20260913-bring.log",
+      "kind": "synthetic script on real h_house; not original runtime capture"
+    },
+    {
+      "target": "audit_20260913_death_tasks",
+      "audited_commit": "913cb62",
+      "passed": 0,
+      "failed": 3,
+      "ignored": 0,
+      "filtered_out": 0,
+      "seconds": 0.0,
+      "exit_code": 101,
+      "log": "/tmp/kdr-audit-20260913-death-tasks-verified.log",
+      "kind": "isolated serialized run; synthetic event contract tests; not original runtime capture",
+      "observations": [
+        "dead(X) on Kill prematurely TaskDone",
+        "kill(X) on Kill remains Started",
+        "kill(X) on Dead remains Started"
+      ]
+    }
+  ]
 }

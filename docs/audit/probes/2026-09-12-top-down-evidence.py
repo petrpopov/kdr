@@ -68,6 +68,14 @@ def main():
         "kill_flag_shoot": (0x6226C6, "6a01"),
         "shoot_flag_kill": (0x623B04, "6a00"),
         "shoot_flag_shoot": (0x623B06, "6a01"),
+        "task_dead_tests_mode_flag": (0x627CDB, "807e1c00"),
+        "task_dead_banks_completion": (0x627CFE, "c7461001000000"),
+        "task_kill_banks_failure": (0x627D29, "c7461002000000"),
+        "task_kill_banks_completion": (0x627D66, "c7461001000000"),
+        "spawn_created_event3": (0x54BF70, "6a03"),
+        "spawn_created_flag0": (0x54BF7D, "c645fc00"),
+        "human_destructor_manager8": (0x512D23, "6a08"),
+        "human_destructor_dispatch": (0x512D29, "e832c9ffff"),
     }
     result["pe_checks"] = []
     for name, (va, expected) in checks.items():
@@ -133,6 +141,7 @@ def main():
                 result["scripted_death_data_sites"].append({"path": str(path), "line": line,
                     "source_sha256": digest(path.read_bytes()), "text": text.strip()})
     result["probe_run"] = previous.get("probe_run", {})
+    result["additional_probe_runs"] = previous.get("additional_probe_runs", [])
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
