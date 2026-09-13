@@ -62,6 +62,12 @@ def main():
         "debris_initial_angle_two_pi": (0x4EEE45, "c70424db0fc940"),
         "debris_scale_factor_read": (0x4EEF04, "f30f104620"),
         "debris_scale_rng": (0x4EEF0F, "e8ecbb0000"),
+        "die_flag_kill": (0x621E2D, "6a01"),
+        "die_flag_shoot": (0x621E2F, "6a00"),
+        "kill_flag_kill": (0x6226C4, "6a01"),
+        "kill_flag_shoot": (0x6226C6, "6a01"),
+        "shoot_flag_kill": (0x623B04, "6a00"),
+        "shoot_flag_shoot": (0x623B06, "6a01"),
     }
     result["pe_checks"] = []
     for name, (va, expected) in checks.items():
