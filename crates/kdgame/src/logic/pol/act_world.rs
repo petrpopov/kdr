@@ -37,7 +37,30 @@ pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
         ActVerbKind::Give => perform_give(args, ctx),
         ActVerbKind::Money => perform_money(args, ctx),
         ActVerbKind::Alignment => perform_alignment(args, ctx),
+        // ⭐ TD-L05 ≙ `PoL::PrintAct 630110`: непустая строка → лента (`56E350`);
+        // ведущий `$` снимается и остаток разрешается через `sub_6300E0`.
+        ActVerbKind::Print => perform_print(args, ctx),
         _ => {}
+    }
+}
+
+/// `print(...)` — ≙ `PoL::PrintAct`, whose whole body is one `sub_56E350(text)` when the
+/// string is non-empty. The `$`-prefix is the act's OWN resolution step (`sub_6300E0`):
+/// the key looks up the localized sentence, and a key with no row prints nothing at all
+/// (an empty `56E350` writes no line).
+fn perform_print(args: &[Arg], ctx: &mut ActCtx<'_>) {
+    let Some(text) = args.first().and_then(|arg| match arg {
+        Arg::Str(text) => Some(text.as_str()),
+        _ => None,
+    }) else {
+        return;
+    };
+    let line = match text.strip_prefix('$') {
+        Some(key) => ctx.world().str_res(key),
+        None => text.to_owned(),
+    };
+    if !line.is_empty() {
+        ctx.world().post_feed_line(&line);
     }
 }
 
