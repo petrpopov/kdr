@@ -1178,11 +1178,7 @@ impl Registry {
             self.task_nodes[node.index()].condition_owned = true;
             self.task_set_enabled(node, true);
         }
-        CondKind::Task {
-            pred,
-            task,
-            node,
-        }
+        CondKind::Task { pred, task, node }
     }
 
     /// A bare name (or a bare number) in condition position — `REF_COND`, token 84.
@@ -1305,10 +1301,10 @@ fn signal(kind: SignalKind, key: String, who: Option<String>) -> CondKind {
     CondKind::Signal(SignalSpec { kind, key, who })
 }
 
-    /// A task predicate node. ⭐ TD-Q05a (`62D5D0`): условие строит и держит НАСТОЯЩИЙ объект
-    /// задачи — тем же [`Self::build_task`], что `task :` поля квестов. Без него
-    /// `completed/notcompleted(...)` навсегда false, и живые триггеры (`we_wiiiiin`, вербовка
-    /// Тони, интервалы транспорта) стоят на мёртвом предикате.
+/// A task predicate node. ⭐ TD-Q05a (`62D5D0`): условие строит и держит НАСТОЯЩИЙ объект
+/// задачи — тем же [`Self::build_task`], что `task :` поля квестов. Без него
+/// `completed/notcompleted(...)` навсегда false, и живые триггеры (`we_wiiiiin`, вербовка
+/// Тони, интервалы транспорта) стоят на мёртвом предикате.
 /// Every `REF_ACT` name inside one act body, in source order.
 fn collect_act_refs(expr: &ActExpr, out: &mut Vec<String>) {
     match expr {

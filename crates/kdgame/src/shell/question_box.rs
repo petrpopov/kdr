@@ -170,10 +170,7 @@ impl QuestionBox {
             let [left, top, right, bottom] = quad.dst;
             for y in top.max(0)..bottom.min(canvas.h as i32) {
                 for x in left.max(0)..right.min(canvas.w as i32) {
-                    let (sx, sy) = (
-                        quad.src[0] + (x - left),
-                        quad.src[1] + (y - top),
-                    );
+                    let (sx, sy) = (quad.src[0] + (x - left), quad.src[1] + (y - top));
                     if sx < 0 || sy < 0 || sx >= source_w || sy >= source_h {
                         continue;
                     }

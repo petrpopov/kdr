@@ -72,10 +72,7 @@ fn notcompleted_task_condition_releases_after_the_task_completes() {
     registry.signal(SignalKind::Dead, "victim");
     registry.signal(SignalKind::Talk, "npc");
     assert!(
-        !registry
-            .take_fired()
-            .iter()
-            .any(|event| event.name == "t"),
+        !registry.take_fired().iter().any(|event| event.name == "t"),
         "после завершения задачи notcompleted(...) отпускает — повторного выстрела нет"
     );
 }

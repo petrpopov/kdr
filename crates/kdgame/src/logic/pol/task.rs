@@ -598,7 +598,11 @@ impl Registry {
         }
         // ⭐ TD-Q05a ≙ `62D840`: задача опубликовала состояние — все условия, держащие
         // ЕЁ объект, пересчитываются и публикуют изменение родителям (триггерам/квестам).
-        let cond_leaves = self.task_pred_leaves.get(&id.0).cloned().unwrap_or_default();
+        let cond_leaves = self
+            .task_pred_leaves
+            .get(&id.0)
+            .cloned()
+            .unwrap_or_default();
         for cond in cond_leaves {
             self.cond_recompute(cond);
         }
@@ -889,7 +893,7 @@ fn task_kind(verb: &TaskVerb) -> TaskKind {
         .cloned()
         .unwrap_or_default()
         .to_ascii_lowercase();
-        match verb.kind {
+    match verb.kind {
         TaskVerbKind::Talk => TaskKind::Talk { who: first },
         // ⭐ TD-Q07: `dead(X)` и `kill(X)` — ОДИН класс оригинала (`KillTask 6279B0`) с
         // разными флагами +28. `kill(X)` называет ЖЕРТВУ по имени, не фракцию; прежний

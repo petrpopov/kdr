@@ -10,9 +10,7 @@
 
 use kdgame::shell::scenes::{FilmClip, FilmScene};
 use skin_ui::audio::SilentPlayer;
-use skin_ui::scene::{
-    FrameSource, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent,
-};
+use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::time::Duration;
 use winit::keyboard::KeyCode;

@@ -274,15 +274,13 @@ impl Registry {
             // публикацию — забанкованный при выключенной задаче факт виден условию только
             // после включения, как у оригинала).
             CondKind::Task { pred, node, .. } => Some(match pred {
-                TaskPred::Completed => node.is_some_and(|task| {
-                    self.task_node(task).published() == TaskState::Completed
-                }),
-                TaskPred::NotCompleted => !node.is_some_and(|task| {
-                    self.task_node(task).published() == TaskState::Completed
-                }),
-                TaskPred::Failed => node.is_some_and(|task| {
-                    self.task_node(task).published() == TaskState::Failed
-                }),
+                TaskPred::Completed => node
+                    .is_some_and(|task| self.task_node(task).published() == TaskState::Completed),
+                TaskPred::NotCompleted => !node
+                    .is_some_and(|task| self.task_node(task).published() == TaskState::Completed),
+                TaskPred::Failed => {
+                    node.is_some_and(|task| self.task_node(task).published() == TaskState::Failed)
+                }
             }),
             CondKind::Signal(_) => None,
         }

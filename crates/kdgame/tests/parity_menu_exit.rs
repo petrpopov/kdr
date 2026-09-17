@@ -20,7 +20,8 @@ fn assets() -> Rc<Assets> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
     assert!(
-        base.join("Data_unpacked/kdr_scripts/Scripts/interface/MainMenu.txt").is_file(),
+        base.join("Data_unpacked/kdr_scripts/Scripts/interface/MainMenu.txt")
+            .is_file(),
         "нет контрольных ресурсов: это ошибка, не skip"
     );
     Rc::new(Assets::new(base))
@@ -36,7 +37,13 @@ fn click(menu: &mut MenuScene, name: &str, ctx: &mut SceneCtx) -> SceneCmd {
         .into_iter()
         .find(|(n, _)| n == name)
         .unwrap_or_else(|| panic!("кнопка {name} должна существовать"));
-    menu.on_event(UiEvent::MouseMove { x: (l + r) / 2, y: (t + b) / 2 }, ctx);
+    menu.on_event(
+        UiEvent::MouseMove {
+            x: (l + r) / 2,
+            y: (t + b) / 2,
+        },
+        ctx,
+    );
     menu.on_event(UiEvent::MouseDown, ctx);
     menu.on_event(UiEvent::MouseUp, ctx)
 }

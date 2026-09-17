@@ -747,8 +747,7 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
         .filter(|node| !node.condition_owned())
         .count();
     assert_eq!(
-        quest_owned,
-        266,
+        quest_owned, 266,
         "поля `task :` без объектов-условий TD-Q05a"
     );
     // ⭐ TD-Q05a: условия тоже строят объекты (15 живых eliminate-выражений и прочие) —
