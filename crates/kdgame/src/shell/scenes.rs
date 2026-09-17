@@ -700,6 +700,17 @@ impl MenuScene {
             self.open_exit_question();
             return SceneCmd::Redraw;
         }
+        // ⭐ TD-M04 ≙ `47A1F0(new) → 5C28F0/5CAC80`: новая игра сбрасывает ЖИВЫЕ
+        // состояния разобранной кампании — счётчики, квесты, одноразовые триггеры,
+        // дневник, TaskDatabase, отношения скриптов. Оригинал обходит persistent-объекты
+        // слотом 6 и чистит таблицы; порт наблюдаето-эквивалентно строит реестр заново
+        // из тех же исходников (`reset` + ленивая загрузка в первом же `with`).
+        // Обычный переход карты сюда НЕ попадает: кампания едет через `Incoming`
+        // (D16/D17). Кошелёк и справочник сбрасываются самим переходом — новая игра
+        // грузится БЕЗ `Incoming` (`50E530(0)`).
+        if action == MenuAction::NewGame {
+            crate::logic::pol::runtime::reset();
+        }
         match next_menu(&self.active, action) {
             Transition::Goto(name) => {
                 self.active = name.to_owned();
