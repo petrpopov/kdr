@@ -12826,29 +12826,36 @@ impl GameScene {
             // KDR-82: четыре кнопки-стрелки экрана — навигация по АКТИВНОМУ листу (⭐ полный
             // журнал: раньше они всегда листали квестовый лог, хотя первая вкладка —
             // database). Контракт команд один у всех листов ≙ `sub_58E9A0` (лист дневника) и
-            // слот 5 юнитов database (`sub_58FFA0` и братья): left/right — темы, up/down —
-            // записи. Маппинг кнопка→команда — [ВЫВ], см. спеку
-            // `docs/superpowers/specs/2026-09-05-kdr82-journal-screen.md` §2.3: горизонтальная
-            // пара `left`/`right` листает темы, вертикальная `up`/`down` — записи.
+            // слот 5 юнитов database (`sub_58FFA0` и братья). Конкретный маппинг осей —
+            // ниже по TD-J01; прежняя разбивка KDR-82 «left/right — темы» была `[ВЫВ]`
+            // и аудитом опровергнута.
+            // ⭐ TD-J01: маппинг кнопка→команда — по ЧИСЛОВЫМ КОДАМ оригинала, не по виду
+            // стрелки. `46ECB0` пишет поля +0x74/+0x78/+0x7C/+0x80 (up/down/left/right),
+            // диспетчер `4714F0` передаёт ИНДЕКС кнопки контроллеру листа, а `58E9A0`
+            // обслуживает коды 0..3: up=0 → следующая ТЕМА (`58CD00`), down=1 →
+            // предыдущая тема (`58CD80`), left=2 → предыдущая ЗАПИСЬ, right=3 →
+            // следующая запись. Прежний маппинг KDR-82 «left/right — темы, up/down —
+            // записи» был помечен `[ВЫВ]` и аудитом опровергнут
+            // (docs/audit/2026-09-12-top-down-parity.md §2 TD-J01).
             match widget {
-                "right" => match self.screen_page {
+                "up" => match self.screen_page {
                     0 => self.database_navigate(1, 0),
                     1 => self.journal_navigate(1, 0),
                     _ => {}
                 },
-                "left" => match self.screen_page {
+                "down" => match self.screen_page {
                     0 => self.database_navigate(-1, 0),
                     1 => self.journal_navigate(-1, 0),
                     _ => {}
                 },
-                "down" => match self.screen_page {
-                    0 => self.database_navigate(0, 1),
-                    1 => self.journal_navigate(0, 1),
-                    _ => {}
-                },
-                "up" => match self.screen_page {
+                "left" => match self.screen_page {
                     0 => self.database_navigate(0, -1),
                     1 => self.journal_navigate(0, -1),
+                    _ => {}
+                },
+                "right" => match self.screen_page {
+                    0 => self.database_navigate(0, 1),
+                    1 => self.journal_navigate(0, 1),
                     _ => {}
                 },
                 _ => {}
@@ -58390,8 +58397,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "01/01");
         assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[0].1);
 
-        // `right` — следующая тема, запись сбрасывается на первую (`sub_5910A0`).
-        scene.handle_screen_widget("JournalScreen", "right");
+        // ⭐ TD-J01: `up` — следующая ТЕМА, запись сбрасывается на первую (`sub_5910A0`).
+        scene.handle_screen_widget("JournalScreen", "up");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "JournalSheet", "theme_number"),
@@ -58403,11 +58410,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[1].1);
 
-        // `left` — назад; `up`/`down` на единственной записи темы стоят на месте
+        // `down` — назад; `left`/`right` на единственной записи темы стоят на месте
         // (модуль группы 1: любое смещение по кругу -- та же запись).
-        scene.handle_screen_widget("JournalScreen", "left");
         scene.handle_screen_widget("JournalScreen", "down");
-        scene.handle_screen_widget("JournalScreen", "up");
+        scene.handle_screen_widget("JournalScreen", "left");
+        scene.handle_screen_widget("JournalScreen", "right");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "JournalSheet", "theme_number"),
@@ -58415,10 +58422,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "01/01");
 
-        // Граница тем: право до конца, и ещё раз -- ЗАЦИКЛИВАНИЕ на первую
+        // Граница тем: up до конца, и ещё раз -- ЗАЦИКЛИВАНИЕ на первую
         // (оригинал: seek к началу группы, sub_58CD00; кламп снят по ревью).
         for _ in 0..theme_count - 1 {
-            scene.handle_screen_widget("JournalScreen", "right");
+            scene.handle_screen_widget("JournalScreen", "up");
         }
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
@@ -58429,7 +58436,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             screen_text(&scene, "JournalSheet", "theme_name"),
             themes[theme_count - 1].0
         );
-        scene.handle_screen_widget("JournalScreen", "right");
+        scene.handle_screen_widget("JournalScreen", "up");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "JournalSheet", "theme_number"),
@@ -58439,7 +58446,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
 
         // Выбор переживает закрытие и повторное открытие: поля сериализуются с листом
         // у оригинала (`sub_58E3C0`), `open_screen`'s `screen_page = 0` их не трогает.
-        scene.handle_screen_widget("JournalScreen", "left");
+        scene.handle_screen_widget("JournalScreen", "down");
         scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
         assert_eq!(scene.screens.current(), GameScreenState::None);
         scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);

@@ -292,15 +292,88 @@ fn reopening_the_journal_shows_the_tab_last_viewed() {
         "зажатая вкладка переживает закрытие"
     );
 
-    // Поведенческая проверка страницы: стрелка right на вкладке journal листает темы.
-    let (x, y) = screen_widget_center(&mut scene, "right");
+    // Поведенческая проверка страницы: стрелка up на вкладке journal листает темы
+    // (⭐ TD-J01: up/down — темы; прежний «right листает темы» опровергнут).
+    let (x, y) = screen_widget_center(&mut scene, "up");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
     let after = journal_text(&scene, "JournalSheet", "theme_number");
     assert!(
         after.starts_with("02/"),
-        "right листает темы вкладки journal: журнал открыт на последней просмотренной \
+        "up листает темы вкладки journal: журнал открыт на последней просмотренной \
          (было {before}, стало {after})"
+    );
+}
+
+/// ⭐ TD-J01: стрелки журнала — по ЧИСЛОВЫМ КОДАМ оригинала (`46ECB0` пишет
+/// up/down/left/right в `+0x74/+0x78/+0x7C/+0x80`, диспетчер `4714F0` передаёт ИНДЕКС
+/// кнопки как код): up=0 → следующая ТЕМА (`58CD00`), down=1 → предыдущая тема
+/// (`58CD80`), left=2 → предыдущая ЗАПИСЬ, right=3 → следующая запись. Прежний порт
+/// (и комментарий KDR-82 `[ВЫВ]`) вешал оси по виду стрелки — опровергнуто аудитом
+/// docs/audit/2026-09-12-top-down-parity.md §2 TD-J01; таблица кодов — 58E9A0.
+#[test]
+fn journal_arrows_follow_the_original_numeric_codes() {
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    give(&mut scene, "database_organization");
+    open_journal(&mut scene);
+    run_frame(&mut scene);
+    let (x, y) = screen_widget_center(&mut scene, "journal");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    let first = journal_text(&scene, "JournalSheet", "theme_number");
+    assert!(first.starts_with("01/"), "старт с первой темы: {first}");
+
+    // up (код 0) — СЛЕДУЮЩАЯ тема.
+    let (x, y) = screen_widget_center(&mut scene, "up");
+    click_button(&mut scene, x, y);
+    run_frame(&mut scene);
+    let second = journal_text(&scene, "JournalSheet", "theme_number");
+    assert!(second.starts_with("02/"), "up = следующая тема: {second}");
+
+    // down (код 1) — ПРЕДЫДУЩАЯ тема.
+    let (x, y) = screen_widget_center(&mut scene, "down");
+    click_button(&mut scene, x, y);
+    run_frame(&mut scene);
+    let back = journal_text(&scene, "JournalSheet", "theme_number");
+    assert!(back.starts_with("01/"), "down = предыдущая тема: {back}");
+
+    // left/right (коды 2/3) — записи: счётчик тем неподвижен.
+    for arrow in ["left", "right"] {
+        let (x, y) = screen_widget_center(&mut scene, arrow);
+        click_button(&mut scene, x, y);
+        run_frame(&mut scene);
+    }
+    let same = journal_text(&scene, "JournalSheet", "theme_number");
+    assert!(
+        same.starts_with("01/"),
+        "left/right листают записи, не темы: {same}"
+    );
+
+    // Та же ось у database (коды 0..3 обслуживает тот же диспетчер 58E9A0): up меняет
+    // тему базы, right — запись внутри темы.
+    let (x, y) = screen_widget_center(&mut scene, "database");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    let (x, y) = screen_widget_center(&mut scene, "right");
+    click_button(&mut scene, x, y);
+    run_frame(&mut scene);
+    let record_moved = journal_text(&scene, "DatabaseSheet", "name");
+    let (x, y) = screen_widget_center(&mut scene, "up");
+    click_button(&mut scene, x, y);
+    run_frame(&mut scene);
+    let topic_moved = journal_text(&scene, "DatabaseSheet", "name");
+    assert!(
+        !topic_moved.trim().is_empty(),
+        "соседняя тема базы непуста (даны два набора): {topic_moved}"
+    );
+    assert_ne!(
+        topic_moved, record_moved,
+        "up сменил тему базы — карточка другая"
     );
 }
 
@@ -330,14 +403,14 @@ fn the_journal_opens_not_empty() {
 // ---------------------------------------------------------------------------
 
 /// Пролистать базу данных стрелками журнала с запасом, чтобы каждая запись побывала на экране
-/// (навигация зациклена в пределах группы).
+/// (навигация зациклена в пределах группы). ⭐ TD-J01: записи — left/right, темы — up/down.
 fn leaf_through_database(scene: &mut GameScene) {
     for _ in 0..8 {
         for _ in 0..24 {
-            let (x, y) = screen_widget_center(scene, "down");
+            let (x, y) = screen_widget_center(scene, "right");
             click_button(scene, x, y);
         }
-        let (x, y) = screen_widget_center(scene, "right");
+        let (x, y) = screen_widget_center(scene, "down");
         click_button(scene, x, y);
     }
 }
@@ -396,18 +469,18 @@ fn the_journal_indicator_lights_when_the_whole_diary_has_been_read() {
         "свежие addrec-ы h_house непрочитаны (flag&1, sub_58D960)"
     );
 
-    // На вкладку journal и листать всё: right — темы, down — записи. Гашение бита стоит
-    // в ПОКАЗЕ (sub_593180/sub_591CE0) — в порте показ это кадр, поэтому кадр после
-    // каждого шага: каждая пара тема+запись обязана побывать на экране.
+    // На вкладку journal и листать всё (⭐ TD-J01: темы — up/down, записи — left/right).
+    // Гашение бита стоит в ПОКАЗЕ (sub_593180/sub_591CE0) — в порте показ это кадр,
+    // поэтому кадр после каждого шага: каждая пара тема+запись обязана побывать на экране.
     let (x, y) = screen_widget_center(&mut scene, "journal");
     click_static(&mut scene, x, y);
     for _ in 0..6 {
         for _ in 0..8 {
-            let (x, y) = screen_widget_center(&mut scene, "down");
+            let (x, y) = screen_widget_center(&mut scene, "right");
             click_button(&mut scene, x, y);
             run_frame(&mut scene);
         }
-        let (x, y) = screen_widget_center(&mut scene, "right");
+        let (x, y) = screen_widget_center(&mut scene, "down");
         click_button(&mut scene, x, y);
         run_frame(&mut scene);
     }
