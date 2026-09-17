@@ -8,6 +8,7 @@ pub use crate::shell::assets::Assets;
 use crate::shell::credits_roll::CreditsRoll;
 use crate::shell::loading_screen::LoadingScene;
 use crate::shell::options_screen::{OptionsMode, OptionsOutcome, OptionsScreenView};
+use crate::shell::question_box::{Answer, QuestionBox};
 use crate::shell::video_menu::{VideoMenuImpView, VideoOutcome};
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
@@ -28,6 +29,12 @@ pub const MENU_THEME: &str = "MAINMENU";
 /// Имя блока `interface.seng` с темой титров — `"CREDITS"` (`sounds/themes/title01.ogg`,
 /// `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.
 pub const CREDITS_THEME: &str = "CREDITS";
+
+/// ⭐ TD-M01: ключ вопроса выхода главного меню — `sub_4799F0` читает именно `mm_quit`
+/// (а НЕ `mm_exitfromgame`, который несёт вопрос выхода игрового `OptionsDlg`,
+/// [`crate::shell::options_screen::EXIT_QUESTION_KEY`]: два разных вопроса у двух разных
+/// отправителей, и сводить их в один ключ — выдумка).
+const MENU_EXIT_QUESTION_KEY: &str = "mm_quit";
 
 /// Один клип проигрывателя: картинка + (опционально) дорожка.
 ///
@@ -226,6 +233,19 @@ pub struct MenuScene {
     /// `[ВЫВ по псевдокоду sub_477050: `v6[36] = 0`, `v6[35] = dword_70D960`,
     /// `slot76(v6, *v15)`]`. ⇒ титры начинаются с начала при каждом заходе.
     credits: Option<CreditsRoll>,
+    /// ⭐ TD-M01 ≙ `sub_4799F0`: кнопка `exit` главного меню НЕ завершает процесс сама — она
+    /// читает строку `mm_quit` и зовёт `sub_47A9C0` (QuestionBox), и только согласие ставит
+    /// флаг выхода `[ДИЗ 479A59 call 47A9C0; 479A8A test esi,esi; 479A8C je; 479A93 mov eax+0xC,1]`.
+    /// Прямой `SceneCmd::Quit` по клику был порт-упрощением. Пока вопрос открыт, он модален над
+    /// всей формой — тот же строй, что у вопроса выхода игрового `OptionsDlg`
+    /// (`GameScene::pump_ingame_menu`). Спросить нечем (нет `QuestionBox.txt`) — кнопка не
+    /// делает ничего, как и у того выхода.
+    question: Option<QuestionBox>,
+    /// Картинки/гарнитуры вопроса — тот же атлас, которым уровень рисует свои интерфейсные
+    /// листы: меню — CPU-хост без GPU-квадов, и [`QuestionBox::composite`] собирает кадр из
+    /// этих ресурсов. Заполняется один раз при открытии вопроса
+    /// ([`Self::open_exit_question`]), тем же догрузом, что `GameScene::ensure_picture`.
+    question_resources: crate::level::ui::UiResources,
     mouse: (i32, i32),
     /// ⛔ Is the left button HELD right now — the flag `skin_ui::window`'s own driver keeps as
     /// `Driver::down` and feeds to `Hotspot::on_mouse` from `dispatch_move`.
@@ -283,6 +303,8 @@ impl MenuScene {
             video: None,
             parked_video: None,
             credits: None,
+            question: None,
+            question_resources: crate::level::ui::UiResources::new(),
             mouse: (0, 0),
             mouse_down: false,
             double_click: Default::default(),
@@ -670,6 +692,14 @@ impl MenuScene {
     }
 
     fn act(&mut self, action: MenuAction) -> SceneCmd {
+        // ⭐ TD-M01 ≙ `sub_4799F0`: `exit` сначала спрашивает — строка `mm_quit` уходит в
+        // `sub_47A9C0` (QuestionBox), и только ненулевой ответ доходит до флага завершения.
+        // Это перехват ДО `next_menu`, а не ветка `Transition::Quit`: сам переход больше не
+        // срабатывает по клику, только по согласию (`Self::pump_exit_question`).
+        if action == MenuAction::Exit {
+            self.open_exit_question();
+            return SceneCmd::Redraw;
+        }
         match next_menu(&self.active, action) {
             Transition::Goto(name) => {
                 self.active = name.to_owned();
@@ -710,6 +740,99 @@ impl MenuScene {
             Transition::None => SceneCmd::Continue,
         }
     }
+    /// Открыть вопрос выхода `mm_quit` и догрузить его картинки/гарнитуры в
+    /// [`Self::question_resources`] — тем же догрузом, что `GameScene::ensure_picture`/
+    /// `ensure_font` для своего вопроса. Нет `QuestionBox.txt` — вопроса нет, и кнопка
+    /// «выход» не делает ничего: игрок, у которого нельзя спросить, не может быть вышел
+    /// за спиной у собственного ответа (та же конвенция, что у `GameScene`-выхода и
+    /// `gf_can_exit_level`).
+    fn open_exit_question(&mut self) {
+        self.question = QuestionBox::open(
+            &self.assets,
+            &self.strings,
+            MENU_EXIT_QUESTION_KEY,
+            (800, 600),
+        );
+        let Some(question) = self.question.as_ref() else {
+            return;
+        };
+        let assets = question.assets();
+        for picture in assets.pictures {
+            if self.question_resources.picture(&picture).is_none() {
+                if let Ok(image) = self.assets.texture_rgba(&picture) {
+                    self.question_resources.insert_picture(&picture, image);
+                }
+            }
+        }
+        for face in assets.fonts {
+            if self.question_resources.font(&face).is_none() {
+                let path = self
+                    .assets
+                    .asset(&crate::model::font_mgr::FontMgr::path(&face));
+                if let Ok(bytes) = std::fs::read(&path) {
+                    if let Ok(font) = crate::model::font::Font::parse(&face, &bytes) {
+                        self.question_resources.insert_font(&face, font);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Один вход окна, пока вопрос выхода открыт. `Some(cmd)` = событие съедено: вопрос
+    /// модален, под ним нет живых кнопок — тот же строй, что `GameScene::pump_ingame_menu`
+    /// для вопроса OptionsDlg. События окна (размер/фокус/закрытие) принадлежат окну и
+    /// проходят насквозь; фокус-потеря уже сбросила нажатие кнопки вопроса в
+    /// `Self::on_event`-защёлке выше.
+    fn pump_exit_question(&mut self, event: UiEvent) -> Option<SceneCmd> {
+        let answer = match event {
+            UiEvent::MouseMove { x, y } => {
+                self.mouse = (x, y);
+                return Some(SceneCmd::Redraw);
+            }
+            UiEvent::MouseDown => {
+                if let Some(question) = self.question.as_mut() {
+                    question.on_mouse_down(self.mouse.0, self.mouse.1);
+                }
+                return Some(SceneCmd::Redraw);
+            }
+            UiEvent::MouseUp => self
+                .question
+                .as_mut()
+                .map(|question| question.on_mouse_up(self.mouse.0, self.mouse.1))
+                .unwrap_or(Answer::Pending),
+            UiEvent::Key { .. } => self
+                .question
+                .as_mut()
+                .map(|question| question.on_event(&event))
+                .unwrap_or(Answer::Pending),
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close
+            | UiEvent::CursorPosition { .. } => return None,
+            _ => return Some(SceneCmd::Redraw),
+        };
+        Some(match answer {
+            // «да» ≙ `479A93 mov [eax+0xC],1` — только теперь флаг завершения ставится.
+            Answer::Yes => {
+                self.question = None;
+                SceneCmd::Quit
+            }
+            Answer::No => {
+                self.question = None;
+                SceneCmd::Redraw
+            }
+            Answer::Pending => SceneCmd::Redraw,
+        })
+    }
+
+    /// ⭐ Шов headless-прогона: открыт ли вопрос выхода — клик по `exit` обязан поднять
+    /// его ДО какого-либо `Quit` (TD-M01), и харнессу нужен способ это увидеть без окна.
+    #[must_use]
+    pub fn exit_question_pending(&self) -> bool {
+        self.question.is_some()
+    }
+
     /// ⭐ Шов headless-прогона: какая форма активна сейчас — то самое имя, что несёт
     /// [`Self::active`] (≙ `MenuMgr`'s active child). «Ожидать меню N» снаружи иначе
     /// не ответить: [`SceneNode`] из [`SceneCmd::Switch`] тип не раскрывает.
@@ -772,8 +895,21 @@ impl Scene for MenuScene {
                 for hotspot in &mut self.hotspots {
                     hotspot.on_mouse(x, y, false);
                 }
+                // Нажатие, пережжённое Alt-Tab'ом, не должно ответить вопрос выхода
+                // чужим отпусканием — тот же сброс, что у кнопок выше.
+                if let Some(question) = self.question.as_mut() {
+                    question.on_focus_lost();
+                }
             }
             _ => {}
+        }
+        // ⭐ TD-M01: вопрос выхода модален над ВСЕЙ формой — события достаются ему
+        // первому, раньше и настроек, и роликов: `sub_47A9C0` крутит свой цикл поверх
+        // активной формы, и живых кнопок под ним нет.
+        if self.question.is_some() {
+            if let Some(cmd) = self.pump_exit_question(event) {
+                return cmd;
+            }
         }
         // ⭐ While the settings dialog is up it takes the mouse FIRST: it is the child form, drawn
         // over the backdrop, and the backdrop under it has no live buttons at all.
@@ -901,6 +1037,11 @@ impl Scene for MenuScene {
         }
         if let Some(video) = &self.video {
             video.render(&mut canvas);
+        }
+        // ⭐ TD-M01: вопрос выхода — последним, поверх всего: он модальный ребёнок
+        // (`sub_47A9C0`), и под ним ничего не нажимается и не рисуется поверх.
+        if let Some(question) = &self.question {
+            question.composite(&self.question_resources, &mut canvas);
         }
         canvas
     }
@@ -1089,11 +1230,15 @@ mod tests {
     }
 
     #[test]
-    fn menu_scene_exit_quits_and_a_leaf_form_returns_to_main_menu() {
+    fn menu_scene_exit_asks_first_and_a_leaf_form_returns_to_main_menu() {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
 
-        assert!(matches!(menu.act(MenuAction::Exit), SceneCmd::Quit));
+        // ⭐ TD-M01 (4799F0→47A9C0): выхода по клику больше нет. Дерева данных нет —
+        // вопрос построить нечем, и кнопка не делает ничего: Quit достижим только
+        // согласием с настоящим вопросом (см. tests/parity_menu_exit.rs).
+        assert!(matches!(menu.act(MenuAction::Exit), SceneCmd::Redraw));
+        assert!(!menu.exit_question_pending());
         assert!(matches!(menu.act(MenuAction::Options), SceneCmd::Redraw));
         assert_eq!(menu.active, "OptionsMenu");
         assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
@@ -1206,21 +1351,12 @@ mod tests {
         }
     }
 
-    /// A scene command as a word, so a rejected outcome can be named in an `assert_ne!` — a
-    /// `SceneCmd` is neither `PartialEq` nor `Debug` (it carries a boxed scene).
-    fn describe(cmd: &SceneCmd) -> &'static str {
-        match cmd {
-            SceneCmd::Continue => "Continue",
-            SceneCmd::Redraw => "Redraw",
-            SceneCmd::Switch(_) => "Switch",
-            SceneCmd::Quit => "Quit",
-        }
-    }
-
-    /// A menu carrying exactly one button, `exit`, at `100,100 .. 200,140`. Synthetic on purpose:
-    /// the defect is in the event plumbing, so these tests must run whether or not the game tree is
-    /// mounted.
-    fn menu_with_one_exit_button() -> MenuScene {
+    /// A menu carrying exactly one button, `options`, at `100,100 .. 200,140`. Synthetic on
+    /// purpose: the defect is in the event plumbing, so these tests must run whether or not the
+    /// game tree is mounted. The action is `Options` (not `exit`) since TD-M01: a synthetic tree
+    /// cannot build the exit QUESTION, so an `exit` button fires nothing observable here — while
+    /// `Options` switches the active form, which is the same fire/no-fire edge these tests chase.
+    fn menu_with_one_options_button() -> MenuScene {
         let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
         let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
         assert!(menu.hotspots.is_empty(), "no data, no buttons of its own");
@@ -1228,15 +1364,16 @@ mod tests {
             Rect::new(100, 100, 200, 140),
             HotspotImages::default(),
             HotspotSounds::default(),
-            MenuAction::Exit,
+            MenuAction::Options,
         ));
         menu
     }
 
-    /// ⭐ The whole P0 in one test: press, tremble by ONE pixel, release — and `exit` still quits.
+    /// ⭐ The whole P0 in one test: press, tremble by ONE pixel, release — and the action still
+    /// fires (the form switches).
     #[test]
     fn a_click_fires_after_the_hand_trembles_one_pixel_between_press_and_release() {
-        let mut menu = menu_with_one_exit_button();
+        let mut menu = menu_with_one_options_button();
         let held = TestCtx::new();
         let mut ctx = held.ctx();
 
@@ -1257,8 +1394,8 @@ mod tests {
             "a move with the button HELD must not release it"
         );
 
-        let cmd = menu.on_event(UiEvent::MouseUp, &mut ctx);
-        assert!(matches!(cmd, SceneCmd::Quit), "`exit` must quit");
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert_eq!(menu.active, "OptionsMenu", "the action fired");
         assert!(!menu.mouse_down);
     }
 
@@ -1267,7 +1404,7 @@ mod tests {
     /// button's behaviour and the port must keep it.
     #[test]
     fn a_press_that_leaves_the_button_and_is_released_outside_fires_nothing() {
-        let mut menu = menu_with_one_exit_button();
+        let mut menu = menu_with_one_options_button();
         let held = TestCtx::new();
         let mut ctx = held.ctx();
 
@@ -1279,26 +1416,26 @@ mod tests {
             skin_ui::widget::HotspotState::Normal,
             "off the rectangle the button is not pressed and not even lit"
         );
-        let outcome = describe(&menu.on_event(UiEvent::MouseUp, &mut ctx));
-        assert_ne!(outcome, "Quit", "a release outside the button must not act");
-        assert_eq!(outcome, "Redraw");
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert_eq!(
+            menu.active, "MainMenu",
+            "a release outside the button must not act"
+        );
 
         // ...and coming BACK before the release re-arms it, exactly as `SkinnedWindow` does.
         menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
         menu.on_event(UiEvent::MouseDown, &mut ctx);
         menu.on_event(UiEvent::MouseMove { x: 600, y: 500 }, &mut ctx);
         menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
-        assert!(matches!(
-            menu.on_event(UiEvent::MouseUp, &mut ctx),
-            SceneCmd::Quit
-        ));
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert_eq!(menu.active, "OptionsMenu", "re-armed, the release fires");
     }
 
     /// Alt-Tab in mid-click: the `MouseUp` never arrives, so the flag and the pressed picture have
     /// to be dropped here or the button stays stuck down for the rest of the session.
     #[test]
     fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
-        let mut menu = menu_with_one_exit_button();
+        let mut menu = menu_with_one_options_button();
         let held = TestCtx::new();
         let mut ctx = held.ctx();
 
@@ -1322,9 +1459,11 @@ mod tests {
         assert_eq!(menu.hotspots[0].state, skin_ui::widget::HotspotState::Hover);
 
         // The release that comes back with the focus belongs to no press any more.
-        let outcome = describe(&menu.on_event(UiEvent::MouseUp, &mut ctx));
-        assert_ne!(outcome, "Quit", "a press cancelled by Alt-Tab must not act");
-        assert_eq!(outcome, "Redraw");
+        menu.on_event(UiEvent::MouseUp, &mut ctx);
+        assert_eq!(
+            menu.active, "MainMenu",
+            "a press cancelled by Alt-Tab must not act"
+        );
     }
 
     // -- Кнопка «Новая» доводит игрока до экрана загрузки ---------------------------------------
@@ -1514,9 +1653,10 @@ mod tests {
     }
 
     /// The same gesture on the SHIPPED `MainMenu`, at the real `exit` rectangle — the exact click
-    /// the owner made by hand and watched do nothing.
+    /// the owner made by hand and watched do nothing. ⭐ TD-M01: этот клик теперь поднимает
+    /// вопрос `mm_quit` (4799F0→47A9C0), и завершает процесс только согласие — Y.
     #[test]
-    fn the_shipped_exit_button_quits_after_a_pixel_of_tremor() {
+    fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
         let base = std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster");
         if !base.exists() {
             eprintln!("skip: the game data tree is not mounted");
@@ -1541,6 +1681,21 @@ mod tests {
         menu.on_event(UiEvent::MouseMove { x: x + 1, y }, &mut ctx);
         assert!(matches!(
             menu.on_event(UiEvent::MouseUp, &mut ctx),
+            SceneCmd::Redraw
+        ));
+        assert!(
+            menu.exit_question_pending(),
+            "клик exit поднял вопрос mm_quit, а не завершил процесс"
+        );
+        assert!(matches!(
+            menu.on_event(
+                UiEvent::Key {
+                    code: KeyCode::KeyY,
+                    state: UiElementState::Pressed,
+                    repeat: false
+                },
+                &mut ctx
+            ),
             SceneCmd::Quit
         ));
     }

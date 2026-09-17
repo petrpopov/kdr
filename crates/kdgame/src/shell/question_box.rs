@@ -34,10 +34,11 @@
 //! convenience: it is the reason `QuestionBox` overrides the keyboard slot at all, and one of only
 //! two forms in the shell that do.
 
-use crate::level::ui::{Rect, UiBuilder};
+use crate::level::ui::{Rect, UiBlend, UiBuilder, UiResources};
 use crate::logic::interface::Screen;
 use crate::logic::str_res::StringTable;
 use crate::shell::Assets;
+use skin_ui::raster::Canvas;
 use skin_ui::scene::{UiElementState, UiEvent};
 use winit::keyboard::KeyCode;
 
@@ -148,6 +149,60 @@ impl QuestionBox {
 
     pub fn render_ui(&self, builder: &mut UiBuilder<'_>, clip: Rect) {
         builder.screen_at(&self.screen, self.offset.0, self.offset.1, clip);
+    }
+
+    /// The SAME walk [`Self::render_ui`] emits, flattened onto a CPU [`Canvas`] — the menu host
+    /// (`MenuScene`, TD-M01) has no GPU quad pipeline, so its question is composited here:
+    /// pictures source-over verbatim, glyphs as atlas coverage tinted by the quad's colour
+    /// (the atlas byte is coverage AND brightness at once — `sub_4B9B00`'s `0x01010101 * b`).
+    /// 1:1, never scaled, clipped to the canvas — the same contract [`UiQuad`] carries.
+    pub fn composite(&self, resources: &UiResources, canvas: &mut Canvas) {
+        let clip = [0, 0, canvas.w as i32, canvas.h as i32];
+        let mut builder = UiBuilder::new(resources);
+        self.render_ui(&mut builder, clip);
+        let frame = builder.finish();
+        for quad in frame.quads {
+            let Some(texture) = frame.textures.get(quad.texture) else {
+                continue;
+            };
+            let (source_w, source_h) = (texture.image.width as i32, texture.image.height as i32);
+            let rgba = texture.image.rgba.as_slice();
+            let [left, top, right, bottom] = quad.dst;
+            for y in top.max(0)..bottom.min(canvas.h as i32) {
+                for x in left.max(0)..right.min(canvas.w as i32) {
+                    let (sx, sy) = (
+                        quad.src[0] + (x - left),
+                        quad.src[1] + (y - top),
+                    );
+                    if sx < 0 || sy < 0 || sx >= source_w || sy >= source_h {
+                        continue;
+                    }
+                    let offset = ((sy * source_w + sx) * 4) as usize;
+                    let source = match quad.blend {
+                        UiBlend::Picture => {
+                            let (b, g, r, a) = (
+                                rgba[offset] as u32,
+                                rgba[offset + 1] as u32,
+                                rgba[offset + 2] as u32,
+                                rgba[offset + 3] as u32,
+                            );
+                            (a << 24) | (r << 16) | (g << 8) | b
+                        }
+                        UiBlend::Glyph => {
+                            // Coverage comes from the atlas byte; RGB from the quad's colour.
+                            let coverage = rgba[offset] as f32 / 255.0;
+                            let channel = |value: f32| ((value * coverage) * 255.0 + 0.5) as u32;
+                            (channel(quad.color[3]) << 24)
+                                | (channel(quad.color[0]) << 16)
+                                | (channel(quad.color[1]) << 8)
+                                | channel(quad.color[2])
+                        }
+                    };
+                    let index = (y as u32 * canvas.w + x as u32) as usize;
+                    canvas.px[index] = skin_ui::raster::over(source, canvas.px[index]);
+                }
+            }
+        }
     }
 
     /// The widget under the cursor, in the sheet's own coordinates.
