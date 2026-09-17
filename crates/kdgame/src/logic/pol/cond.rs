@@ -31,6 +31,7 @@
 use super::counter::CounterId;
 use super::registry::{QuestId, Registry, TriggerId};
 use super::signal::SignalSpec;
+use super::task::{TaskNodeId, TaskState};
 use crate::logic::pol::ast::{RelOp, TaskExpr};
 
 /// Where the port keeps a condition node — an index into [`Registry`]'s condition arena. See
@@ -84,7 +85,8 @@ pub enum QuestPred {
     NotStarted,
 }
 
-/// Which task predicate. Stubs, like [`QuestPred`] — tasks are session B.
+/// Which task predicate. `completed`/`notcompleted`/`failed` над ВЫРАЖЕНИЕМ задачи —
+/// объект задачи строит само условие (⭐ TD-Q05a, `62D5D0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TaskPred {
     /// `completed(<task>)` — token 89.
@@ -145,8 +147,18 @@ pub enum CondKind {
     /// names publishes a new state, and a quest nobody declared reads as `not_started` and nothing
     /// else.
     Quest { pred: QuestPred, quest: String },
-    /// `completed`/`failed`/`notcompleted` on a task expression. **Stub**, like [`Self::Quest`].
-    Task { pred: TaskPred, task: TaskExpr },
+    /// `completed`/`failed`/`notcompleted` on a task expression. ≙ `PoL::TaskCondition`:
+    /// `62D5D0` строит и держит НАСТОЯЩИЙ объект задачи (той же фабрикой, что `task :` поля
+    /// квестов), подписывается на смену его состояния и сравнивает published-state с кодом
+    /// предиката; callback `62D840` повторяет сравнение при каждой публикации задачи.
+    /// ⭐ TD-Q05a: `node` — построенный объект (`None` = пустое выражение: нет объекта —
+    /// нет завершения, `notcompleted` читается истинным). До этого условие было вечным
+    /// `None`/false и блокировало финал (`we_wiiiiin`), вербовку Тони и транспорт.
+    Task {
+        pred: TaskPred,
+        task: TaskExpr,
+        node: Option<TaskNodeId>,
+    },
     /// A bare name in condition position — `REF_COND`, token 84: this node's truth is the named
     /// condition's truth. Zero shipped occurrences (no shipped file declares a `condition`).
     Ref { target: Option<CondId> },
@@ -231,9 +243,9 @@ impl Registry {
     /// Work out what this node's value should be right now.
     ///
     /// `None` means "the node's value is not derivable here": a signal, whose value is only ever
-    /// driven by an impulse, and a TASK predicate, which is still a stub — `completed(<taskExpr>)`
-    /// needs a task object built for the condition itself, which is a separate task. Both leave the
-    /// node exactly where it was — never silently false.
+    /// driven by an impulse. Task predicates ARE derivable (⭐ TD-Q05a): they read the published
+    /// state of the task object the condition owns. Both cases leave the node exactly where it
+    /// was — never silently false.
     #[must_use]
     fn cond_derive(&self, id: CondId) -> Option<bool> {
         match &self.conditions[id.index()].kind {
@@ -258,7 +270,21 @@ impl Registry {
             CondKind::Ref { target } => Some(target.is_some_and(|id| self.cond_internal(id))),
             CondKind::Const(value) => Some(*value),
             CondKind::Quest { pred, quest } => Some(self.quest_predicate(*pred, quest)),
-            CondKind::Signal(_) | CondKind::Task { .. } => None,
+            // ⭐ TD-Q05a ≙ `62D5D0`: сравнение PUBLISHED-состояния (_enabled гейтит
+            // публикацию — забанкованный при выключенной задаче факт виден условию только
+            // после включения, как у оригинала).
+            CondKind::Task { pred, node, .. } => Some(match pred {
+                TaskPred::Completed => node.is_some_and(|task| {
+                    self.task_node(task).published() == TaskState::Completed
+                }),
+                TaskPred::NotCompleted => !node.is_some_and(|task| {
+                    self.task_node(task).published() == TaskState::Completed
+                }),
+                TaskPred::Failed => node.is_some_and(|task| {
+                    self.task_node(task).published() == TaskState::Failed
+                }),
+            }),
+            CondKind::Signal(_) => None,
         }
     }
 

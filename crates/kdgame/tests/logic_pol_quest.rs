@@ -699,6 +699,10 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
         registry
             .task_nodes()
             .iter()
+            // ⭐ TD-Q05a: объекты, построенные УСЛОВИЯМИ (`completed/notcompleted(...)`),
+            // — не поля `task :`: у них другой владелец (их строит и включает само
+            // условие), и исторические числа покрытия полей их не считают.
+            .filter(|node| !node.condition_owned())
             .filter(|node| wanted(&node.kind))
             .count()
     };
@@ -737,7 +741,27 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
         0,
         "no quest names a task nobody declared"
     );
-    assert_eq!(registry.task_node_count(), 266);
+    let quest_owned = registry
+        .task_nodes()
+        .iter()
+        .filter(|node| !node.condition_owned())
+        .count();
+    assert_eq!(
+        quest_owned,
+        266,
+        "поля `task :` без объектов-условий TD-Q05a"
+    );
+    // ⭐ TD-Q05a: условия тоже строят объекты (15 живых eliminate-выражений и прочие) —
+    // их счёт отдельный и только растёт над 266.
+    assert!(
+        registry
+            .task_nodes()
+            .iter()
+            .filter(|node| node.condition_owned())
+            .count()
+            >= 15,
+        "живые eliminate/notcompleted-условия кампании строят настоящие объекты задач"
+    );
 }
 
 // ---------------------------------------------------------------------------

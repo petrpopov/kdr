@@ -372,6 +372,10 @@ pub struct Registry {
     /// `QuestRef` map at the server's `+128`, which exists for exactly the same reason: a predicate
     /// may name a quest declared later, or in another file.
     quest_pred_leaves: BTreeMap<String, Vec<CondId>>,
+    /// `completed(<taskExpr>)` / `notcompleted(...)` / `failed(...)` nodes, by the task object
+    /// they watch (arena index). ≙ `TaskCondition`'s own subscription (`62D5D0` через `625610`):
+    /// задача опубликовала состояние — её условия пересчитаны (`62D840`). ⭐ TD-Q05a.
+    pub(super) task_pred_leaves: BTreeMap<u32, Vec<CondId>>,
 
     /// ⭐ KDR-123: the bus, in subscription order — every signal-driven leaf the scripts built,
     /// conditions and tasks alike, in the order their constructors ran. The walk goes over the
@@ -1073,6 +1077,10 @@ impl Registry {
                 .entry(quest.to_ascii_lowercase())
                 .or_default()
                 .push(id),
+            // ⭐ TD-Q05a: индекс условий по объекту задачи, который они держат.
+            CondKind::Task {
+                node: Some(node), ..
+            } => self.task_pred_leaves.entry(node.0).or_default().push(id),
             _ => {}
         }
         self.conditions.push(CondNode::new(kind));
@@ -1153,6 +1161,30 @@ impl Registry {
         }
     }
 
+    /// A task predicate node. ⭐ TD-Q05a (`62D5D0`): условие строит и держит НАСТОЯЩИЙ объект
+    /// задачи — тем же [`Self::build_task`], что `task :` поля квестов. Без него
+    /// `completed/notcompleted(...)` навсегда false, и живые триггеры (`we_wiiiiin`, вербовка
+    /// Тони, интервалы транспорта) стоят на мёртвом предикате.
+    fn task_pred(&mut self, site: &Where, pred: TaskPred, verb: &CondVerb) -> CondKind {
+        let task = match verb.args.first() {
+            Some(Arg::Task(task)) => task.clone(),
+            _ => TaskExpr { parts: Vec::new() },
+        };
+        let node = self.build_task(&task, &site.owner, &site.file);
+        // Объект условия — не собственность квеста, и никто не включит его в
+        // `Quest::recalcEnabled`: рождается включённым. Иначе published-state стоит
+        // в NotCompleted вечно, и 15 живых eliminate-условий кампании мертвы.
+        if let Some(node) = node {
+            self.task_nodes[node.index()].condition_owned = true;
+            self.task_set_enabled(node, true);
+        }
+        CondKind::Task {
+            pred,
+            task,
+            node,
+        }
+    }
+
     /// A bare name (or a bare number) in condition position — `REF_COND`, token 84.
     fn build_bare_name(&mut self, site: &Where, operand: &Operand) -> CondId {
         match operand {
@@ -1182,9 +1214,9 @@ impl Registry {
             CondVerbKind::StartedQuest => self.quest_pred(site, QuestPred::Started, &first),
             CondVerbKind::PassedQuest => self.quest_pred(site, QuestPred::Passed, &first),
             CondVerbKind::NotStartedQuest => self.quest_pred(site, QuestPred::NotStarted, &first),
-            CondVerbKind::CompletedTask => task_pred(TaskPred::Completed, verb),
-            CondVerbKind::FailedTask => task_pred(TaskPred::Failed, verb),
-            CondVerbKind::NotCompletedTask => task_pred(TaskPred::NotCompleted, verb),
+            CondVerbKind::CompletedTask => self.task_pred(site, TaskPred::Completed, verb),
+            CondVerbKind::FailedTask => self.task_pred(site, TaskPred::Failed, verb),
+            CondVerbKind::NotCompletedTask => self.task_pred(site, TaskPred::NotCompleted, verb),
             CondVerbKind::Hero => CondKind::Hero {
                 name: first,
                 negated: false,
@@ -1273,15 +1305,10 @@ fn signal(kind: SignalKind, key: String, who: Option<String>) -> CondKind {
     CondKind::Signal(SignalSpec { kind, key, who })
 }
 
-/// A task predicate node. The task expression is kept verbatim for session B.
-fn task_pred(pred: TaskPred, verb: &CondVerb) -> CondKind {
-    let task = match verb.args.first() {
-        Some(Arg::Task(task)) => task.clone(),
-        _ => TaskExpr { parts: Vec::new() },
-    };
-    CondKind::Task { pred, task }
-}
-
+    /// A task predicate node. ⭐ TD-Q05a (`62D5D0`): условие строит и держит НАСТОЯЩИЙ объект
+    /// задачи — тем же [`Self::build_task`], что `task :` поля квестов. Без него
+    /// `completed/notcompleted(...)` навсегда false, и живые триггеры (`we_wiiiiin`, вербовка
+    /// Тони, интервалы транспорта) стоят на мёртвом предикате.
 /// Every `REF_ACT` name inside one act body, in source order.
 fn collect_act_refs(expr: &ActExpr, out: &mut Vec<String>) {
     match expr {

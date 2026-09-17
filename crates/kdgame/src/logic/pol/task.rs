@@ -217,6 +217,9 @@ pub struct TaskNode {
     enabled: bool,
     /// `+12`, in subscription order.
     subscribers: Vec<TaskSubscriber>,
+    /// ⭐ TD-Q05a: построен ли объект УСЛОВИЕМ (`completed(...)` над выражением), а не
+    /// полем `task :` квеста — критерий тот же, владелец другой.
+    pub(super) condition_owned: bool,
 }
 
 impl TaskNode {
@@ -230,6 +233,10 @@ impl TaskNode {
             // is what lets that first call do anything at all.
             enabled: false,
             subscribers: Vec::new(),
+            // ⭐ TD-Q05a: объекты, построенные УСЛОВИЕМ (`completed(...)`/`notcompleted(...)`),
+            // а не полем `task :` квеста. Критерий тот же, владелец другой: квест их не
+            // включает (рождаются включёнными) и в их счёт cobertura покрытия полей не входит.
+            condition_owned: false,
         }
     }
 
@@ -237,6 +244,12 @@ impl TaskNode {
     #[must_use]
     pub fn internal(&self) -> TaskState {
         self.internal
+    }
+
+    /// ⭐ TD-Q05a: объект условия, а не поле `task :` квеста.
+    #[must_use]
+    pub fn condition_owned(&self) -> bool {
+        self.condition_owned
     }
 
     /// `+20` — the state the quest's mirror holds.
@@ -582,6 +595,12 @@ impl Registry {
                 TaskSubscriber::Quest(quest, slot) => self.quest_on_task_state(quest, slot, state),
                 TaskSubscriber::List(parent) => self.task_recompute_list(parent),
             }
+        }
+        // ⭐ TD-Q05a ≙ `62D840`: задача опубликовала состояние — все условия, держащие
+        // ЕЁ объект, пересчитываются и публикуют изменение родителям (триггерам/квестам).
+        let cond_leaves = self.task_pred_leaves.get(&id.0).cloned().unwrap_or_default();
+        for cond in cond_leaves {
+            self.cond_recompute(cond);
         }
     }
 
