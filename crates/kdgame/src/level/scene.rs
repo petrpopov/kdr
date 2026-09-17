@@ -3744,6 +3744,12 @@ struct Incoming {
     /// `None` — переход без предыдущей карты (первая загрузка запуска); тогда сцена заводит
     /// генератор сама, [`Lehmer::at_process_start`].
     rng: Option<Lehmer>,
+    /// ⭐ D16 (аудит 10.09, `sub_52BAD0`): кошелёк — состояние КАМПАНИИ, один ленивый
+    /// синглтон на весь запуск, а не поле каждой карты. Переезжает через `Incoming`, как
+    /// камера/генератор/реестр карт; `None` — первая загрузка запуска, и тогда стартовые
+    /// 100 (`dword_703F60`) ставит [`crate::logic::trade::Purse::new`]. Сброс — только
+    /// новая игра (`sub_50E530(0)`), не переход карты.
+    purse: Option<crate::logic::trade::Purse>,
     /// ⭐ KDR-118: реестр карт с прошлой карты — `(посещённые, «есть новая»)`. Оригинал держит
     /// его ВНЕ уровней (синглтон `0x70FC14`, [`Incoming::rng`]-образно «один на запуск»), у
     /// порта сцена пересобирается — список едет в [`Incoming`], как камера и генератор; само
@@ -5180,7 +5186,10 @@ impl GameScene {
             inventory_cells: crate::logic::slot_view::CellMemory::new(),
             trade_cells: crate::logic::slot_view::CellMemory::new(),
             icon_interest: crate::logic::slot_view::IconInterest::new(),
-            purse: crate::logic::trade::Purse::new(),
+            purse: incoming
+                .as_ref()
+                .and_then(|incoming| incoming.purse)
+                .unwrap_or_else(crate::logic::trade::Purse::new),
             trade_slot_table: None,
             trader_table: None,
             trade_counter: Vec::new(),
@@ -29625,6 +29634,8 @@ impl GameScene {
                     rng: Some(self.rng),
                     // ⭐ KDR-118: реестр карт переезжает вместе с отрядом (sub_52C870).
                     maps: Some((self.visited_levels.clone(), self.navigation_dirty)),
+                    // ⭐ D16: кошелёк кампании — тем же поездом (52BAD0 — синглтон запуска).
+                    purse: Some(self.purse),
                 };
                 // ⭐ `R8`: реестр переезжает сам — сцена сдаёт его в держатель, и конструктор
                 // назначения берёт в аренду РОВНО ЕГО ([`super::entities`] — там протокол целиком).
@@ -29764,6 +29775,8 @@ impl GameScene {
             rng: Some(self.rng),
             // ⭐ KDR-118: реестр карт переезжает вместе с отрядом (sub_52C870).
             maps: Some((self.visited_levels.clone(), self.navigation_dirty)),
+            // ⭐ D16: кошелёк кампании — тем же поездом (52BAD0 — синглтон запуска).
+            purse: Some(self.purse),
         };
         // ⭐ `R8`: реестр сдаётся в держатель перед постройкой сцены назначения — тот же протокол,
         // что у [`Self::arrive_through_exit`], там же разбор.
@@ -40763,6 +40776,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 camera_pose: None,
                 rng: None,
                 maps: None,
+                purse: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
@@ -42098,6 +42112,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             camera_pose: None,
             rng: None,
             maps: None,
+            purse: None,
         };
         // ⭐ `R8`: тела не возятся — боец приезжает СВОИМ телом из живого реестра, поэтому
         // `from` сдаёт его держателю до постройки сцены назначения (тот же шаг, что делает
@@ -42185,6 +42200,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             camera_pose: None,
             rng: None,
             maps: None,
+            purse: None,
         };
         // ⭐ `R8`: тело переезжает само — реестр сдаётся держателю и берётся новой картой в
         // аренду; ранение и добыча при этом никуда не пишутся, они живут в записи.
@@ -43045,6 +43061,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             camera_pose: None,
             rng: None,
             maps: None,
+            purse: None,
         };
         let next = GameScene::load_arriving(
             from.assets.clone(),
@@ -50054,6 +50071,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 camera_pose: None,
                 rng: None,
                 maps: None,
+                purse: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
