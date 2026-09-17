@@ -3750,6 +3750,11 @@ struct Incoming {
     /// 100 (`dword_703F60`) ставит [`crate::logic::trade::Purse::new`]. Сброс — только
     /// новая игра (`sub_50E530(0)`), не переход карты.
     purse: Option<crate::logic::trade::Purse>,
+    /// ⭐ D17 (аудит 10.09, `sub_50EC10`): справочник знаний — архив запуска, часть
+    /// сохранения, а не пустое поле каждой сцены. Переезжает через `Incoming` вместе с
+    /// прочитанностью; `None` — первая загрузка. НЕ переносить знания повторной выдачей
+    /// исходных наборов: это изменило бы прочитанность и порядок записей.
+    handbook: Option<crate::logic::handbook::Handbook>,
     /// ⭐ KDR-118: реестр карт с прошлой карты — `(посещённые, «есть новая»)`. Оригинал держит
     /// его ВНЕ уровней (синглтон `0x70FC14`, [`Incoming::rng`]-образно «один на запуск»), у
     /// порта сцена пересобирается — список едет в [`Incoming`], как камера и генератор; само
@@ -5220,7 +5225,10 @@ impl GameScene {
             messages: Vec::new(),
             journal_stamp: 0,
             journal_poll_due: 0.0,
-            handbook: crate::logic::handbook::Handbook::new(),
+            handbook: incoming
+                .as_ref()
+                .and_then(|incoming| incoming.handbook.clone())
+                .unwrap_or_else(crate::logic::handbook::Handbook::new),
             database_page: 0,
             database_cursor: [(0, 0); 4],
             handbook_catalog: None,
@@ -29636,6 +29644,8 @@ impl GameScene {
                     maps: Some((self.visited_levels.clone(), self.navigation_dirty)),
                     // ⭐ D16: кошелёк кампании — тем же поездом (52BAD0 — синглтон запуска).
                     purse: Some(self.purse),
+                    // ⭐ D17: справочник знаний — архив запуска (50EC10 — часть сохранения).
+                    handbook: Some(self.handbook.clone()),
                 };
                 // ⭐ `R8`: реестр переезжает сам — сцена сдаёт его в держатель, и конструктор
                 // назначения берёт в аренду РОВНО ЕГО ([`super::entities`] — там протокол целиком).
@@ -29777,6 +29787,8 @@ impl GameScene {
             maps: Some((self.visited_levels.clone(), self.navigation_dirty)),
             // ⭐ D16: кошелёк кампании — тем же поездом (52BAD0 — синглтон запуска).
             purse: Some(self.purse),
+            // ⭐ D17: справочник знаний — архив запуска (50EC10 — часть сохранения).
+            handbook: Some(self.handbook.clone()),
         };
         // ⭐ `R8`: реестр сдаётся в держатель перед постройкой сцены назначения — тот же протокол,
         // что у [`Self::arrive_through_exit`], там же разбор.
@@ -40777,6 +40789,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 rng: None,
                 maps: None,
                 purse: None,
+                handbook: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
@@ -42113,6 +42126,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             rng: None,
             maps: None,
             purse: None,
+            handbook: None,
         };
         // ⭐ `R8`: тела не возятся — боец приезжает СВОИМ телом из живого реестра, поэтому
         // `from` сдаёт его держателю до постройки сцены назначения (тот же шаг, что делает
@@ -42201,6 +42215,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             rng: None,
             maps: None,
             purse: None,
+            handbook: None,
         };
         // ⭐ `R8`: тело переезжает само — реестр сдаётся держателю и берётся новой картой в
         // аренду; ранение и добыча при этом никуда не пишутся, они живут в записи.
@@ -43062,6 +43077,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             rng: None,
             maps: None,
             purse: None,
+            handbook: None,
         };
         let next = GameScene::load_arriving(
             from.assets.clone(),
@@ -50072,6 +50088,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 rng: None,
                 maps: None,
                 purse: None,
+                handbook: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,

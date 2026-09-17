@@ -52,6 +52,24 @@ fn money_survives_actual_scene_transition() {
 }
 
 #[test]
+fn handbook_survives_actual_scene_transition() {
+    let mut scene = load();
+    assert!(scene.debug_give_set("database_06"), "реальный набор обязан добавить записи");
+    assert!(
+        !scene.debug_give_set("database_06"),
+        "повторная выдача до перехода ничего не добавляет"
+    );
+    let mut next = cross(&mut scene);
+    let next = next.as_any_mut().downcast_mut::<GameScene>().expect("прибывшая GameScene");
+    let added_again = next.debug_give_set("database_06");
+    eprintln!("AUDIT_HANDBOOK duplicated_after_adds_new={added_again}");
+    assert!(
+        !added_again,
+        "переход карты не забывает уже приобретённые знания (50EC10 — архив запуска)"
+    );
+}
+
+#[test]
 fn two_transitions_and_back_keep_the_wallet() {
     let mut scene = load();
     ScriptWorld::give_money(&mut scene, 777);
