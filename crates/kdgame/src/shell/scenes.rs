@@ -132,12 +132,27 @@ impl Scene for FilmScene {
     }
 
     fn on_event(&mut self, event: UiEvent, _ctx: &mut SceneCtx) -> SceneCmd {
+        // TD-V01: пропуск проверяет только Space и Esc (46C2CC/46C2D5), не произвольную
+        // клавишу; autorepeat и отпускания мимо. Space завершает текущий клип, Esc
+        // заканчивает всю очередь. Мышь остаётся «следующий клип» — политика мыши
+        // оригинала этим циклом не доказана и сознательно не выдумывается.
         match event {
             UiEvent::Key {
+                code: KeyCode::Space,
                 state: UiElementState::Pressed,
-                ..
+                repeat: false,
             }
             | UiEvent::MouseDown => self.advance(),
+            UiEvent::Key {
+                code: KeyCode::Escape,
+                state: UiElementState::Pressed,
+                repeat: false,
+            } => {
+                // 46C2D5: Esc вычисляет последний индекс очереди — весь список
+                // заканчивается сразу, следующим кадром уходит следующий экран.
+                self.queue.clear();
+                self.advance()
+            }
             _ => SceneCmd::Continue,
         }
     }
