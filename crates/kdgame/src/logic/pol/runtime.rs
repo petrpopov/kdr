@@ -764,7 +764,13 @@ impl PolRuntime {
                                 "kdr pol: bring {item} -> {who} -- изымать нечего (как в оригинале)"
                             );
                         }
-                        self.registry.task_bring_taken(&item, &who);
+                        // ⭐ TD-Q01 (`629330` меняет поля ТОЛЬКО СВОЕГО this): завершается
+                        // одна задача — та, чья заявка подняла вопрос. Прежний массовый
+                        // `task_bring_taken(item, who)` закрывал ВСЕ задачи пары: второй
+                        // независимый bring с теми же item/who умирал чужим «да»
+                        // (воспроизведено 13.09: обе задачи Completed после одного изъятия).
+                        // Завершение нужной задачи делает `bring_resume_walk(true)` ниже —
+                        // по своему suspended.task.
                     } else {
                         eprintln!("kdr pol: bring {item} -> {who} -- отказ игрока");
                     }

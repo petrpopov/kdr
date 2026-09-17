@@ -711,8 +711,10 @@ impl Registry {
     /// which is a coroutine on the stack rather than a thread. The port cannot re-enter its own
     /// scheduler from here — the registry does not own it — so the act is queued like any other and
     /// the BLOCKING half is what
-    /// [`Registry::quest_pre_success_pending`] reports: the delivery seam is expected to wait for
-    /// the queue to drain before calling [`Registry::task_bring_taken`].
+    /// [`Registry::quest_pre_success_pending`] reports: the delivery seam waits for the queue to
+    /// drain and then completes ITS OWN suspended task through
+    /// [`Registry::bring_resume_walk`] (⭐ TD-Q01: только свою — `629330` меняет поля
+    /// одного `this`, массового закрытия пары item/who у оригинала нет).
     ///
     /// ⭐ **KDR-104:** the `Quest+100` recording that `sub_625B20` does before the act check lives
     /// in [`Registry::note_bring_finder`] — in the port the finder half runs at talk time, at the

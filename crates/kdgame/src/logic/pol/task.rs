@@ -823,22 +823,6 @@ impl Registry {
         }
     }
 
-    /// ⭐ Seam: `bring(item, who)` was delivered. Called from [`super::runtime`]'s delivery walk
-    /// once the player answered «да» to `qqs_want_give_item` and the item has been taken from the
-    /// squad's storages.
-    ///
-    /// The FOUND half — the `ThingsFinder` impulse `on pre_success` hangs off (`sub_625B00`
-    /// subscribes to the sub-object slot 8 returns, not to the task) — is
-    /// [`Registry::quest_pre_success`], called with the delivery's own task by the same walk. The
-    /// half is task-scoped (each `BringTask` owns its `BringSignal`), so an `(item, who)` wrapper
-    /// here would fire it once per matching task on every delivery of the pair.
-    pub fn task_bring_taken(&mut self, item: &str, who: &str) {
-        let ids = self.bring_tasks(item, who);
-        for id in ids {
-            self.task_mark_completed(id);
-        }
-    }
-
     /// ⭐ Seam: an `eliminate(faction, level)` criterion was met. Nothing calls it yet — the
     /// original answers it from a `TaskDatabase` the port has not reconstructed.
     pub fn task_eliminate_done(&mut self, faction: &str, level: &str) {
