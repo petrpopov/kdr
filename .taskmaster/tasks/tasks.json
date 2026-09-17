@@ -3213,12 +3213,24 @@
         "dependencies": [],
         "subtasks": [],
         "updatedAt": "2026-09-11T21:15:00.000Z"
+      },
+      {
+        "id": "147",
+        "title": "KDR-147: Программа исправлений по аудитам 09–13.09 — волны 1–3 (спека 2026-09-17-audit-fix-program)",
+        "description": "Исполнение спеки docs/superpowers/specs/2026-09-17-audit-fix-program.md: волна 1 (TD-V01 ролики, TD-M01 выход меню, TD-Q07 kill/dead, TD-Q05a task-условия, TD-J01 оси журнала), волна 2 (D16 кошелёк, D17 справочник, TD-M04 new game), волна 3 (TD-Q01 bring, TD-Q06 kill/die/shoot акты, TD-Q02 pre_success, TD-Q05b EliminateTask+TD-F03, TD-L05 PrintAct). План: docs/superpowers/plans/2026-09-17-audit-fix-waves.md. Каждая задача: красная проба → реализация по контракту → зелёная → ревью → коммит.",
+        "details": "\n\n## Итог сессии 17.09 (волны 1–3, спека 2026-09-17-audit-fix-program)\nЗАВЕРШЕНО 11/13 задач, все — красная проба → контракт оригинала → зелёный постоянный тест → коммит:\n- Волна 1 (1b860ec..5e0e54f): TD-V01 ролики Space/Esc; TD-M01 выход через mm_quit (+композитор вопроса на canvas меню); TD-Q07 kill(X)/dead(X) один KillTask 6279B0; TD-Q05a completed/notcompleted от настоящих объектов задач (62D5D0/62D840) — разблокированы финал/вербовка Тони/транспорт; TD-J01 оси журнала по кодам 46ECB0.\n- Волна 2 (3e17dd5..8679538): D16 кошелёк и D17 справочник едут через Incoming (52BAD0/50EC10); TD-M04 new game сбрасывает PolRuntime (47A1F0/5CAC80).\n- Волна 3 (5771b8d..89f56fd): TD-Q01 изоляция bring (629330, массовое завершение пары удалено); TD-Q06 сценарные shoot/kill/die — ShootDieAct 630D40: настоящий выстрел + смерть 518BC0 с виновником, die без стрелка (12 живых сцен + die(gem) оживлены); TD-L05 PrintAct в ленту (630110).\n- Верификация: 23 паритет-теста зелёные на реальном корпусе; check --tests чисто; clippy без новых.\nОТЛОЖЕНО: TD-Q02 pre_success (нужна реентрантная прокачка акта, не FIFO-очередь) и TD-Q05b EliminateTask+TD-F03 (блокер we_wiiiiin, спроектирован в плане Task 12) — первые кандидаты следующей сессии.\n⚠️ Попутно найдено: logic_pol_wiring::give_resolves_its_name_in_item_sets КРАСНЫЙ на main БЕЗ правок этой волны (дублирует выдачу item-наборов) — нужен отдельный диагноз.",
+        "testStrategy": "",
+        "status": "in-progress",
+        "dependencies": [],
+        "priority": "high",
+        "subtasks": [],
+        "updatedAt": "2026-09-17T20:30:54.644Z"
       }
     ],
     "metadata": {
       "version": "1.0.0",
-      "lastModified": "2026-09-11T15:10:06.740Z",
-      "taskCount": 94,
+      "lastModified": "2026-09-17T20:30:54.644Z",
+      "taskCount": 95,
       "completedCount": 63,
       "tags": [
         "master"
