@@ -43221,6 +43221,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             camera_pose: None,
             rng: None,
             maps: None,
+            purse: None,
+            handbook: None,
         };
         let arrived = GameScene::load_arriving(
             assets,
@@ -43337,6 +43339,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             camera_pose: None,
             rng: None,
             maps: None,
+            purse: None,
+            handbook: None,
         }
     }
 
@@ -44314,6 +44318,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 camera_pose: None,
                 rng: None,
                 maps: None,
+                purse: None,
+                handbook: None,
             };
             let mut diagnostics = BTreeSet::new();
             let mut rng = Lehmer::new(level_population_seed("h_house"));
@@ -49064,6 +49070,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             camera_pose: None,
             rng: None,
             maps: None,
+            purse: None,
+            handbook: None,
         };
         let mut scene = GameScene::load_arriving(
             Rc::new(Assets::new(base)),
@@ -49325,6 +49333,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 camera_pose: None,
                 rng: None,
                 maps: None,
+                purse: None,
+                handbook: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,
@@ -53888,6 +53898,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 camera_pose: None,
                 rng: None,
                 maps: None,
+                purse: None,
+                handbook: None,
             },
             &SystemConfig::default(),
             &mut ignore_load_progress,

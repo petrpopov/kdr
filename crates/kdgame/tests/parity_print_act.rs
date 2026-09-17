@@ -12,7 +12,8 @@ use kdgame::shell::Assets;
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
 fn level(source: &str) -> GameScene {
-    let base = std::env::var_os("KDR_GAME_DIR").map(PathBuf::from)
+    let base = std::env::var_os("KDR_GAME_DIR")
+        .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"));
     runtime::reset();
     runtime::install(PolRuntime::from_sources(vec![(
@@ -23,8 +24,11 @@ fn level(source: &str) -> GameScene {
 }
 
 fn talk_and_settle(scene: &mut GameScene, who: &str) {
-    let assets = Assets::new(std::env::var_os("KDR_GAME_DIR").map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")));
+    let assets = Assets::new(
+        std::env::var_os("KDR_GAME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
+    );
     runtime::with(&assets, |campaign| {
         campaign.talk(who, &mut |_item| false);
     });
@@ -37,12 +41,13 @@ fn talk_and_settle(scene: &mut GameScene, who: &str) {
 fn print_puts_the_script_line_into_the_feed() {
     // Латиница: исходник кампании читается как CP1251, а литерал этого файла — UTF-8;
     // кодировка — отдельная территория парсера, здесь проверяется путь в ленту.
-    let mut scene = level(
-        r#"strigger t = on_talk(bartolomiu) : print("script feed line");"#,
-    );
+    let mut scene = level(r#"strigger t = on_talk(bartolomiu) : print("script feed line");"#);
     talk_and_settle(&mut scene, "bartolomiu");
     assert!(
-        scene.debug_messages().iter().any(|line| line.contains("script feed line")),
+        scene
+            .debug_messages()
+            .iter()
+            .any(|line| line.contains("script feed line")),
         "print(Текст) обязан попасть в игровую ленту (630110 → 56E350): {:?}",
         scene.debug_messages()
     );
@@ -55,7 +60,9 @@ fn print_resolves_a_leading_dollar_through_str_res() {
     // `$` снят, ключ разрешён: в ленте — локализованная строка, а не «$lgc_death».
     let lines = scene.debug_messages();
     assert!(
-        lines.iter().any(|line| !line.contains('$') && !line.trim().is_empty()),
+        lines
+            .iter()
+            .any(|line| !line.contains('$') && !line.trim().is_empty()),
         "print($ключ) печатает разрешённую строку (6300E0): {lines:?}"
     );
     assert!(
