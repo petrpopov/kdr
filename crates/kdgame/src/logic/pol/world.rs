@@ -266,6 +266,27 @@ pub trait ScriptWorld {
     /// Called exactly once per walk that really started, in the frame `script_move_running` first
     /// answers `false`.
     fn script_move_finish(&mut self, handle: ScriptMove);
+
+    // --- TD-Q06: сценарный выстрел и смерть (ShootDieAct 630D40) ---------------------------
+
+    /// ⭐ TD-Q06 ≙ `sub_630F10`: создать НАСТОЯЩУЮ активность выстрела `shooter → target`
+    /// (со временем полёта, уроном и расходом патронов). `false` — пара тел или оружие
+    /// не нашлись и активность не создана: акт завершается молча, как `MovePersonAct`'s
+    /// «activity == 0 → done = 1».
+    fn script_shoot(&mut self, _shooter: &str, _target: &str) -> bool {
+        false
+    }
+
+    /// ⭐ TD-Q06 ≙ `sub_631170`'s «активность ещё идёт»: летят ли ещё пули этого стрелка.
+    fn script_shot_running(&self, _shooter: &str) -> bool {
+        false
+    }
+
+    /// ⭐ TD-Q06 kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: БЕЗУСЛОВНАЯ
+    /// гибель цели по системному имени — с полным запасом здоровья, с настоящими
+    /// последствиями (лента, on_kill/on_dead, вещи, анимация). `perpetrator` — `None`
+    /// у `die(X)` (смерть без убийцы), имя стрелка у `kill(A,B)`.
+    fn script_kill_by(&mut self, _target: &str, _perpetrator: Option<&str>) {}
     // --- D3: the cutscene mode ----------------------------------------------
 
     /// ≙ the gate `sub_6341B0` (`0x6341B0`): may a scene start on this frame?

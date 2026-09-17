@@ -412,6 +412,12 @@ enum Timing {
     Move {
         started: Option<super::world::ScriptMove>,
     },
+    /// ⭐ TD-Q06: `shoot(A,B)`/`kill(A,B)`/`die(X)` — `PoL::ShootDieAct` (`630D40`):
+    /// `start` создаёт активность выстрела, `update` ждёт её окончания и применяет
+    /// kill-режим (смерть цели с виновником). См. [`super::act_shoot`].
+    ShootDie {
+        state: super::act_shoot::ShootDieState,
+    },
     /// ⭐ **E1: `say` — единственный акт, который ждёт ИГРОКА.** `PoL::SayAct::update`
     /// (`0x62FCD0`) ставит `+9 = 1` безусловно, то есть завершается за один вызов; но этот вызов
     /// не возвращается, пока открыто модальное окно (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Порт
@@ -472,6 +478,11 @@ impl LeafAct {
             // does not exist until `update` runs -- so does this.
             ActVerbKind::Say => Timing::Say {
                 state: super::act_say::SayState::NotShown,
+            },
+            // ⭐ TD-Q06: конструктор `630D40` ничего не создаёт — вся работа в
+            // `start`/`update`, как у MovePersonAct.
+            ActVerbKind::Shoot | ActVerbKind::Kill | ActVerbKind::Die => Timing::ShootDie {
+                state: super::act_shoot::ShootDieState::AwaitingShot,
             },
             // ⭐ V1b. ТОЛЬКО без `force_`: `force_add_hero` берёт молча, это и есть смысл приставки.
             ActVerbKind::AddHero => Timing::Recruit {
@@ -534,6 +545,11 @@ impl Act for LeafAct {
             // E1: `PoL::SayAct` overrides no `start` at all -- slot 5 is the base's, and every
             // thing it does lives in slot 6. So does this.
             Timing::Instant | Timing::Wait { .. } | Timing::Say { .. } | Timing::Recruit { .. } => {
+            }
+            // ⭐ TD-Q06 `630F10`: создать выстрел (или сразу перейти к смерти у die).
+            Timing::ShootDie { .. } => {
+                let state_now = super::act_shoot::start(self.verb, &self.args, ctx);
+                self.timing = Timing::ShootDie { state: state_now };
             }
         }
     }
@@ -600,6 +616,12 @@ impl Act for LeafAct {
                 let mut state_now = *state;
                 self.done = super::act_entity::recruit_update(&self.args, &mut state_now, ctx);
                 self.timing = Timing::Recruit { state: state_now };
+            }
+            // ⭐ TD-Q06 `631170`: ждать активность; по завершении — смерть в kill-режиме.
+            Timing::ShootDie { state } => {
+                let mut state_now = *state;
+                self.done = super::act_shoot::update(self.verb, &self.args, &mut state_now, ctx);
+                self.timing = Timing::ShootDie { state: state_now };
             }
         }
     }

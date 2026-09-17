@@ -1721,6 +1721,11 @@ pub struct GameScene {
     /// переезда (`disappear`+`spawnz` одним актом) — [`RespawnCrew`]. Чистится в
     /// [`GameScene::pump_campaign`] видимым выбросом, если новый корпус не пришёл.
     respawn_crew: Vec<RespawnCrew>,
+    /// ⭐ TD-Q06: отложенные сценарные смерти (`die(X)`/`kill(A,B)`). Акт исполняется
+    /// ВНУТРИ `runtime::with`, а гибель рассылает оповещение кампании через тот же
+    /// `with` — реентрантно это невозможно, поэтому шов кладёт заявку сюда, а кадр
+    /// ([`Self::pump_campaign`]) выполняет её сразу после прогона очереди актов.
+    script_kill_queue: Vec<(String, Option<String>)>,
     /// ⭐ KDR-85: то же самое для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`)
     /// построил подход, слот 2 (`sub_567E20`) ждёт прибытия.
     /// См. [`GameScene::finish_object_use`].
@@ -5206,6 +5211,7 @@ impl GameScene {
             pending_hack: None,
             pending_shipment: None,
             respawn_crew: Vec::new(),
+            script_kill_queue: Vec::new(),
             pending_object_use: None,
             // ⭐ KDR-117: полки трупа и подхода к нему до первого клика нет — то же
             // состояние «окно открывать не о чем», что у `trade_with` выше.
@@ -18909,6 +18915,20 @@ impl GameScene {
             // inside the same `with`.
             self.poll_journal(campaign);
         });
+        // ⭐ TD-Q06: сценарные смерти, отложенные актами этого кадра (внутри `with`
+        // гибель реентрантна). Полный путь `sub_518BC0`: оповещение `3` с виновником,
+        // реплика смерти, стратегия гибели, снятие записи.
+        let pending_kills = std::mem::take(&mut self.script_kill_queue);
+        for (target, perpetrator) in pending_kills {
+            let Some(index) = self.body_by_sys_name(&target) else {
+                eprintln!("kdr pol: kill/die({target}): тела с таким именем нет");
+                continue;
+            };
+            let killer = perpetrator
+                .as_deref()
+                .and_then(|name| self.body_by_sys_name(name));
+            self.debug_kill_body(index, killer);
+        }
         // ⭐ KDR-144: прогон скриптовой очереди кончился, а чей-то экипаж так и НЕ был подобран
         // новым корпусом (носитель исчез без `spawnz`-продолжения — финал маршрута трамвая
         // `china_train_01_move_3`). Выбрасываем остаток видимо на клетки вокруг СТАРОГО места
@@ -31781,6 +31801,38 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.try_body(handle.body)
                 .map_or(usize::MAX, |placement| placement.hex)
         );
+    }
+
+    /// ⭐ TD-Q06 ≙ `sub_630F10`: настоящий выстрел `shooter → target` — тот же полный
+    /// путь, что у игрока и ИИ ([`Self::fire_between`], слот 7): камера выстрела,
+    /// трассер, время полёта, урон, расход патронов.
+    fn script_shoot(&mut self, shooter: &str, target: &str) -> bool {
+        let (Some(from), Some(to)) = (
+            self.body_by_sys_name(shooter),
+            self.body_by_sys_name(target),
+        ) else {
+            eprintln!("kdr pol: shoot {shooter} -> {target}: нет такой пары тел");
+            return false;
+        };
+        self.fire_between(from, to)
+    }
+
+    /// ⭐ TD-Q06 ≙ `sub_631170`: активность выстрела ещё жива. У сцены одна активная
+    /// стрельба ([`Self::active_shot`]) — её наличие и есть «ещё идёт».
+    fn script_shot_running(&self, _shooter: &str) -> bool {
+        self.active_shot.is_some()
+    }
+
+    /// ⭐ TD-Q06 kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170` —
+    /// безусловная гибель с полным здоровьем. [`Self::debug_kill_body`] стоит ровно на
+    /// этом пути (`retire_dead_body`'s док сам называет его скриптовой дверью
+    /// `sub_631170`): оповещение `3` с виновником, реплика смерти, стратегия гибели,
+    /// снятие записи.
+    fn script_kill_by(&mut self, target: &str, perpetrator: Option<&str>) {
+        // Акт держит `runtime::with`; гибель оповещает кампанию тем же `with` —
+        // поэтому заявка кладётся в очередь и исполняется кадром ниже.
+        self.script_kill_queue
+            .push((target.to_owned(), perpetrator.map(str::to_owned)));
     }
 
     /// ≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — where the body carrying this

@@ -846,21 +846,6 @@ impl Registry {
             self.task_mark_completed(id);
         }
     }
-
-    fn bring_tasks(&self, item: &str, who: &str) -> Vec<TaskNodeId> {
-        self.task_nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, node)| match &node.kind {
-                TaskKind::Bring {
-                    item: want_item,
-                    who: want_who,
-                } => want_item.eq_ignore_ascii_case(item) && want_who.eq_ignore_ascii_case(who),
-                _ => false,
-            })
-            .map(|(index, _)| TaskNodeId(index as u32))
-            .collect()
-    }
 }
 
 /// Which class one parsed task verb builds.
