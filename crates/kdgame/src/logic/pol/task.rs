@@ -59,16 +59,16 @@
 //! | task | objects built | driven by |
 //! |---|---|---|
 //! | `talk(X)` | 181 | [`SignalKind::Talk`] keyed on `X` |
-//! | `dead(X)` | 48 | [`SignalKind::Kill`] and [`SignalKind::Dead`], keyed on `X` — `KillTask` tags TWO signals (`sub_627D70`) |
+//! | `dead(X)` | 48 | [`SignalKind::Dead`] keyed on `X` — `KillTask` flag=1, named-1 ONLY (`6279B0`, TD-Q07) |
 //! | a multi-part field | 2 | its members, aggregated |
 //! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of [`Registry::walk_bus`] — N5; recon `docs/audit/recon-bring-tract.md` |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
-//! | `kill(X)` as a TASK | 1 | ⚠️ **inert**, the argument is a FACTION, see [`TaskKind::KillFaction`] |
+//! | `kill(X)` as a TASK | 1 | [`SignalKind::Kill`] → Completed / [`SignalKind::Dead`] → Failed, keyed on `X` — named victim, not a faction (TD-Q07) |
 //! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
 //! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
 //!
-//! So 231 of the 266 task objects the campaign builds are carried by a real event, and the 7 that
-//! are not are `stub` (6, by design) and the single faction `kill`. An inert criterion
+//! So 232 of the 266 task objects the campaign builds are carried by a real event, and the 6 that
+//! are not are the `stub` ones (by design). An inert criterion
 //! does not advance its quest by itself — which is what an unwired criterion should look like —
 //! while `qsend` still moves it, and `qsend` is how the shipped campaign drives the quests whose
 //! criteria it cannot express.
@@ -139,18 +139,23 @@ pub enum TaskKind {
     /// death signals the bus has. [ДАН] 49 live occurrences and `X` is a BODY every time
     /// (`dead(lor)`, `dead(gill)`, `dead(stream)`).
     Dead { who: String },
-    /// `kill(X)` **as a task** — the same `PoL::KillTask` class per the recon, but its argument is
-    /// not a body.
+    /// `kill(X)` **as a task** — ≙ `PoL::KillTask 6279B0` with flag `+28 = 0`: X is a NAMED
+    /// VICTIM key in TaskDatabase, not a faction.
     ///
-    /// ⚠️ **Inert on purpose, and the coordinator's own measurement is why.** [ДАН] The task form
-    /// occurs exactly ONCE in the whole live campaign — `quest syndicate_1 = … task :
-    /// kill(mercenaries); holder : lor;` — and `mercenaries` is a FACTION out of
-    /// `Scripts/Logic/alignment.txt`, not a `sys_id`. (The two-argument ACTION `kill(jerom,gate_1)`
-    /// is a different verb entirely, 12 live uses; grammar recon §3.2 separates them by arity.)
-    /// Nothing in `recon-script-03` says how `KillTask` decides that a faction member died, one
-    /// occurrence is not enough to guess the rule from, and getting it wrong would break the first
-    /// syndicate chain silently. Recorded, never completed, handed back for its own recon round.
-    KillFaction { faction: String },
+    /// ⭐ TD-Q07 (audit 2026-09-12 §8, `627D40`/`627CD0` `[ДИЗ]`): subscriptions are
+    /// named-0 (the kill signal) → **Completed**, and named-1 (any death) → **Failed**
+    /// unless already Completed — the successful kill must not turn into a fail from the
+    /// dead signal that follows it. The internal state is written even while the task is
+    /// DISABLED; `enabled` gates the publication only (unlike TalkTask `628340`, which
+    /// ignores a completion outright — see [`Self::task_bank_completed`]).
+    ///
+    /// The old port conclusion «`kill(X)` names a FACTION» is refuted: in the constructor
+    /// there is no Alignment lookup and no faction member walk. The single live campaign
+    /// use `kill(mercenaries)` (`quest syndicate_1`) names a victim key the campaign data
+    /// never spawns a `Kill` signal for — a property of the DATA, not a licence to model a
+    /// faction wipe. (The two-argument ACTION `kill(jerom,gate_1)` is a different verb
+    /// entirely; grammar recon §3.2 separates them by arity.)
+    Kill { victim: String },
     /// `bring(item, who)` — ≙ `PoL::BringTask`, v-table `0x69A21C`. A signal plus the sub-object
     /// slot 8 hands out (`sub_6291C0` → `*(this+7)`), which is the half `on pre_success` listens
     /// to: `BringTaskDetails::ThingsFinder` / `ThingsTaker`.
@@ -158,7 +163,7 @@ pub enum TaskKind {
     /// `eliminate(faction, level)` — ≙ `PoL::EliminateTask`, v-table `0x69A458`. The only task with
     /// state of its own: it overrides slots 4/5/6 and holds a `TaskDatabase::Connection`.
     ///
-    /// ⚠️ Inert, like [`Self::KillFaction`] and for the same reason: both arguments are a faction
+    /// ⚠️ **Inert, like a task with no driver yet**: both arguments are a faction
     /// and a map (`s_service,club_out`, `rich_guard,suburbia`, `police,gigamarket`,
     /// `army,crossroad`), and `recon-script-03` names the class and its database connection and
     /// takes the semantics no further. [`Registry::task_eliminate_done`] is the seam the recon round
@@ -269,15 +274,16 @@ impl Registry {
         &self.task_nodes
     }
 
-    /// Can this criterion ever complete on its own? `false` for `stub` (by design) and for the
-    /// three the port deliberately leaves standing still: [`TaskKind::KillFaction`],
-    /// [`TaskKind::Eliminate`], [`TaskKind::Unmapped`].
+    /// Can this criterion ever complete on its own? `false` for `stub` (by design) and for
+    /// the two the port deliberately leaves standing still: [`TaskKind::Eliminate`]
+    /// (until TD-Q05b wires its TaskDatabase signals) and [`TaskKind::Unmapped`].
     #[must_use]
     pub fn task_is_driven(&self, id: TaskNodeId) -> bool {
         matches!(
             self.task_nodes[id.index()].kind,
             TaskKind::Talk { .. }
                 | TaskKind::Dead { .. }
+                | TaskKind::Kill { .. }
                 | TaskKind::Bring { .. }
                 | TaskKind::List(_)
         )
@@ -382,7 +388,12 @@ impl Registry {
             // только ключом ему служит второй аргумент (`sub_628740` подписывает `sub_629330`
             // на сигнал с именем `who`, [ДИЗ]).
             TaskKind::Bring { .. } => &[SignalKind::Talk],
-            TaskKind::Dead { .. } => &[SignalKind::Kill, SignalKind::Dead],
+            // ⭐ TD-Q07 (`6279B0` flag +28): `dead(X)` подписан ТОЛЬКО на dead-сигнал
+            // (named-1) — kill-сигнал его не завершает; `kill(X)` подписан на ОБА:
+            // kill → Completed (`627D40`), dead → Failed, если ещё не Completed
+            // (`627CD0`).
+            TaskKind::Dead { .. } => &[SignalKind::Dead],
+            TaskKind::Kill { .. } => &[SignalKind::Kill, SignalKind::Dead],
             _ => &[],
         };
         // ⭐ KDR-123: подписка задачи — узел ТОЙ ЖЕ шины, что у условий; регистрация в одном
@@ -479,6 +490,54 @@ impl Registry {
         }
     }
 
+    /// A matching signal reached this task leaf — react per KIND, because the death tasks
+    /// do NOT follow TalkTask's rules. ⭐ TD-Q07 (`6279B0` flags):
+    ///
+    /// * `kill(X)` + the KILL signal → completed (`627D40`), **banked** even while the
+    ///   task is disabled;
+    /// * `kill(X)` + the DEAD signal → failed (`627CD0`, flag=0) — no-op if it already
+    ///   completed, so the dead signal that follows a successful kill cannot un-win it;
+    /// * `dead(X)` + the DEAD signal → completed (`627CD0`, flag=1), banked the same way;
+    /// * everything else (`talk`, `bring`) keeps TalkTask `628340`'s rule — a completion
+    ///   while switched off is ignored outright.
+    pub(super) fn task_react(&mut self, id: TaskNodeId, kind: SignalKind) {
+        match self.task_nodes[id.index()].kind.clone() {
+            TaskKind::Kill { .. } => {
+                if kind == SignalKind::Dead {
+                    self.task_mark_failed(id);
+                } else {
+                    self.task_bank_completed(id);
+                }
+            }
+            TaskKind::Dead { .. } => self.task_bank_completed(id),
+            _ => self.task_mark_completed(id),
+        }
+    }
+
+    /// The criterion was met, and the FACT is banked even while the task is switched off
+    /// — published by [`Registry::task_set_enabled`] the moment it goes on. ≙ the KillTask
+    /// completion writers `627D40`/`627CD0`, which set the internal state unconditionally
+    /// and let `enabled` gate the publication only. TalkTask's own `628340` rule
+    /// (drop the completion while off) lives on in [`Self::task_mark_completed`] — the two
+    /// are deliberately NOT merged.
+    pub(super) fn task_bank_completed(&mut self, id: TaskNodeId) {
+        let published = {
+            let node = &mut self.task_nodes[id.index()];
+            if node.internal == TaskState::Completed {
+                return;
+            }
+            let publish = node.enabled && node.published != TaskState::Completed;
+            if publish {
+                node.published = TaskState::Completed;
+            }
+            node.internal = TaskState::Completed;
+            publish
+        };
+        if published {
+            self.task_notify(id, TaskState::Completed);
+        }
+    }
+
     /// Re-derive a `TaskList` from its members. ≙ `sub_627750`: any failure fails the whole list,
     /// otherwise every member must be complete.
     fn task_recompute_list(&mut self, id: TaskNodeId) {
@@ -556,12 +615,13 @@ impl Registry {
     /// per-kind map used to do ([`super::signal`]'s impulse), read off the task's own kind.
     pub(super) fn task_leaf_matches(&self, id: TaskNodeId, kind: SignalKind, key: &str) -> bool {
         let kind_of = |who: &str| who.eq_ignore_ascii_case(key);
-        // `talk(X)` hangs off kind 3 only; `dead(X)` hangs off BOTH death kinds
-        // ([`TaskKind::Dead`]'s doc) — the per-kind map the port kept before held the same
-        // two entries per Dead leaf.
+        // `talk(X)` hangs off kind 3 only. ⭐ TD-Q07: `dead(X)` hangs off the DEAD signal
+        // alone (`6279B0` flag=1, named-1 only); `kill(X)` hangs off BOTH death kinds with
+        // different reactions per kind — see [`Self::task_react`].
         match (&self.task_nodes[id.index()].kind, kind) {
             (TaskKind::Talk { who }, SignalKind::Talk) => kind_of(who),
-            (TaskKind::Dead { who }, SignalKind::Kill | SignalKind::Dead) => kind_of(who),
+            (TaskKind::Dead { who }, SignalKind::Dead) => kind_of(who),
+            (TaskKind::Kill { victim }, SignalKind::Kill | SignalKind::Dead) => kind_of(victim),
             (TaskKind::Bring { who, .. }, SignalKind::Talk) => kind_of(who),
             _ => false,
         }
@@ -810,13 +870,15 @@ fn task_kind(verb: &TaskVerb) -> TaskKind {
         .cloned()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    match verb.kind {
+        match verb.kind {
         TaskVerbKind::Talk => TaskKind::Talk { who: first },
-        // ⚠️ The two verbs build the same class in the original and are split here because their
-        // ARGUMENTS are measurably different things: `dead(X)` names a body 49 times out of 49,
-        // `kill(X)` names a faction in its single live use. See [`TaskKind::KillFaction`].
+        // ⭐ TD-Q07: `dead(X)` и `kill(X)` — ОДИН класс оригинала (`KillTask 6279B0`) с
+        // разными флагами +28. `kill(X)` называет ЖЕРТВУ по имени, не фракцию; прежний
+        // вывод «аргумент — фракция» опровергнут аудитом (в конструкторе нет ни Alignment,
+        // ни обхода членов). Аргумент единственного живого употребления
+        // (`kill(mercenaries)`) — свойство данных, не модель зачистки.
         TaskVerbKind::Dead => TaskKind::Dead { who: first },
-        TaskVerbKind::Kill => TaskKind::KillFaction { faction: first },
+        TaskVerbKind::Kill => TaskKind::Kill { victim: first },
         TaskVerbKind::Bring => TaskKind::Bring {
             item: first,
             who: second,

@@ -209,7 +209,10 @@ impl Registry {
             if self.task_leaf_is_unsolved_bring(id, kind) {
                 continue;
             }
-            self.task_mark_completed(id);
+            // ⭐ TD-Q07: реакция на сигнал — ПО ВИДУ задачи: kill/dead завершаются
+            // «забанкованным» фактом и при выключенной задаче, а dead-сигнал у kill(X)
+            // фейлит (`627D40`/`627CD0`); talk/bring остаются на правиле `628340`.
+            self.task_react(id, kind);
         }
     }
 }

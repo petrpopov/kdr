@@ -672,11 +672,11 @@ fn passed_is_not_completed_on_any_of_the_three_outcomes() {
 
 /// What the port really drives, counted off the shipped campaign rather than claimed.
 ///
-/// ⚠️ The inert half is deliberate and is argued at [`TaskKind::KillFaction`] and
-/// [`TaskKind::Eliminate`]: their arguments are FACTIONS, the recon round never took the semantics
-/// apart, and one live occurrence of `kill(...)` is not enough to guess a rule from. `bring` is
-/// inert for a different reason — the criterion is understood, the port simply has no carried items
-/// to hang it on yet.
+/// ⭐ TD-Q07 снял «инертность» kill(X): аргумент — именованная жертва, не фракция, и
+/// задача управляется сигналами (kill → Completed, dead → Failed). Остаётся инертным
+/// [`TaskKind::Eliminate`]: его аргументы — фракция и карта, и до проводки его
+/// TaskDatabase-сигналов (TD-Q05b) он не движим. `bring` инертен по другой причине —
+/// критерий понятен, просто у порта пока нет переносимых предметов, на которых его висить.
 #[test]
 fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
     let directory = acts_dir();
@@ -716,9 +716,9 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
     );
     assert_eq!(count(|kind| matches!(kind, TaskKind::Stub)), 6);
     assert_eq!(
-        count(|kind| matches!(kind, TaskKind::KillFaction { .. })),
+        count(|kind| matches!(kind, TaskKind::Kill { .. })),
         1,
-        "the one live `task : kill(<faction>)`, in quest syndicate_1"
+        "the one live `task : kill(<victim>)`, in quest syndicate_1"
     );
 
     // ⭐ Not a typo. `eliminate(...)` occurs 15 times in the campaign's TEXT and the recon report
