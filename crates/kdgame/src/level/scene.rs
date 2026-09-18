@@ -17412,7 +17412,16 @@ impl GameScene {
         // The instance's own charge when the spawn spelling gave it one, otherwise the row's --
         // `things::ThingSpec`'s third argument is optional and `equipment.txt` carries the default.
         let charge = carried_charge.or(record.charge)?;
+        // ⭐ D20 ≙ `sub_52E540` шаг 2: цена MP лечащего — поле аптечки `mp_to_activate`
+        // (`sub_537F40`). В бою нехватка — ОТКАЗ с «aiu_no_mps_for_treat» до списания
+        // заряда; вне боя баланс не спрашивается, списание безусловно (как у перезарядки).
+        let price = record.mp_to_activate.unwrap_or(0);
+        if self.combat_mode() && placement.current_mp.is_some_and(|live| live < price) {
+            self.post_message(self.strings.get("aiu_no_mps_for_treat").to_owned());
+            return None;
+        }
         let mut health = placement.health?;
+        let at = placement.position;
         let placement = self.try_body_mut(index)?;
         let done = crate::logic::treatment::treat(
             &mut health,
@@ -17421,7 +17430,26 @@ impl GameScene {
             charge,
         )?;
         placement.health = Some(health);
+        // Списание MP — после решения лечить, до сообщения (`sub_518DF0`).
+        if price > 0 {
+            if let Some(live) = placement.current_mp {
+                placement.current_mp = Some(live - price.min(live));
+            }
+        }
         carried::set_medikit_charge(&mut placement.inventory, slot, done.remaining_charge);
+        drop(placement);
+        // ⭐ D20 ≙ шаги 4–5: сообщение «aiu_got_health» и эффект `hit_medikit` на пациенте
+        // (`sub_529C10` → `sub_547070`). Пересчёт ранений/каналов (`sub_526BE0/526B50`) —
+        // пакет P2 (волна 4): StatPenalties уже съел свою часть clamp'а.
+        if done.restored > 0 {
+            self.post_message(self.strings.get("aiu_got_health").to_owned());
+            // Тханк попаданий (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка
+            // сажается на землю под пациентом.
+            let ground = self.ground_z_at(at);
+            let clock = self.clock_seconds;
+            self.effects
+                .play_ground(&self.effect_table, "hit_medikit", at, ground, clock);
+        }
         Some(done)
     }
 

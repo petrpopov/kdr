@@ -120,6 +120,16 @@ pub const MAX_LIVE_EFFECTS: usize = 48;
 /// ([`ParticleSystem::implements_class`]); id нужен там, где строка не различает — например
 /// `sub_49E780` проверяет именно `id == 43`.
 #[must_use]
+/// ⭐ TD-E01: фиксированный состав слоёв систем с пустой колонкой Effect names.
+/// Пока один член — лечение; прочие пустоимённые (`hit_blood_spot`, …) вносятся
+/// своей разведкой (волна 6), не по догадке.
+fn fixed_layers(system: &str) -> Option<&'static [&'static str]> {
+    match system {
+        "hit_medikit" => Some(&["RotateSpotEffect2", "MarkEffect"]),
+        _ => None,
+    }
+}
+
 pub fn preset_id(name: &str) -> u32 {
     match name {
         "LineEffect" => 1,
@@ -852,6 +862,28 @@ impl EffectManager {
         if !playable(name) {
             return false;
         }
+        // ⭐ TD-E01/D20: системы с ПУСТОЙ колонкой Effect names берут слои из
+        // фиксированного состава перегрузки оригинала (у `hit_medikit` число 2, имён
+        // нет; состав — RotateSpotEffect2 + MarkEffect — аудит TD-E01). Нереализованный
+        // класс молчит: «нет класса — нет слоя», как у оригинала на своей перегрузке.
+        let synthesized: Vec<super::effect_table::EffectDef>;
+        let defs: &[super::effect_table::EffectDef] = match fixed_layers(name) {
+            Some(classes) if table.effects(name).is_empty() && table.has_system(name) => {
+                synthesized = classes
+                    .iter()
+                    .map(|class| super::effect_table::EffectDef {
+                        class: (*class).to_owned(),
+                        material: String::new(),
+                        sound: String::new(),
+                        sound_moves: false,
+                        params: Vec::new(),
+                        param_keys: Vec::new(),
+                    })
+                    .collect();
+                &synthesized
+            }
+            _ => table.effects(name),
+        };
         // [ДИЗ] `sub_49CE60` case 20: направление DirectSparkles -- нормализованная разность
         // `(to - from)`; её же получают LineEffect/ShootSmokeEffect. Вырожденная разность
         // (одноточечный вызов) даёт нулевое направление.
@@ -868,7 +900,7 @@ impl EffectManager {
             }
         }
         let mut spawned = false;
-        for def in table.effects(name) {
+        for def in defs {
             let id = preset_id(&def.class);
             if !route.allows(id) {
                 // «Слой с id, которого нет в наборе перегрузки, молча не порождается» (§1).

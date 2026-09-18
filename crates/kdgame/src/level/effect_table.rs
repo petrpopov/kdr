@@ -165,6 +165,14 @@ impl EffectTable {
         self.systems.get(system).map_or(&[], Vec::as_slice)
     }
 
+    /// ⭐ TD-E01: объявлена ли система ВООБЩЕ (парсер регистрирует и открывающую
+    /// строку без имён слоёв — `hit_medikit`'s Number=2 при пустой колонке Effect names).
+    /// Отличает «система есть, слои фиксированные» от «системы нет».
+    #[must_use]
+    pub fn has_system(&self, system: &str) -> bool {
+        self.systems.contains_key(system)
+    }
+
     /// The `(group, variant)` pair a named effect system plays when it is created, or `None` if
     /// no row of the system names a sound.
     ///

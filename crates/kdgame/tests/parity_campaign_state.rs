@@ -129,3 +129,39 @@ fn two_transitions_and_back_keep_the_wallet() {
     }
     panic!("обратный переход не завершился");
 }
+
+#[test]
+fn treatment_spends_mp_and_starts_original_effect() {
+    // D20 ≙ `sub_52E540`: заряд → цена MP (`sub_518DF0`, поле `mp_to_activate`) → HP →
+    // сообщение `aiu_got_health` + эффект `hit_medikit` (`sub_529C10` → `sub_547070`).
+    // Проба-источник: docs/audit/probes/2026-09-10-followup.rs (KDR-147 волна 4).
+    use kdgame::logic::carried::Carried;
+    let mut scene = load();
+    let actor = scene
+        .bodies()
+        .find(|(_, p)| p.sys_name == "player")
+        .map(|(n, _)| n)
+        .expect("тело игрока");
+    scene.debug_force_combat_flag(true);
+    scene.debug_set_current_mp(actor, 100);
+    assert!(scene.debug_set_body_health(actor, 1));
+    assert!(scene.debug_put_in_backpack(
+        actor,
+        Carried::Medikit {
+            equipment: "standart_medikit".to_owned(),
+            charge: Some(24),
+        }
+    ));
+    let mp_before = scene.body(actor).current_mp.expect("пул MP");
+    let result = scene.debug_use_medikit(actor).expect("лечение исполняется");
+    let mp_after = scene.body(actor).current_mp.expect("пул MP");
+    let effect = scene.debug_effect_systems().contains(&"hit_medikit");
+    eprintln!(
+        "AUDIT_TREAT restored={} spent_charge={} mp_before={mp_before} mp_after={mp_after} hit_medikit={effect}",
+        result.restored, result.spent
+    );
+    assert!(
+        mp_after < mp_before && effect,
+        "sub_52E540 списывает MP и запускает hit_medikit"
+    );
+}
