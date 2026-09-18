@@ -1959,6 +1959,15 @@ struct ActiveMovement {
     /// interruptible, its [`Self::gated_hexes`] never moves, and the frame-rate-granular crush
     /// check would turn fire steps into fire FRAMES.
     fire_billed_hexes: u32,
+    /// ⭐ **KDR-147 (волна 4, D19/P4)**: создаётся ли для этой ходьбы `DecAccuracyDrv` —
+    /// три условия фабрики `sub_5AD870` разом: бит слова
+    /// [`activity::DRV_ACCURACY_FALL`] (только игрок), ЧЕЛОВЕК и режим бега
+    /// (`GraphHuman+44 == 1` — [`crate::logic::movepoints::Gait::Run`] на момент
+    /// построения активности, как его и читает фабрика). Счётчик слота 2 (`sub_5C0700`)
+    /// отдельным полем не хранится: он тикает один раз за Вошедший гекс и читается один
+    /// раз слотом 1 на завершении — его значение в этот момент и есть
+    /// [`crate::logic::movement::MovingBody::hexes_traveled`].
+    run_accuracy: bool,
 }
 
 /// M8.3: a body turning ON THE SPOT -- the port's `RotateActivity` (vtable `0x697F50`, tick
@@ -2279,6 +2288,18 @@ pub struct PopulationPlacement {
     /// ([`GameScene::fire_between`]'s `unit_accuracy`). Стартует с ношеного (`worn`) при
     /// построении тела, растёт при установке импланта.
     pub accuracy_bonus: i32,
+    /// ⭐ **KDR-147 (волна 4, D19/P4) ≙ `H[68]`** — ДОЛГ точности за бег: то, что слот 1
+    /// `DecAccuracyDrv` (`sub_5C0720`) на завершении бегового движения снял с канала
+    /// `A[10]` (`sub_518C80`) и той же суммой положил в накопитель восстановления
+    /// (`sub_514120`, контракт §2.1). Штраф живёт В КАНАЛЕ: действующая точность —
+    /// [`Self::effective_accuracy`] = база + бонус − этот долг, и её же читают выстрел и
+    /// лист ([`hero_trait_values`]). Начало хода тела (`sub_530710`, §2.2 шаг 2) снимает с
+    /// канала ДО 20 в ход (`accuracy::ACCURACY_RECOVERY_LIMIT`), гася долг восстановленной
+    /// частью — остаток переходит на следующие ходы. Один знак вместо «12 очередей по три
+    /// значения» (`sub_51FED0`): электрическое происхождение очередей (`sub_514350`) в порт
+    /// не переносилось, и «не выдумывать» их здесь нет оснований — долг бега честно
+    /// описывается одним числом.
+    pub run_accuracy_debt: i32,
     /// ⭐ **KDR-147 (волна 4) ≙ `A[21]`** — живой бонус силы, `sub_516CD0` type 3. Второе
     /// слагаемое `sub_516760` (`A[11] + A[21]`); читается листом. Старт с `worn`, рост при
     /// установке.
@@ -2906,12 +2927,18 @@ impl PopulationPlacement {
     }
 
     /// ⭐ **KDR-147 (волна 4)**: действующий канал точности оригинала — `A[10] + A[20]`
-    /// (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус). Это значение читают и
-    /// лист персонажа ([`hero_trait_values`]), и выстрел (`sub_527930`'s `unit_accuracy`):
-    /// один канал, не два расчёта.
+    /// (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег
+    /// `H[68]` (D19/P4: `sub_518C80` снимает штраф этим же писателем, каким начало хода
+    /// возвращает). Это значение читают и лист персонажа ([`hero_trait_values`]), и выстрел
+    /// ([`GameScene::fire_between`]'s `unit_accuracy`): один канал, не два расчёта.
+    ///
+    /// Клампы `sub_518C80` («боевой режим и ограничения») здесь недостижимы и потому не
+    /// моделируются: штраф зажат действующей точностью в момент списания (`d = min(...,
+    /// эффективная_точность)`, слот 1 `sub_5C0720`), а восстановление возвращает ровно
+    /// снятое — канал живёт в `0..=база+бонус` сам собой.
     #[must_use]
     pub fn effective_accuracy(&self) -> f32 {
-        self.accuracy.unwrap_or(0.0) + self.accuracy_bonus as f32
+        self.accuracy.unwrap_or(0.0) + self.accuracy_bonus as f32 - self.run_accuracy_debt as f32
     }
 
     /// M5.9: the root-motion speed of the clip this body would ACTUALLY play if sent walking right
@@ -3078,10 +3105,11 @@ pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
             .map(|value| value + placement.reaction_bonus),
         // Точность: канал `A[10] + A[20]`; колонка `people.txt` целая, снимок хранится как
         // `f32` ради формулы точности ([`Self::effective_accuracy`]) — на экран уходит целая
-        // часть, как её печатает `itoa`.
-        placement
-            .accuracy
-            .map(|value| (value + placement.accuracy_bonus as f32) as i32),
+        // часть, как её печатает `itoa`. Минус долг за бег `H[68]` (D19/P4): лист читает ТЕМ
+        // ЖЕ каналом, что и выстрел, — штраф обязан быть виден в обоих.
+        placement.accuracy.map(|value| {
+            (value + placement.accuracy_bonus as f32 - placement.run_accuracy_debt as f32) as i32
+        }),
         // Интеллект: `sub_516C50` = `A[8] + A[18]`, база ПЛЮС модификатор снаряжения — ровно та
         // пара, что порт уже держит двумя полями.
         Some(placement.wisdom + placement.wisdom_bonus),
@@ -15716,6 +15744,16 @@ impl GameScene {
         // ⭐ KDR-50: бит 0x20 = «разрешение урона опасной зоны» (`PassDrv` mode 6, см.
         // [`activity::DRV_ZONE_DAMAGE`]) — читается с того же слова, что и соседние биты.
         let zone_damage = mask & activity::DRV_ZONE_DAMAGE != 0;
+        // ⭐ KDR-147/D19: `DecAccuracyDrv` — тоже декоратор ТОГО ЖЕ слова, и те же три
+        // условия фабрики (`sub_5AD870`): бит `0x800`, человек, режим бега на построении.
+        // Человек ≙ «объект даёт HumanEntity»: у порта это всё, что не `tech.txt`-техника
+        // ([`PopulationPlacement::is_vehicle`]) — торговец тоже человек. У маршрута без
+        // таблиц (`unit_inv` нет) множителя штрафа не бывает, и честный ответ — не заводить
+        // драйвер вовсе.
+        let run_accuracy = mask & activity::DRV_ACCURACY_FALL != 0
+            && !self.body(index).is_vehicle
+            && self.body(index).gait == movepoints::Gait::Run
+            && self.unit_inv.is_some();
         let known_hostiles = if interruptible {
             let placement = self.body(index);
             let mut known: std::collections::HashSet<usize> = self
@@ -15750,6 +15788,7 @@ impl GameScene {
             gated_hexes: 0,
             zone_damage,
             fire_billed_hexes: 0,
+            run_accuracy,
         });
         // ⭐ Телеметрия headless-прогона: ходьба НАЧАЛАСЬ.
         self.note_trace(
@@ -15896,6 +15935,7 @@ impl GameScene {
         let fire_crossed = active.body.hexes_traveled();
         let fire_asked = active.fire_billed_hexes;
         let zone_damage = active.zone_damage;
+        let run_accuracy = active.run_accuracy;
         // M8.1: a walk the camera was NOT following still ran, hex by hex, for as many frames as
         // any other -- this line is here to make that visible in a live run, because the previous
         // revision skipped such walks entirely and nothing in the log said so.
@@ -15916,6 +15956,13 @@ impl GameScene {
             if let Some(hex) = final_hex {
                 self.scorch_walker_on_fire(index, hex, zone_damage);
             }
+        }
+        // ⭐ KDR-147/D19: штатный финиш — ТОЖЕ завершение активности, слот 1 `DecAccuracyDrv`
+        // (`sub_5C0720`, `a3 == 0`). Счётчик слота 2 к этому моменту = все вошедшие гексы
+        // (финальный — тоже вошёл, тот же порядок биллинга, что у гейта огня выше); после
+        // списания драйвер отцепляет тело — вторично довершить активность нельзя.
+        if run_accuracy {
+            self.apply_run_accuracy_fall(index, fire_crossed);
         }
         // M5.5c: this body's `crate::level::skin_pass::Instance` is (still) playing `Action::Walk`
         // -- record it so the NEXT `Self::render` pushes exactly one `Action::Stay` request
@@ -16295,6 +16342,13 @@ impl GameScene {
         let Some(active) = self.active_movement.take() else {
             return;
         };
+        // ⭐ KDR-147/D19: обрыв ходьбы замеченным врагом — ТОЖЕ завершение активности
+        // (`sub_5BB8B0`/`sub_5BBA40` закрывают её на отказе, слот 1 срабатывает с `a3 == 0`):
+        // штраф по вошедшим НА МОМЕНТ ОБРЫВА гексам, ровно один раз.
+        if active.run_accuracy {
+            let entered = active.body.hexes_traveled();
+            self.apply_run_accuracy_fall(walker, entered);
+        }
         let final_position = active.body.position();
         let final_facing = active.body.facing();
         let enemy_name = self
@@ -16348,6 +16402,44 @@ impl GameScene {
         // Хвост тот же, что у прибытия: трасса, стоп-кадр, позиция/разворот, слои, боевой
         // режим, отложенные подходы («снимается всегда, дошёл боец или нет»).
         self.halt_walk_at_hex(walker, hex, final_position, final_facing);
+    }
+
+    /// ⭐ **KDR-147 (волна 4, D19/P4)** — слот 1 `DecAccuracyDrv` (`sub_5C0720`), зовётся на
+    /// завершении активности движения (`a3 == 0`), контракт §2.1:
+    ///
+    /// ```text
+    /// d = min(trunc((счётчик-1) * accuracy_fall_factor), эффективная_точность)
+    /// sub_518C80(A, -d)      -- канал точности: боевые ограничения + событие 0xF
+    /// sub_514120(H, d)       -- если d > 0: долг H[68] += d (сумма для восстановления)
+    /// отцепить ссылку на тело -- повторное завершение не штрафует второй раз
+    /// ```
+    ///
+    /// Счётчик — ВЫЗОВЫ слота 2 (`sub_5C0700`), по одному на ВОШЕДШИЙ гекс: не метры, не
+    /// секунды и не «просто включённый бег» (см. [`Self::set_gait`], она ничего не списывает).
+    /// В порте канал `A[10]` живёт суммой [`PopulationPlacement::effective_accuracy`], а долг
+    /// — её же слагаемым [`PopulationPlacement::run_accuracy_debt`], так что одно вычитание
+    /// здесь само опускает канал, который читают и выстрел, и лист. Отцепление ссылки
+    /// воспроизведено тем, что `run_accuracy` снимается с активности ОДИН раз, перед её
+    /// сбросом (штатный финиш и обрыв — оба пути выше).
+    fn apply_run_accuracy_fall(&mut self, walker: usize, entered_hexes: u32) {
+        let Some(factor) = self.unit_inv.map(|inv| inv.accuracy_fall_factor) else {
+            return;
+        };
+        let Some(placement) = self.try_body_mut(walker) else {
+            return;
+        };
+        // `(счётчик - 1)`: первый вход гекса бесплатен; `trunc` — тот же `cvttss2si`.
+        let raw = (entered_hexes.max(1) - 1) as f32 * factor;
+        let effective = placement.effective_accuracy() as i32;
+        let fall = (raw.trunc() as i32).min(effective).max(0);
+        placement.run_accuracy_debt += fall;
+        let debt = placement.run_accuracy_debt;
+        self.note_trace(
+            "run_accuracy_fall",
+            Some(walker),
+            None,
+            format!("hexes={entered_hexes} fell={fall} debt={debt}"),
+        );
     }
 
     /// ⭐ KDR-144 «доехал и встал» перед не-давимым телом: общий хвост обрыва ходьбы —
@@ -20232,9 +20324,9 @@ impl GameScene {
             .map(|(number, _)| number)
             .collect();
         for index in walked {
-            // (died, morale_note, burn_note, regen_note) — заметки для телеметрии/хвостов,
+            // (died, morale_note, burn_note, acc_recover, regen_note) — заметки для телеметрии/хвостов,
             // снаружи займа placement.
-            let (died, morale_note, burn_note, regen_note) = {
+            let (died, morale_note, burn_note, acc_recover, regen_note) = {
                 // ВХОДНОЙ СТОРОЖ `[ДИЗ 0x530733..0x530741]`: пула нет или HP уже 0 — тихий
                 // возврат из всего обработчика тела (je 0x530991, обычный эпилог) — БЕЗ смерти:
                 // убитое до своего хода тело своих шагов не получает, но и не «умирает повторно».
@@ -20249,6 +20341,7 @@ impl GameScene {
                 }
                 let mut morale_note = None;
                 let mut burn_note = None;
+                let mut acc_recover: Option<i32> = None;
                 let mut regen_note: Option<(i32, [f32; 3], crate::logic::health::Health)> = None;
                 let mut died = false;
                 // ШАГ 2a `[ДИЗ 0x530765..0x5307b3]`: мораль ниже потолка — прибавить
@@ -20279,6 +20372,23 @@ impl GameScene {
                     burn_note = Some((placement.periodic_damage, health.current));
                 }
                 if !died {
+                    // ШАГ 2 §2.2 (контракт 11.09) `[ПСК sub_530710]`: точность получает
+                    // `H[65] + min(config_recovery, H[68])` через тот же писатель `sub_518C80`,
+                    // что снимал штраф; долг H[68] уменьшается на восстановленную часть
+                    // (правило сдвига `sub_51FED0`: «прежний долг минус recovery», остаток
+                    // переходит). ⭐ KDR-147 (волна 4, D19/P4): переносится ДОЛГОВАЯ половина —
+                    // `H[68]`, одно число ([`PopulationPlacement::run_accuracy_debt`], так что
+                    // «вернуть каналу» = уменьшить долг). Слагаемое `H[65]` — голова очереди
+                    // электрического урона (`sub_514350`): у порта этих очередей нет, читается
+                    // пустая. Лимит — `accuracy::ACCURACY_RECOVERY_LIMIT` (PE `0x703EF4` = 20).
+                    // Позиция шага — оригинальная: после периодического урона (шаг 1) и до
+                    // расхода MP (шаг 4); смерть на шаге 1 шаг 2 не получает.
+                    if placement.run_accuracy_debt > 0 {
+                        let recover = crate::logic::accuracy::ACCURACY_RECOVERY_LIMIT
+                            .min(placement.run_accuracy_debt);
+                        placement.run_accuracy_debt -= recover;
+                        acc_recover = Some(recover);
+                    }
                     // ШАГ 3 `[ДИЗ 0x530836..0x53087c]` — стоячие модификаторы точности — НЕ
                     // переносится: каналы `пул+0x28`/`пул+0x34` не моделируются, писателей
                     // полей-источников снимков (+0xD0/+0xDC/+0xF4) разведка не нашла
@@ -20323,7 +20433,7 @@ impl GameScene {
                         }
                     }
                 }
-                (died, morale_note, burn_note, regen_note)
+                (died, morale_note, burn_note, acc_recover, regen_note)
             };
             if let Some((gain, morale)) = morale_note {
                 self.note_trace(
@@ -20339,6 +20449,17 @@ impl GameScene {
                     None,
                     Some(index),
                     format!("periodic={amount} hp={hp}"),
+                );
+            }
+            // ⭐ KDR-147/D19: хвост шага 2 — телеметрия. Клампы/событие 0xF писателя
+            // `sub_518C80` недостижимы (см. [`PopulationPlacement::effective_accuracy`]).
+            if let Some(recover) = acc_recover {
+                let debt = self.body(index).run_accuracy_debt;
+                self.note_trace(
+                    "turn_accuracy_recover",
+                    None,
+                    Some(index),
+                    format!("recover={recover} debt={debt}"),
                 );
             }
             // ⭐ KDR-147 (волна 4), хвост шага 7 — порядок буквальный по §1.2:
@@ -36310,6 +36431,9 @@ fn load_population(
                 // `sub_516CD0`, [`GameScene::click_inventory_slot`]) добавляет дельты поверх,
                 // повторного прочтения инвентаря поверх живых каналов не бывает.
                 accuracy_bonus: worn.accuracy,
+                // ⭐ KDR-147 (волна 4): долг точности за бег (`H[68]`) при построении тела
+                // всегда пуст — оригинал строит человека с нулевыми очередями восстановления.
+                run_accuracy_debt: 0,
                 strength_bonus: worn.strength,
                 reaction_bonus: worn.reaction,
                 regeneration: worn.health,

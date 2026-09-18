@@ -227,6 +227,27 @@ pub const DRV_SPOT_INTERRUPT: u32 = 0x100 | 0x200;
 /// with the message.
 pub const DRV_SPOT_MESSAGE: u32 = 0x8000;
 
+/// ⭐ **KDR-147 (волна 4, D19/P4).** `sub_5AD870`'s decorator bit for `DecAccuracyDrv` —
+/// the driver that charges the RUN penalty for a completed walk.
+///
+/// The factory gate is THREE conditions at once (контракт
+/// `docs/audit/2026-09-11-recon-contracts.md` §2.1): the moving entity must be a HUMAN,
+/// the word must carry THIS bit, and the runner must be in run mode (`GraphHuman+44 == 1`,
+/// the port's [`crate::logic::movepoints::Gait::Run`]). The driver itself (`sub_5C05B0`,
+/// vtable `0x698130`): slot 2 (`sub_5C0700`) counts the walk's ENTERED HEXES — calls of the
+/// chain's slot-2 question, the same seam `sub_5BBA40` bills — and slot 1 (`sub_5C0720`)
+/// fires once at activity completion (`a3 == 0`):
+/// `d = min(trunc((counter-1) * accuracy_fall_factor), effective_accuracy)`, takes `d` off
+/// the live accuracy channel (`sub_518C80`, event `0xF`) and adds the same `d` to the
+/// recovery debt `H[68]` (`sub_514120`), then detaches the body reference so a second
+/// completion cannot charge twice.
+///
+/// **Which words carry it:** `0x8FBB` (player) does; `0x3A7`, `0x227` (AI) and `0x80020`
+/// (script) do not — «скриптовая ходьба и движения ИИ декоратор НЕ получают (условия
+/// фабрики)». A run TAKEN but never completed charges nothing: the penalty is not the
+/// button.
+pub const DRV_ACCURACY_FALL: u32 = 0x800;
+
 /// `sub_5AD870`'s LAST argument rather than a decorator — `MoveActivity+76`
 /// (`sub_5BB5D0`: `*((_BYTE *)this + 76) = a6`, filled with `(mask & 0x80000) != 0`), the "forced
 /// mover" flag that picks the entity's slot 7 instead of slot 8.
@@ -915,6 +936,13 @@ mod tests {
         assert_ne!(MASK_MOVE_PLAYER & DRV_SPOT_MESSAGE, 0);
         assert_eq!(MASK_MOVE & DRV_SPOT_MESSAGE, 0);
         assert_eq!(MASK_MOVE_SCRIPT & DRV_SPOT_MESSAGE, 0);
+        // ⭐ KDR-147/D19: the run-accuracy decorator rides the PLAYER's word alone — AI
+        // and scripted walks never charge the run penalty, whatever their gait
+        // (контракт §2.1: «условия фабрики»).
+        assert_eq!(MASK_MOVE_PLAYER & DRV_ACCURACY_FALL, DRV_ACCURACY_FALL);
+        assert_eq!(MASK_MOVE & DRV_ACCURACY_FALL, 0);
+        assert_eq!(MASK_MOVE_REMEMBERED & DRV_ACCURACY_FALL, 0);
+        assert_eq!(MASK_MOVE_SCRIPT & DRV_ACCURACY_FALL, 0);
     }
 
     #[test]

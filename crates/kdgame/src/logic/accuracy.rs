@@ -226,6 +226,14 @@ pub fn percent_as_int(percent: f32) -> i32 {
 /// The largest percentage the original will report: `100.0f` at VA `0x682AC4`.
 pub const ACCURACY_MAX: f32 = 100.0;
 
+/// ⭐ **KDR-147 (волна 4, D19/P4)**: предел восстановления точности за один ход — PE-глобал
+/// `0x703EF4` = `20` (int), сосед `accuracy_fall_factor` (`0x703EF0`) в том же блоке данных.
+/// Контракт §2.2, шаг 2 `sub_530710`: точность получает `H[65] + min(config_recovery, H[68])`.
+/// В отличие от [`UnitInv::accuracy_fall_factor`] ключа этого в `unit_inv.txt` НЕТ — это
+/// голая константа образа, поэтому здесь она и живёт (авторские значения конфига не
+/// затираем: читателя ключа во всей поставке не найдено, см. контракт §2.1).
+pub const ACCURACY_RECOVERY_LIMIT: i32 = 20;
+
 /// The cone radius at a target's range: `distance * tan(angle)`, the angle in DEGREES (module doc).
 ///
 /// `angle_degrees` is the weapon info's `+0x98`. `distance` is the 2-D (x, y) range from the shooter
