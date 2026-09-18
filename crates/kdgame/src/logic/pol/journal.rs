@@ -424,6 +424,9 @@ pub struct NewsInfo {
     pub image: String,
     /// `+40` — the channel caption, already Russian in the table (`Канал: RT16`), not a key.
     pub channel: String,
+    /// ⭐ TD-J03: показана ли игроку. Оригинал гасит «непрочитано» ПОКАЗОМ записи
+    /// (`58CF40`'s `has_unread` стоит на этом бите); порт отмечает показанную новость.
+    pub shown: bool,
 }
 
 impl NewsInfo {
@@ -441,6 +444,7 @@ impl NewsInfo {
             image: row.get("image").unwrap_or_default().trim().to_owned(),
             channel: row.get("channel").unwrap_or_default().trim().to_owned(),
             sys_name,
+            shown: false,
         }
     }
 }
@@ -528,6 +532,21 @@ impl NewsPool {
     #[must_use]
     pub fn items(&self) -> &[NewsInfo] {
         &self.items
+    }
+
+    /// ⭐ TD-J03 ≙ `58CF40`'s половина: есть ли непоказанная новость. Вход новостей
+    /// (`591A70`, показ листа с кодом 4) живёт ровно на этом предикате.
+    #[must_use]
+    pub fn has_unread(&self) -> bool {
+        self.items.iter().any(|item| !item.shown)
+    }
+
+    /// ⭐ TD-J03: показанная новость становится прочитанной — только ДЕЙСТВИТЕЛЬНО
+    /// показанная (приёмка TD-J02), не весь пул разом.
+    pub fn mark_shown(&mut self, index: usize) {
+        if let Some(item) = self.items.get_mut(index) {
+            item.shown = true;
+        }
     }
 
     /// ≙ slot 2, `sub_52FB50`: how many items the pool holds.

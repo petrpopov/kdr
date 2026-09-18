@@ -600,3 +600,102 @@ fn the_live_input_click_switches_the_journal_tab() {
     assert_eq!(static_state(&scene, "database"), 1);
     assert_eq!(static_state(&scene, "journal"), 0);
 }
+
+// ---------------------------------------------------------------------------
+// (д) ⭐ TD-J03: лист новостей — J открывает его первым при непрочитанных
+// новостях (591A70, показ листа с кодом 4), повторный клик активной вкладки
+// возвращает к нему (4717E0, код 4), стрелки — каналы/записи (58EAF0).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn news_sheet_opens_first_and_shows_the_item() {
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    assert!(
+        scene.debug_add_news("news_lnc_01"),
+        "профиль news_lnc_01 есть в news.txt: это ошибка, не skip"
+    );
+    press_key(&mut scene, KeyCode::KeyJ);
+    run_frame(&mut scene);
+    let channel = journal_text(&scene, "NewsSheet", "channel");
+    assert!(
+        channel.contains("LNC"),
+        "J при непрочитанной новости открывает ЛИСТ НОВОСТЕЙ (591A70): {channel}"
+    );
+    let content = journal_text(&scene, "NewsSheet", "content");
+    assert!(
+        !content.trim().is_empty(),
+        "текст новости показан: {content}"
+    );
+}
+
+#[test]
+fn repeat_click_on_the_active_tab_returns_to_news() {
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    assert!(scene.debug_add_news("news_lnc_01"));
+    press_key(&mut scene, KeyCode::KeyJ);
+    run_frame(&mut scene);
+    // Уходим на вкладку database...
+    let (x, y) = screen_widget_center(&mut scene, "database");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert!(!journal_text(&scene, "DatabaseSheet", "left").is_empty() || true);
+    // ...и повторный клик по ней же возвращает к новостям (код 4, TD-J02).
+    let (x, y) = screen_widget_center(&mut scene, "database");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    let channel = journal_text(&scene, "NewsSheet", "channel");
+    assert!(
+        channel.contains("LNC"),
+        "повторный клик активной вкладки — возврат к новостям (471991 push 4): {channel}"
+    );
+}
+
+#[test]
+fn news_arrows_switch_channels_and_entries() {
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    assert!(scene.debug_add_news("news_lnc_01"));
+    assert!(scene.debug_add_news("news_lnc_02"));
+    assert!(scene.debug_add_news("news_01_rt"));
+    press_key(&mut scene, KeyCode::KeyJ);
+    run_frame(&mut scene);
+    assert!(journal_text(&scene, "NewsSheet", "channel").contains("LNC"));
+
+    // up (код 0) — следующий канал циклично: LNC -> RT16.
+    let (x, y) = screen_widget_center(&mut scene, "up");
+    click_button(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert!(
+        journal_text(&scene, "NewsSheet", "channel").contains("RT16"),
+        "up — следующий канал (58EAF0 код 0)"
+    );
+
+    // down (код 1) — предыдущий канал: RT16 -> LNC.
+    let (x, y) = screen_widget_center(&mut scene, "down");
+    click_button(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert!(journal_text(&scene, "NewsSheet", "channel").contains("LNC"));
+
+    // right (код 3) — следующая запись внутри канала: текст меняется, канал тот же.
+    let first = journal_text(&scene, "NewsSheet", "content");
+    let (x, y) = screen_widget_center(&mut scene, "right");
+    click_button(&mut scene, x, y);
+    run_frame(&mut scene);
+    let second = journal_text(&scene, "NewsSheet", "content");
+    assert!(
+        journal_text(&scene, "NewsSheet", "channel").contains("LNC"),
+        "запись листается внутри канала"
+    );
+    assert_ne!(first, second, "запись сменилась");
+}

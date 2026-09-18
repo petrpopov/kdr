@@ -1328,6 +1328,10 @@ pub struct GameScene {
     journal_theme: usize,
     /// See [`Self::journal_theme`].
     journal_entry: usize,
+    /// ⭐ TD-J03: курсор листа новостей — индекс в [`crate::logic::pol::journal::NewsPool`].
+    /// Канал выводится из самой записи (`NewsInfo::channel`); up/down (`58EAF0` коды 0/1)
+    /// циклично меняют канал, left/right (2/3) — запись внутри канала.
+    news_cursor: usize,
     /// Реестр знаний игрока ≙ глобалы `0x70F5C4/C8/CC` оригинала (см.
     /// [`crate::logic::handbook`]) — то, что вкладка `database` журнала показывает.
     handbook: crate::logic::handbook::Handbook,
@@ -3580,11 +3584,17 @@ const IN_GAME_SCREENS: &[&str] = &[
     "JournalSheet",
     "DatabaseSheet",
     "NavigationSheet",
+    "NewsSheet",
     "PanicScreen",
 ];
 
 /// The three tabs of `JournalScreen`, in the order their buttons sit on the sheet — the sheet each
 /// one shows, and the `static` whose lit state marks it as current.
+/// ⭐ TD-J03: страница листа новостей — без вкладки-кнопки (в `JournalScreen.txt` её
+/// нет; вход — `591A70` при непрочитанных новостях и повторный клик активной вкладки,
+/// код 4 у `4717E0`). За пределами `JOURNAL_TABS`, поэтому ни одна вкладка не подсвечена.
+const JOURNAL_NEWS_PAGE: usize = 3;
+
 const JOURNAL_TABS: [(&str, &str); 3] = [
     ("database", "DatabaseSheet"),
     ("journal", "JournalSheet"),
@@ -5188,6 +5198,7 @@ impl GameScene {
             screen_page: 0,
             journal_theme: 0,
             journal_entry: 0,
+            news_cursor: 0,
             armed_screen_button: None,
             inventory_slot_table: None,
             held_item: None,
@@ -9975,6 +9986,35 @@ impl GameScene {
             set_widget_text(screen, "content", journal_line.3);
         }
 
+        // ⭐ TD-J03: лист новостей — заголовок канала и текст текущей записи
+        // (`5918D0`/`591C00` строят список каналов и ставят текущую новость). Показ
+        // ГАСИТ «непрочитано» — только действительно показанную запись, как у дневника
+        // выше (приёмка TD-J02).
+        {
+            let news: Option<(String, String, usize)> =
+                crate::logic::pol::runtime::peek(|runtime| {
+                    let items = runtime.news().items();
+                    let cursor = self.news_cursor.min(items.len().saturating_sub(1));
+                    items
+                        .get(cursor)
+                        .map(|item| (item.channel.clone(), item.text.clone(), cursor))
+                })
+                .flatten();
+            if let Some((channel, text, cursor)) = news {
+                if let Some(screen) = self.in_game_screens.get_mut("NewsSheet") {
+                    set_widget_text(screen, "channel", channel);
+                    set_widget_text(screen, "content", text);
+                }
+                if self.screens.current_name() == Some("JournalScreen")
+                    && self.screen_page == JOURNAL_NEWS_PAGE
+                {
+                    crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                        campaign.news_mark_shown(cursor);
+                    });
+                }
+            }
+        }
+
         // ⭐ KDR-118: показ темы/записи ГАСИТ бит 0 «непрочитано» — [ДИЗ] `0x593250`
         // (`sub_591CE0`, показ записи) и `0x591DA3` (`sub_593180`, показ темы):
         // `and dword ptr [..], 0FFFFFFFEh`. Ими жив индикатор `journal_update`
@@ -10751,9 +10791,14 @@ impl GameScene {
                 // журнала — ребёнок журнала, а не `GameScreen` (`sub_46ECB0` кладёт все четыре
                 // через `sub_45CDC0`), поэтому он едет вместе с ним, а не центрируется сам.
                 if name == "JournalScreen" {
-                    if let Some(sheet) = JOURNAL_TABS
-                        .get(self.screen_page)
-                        .and_then(|(_, sheet)| self.in_game_screens.get(*sheet))
+                    // ⭐ TD-J03: страница новостей — четвёртый лист без вкладки.
+                    let active_sheet = if self.screen_page == JOURNAL_NEWS_PAGE {
+                        Some("NewsSheet")
+                    } else {
+                        JOURNAL_TABS.get(self.screen_page).map(|(_, sheet)| *sheet)
+                    };
+                    if let Some(sheet) =
+                        active_sheet.and_then(|sheet| self.in_game_screens.get(sheet))
                     {
                         builder.screen_at(sheet, origin_x, origin_y, clip);
                         // ⭐ Полный журнал: баннер карточки database (`sub_472150` грузит
@@ -12829,6 +12874,13 @@ impl GameScene {
         }
         if screen == "JournalScreen" {
             if let Some(page) = JOURNAL_TABS.iter().position(|(tab, _)| *tab == widget) {
+                // ⭐ TD-J02 ≙ `sub_4717E0`: повторный клик по УЖЕ активной вкладке шлёт
+                // контроллеру код 4 — возврат к листу новостей, а не повторный выбор
+                // той же страницы (`[ДИЗ 471991 push 4]`).
+                if self.screen_page == page {
+                    self.screen_page = JOURNAL_NEWS_PAGE;
+                    return;
+                }
                 self.screen_page = page;
                 // ⭐ KDR-118: активация листа navigation гасит «появилась новая карта»
                 // (`sub_591650`: byte_70FC20 и байт листа — в 0).
@@ -12864,21 +12916,29 @@ impl GameScene {
                 "up" => match self.screen_page {
                     0 => self.database_navigate(1, 0),
                     1 => self.journal_navigate(1, 0),
+                    // ⭐ TD-J03 `58EAF0`: код 0 — следующий канал (циклично).
+                    crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(0),
                     _ => {}
                 },
                 "down" => match self.screen_page {
                     0 => self.database_navigate(-1, 0),
                     1 => self.journal_navigate(-1, 0),
+                    // код 1 — предыдущий канал.
+                    crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(1),
                     _ => {}
                 },
                 "left" => match self.screen_page {
                     0 => self.database_navigate(0, -1),
                     1 => self.journal_navigate(0, -1),
+                    // код 2 — предыдущая запись канала.
+                    crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(2),
                     _ => {}
                 },
                 "right" => match self.screen_page {
                     0 => self.database_navigate(0, 1),
                     1 => self.journal_navigate(0, 1),
+                    // код 3 — следующая запись канала.
+                    crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(3),
                     _ => {}
                 },
                 _ => {}
@@ -12952,6 +13012,66 @@ impl GameScene {
     ///
     /// Хранилище читается через `peek` — экран ничего не пишет; само чтение — то же, что
     /// [`Self::sync_in_game_screens`] делает каждый кадр.
+    /// ⭐ TD-J03 ≙ `sub_58EAF0`: коды 0/1 — циклический выбор канала из ДОСТУПНЫХ
+    /// (distinct-заголовки пула, порядок пулового), 2/3 — предыдущая/следующая запись
+    /// внутри текущего канала. Пустой пул — тихо ничего.
+    fn news_navigate(&mut self, code: u8) {
+        let items: Vec<(String, bool)> = crate::logic::pol::runtime::peek(|runtime| {
+            runtime
+                .news()
+                .items()
+                .iter()
+                .map(|item| (item.channel.clone(), item.shown))
+                .collect()
+        })
+        .unwrap_or_default();
+        let Some(cursor) = items.get(self.news_cursor.min(items.len().saturating_sub(1))) else {
+            return;
+        };
+        let current_channel = cursor.0.as_str();
+        match code {
+            // Следующий/предыдущий канал: первый элемент соседнего distinct-канала.
+            0 | 1 => {
+                let mut channels: Vec<(String, usize)> = Vec::new();
+                for (index, (channel, _)) in items.iter().enumerate() {
+                    if channels.last().map_or(true, |(seen, _)| seen != channel) {
+                        channels.push((channel.clone(), index));
+                    }
+                }
+                if channels.is_empty() {
+                    return;
+                }
+                let position = channels
+                    .iter()
+                    .position(|(channel, _)| channel == current_channel)
+                    .unwrap_or(0);
+                // Циклично: следующий = +1, предыдущий = −1 (через len-1 по модулю).
+                let step = if code == 0 { 1 } else { channels.len() - 1 };
+                let target = (position + step) % channels.len();
+                self.news_cursor = channels[target].1;
+            }
+            // Предыдущая/следующая запись ВНУТРИ канала (циклично).
+            2 | 3 => {
+                let same: Vec<usize> = items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (channel, _))| channel == current_channel)
+                    .map(|(index, _)| index)
+                    .collect();
+                if same.len() < 2 {
+                    return;
+                }
+                let position = same
+                    .iter()
+                    .position(|&index| index == self.news_cursor)
+                    .unwrap_or(0);
+                let step = if code == 3 { 1 } else { same.len() - 1 };
+                self.news_cursor = same[(position + step) % same.len()];
+            }
+            _ => {}
+        }
+    }
+
     fn journal_navigate(&mut self, theme: isize, entry: isize) {
         let theme_pos = self.journal_theme;
         let entry_pos = self.journal_entry;
@@ -14038,6 +14158,16 @@ impl GameScene {
             // как было»: прежний юнит и курсор на месте, текущая запись показывается и
             // гасит «непрочитано».
             GameScreenState::Journal => {
+                // ⭐ TD-J03 ≙ `sub_591A70`: вход новостей — показать журнал и лист с
+                // кодом 4, пока есть непоказанная новость. Это ОТДЕЛЬНЫЙ вход от
+                // переключения трёх вкладок: после прочтения J открывает последнюю
+                // просмотренную вкладку, как раньше (sub_591A70 листы не трогает).
+                let news_unread =
+                    crate::logic::pol::runtime::peek(|runtime| runtime.news().has_unread())
+                        .unwrap_or(false);
+                if news_unread {
+                    self.screen_page = JOURNAL_NEWS_PAGE;
+                }
                 if self.database_activated {
                     self.database_refresh();
                 } else {
@@ -32132,6 +32262,13 @@ impl GameScene {
     /// KDR-75 и долг C4. Пока читы не слиты, сценариям и тестам нужен способ положить
     /// ключ/деньги, которых в пяти таблицах предметов нет.
     #[doc(hidden)]
+    /// ⭐ TD-J03 test seam: завести новость в пул кампании тем же путём, что акт
+    /// `add_news` — лист новостей журнала проверяется без собственного сценария.
+    #[doc(hidden)]
+    pub fn debug_add_news(&mut self, sys_name: &str) -> bool {
+        crate::logic::pol::runtime::with(&self.assets, |campaign| campaign.debug_add_news(sys_name))
+    }
+
     pub fn debug_give_set(&mut self, item: &str) -> bool {
         let to = self
             .player_body()

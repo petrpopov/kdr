@@ -364,6 +364,22 @@ impl PolRuntime {
         &self.news
     }
 
+    /// ⭐ TD-J03: показанная новость становится прочитанной — шов листа новостей
+    /// журнала (маркер стоит в показывателе, как гашение бита дневника выше).
+    pub fn news_mark_shown(&mut self, index: usize) {
+        self.news.mark_shown(index);
+    }
+
+    /// ⭐ TD-J03 test seam: завести новость в пул тем же путём, что акт `add_news`
+    /// (таблица + локаль — те же поля данных кампании).
+    #[doc(hidden)]
+    pub fn debug_add_news(&mut self, sys_name: &str) -> bool {
+        let Some(table) = self.data.news.clone() else {
+            return false;
+        };
+        self.news.add(&table, &self.data.locale2, sys_name).is_ok()
+    }
+
     /// The three dictionaries the acts read.
     #[must_use]
     pub fn data(&self) -> &ScriptData {
