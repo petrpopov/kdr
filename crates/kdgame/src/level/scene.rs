@@ -26340,8 +26340,22 @@ impl GameScene {
             return;
         };
         let victim_name = victim_placement.sys_name.clone();
+        let victim_display = victim_placement.display_name.clone();
         let victim_exp = victim_placement.exp_for_kill;
         let victim_hex = victim_placement.hex;
+
+        // ⭐ TD-L02 (KDR-147 волна 5): `lgc_death` — ПЕРВЫЙ же шаг обработчика смерти
+        // `sub_50F7F0`: «%s: Смерть.» собирается `sub_492000` с именем жертвы из
+        // `sub_52B5B0` (`[ДИЗ 0x50F84F: push 'lgc_death']` → `sub_5230E0` → `sub_492000`
+        // → `0x50F8B7: call 0x56E350`) и уходит В ЛЕНТУ (`sub_56E350` ≙
+        // [`Self::post_message`]). Отображаемое имя — снимок
+        // [`PopulationPlacement::display_name`] (тот же геттер `+0x10`, что у подписей
+        // и реплик). Гейтов у печати нет — ни по убийце, ни по цене: СМЕРТЬ КАК ТАКОВАЯ,
+        // один отправитель (оповещение `3` шины менеджера), а не каждое удаление тела.
+        self.post_message(str_res::format1(
+            self.strings.get("lgc_death"),
+            &victim_display,
+        ));
 
         // 1) Штраф морали всем одноимённым живым людям — включая саму жертву (см. доку).
         let same_named: Vec<usize> = self
@@ -26382,6 +26396,22 @@ impl GameScene {
         });
         if !killer_is_player_side {
             return;
+        }
+
+        // ⭐ TD-L02 (KDR-147 волна 5): `team_got_exp` печатается ВНУТРИ раздачи
+        // `sub_526770` ДО распределения: «команда получила %i опыта» собирается
+        // `sub_492000` с величиной и уходит в ленту (`[ДИЗ 0x5267A3..0x526807]`,
+        // `0x526807: call 0x56E350` стоит раньше цикла начисления). Два гейта печати:
+        // величина не нулевая (`[ДИЗ 0x526798: test esi,esi; je 0x52690A]` — при нуле
+        // не выполняется ничего, включая раздачу; в порту то же даёт пустой результат
+        // [`share_kill_exp`]) и сторона убийцы 4 (`[ДИЗ 0x5267AD: cmp eax, 4]`) —
+        // у порта оба уже стоят здесь, поэтому строка появляется ровно перед живой
+        // раздачей.
+        if victim_exp != 0 {
+            self.post_message(str_res::format1(
+                self.strings.get("team_got_exp"),
+                &victim_exp.to_string(),
+            ));
         }
 
         // «Персона» убийцы (`edi` в sub_526770): у человека слот 5 непуст; у техники он
