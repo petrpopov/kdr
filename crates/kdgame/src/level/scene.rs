@@ -1700,7 +1700,13 @@ pub struct GameScene {
     /// §2: `S_TRADE`'s decorator (`MarketSlotDecorator`) has no `Inventory` behind it any more than
     /// the floor (`S_GROUND`, [`Self::world_drops`]) does, so it is this scene's own `Vec`, cleared
     /// by [`Self::click_trade_slot`]'s `sell` handler rather than tied to any body or hex.
-    trade_counter: Vec<carried::Carried>,
+    ///
+    /// ⭐ **KDR-147 (волна 5, D22/`589060`):** лот прилавка — это НАСТОЯЩИЙ экземпляр предмета
+    /// ([`CounterLot`]) плюс номер тела, который его выложил. Контракт закрытия торговли
+    /// требует возврата непроданного «исходные экземпляры исходному владельцу» и прямо
+    /// запрещает связывать его с «нынешним выделенным бойцом»: поэтому владелец запоминается
+    /// В МОМЕНТ выкладывания, при [`Self::click_trade_slot`], и переживает смену героя.
+    trade_counter: Vec<CounterLot>,
     /// M8/B3-3: which item of the CURRENT tab's filtered stock list is highlighted --
     /// `up_buy`/`down_buy` page through it, `buy` reads off it. Clamped to the current tab's list
     /// length wherever it is read, rather than kept in range on every write, because the list itself
@@ -3885,6 +3891,21 @@ const TRADE_TABS: [(&str, &[crate::logic::trade::TradeCategory]); 5] = [
 /// spelling the borrow out explicitly here removes any doubt.
 fn occupant_lookup(occupancy: &[Option<u32>]) -> impl Fn(usize) -> Option<u32> + '_ {
     move |hex: usize| occupancy.get(hex).copied().flatten()
+}
+
+/// ⭐ **KDR-147 (волна 5, D22): один лот прилавка `S_TRADE`** — настоящий экземпляр предмета
+/// ([`carried::Carried`], с его состоянием: заряд аптечки, патроны в магазине) и номер тела,
+/// который его туда выложил.
+///
+/// Двойка нужна потому, что у прилавка нет собственного хранилища за спиной
+/// (`MarketSlotDecorator` — декоратор без `Inventory`), а контракт закрытия торговли
+/// (`589060`, `docs/audit/2026-09-11-recon-contracts.md` §5.1) возвращает непроданное
+/// «исходные экземпляры исходному владельцу через owner-slot interface» и запрещает
+/// связывать возврат с текущим выделением. Владелец запоминается при выкладывании
+/// ([`Self::click_trade_slot`]) и живёт до закрытия сессии ([`Self::return_unsold_goods`]).
+struct CounterLot {
+    owner: usize,
+    item: carried::Carried,
 }
 
 /// Как предмет называет себя в голове — одна форма для пола
@@ -6779,7 +6800,7 @@ impl GameScene {
 
     /// M8/B3-3: что этот торговец продаёт ([`Body::stock`]). `None` у всех, кто не прилавок, — и
     /// у номера, за которым тела нет вовсе.
-    fn body_stock(&self, number: usize) -> Option<&[crate::logic::trade::StockEntry]> {
+    fn body_stock(&self, number: usize) -> Option<&[carried::Carried]> {
         self.entities
             .payload(number)
             .and_then(|body| body.stock.as_deref())
@@ -6797,10 +6818,7 @@ impl GameScene {
     }
 
     /// [`Self::body_stock`] на запись.
-    fn body_stock_mut(
-        &mut self,
-        number: usize,
-    ) -> Option<&mut Vec<crate::logic::trade::StockEntry>> {
+    fn body_stock_mut(&mut self, number: usize) -> Option<&mut Vec<carried::Carried>> {
         self.entities
             .payload_mut(number)
             .and_then(|body| body.stock.as_mut())
@@ -10241,10 +10259,11 @@ impl GameScene {
         // M8/B3-3: the row [`TRADE_TABS`]`[`[`Self::screen_page`]`]` currently highlights, and
         // what it prices — read here, once, the same "snapshot borrowing `&self`, write back
         // through `&mut self.in_game_screens` after" shape every block above already uses.
-        let trade_entry = self.trade_selected_entry().cloned();
-        let trade_item = trade_entry
-            .as_ref()
-            .and_then(|entry| carried_for_stock(entry, &self.item_tables));
+        //
+        // ⭐ KDR-147 (волна 5, D22): выделяется НАСТОЯЩИЙ экземпляр полки торговца
+        // ([`Self::trade_selected_item`]) — цена считается на нём же, на котором потом
+        // исполнится покупка.
+        let trade_item = self.trade_selected_item().cloned();
         let trader_info = self.trade_partner_info().cloned();
         let trade_partner_sys_name = self
             .trade_partner()
@@ -10265,7 +10284,7 @@ impl GameScene {
         let sale_cost = trader_info.as_ref().map_or(0, |trader| {
             self.trade_counter
                 .iter()
-                .map(|item| crate::logic::trade::sell_price(trader, item, &self.item_tables))
+                .map(|lot| crate::logic::trade::sell_price(trader, &lot.item, &self.item_tables))
                 .sum::<i32>()
         });
         let commodity = trade_item
@@ -10276,7 +10295,19 @@ impl GameScene {
             .as_ref()
             .and_then(|item| item_common(item, &self.item_tables))
             .map_or(String::new(), |common| common.description.clone());
-        let quantity = trade_entry.as_ref().map_or(0, |entry| entry.count);
+        // ⭐ KDR-147 (волна 5, D22): «сколько в наличии» = сколько ЭКЗЕМПЛЯРОВ этого товара
+        // лежит на полке торговца, — с этой моделью полка не сворачивает одинаковые предметы
+        // в счётчик, как не сворачивал их и прилавок `sub_53F8A0` у оригинала.
+        let quantity = trade_item.as_ref().map_or(0, |item| {
+            self.trade_partner()
+                .and_then(|trader| self.body_stock(trader))
+                .map_or(0, |stock| {
+                    stock
+                        .iter()
+                        .filter(|candidate| candidate.sys_name() == item.sys_name())
+                        .count()
+                })
+        });
         // M8/B3-3: the squad's own carried/max weight — a LOAD-TIME snapshot
         // ([`crate::logic::movepoints::CharacterMovement`], `PopulationPlacement::movement`'s own
         // doc), not recomputed after a purchase changes the backpack. The task brief's escape
@@ -10800,9 +10831,10 @@ impl GameScene {
     /// [`Self::interface_overlay`].
     #[must_use]
     fn trade_commodity_icon(&self) -> Option<(String, crate::level::ui::Rect)> {
-        let entry = self.trade_selected_entry()?;
-        let item = carried_for_stock(entry, &self.item_tables)?;
-        let icon = crate::logic::slot_view::icon_path(&item, &self.item_tables)?;
+        // ⭐ KDR-147 (волна 5, D22): иконка НАСТОЯЩЕГО экземпляра полки, а не пересобранного
+        // из имени завода предмета.
+        let item = self.trade_selected_item()?;
+        let icon = crate::logic::slot_view::icon_path(item, &self.item_tables)?;
         let screen = self.in_game_screens.get("TradeScreen")?;
         let widget = screen.widget("commodity")?;
         let (left, top, right, bottom) = widget.region.bounds();
@@ -10832,11 +10864,18 @@ impl GameScene {
         // ⭐ Блок A: обе половины строятся С ПАМЯТЬЮ. Прилавок идёт первым, поэтому его номера
         // групп совпадают со склеенными; карманам нужна та же память, сдвинутая на длину прилавка
         // (`CellMemory::rebased`'s own doc -- это портовая сантехника склейки, не факт оригинала).
+        // ⭐ KDR-147 (волна 5, D22): прилавок теперь лоты [`CounterLot`]; раскладке нужен срез
+        // предметов — снимается покомпонентно (прилавок мал, клоны дешевы относительно кадра).
+        let counter_items: Vec<carried::Carried> = self
+            .trade_counter
+            .iter()
+            .map(|lot| lot.item.clone())
+            .collect();
         let counter = crate::logic::slot_view::SlotLayout::build_with_memory(
             table,
             &crate::logic::slots::TRADE_SLOT_BINDINGS[..1],
             &empty_inventory,
-            &self.trade_counter,
+            &counter_items,
             &self.item_tables,
             &self.trade_cells,
         );
@@ -10864,8 +10903,13 @@ impl GameScene {
     /// Empty (not a fallback list) with no trader, no stock, or a `screen_page` `TradeScreen`
     /// itself never produces (`>= 5`) — the last one only reachable by another screen's page index
     /// surviving a switch, which [`Self::open_screen`]'s own reset already forecloses.
+    ///
+    /// ⭐ **KDR-147 (волна 5, D22): список НОМЕРОВ в полке торговца.** Полка с этой волны
+    /// держит экземпляры ([`Body::stock`]), поэтому «строка списка покупки» — это позиция
+    /// предмета в ней: `buy` обязан снять ИМЕННО его (`remove`), а не уменьшить счётчик.
+    /// Категория экземпляра выводится [`crate::logic::trade::TradeCategory::of_carried`].
     #[must_use]
-    fn trade_tab_stock(&self) -> Vec<&crate::logic::trade::StockEntry> {
+    fn trade_tab_stock(&self) -> Vec<usize> {
         let Some(trader) = self.trade_partner() else {
             return Vec::new();
         };
@@ -10877,22 +10921,37 @@ impl GameScene {
             .map_or(&[][..], |(_, categories)| *categories);
         stock
             .iter()
-            .filter(|entry| categories.contains(&entry.category))
+            .enumerate()
+            .filter(|(_, item)| {
+                crate::logic::trade::TradeCategory::of_carried(item)
+                    .is_some_and(|category| categories.contains(&category))
+            })
+            .map(|(index, _)| index)
             .collect()
     }
 
-    /// M8/B3-3: the tab's own highlighted row — [`Self::trade_selected`] CLAMPED to
-    /// [`Self::trade_tab_stock`]'s current length rather than kept in range on every write, since
-    /// that list shrinks out from under the index the moment a `buy` empties one row. `None` on an
-    /// empty tab.
+    /// M8/B3-3: the tab's own highlighted row — the STOCK POSITION [`Self::trade_selected`]
+    /// points at, clamped to [`Self::trade_tab_stock`]'s current length rather than kept in
+    /// range on every write, since that list shrinks out from under the index the moment a
+    /// `buy` empties one row. `None` on an empty tab.
     #[must_use]
-    fn trade_selected_entry(&self) -> Option<&crate::logic::trade::StockEntry> {
+    fn trade_selected_index(&self) -> Option<usize> {
         let list = self.trade_tab_stock();
         let len = list.len();
         if len == 0 {
             return None;
         }
         list.into_iter().nth(self.trade_selected.min(len - 1))
+    }
+
+    /// ⭐ KDR-147 (волна 5, D22): НАСТОЯЩИЙ экземпляр под выделением списка покупки — то, что
+    /// цена (`cost`/`buy_price`) и сама покупка обязаны читать один и тот же предмет
+    /// (`sub_5888C0` считает цену на вещи, которую потом же и передаёт игроку).
+    #[must_use]
+    fn trade_selected_item(&self) -> Option<&carried::Carried> {
+        let index = self.trade_selected_index()?;
+        let trader = self.trade_partner()?;
+        self.body_stock(trader)?.get(index)
     }
 
     /// ⭐ **L1** ≙ `sub_45CDC0(gameScreen, экран, 5)` + `sub_45CC10` `case 5`: поставить каждый
@@ -12598,7 +12657,7 @@ impl GameScene {
         // ИМЯ строки таблицы, а не индекс: `TRADE_SLOT_BINDINGS` держит обе, `INVENTORY_SLOT_
         // BINDINGS` -- только `S_GROUND`.
         if view.def.name.trim() == "S_TRADE" {
-            return self.trade_counter.get(slot).cloned();
+            return self.trade_counter.get(slot).map(|lot| lot.item.clone());
         }
         let placement = self.try_body(self.selected?)?;
         self.ground_under(placement).get(slot).cloned()
@@ -13259,6 +13318,13 @@ impl GameScene {
         // name for it (`back` on the inventory and the trade screen, `ok` on the hero info,
         // `power` on the journal).
         if matches!(widget, "back" | "ok" | "cancel" | "power") {
+            // ⭐ **KDR-147 (волна 5, D22/`5B0770`):** кнопка закрытия торговли (`587B70`)
+            // допускает выход только при пустом DragDropManager (`5B0770 == 0`); предмет на
+            // курсоре ([`Self::held_item`]) — запрет. Иначе закрытие унесло бы прилавок
+            // ([`Self::return_unsold_goods`]) вместе с предметом, который игрок держит.
+            if screen == "TradeScreen" && self.held_item.is_some() {
+                return;
+            }
             self.open_screen(GameScreenState::None);
             return;
         }
@@ -13786,10 +13852,14 @@ impl GameScene {
         let Some(trader_index) = self.trade_partner() else {
             return;
         };
-        let Some(entry) = self.trade_selected_entry().cloned() else {
+        // ⭐ **KDR-147 (волна 5, D22): покупается НАСТОЯЩИЙ экземпляр полки** — тот же, на
+        // котором посчитана цена, с его состоянием (заряд, магазин, патроны). Прежний код
+        // пересобирал предмет из имени `StockEntry` (`carried_for_stock`) — заводская вещь
+        // вместо той, что лежит на полке.
+        let Some(item_index) = self.trade_selected_index() else {
             return;
         };
-        let Some(item) = carried_for_stock(&entry, &self.item_tables) else {
+        let Some(item) = self.trade_selected_item().cloned() else {
             return;
         };
         let Some(trader) = self.trade_partner_info().cloned() else {
@@ -13822,28 +13892,25 @@ impl GameScene {
         );
         match outcome {
             Ok(price) => {
+                // ≙ `sub_5888C0`'s «передать вещь»: экземпляр УХОДИТ с полки торговца
+                // (`stock.remove`) и переезжает покупателю. До этой волны полка опустошалась
+                // уменьшением счётчика по имени, а покупатель получал пересозданную с нуля
+                // вещь.
+                let purchased = {
+                    let Some(stock) = self.body_stock_mut(trader_index) else {
+                        return;
+                    };
+                    if item_index >= stock.len() {
+                        return;
+                    }
+                    stock.remove(item_index)
+                };
                 let Some(buyer) = self.try_body_mut(buyer_index) else {
                     return;
                 };
-                match buyer.inventory.insert(Group::Backpack, item) {
+                match buyer.inventory.insert(Group::Backpack, purchased) {
                     Ok(_slot) => {
                         self.post_message(format!("куплено за {price}"));
-                        // The trader's own shelf empties by one -- `assortment`'s own doc: the
-                        // factory creates `count` SEPARATE things, and this is the port's stand-in
-                        // for one of them changing hands.
-                        if let Some(stock) = self.body_stock_mut(trader_index) {
-                            if let Some(row) = stock.iter_mut().find(|row| {
-                                row.sys_name == entry.sys_name && row.category == entry.category
-                            }) {
-                                row.count = row.count.saturating_sub(1);
-                                if row.count == 0 {
-                                    stock.retain(|row| {
-                                        row.sys_name != entry.sys_name
-                                            || row.category != entry.category
-                                    });
-                                }
-                            }
-                        }
                     }
                     Err(_full) => {
                         // The backpack cannot refuse ([`Group::insert_target`]'s own doc) -- this
@@ -13863,25 +13930,85 @@ impl GameScene {
     }
 
     /// M8/B3-3: `sell` — ≙ `sub_588B00`: [`crate::logic::trade::sell_all`] over
-    /// [`Self::trade_counter`]'s own contents, then the counter empties (the items "go to the
-    /// trader", who this port does not model a stock increase for -- the same "money is tracked,
-    /// goods are not" asymmetry [`crate::logic::trade::assortment`]'s own doc already accepts for
-    /// the buy side's `TraderThingFactory` running exactly once).
+    /// [`Self::trade_counter`]'s own contents, then the counter empties.
+    ///
+    /// ⭐ **KDR-147 (волна 5, D22): продажа ПЕРЕДАЁТ ЭКЗЕМПЛЯРЫ торговцу** — после расчёта
+    /// цены оригинал проходит предметы прилавка, забирает каждый из слотов и через
+    /// `sub_517210` (`TraderThing`'s own storage) дописывает в хранилище торговца
+    /// ([`Body::stock`]). Прежний код оставлял `trade_counter.clear()` без пополнения полки:
+    /// обратная покупка проданного была невозможна, состояние магазина после продажи
+    /// расходилось — сам дефект D22. Ценовые формулы не тронуты ([`crate::logic::trade`]):
+    /// там, как и у оригинала, нет ни харизмы, ни торга.
     fn trade_sell(&mut self) {
+        let Some(trader_index) = self.trade_partner() else {
+            return;
+        };
         let Some(trader) = self.trade_partner_info().cloned() else {
             return;
         };
         if self.trade_counter.is_empty() {
             return;
         }
-        let total = crate::logic::trade::sell_all(
-            &mut self.purse,
-            &trader,
-            &self.trade_counter,
-            &self.item_tables,
-        );
+        let items: Vec<carried::Carried> = self
+            .trade_counter
+            .iter()
+            .map(|lot| lot.item.clone())
+            .collect();
+        let total =
+            crate::logic::trade::sell_all(&mut self.purse, &trader, &items, &self.item_tables);
         self.post_message(format!("продано на {total}"));
-        self.trade_counter.clear();
+        // ≙ `sub_517210`: экземпляры уходят с прилавка в хранилище торговца ЦЕЛИКОМ, каждый
+        // со своим состоянием.
+        let sold: Vec<carried::Carried> = std::mem::take(&mut self.trade_counter)
+            .into_iter()
+            .map(|lot| lot.item)
+            .collect();
+        if let Some(stock) = self.body_stock_mut(trader_index) {
+            stock.extend(sold);
+        }
+    }
+
+    /// ⭐ **KDR-147 (волна 5, D22/`589060`) — возврат НЕПРОДАННОГО при закрытии торговли.**
+    ///
+    /// Оба пути закрытия (`587BA0` Esc, `587B70` кнопка) зовут её перед `587CC0(None)`:
+    /// пройти все лоты прилавка и вернуть КАЖДЫЙ ИСХОДНЫЙ ЭКЗЕМПЛЯР его исходному
+    /// владельцу, затем очистить прилавок и ссылку владельца. Это НЕ продажа — кошелёк не
+    /// двигается, полка торговца не пополняется. Владелец — тот, кто был записан в лот
+    /// ([`CounterLot::owner`]) при выкладывании, а не «нынешний выделенный боец», как прямо
+    /// требует контракт (`docs/audit/2026-09-11-recon-contracts.md` §5.1).
+    ///
+    /// Порт-решение о кармане возврата: [`crate::logic::death::Group::Backpack`] — единственная
+    /// группа, которую [`crate::logic::death::Inventory::insert`] не может отказать (та же
+    /// причина, что у покупки). Владелец исчез с карты (умер/убыт) — экземпляр не пропадает:
+    /// падает на землю у прилавка.
+    fn return_unsold_goods(&mut self) {
+        use crate::logic::death::Group;
+        let lots: Vec<CounterLot> = std::mem::take(&mut self.trade_counter);
+        let trader_position = self
+            .trade_partner()
+            .and_then(|index| self.try_body(index))
+            .map(|body| body.position);
+        for lot in lots {
+            let landed = self
+                .try_body_mut(lot.owner)
+                .map(|placement| {
+                    placement
+                        .inventory
+                        .insert(Group::Backpack, lot.item.clone())
+                        .is_ok()
+                })
+                .unwrap_or(false);
+            if !landed {
+                let position = self
+                    .try_body(lot.owner)
+                    .map(|body| body.position)
+                    .or(trader_position)
+                    .unwrap_or([0.0, 0.0, 0.0]);
+                self.world_drops.add(lot.item, position);
+                // ⭐ TD-L01: владельца нет — диагностика, только stderr.
+                self.tech_note("владелец лота исчез: непроданное упало на землю");
+            }
+        }
     }
 
     /// M8/B3-2: клик ЛКМ по слоту инвентаря — «клик взял, клик положил»
@@ -14335,8 +14462,15 @@ impl GameScene {
                                 // selling area, `sub_589230`'s own recompute of `sale_cost` is
                                 // this port's `Self::sync_in_game_screens` (recomputed every
                                 // frame, not pushed from here).
+                                // ⭐ KDR-147 (волна 5, D22/`589060`): вместе с предметом
+                                // запоминается, КТО его выложил (`index` — выделенный на
+                                // момент клика) — возврат непроданного идёт ему, а не
+                                // «нынешнему выделенному» при закрытии.
                                 let icon = held.icon.clone();
-                                self.trade_counter.push(held.item.clone());
+                                self.trade_counter.push(CounterLot {
+                                    owner: index,
+                                    item: held.item.clone(),
+                                });
                                 self.post_message(format!("на прилавок: {icon}"));
                             }
                             _ => {
@@ -14373,7 +14507,7 @@ impl GameScene {
             return;
         }
         let held = crate::logic::slot_drag::Held {
-            item: self.trade_counter.remove(counter_index),
+            item: self.trade_counter.remove(counter_index).item,
             from_group: group,
             from_slot: counter_index,
             footprint: slot_item.footprint,
@@ -14767,7 +14901,14 @@ impl GameScene {
         // экран вернётся ([`Self::finish_say_window`] через `say_screen_before`) с тем же
         // торговцем и полкой. Гасили же партнёр — и после сдачи квеста (реплика успеха поверх
         // прилавка) полка оказывалась пуста (nnn.log 493-563, KDR-105).
+        // ⭐ **KDR-147 (волна 5, D22/`589060`): сессия торговли кончается — НЕПРОДАННОЕ
+        // возвращается.** Хвост `587BA0`/`587B70`: `589060(counter)` вернуть исходные
+        // экземпляры их владельцу через owner-slot interface, и только потом `587CC0(None)`
+        // отцепить бойца. Сюда, в общую точку смены формы, попадают оба пути (Esc и кнопка)
+        // плюс переход на другой экран; окно реплики (`Dialog`) сессию не убивает (KDR-105)
+        // — прилавок переживает его, как и вело бы живое окно формы.
         if state != GameScreenState::Trade && state != GameScreenState::Dialog {
+            self.return_unsold_goods();
             self.trade_with = None;
         }
         // M8/B3-2: `self.held_item` deliberately survives closing `InventoryScreen` -- the
@@ -27229,6 +27370,68 @@ impl GameScene {
         self.open_trade_with(trader);
     }
 
+    /// ⭐ **KDR-147 (волна 5), порт-онли шов чтения.** Раскладка торговли — та же
+    /// [`Self::trade_layout`], которую строит каждый кадр; зеркально
+    /// [`Self::debug_inventory_layout`] (волна 4): parity-тестам D22 нужно кликом вести
+    /// предмет из `S_BACKPACK` на `S_TRADE` НАСТОЯЩИМ путём [`Self::click_trade_slot`].
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_trade_layout(&mut self) -> Option<crate::logic::slot_view::SlotLayout> {
+        self.ensure_trade_slot_table();
+        self.trade_layout()
+    }
+
+    /// ⭐ **KDR-147 (волна 5), порт-онли шов ввода.** Клик по сетке торговли — тот же
+    /// [`Self::click_trade_slot`], на который маршрут [`Self::screen_click`] уводит клик,
+    /// промахнувшийся по виджетам `TradeScreen` (`None if name == "TradeScreen"`).
+    #[doc(hidden)]
+    pub fn debug_click_trade_slot(&mut self, x: i32, y: i32) {
+        self.click_trade_slot(x, y);
+    }
+
+    /// ⭐ **KDR-147 (волна 5), порт-онли шов чтения.** Что лежит на ПРИЛАВКЕ — по одному
+    /// [`carried_description`] на лот (D22: лоты — настоящие экземпляры).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_trade_counter_descriptions(&self) -> Vec<String> {
+        self.trade_counter
+            .iter()
+            .map(|lot| carried_description(&lot.item))
+            .collect()
+    }
+
+    /// ⭐ **KDR-147 (волна 5), порт-онли шов чтения.** Полка торговца `trader`
+    /// ([`Body::stock`], с этой волны — экземпляры): по одному [`carried_description`] на
+    /// предмет. D22 проверяет ею, что проданное У торговца, а непроданное — нет. Номер
+    /// тела — ЯВНО: шов обязан работать и после закрытия торговли, когда партнёр уже забыт
+    /// (`587CC0(None)`).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_trader_stock_descriptions(&self, trader: usize) -> Vec<String> {
+        let Some(stock) = self.body_stock(trader) else {
+            return Vec::new();
+        };
+        stock.iter().map(carried_description).collect()
+    }
+
+    /// ⭐ **KDR-147 (волна 5), порт-онли шов чтения.** Какой товар списка покупки выделен
+    /// сейчас — `sys_name` НАСТОЯЩЕГО экземпляра полки ([`Self::trade_selected_item`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_trade_selected_description(&self) -> Option<String> {
+        let item = self.trade_selected_item()?;
+        Some(item.sys_name().unwrap_or("info").to_owned())
+    }
+
+    /// ⭐ **KDR-147 (волна 5), порт-онли шов записи.** Кошелёк отряда — то же
+    /// [`crate::logic::trade::Purse::set`], каким пишет игра; нужен parity-тесту D22,
+    /// чтобы пережить гейт «денег не хватает» выкупа. Зеркально
+    /// [`Self::debug_set_current_mp`].
+    #[doc(hidden)]
+    pub fn debug_set_money(&mut self, amount: i32) {
+        self.purse.set(amount);
+    }
+
     /// ⭐ Шов headless-прогона: строка открытого окна реплики ([`Self::say_line`]) — «диалог
     /// открылся» для сценариев.
     #[doc(hidden)]
@@ -35112,7 +35315,16 @@ pub struct Body {
     /// (техника, торговец, несобравшийся скин).
     stance_pools: Option<BodyPools>,
     /// M8/B3-3: что этот торговец продаёт. `None` у всех, кто не прилавок.
-    stock: Option<Vec<crate::logic::trade::StockEntry>>,
+    ///
+    /// ⭐ **KDR-147 (волна 5, D22): экземпляры, а не `StockEntry { sys_name, count }`.**
+    /// Ролл `TraderThingFactory` (`sub_54A260`) при посадке разворачивается в отдельные
+    /// [`carried::Carried`] (заводское заполнение: пустой ствол, полная обойма — док
+    /// [`crate::logic::trade::assortment`]) ещё в [`load_population`], и дальше полка живёт
+    /// предметами: продажа (`sub_588B00` → `sub_517210`) дописывает проданные экземпляры
+    /// сюда, покупка (`sub_5888C0`) забирает ИМЕННО этот экземпляр, с его состоянием.
+    /// Прежняя модель «имя + счётчик» не могла ни хранить состояние, ни отличать один
+    /// экземпляр от другого — так в порт попал дефект D22.
+    stock: Option<Vec<carried::Carried>>,
     /// ⭐ `R4c`: стратегия гибели этого тела — то самое поле `начинка+0x2C`, у которого смерть
     /// спрашивает, уходить ли записи ([`crate::logic::death::DeathStrategy`]).
     ///
@@ -35678,7 +35890,7 @@ fn seat_bodies(
     mut placements: Vec<Option<PopulationPlacement>>,
     mut stance_pools: Vec<Option<BodyPools>>,
     drawn: &[Option<usize>],
-    trader_stock: &mut BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+    trader_stock: &mut BTreeMap<usize, Vec<carried::Carried>>,
     preassigned: &BTreeMap<usize, usize>,
 ) -> BTreeMap<usize, usize> {
     // ⛔ Пустой реестр СЦЕНЫ к моменту посадки — это ЧИСТЫЙ ЗАПУСК или новая игра: тогда `add`
@@ -35869,7 +36081,7 @@ struct PopulationAssembly {
     /// discarded the moment this function returned. Keyed into [`Self::placements`]' own indices --
     /// see [`load_population`]'s own doc for why that needs re-keying whenever a carried-in squad
     /// filters/reorders the population it was rolled against.
-    trader_stock: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+    trader_stock: BTreeMap<usize, Vec<carried::Carried>>,
     /// ⭐ `R3`: общий список сущностей этой загрузки — по записи на каждое тело из
     /// [`Self::placements`], нагрузка записи есть индекс тела в нём.
     ///
@@ -36530,8 +36742,27 @@ fn load_population(
     // M8/B3-3: `trader_stock` is keyed by the seated body's index in the SAME list `all_placed`
     // becomes, which with a single spawn pass is that pass's own indexing verbatim -- the offset
     // re-keying this used to need existed only to splice a second pass's indices onto the first's.
-    let mut trader_stock_all: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>> =
-        this_phase.trader_stock;
+    //
+    // ⭐ **KDR-147 (волна 5, D22): ролл разворачивается в ОТДЕЛЬНЫЕ ЭКЗЕМПЛЯРЫ ещё здесь.**
+    // `TraderThingFactory` (внутренний `do/while` `sub_548730`) у оригинала создаёт `count`
+    // отдельных `Thing`; до этой правки полка носила `StockEntry { sys_name, count }`, и
+    // проданное терялось (D22). Заводское заполнение одного экземпляра — `carried_for_stock`
+    // (пустой ствол, полная обойма: док [`crate::logic::trade::assortment`]); предмет, чьего
+    // имени нет в таблицах, не создаётся — у оригинала нет объекта без `ThingInfo`.
+    let mut trader_stock_all: BTreeMap<usize, Vec<carried::Carried>> = this_phase
+        .trader_stock
+        .into_iter()
+        .map(|(index, rolled)| {
+            let items = rolled
+                .into_iter()
+                .flat_map(|entry| {
+                    let factory = carried_for_stock(&entry, &item_tables);
+                    (0..entry.count).filter_map(move |_| factory.clone())
+                })
+                .collect();
+            (index, items)
+        })
+        .collect();
     let all_placed: Vec<PlacedCharacter> = this_phase.placed;
     // ⭐ U7: событие 3 на КАЖДОЕ поставленное тело — единственный движитель полосы
     // (`current += step`, показывается НОВОЕ current). Тики идут в порядке посадки — это
@@ -36571,7 +36802,7 @@ fn load_population(
     /// чтобы тройку было видно по имени, а не по трём строкам аннотации.
     type SeatedBodies = (
         Vec<PlacedCharacter>,
-        BTreeMap<usize, Vec<crate::logic::trade::StockEntry>>,
+        BTreeMap<usize, Vec<carried::Carried>>,
         Vec<Option<usize>>,
     );
     let (placed_bodies, trader_stock, renumbered): SeatedBodies = if incoming.is_some() {
@@ -36592,8 +36823,7 @@ fn load_population(
         // expression rather than out of a separate offset.
         let mut bodies: Vec<PlacedCharacter> = landed;
         bodies.reserve(all_placed.len());
-        let mut stock_by_body: BTreeMap<usize, Vec<crate::logic::trade::StockEntry>> =
-            BTreeMap::new();
+        let mut stock_by_body: BTreeMap<usize, Vec<carried::Carried>> = BTreeMap::new();
         let mut renumbered: Vec<Option<usize>> = Vec::with_capacity(all_placed.len());
         for (old_index, body) in all_placed.into_iter().enumerate() {
             // Строки «своих» из таблицы уровня выбрасываются как и раньше: эти тела уже
@@ -39759,6 +39989,15 @@ impl GpuScene for GameScene {
                         return SceneCmd::Continue;
                     }
                     if self.screens.current().screen_name().is_some() {
+                        // ⭐ **KDR-147 (волна 5, D22/`5B0770`):** путь Esc закрытия торговли
+                        // (`587BA0`) начинается с того же гейта, что и кнопка (`587B70`):
+                        // `5B0770 != 0` — активный drag — выход запрещён ВОВСЕ, каскад отмен
+                        // дальше не идёт.
+                        if self.screens.current() == crate::logic::screens::GameScreenState::Trade
+                            && self.held_item.is_some()
+                        {
+                            return SceneCmd::Redraw;
+                        }
                         self.open_screen(crate::logic::screens::GameScreenState::None);
                         return SceneCmd::Redraw;
                     }
