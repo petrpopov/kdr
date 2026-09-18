@@ -165,3 +165,79 @@ fn treatment_spends_mp_and_starts_original_effect() {
         "sub_52E540 списывает MP и запускает hit_medikit"
     );
 }
+
+#[test]
+fn empty_medikit_is_destroyed_after_the_operation() {
+    // D20 ≙ `TreatmentManager` slot 6 = `sub_56FED0`: ПОСЛЕ завершённой лечебной операции
+    // аптечка с нулевым остатком заряда удаляется и уничтожается, а не остаётся в инвентаре
+    // предметом с зарядом 0. Аудит: docs/audit/2026-09-10-gameplay-followup.md §5 (D20);
+    // docs/audit/2026-09-11-recon-contracts.md §4 («оставить с зарядом 0» — ограничение порта).
+    use kdgame::logic::carried::Carried;
+    let medikit = |charge: i32| Carried::Medikit {
+        equipment: "standart_medikit".to_owned(),
+        charge: Some(charge),
+    };
+    let find_medikit_charge = |scene: &GameScene, actor: usize| -> Option<i32> {
+        scene
+            .body(actor)
+            .inventory
+            .iter_items()
+            .find_map(|(_, item)| match item {
+                Carried::Medikit { charge, .. } => *charge,
+                _ => None,
+            })
+    };
+    let wounded_player = |scene: &mut GameScene| -> usize {
+        let actor = scene
+            .bodies()
+            .find(|(_, p)| p.sys_name == "player")
+            .map(|(n, _)| n)
+            .expect("тело игрока");
+        scene.debug_force_combat_flag(true);
+        scene.debug_set_current_mp(actor, 100);
+        assert!(scene.debug_set_body_health(actor, 1));
+        // Стартовый лодаут игрока h_house сам несёт аптечку (`medikit_slot` ищет ПЕРВУЮ по
+        // слотам) -- убираем их все, чтобы лечила ровно подложенная в тесте.
+        let medikit_slots: Vec<usize> = scene
+            .body(actor)
+            .inventory
+            .iter_items()
+            .filter(|(_, item)| matches!(item, Carried::Medikit { .. }))
+            .map(|(slot, _)| slot)
+            .collect();
+        let mut inventory = scene.body(actor).inventory.clone();
+        for slot in medikit_slots {
+            inventory.take(slot);
+        }
+        scene.body_mut(actor).inventory = inventory;
+        actor
+    };
+
+    // Ветка 1: заряд ровно на одно лечение -> аптечка уничтожена, в инвентаре её больше нет.
+    let mut scene = load();
+    let actor = wounded_player(&mut scene);
+    assert!(scene.debug_put_in_backpack(actor, medikit(6)));
+    let hp_before = scene.body(actor).health.expect("HP игрока").current;
+    let done = scene.debug_use_medikit(actor).expect("лечение исполняется");
+    assert!(done.restored > 0, "лечение вернуло restoration");
+    assert!(
+        scene.body(actor).health.expect("HP игрока").current > hp_before,
+        "HP вырос после операции"
+    );
+    assert_eq!(
+        find_medikit_charge(&scene, actor),
+        None,
+        "пустая аптечка уничтожена (56FED0), а не осталась с зарядом 0"
+    );
+
+    // Ветка 2: заряд с остатком -> аптечка ОСТАЛАСЬ, заряд списан на потраченное.
+    let mut scene = load();
+    let actor = wounded_player(&mut scene);
+    assert!(scene.debug_put_in_backpack(actor, medikit(24)));
+    let done = scene.debug_use_medikit(actor).expect("лечение исполняется");
+    assert_eq!(
+        find_medikit_charge(&scene, actor),
+        Some(24 - done.spent),
+        "аптечка с остатком остаётся в инвентаре"
+    );
+}

@@ -17387,8 +17387,9 @@ impl GameScene {
     ///   argument, so the original clearly heals others; which selector picks the patient, and
     ///   whether adjacency is required, is unread. Self-treatment is the one case that needs no
     ///   unrecovered rule.
-    /// * **A spent medikit is not destroyed.** It stays at charge `0`, where
-    ///   [`crate::logic::treatment::treat`] refuses it.
+    /// * **A medikit drained to zero IS destroyed.** `TreatmentManager` slot 6 (`sub_56FED0`)
+    ///   deletes and destroys the emptied medikit after the operation (D20), so it does not linger
+    ///   as a charge-`0` item that [`crate::logic::treatment::treat`] would refuse anyway.
     /// * **The always-on implants (`metabolism_accelerator` +6, `auto_medikit` +9) are not ticked.**
     ///   `treatment`'s own module doc names the tick as the one UNRESOLVED thing standing between it
     ///   and working regeneration, and this seam deliberately does not invent one.
@@ -17437,6 +17438,15 @@ impl GameScene {
             }
         }
         carried::set_medikit_charge(&mut placement.inventory, slot, done.remaining_charge);
+        if done.remaining_charge == 0 {
+            // ⭐ D20 ≙ `TreatmentManager` slot 6 (`sub_56FED0`): ПОСЛЕ завершённой операции
+            // опустевшая аптечка удаляется и УНИЧТОЖАЕТСЯ, а не остаётся предметом с зарядом 0
+            // (docs/audit/2026-09-11-recon-contracts.md §4: «оставить с зарядом 0» было
+            // ограничением порта). Изъятие — через [`crate::logic::death::Inventory::take`]
+            // (`sub_51F670`), тот же путь, что у прочих изъятий, чтобы инвентарь и иконки
+            // не рассинхронизировались.
+            placement.inventory.take(slot);
+        }
         drop(placement);
         // ⭐ D20 ≙ шаги 4–5: сообщение «aiu_got_health» и эффект `hit_medikit` на пациенте
         // (`sub_529C10` → `sub_547070`). Пересчёт ранений/каналов (`sub_526BE0/526B50`) —
