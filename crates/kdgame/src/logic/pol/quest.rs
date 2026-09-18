@@ -210,6 +210,14 @@ pub fn transition_hook(from: QuestState, to: QuestState) -> Option<QuestHook> {
 /// How many handler fields a quest has. ⚠️ Seven, not six — `on pre_success` is real.
 pub const QUEST_HOOKS: usize = 7;
 
+/// ⭐ **TD-Q02 (KDR-147).** Жетон завершения pre_success-акта. Оригинал ждёт `isFinished()`
+/// КОНКРЕТНОГО обёрнутого акта (`sub_625B20` качает планировщик, пока тот сам не ответит
+/// «да»); в порту ожидающая сторона не владеет очередью, поэтому конкретность ожидания
+/// несёт этот общий флаг: обёртка [`super::act::PreSuccessMark`] взводит его из
+/// планировщика, [`Registry::quest_pre_success_pending`] держит его рядом с квестом,
+/// [`super::runtime::PolRuntime::drain_pre_success`] снимает ожидание по взведённым.
+pub(super) type PreSuccessToken = std::rc::Rc<std::cell::Cell<bool>>;
+
 /// The slot one `on <hook>` field occupies, in the object's own order: `+68` start, `+72` failure,
 /// `+76` success, `+80` remind, `+84` complons, `+88` failons, `+92` pre_success.
 #[must_use]
@@ -543,7 +551,7 @@ impl Registry {
             }
             _ => {}
         }
-        self.quest_queue_act(id, hook);
+        self.quest_queue_act(id, hook, None);
     }
 
     /// Put one handler's act on the queue the scheduler drains. ≙ `Quest::runAct` (`sub_625870`) +
@@ -557,7 +565,10 @@ impl Registry {
     /// message pane (`[ДИЗ 0x625870`, семь вызывающих; `0x624080 → 0x56E350]`). The wrapping
     /// itself happens where this queue entry is drained — [`super::runtime::PolRuntime::pump`]
     /// recognises a hook by `trigger: None` and decorates it with [`super::act::ReportAct`].
-    fn quest_queue_act(&mut self, id: QuestId, hook: QuestHook) {
+    ///
+    /// ⭐ **TD-Q02:** `token` — жетон завершения, который `pump` повернёт в обёртку акта
+    /// ([`super::act::PreSuccessMark`]); `None` у всех хуков, кроме `on pre_success`.
+    fn quest_queue_act(&mut self, id: QuestId, hook: QuestHook, token: Option<PreSuccessToken>) {
         let Some(act) = self.quest(id).act(hook) else {
             return;
         };
@@ -570,6 +581,7 @@ impl Registry {
             trigger: None,
             name,
             act: Some(act),
+            token,
         });
     }
 
@@ -701,7 +713,7 @@ impl Registry {
         if self.talk_context.is_some() && node.pre_success_talk == self.talk_context {
             return;
         }
-        self.quest_queue_act(id, QuestHook::Remind);
+        self.quest_queue_act(id, QuestHook::Remind, None);
     }
 
     /// A `bring` task found its half. ≙ `sub_625B20`, `on pre_success`.
@@ -715,6 +727,10 @@ impl Registry {
     /// drain and then completes ITS OWN suspended task through
     /// [`Registry::bring_resume_walk`] (⭐ TD-Q01: только свою — `629330` меняет поля
     /// одного `this`, массового закрытия пары item/who у оригинала нет).
+    ///
+    /// ⭐ **TD-Q02:** ожидание — ЖЕТОН конкретного акта, а не пустая очередь. Если у квеста
+    /// поля `on pre_success` нет (`runAct` не создал акт — `sub_625870` выходит, не поставив
+    /// ничего), ждать нечего, и заявка в `pending` не попадает вовсе.
     ///
     /// ⭐ **KDR-104:** the `Quest+100` recording that `sub_625B20` does before the act check lives
     /// in [`Registry::note_bring_finder`] — in the port the finder half runs at talk time, at the
@@ -732,23 +748,37 @@ impl Registry {
             })
             .collect();
         for id in owners {
-            self.quest_pre_success_pending.push(id);
-            self.quest_queue_act(id, QuestHook::PreSuccess);
+            // Поля нет — акта не будет, и ждать нечего: `sub_625B20` в этом случае не ждёт.
+            if self.quest(id).act(QuestHook::PreSuccess).is_none() {
+                continue;
+            }
+            let token: PreSuccessToken = std::rc::Rc::new(std::cell::Cell::new(false));
+            self.quest_pre_success_pending.push((id, token.clone()));
+            self.quest_queue_act(id, QuestHook::PreSuccess, Some(token));
         }
     }
 
-    /// The quests whose `on pre_success` has been queued and whose delivery must wait for it.
+    /// The quests whose `on pre_success` has been queued and whose delivery must wait for it —
+    /// парой с жетоном завершения их актов (⭐ TD-Q02). Пусто значит: ждать нечего, все СВОИ
+    /// pre_success-акты завершились, — даже если в очереди ещё играет ЧУЖОЙ акт.
     ///
     /// The explicit form of the original's stack coroutine: nothing here re-enters the scheduler, so
     /// the caller that owns the scheduler is the one that has to wait.
     #[must_use]
-    pub fn quest_pre_success_pending(&self) -> &[QuestId] {
+    pub fn quest_pre_success_pending(&self) -> &[(QuestId, PreSuccessToken)] {
         &self.quest_pre_success_pending
     }
 
     /// Forget the pending `pre_success` list once the scheduler has drained it.
     pub fn quest_pre_success_clear(&mut self) {
         self.quest_pre_success_pending.clear();
+    }
+
+    /// ⭐ **TD-Q02.** Снять с ожидания тех, чей жетон взведён обёрткой акта: их pre_success
+    /// завершился, выдача может идти, пока остальные ещё ждут.
+    pub fn quest_pre_success_retain_undone(&mut self) {
+        self.quest_pre_success_pending
+            .retain(|(_, done)| !done.get());
     }
 
     // -- qsend ---------------------------------------------------------------

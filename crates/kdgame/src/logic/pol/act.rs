@@ -1108,6 +1108,76 @@ impl Act for ReportAct {
     }
 }
 
+/// ⭐ **TD-Q02 (KDR-147).** Обёртка pre_success-акта с ЖЕТОНОМ завершения — общим
+/// `Rc<Cell<bool>>`, который взводится в тот кадр, когда планировщик впервые видит
+/// `isDone() == true` у этого конкретного акта.
+///
+/// ≙ пара «обёрнутый акт → его же `isFinished()»` из `sub_625B20`: оригинал ждёт не пустую
+/// очередь, а СВОЙ акт (`for (state = act->isFinished(); !state; …) sub_5C2750();`). В порту
+/// ожидающая сторона ([`super::runtime::PolRuntime::drain_pre_success`]) не имеет доступа к
+/// акту в очереди — реестр не владеет планировщиком, — поэтому конкретность ожидания
+/// переносится в жетон: реестр хранит его рядом с квестом ([`super::quest`]), планировщик
+/// взводит, drain снимает ожидание по взведённым жетонам. Независимый долгий акт, вставший
+/// в очередь ПОСЛЕ pre_success-акта, ожидание больше не отодвигает.
+///
+/// Ставится СНАРУЖИ [`ReportAct`] — как у оригинала, где `Quest::runAct` (`sub_625870`)
+/// возвращает уже обёрнутый в репортёр акт, и именно у него спрашивают `isFinished()`.
+#[derive(Debug)]
+pub struct PreSuccessMark {
+    inner: Box<dyn Act>,
+    /// Общий жетон: `true` = акт завершился. Одна половина у реестра, вторая здесь.
+    done: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl PreSuccessMark {
+    /// Wrap the act whose completion the delivery seam waits for.
+    #[must_use]
+    pub fn new(inner: Box<dyn Act>, done: std::rc::Rc<std::cell::Cell<bool>>) -> Self {
+        Self { inner, done }
+    }
+}
+
+impl Act for PreSuccessMark {
+    fn start(&mut self, ctx: &mut ActCtx<'_>) {
+        self.inner.start(ctx);
+    }
+
+    fn update(&mut self, ctx: &mut ActCtx<'_>, dt: f32) {
+        self.inner.update(ctx, dt);
+    }
+
+    fn is_started(&self) -> bool {
+        self.inner.is_started()
+    }
+
+    fn is_done(&self) -> bool {
+        let done = self.inner.is_done();
+        // Планировщик спрашивает `is_done` у ГОЛОВЫ каждый тик и после завершения выталкивает
+        // акт; взвод жетона здесь — единственное место, где «вопрос о состоянии» становится
+        // фактом для ожидающей стороны, как `isFinished()` у оригинала.
+        if done {
+            self.done.set(true);
+        }
+        done
+    }
+
+    fn is_terminating(&self) -> bool {
+        self.inner.is_terminating()
+    }
+
+    fn is_game_ending(&self) -> bool {
+        self.inner.is_game_ending()
+    }
+
+    fn stop(&mut self, ctx: &mut ActCtx<'_>) {
+        self.inner.stop(ctx);
+    }
+
+    fn name(&self) -> &'static str {
+        "pre_success"
+    }
+}
+
 // ---------------------------------------------------------------------------
 // building acts out of the syntax tree
 // ---------------------------------------------------------------------------

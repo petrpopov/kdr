@@ -191,6 +191,11 @@ pub struct FiredAct {
     /// lookup.
     pub name: String,
     pub act: Option<ActId>,
+    /// ⭐ **TD-Q02 (KDR-147).** Жетон завершения pre_success-акта: планировщик взводит его
+    /// обёрткой [`super::act::PreSuccessMark`] в кадр, когда акт реально завершился, а
+    /// [`super::runtime::PolRuntime::drain_pre_success`] снимает ожидание по взведённым
+    /// жетонам — не по пустой очереди. `None` у всех остальных хуков и триггеров.
+    pub token: Option<super::quest::PreSuccessToken>,
 }
 
 /// A stored act body: a named act, or the right-hand side of one trigger.
@@ -360,8 +365,10 @@ pub struct Registry {
     /// [`super::quest::QuestState`] for why the port spells that out.
     pub(super) quest_dirty: Vec<QuestId>,
     pub(super) quest_draining: bool,
-    /// Quests whose `on pre_success` is queued and whose delivery is meant to wait for it.
-    pub(super) quest_pre_success_pending: Vec<QuestId>,
+    /// Quests whose `on pre_success` is queued and whose delivery is meant to wait for it —
+    /// парой с ЖЕТОНОМ завершения их актов (⭐ TD-Q02): ожидание кончается взведённым
+    /// жетоном СВОЕГО акта, а не пустой очереди.
+    pub(super) quest_pre_success_pending: Vec<(QuestId, super::quest::PreSuccessToken)>,
     /// ⭐ **KDR-104.** The talk context, ≙ the pair `TaskDatabase+144` (a raise is walking its
     /// subscribers) / `+148` (the raise counter) of the one singleton `dword_7112C0` == `sub_5CF9E0()`:
     /// `sub_5D04B0` sets `+144 = 1` and increments `+148` before the walk and clears `+144` after;
@@ -803,6 +810,7 @@ impl Registry {
             trigger: Some(id),
             name: node.name.clone(),
             act: node.act,
+            token: None,
         };
         self.pending.push(fired);
     }

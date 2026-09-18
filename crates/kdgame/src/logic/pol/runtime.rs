@@ -846,6 +846,7 @@ impl PolRuntime {
             }
             for entry in fired {
                 let name = entry.name.clone();
+                let token = entry.token.clone();
                 match entry.act {
                     Some(id) => {
                         let body = self.registry.act(id).body.clone();
@@ -860,7 +861,20 @@ impl PolRuntime {
                         // очередь не проходит через `sub_625870`.
                         if entry.trigger.is_none() {
                             let act = super::act::build(&body, &resolver);
-                            self.queue.push(Box::new(super::act::ReportAct::new(act)));
+                            let reported: Box<dyn super::act::Act> =
+                                Box::new(super::act::ReportAct::new(act));
+                            // ⭐ **TD-Q02 (KDR-147).** У pre_success-акта — свой жетон
+                            // завершения: `sub_625B20` ждёт `isFinished()` КОНКРЕТНОГО
+                            // обёрнутого акта, поэтому обёртка с жетоном ставится СНАРУЖИ
+                            // репортёра (у оригинала ждут акт, возвращённый `sub_625870`,
+                            // т.е. уже обёрнутый в репортёр).
+                            let act: Box<dyn super::act::Act> = match token {
+                                Some(done) => {
+                                    Box::new(super::act::PreSuccessMark::new(reported, done))
+                                }
+                                None => reported,
+                            };
+                            self.queue.push(act);
                         } else {
                             self.queue.push_expr(&body, &resolver);
                         }
@@ -919,12 +933,18 @@ impl PolRuntime {
     /// [`Registry::quest_pre_success_pending`] and this — the only object that owns both — is what
     /// drains them.
     ///
+    /// ⭐ **TD-Q02 (KDR-147).** «Дождаться» значит «жетон МОЕГО акта взведён», а не «очередь
+    /// пуста»: у оригинала ожидание спрашивает `isFinished()` у конкретного акта, и независимый
+    /// долгий акт, вставший в очередь ПОСЛЕ pre_success-акта (здесь — поднятый вложенными
+    /// `inc`/`qsend` из самого pre_success-акта), выдачу не отодвигает. Взводит жетон обёртка
+    /// [`super::act::PreSuccessMark`] из тика очереди; здесь жетоны только читаются.
+    ///
     /// ⭐ **KDR-104.** The original's pump has NO cap: the say act of a `pre_success` field runs
     /// its own modal loop (`sub_45D720`) and finishes when the player closes the phrase window —
     /// the walk waits as long as the reader needs. The port has no modal loop, so the wait spreads
     /// over frames: one act-manager step per frame (≙ the frame's own step, `[ДИЗ sub_46B900]:
-    /// if (sub_5C2060()) sub_5C2750();`) and the pending list stands until the queue has REALLY
-    /// drained. The previous shape — 100 000 ticks inside one frame, then give up and clear —
+    /// if (sub_5C2060()) sub_5C2750();`) and the pending list stands until the жетон взведён.
+    /// The previous shape — 100 000 ticks inside one frame, then give up and clear —
     /// lifted the block while the phrase window was still open: the give-question piled up on top
     /// of it, and the pre_success line played only after «да» (живой лог владельца, nnn.log
     /// 456–472).
@@ -937,7 +957,12 @@ impl PolRuntime {
             self.apply_new_effects();
             self.pump();
         }
-        if self.queue.is_empty() {
+        // Мои акты, что завершились, ожидание снимают — каждый кадр, пока хоть один ждёт.
+        self.registry.quest_pre_success_retain_undone();
+        if self.queue.is_empty() && !self.registry.quest_pre_success_pending().is_empty() {
+            // Страховка, не контракт: очередь пуста, а жетон не взведён — акт потерян по пути
+            // (например, очередь снята сменой уровня). Оригинал в этой ситуации ждать не может
+            // по построению; выдаче лучше идти, чем стоять навсегда.
             self.registry.quest_pre_success_clear();
         }
     }
