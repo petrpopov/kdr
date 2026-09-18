@@ -50,6 +50,60 @@
 
 use super::items::EquipmentInfo;
 
+/// ⭐ **KDR-147 (волна 4) ≙ переключатель `sub_516CD0`** (`0x516CD0`) — живой канал `A`
+/// персонажа (`H[19]`, действующие параметры), в который пишет тип эффекта импланта.
+/// Соответствие «spellинг `equipment.txt::basic_effect_type` → тип → канал» снято
+/// дизассемблированием писателя (`0x51706B..0x51709E`, байтовые смещения
+/// `68,48,4C,54,58,50,5C,60,64` hex) и контрактом §1
+/// (docs/audit/2026-09-11-recon-contracts.md): 0 = `A.float[26]` зрение, 1 = `A[18]`
+/// интеллект, 2 = `A[19]` регенерация, 3 = `A[21]` сила, 4 = `A[22]` реакция, 5 = `A[20]`
+/// точность, 6/7/8 = `A[23..25]` сопротивления shock/flame/electric.
+///
+/// ⚠️ `health` — это РЕГЕНЕРАЦИЯ (HP/ход), не «бонус к максимуму HP»: `A[19]` читает конец
+/// обработчика начала хода тела `sub_530710` (контракт §1.2). Прежнее чтение «health-строки
+/// носятся и лечат автоматически» ([`super::treatment`]'s own doc) получило тик именно здесь.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectChannel {
+    /// type 0 — `A.float[26]` (зрение, единственный float-канал).
+    Sight,
+    /// type 1 — `A[18]` (интеллект; второе слагаемое `sub_516C50`).
+    Wisdom,
+    /// type 2 — `A[19]` (регенерация, HP/ход; тик — конец `sub_530710`).
+    Regeneration,
+    /// type 3 — `A[21]` (сила; уведомления 0x1A, затем 0x37).
+    Strength,
+    /// type 4 — `A[22]` (реакция; уведомление 0x10).
+    Reaction,
+    /// type 5 — `A[20]` (точность; уведомление 0xF).
+    Accuracy,
+    /// type 6 — `A[23]` (сопротивление shock; отдельной рассылки в свиче нет).
+    Shock,
+    /// type 7 — `A[24]` (сопротивление flame).
+    Flame,
+    /// type 8 — `A[25]` (сопротивление electric).
+    Electric,
+}
+
+/// Spellинг колонки `equipment.txt::basic_effect_type` → канал [`EffectChannel`].
+///
+/// `None` для прочтений вне девяти контрактовых (`none`/`-`/пустое и выдуманные): у
+/// `sub_516CD0` нет ветки по умолчанию — незнакомый тип до писателя не доходит.
+#[must_use]
+pub fn effect_channel(basic_effect_type: &str) -> Option<EffectChannel> {
+    match basic_effect_type.trim() {
+        "sight" => Some(EffectChannel::Sight),
+        "wisdom" => Some(EffectChannel::Wisdom),
+        "health" => Some(EffectChannel::Regeneration),
+        "strength" => Some(EffectChannel::Strength),
+        "reaction" => Some(EffectChannel::Reaction),
+        "accuracy" => Some(EffectChannel::Accuracy),
+        "shock" => Some(EffectChannel::Shock),
+        "flame" => Some(EffectChannel::Flame),
+        "electric" => Some(EffectChannel::Electric),
+        _ => None,
+    }
+}
+
 /// The `status` spelling that makes an item's effect permanent while it is worn -- see the module
 /// doc on why this gate is an inference from the data's own vocabulary.
 pub const ALWAYS: &str = "always";

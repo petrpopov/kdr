@@ -42,21 +42,25 @@
 //!
 //! # Regeneration exists, but only out of an implant
 //!
-//! Health never rises on its own -- no turn tick restores it, and `sub_530710`'s start-of-turn pass
-//! only ever takes health AWAY (its periodic-damage step). The one way a body heals without someone
-//! spending a medikit on it is by WEARING an always-on medic: `equipment.txt`'s
-//! `metabolism_accelerator` (+6) and `auto_medikit` (+9), both `equipment_type = medic`,
-//! `status = always`, `basic_effect_type = health`. Confirmed by the project owner from play, and
-//! matching what recon found: `sub_52E540` has a second caller, `sub_5B4490`, which pulls an item
-//! out of slot `2047` of kind `32` and runs the SAME heal path. So their regeneration is not a
-//! separate mechanic at all -- it is ordinary treatment, fired automatically, and it therefore
-//! repairs the stat penalty exactly the way a medikit does.
+//! Health never rises on its own -- the start-of-turn pass `sub_530710` only ever takes health
+//! AWAY through its periodic-damage step. The one way a body heals without someone spending a
+//! medikit on it is by WEARING an always-on medic: `equipment.txt`'s `metabolism_accelerator`
+//! (+6) and `auto_medikit` (+9), both `equipment_type = medic`, `status = always`,
+//! `basic_effect_type = health`. Their effect type is what the implant writer `sub_516CD0`
+//! files under `A[19]` -- the accumulated REGENERATION channel, not a max-HP bonus.
 //!
-//! What is still UNRESOLVED is the TICK: how often `sub_5B4490`'s own callers (`sub_5A0BB0`,
-//! `sub_5B85B0`) run -- once a turn, on taking damage, or every frame. That is the only thing
-//! standing between this module and a working regeneration, so this module deliberately offers no
-//! tick of its own: a caller decides when to heal, and the session that pins the frequency wires it
-//! in one place.
+//! **The tick is no longer UNRESOLVED (KDR-147 wave 4):** the end of the start-of-turn
+//! handler itself feeds `A[19]` through the single HP writer `sub_5142C0` and, when anything
+//! actually landed, plays the SAME `sub_529C10` message+`hit_medikit` pair a medikit does and
+//! drives the penalty through `sub_526B50(-actual)` (contract §1.2,
+//! `docs/audit/2026-09-11-recon-contracts.md`; `[ДИЗ 0x530933..0x53098D]`). So a worn
+//! `always` medic heals once per own turn start through the ordinary clamp, a whole body
+//! heals nothing and stays silent, and the dose never burns out. The scene side lives in
+//! `GameScene::begin_side_turn` (the "step 7" comment); this module deliberately keeps
+//! offering no tick of its own: a caller decides when to heal.
+//!
+//! `sub_5B4490`/`sub_5B85B0` remain a DIFFERENT mechanism -- treatment with a chosen item /
+//! the AI's self-treatment -- and must not stand in for the implant tick.
 
 use super::health::Health;
 

@@ -2273,6 +2273,27 @@ pub struct PopulationPlacement {
     /// of `equipment.txt`). Snapshotted beside [`Self::wisdom`] at load, from the same `worn`
     /// bonuses [`Self::resistances`] is already built from. `0` for a vehicle or a trader.
     pub wisdom_bonus: i32,
+    /// ⭐ **KDR-147 (волна 4) ≙ `A[20]`** — живой бонус точности, `sub_516CD0` type 5
+    /// (`A[20] += amount`). Второе слагаемое действующего канала точности
+    /// (`A[10] + A[20]`): его читают лист персонажа ([`hero_trait_values`]) и выстрел
+    /// ([`GameScene::fire_between`]'s `unit_accuracy`). Стартует с ношеного (`worn`) при
+    /// построении тела, растёт при установке импланта.
+    pub accuracy_bonus: i32,
+    /// ⭐ **KDR-147 (волна 4) ≙ `A[21]`** — живой бонус силы, `sub_516CD0` type 3. Второе
+    /// слагаемое `sub_516760` (`A[11] + A[21]`); читается листом. Старт с `worn`, рост при
+    /// установке.
+    pub strength_bonus: i32,
+    /// ⭐ **KDR-147 (волна 4) ≙ `A[22]`** — живой бонус реакции, `sub_516CD0` type 4; лист.
+    pub reaction_bonus: i32,
+    /// ⭐ **KDR-147 (волна 4) ≙ `A[19]`** — НАКОПЛЕННАЯ РЕГЕНЕРАЦИЯ, не «бонус к максимуму HP»:
+    /// `sub_516CD0` type 2 (`A[19] += amount`), а читает конец `sub_530710` — начало хода тела
+    /// лечит на это значение через общий кламп (контракт §1.2). Старт с `worn.health`
+    /// (метаболизм/авто-аптечка спавна), рост при установке health-импланта.
+    pub regeneration: i32,
+    /// ⭐ **KDR-147 (волна 4) ≙ `A.float[26]`** — живой бонус зрения, `sub_516CD0` type 0
+    /// (единственный float-канал: `A.float[26] += float(amount)`); лист прибавляет его к
+    /// радиусу ([`hero_trait_values`]). Старт с `worn.sight`, рост при установке.
+    pub sight_bonus: f32,
     /// M8/B3-3: `people.txt`'s `rank` column, snapshotted the same way [`Self::wisdom`] is --
     /// `TraderInfo+4`'s counterpart on the PLAYER side of [`crate::logic::trade::rank_allows`]
     /// (`sub_5882C0`: `thing.min_rank <= rank`, `rank` read off the entity named `"player"`).
@@ -2854,6 +2875,45 @@ impl PopulationPlacement {
         self.health.is_some_and(|health| health.is_dead())
     }
 
+    /// ⭐ **KDR-147 (волна 4) ≙ `sub_516CD0(A, type, amount)`** — писатель канала `A` по типу
+    /// эффекта импланта. Ровно переключатель оригинала: голое `+=`, БЕЗ клампа суммы и БЕЗ
+    /// проверки `status` (контракт: «в этом методе нет clamp суммы и нет проверки строкового
+    /// `status == always`»). Сопротивленческие каналы идут в [`Self::resistances`] — у порта
+    /// это хранимая СУММА «база + ношеное» (геттеры оригинала тоже читают сумму
+    /// `A[15]+A[23]`…), так что дельта писателя ложится поверх.
+    ///
+    /// ⛔ Вызывается один раз НА УСТАНОВКУ ([`GameScene::apply_implant_writer`] ≙
+    /// `sub_516F50`, group = 6, kind = 8) — обратного писателя у корпуса нет («среди прямых
+    /// вызывающих `sub_516CD0` найден только `sub_516F50`»): снятие/вытеснение импланта
+    /// бонус НЕ откатывает, и «пересчитать всё по надетому» поверх живых каналов нельзя.
+    pub fn receive_implant_bonus(
+        &mut self,
+        channel: crate::logic::implants::EffectChannel,
+        amount: i32,
+    ) {
+        use crate::logic::implants::EffectChannel;
+        match channel {
+            EffectChannel::Sight => self.sight_bonus += amount as f32,
+            EffectChannel::Wisdom => self.wisdom_bonus += amount,
+            EffectChannel::Regeneration => self.regeneration += amount,
+            EffectChannel::Strength => self.strength_bonus += amount,
+            EffectChannel::Reaction => self.reaction_bonus += amount,
+            EffectChannel::Accuracy => self.accuracy_bonus += amount,
+            EffectChannel::Shock => self.resistances.shock += amount,
+            EffectChannel::Flame => self.resistances.flame += amount,
+            EffectChannel::Electric => self.resistances.electric += amount,
+        }
+    }
+
+    /// ⭐ **KDR-147 (волна 4)**: действующий канал точности оригинала — `A[10] + A[20]`
+    /// (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус). Это значение читают и
+    /// лист персонажа ([`hero_trait_values`]), и выстрел (`sub_527930`'s `unit_accuracy`):
+    /// один канал, не два расчёта.
+    #[must_use]
+    pub fn effective_accuracy(&self) -> f32 {
+        self.accuracy.unwrap_or(0.0) + self.accuracy_bonus as f32
+    }
+
     /// M5.9: the root-motion speed of the clip this body would ACTUALLY play if sent walking right
     /// now -- picked by BOTH live posture axes, `(stance, gait)`, out of the four measurements this
     /// struct carries. There is no speed constant and no run/crouch multiplier anywhere in the
@@ -2998,20 +3058,39 @@ const HERO_TRAIT_WIDGETS: [&str; 8] = [
 /// таблицы). Источника у порта нет; он появится вместе с задачей «экран характеристик с
 /// распределением очков» (`PLAN.md`), и подставлять сюда базу вместо максимума значило бы
 /// нарушить запрет 2 регламента.
+///
+/// ⭐ **KDR-147 (волна 4): каждый канал здесь — действующий канал `A` оригинала, то есть БАЗА
+/// ПЛЮС БОНУС снаряжения** (`sub_516C50` ≙ интеллект — пара уже была живой, `sub_516760` ≙ сила,
+/// реакция/точность — та же форма; зрение — `A[14] + A.float[26]`). Публичной функцией сделана
+/// для parity-теста писателя имплантов (`sub_516F50`/`sub_516CD0`): лист обязан читать ТЕ ЖЕ
+/// каналы, что выстрел и взлом, — сравнение идёт через настоящий читатель, не пересчётом в тесте.
 #[must_use]
-fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
+pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
     [
-        placement.strength,
+        // Сила: канал `A[11] + A[21]` (`sub_516760`) — база плюс бонус имплантов.
+        placement
+            .strength
+            .map(|value| value + placement.strength_bonus),
         placement.dexterity,
-        placement.reaction,
-        // Колонка `accuracy` в `people.txt` целая; снимок хранится как `f32` ради формулы точности.
-        placement.accuracy.map(|value| value as i32),
-        // `sub_516C50` = `A[8] + A[18]`, база ПЛЮС модификатор снаряжения — ровно та пара, что порт
-        // уже держит двумя полями.
+        // Реакция: канал `A[9] + A[22]` — та же пара база+бонус.
+        placement
+            .reaction
+            .map(|value| value + placement.reaction_bonus),
+        // Точность: канал `A[10] + A[20]`; колонка `people.txt` целая, снимок хранится как
+        // `f32` ради формулы точности ([`Self::effective_accuracy`]) — на экран уходит целая
+        // часть, как её печатает `itoa`.
+        placement
+            .accuracy
+            .map(|value| (value + placement.accuracy_bonus as f32) as i32),
+        // Интеллект: `sub_516C50` = `A[8] + A[18]`, база ПЛЮС модификатор снаряжения — ровно та
+        // пара, что порт уже держит двумя полями.
         Some(placement.wisdom + placement.wisdom_bonus),
         placement.mechanics,
-        // Индекс 6 — дробный геттер; на экран уходит целая часть, как её печатает `itoa`.
-        placement.sight.map(|(radius, _angle)| radius as i32),
+        // Зрение: `A[14] + A.float[26]` — единственный float-канал писателя; на экран уходит
+        // целая часть радиуса.
+        placement
+            .sight
+            .map(|(radius, _angle)| (radius + placement.sight_bonus) as i32),
         placement.health.map(|health| health.current),
     ]
 }
@@ -13539,6 +13618,17 @@ impl GameScene {
                     } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         self.inventory_cells.remember(group, slot, cell);
+                        // ⭐ KDR-147 (волна 4) ≙ `sub_516F50`: размещение в группе 6 предмета
+                        // kind 8 применяет его эффект к живым каналам `A` ТЕМ ЖЕ вызовом, что
+                        // кладёт предмет (`0x51706B..0x51709E`: проверки группы/типа и
+                        // `sub_516CD0` — внутри одной операции размещения).
+                        let implant_group = layout
+                            .groups
+                            .get(group)
+                            .is_some_and(|view| view.strategy.kind == StrategyKind::Implant);
+                        if implant_group {
+                            self.apply_implant_writer(index, &held.item);
+                        }
                         self.post_message(format!("предмет лёг в слот {slot} (-{mp_spent} ОЗ)"));
                     }
                     DropOutcome::Merged {
@@ -13580,6 +13670,17 @@ impl GameScene {
                             .forget(evicted.from_group, evicted.from_slot);
                         self.inventory_cells.remember(group, slot, cell);
                         self.held_item = Some(evicted);
+                        // ⭐ KDR-147 (волна 4): своп ТОЖЕ размещает — `sub_5B1CF0` доходит до
+                        // общего размещения (`sub_516F50` срабатывает и здесь). Обратного
+                        // писателя у корпуса нет, поэтому бонус вытесненного импланта не
+                        // откатывается (дока [`PopulationPlacement::receive_implant_bonus`]).
+                        let implant_group = layout
+                            .groups
+                            .get(group)
+                            .is_some_and(|view| view.strategy.kind == StrategyKind::Implant);
+                        if implant_group {
+                            self.apply_implant_writer(index, &held.item);
+                        }
                         self.post_message(format!("своп: на курсоре теперь {icon}"));
                     }
                     DropOutcome::Refused(refusal) => {
@@ -13638,6 +13739,35 @@ impl GameScene {
                     }
                 }
             }
+        }
+    }
+
+    /// ⭐ **KDR-147 (волна 4) ≙ `sub_516F50(H, group, item)`** — писатель имплантов: предмет
+    /// kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6
+    /// (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` через
+    /// [`PopulationPlacement::receive_implant_bonus`] ≙ `sub_516CD0`. Ничего не делает для
+    /// прочих предметов и для импланта без величины (`basic_effect = None` — «-» таблицы,
+    /// не ноль) и с незнакомым типом эффекта (у `sub_516CD0` нет ветки умолчания).
+    ///
+    /// ⚠️ Проверка `status` здесь ОТСУТСТВУЕТ нарочно — её нет и в оригинале (`0x516F50`
+    /// читает только тип/величину; «классификация предмета должна произойти выше»). На
+    /// шипнутых данных ненаблюдаемо: все 12 строк `equipment.txt` с эффектом на носимом
+    /// `amplifier` несут `status = always`.
+    fn apply_implant_writer(&mut self, index: usize, item: &carried::Carried) {
+        if !matches!(item, carried::Carried::Implant(_)) {
+            return;
+        }
+        let Some(info) = item.equipment(&self.item_tables) else {
+            return;
+        };
+        let Some(channel) = crate::logic::implants::effect_channel(&info.basic_effect_type) else {
+            return;
+        };
+        let Some(amount) = info.basic_effect else {
+            return;
+        };
+        if let Some(placement) = self.try_body_mut(index) {
+            placement.receive_implant_bonus(channel, amount);
         }
     }
 
@@ -17452,15 +17582,24 @@ impl GameScene {
         // (`sub_529C10` → `sub_547070`). Пересчёт ранений/каналов (`sub_526BE0/526B50`) —
         // пакет P2 (волна 4): StatPenalties уже съел свою часть clamp'а.
         if done.restored > 0 {
-            self.post_message(self.strings.get("aiu_got_health").to_owned());
-            // Тханк попаданий (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка
-            // сажается на землю под пациентом.
-            let ground = self.ground_z_at(at);
-            let clock = self.clock_seconds;
-            self.effects
-                .play_ground(&self.effect_table, "hit_medikit", at, ground, clock);
+            self.announce_healing(at);
         }
         Some(done)
+    }
+
+    /// ⭐ **KDR-147 (волна 4) ≙ `sub_529C10`** — «пациенту стало лучше»: сообщение
+    /// `aiu_got_health` и эффект `hit_medikit` в точке пациента (слои 31/33 живут в наборе
+    /// GROUND, точка сажается на землю под ним — `sub_547070`). Общий хвост лечения: им
+    /// пользуется и аптечка ([`Self::use_medikit`]), и регенерация импланта на начале хода
+    /// тела (конец `sub_530710`, контракт §1.2) — у оригинала это ОДНА функция.
+    fn announce_healing(&mut self, at: [f32; 3]) {
+        self.post_message(self.strings.get("aiu_got_health").to_owned());
+        // Тханк попаданий (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка
+        // сажается на землю под пациентом.
+        let ground = self.ground_z_at(at);
+        let clock = self.clock_seconds;
+        self.effects
+            .play_ground(&self.effect_table, "hit_medikit", at, ground, clock);
     }
 
     /// M11-fix wave 4: **reload `index`'s weapon** -- `sub_568A90` behind its own enable predicate
@@ -20093,8 +20232,9 @@ impl GameScene {
             .map(|(number, _)| number)
             .collect();
         for index in walked {
-            // (died, morale_note, burn_note) — заметки для телеметрии, снаружи займа placement.
-            let (died, morale_note, burn_note) = {
+            // (died, morale_note, burn_note, regen_note) — заметки для телеметрии/хвостов,
+            // снаружи займа placement.
+            let (died, morale_note, burn_note, regen_note) = {
                 // ВХОДНОЙ СТОРОЖ `[ДИЗ 0x530733..0x530741]`: пула нет или HP уже 0 — тихий
                 // возврат из всего обработчика тела (je 0x530991, обычный эпилог) — БЕЗ смерти:
                 // убитое до своего хода тело своих шагов не получает, но и не «умирает повторно».
@@ -20109,6 +20249,7 @@ impl GameScene {
                 }
                 let mut morale_note = None;
                 let mut burn_note = None;
+                let mut regen_note: Option<(i32, [f32; 3], crate::logic::health::Health)> = None;
                 let mut died = false;
                 // ШАГ 2a `[ДИЗ 0x530765..0x5307b3]`: мораль ниже потолка — прибавить
                 // `(int)(fibre * 10.0f)` (`sub_514480` = `Experience::apply_morale_delta`,
@@ -20160,8 +20301,29 @@ impl GameScene {
                     // оригинале стоит и триггер стоячей клетки (клетка+44), мёртвый во всей
                     // поставке (заметка 0x5B54F0: писателя поля нет во всём .text).
                     died = placement.health.is_some_and(|h| h.is_dead());
+                    // ⭐ KDR-147 (волна 4), ШАГ 7 ≙ КОНЕЦ `sub_530710`
+                    // `[ДИЗ 0x530933..0x53098D]` (контракт §1.2): регенерация — накопленный
+                    // бонус `A[19]` подаётся в ЕДИНСТВЕННОГО писателя HP `sub_5142C0`
+                    // ([`Health::apply_delta`], общий кламп 0..=max), фактическая дельта
+                    // (`actual`) решает, быть ли сообщению/эффекту и пересчёту ранений.
+                    // Это НЕ расход аптечки и НЕ rescale от `sub_526BE0` — источник
+                    // накопленный; живой писатель канала — установка health-импланта
+                    // ([`Self::apply_implant_writer`], type 2). Доза не сгорает.
+                    if !died && placement.regeneration != 0 {
+                        let before = health.current;
+                        health.apply_delta(placement.regeneration);
+                        let actual = health.current - before;
+                        if actual != 0 {
+                            // Заметка наружу, потому что сообщение/эффект/раны требуют `&self`
+                            // ([`Self::announce_healing`], [`StatPenalties`]) — порядок
+                            // оригинала `sub_529C10` → `sub_526BE0` → `sub_526B50(-actual)`
+                            // воспроизводится после займа placement.
+                            placement.health = Some(health);
+                            regen_note = Some((actual, placement.position, health));
+                        }
+                    }
                 }
-                (died, morale_note, burn_note)
+                (died, morale_note, burn_note, regen_note)
             };
             if let Some((gain, morale)) = morale_note {
                 self.note_trace(
@@ -20177,6 +20339,22 @@ impl GameScene {
                     None,
                     Some(index),
                     format!("periodic={amount} hp={hp}"),
+                );
+            }
+            // ⭐ KDR-147 (волна 4), хвост шага 7 — порядок буквальный по §1.2:
+            // `sub_529C10` (сообщение+эффект) → `sub_526BE0` (rescale каналов — порт их не
+            // ведёт, спека turn26 шаг 4) → `sub_526B50(H, -actual)` (раны, знак оригинала:
+            // лечение идёт с минусом, [`StatPenalties::after_health_change`] его разворачивает).
+            if let Some((actual, at, health)) = regen_note {
+                self.announce_healing(at);
+                if let Some(placement) = self.try_body_mut(index) {
+                    placement.stat_penalties.after_health_change(actual, health);
+                }
+                self.note_trace(
+                    "turn_regen",
+                    None,
+                    Some(index),
+                    format!("healed={actual} hp={}", health.current),
                 );
             }
             if died {
@@ -20565,7 +20743,7 @@ impl GameScene {
             muzzle,
             weapon,
             ammo,
-            unit_accuracy: shooter_body.accuracy.unwrap_or(0.0),
+            unit_accuracy: shooter_body.effective_accuracy(),
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
             current_mp: mp_at_pull,
         };
@@ -21072,7 +21250,7 @@ impl GameScene {
             muzzle,
             weapon,
             ammo,
-            unit_accuracy: shooter_body.accuracy.unwrap_or(0.0),
+            unit_accuracy: shooter_body.effective_accuracy(),
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
             current_mp: shot.mp_at_pull,
         };
@@ -21187,7 +21365,7 @@ impl GameScene {
                     muzzle,
                     weapon,
                     ammo,
-                    unit_accuracy: body.accuracy.unwrap_or(0.0),
+                    unit_accuracy: body.effective_accuracy(),
                     sitting: body.stance == movepoints::Stance::Crouch,
                     current_mp: shot.mp_at_pull,
                 })
@@ -24896,6 +25074,20 @@ impl GameScene {
                 .map_or(0, |body| hack::wisdom_eff(body.wisdom, body.wisdom_bonus)),
             intelligence: target_body.map_or(0, |body| body.intelligence),
         }
+    }
+
+    /// ⭐ **KDR-147 (волна 4), порт-онли шов чтения.** Шесть входов гейта взлома
+    /// ([`Self::hack_attempt`]) наружу: parity-тест писателя имплантов сравнивает
+    /// `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением
+    /// потребителя (`0x562040`), а не пересчётом формулы в самом тесте.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_hack_attempt(
+        &self,
+        actor: Option<usize>,
+        target: Option<usize>,
+    ) -> hack::HackAttempt {
+        self.hack_attempt(actor, target)
     }
 
     /// M8 block 8: gate 4 of `sub_562040` -- `sub_52CBC0`
@@ -32321,6 +32513,29 @@ impl GameScene {
         })
     }
 
+    /// ⭐ **KDR-147 (волна 4), порт-онли шов чтения.** Раскладка инвентаря ВЫБРАННОГО тела —
+    /// та же [`Self::inventory_layout`], которую строит каждый кадр; нужен внешним parity-тестам
+    /// писателя имплантов (`sub_516F50`), чтобы кликом вести предмет из `S_BACKPACK` в
+    /// `S_IMPLANT` НАСТОЯЩИМ путём [`Self::click_inventory_slot`]. В отличие от приватного
+    /// чтения сам подгружает `InventorySlots.txt`, если тот ещё не читался
+    /// ([`Self::ensure_inventory_slot_table`] — на живом пути его зовёт открытие экрана).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_inventory_layout(&mut self) -> Option<crate::logic::slot_view::SlotLayout> {
+        self.ensure_inventory_slot_table();
+        self.inventory_layout()
+    }
+
+    /// ⭐ **KDR-147 (волна 4), порт-онли шов ввода.** Клик по сетке инвентаря — тот же
+    /// [`Self::click_inventory_slot`], на который маршрут [`Self::screen_click`] уводит клик,
+    /// промахнувшийся по виджетам `InventoryScreen` (`None if name == "InventoryScreen"`).
+    /// Внешним parity-тестам писателя имплантов: установка обязана идти настоящей операцией
+    /// игры, а не подменой состояния.
+    #[doc(hidden)]
+    pub fn debug_click_inventory_slot(&mut self, x: i32, y: i32) {
+        self.click_inventory_slot(x, y);
+    }
+
     /// ⭐ **KDR-77, порт-онли шов выдачи.** Положить предметы НАБОРА `item_sets.txt`: вещи — в
     /// рюкзак тела игрока (та же «неустановленная полка», что у [`Self::give`]), `money(N)` — в
     /// кошелёк отряда (деньги в оригинале — счётчик, §5 спеки KDR-77).
@@ -36089,6 +36304,16 @@ fn load_population(
                 // M8 block 8: the second summand of `sub_516C50`, off the same `worn` bonuses the
                 // resistances below are built from -- `PopulationPlacement::wisdom_bonus`.
                 wisdom_bonus: worn.wisdom,
+                // ⭐ KDR-147 (волна 4): остальные каналы `A` оригинала — тот же одноразовый
+                // пересчёт при построении тела, что `wisdom_bonus`/`resistances` выше. Это
+                // СТАРТОВОЕ заполнение живых каналов: писатель установки (`sub_516F50` /
+                // `sub_516CD0`, [`GameScene::click_inventory_slot`]) добавляет дельты поверх,
+                // повторного прочтения инвентаря поверх живых каналов не бывает.
+                accuracy_bonus: worn.accuracy,
+                strength_bonus: worn.strength,
+                reaction_bonus: worn.reaction,
+                regeneration: worn.health,
+                sight_bonus: worn.sight as f32,
                 // M8/B3-3: `people.txt`'s `rank` column -- see `PopulationPlacement::rank`'s own
                 // doc for why this is read off whichever body is selected rather than off a
                 // `"player"` entity this port does not have.
