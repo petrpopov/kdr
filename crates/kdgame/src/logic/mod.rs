@@ -61,6 +61,7 @@ pub mod item_sets;
 pub mod items;
 pub mod kills;
 pub mod levels;
+pub mod levelup;
 pub mod loadout;
 pub mod locale;
 pub mod locale2;

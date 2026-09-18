@@ -1653,6 +1653,16 @@ pub struct GameScene {
     /// и предмет уезжал из ячейки, куда его положил игрок, на первом же кадре после сброса.
     /// Обнуляется в [`Self::open_screen`] — `SlotStrategy::Fill` (`sub_5B2190`).
     inventory_cells: crate::logic::slot_view::CellMemory,
+    /// ⭐ **KDR-147 (волна 4, D21/P5)** — восемь временных прибавок `StandartLeveluper`
+    /// (`this+12..this+40`), в порядке [`crate::logic::levelup`]: сила, ловкость, реакция,
+    /// точность, интеллект, механика, зрение, HP.
+    ///
+    /// Живут, пока лист персонажа распределён: плюс/минус (`sub_58A310`/`sub_589AF0` через
+    /// [`Self::handle_screen_widget`]) пишут ТОЛЬКО их — каналы тела и `free_points` не тронуты
+    /// до применения (`sub_589840`, [`Self::leveluper_commit`]), которое делает закрытие листа
+    /// или смена героя (`sub_58AA00`); после применения массив снова нулевой, поэтому «повторное
+    /// открытие — прибавки обнулены». Деструктор (в оригинале `sub_5897B0`) коммита не вызывает.
+    leveluper_temps: [i32; crate::logic::levelup::TRAIT_COUNT],
     /// ⭐ Блок A: то же самое для `TradeScreen`. Отдельное поле, а не общее с
     /// [`Self::inventory_cells`]: индексы групп у двух экранов свои
     /// ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`] против
@@ -2315,6 +2325,22 @@ pub struct PopulationPlacement {
     /// (единственный float-канал: `A.float[26] += float(amount)`); лист прибавляет его к
     /// радиусу ([`hero_trait_values`]). Старт с `worn.sight`, рост при установке.
     pub sight_bonus: f32,
+    /// ⭐ **KDR-147 (волна 4, D21/P5)** — применённое распределение очков: восемь сумм,
+    /// списанных [`GameScene::leveluper_commit`] (`589840`) при закрытии листа персонажа или
+    /// смене героя, в порядке [`crate::logic::levelup`] (сила, ловкость, реакция, точность,
+    /// интеллект, механика, зрение, HP).
+    ///
+    /// Роли: для ловкости и механики (у оригинала каналы `A[13]`/`A[14]` БЕЗ пары-бонуса,
+    /// `sub_581860`/`sub_5165A0`) это единственный канал — [`hero_trait_values`] прибавляет
+    /// их к базе; для остальных индексов применённая сумма лежит в парных бонус-каналах
+    /// (`accuracy_bonus`/`strength_bonus`/…), а этот массив остаётся БЛОКОМ B (правая колонка
+    /// `maxstrength..maxhealth`, `sub_589BE0`): база + применённое, без бонусов снаряжения.
+    /// HP — исключение: применение растит `health.max` напрямую, поэтому B(HP) читается
+    /// оттуда же, а не как база + [`Self::levelup`].
+    ///
+    /// Нули при спавне: тело начинает без применённой прокачки, как у оригинала — блоки A и B
+    /// свежего тела совпадают.
+    pub levelup: [i32; crate::logic::levelup::TRAIT_COUNT],
     /// M8/B3-3: `people.txt`'s `rank` column, snapshotted the same way [`Self::wisdom`] is --
     /// `TraderInfo+4`'s counterpart on the PLAYER side of [`crate::logic::trade::rank_allows`]
     /// (`sub_5882C0`: `thing.min_rank <= rank`, `rank` read off the entity named `"player"`).
@@ -3075,16 +3101,30 @@ const HERO_TRAIT_WIDGETS: [&str; 8] = [
     "health",
 ];
 
+/// ⭐ **KDR-147 (волна 4, D21/P5)**: виджеты ПРАВОЙ колонки листа (`max` + имя левой) — блок B
+/// плюс временная (`sub_589BE0`); имена — из шипнутого `InventoryScreen.txt` [ДАН]. Кнопки
+/// leveluper'а именуются `<имя левой колонки>_flash_plus`/`_flash_minus` и разбираются в
+/// [`Self::handle_screen_widget`] по [`HERO_TRAIT_WIDGETS`], чтобы порядок индексов жил в одном
+/// списке.
+const HERO_MAX_TRAIT_WIDGETS: [&str; 8] = [
+    "maxstrength",
+    "maxdexterity",
+    "maxreaction",
+    "maxaccuracy",
+    "maxwisdom",
+    "maxmechanics",
+    "maxsight",
+    "maxhealth",
+];
+
 /// Значения под [`HERO_TRAIT_WIDGETS`], в том же порядке; `None` там, где у порта числа нет вовсе
 /// (машина, торговец, нерасшифрованный ряд) — тогда виджет остаётся с авторским плейсхолдером, а
 /// не получает выдуманный ноль.
 ///
-/// ⛔ **ПРАВАЯ колонка (`maxstrength`…`maxhealth`) здесь НЕ заполняется, и это не забывчивость.**
-/// `sub_58AD60` берёт её у слота 4 менеджера повышения — блок `B` данных персонажа
-/// (`sub_515D10`), — а `people.txt` колонок максимума не несёт вовсе (проверено по заголовку
-/// таблицы). Источника у порта нет; он появится вместе с задачей «экран характеристик с
-/// распределением очков» (`PLAN.md`), и подставлять сюда базу вместо максимума значило бы
-/// нарушить запрет 2 регламента.
+/// Правая колонка (`maxstrength`…`maxhealth`) — блок `B` данных персонажа (`sub_515D10`):
+/// `people.txt` колонок максимума не несёт, поэтому она восстанавливается как «база +
+/// применённая прокачка» и живёт в [`hero_max_trait_values`] — ⭐ KDR-147 (волна 4, D21/P5),
+/// та задача «экран характеристик с распределением очков», под которую здесь стояла оговорка.
 ///
 /// ⭐ **KDR-147 (волна 4): каждый канал здесь — действующий канал `A` оригинала, то есть БАЗА
 /// ПЛЮС БОНУС снаряжения** (`sub_516C50` ≙ интеллект — пара уже была живой, `sub_516760` ≙ сила,
@@ -3098,7 +3138,11 @@ pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
         placement
             .strength
             .map(|value| value + placement.strength_bonus),
-        placement.dexterity,
+        // Ловкость: канал `A[13]` (`sub_581860`) — БЕЗ пары-бонуса, поэтому применённая
+        // прокачка ([`PopulationPlacement::levelup`], D21/P5) — единственная живая добавка.
+        placement
+            .dexterity
+            .map(|value| value + placement.levelup[crate::logic::levelup::DEXTERITY]),
         // Реакция: канал `A[9] + A[22]` — та же пара база+бонус.
         placement
             .reaction
@@ -3113,13 +3157,57 @@ pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
         // Интеллект: `sub_516C50` = `A[8] + A[18]`, база ПЛЮС модификатор снаряжения — ровно та
         // пара, что порт уже держит двумя полями.
         Some(placement.wisdom + placement.wisdom_bonus),
-        placement.mechanics,
+        // Механика: канал `A[14]` (`sub_5165A0`) — без пары-бонуса, прокачка живёт в
+        // [`PopulationPlacement::levelup`].
+        placement
+            .mechanics
+            .map(|value| value + placement.levelup[crate::logic::levelup::MECHANICS]),
         // Зрение: `A[14] + A.float[26]` — единственный float-канал писателя; на экран уходит
         // целая часть радиуса.
         placement
             .sight
             .map(|(radius, _angle)| (radius + placement.sight_bonus) as i32),
         placement.health.map(|health| health.current),
+    ]
+}
+
+/// ⭐ **KDR-147 (волна 4, D21/P5)**: значения ПРАВОЙ колонки листа персонажа
+/// (`maxstrength..maxhealth`), в порядке [`HERO_TRAIT_WIDGETS`] — блок B оригинала плюс
+/// временная прибавка менеджера повышения (`sub_589BE0`), которую при показе прибавляет
+/// кадровый синк ([`Self::sync_in_game_screens`]), как и у левой колонки.
+///
+/// Блок B — «максимум»: база `people.txt` плюс применённая прокачка
+/// ([`PopulationPlacement::levelup`]), БЕЗ бонусов снаряжения (у оригинала пары `X[n]+X[n+10]`
+/// есть только у блока A) и БЕЗ долга бега. HP — исключение: применение растит `health.max`
+/// напрямую (`sub_589840` → B-сеттер `sub_51FC30`), поэтому B(HP) = `health.max`, а не
+/// база + [`PopulationPlacement::levelup`].
+///
+/// До этой функции правая колонка листа не заполнялась вовсе — источник (блок B) появился
+/// вместе с leveluper'ом; см. прежнюю оговорку в [`hero_trait_values`].
+#[must_use]
+pub fn hero_max_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
+    let levelup = &placement.levelup;
+    [
+        placement
+            .strength
+            .map(|value| value + levelup[crate::logic::levelup::STRENGTH]),
+        placement
+            .dexterity
+            .map(|value| value + levelup[crate::logic::levelup::DEXTERITY]),
+        placement
+            .reaction
+            .map(|value| value + levelup[crate::logic::levelup::REACTION]),
+        placement
+            .accuracy
+            .map(|value| value as i32 + levelup[crate::logic::levelup::ACCURACY]),
+        Some(placement.wisdom + levelup[crate::logic::levelup::WISDOM]),
+        placement
+            .mechanics
+            .map(|value| value + levelup[crate::logic::levelup::MECHANICS]),
+        placement
+            .sight
+            .map(|(radius, _angle)| (radius + levelup[crate::logic::levelup::SIGHT] as f32) as i32),
+        placement.health.map(|health| health.max),
     ]
 }
 
@@ -5312,6 +5400,8 @@ impl GameScene {
             // ⭐ Блок A: память пуста до первого открытия экрана -- ровно то состояние, которое
             // `SlotStrategy::Fill` оставляет после себя.
             inventory_cells: crate::logic::slot_view::CellMemory::new(),
+            // ⭐ D21/P5: свежий leveluper без прибавок -- `sub_58AA00` обнуляет `this+12..+40`.
+            leveluper_temps: [0; crate::logic::levelup::TRAIT_COUNT],
             trade_cells: crate::logic::slot_view::CellMemory::new(),
             icon_interest: crate::logic::slot_view::IconInterest::new(),
             purse: incoming
@@ -9717,6 +9807,154 @@ impl GameScene {
         self.invalidate_move_range();
     }
 
+    // ------------------------------------------------------------------
+    // ⭐ StandartLeveluper (KDR-147, волна 4, D21/P5) — распределение очков
+    // листа персонажа. Контракт — docs/audit/2026-09-11-recon-contracts.md §3;
+    // чистая половина (потолки, порядок) — [`crate::logic::levelup`].
+    // ------------------------------------------------------------------
+
+    /// ≙ слот 4, `sub_589BE0`: блок B тела **плюс временная прибавка** индекса.
+    fn leveluper_channel_b(&self, placement: &PopulationPlacement, index: usize) -> Option<i32> {
+        hero_max_trait_values(placement)[index].map(|value| value + self.leveluper_temps[index])
+    }
+
+    /// Восемь значений «B + временные» — вход предиката пределов
+    /// [`crate::logic::levelup::can_raise`] (`5899B0` читает слот 4, не каналы A).
+    fn leveluper_b_plus_temps(&self, placement: &PopulationPlacement) -> [i32; 8] {
+        let mut out = [0; crate::logic::levelup::TRAIT_COUNT];
+        for index in 0..crate::logic::levelup::TRAIT_COUNT {
+            out[index] = self.leveluper_channel_b(placement, index).unwrap_or(0);
+        }
+        out
+    }
+
+    /// ≙ `sub_58A310` под гейтом `sub_58B1B0`: «плюс» — только при остатке > 0 и разрешении
+    /// пределов; сам mutator оригинала гейтов не несёт, они в обработчике событий, поэтому и
+    /// здесь гейт стоит в обработчике клика. Событие `9` порт не рассылает: подписчиков нет
+    /// (`crate::logic::experience`'s own doc, §7) — след оставляет трассе.
+    fn leveluper_plus(&mut self, index: usize) {
+        use crate::logic::levelup;
+        let Some(number) = self.selected else {
+            return;
+        };
+        let Some(placement) = self.try_body(number) else {
+            return;
+        };
+        let free = placement
+            .experience
+            .map_or(0, |experience| experience.free_points);
+        let b_plus_temps = self.leveluper_b_plus_temps(placement);
+        if levelup::free_points(free, &self.leveluper_temps) <= 0 {
+            return;
+        }
+        if !levelup::can_raise(&b_plus_temps, index) {
+            return;
+        }
+        self.leveluper_temps[index] += 1;
+        self.note_trace(
+            "levelup_plus",
+            Some(number),
+            Some(number),
+            format!("trait={index} temps={:?}", self.leveluper_temps),
+        );
+    }
+
+    /// ≙ `sub_589AF0` под гейтом `sub_58B1B0`: «минус» — только при ненулевой временной.
+    fn leveluper_minus(&mut self, index: usize) {
+        if self.leveluper_temps[index] > 0 {
+            self.leveluper_temps[index] -= 1;
+            self.note_trace(
+                "levelup_minus",
+                self.selected,
+                self.selected,
+                format!("trait={index} temps={:?}", self.leveluper_temps),
+            );
+        }
+    }
+
+    /// ≙ `sub_589840` (вызывается только через привязку героя `sub_58AA00`, как у оригинала):
+    /// прибавить временные к каналам A и блоку B, списать их сумму из `free_points`
+    /// (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕКУЩЕЕ HP
+    /// (`sub_5142C0` — тот же писатель, что лечение) ТОЛЬКО если HP было полным на момент
+    /// применения — проверка делается ДО роста максимума (`v8` в декомпиляте).
+    ///
+    /// Вызов — из [`Self::open_screen`] при уходе с листа персонажа (Esc `58A060`, кнопка
+    /// `back` `58A030`) и из обработчика `prev_hero`/`next_hero` (`58A140`); деструктор
+    /// (`sub_5897B0`) коммита не зовёт — пустые временные здесь честный no-op.
+    fn leveluper_commit(&mut self) {
+        use crate::logic::levelup;
+        let temps = std::mem::replace(&mut self.leveluper_temps, [0; levelup::TRAIT_COUNT]);
+        let spent: i32 = temps.iter().sum();
+        if spent == 0 {
+            return;
+        }
+        let Some(number) = self.selected else {
+            return;
+        };
+        let Some(placement) = self.try_body_mut(number) else {
+            return;
+        };
+        // Блок B (правая колонка, `sub_51FC30`/`sub_51FB90`/…): у оригинала каждый B-сеттер
+        // получает «B + временная». В порту B = база + [`PopulationPlacement::levelup`],
+        // поэтому применённая сумма кладётся одним массивом; HP — исключение: B(HP) —
+        // `health.max`, и он растёт напрямую.
+        for index in 0..levelup::TRAIT_COUNT {
+            placement.levelup[index] += temps[index];
+        }
+        if let Some(health) = placement.health.as_mut() {
+            // `v8 = sub_516500(B) == sub_516340(A)` — «HP было полным» — до любого сеттера.
+            let was_full = health.current == health.max;
+            health.max += temps[levelup::HEALTH];
+            if was_full && temps[levelup::HEALTH] > 0 {
+                // `sub_5142C0(A, temps[7])` — кламп `0..=max` у писателя.
+                health.apply_delta(temps[levelup::HEALTH]);
+            }
+        }
+        // Каналы A (`sub_5146F0`/`sub_514140`/…): парные бонусы — туда же, куда пишут
+        // импланты (`sub_516CD0`), чтобы выстрел/взлом/лист увидели прибавку тем же чтением.
+        placement.strength_bonus += temps[levelup::STRENGTH];
+        placement.reaction_bonus += temps[levelup::REACTION];
+        placement.accuracy_bonus += temps[levelup::ACCURACY];
+        placement.wisdom_bonus += temps[levelup::WISDOM];
+        placement.sight_bonus += temps[levelup::SIGHT] as f32;
+        // Ловкость и механика пар-бонусов не имеют (`sub_581860` = `A[13]`,
+        // `sub_5165A0` = `A[14]`) — их живой канал в порту и есть `base + levelup`.
+        if let Some(experience) = placement.experience.as_mut() {
+            // `sub_514310(A, -Σ)` — списание суммы из свободных очков.
+            experience.free_points -= spent;
+        }
+        self.note_trace(
+            "levelup_commit",
+            Some(number),
+            Some(number),
+            format!("temps={temps:?} spent={spent}"),
+        );
+    }
+
+    /// ⭐ D21/P5 test/capture seam: временные прибавки leveluper'а как они есть — до и после
+    /// применения. `None`-состояний у оригинала нет: массив всегда восемь int'ов.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_levelup_temps(&self) -> [i32; crate::logic::levelup::TRAIT_COUNT] {
+        self.leveluper_temps
+    }
+
+    /// ⭐ D21/P5 test/capture seam: настоящее начисление опыта телу — `Experience::give`
+    /// (`sub_514190`) с порогами сцены и `levelup_rise` самого тела, как его зовёт
+    /// [`Self::grant_experience`] из раздачи за убийство. Подъём уровня платит очки —
+    /// вход leveluper'а.
+    pub fn debug_give_experience(&mut self, number: usize, delta: i32) {
+        let thresholds = self.level_thresholds.clone();
+        let Some(placement) = self.try_body_mut(number) else {
+            panic!("тела {number} нет на карте");
+        };
+        let rise = placement.levelup_rise;
+        let Some(experience) = placement.experience.as_mut() else {
+            panic!("у тела {number} нет опыта (не человек)");
+        };
+        experience.give(&thresholds, delta, rise);
+    }
+
     /// The name a message calls one carried item by: the item card's own `name`
     /// ([`item_common`]), falling back to the `sys_name` for the variants no table backs.
     #[must_use]
@@ -9883,6 +10121,15 @@ impl GameScene {
         let selected_display_name = hero_sheet.map(|placement| placement.display_name.clone());
         let hero_name = selected_display_name.clone();
         let hero_traits = hero_sheet.map(hero_trait_values);
+        // ⭐ **D21/P5**: правая колонка (`maxstrength`…`maxhealth`), остаток очков и временные
+        // прибавки leveluper'а — снимаются тем же «read first, write back» ходом, что и всё
+        // вокруг: показ ≙ `sub_589D00`/`sub_589BE0` (геттер + временная) и `sub_589CC0`
+        // (free − сумма временных).
+        let leveluper_temps = self.leveluper_temps;
+        let hero_max_traits = hero_sheet.map(hero_max_trait_values);
+        let hero_free_points = hero_sheet
+            .and_then(|placement| placement.experience)
+            .map(|experience| experience.free_points);
         let hero_resistances = hero_sheet.map(|placement| placement.resistances);
         let hero_weight = hero_sheet
             .and_then(|placement| placement.movement.as_ref())
@@ -9899,12 +10146,42 @@ impl GameScene {
                 set_widget_text(screen, "hero_name", name);
             }
             // ⭐ ≙ `sub_46D580`, поля `a2[6]`..`a2[12]` и `a2[18]` — см. [`hero_trait_values`].
+            // Каждое число — геттер канала A (`sub_589D00`) ПЛЮС временная прибавка
+            // leveluper'а: до применения (`589840`) растёт только показ.
             if let Some(traits) = hero_traits {
-                for (widget, value) in HERO_TRAIT_WIDGETS.iter().zip(traits) {
+                for (index, (widget, value)) in HERO_TRAIT_WIDGETS.iter().zip(traits).enumerate() {
                     if let Some(value) = value {
-                        set_widget_text(screen, widget, value.to_string());
+                        set_widget_text(
+                            screen,
+                            widget,
+                            (value + leveluper_temps[index]).to_string(),
+                        );
                     }
                 }
+            }
+            // ⭐ **D21/P5**: правая колонка ≙ слот 4 (`sub_589BE0` = блок B + временная), те же
+            // восемь позиций с приставкой `max`; источник — [`hero_max_trait_values`].
+            if let Some(max_traits) = hero_max_traits {
+                for (index, (widget, value)) in
+                    HERO_MAX_TRAIT_WIDGETS.iter().zip(max_traits).enumerate()
+                {
+                    if let Some(value) = value {
+                        set_widget_text(
+                            screen,
+                            widget,
+                            (value + leveluper_temps[index]).to_string(),
+                        );
+                    }
+                }
+            }
+            // ⭐ **D21/P5** ≙ `sub_589CC0`: остаток = свободные очки минус сумма временных.
+            // Клетка с авторским плейсхолдером `0` и у героя без опыта: `None` не пишет ничего.
+            if let Some(free) = hero_free_points {
+                set_widget_text(
+                    screen,
+                    "level_up_points",
+                    crate::logic::levelup::free_points(free, &leveluper_temps).to_string(),
+                );
             }
             // ⭐ ≙ `sub_46D580`: три сопротивления печатаются форматом `"%0.2d%%"` (`0x46D9xx`,
             // поля `a2[13]`/`a2[14]`/`a2[15]` — удар/огонь/электричество именно в этом порядке).
@@ -12965,6 +13242,47 @@ impl GameScene {
                 }
                 return;
             }
+            // ⭐ **D21/P5: кнопки leveluper'а** — `<имя>_flash_plus`/`<имя>_flash_minus`
+            // (`InventoryScreen.txt`, по паре на каждую характеристику). Имя → индекс — по
+            // [`HERO_TRAIT_WIDGETS`], порядок тот же, что у менеджера повышения. Гейты
+            // (`sub_58B1B0`: minus только при ненулевой временной, plus — при остатке > 0 и
+            // пределах `5899B0`) стоят внутри обработчиков — как у оригинала, где сам mutator
+            // (`sub_58A310`/`sub_589AF0`) их не проверяет.
+            if let Some(trait_name) = widget.strip_suffix("_flash_plus") {
+                if let Some(index) = HERO_TRAIT_WIDGETS
+                    .iter()
+                    .position(|name| *name == trait_name)
+                {
+                    self.leveluper_plus(index);
+                    return;
+                }
+            }
+            if let Some(trait_name) = widget.strip_suffix("_flash_minus") {
+                if let Some(index) = HERO_TRAIT_WIDGETS
+                    .iter()
+                    .position(|name| *name == trait_name)
+                {
+                    self.leveluper_minus(index);
+                    return;
+                }
+            }
+            // ⭐ **D21/P5 (`58A330` → `58A140`): смена героя ПРИМЕНЯЕТ распределение прежнего**
+            // — слот 1 привязки (`sub_58AA00`) коммитит старого и обнуляет временные ДО
+            // привязки нового; затем лист показывает другое тело (`sub_572110`-подобный
+            // обход отряда — здесь [`Self::cycle_squad_selection`], тот же обход, что у `N`).
+            match widget {
+                "prev_hero" => {
+                    self.leveluper_commit();
+                    self.cycle_squad_selection(false);
+                    return;
+                }
+                "next_hero" => {
+                    self.leveluper_commit();
+                    self.cycle_squad_selection(true);
+                    return;
+                }
+                _ => {}
+            }
         }
         if screen == "DatabaseSheet" {
             // ⭐ Полный журнал: кнопки под-вкладок листа database (`outfit`/`tech`/`forces`/
@@ -14282,6 +14600,16 @@ impl GameScene {
     /// a blank window with no way back.
     fn open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
         use crate::logic::screens::GameScreenState;
+        // ⭐ **D21/P5 (`58A060`/`58A030` → `58A140(None)` → `58AA00` → `589840`): уход с листа
+        // персонажа ПРИМЕНЯЕТ распределение.** И Esc, и кнопка `back`, и клавиша инвентаря у
+        // оригинала идут через `58A140(None)`, чей слот 1 коммитит и обнуляет временные, —
+        // выдуманного диалога OK/Cancel у окна НЕТ, и очки не списываются до этого момента.
+        // Смена героя (`prev_hero`/`next_hero`) коммитит в своём обработчике, до [`Self::select`].
+        if self.screens.current() == GameScreenState::Inventory
+            && state != GameScreenState::Inventory
+        {
+            self.leveluper_commit();
+        }
         if state != GameScreenState::None
             && !state
                 .screen_name()
@@ -29105,7 +29433,9 @@ impl GameScene {
     /// when nothing is selected yet, or the current selection is not a squad member at all (a
     /// possessed non-player body, in `possess_any` mode) -- `Tab` always lands ON a squad member
     /// rather than refusing to act just because the CURRENT selection is not one.
-    fn cycle_squad_selection(&mut self) {
+    /// `forward` — D21/P5: у кнопок `prev_hero`/`next_hero` листа персонажа два направления
+    /// (`58A330`), у `N` — одно, поэтому направление стало параметром.
+    fn cycle_squad_selection(&mut self, forward: bool) {
         let members: Vec<usize> = self
             .bodies()
             .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
@@ -29114,10 +29444,17 @@ impl GameScene {
         let Some(&first) = members.first() else {
             return;
         };
+        let len = members.len();
         let next = self
             .selected
             .and_then(|current| members.iter().position(|&member| member == current))
-            .map_or(first, |position| members[(position + 1) % members.len()]);
+            .map_or(first, |position| {
+                members[if forward {
+                    (position + 1) % len
+                } else {
+                    (position + len - 1) % len
+                }]
+            });
         self.select(next);
     }
 
@@ -36438,6 +36775,9 @@ fn load_population(
                 reaction_bonus: worn.reaction,
                 regeneration: worn.health,
                 sight_bonus: worn.sight as f32,
+                // ⭐ KDR-147 (волна 4, D21/P5): свежее тело без применённой прокачки — блоки
+                // A и B совпадают, восемь сумм [`Self::levelup`] пусты.
+                levelup: [0; crate::logic::levelup::TRAIT_COUNT],
                 // M8/B3-3: `people.txt`'s `rank` column -- see `PopulationPlacement::rank`'s own
                 // doc for why this is read off whichever body is selected rather than off a
                 // `"player"` entity this port does not have.
@@ -39426,7 +39766,7 @@ impl GpuScene for GameScene {
                     // `N` (0x31): the next soldier -- `GameFormHeroScroller` -> `sub_56B0E0`.
                     KeyCode::KeyN if !repeat => {
                         if !self.player_input_locked() {
-                            self.cycle_squad_selection();
+                            self.cycle_squad_selection(true);
                         }
                     }
                     // `J` (0x24) journal, `M` (0x32) menu -- two screens.
