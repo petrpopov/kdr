@@ -59679,27 +59679,28 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "показ записи гасит «непрочитано» (sub_590DB0)"
         );
 
-        // right — тема «Правительственные», первая запись СБС (свежая в теме).
-        scene.handle_screen_widget("JournalScreen", "right");
+        // ⭐ TD-J01: up — следующая ТЕМА «Правительственные», первая запись СБС
+        // (свежая в теме).
+        scene.handle_screen_widget("JournalScreen", "up");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "DatabaseSheet", "name"),
             "Служба Безопасности Системы (СБС)",
             "имя из locale2 (forces.securityservice.name), не колонка forces.txt"
         );
-        // down — следующая запись темы: crusaders (архивный порядок) — «Крестоносцы».
-        scene.handle_screen_widget("JournalScreen", "down");
+        // right — следующая ЗАПИСЬ темы: crusaders (архивный порядок) — «Крестоносцы».
+        scene.handle_screen_widget("JournalScreen", "right");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(screen_text(&scene, "DatabaseSheet", "name"), "Крестоносцы");
-        // left — назад к «Частным» (позиция записи сбрасывается на первую).
-        scene.handle_screen_widget("JournalScreen", "left");
+        // down — назад к «Частным» (позиция записи сбрасывается на первую).
+        scene.handle_screen_widget("JournalScreen", "down");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "DatabaseSheet", "name"),
             "Бар \"Красный глаз\""
         );
-        // Цикл: left перед первой темой — последняя.
-        scene.handle_screen_widget("JournalScreen", "left");
+        // Цикл: down перед первой темой — последняя.
+        scene.handle_screen_widget("JournalScreen", "down");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "DatabaseSheet", "name"),
