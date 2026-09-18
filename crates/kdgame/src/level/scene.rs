@@ -2167,6 +2167,25 @@ pub enum PickUp {
     Taken { slot: usize, cost: i32 },
 }
 
+/// ⭐ **KDR-138/баг28: пул HP торговца секции `traders` — решение порта, у оригинала
+/// величины нет.** Разбор правки:
+///
+/// * Смерть торговца в движке — ШТАТНАЯ: у реестра есть `TraderDeathStrategy`
+///   (`sub_5823E0`, выбирается фабрикой `sub_5806C0` по коду вида 1 — торговец умирает
+///   «исчезновением», без трупа), и квесты требуют убивать торговцев: `_syndicate.act`
+///   `task : dead(motty) dead(dinara)`, `_samlee.act` `samlee___5a_kill = on_kill(toru)`.
+/// * ДАННЫХ на пул у торговца нет нигде: `traders.txt` — транспонированная таблица
+///   товара (name/description/stock/`rank`, ни одной числовой характеристики), в
+///   `people.txt` торговцев нет вовсе, а контекст торговца — `TraderContext`
+///   (`sub_511C60`, ровно `0x44` байта: два имени, указатели, список наблюдателей) БЕЗ
+///   блока характеристик человека (`HumanContext` несёт его на `+76`). Человеческий
+///   дамагер `sub_584D60`, применённый к такому контексту, читал бы `+76` ЗА ГРАНИЦЕЙ
+///   аллокации — то есть оригинал определённого значения не имеет.
+/// * Порт поэтому даёт торговцу фиксированный пул `30` — середина нижнего ряда
+///   «настоящих» людей шипнутого `people.txt` (полоса 15..35, мода 30): торговца можно
+///   и ранить, и убить, что квестам и нужно. Смена величины — правка одной константы.
+pub const TRADER_HEALTH: i32 = 30;
+
 /// M5.3: one body [`load_population`] placed, reduced to what a debug overlay or a future
 /// selection feature (M5.4) needs to look it up by hex or filter it by team/section -- see
 /// [`GameScene::bodies`]'s own doc for why this exists as its own slim type instead
@@ -2922,9 +2941,11 @@ impl PopulationPlacement {
     /// исчезновение снимает её целиком, и спрашивать «а не исчезло ли оно» стало не у кого — такого
     /// тела просто нет.
     ///
-    /// `false` for a body this port tracks no health for at all (a vehicle, a trader) — that is a
-    /// DIFFERENT statement from "at zero HP" ([`Self::health`]'s own doc), and treating it as gone
-    /// would take every vehicle out of the game.
+    /// `false` for a body this port tracks no health for at all (a vehicle whose `tech.txt`
+    /// row did not resolve) — that is a DIFFERENT statement from "at zero HP"
+    /// ([`Self::health`]'s own doc), and treating it as gone would take every vehicle out of
+    /// the game. Торговец с `KDR-138`/баг28 пула больше не лишен ([`TRADER_HEALTH`]): он
+    /// «уходит» по общему правилу, как только пул опустеет — так же, как человек.
     #[must_use]
     pub fn is_gone(&self) -> bool {
         self.health.is_some_and(|health| health.is_dead())
@@ -37308,6 +37329,13 @@ fn load_population(
                 // M6.1: same section match as `sight` immediately above, off the same two tables'
                 // `health` column (`PopulationPlacement::health`'s own doc) -- a freshly placed
                 // body appears whole (`Health::full`).
+                //
+                // ⭐ KDR-138/баг28: секция `traders` больше НЕ «пула не имеет» — торговец получает
+                // [`TRADER_HEALTH`] (решение порта; величины в данных движка нет, разбор — на
+                // константе). Без пула все три пути урона отказывали торговцу молча: гейт фабрики
+                // выстрела (`fire_between`), прилёт пули (`apply_bullet_arrival`) и фильтр жертв
+                // взрыва (`detonate_grenade`) — Ctrl-огонь по торговцу не делал НИЧЕГО, граната
+                // рядом ломала мебель мимо него.
                 health: match body.section {
                     Section::People => people
                         .people
@@ -37317,7 +37345,7 @@ fn load_population(
                         .tech
                         .get(&body.person)
                         .map(|tech| health::Health::full(tech.health)),
-                    Section::Traders => None,
+                    Section::Traders => Some(health::Health::full(TRADER_HEALTH)),
                 },
                 // ⭐ KDR-9: опыт/уровень/очки/мораль — только людям, `Experience::at_spawn`
                 // повторяет `sub_511DF0` + `[ДИЗ 0x511EF3..0x511F07]` (базовые уровни
