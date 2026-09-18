@@ -4486,8 +4486,10 @@ of the image).
 
 - **the message pane is this port's own.** The original's is a widget defined in
   `Scripts/interface/*.txt` and drawn by `sub_48DB70`, with its own position, height and fade.
-  Nothing of that has been read yet, so `MESSAGE_LINES = 8`, `MESSAGE_MARGIN = 8`, white, bottom
-  left, never expiring — all port numbers, all marked as such at their definition;
+  Nothing of that has been read yet, so `MESSAGE_WINDOW_LINES = 8` (the VISIBLE window only —
+  since TD-L04 the `messages` model itself keeps the whole accumulated history),
+  `MESSAGE_MARGIN = 8`, white, bottom left, never expiring — all port numbers, all marked as such
+  at their definition;
 - **word wrap and word spacing.** `sub_4B9F50` draws a paragraph that is ALREADY laid out (lines of
   28 bytes, words of 12) and puts a `0x20` between words itself. Who builds that layout is the
   widget engine, unread. `Font::layout_line` does one line and no wrapping;
@@ -7198,9 +7200,10 @@ writes_target_name`, `level::banners`). Здесь только то, что о�
 (шов `SoundBridge::play_flat_cue` готов, ключа не хватает). Разведка:
 `docs/audit/2026-09-05-kdr81-journal-message-pane.md` §2, §5.
 
-Вторая половина — уже объявленная порт-сторона `messages` (`MESSAGE_LINES = 8`, без
-прокрутки `message_scroll`): у оригинала textbox хранит всю ленту и листается стрелками
-(`mw_scroll_up/down`). Записи `addrec` (заголовок/текст квеста) в ленту НЕ выводятся — как и в
+Вторая половина — порт-сторона `messages` (с TD-L04, KDR-147 волна 5, модель хранит ВСЮ
+накопленную ленту; видимое окно — `MESSAGE_WINDOW_LINES = 8`, прокрутки `message_scroll` в
+порте нет): у оригинала textbox хранит всю ленту и листается стрелками (`mw_scroll_up/down`).
+Записи `addrec` (заголовок/текст квеста) в ленту НЕ выводятся — как и в
 оригинале; их читает экран журнала по `J` (KDR-82).
 
 ## KDR-100 (2026-09-06) — модели лежащих предметов: случайные значения и z посадки расходятся бросок в бросок

@@ -1506,9 +1506,11 @@ pub struct GameScene {
     say_screen_before: crate::logic::screens::GameScreenState,
     /// M8.3: ≙ the original's message pane -- the lines `sub_56E350` posts, newest last.
     ///
-    /// The original's pane fades entries out on a timer this port has not read; here they are kept
-    /// to the last [`MESSAGE_LINES`] and never expire, which is the smaller invention of the two
-    /// (a made-up timeout would be a made-up NUMBER; a fixed window is visibly a port decision).
+    /// ⭐ TD-L04 (KDR-147, волна 5): ACCUMULATIVE, like the original's textbox storage —
+    /// its scroll returns early lines, so nothing is ever drained here. [`MESSAGE_WINDOW_LINES`]
+    /// bounds only what [`Self::hud_state`] shows, never this model. (The original's pane fades
+    /// entries out on a timer this port has not read; a made-up timeout would have been a
+    /// made-up NUMBER, so the port never carried one.)
     messages: Vec<String>,
     /// ⭐ **KDR-81** ≙ `dword_710F20`: this form's SNAPSHOT of the diary change counter
     /// ([`crate::logic::pol::runtime::PolRuntime::journal_stamp`], ≙ `dword_710F24`). Taken the
@@ -3716,11 +3718,14 @@ const CHEAT_HP: i32 = 999;
 /// «на ход» — до ближайшего начала хода стороны.
 const CHEAT_MP: i32 = 999;
 
-/// M8.3: how many message lines the pane keeps. **This port's own number** -- the original's pane
+/// M8.3, ⭐ TD-L04 (KDR-147, волна 5): how many message lines the pane SHOWS — the VISIBLE
+/// window [`Self::hud_state`] feeds the HUD textbox. NOT the model's limit: `GameScene::messages`
+/// keeps the whole accumulated history (the original's textbox stores every line and scrolls;
+/// `sub_56E350` appends and nothing drains). **This port's own number** -- the original's pane
 /// is a widget with its own height and its own fade, both of which live in
 /// `Scripts/interface/*.txt` and have not been read. Eight lines is what fits inside
 /// `MessageWindow.txt`'s own `message_box` (`270,240,595,470`) at `smallest`'s line height.
-const MESSAGE_LINES: usize = 8;
+const MESSAGE_WINDOW_LINES: usize = 8;
 
 /// ⭐ **KDR-81**: how often the level form polls the diary for changes, in seconds. ≙
 /// `GameFormImp+85`, written by the form's own constructor as `1051931443` = `0x3EB33333` =
@@ -9205,12 +9210,24 @@ impl GameScene {
             || self.active_shot.is_some()
     }
 
-    /// M8.3 ≙ `sub_56E350`: post a line to the message pane.
+    /// M8.3 ≙ `sub_56E350`: post a GAME-EVENT line to the message pane.
     ///
     /// The original's pane is a widget; this port's is [`Self::messages`] drawn by the text
     /// overlay. Every line still goes to the log as well, because the log is what the headless
     /// tests and the live-run transcripts read, and because a caller that loses its font must not
     /// lose its diagnostics with it.
+    ///
+    /// ⭐ TD-L01 (KDR-147, волна 5): only game events belong here — a `str_res` string or a line
+    /// assembled over an original template (`sub_5230E0` + `sub_492000` feed `sub_56E350`).
+    /// Technical diagnostics (resource paths, table load failures, debug camera/item state) have
+    /// no live sender into the original's pane; they go through [`Self::tech_note`] and stay on
+    /// stderr only.
+    ///
+    /// ⭐ TD-L04 (KDR-147, волна 5): the pane's history is ACCUMULATIVE — `sub_56E350` appends to
+    /// the original textbox's own storage and its scroll brings early lines back, so this model
+    /// keeps every line and nothing is drained. [`MESSAGE_WINDOW_LINES`] now bounds only the
+    /// VISIBLE window ([`Self::hud_state`]), not the model; the old `drain` past 8 lines was a
+    /// port invention the audit struck down.
     ///
     /// ⚠️ What the original does with the second argument of `sub_56E350` (`0` for the ordinary
     /// lines, `1` for `open_fail`) is UNRESOLVED -- a colour, a chime or a priority. The port
@@ -9219,8 +9236,17 @@ impl GameScene {
         let line = line.into();
         eprintln!("kdr level {}: {line}", self.level_name);
         self.messages.push(line);
-        let excess = self.messages.len().saturating_sub(MESSAGE_LINES);
-        self.messages.drain(..excess);
+    }
+
+    /// ⭐ TD-L01 (KDR-147, волна 5): technical diagnostics — stderr ONLY, never the pane.
+    ///
+    /// The mirror of [`Self::post_message`] for the lines no live sender feeds into the
+    /// original's message pane (`sub_56E350`): resource/table load failures
+    /// (`InventorySlots.txt`, `traders.txt`), debug state (`вид из глаз: …`,
+    /// `активный предмет: …`, cursor item paths), port stubs. The log keeps them — headless
+    /// tests and live-run transcripts read it — the player's feed does not.
+    fn tech_note(&self, line: impl Into<String>) {
+        eprintln!("kdr level {}: {}", self.level_name, line.into());
     }
 
     /// ⭐ F5 — the `B` key's own branch at `0x56A59D` of
@@ -9604,7 +9630,8 @@ impl GameScene {
         // ⚠️ [ВЫВОД ПОРТА] **The message is an addition of this port.** `sub_56EFF0` posts nothing;
         // the original shows the new active item by REDRAWING `weapon_icon`/`ammo_desc`
         // (`sub_466B30` out of `WeaponSelector::visit`), which this port's panel now does too
-        // ([`Self::hud_state`]). The line stays as a second, readable channel for the same fact.
+        // ([`Self::hud_state`]). ⭐ TD-L01: the redraw is the game channel, so this debug line
+        // stays on STDERR only ([`Self::tech_note`]) — no live sender feeds it into the pane.
         //
         // ✅ 2026-08-14: it no longer lies. The shot (`Self::fire_between` →
         // `GameScene::body_weapon`), the reload and the fire-mode cycle all read the same
@@ -9616,7 +9643,7 @@ impl GameScene {
             .active_item_slot(index, carried::class::ANY)
             .and_then(|slot| self.body(index).inventory.slot(slot))
             .map_or_else(|| "—".to_owned(), |item| self.item_label(item));
-        self.post_message(format!("активный предмет: {name}"));
+        self.tech_note(format!("активный предмет: {name}"));
         true
     }
 
@@ -10541,7 +10568,8 @@ impl GameScene {
         }
         match crate::logic::slots::SlotTable::load(&self.assets, "InventorySlots") {
             Ok(table) => self.inventory_slot_table = Some(table),
-            Err(error) => self.post_message(format!("InventorySlots.txt не загрузился: {error}")),
+            // ⭐ TD-L01: отказ загрузки ресурса — диагностика, в ленту не идёт.
+            Err(error) => self.tech_note(format!("InventorySlots.txt не загрузился: {error}")),
         }
     }
 
@@ -10691,7 +10719,8 @@ impl GameScene {
         }
         match crate::logic::slots::SlotTable::load(&self.assets, "TradeSlots") {
             Ok(table) => self.trade_slot_table = Some(table),
-            Err(error) => self.post_message(format!("TradeSlots.txt не загрузился: {error}")),
+            // ⭐ TD-L01: отказ загрузки ресурса — диагностика, в ленту не идёт.
+            Err(error) => self.tech_note(format!("TradeSlots.txt не загрузился: {error}")),
         }
     }
 
@@ -10705,7 +10734,8 @@ impl GameScene {
         }
         match crate::logic::trade::TraderTable::load(&self.assets) {
             Ok(table) => self.trader_table = Some(table),
-            Err(error) => self.post_message(format!("traders.txt не загрузился: {error}")),
+            // ⭐ TD-L01: отказ загрузки ресурса — диагностика, в ленту не идёт.
+            Err(error) => self.tech_note(format!("traders.txt не загрузился: {error}")),
         }
     }
 
@@ -11614,13 +11644,19 @@ impl GameScene {
             })
         });
 
+        // ⭐ TD-L04 (KDR-147, волна 5): the model ([`Self::messages`]) keeps the WHOLE history;
+        // the visible window is the last [`MESSAGE_WINDOW_LINES`] of it. The port draws the
+        // textbox in one piece and its scroll is a stub ([`HudAction::ScrollMessagesUp`]'s arm),
+        // so feeding it everything would push the newest lines below the visible box rather than
+        // bring early ones back.
+        let window_start = self.messages.len().saturating_sub(MESSAGE_WINDOW_LINES);
         HudState {
             selected,
             monitors,
             in_combat: self.combat_mode,
             roofs_hidden: self.floor_visibility == FloorVisibility::GroundOnly,
             visibility_shown: self.visibility_zones_sticky,
-            messages: self.messages.clone(),
+            messages: self.messages[window_start..].to_vec(),
         }
     }
 
@@ -12114,7 +12150,8 @@ impl GameScene {
                 let Some(view) =
                     OptionsScreenView::open(&self.assets, OptionsMode::InGame, &config)
                 else {
-                    self.post_message("экран настроек не загружен".to_owned());
+                    // ⭐ TD-L01: диагностика загрузчика ресурса — только stderr.
+                    self.tech_note("экран настроек не загружен");
                     return;
                 };
                 view
@@ -13235,7 +13272,9 @@ impl GameScene {
             if widget == "unload" {
                 let out = self.unload_selected_weapon();
                 if let Some(unload) = out {
-                    self.post_message(format!(
+                    // ⭐ TD-L01: «разряжено: … на курсоре» — порт-прибавка; у оригинала
+                    // разрядка молчит, отправителя в ленту у неё нет. Только stderr.
+                    self.tech_note(format!(
                         "разряжено: {} x{} на курсоре",
                         unload.ammo, unload.rounds
                     ));
@@ -13809,7 +13848,8 @@ impl GameScene {
                     Err(_full) => {
                         // The backpack cannot refuse ([`Group::insert_target`]'s own doc) -- this
                         // arm is defensive, not a reachable path.
-                        self.post_message("не влезло даже в рюкзак");
+                        // ⭐ TD-L01: защитная недостижимая ветвь — диагностика, только stderr.
+                        self.tech_note("не влезло даже в рюкзак");
                     }
                 }
             }
@@ -13910,7 +13950,9 @@ impl GameScene {
                     TakeOutcome::Took(held) => {
                         let icon = held.icon.clone();
                         self.held_item = Some(held);
-                        self.post_message(format!("на курсоре: {icon}"));
+                        // ⭐ TD-L01: «на курсоре: {icon}» показывает ПУТЬ К РЕСУРСУ — порт-прибавка,
+                        // живого отправителя в ленту у оригинала нет. Диагностика, только stderr.
+                        self.tech_note(format!("на курсоре: {icon}"));
                     }
                     TakeOutcome::Money(amount) => {
                         // `sub_52C360`: деньги на курсор не уходят, они зачисляются в кошелёк.
@@ -14176,7 +14218,9 @@ impl GameScene {
                     TakeOutcome::Took(held) => {
                         let icon = held.icon.clone();
                         self.held_item = Some(held);
-                        self.post_message(format!("на курсоре: {icon}"));
+                        // ⭐ TD-L01: «на курсоре: {icon}» показывает ПУТЬ К РЕСУРСУ — порт-прибавка,
+                        // живого отправителя в ленту у оригинала нет. Диагностика, только stderr.
+                        self.tech_note(format!("на курсоре: {icon}"));
                     }
                     TakeOutcome::Money(amount) => {
                         self.purse.set(self.purse.amount() + amount);
@@ -14615,7 +14659,8 @@ impl GameScene {
                 .screen_name()
                 .is_some_and(|name| self.in_game_screens.contains_key(name))
         {
-            self.post_message(format!("экран {state:?} не загружен"));
+            // ⭐ TD-L01: отказ загрузчика интерфейсного листа — диагностика, только stderr.
+            self.tech_note(format!("экран {state:?} не загружен"));
             return;
         }
         // ⭐ `open`, not `show`: the gates are the session opener's half of the job
@@ -14804,7 +14849,8 @@ impl GameScene {
             return;
         }
         let Some(index) = self.first_selected_squad_body() else {
-            self.post_message("вид из глаз: никто не выделен");
+            // ⭐ TD-L01: отладочное состояние камеры — только stderr ([`Self::tech_note`]).
+            self.tech_note("вид из глаз: никто не выделен");
             return;
         };
         let bone = self
@@ -14812,7 +14858,7 @@ impl GameScene {
             .map(|placement| placement.view_bone.clone())
             .unwrap_or_default();
         if bone.is_empty() {
-            self.post_message("вид из глаз: у этого тела нет кости view_bone");
+            self.tech_note("вид из глаз: у этого тела нет кости view_bone");
             return;
         }
         self.person_camera_return = Some(self.camera.pose());
@@ -14849,7 +14895,8 @@ impl GameScene {
                 .take()
                 .unwrap_or_else(|| self.camera.pose());
             self.camera.detach_from_person(destination);
-            self.post_message("вид из глаз: тела больше нет, камера свободна");
+            // ⭐ TD-L01: отладочное состояние камеры — только stderr ([`Self::tech_note`]).
+            self.tech_note("вид из глаз: тела больше нет, камера свободна");
             return true;
         };
         // ⛔ `character_bone_world` индексирует РИСУЕМЫЕ тела, а `attached_body` — тела сцены.
@@ -14958,10 +15005,13 @@ impl GameScene {
                 if let Some(Pick::Body { id, .. }) = self.cursor_pick {
                     let index = id as usize;
                     match self.use_medikit(index) {
+                        // ⭐ TD-L01: итог лечения в ленту несёт САМ `use_medikit` — оригинальный
+                        // `aiu_got_health` (`sub_529C10`, [`Self::announce_healing`]); эта строка —
+                        // порт-дубликат без ключа str_res, диагностика, только stderr.
                         Some(treatment) => {
-                            self.post_message(format!("лечение: +{} ОЗ", treatment.restored))
+                            self.tech_note(format!("лечение: +{} ОЗ", treatment.restored))
                         }
-                        None => self.post_message("лечить нечем"),
+                        None => self.tech_note("лечить нечем"),
                     }
                 }
             }
@@ -14983,7 +15033,9 @@ impl GameScene {
             CursorManager::Swap => {
                 // `sub_569320`. Two bodies exchange hexes. Needs a two-body move this port's
                 // single `ActiveMovement` cannot express.
-                self.post_message("обмен местами ещё не подключён");
+                // ⭐ TD-L01: «ещё не подключён» — состояние сборки порта, а не игровое событие;
+                // только stderr ([`Self::tech_note`]).
+                self.tech_note("обмен местами ещё не подключён");
             }
             CursorManager::Landing => {
                 // ⭐ KDR-144 ≙ `sub_569020`: сидящий в машине выделенный боец кликает «выйти
@@ -47320,13 +47372,19 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
         assert_eq!(scene.body(body).fast_access_slot, Some(24));
 
-        // ...and the walk is visible to the player: every step names what it landed on.
+        // ...and the walk is visible to the player: the panel's `weapon_icon`/`ammo_desc`
+        // redraw is the game channel (`sub_466B30` out of `WeaponSelector::visit`), which
+        // [`Self::hud_state`] carries.
+        // ⚠️ TD-L01 (KDR-147, волна 5): прежняя строка «активный предмет: …» была порт-прибавкой
+        // (`sub_56EFF0` не печатает ничего) и ушла из ленты в stderr ([`Self::tech_note`]) —
+        // тест обновлён на это поведение: лента строку больше НЕ содержит.
         assert!(
-            scene
+            !scene
                 .messages
-                .last()
-                .is_some_and(|line| line.starts_with("активный предмет: ")),
-            "a moved cursor must say what it is now pointing at, got {:?}",
+                .iter()
+                .any(|line| line.starts_with("активный предмет: ")),
+            "«активный предмет: …» — техническая диагностика, в ленту не попадает (TD-L01), \
+             got {:?}",
             scene.messages.last()
         );
     }
@@ -60941,12 +60999,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             crate::logic::cursor_manager::CursorManager::Use,
             "Use-курсор над трупом -- с ЛЮБОГО расстояния (sub_561280 гейтит клик, не курсор)"
         );
+        // ⚠️ TD-L02 (волна 5): смерти теперь доходят до ленты (`lgc_death`), а прокачка хода
+        // на china_town приносит посторонние смерти («Штурмовик: Смерть.»). Смысл проверки —
+        // «клик НЕ открывает полку немедленно, ничего не пишет о ней», поэтому сравниваем
+        // ОКНО ленты после клика, а не пустоту всей накопленной истории.
+        let messages_before_click = scene.debug_messages().len();
         scene.debug_tactical_click();
 
         assert!(
-            scene.debug_messages().is_empty(),
+            scene.debug_messages()[messages_before_click..].is_empty(),
             "в момент клика полка не открывается: {:?}",
-            scene.debug_messages()
+            &scene.debug_messages()[messages_before_click..]
         );
         let (actor, goal) = scene
             .debug_pending_corpse_use()
