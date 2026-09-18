@@ -220,6 +220,10 @@ pub struct TaskNode {
     /// ⭐ TD-Q05a: построен ли объект УСЛОВИЕМ (`completed(...)` над выражением), а не
     /// полем `task :` квеста — критерий тот же, владелец другой.
     pub(super) condition_owned: bool,
+    /// ⭐ TD-Q05b: список наблюдаемых тел EliminateTask (`62C070+60`). Пуст и не тронут
+    /// у всех прочих видов; «никогда никого не добавляли» ≠ «всех убрали» — счётчик
+    /// живёт самим списком, и 1→0 происходит только из непустого.
+    pub(super) watched: Vec<String>,
 }
 
 impl TaskNode {
@@ -237,6 +241,7 @@ impl TaskNode {
             // а не полем `task :` квеста. Критерий тот же, владелец другой: квест их не
             // включает (рождаются включёнными) и в их счёт cobertura покрытия полей не входит.
             condition_owned: false,
+            watched: Vec::new(),
         }
     }
 
@@ -287,9 +292,9 @@ impl Registry {
         &self.task_nodes
     }
 
-    /// Can this criterion ever complete on its own? `false` for `stub` (by design) and for
-    /// the two the port deliberately leaves standing still: [`TaskKind::Eliminate`]
-    /// (until TD-Q05b wires its TaskDatabase signals) and [`TaskKind::Unmapped`].
+    /// Can this criterion ever complete on its own? `false` for `stub` (by design) and
+    /// for [`TaskKind::Unmapped`]. ⭐ TD-Q05b: `eliminate` движим событиями спавна/
+    /// деструкции через мост TD-F03.
     #[must_use]
     pub fn task_is_driven(&self, id: TaskNodeId) -> bool {
         matches!(
@@ -297,6 +302,7 @@ impl Registry {
             TaskKind::Talk { .. }
                 | TaskKind::Dead { .. }
                 | TaskKind::Kill { .. }
+                | TaskKind::Eliminate { .. }
                 | TaskKind::Bring { .. }
                 | TaskKind::List(_)
         )
@@ -823,28 +829,112 @@ impl Registry {
         }
     }
 
-    /// ⭐ Seam: an `eliminate(faction, level)` criterion was met. Nothing calls it yet — the
-    /// original answers it from a `TaskDatabase` the port has not reconstructed.
-    pub fn task_eliminate_done(&mut self, faction: &str, level: &str) {
-        let ids: Vec<TaskNodeId> = self
-            .task_nodes
+    // -- ⭐ TD-Q05b: EliminateTask как событийный автомат (62C070) --------------------------
+    // Словарь TaskDatabase (TD-F03), НЕ entity-шина: спавн неп-player-тела группы на
+    // уровне добавляет наблюдаемого, деструкция снимает; смена уровня включает/
+    // выключает задачу. on_dead идёт ДРУГИМ путём и сюда не приходит.
+
+    /// `62CBF0`/`62CED0`: задача eliminate живёт только на своём уровне.
+    pub fn eliminate_level(&mut self, level: &str) {
+        let nodes: Vec<TaskNodeId> = self.eliminate_nodes();
+        for id in nodes {
+            let matches = match &self.task_nodes[id.index()].kind {
+                TaskKind::Eliminate { level: want, .. } => want.eq_ignore_ascii_case(level),
+                _ => false,
+            };
+            self.task_set_enabled(id, matches);
+        }
+    }
+
+    /// Спавн-событие тела `sys_name` группы `group` (не сторона игрока — фильтр на
+    /// вызывающем, `62CEA0`). Добавляет наблюдаемого; возврат 0→1 после Completed
+    /// снова открывает задачу (респавн), публикация — при enabled.
+    pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
+        let nodes: Vec<TaskNodeId> = self.eliminate_nodes();
+        for id in nodes {
+            let (matches, known) = {
+                let node = &self.task_nodes[id.index()];
+                let matches = match &node.kind {
+                    TaskKind::Eliminate { faction, .. } => faction.eq_ignore_ascii_case(group),
+                    _ => false,
+                };
+                (matches, node.watched.iter().any(|name| name == sys_name))
+            };
+            if !matches || known {
+                continue;
+            }
+            let reopened = {
+                let node = &mut self.task_nodes[id.index()];
+                node.watched.push(sys_name.to_owned());
+                if node.internal == TaskState::Completed {
+                    node.internal = TaskState::NotCompleted;
+                    true
+                } else {
+                    false
+                }
+            };
+            if reopened {
+                let published = {
+                    let node = &mut self.task_nodes[id.index()];
+                    if node.enabled && node.published != TaskState::NotCompleted {
+                        node.published = TaskState::NotCompleted;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if published {
+                    self.task_notify(id, TaskState::NotCompleted);
+                }
+            }
+        }
+    }
+
+    /// Деструкция-событие (14): снять наблюдаемого. `62CC60`: переход 1→0 из
+    /// непустого списка завершает задачу; факт пишется и при выключенной (enabled
+    /// гейтит публикацию). Пустой список — нет (никого не добавляли ≠ убили всех).
+    pub fn eliminate_destroy(&mut self, sys_name: &str) {
+        let nodes: Vec<TaskNodeId> = self.eliminate_nodes();
+        for id in nodes {
+            let removed = {
+                let node = &mut self.task_nodes[id.index()];
+                let before = node.watched.len();
+                node.watched.retain(|name| name != sys_name);
+                before != node.watched.len()
+            };
+            if !removed {
+                continue;
+            }
+            let completed = {
+                let node = &self.task_nodes[id.index()];
+                node.watched.is_empty() && node.internal == TaskState::NotCompleted
+            };
+            if completed {
+                let published = {
+                    let node = &mut self.task_nodes[id.index()];
+                    node.internal = TaskState::Completed;
+                    if node.enabled && node.published != TaskState::Completed {
+                        node.published = TaskState::Completed;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if published {
+                    self.task_notify(id, TaskState::Completed);
+                }
+            }
+        }
+    }
+
+    /// Все eliminate-узлы реестра — и поля `task :`, и объекты-условия (TD-Q05a).
+    fn eliminate_nodes(&self) -> Vec<TaskNodeId> {
+        self.task_nodes
             .iter()
             .enumerate()
-            .filter(|(_, node)| match &node.kind {
-                TaskKind::Eliminate {
-                    faction: want_faction,
-                    level: want_level,
-                } => {
-                    want_faction.eq_ignore_ascii_case(faction)
-                        && want_level.eq_ignore_ascii_case(level)
-                }
-                _ => false,
-            })
+            .filter(|(_, node)| matches!(node.kind, TaskKind::Eliminate { .. }))
             .map(|(index, _)| TaskNodeId(index as u32))
-            .collect();
-        for id in ids {
-            self.task_mark_completed(id);
-        }
+            .collect()
     }
 }
 

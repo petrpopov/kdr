@@ -19024,6 +19024,26 @@ impl GameScene {
         crate::logic::pol::runtime::with(&self.assets, |campaign| {
             campaign.enter_level(&level, phase, &heroes);
         });
+        // ⭐ TD-Q05b (мост TD-F03): спавн-событие расстановки — каждое живое тело
+        // НЕигрока со своей группой (`subteam`, `554120`-эквивалент) наблюдается всеми
+        // eliminate-задачами этой группы. Сторона игрока отфильтрована (`62CEA0`:
+        /// player не добавляется никогда).
+        let spawns: Vec<(String, String)> = self
+            .bodies()
+            .filter(|(_, placement)| {
+                !placement.subteam.trim().is_empty()
+                    && !placement.subteam.eq_ignore_ascii_case("none")
+                    && placement.team != crate::logic::squad::PLAYER_TEAM
+            })
+            .map(|(_, placement)| (placement.sys_name.clone(), placement.subteam.clone()))
+            .collect();
+        if !spawns.is_empty() {
+            crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                for (name, group) in spawns {
+                    campaign.eliminate_spawn(&name, &group);
+                }
+            });
+        }
     }
 
     /// ⭐ A5: one frame of the campaign's act scheduler. ≙ `sub_5C27D0`, which the original's own
@@ -26981,6 +27001,16 @@ impl GameScene {
         // кампания узнавала о смерти после раздевания тела. Сторож «ровно один раз» тот же самый,
         // что у раздевания ниже (`corpse.is_none()`), и снят он ДО блока, потому что блок его и
         // взводит.
+        if let Some(name) = self
+            .try_body(index)
+            .map(|placement| placement.sys_name.clone())
+        {
+            // ⭐ TD-Q05b (мост TD-F03): деструкция сущности — сигнал 14 словаря
+            // TaskDatabase, отдельный от on_dead. Снимает наблюдаемого у eliminate.
+            crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                campaign.eliminate_destroy(&name);
+            });
+        }
         if self
             .try_body(index)
             .is_some_and(|placement| placement.corpse.is_none())

@@ -370,6 +370,17 @@ impl PolRuntime {
         self.news.mark_shown(index);
     }
 
+    /// ⭐ TD-Q05b (мост TD-F03): спавн тела группы на текущем уровне — добавить
+    /// наблюдаемого в каждый eliminate. Вызывает сцена при входе и спавнах.
+    pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
+        self.registry.eliminate_spawn(sys_name, group);
+    }
+
+    /// ⭐ TD-Q05b (мост TD-F03): деструкция сущности (не on_dead — другой словарь!).
+    pub fn eliminate_destroy(&mut self, sys_name: &str) {
+        self.registry.eliminate_destroy(sys_name);
+    }
+
     /// ⭐ TD-J03 test seam: завести новость в пул тем же путём, что акт `add_news`
     /// (таблица + локаль — те же поля данных кампании).
     #[doc(hidden)]
@@ -442,6 +453,8 @@ impl PolRuntime {
         self.registry.set_context(level, phase);
         self.level = Some(level.to_ascii_lowercase());
         self.pump();
+        // ⭐ TD-Q05b ≙ `62CBF0/62CED0`: eliminate-задачи живут только на своём уровне.
+        self.registry.eliminate_level(level);
     }
 
     /// The squad is leaving `level` for `destination`. ≙ `ONLEAVELEVEL_SIGNAL`, the bus's `kind=11`.
