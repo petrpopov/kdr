@@ -334,6 +334,20 @@ impl SoundSchemes {
         parse_cue(self.cell(scheme, event)?, key)
     }
 
+    /// ⭐ **KDR-147 (TD-A02): ПРИОРИТЕТ строки** — колонка `Priority` таблицы
+    /// `Scripts/species/sounds.txt` (вторая колонка шапки; значение общее для всех схем).
+    ///
+    /// Так же его достаёт оригинал: `sub_447440` спрашивает у разобранной таблицы пару
+    /// `("Priority", имя строки)` и кладёт `atoi` в `запись+0x40` банка — то место, с которым
+    /// `sub_444510` сравнивает новую реплику. Разбор идёт СНИЗУ с данными, поэтому здесь нет
+    /// ни одной зашитой цифры. Строки без числа (и пустая колонка) — `0`, как даёт `atoi`.
+    #[must_use]
+    pub fn priority(&self, event: &str) -> i32 {
+        self.cell("priority", event)
+            .and_then(|cell| cell.trim().parse::<i32>().ok())
+            .unwrap_or(0)
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.schemes.len()
@@ -388,6 +402,36 @@ pub const EVENT_GOT_AUTOCANNON: &str = "got autocannon";
 pub const EVENT_GOT_SHOTGUN: &str = "got shotgun";
 /// См. [`EVENT_GOT_ROCKET_LAUNCHER`]; запись `32`, ключ банка `32`.
 pub const EVENT_GOT_ENERGY_GUN: &str = "got energy gun";
+
+/// ⭐ **KDR-147**: имена прочих строк таблицы `Scripts/species/sounds.txt`, которые переводит
+/// `sub_583800`/соседние обработчики. Имя строки — запись `+0x00` статической таблицы
+/// `0x683E68`, прочитана из образа побайтово; приоритеты этих строк — колонка `Priority` той
+/// же таблицы звуков ([`SoundSchemes::priority`]).
+pub const EVENT_LUCKY_STRIKE: &str = "lucky strike";
+/// «По мне попали тяжело» — код `39` шлёт `sub_584D60` ЖЕРТВЕ, когда выстрел пришёлся в
+/// голову (`v41 == 1`; коды зон `sub_537790`: 1=голова, 2=корпус, 3=руки, 4=ноги).
+pub const EVENT_CRITICAL_HURT: &str = "critical hurt";
+/// «Принял приказ идти» — хвост `sub_56BB00` `[ДИЗ 0x56BC96: sub_518BA0(0x28)]`.
+pub const EVENT_MOVE_COMMAND: &str = "move command";
+/// «Меня выбрали» — код `41`, отправитель Selector (`sub_56B0E0`).
+pub const EVENT_SELECTION: &str = "selection";
+/// «Принял приказ атаковать» — код `42`, отправитель AttackCursorMgr (`sub_56BD50`).
+pub const EVENT_ATTACK_COMMAND: &str = "attack command";
+/// «Открыть не удалось» — код `48` (`sub_546540(21) = 26`).
+pub const EVENT_OPEN_FAILED: &str = "open failed";
+/// «Открыть удалось» — код `49` (`sub_546540(20) = 25`); порядок ключей у пары
+/// open failed/succeed ОБРАТНЫЙ порядку строк.
+pub const EVENT_OPEN_SUCCEED: &str = "open succeed";
+/// «Водителя нет» — код `51`, отправитель тот же `sub_56BB00`, что и у приказа идти:
+/// клик по машине без водителя (`gf_no_driver`) `[ДИЗ 0x56BC72: push 0x33]`.
+pub const EVENT_CAR_DRIVE_FAILED: &str = "car drive failed";
+/// «Новый уровень» — код `50`, отправители `sub_514190`/`sub_518D40` (опыт за навык).
+pub const EVENT_LEVELUP: &str = "levelup";
+/// «Кидаю плазменную гранату» — код `52`, отправитель `sub_5BE6C0` (`sub_546540(28) = 33`).
+pub const EVENT_USING_PLASMA_GRENADE: &str = "using plasma grenade";
+/// «Нет линии огня» — код `19`; отправитель `sub_5B9760` собирает рядом сообщение из
+/// `str_res["no_lof"]`, что и подтверждает семантику.
+pub const EVENT_NO_LINE_OF_FIRE: &str = "no line of fire";
 
 /// Одна ветка `sub_5805B0`: «бит не взведён И калибр равен константе → взвести бит и сказать».
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -448,6 +492,209 @@ pub fn weapon_voice(caliber: f32) -> Option<WeaponVoice> {
     Some(voice)
 }
 
+/// ⭐ **KDR-147 (TD-A01): одна реплика банка персонажа** — строка таблицы
+/// `Scripts/species/sounds.txt` с её подключом и флагом «плоская».
+///
+/// Поля — три читаемых байта записи статической таблицы событий `0x683E68` (шаг `0x48`,
+/// прочитана из образа `kdgame.exe` побайтово, `docs/audit/recon-recruit-phrases.md` §2.4):
+/// `row` — имя записи `+0x00` (оно же имя строки таблицы звуков), `subkey` — подключ `+0x1E`,
+/// `flat` — байт `+0x45`: `1` — реплика звучит ПЛОСКО (группа [`GROUP_CHARACTER_2D`],
+/// `sub_448890`), `0` — позиционно из точки тела ([`GROUP_CHARACTER`], `sub_448930`).
+/// Развилка снята с `sub_445AD0`: `cmp byte [edi+4], 0; je 0x448930`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VoiceLine {
+    /// Имя строки `sounds.txt` (запись `+0x00` таблицы `0x683E68`).
+    pub row: &'static str,
+    /// Подключ (запись `+0x1E`); пустой — клетка читается от начала.
+    pub subkey: &'static str,
+    /// Байт `+0x45` записи: плоская (`character2d`) или позиционная (`character`).
+    pub flat: bool,
+}
+
+const fn two_d(row: &'static str) -> VoiceLine {
+    VoiceLine {
+        row,
+        subkey: "",
+        flat: true,
+    }
+}
+
+const fn three_d(row: &'static str) -> VoiceLine {
+    VoiceLine {
+        row,
+        subkey: "",
+        flat: false,
+    }
+}
+
+/// ⭐ **KDR-147: перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка** — весь `switch`
+/// `sub_583800` (`0x583800`), по ветке на код.
+///
+/// Аргументы не выдуманы: каждая пара `(код → N)` снята с вызова
+/// `sub_547660(сущность, N)` в своей ветке декомпиляции, а N → ключ банка — с таблицы
+/// `sub_546540`; имена строк и подключи — из самого образа (таблица `0x683E68`, дамп
+/// побайтово: `sub_583800` → `sub_546540` → ключ банка `+0x40` записи → строка `+0x00`).
+///
+/// ⛔ **Эта таблица опровергает раскладку `docs/audit/2026-08-24-registry-06-observer-bus.md`
+/// §2.1/§2.2.** Список индексов там построен на сквозной нумерации строк и НЕ знает про
+/// пропуск ключей `3`/`4` (две жёсткие записи «termoscanner», которые `sub_447440` вставляет
+/// хвостом с приоритетом 100). Отсюда в старом списке «27 open failed, 28 open succeed,
+/// 33 got shotgun, 36 saw termoplasma»; в образе же ключи такие: `open succeed = 25`,
+/// `open failed = 26`, `car drive failed = 27`, `levelup = 28`, `using plasma grenade = 33`,
+/// `no line of fire = 36`. Проверка вторым независимым фактом: отправитель кода `19`
+/// (`sub_5B9760`) собирает сообщение из `str_res["no_lof"]` — то есть код `19` ведёт к строке
+/// `no line of fire` (ключ 36), а НЕ к «saw termoplasma exlosion» (ключ 34), как было записано.
+///
+/// `None` — ветки в `sub_583800` нет (коды вне шестнадцати подписок) или ветка НЕ реплика:
+/// код `36` играет ЗВУК САМОГО ОРУЖИЯ (`sub_516AF0` → `SndPlayerImp`, `sub_558100`) мимо
+/// банка персонажа, поэтому реплики у него нет.
+#[must_use]
+pub fn event_voice(code: u16) -> Option<VoiceLine> {
+    let voice = match code {
+        // case 19: только при стороне игрока (гейт в самом sub_583800 — `sub_516670 == 4`).
+        19 => two_d(EVENT_NO_LINE_OF_FIRE),
+        // case 36: звук оружия предмета — НЕ реплика банка, `None`.
+        38 => two_d(EVENT_LUCKY_STRIKE),
+        // case 39: у critical hurt байт +0x45 = 0 — реплика ПОЗИЦИОННАЯ, в отличие от соседей.
+        39 => three_d(EVENT_CRITICAL_HURT),
+        40 => two_d(EVENT_MOVE_COMMAND),
+        41 => two_d(EVENT_SELECTION),
+        42 => two_d(EVENT_ATTACK_COMMAND),
+        44 => VoiceLine {
+            row: EVENT_TEAMMATE,
+            subkey: TEAMMATE_DISMISS,
+            flat: true,
+        },
+        45 => VoiceLine {
+            row: EVENT_TEAMMATE,
+            subkey: TEAMMATE_LEAVE,
+            flat: true,
+        },
+        46 => VoiceLine {
+            row: EVENT_TEAMMATE,
+            subkey: TEAMMATE_COME,
+            flat: true,
+        },
+        47 => VoiceLine {
+            row: EVENT_TEAMMATE,
+            subkey: TEAMMATE_NEW,
+            flat: true,
+        },
+        48 => two_d(EVENT_OPEN_FAILED),
+        49 => two_d(EVENT_OPEN_SUCCEED),
+        50 => two_d(EVENT_LEVELUP),
+        51 => two_d(EVENT_CAR_DRIVE_FAILED),
+        52 => two_d(EVENT_USING_PLASMA_GRENADE),
+        _ => return None,
+    };
+    Some(voice)
+}
+
+/// ⭐ **KDR-147 (TD-A01): честная ЗАГЛУШКА — остальные записи банка `0x683E68`.**
+///
+/// Это ВСЕ строки таблицы звуков, у которых в порте НЕТ отправителя, — с тем, КТО шлёт их
+/// у оригинала, чтобы будущая проводка шла к живому месту, а не выдумывала новое. Ничего из
+/// перечисленного порт не играет; задачи это не прячутся.
+///
+/// Отправители сняты с дизассемблирования и декомпиляции:
+///
+/// * `sub_448B40` (`0x448B40`) — драйвер СОСТОЯНИЯ ТЕЛА: зовёт `sub_444510` СЫРЫМИ ключами
+///   по битам состояния (`this+86`): бит `1` → ключ `2` (ленивка), бит `8` → `3` и бит
+///   `0x100` → `4` (шаг/бег — зацикленные termoscanner-записи, старт/стоп парой
+///   `0x8000|3`/`0x8000|4`), бит `4` → `5` (`hurt`), бит `0x80` → `8` (`death`),
+///   бит `0x20` → `35` (`using plasma grenade`, стоп `0x8000|35`). Смерть из этого списка
+///   порт играет ([`EVENT_DEATH`] через `GameScene::play_voice`), остальные — нет: у порта
+///   нет драйвера, играющего реплику ПО БИТУ состояния.
+/// * `sub_583240` (`0x583240`) — ключ `29`/`34` «saw termoplasma exlosion»: свой стреляет по
+///   термоплазме. `sub_5832E0` (`0x5832E0`) — ключи `19`/`18` → банки `24`/`23`
+///   «enemy died»: чужак, в которого стреляет свой, погиб. `sub_5833B0` (`0x5833B0`) —
+///   ключ `10` → банк `15` «under fire»: по своему бьют. `sub_583B20` (`0x583B20`) — ключ
+///   `9` → банк `14` «critical miss»: три промаха подряд. `sub_583BF0` (`0x583BF0`) — ключ
+///   `4` → банк `9` «enemy sighted» и ключ `5` → банк `10` «pretty girl» (цель женского
+///   пола). Все пять — наблюдатели ShootSndPlayer'а; у порта нет ни одного.
+/// * Строка `random sound` (ключи `0`/`1`) — в эту таблицу НЕ входит ни один `switch`:
+///   случайная болтовня живёт на периодическом таймере (после `=` там ИНТЕРВАЛ — у `player`
+///   `600`, не процент), и его обработчик не найден (`recon-recruit-phrases.md`,
+///   `UNRESOLVED` №3). Плюс запись `2d:` помечена байтом `+0x3C = 1`, а `sub_445AD0`
+///   отказывается играть запись с ненулевым `+0` — «random sound 2d» у оригинала не звучит
+///   ВООБЩЕ. Оба факта запрещают подавать эту строку в общий процентный проигрыватель.
+/// * Ключи `3`/`4` (termoscanner) и `37` — жёсткие записи `sub_447440` («termoscanner=100%»,
+///   приоритет 100) и ветка «мимо банка» (`sub_444510`: ключи `3`/`4`/`35`/`37` играются
+///   СРАЗУ, без приоритета и без попадания в слот текущей). Ключ `37` кроме того — цель
+///   СТОП-вызова `0x8000|37` (`32805`), которым `sub_583630` гасит «no line of fire» при
+///   смене предмета на не-оружие.
+pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 14] = [
+    // (строка, подключ, плоская, ключ банка, отправитель оригинала)
+    ("lazy", "", false, 2, "sub_448B40 бит 1 (покой)"),
+    (
+        "hurt",
+        "",
+        false,
+        5,
+        "sub_448B40 бит 4 (состояние «ранен»); НЕ код 39!",
+    ),
+    ("enemy sighted", "", true, 9, "sub_583BF0, ключ 4"),
+    (
+        "pretty girl",
+        "",
+        true,
+        10,
+        "sub_583BF0, ключ 5 (цель женщина)",
+    ),
+    (
+        "critical miss",
+        "",
+        true,
+        14,
+        "sub_583B20, ключ 9 (три промаха подряд)",
+    ),
+    (
+        "under fire",
+        "",
+        true,
+        15,
+        "sub_5833B0, ключ 10 (бьют по своему)",
+    ),
+    (
+        "treatment",
+        "low:",
+        true,
+        16,
+        "лечат (обработчик лечения, не читан)",
+    ),
+    ("treatment", "med:", true, 17, "лечат"),
+    ("treatment", "high:", true, 18, "лечат"),
+    ("enemy died", "2d:", true, 23, "sub_5832E0, ключ 18"),
+    (
+        "enemy died",
+        "3d:",
+        false,
+        23,
+        "sub_5832E0 — плоской ветки не играет",
+    ),
+    (
+        "saw termoplasma exlosion",
+        "",
+        true,
+        34,
+        "sub_583240, ключ 29",
+    ),
+    (
+        "random sound",
+        "2d:",
+        true,
+        0,
+        "периодический болтун; запись +0x3C=1 — не звучит вовсе",
+    ),
+    (
+        "random sound",
+        "3d:",
+        false,
+        1,
+        "периодический болтун; после `=` ИНТЕРВАЛ (player 600)",
+    ),
+];
+
 /// The playable side of `Muffle::ISound` for the game layer.
 ///
 /// The original throws the `IEmitter` away as soon as it has called `play()` (`sub_558870`
@@ -482,13 +729,33 @@ pub struct SoundBridge {
     /// Последние [`VOICE_LOG_LIMIT`] реплик банка, В ПОРЯДКЕ ЗАПУСКА — диагностический шов.
     ///
     /// Сюда попадает и очередь отряда ([`SoundBridge::pump_voice_queue`]), и плоские реплики,
-    /// звучащие сразу ([`SoundBridge::play_flat_cue`]): у них общий кубик и общий банк, а на
-    /// машине без звука ни то, ни другое иначе не наблюдается.
+    /// звучащие сразу ([`SoundBridge::play_flat_cue`]), и приоритетные реплики тела
+    /// ([`SoundBridge::play_body_cue`]): у них общий кубик и общий банк, а на машине без звука
+    /// ни то, ни другое иначе не наблюдается.
     ///
     /// Заведён потому, что проверить порядок иначе нечем: очередь опустошается за несколько кадров,
     /// а слушать её обязан владелец, и просить его считать «сколько из пяти отозвалось» — не
     /// проверка. Список ограничен по длине, поэтому в живой игре не растёт.
     voice_log: Vec<String>,
+    /// ⭐ **KDR-147 (TD-A02) ≙ поле `+0x1C` банка (`*(this+7)` декомпиляции): что у этой схемы
+    /// звучит ПРЯМО СЕЙЧАС.** Ключ — имя схемы в нижнем регистре: у оригинала банк один на схему
+    /// (глобальный массив банков по номеру схемы, `sub_547660` берёт его по `*(this+1)`
+    /// наблюдателя), поэтому «текущая реплика» общая для всех тел одной схемы, а не personal.
+    ///
+    /// Слот живёт по закону `sub_444510` + `sub_44A820`: заполняется только той репликой,
+    /// что РЕАЛЬНО заиграла (`sub_445BA0`), гасится при перебивании более важной
+    /// (`sub_449F70`) и очищается насосом, когда голос доиграл. Без звуковой системы реплика
+    /// считается «доигравшей мгновенно» — тот же договор, что у очереди отряда ниже.
+    currents: std::collections::BTreeMap<String, CurrentVoice>,
+}
+
+/// Слот «что звучит сейчас» одного банка — запись оригинала `+0x20` байтами наружу.
+struct CurrentVoice {
+    /// Имя образца, ушедшее в микшер, и его приоритет (`запись+0x40` банка).
+    variant: String,
+    priority: i32,
+    /// Живой голос, если звуковую систему удалось поднять; `None` — доиграла мгновенно.
+    voice: Option<muffle::Emitter>,
 }
 
 /// Длина диагностического хвоста [`SoundBridge::voice_log`]. Шести хватает на полный отряд
@@ -520,6 +787,7 @@ impl Default for SoundBridge {
             queue: std::collections::VecDeque::new(),
             current: None,
             voice_log: Vec::new(),
+            currents: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -537,23 +805,6 @@ impl SoundBridge {
         emitter.play();
         self.active.push(emitter);
         true
-    }
-
-    /// Plays one character-voice cue at a body: rolls the cell's percentage, picks one of its
-    /// names, and emits it in the 3-D [`GROUP_CHARACTER`] group.
-    ///
-    /// A cue with `percent == 0` never plays — the shipped file writes a number on every cell it
-    /// means, and a missing one is not "always".
-    ///
-    /// ⭐ **2026-08-21: кубик тут ТОТ ЖЕ, что у реплик отряда** — [`Self::roll_cue`], то есть пара
-    /// бросков `sub_445AD0` из общего потока `rand()`. Раньше здесь стоял свой `Lehmer` с
-    /// собственным зерном `SOUND_SEED`; это была выдумка порта, записанная в `KNOWN_DIVERGENCES.md`
-    /// как долг, и оба места на самом деле — один и тот же конец `sub_444510`.
-    pub fn play_cue(&mut self, cue: &SoundCue, position: [f32; 3]) -> bool {
-        let Some(variant) = self.roll_cue(cue) else {
-            return false;
-        };
-        self.emit_at(GROUP_CHARACTER, &variant, position)
     }
 
     /// ⭐ Событие строки `teammate`: бросить кубик и, если он лёг, поставить реплику В ОЧЕРЕДЬ.
@@ -598,37 +849,100 @@ impl SoundBridge {
         cue.path(index)
     }
 
-    /// ⭐ Событие банка с ПЛОСКОЙ репликой (`+0x45 == 1` в записи таблицы `0x683E68`): бросить
-    /// кубик и сыграть сразу, без очереди и без позиции — [`GROUP_CHARACTER_2D`].
+    /// ⭐ **KDR-147 (TD-A02) ≙ общая ветка `sub_444510` — реплика банка С ПРИОРИТЕТОМ.**
     ///
-    /// Так звучат четыре фразы «взял оружие» ([`weapon_voice`]). Очередь им не положена: в
-    /// `sub_444510` ветка `deque` отведена ровно четырём событиям отряда (`19`…`22`), а эти
-    /// уходят в общую.
+    /// Порядок решения — оригинальный, до последнего сравнения:
     ///
-    /// ⚠️ Чего здесь НЕТ: проверки приоритета. Оригинал в общей ветке сравнивает `Priority`
-    /// новой реплики с той, что звучит у тела сейчас (`sub_444510`: `*(this+7)` против
-    /// `*(cue+64)`), и молчит, если текущая важнее. У порта «текущей реплики тела» не существует
-    /// вовсе — это касается и `death`, и `hurt`, то есть дыра не этой задачи. Записано в
-    /// `oracle/KNOWN_DIVERGENCES.md`.
-    pub fn play_flat_cue(&mut self, cue: &SoundCue) -> bool {
+    /// 1. **приоритетный гейт ДО кубика** — `sub_444510`: играть только если текущей нет
+    ///    (`*(this+7) == 0`) или приоритет текущей СТРОГО меньше нового
+    ///    (`*(текущая+64) < *(новая+64)`). Равный НЕ перебивает, а проигравшая заявка жребия
+    ///   НЕ ТРАТИТ — у оригинала `sub_445AD0` стоит внутри ветки, и лишний бросок сдвинул бы
+    ///   общую последовательность `rand()`;
+    /// 2. кубик ([`Self::roll_cue`], два броска `sub_445AD0`);
+    /// 3. запуск и — только если образец РЕАЛЬНО заиграл (`sub_445BA0` спрашивает у эмиттера
+    ///    «играет ли») — перебивание текущей (`sub_449F70` гасит её голос) и запись новой в
+    ///    слот `*(this+7)`.
+    ///
+    /// ⚠️ **Двоякий смысл «не заиграло».** Если звуковая система вообще не поднята (тест,
+    /// безголовая машина), реплика считается «доигравшей мгновенно» — слот переезжает, и
+    /// арбитраж наблюдаем без устройства; тот же договор, что у насоса очереди
+    /// ([`Self::pump_voice_queue`]). Если же система ЕСТЬ, а образец не заиграл (нет файла,
+    /// группа не резолвится) — это `sub_445BA0 == 0`: текущая реплика продолжает звучать и
+    /// остаётся в слоте, новая не запоминается.
+    ///
+    /// `flat` выбирает группу байтом `+0x45` записи: плоская — [`GROUP_CHARACTER_2D`]
+    /// (`sub_448890`), позиционная — [`GROUP_CHARACTER`] с позицией тела (`sub_448930`).
+    /// Возвращает, заиграла ли реплика.
+    pub fn play_body_cue(
+        &mut self,
+        scheme: &str,
+        cue: &SoundCue,
+        priority: i32,
+        position: [f32; 3],
+        flat: bool,
+    ) -> bool {
+        let bank = scheme.to_ascii_lowercase();
+        // (1) гейт приоритета — до всякого жребия, сравнение строгое, как у оригинала.
+        if let Some(current) = self.currents.get(&bank) {
+            if current.priority >= priority {
+                return false;
+            }
+        }
+        // (2) кубик.
         let Some(variant) = self.roll_cue(cue) else {
             return false;
         };
+        // (3) запуск.
+        let group = if flat {
+            GROUP_CHARACTER_2D
+        } else {
+            GROUP_CHARACTER
+        };
+        let mut voice = None;
         let started = match muffle::Sound::with(|sound| {
-            sound.create_emitter_variant(GROUP_CHARACTER_2D, &variant)
+            sound.create_emitter_variant(group, &variant)
         }) {
             Some(Some(mut emitter)) => {
+                if !flat {
+                    emitter.set_position(muffle::Vec3::new(position[0], position[1], position[2]));
+                }
                 emitter.play();
-                self.active.push(emitter);
+                voice = Some(emitter);
                 true
             }
             _ => false,
         };
+        if !started && muffle::Sound::is_initialized() {
+            return false;
+        }
+        // Перебить текущую — `sub_449F70` гасит голос прежней записи.
+        if let Some(mut old) = self.currents.remove(&bank) {
+            if let Some(emitter) = old.voice.as_mut() {
+                emitter.stop();
+            }
+        }
         if self.voice_log.len() == VOICE_LOG_LIMIT {
             self.voice_log.remove(0);
         }
-        self.voice_log.push(variant);
-        started
+        self.voice_log.push(variant.clone());
+        self.currents.insert(
+            bank,
+            CurrentVoice {
+                variant,
+                priority,
+                voice,
+            },
+        );
+        true
+    }
+
+    /// Слот «что звучит сейчас» у схемы — тот самый `*(this+7)` банка. Диагностика и тестовый
+    /// шов: `(образец, приоритет)`.
+    #[must_use]
+    pub fn voice_current(&self, scheme: &str) -> Option<(&str, i32)> {
+        self.currents
+            .get(&scheme.to_ascii_lowercase())
+            .map(|voice| (voice.variant.as_str(), voice.priority))
     }
 
     /// ≙ насос `sub_44A6A0`: если очередь не пуста и предыдущая реплика доиграла — начать
@@ -644,7 +958,17 @@ impl SoundBridge {
     /// [`EVENT_TEAMMATE`]. [ДАН] У всех четырёх записей `teammate` там `1`; для сравнения у
     /// `death` — `0`, а у пары `random sound` — `1` у `2d:` и `0` у `3d:`, ровно как и написано
     /// в их подключах.
+    ///
+    /// ⭐ **KDR-147**: заодно голова `sub_44A820` — покадровая расчистка слотов «что звучит
+    /// сейчас»: реплика, чей голос перестал играть (или мгновенно доигравшая без звуковой
+    /// системы), освобождает банк, и следующая реплика любого приоритета снова может звучать.
     pub fn pump_voice_queue(&mut self) {
+        self.currents.retain(|_, current| {
+            current
+                .voice
+                .as_ref()
+                .is_some_and(muffle::Emitter::is_playing)
+        });
         if self
             .current
             .as_ref()
@@ -898,6 +1222,78 @@ mod tests {
         assert_eq!(parse_cue("a=40", "").unwrap().percent, 40);
         // No number at all reads as 0, not as "always".
         assert_eq!(parse_cue("a=%", "").unwrap().percent, 0);
+    }
+
+    /// ⭐ KDR-147: таблица `event_voice` — ровно тот `switch`, что в `sub_583800`, и ровно те
+    /// строки/подключи/флаг «плоская», что прочитаны из образа (таблица `0x683E68`, шаг `0x48`).
+    /// Ошибка здесь перепутала бы реплики местами, поэтому приколота построчно.
+    #[test]
+    fn event_voice_matches_the_switch_and_the_pe_table() {
+        // (код, строка, подключ, плоская) — аргументы sub_547660 → sub_546540 → банк.
+        let expected: [(u16, &str, &str, bool); 15] = [
+            (19, EVENT_NO_LINE_OF_FIRE, "", true),
+            (38, EVENT_LUCKY_STRIKE, "", true),
+            (39, EVENT_CRITICAL_HURT, "", false),
+            (40, EVENT_MOVE_COMMAND, "", true),
+            (41, EVENT_SELECTION, "", true),
+            (42, EVENT_ATTACK_COMMAND, "", true),
+            (44, EVENT_TEAMMATE, TEAMMATE_DISMISS, true),
+            (45, EVENT_TEAMMATE, TEAMMATE_LEAVE, true),
+            (46, EVENT_TEAMMATE, TEAMMATE_COME, true),
+            (47, EVENT_TEAMMATE, TEAMMATE_NEW, true),
+            (48, EVENT_OPEN_FAILED, "", true),
+            (49, EVENT_OPEN_SUCCEED, "", true),
+            (50, EVENT_LEVELUP, "", true),
+            (51, EVENT_CAR_DRIVE_FAILED, "", true),
+            (52, EVENT_USING_PLASMA_GRENADE, "", true),
+        ];
+        for (code, row, subkey, flat) in expected {
+            let line = event_voice(code).unwrap_or_else(|| panic!("код {code} потерялся"));
+            assert_eq!(line.row, row, "код {code}");
+            assert_eq!(line.subkey, subkey, "код {code}");
+            assert_eq!(line.flat, flat, "код {code}");
+        }
+        // Код 36 — звук оружия предмета, НЕ реплика; код 43 — подписки нет; вне списка — тоже.
+        assert_eq!(event_voice(36), None);
+        assert_eq!(event_voice(43), None);
+        assert_eq!(event_voice(0), None);
+    }
+
+    /// Шипнутая таблица: приоритеты колонки `Priority` — те самые, с которыми `sub_444510`
+    /// сравнивает заявки. Значения снимаются данными, а не зашиваются.
+    #[test]
+    fn the_shipped_priority_column_feeds_the_arbitration() {
+        let Some(root) = std::env::var_os("KDR_GAME_DIR") else {
+            return;
+        };
+        let path = std::path::Path::new(&root)
+            .join("Data_unpacked/kdr_scripts/Scripts/species/sounds.txt");
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
+        let text: String = bytes.iter().map(|&b| b as char).collect();
+        let schemes = SoundSchemes::parse(&text);
+        assert_eq!(schemes.priority(EVENT_DEATH), 100);
+        assert_eq!(schemes.priority(EVENT_CRITICAL_HURT), 90);
+        assert_eq!(schemes.priority(EVENT_HURT), 50);
+        assert_eq!(schemes.priority(EVENT_TEAMMATE), 40);
+        assert_eq!(schemes.priority(EVENT_GOT_SHOTGUN), 30);
+        assert_eq!(schemes.priority(EVENT_LUCKY_STRIKE), 10);
+        assert_eq!(schemes.priority(EVENT_LEVELUP), 10);
+        assert_eq!(schemes.priority(EVENT_MOVE_COMMAND), 5);
+        assert_eq!(schemes.priority(EVENT_NO_LINE_OF_FIRE), 5);
+        // Строка, которой в колонке нет, — ноль, как даёт atoi пустой клетки.
+        assert_eq!(schemes.priority("no such row"), 0);
+        // Каждая строка ЗАГЛУШКИ тоже существует в шипнутой таблице — заглушка не выдумана.
+        // (Колонка Priority есть у КАЖДОЙ строки, так что проверка идёт по ней: у части схем
+        // клетка строки пуста и через неё строку не достать.)
+        for (row, subkey, _flat, _bank, _sender) in UNWIRED_VOICE_LINES {
+            assert!(
+                schemes.cell("priority", row).is_some(),
+                "строки {row} нет в шипнутой таблице"
+            );
+            let _ = subkey;
+        }
     }
 
     /// Четыре ветки `sub_5805B0` и их биты. Значения калибров берутся ИЗ ШИПНУТОЙ ТАБЛИЦЫ той же

@@ -6545,6 +6545,16 @@ impl GameScene {
         self.sound.voice_log()
     }
 
+    /// ⭐ **KDR-147 (TD-A02)** test seam: что у схемы звучит ПРЯМО СЕЙЧАС по слоту арбитража
+    /// `sub_444510` (`(образец, приоритет)`), либо `None` — банк свободен. Так проверяется
+    /// перебивание без слуха и без микшера: на безголовой машине реплика «доигрывает мгновенно»,
+    /// и слот живёт до ближайшего насоса кадра.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_voice_current(&self, scheme: &str) -> Option<(&str, i32)> {
+        self.sound.voice_current(scheme)
+    }
+
     /// ⭐ `R5.6` тестовый шов: на каком слоте стоит пятёрка обхода хода ПРЯМО СЕЙЧАС
     /// ([`Self::player_turn_walk`]), либо `None` — обход исчерпан.
     ///
@@ -15194,6 +15204,13 @@ impl GameScene {
                 // живёт «нет водителя» — до самого хода и не отменяя его.
                 self.warn_if_the_move_order_has_no_driver();
                 self.start_move_to_cursor();
+                // ⭐ KDR-147 (TD-A01): хвост `sub_56BB00` `[ДИЗ 0x56BC96:
+                // sub_518BA0(this+5, 0x28, 0)]` — код `40` «принял приказ идти» ВЫДЕЛЕННОЙ
+                // сущности, безусловно и ПОСЛЕ наполнения менеджера (даже если путь
+                // не построился — оригинал шлёт его в самом хвосте, без оглядки).
+                if let Some(selected) = self.selected {
+                    self.dispatch_entity_event(selected, EntityEvent::from_raw(40), EventArg::None);
+                }
             }
             // The remaining five resolve correctly and have nothing to run yet. Each is a named
             // gap rather than a silent one, and each names what it waits for:
@@ -22426,6 +22443,22 @@ impl GameScene {
             );
         }
         if bullet.hit {
+            // ⭐ KDR-147 (TD-A01): ветка `v41 == 1` дамагера `sub_584D60` — выстрел пришёлся
+            // В ГОЛОВУ (коды зон `sub_537790`: 1=голова, 2=корпус, 3=руки, 4=ноги; порт та же
+            // нумерация — `hit_zone::zone_code`). Жертве уходит код `39` «critical hurt»
+            // (`[ПСК 0x584D60: sub_518BA0(a2, 0x27, 0)]`), стрелявшему — код `38` «lucky
+            // strike» с жертвой в грузе (`[0x584D6E: sub_518BA0(shooter, 0x26, &victim)]`),
+            // гейт враждебности цели стоит в самом обработчике
+            // ([`Self::human_sound_strategy`], как у оригинала). Обе рассылки — ДО стратегии
+            // смерти: у оригинала ветка `39`/`38` стоит раньше хвоста с `sub_518BC0`.
+            if bullet.zone == Some(damage::HitZone::Head) {
+                self.dispatch_entity_event(target_index, EntityEvent::from_raw(39), EventArg::None);
+                self.dispatch_entity_event(
+                    shooter,
+                    EntityEvent::from_raw(38),
+                    EventArg::Target { body: target_index },
+                );
+            }
             // ⭐ KDR-35 (решение владельца 2026-09-09): попадание БОЛЬШЕ не паникует тело.
             // Прежняя дверь «Блок F-b» (roll_panic по попаданию) снята — оригинал оценивает
             // панику ТОЛЬКО в начале хода узла (`sub_5AD060` из `AiSide::panic_gate`).
@@ -26205,13 +26238,19 @@ impl GameScene {
             .play(&self.effect_table, system, from, to, clock);
     }
 
-    /// Plays one row of a body's `Scripts/species/sounds.txt` scheme at that body.
+    /// Plays one row of a body's `Scripts/species/sounds.txt` scheme at that body — through the
+    /// PRIORITY arbitration of `sub_444510` ([`sound::SoundBridge::play_body_cue`], KDR-147).
     ///
     /// The scheme is looked up by the body's `sys_name`. **вывод:** `sub_448F40` keys the table by
     /// its column headers and `sub_447440` takes a scheme name as its argument, but the call that
     /// supplies that argument was not read; `sys_name` is the link because 97 of the 112 column
     /// headers are `people.txt` `sys_name` values verbatim. A body whose `sys_name` names no
     /// column simply has no voice, which is also what the original does with a miss.
+    ///
+    /// The sole caller is the death path ([`sound::EVENT_DEATH`], bank key `8`): строка `death`
+    /// в образе помечена `+0x45 = 0`, то есть реплика ПОЗИЦИОННАЯ (`sub_448930`, группа
+    /// `character`), — поэтому `flat == false` литералом. Приоритет берётся колонкой
+    /// `Priority` (у `death` — `100`), и смерть МОЖЕТ перебить текущую реплику, но не наоборот.
     fn play_voice(&mut self, body: usize, event: &str) {
         let Some((scheme, position)) = self
             .try_body(body)
@@ -26222,7 +26261,9 @@ impl GameScene {
         let Some(cue) = self.sound_schemes.cue(&scheme, event) else {
             return;
         };
-        self.sound.play_cue(&cue, position);
+        let priority = self.sound_schemes.priority(event);
+        self.sound
+            .play_body_cue(&scheme, &cue, priority, position, false);
     }
 
     /// ⭐ Одна из четырёх реплик о составе отряда — событие строки `teammate`
@@ -26320,7 +26361,12 @@ impl GameScene {
             let Some(cue) = self.sound_schemes.cue(&scheme, event) else {
                 continue;
             };
-            self.sound.play_flat_cue(&cue);
+            // ⭐ KDR-147: «взял оружие» ходит через ОБЩУЮ ветку приоритета `sub_444510`
+            // (ключи 29–32 — не из набора «сразу» 3/4/35/37), поэтому и здесь арбитраж:
+            // строка плоская (`+0x45 = 1`), приоритет — колонка `Priority` (у всех четырёх — 30).
+            let priority = self.sound_schemes.priority(event);
+            self.sound
+                .play_body_cue(&scheme, &cue, priority, [0.0; 3], true);
         }
     }
 
@@ -26747,25 +26793,88 @@ impl GameScene {
     /// `teammate`, и это привязано независимо `[ДИЗ 0x528BF0…0x528C65]`
     /// (`docs/audit/recon-recruit-phrases.md:96-99`).
     ///
-    /// ⛔ Веток здесь ровно четыре, хотя подписок шестнадцать: остальные двенадцать кодов порт не
-    /// шлёт ниоткуда, и заводить им реплику значило бы додумать таблицу. У самого `sub_583800`
-    /// ветка есть у всех шестнадцати (`[ПСК]`, разбор — §2.2 отчёта разведки); неполон здесь порт,
-    /// а не оригинал, и это названо вслух.
+    /// ⭐ **KDR-147 (TD-A01): ветки всех шестнадцати подписанных кодов теперь сведены к данным**
+    /// ([`sound::event_voice`] — таблица снята с веток `sub_583800` и дампа таблицы `0x683E68`
+    /// из образа), а реплика идёт через арбитраж приоритета `sub_444510`
+    /// ([`sound::SoundBridge::play_body_cue`]). Реплика играется, только если у порта есть
+    /// живой ОТПРАВИТЕЛЬ кода: `44`–`47` (смена отряда), `51` (машина без водителя), `39`/`38`
+    /// (тяжёлое ранение/удачный выстрел — [`Self::apply_bullet_arrival`]) и `40` (приказ идти —
+    /// ветка `CursorManager::Move`). Остальные коды в таблице есть, но порт их не шлёт — это
+    /// названо вслух и не скрыто за фиктивными рассылками.
     ///
-    /// ⚠️ **Груз (четвёртый аргумент) эти четыре ветки не читают.** У оригинала его читает
-    /// case 38 (`[ПСК] sub_583800`: `sub_5767A0(отношения, я, груз)` — попадание по враждебной
-    /// цели), но `38` порт не шлёт ниоткуда, и груза у его рассылок по шине сущности пока нет
-    /// вовсе. Параметр здесь стоит потому, что он есть в подписи слота 1
-    /// (`[ДИЗ 0x50F6E7: push dword ptr [ebp + 0x10]]`), а не потому, что его кто-то читает.
-    fn human_sound_strategy(&mut self, body: usize, code: EntityEvent, _arg: EventArg) {
-        let key = match code {
-            EntityEvent::TEAMMATE_DISMISS => sound::TEAMMATE_DISMISS,
-            EntityEvent::TEAMMATE_LEAVE => sound::TEAMMATE_LEAVE,
-            EntityEvent::TEAMMATE_COME => sound::TEAMMATE_COME,
-            EntityEvent::TEAMMATE_NEW => sound::TEAMMATE_NEW,
-            _ => return,
+    /// Два гейта, которые `sub_583800` держит В САМОМ обработчике, перенесены туда же, где они
+    /// прочитаны:
+    /// * `case 19` — реплика только при стороне игрока (`[ПСК] sub_583800: sub_516670(..) == 4`);
+    /// * `case 38` — реплика только если payload (цель) враждебен стрелку
+    ///   (`[ПСК] sub_583800: sub_5767A0(отношения, я, payload)` ≙ [`Self::hostile_between`]);
+    ///   у кода `38` груза нет — реплики нет, ровно как у оригинала с нулевым `a4`.
+    fn human_sound_strategy(&mut self, body: usize, code: EntityEvent, arg: EventArg) {
+        // Четыре реплики отряда — единственная ПОСЛЕДОВАТЕЛЬНАЯ очередь звука в игре:
+        // `sub_444510` для ключей 19–22 зовёт `sub_449DA0`, а не общую ветку приоритета.
+        match code {
+            EntityEvent::TEAMMATE_DISMISS => {
+                return self.play_teammate_voice(body, sound::TEAMMATE_DISMISS);
+            }
+            EntityEvent::TEAMMATE_LEAVE => {
+                return self.play_teammate_voice(body, sound::TEAMMATE_LEAVE);
+            }
+            EntityEvent::TEAMMATE_COME => {
+                return self.play_teammate_voice(body, sound::TEAMMATE_COME);
+            }
+            EntityEvent::TEAMMATE_NEW => {
+                return self.play_teammate_voice(body, sound::TEAMMATE_NEW);
+            }
+            _ => {}
+        }
+        let line = match code.raw() {
+            19 => {
+                let player_side = self.try_body(body).is_some_and(|placement| {
+                    turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                });
+                if !player_side {
+                    return;
+                }
+                sound::event_voice(19)
+            }
+            38 => {
+                let EventArg::Target { body: target } = arg else {
+                    return;
+                };
+                if !self.hostile_between(body, target) {
+                    return;
+                }
+                sound::event_voice(38)
+            }
+            raw => sound::event_voice(raw),
         };
-        self.play_teammate_voice(body, key);
+        let Some(line) = line else {
+            return;
+        };
+        self.play_bank_voice(body, line);
+    }
+
+    /// ⭐ KDR-147: одна реплика банка тела через ПРИОРИТЕТНЫЙ арбитраж `sub_444510` —
+    /// «кому», «какая строка» и «плоская ли» приходят готовыми
+    /// ([`sound::VoiceLine`], [`sound::event_voice`]); схему ищет по `sys_name` тела — тем же
+    /// путём, что и [`Self::play_voice`], и по той же причине. Приоритет берётся колонкой
+    /// `Priority` таблицы звуков ([`sound::SoundSchemes::priority`]) — тем же местом, откуда
+    /// его достаёт `sub_447440`.
+    fn play_bank_voice(&mut self, body: usize, line: sound::VoiceLine) {
+        let Some((scheme, position)) = self
+            .try_body(body)
+            .map(|placement| (placement.sys_name.clone(), placement.position))
+        else {
+            return;
+        };
+        let Some(cue) = self
+            .sound_schemes
+            .cue_with_key(&scheme, line.row, line.subkey)
+        else {
+            return;
+        };
+        let priority = self.sound_schemes.priority(line.row);
+        self.sound
+            .play_body_cue(&scheme, &cue, priority, position, line.flat);
     }
 
     /// ⭐ Наблюдатель `ObserverId::CAMPAIGN_DEATHS` — кампании сообщают о смерти ПО ШИНЕ, и в тот
