@@ -292,13 +292,18 @@ pub struct GridOverlayLayers {
 }
 
 impl GridOverlayLayers {
-    /// The four layers in [`DRAW_ORDER`]'s own SLOT order (index `i` is slot `i`), not draw order
-    /// -- the one place `SLOT_*` <-> field correspondence is written down as code. Both
+    /// The four HEX layers in [`DRAW_ORDER`]'s own SLOT order (index `i` is slot `i`), not draw
+    /// order -- the one place `SLOT_*` <-> field correspondence is written down as code. Both
     /// [`GridPass::update`] (this module) and [`super::gpu::GridMaterials::slots`] (the matching
     /// material list) go through their own version of this rather than hand-writing `[self.path,
     /// self.front, self.joint, self.land]` at each call site, which is exactly the kind of
     /// "two places agree by convention, not by construction" gap
     /// [`tests::grid_overlay_layers_slots_indices_match_the_named_slot_constants`] exists to close.
+    ///
+    /// ⭐ KDR-147/TD-H03: пятый слот ([`SLOT_CONTOUR`], `purewhite`) в это соответствие НЕ
+    /// входит — его содержимое ([`ContourStroke`]) живёт отдельным входом
+    /// ([`GridPass::update_contours`]) с собственной проверкой равенства, потому что меняется
+    /// независимо от четырёх слоёв гексов.
     fn slots(&self) -> [&Vec<[f32; 3]>; 4] {
         let mut slots = [&self.path, &self.path, &self.path, &self.path];
         slots[SLOT_PATH] = &self.path;
@@ -331,9 +336,9 @@ pub struct GridPassSetup<'a> {
     pub camera_layout: &'a wgpu::BindGroupLayout,
     pub color_format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
-    /// Indexed by slot, matching [`GridOverlayLayers::slots`]'s own order: `[path, front, joint,
-    /// land]`.
-    pub layers: [Option<GridLayerSetup<'a>>; 4],
+    /// Indexed by slot, matching [`GridOverlayLayers::slots`]'s own order for the first four:
+    /// `[path, front, joint, land]`, then [`SLOT_CONTOUR`] (`purewhite`).
+    pub layers: [Option<GridLayerSetup<'a>>; 5],
 }
 
 /// Slot indices, named for readability at call sites instead of bare `0..4`.
@@ -341,12 +346,90 @@ pub const SLOT_PATH: usize = 0;
 pub const SLOT_FRONT: usize = 1;
 pub const SLOT_JOINT: usize = 2;
 pub const SLOT_LAND: usize = 3;
+/// ⭐ KDR-147/TD-H03: пятый слот, `purewhite` — белые КОНТУРЫ зон видимости
+/// (`sub_443FA0`). Отдельный материал того же `Shaders.sys` (текстура
+/// `textures.sys/white.tga`, без `blendfunc` — непрозрачный), отдельный вход содержимого
+/// ([`ContourStroke`], не гексы), но один пасс с четырьмя слоями меток: в оригинале и
+/// метки, и конус рисуются «поверх мира» в одном тактическом поверхностном слое.
+pub const SLOT_CONTOUR: usize = 4;
 
 /// `sub_585D60`'s own per-frame draw order: `joint -> path -> land -> front`. This port draws
 /// `front` unconditionally rather than reproducing the still-unresolved `sub_5C3800` gate (see the
 /// module doc) -- a caller that wants it hidden simply hands [`GridOverlayLayers::front`] an empty
-/// list.
-pub const DRAW_ORDER: [usize; 4] = [SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT];
+/// list. The contour slot is drawn LAST: it belongs to a different producer than the four hex
+/// layers (visibility cones, not the marker driver), and no shipped frame pins its order relative
+/// to them.
+pub const DRAW_ORDER: [usize; 5] = [SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT, SLOT_CONTOUR];
+
+/// ⭐ KDR-147/TD-H03: ширина квадов контура, мировых единиц. ВЫБОР ПОРТА — примитив
+/// отрисовки `sub_496860` по корпусу не восстанавливается, а D3D-линиям ширину в
+/// мировых единицах задать нельзя; 0.1 — та же доля гекса (1.0), что и [`ZLIFT`].
+pub const CONTOUR_WIDTH: f32 = 0.1;
+
+/// Один замкнутый штрих контура (`sub_443FA0`'s 36-vertex loop): полилиния, которую
+/// [`build_contour_layer`] обводит тонкими квадами. Полилиния НЕЯВНО замкнута —
+/// отрезок из последней вершины в первую строится всегда (нулевые отрезки — вершины
+/// 17/18 и 35/0 оригинала — пропускаются).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContourStroke {
+    pub points: Vec<[f32; 3]>,
+}
+
+/// Обводит штрихи тонкими квадами: каждый отрезок полилинии (включая замыкающий) —
+/// два треугольника, перпендикуляр в плоскости XY, высота вершин берётся из самих точек
+/// (строитель контуров уже поднял их на [`ZLIFT`]). Pure CPU — тестовый шов модуля.
+///
+/// UV — тот же планарный проекция-проекция [`hex_uv`], что у гексов: `purewhite`
+/// заливает всю текстуру одним цветом, так что UV здесь просто держит формат вершины
+/// осмысленным.
+#[must_use]
+pub fn build_contour_layer(strokes: &[ContourStroke]) -> (Vec<HexVertex>, Vec<u32>) {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    build_contour_layer_into(strokes, &mut vertices, &mut indices);
+    (vertices, indices)
+}
+
+/// [`build_contour_layer`] в переиспользуемые буферы — так же, как [`build_hex_layer_into`]
+/// переиспользуется [`GridLayer::update`].
+fn build_contour_layer_into(
+    strokes: &[ContourStroke],
+    vertices: &mut Vec<HexVertex>,
+    indices: &mut Vec<u32>,
+) {
+    vertices.clear();
+    indices.clear();
+    let half_width = CONTOUR_WIDTH * 0.5;
+    for stroke in strokes {
+        for pair in 0..stroke.points.len() {
+            let start = &stroke.points[pair];
+            let end = &stroke.points[(pair + 1) % stroke.points.len()];
+            let dx = end[0] - start[0];
+            let dy = end[1] - start[1];
+            let length = (dx * dx + dy * dy).sqrt();
+            // Нулевые отрезки (дубли вершин 17/18 и 35/0 в цикле 443FA0) квада не дают.
+            if length <= f32::EPSILON {
+                continue;
+            }
+            let (normal_x, normal_y) = (-dy / length * half_width, dx / length * half_width);
+            let base = vertices.len() as u32;
+            for (offset_x, offset_y) in [(normal_x, normal_y), (-normal_x, -normal_y)] {
+                for point in [start, end] {
+                    let vertex = HexVertex {
+                        position: [point[0] + offset_x, point[1] + offset_y, point[2]],
+                        normal: [0.0, 0.0, 1.0],
+                        uv: hex_uv(
+                            [point[0] + offset_x, point[1] + offset_y, point[2]],
+                            UV_SCALE,
+                        ),
+                    };
+                    vertices.push(vertex);
+                }
+            }
+            indices.extend_from_slice(&[base, base + 1, base + 2, base + 2, base + 1, base + 3]);
+        }
+    }
+}
 
 /// One layer's whole GPU state: its own pipeline (blend state can differ per material, even though
 /// every shipped one happens to be `blendfunc blend`), texture/sampler bind group, and a
@@ -513,6 +596,28 @@ impl GridLayer {
             &mut self.scratch_indices,
             &mut self.scratch_seen,
         );
+        self.upload_scratch(device, queue);
+    }
+
+    /// ⭐ KDR-147/TD-H03: то же для слота контуров — [`build_contour_layer_into`] вместо
+    /// [`build_hex_layer_into`], буферы растут по той же схеме.
+    fn update_strokes(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        strokes: &[ContourStroke],
+    ) {
+        build_contour_layer_into(
+            strokes,
+            &mut self.scratch_vertices,
+            &mut self.scratch_indices,
+        );
+        self.upload_scratch(device, queue);
+    }
+
+    /// Заливает уже собранные scratch-буферы в GPU-буферы, сперва вырастив их, когда новое
+    /// содержимое не влезает. Общий хвост обоих входов (`update`/`update_strokes`).
+    fn upload_scratch(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.scratch_vertices.len() > self.vertex_capacity {
             self.vertex_capacity = self.scratch_vertices.len();
             self.vertex = Some(device.create_buffer(&wgpu::BufferDescriptor {
@@ -582,15 +687,18 @@ impl GridLayer {
     }
 }
 
-/// The whole tactical hex overlay for one level: up to four [`GridLayer`]s, one per slot whose
-/// material resolved.
+/// The whole tactical hex overlay for one level: up to four hex [`GridLayer`]s plus the
+/// `purewhite` contour layer (KDR-147/TD-H03), one per slot whose material resolved.
 pub struct GridPass {
-    layers: [Option<GridLayer>; 4],
+    layers: [Option<GridLayer>; 5],
     /// The last [`GridOverlayLayers`] actually uploaded, so a caller pushing the SAME content two
     /// frames running (the common case once `crate::level::scene::GameScene` caches its own
     /// overlay, module doc) costs one `PartialEq` comparison instead of four
     /// hash-table-and-vertex-buffer rebuilds.
     last: Option<GridOverlayLayers>,
+    /// The same content-equality skip for the contour slot — его содержимое меняется
+    /// независимо от четырёх слоёв гексов (конусы живут/ходят/поворачивают сами по себе).
+    last_contour: Option<Vec<ContourStroke>>,
 }
 
 impl GridPass {
@@ -662,6 +770,7 @@ impl GridPass {
         Self {
             layers: built,
             last: None,
+            last_contour: None,
         }
     }
 
@@ -700,6 +809,24 @@ impl GridPass {
         }
     }
 
+    /// ⭐ KDR-147/TD-H03: заливает слот контуров (`purewhite`) из штрихов этого кадра.
+    /// Контракт тот же, что у [`Self::update`]: слот без материала — постоянный no-op,
+    /// одинаковое содержимое — no-op целиком.
+    pub fn update_contours(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        strokes: &[ContourStroke],
+    ) {
+        if self.last_contour.as_deref() == Some(strokes) {
+            return;
+        }
+        if let Some(layer) = self.layers[SLOT_CONTOUR].as_mut() {
+            layer.update_strokes(device, queue, strokes);
+        }
+        self.last_contour = Some(strokes.to_vec());
+    }
+
     /// Hexes currently drawn per slot (`[path, front, joint, land]` -- [`GridOverlayLayers::slots`]'s
     /// own order), `0` for a slot whose material never resolved. Diagnostic and test seam, the
     /// same role [`super::shadow_pass::ShadowPass::len`]/[`super::particle_pass::ParticlePass::len`]
@@ -707,10 +834,20 @@ impl GridPass {
     #[must_use]
     pub fn stats(&self) -> [usize; 4] {
         let mut stats = [0usize; 4];
-        for (slot, layer) in self.layers.iter().enumerate() {
+        for (slot, layer) in self.layers.iter().enumerate().take(4) {
             stats[slot] = layer.as_ref().map_or(0, GridLayer::hex_count);
         }
         stats
+    }
+
+    /// ⭐ KDR-147/TD-H03: сколько ОТРЕЗКОВ контура сейчас в слоте `purewhite` — по 2
+    /// треугольника на отрезок (`build_contour_layer`), `0` когда материал не разрешился
+    /// или конусы выключены. Диагностический шов, как [`Self::stats`].
+    #[must_use]
+    pub fn contour_segments(&self) -> usize {
+        self.layers[SLOT_CONTOUR]
+            .as_ref()
+            .map_or(0, |layer| layer.live_indices as usize / 6)
     }
 }
 
@@ -977,11 +1114,13 @@ mod tests {
     fn draw_order_puts_joint_first_and_front_last_matching_sub_585d60() {
         // Literals, deliberately NOT `[SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT]` -- the same
         // "don't derive the expectation from the thing under test" rule as
-        // `one_hex_is_six_vertices_and_the_fan_in_original_order`'s own indices.
-        assert_eq!(DRAW_ORDER, [2, 0, 3, 1]);
+        // `one_hex_is_six_vertices_and_the_fan_in_original_order`'s own indices. The fifth entry
+        // (KDR-147/TD-H03) is the CONTOUR slot, drawn last: its producer is the visibility-cone
+        // system, not the marker driver, and no shipped frame pins its order.
+        assert_eq!(DRAW_ORDER, [2, 0, 3, 1, 4]);
         assert_eq!(
-            (SLOT_PATH, SLOT_FRONT, SLOT_JOINT, SLOT_LAND),
-            (0, 1, 2, 3),
+            (SLOT_PATH, SLOT_FRONT, SLOT_JOINT, SLOT_LAND, SLOT_CONTOUR),
+            (0, 1, 2, 3, 4),
             "the named SLOT_* constants must still mean what DRAW_ORDER's own literal assumes"
         );
     }
@@ -1001,5 +1140,73 @@ mod tests {
         assert_eq!(slots[SLOT_LAND], &layers.land);
         // And, since all four are distinguishable single-element lists here, a transposition
         // between any two slots would fail at least one of the equalities above.
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Contour layer (KDR-147/TD-H03, `purewhite`)
+    // -----------------------------------------------------------------------------------------
+
+    /// Каждый отрезок полилинии (включая НЕЯВНОЕ замыкание) даёт ровно 4 вершины и
+    /// 2 треугольника; нулевые отрезки (дубли вершин в цикле 443FA0) — ни-чего.
+    #[test]
+    fn a_closed_polyline_strokes_every_segment_including_the_closing_one() {
+        // Квадрат: 4 вершины, 4 отрезка с замыканием.
+        let stroke = ContourStroke {
+            points: vec![
+                [0.0, 0.0, 0.1],
+                [1.0, 0.0, 0.1],
+                [1.0, 1.0, 0.1],
+                [0.0, 1.0, 0.1],
+            ],
+        };
+        let (vertices, indices) = build_contour_layer(&[stroke.clone()]);
+        assert_eq!(vertices.len(), 16, "4 отрезка по 4 вершины");
+        assert_eq!(indices.len(), 24, "4 отрезка по 2 треугольника");
+
+        // Один отрезок, заданный дублированной точкой: короткое замыкание не квады.
+        let degenerate = ContourStroke {
+            points: vec![[5.0, 5.0, 0.1], [5.0, 5.0, 0.1], [5.0, 5.0, 0.1]],
+        };
+        let (vertices, indices) = build_contour_layer(&[degenerate]);
+        assert!(vertices.is_empty() && indices.is_empty());
+    }
+
+    /// Квад отрезка ОБВОДИТ отрезок: центр квада лежит на отрезке, а ширина равна
+    /// [`CONTOUR_WIDTH`]. Двухточечный штрих даёт ОТРЕЗОК и его обратную пару
+    /// (замыкание) — обе нулевой длины НЕ являются, поэтому 8 вершин; настоящий контур
+    /// `sub_443FA0` такой пары не даёт: его замыкающая вершина 35 совпадает с вершиной 0
+    /// и отсекается epsilon-порогом.
+    #[test]
+    fn a_segment_quad_is_centered_on_the_segment_with_the_port_width() {
+        let stroke = ContourStroke {
+            points: vec![[0.0, 0.0, 0.1], [10.0, 0.0, 0.1]],
+        };
+        let (vertices, indices) = build_contour_layer(&[stroke]);
+        assert_eq!(vertices.len(), 8, "прямой отрезок + замыкающая пара");
+        assert_eq!(indices.len(), 12);
+        // Все вершины в полосе y ∈ [-w/2, +w/2], x ∈ [0, 10].
+        for vertex in &vertices {
+            assert!(vertex.position[0] >= -1e-6 && vertex.position[0] <= 10.0 + 1e-6);
+            assert!((vertex.position[1].abs() - CONTOUR_WIDTH * 0.5) <= 1e-6);
+            assert!((vertex.position[2] - 0.1).abs() < 1e-6, "высота из точек");
+        }
+        // И обе стороны полосы представлены (по 4 вершины на каждую).
+        let above = vertices
+            .iter()
+            .filter(|vertex| vertex.position[1] > 0.0)
+            .count();
+        assert_eq!(above, 4);
+    }
+
+    /// Реальный случай 443FA0: замыкающая вершина дублирует первую (нулевая длина) и
+    /// НЕ рисуется — 36-вершинный контур обводится 35 отрезками.
+    #[test]
+    fn the_duplicate_closing_vertex_draws_nothing() {
+        let mut points = vec![[1.0, 0.0, 0.1], [2.0, 0.0, 0.1], [1.0, 1.0, 0.1]];
+        points.push(points[0]); // вершина 35 ≙ вершина 0
+        let stroke = ContourStroke { points };
+        let (vertices, indices) = build_contour_layer(&[stroke]);
+        assert_eq!(vertices.len(), 12, "3 отрезка, замыкающий нулевой отсечён");
+        assert_eq!(indices.len(), 18);
     }
 }

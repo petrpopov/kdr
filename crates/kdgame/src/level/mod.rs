@@ -32,5 +32,6 @@ pub mod sounds;
 pub mod trace;
 pub mod ui;
 pub mod ui_pass;
+pub mod visibility_cone;
 pub mod wave;
 pub mod winding;

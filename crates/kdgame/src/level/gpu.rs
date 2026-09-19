@@ -7,8 +7,8 @@
 use super::assets::DecodedTexture;
 use super::camera::{engine_matrix3_to_glam, Camera};
 use super::grid_pass::{
-    GridLayerSetup, GridOverlayLayers, GridPass, GridPassSetup, SLOT_FRONT, SLOT_JOINT, SLOT_LAND,
-    SLOT_PATH,
+    ContourStroke, GridLayerSetup, GridOverlayLayers, GridPass, GridPassSetup, SLOT_CONTOUR,
+    SLOT_FRONT, SLOT_JOINT, SLOT_LAND, SLOT_PATH,
 };
 use super::halo::HaloInstance;
 use super::halo_pass::{HaloPass, HaloPassSetup};
@@ -413,12 +413,19 @@ pub struct GridMaterials {
     pub front: Option<GridLayerMaterial>,
     pub joint: Option<GridLayerMaterial>,
     pub land: Option<GridLayerMaterial>,
+    /// ⭐ KDR-147/TD-H03: `purewhite` (`shaders.sys/shaders.shader`, НЕ effects.shader) —
+    /// белые контуры зон видимости `sub_443FA0`. Отдельный слот того же пасса меток.
+    pub contour: Option<GridLayerMaterial>,
 }
 
 impl GridMaterials {
     #[must_use]
     fn is_empty(&self) -> bool {
-        self.path.is_none() && self.front.is_none() && self.joint.is_none() && self.land.is_none()
+        self.path.is_none()
+            && self.front.is_none()
+            && self.joint.is_none()
+            && self.land.is_none()
+            && self.contour.is_none()
     }
 
     /// The four layers in [`super::grid_pass`]'s own SLOT order (`SLOT_PATH`, `SLOT_FRONT`,
@@ -2845,6 +2852,11 @@ pub struct GpuLevel {
     /// still uploading through the real GPU handles `render`'s own [`skin_ui::scene::GpuFrame`]
     /// carries.
     pending_grid_overlay: Option<GridOverlayLayers>,
+    /// ⭐ KDR-147/TD-H03: содержимое [`Self::set_visibility_contours`], ожидающее следующего
+    /// [`Self::render`] — тот же контракт «вызывающий кладёт, `render` заливает», что у
+    /// [`Self::pending_grid_overlay`] выше. Отдельный канал, потому что конусы меняются
+    /// независимо от слоёв гексов (у тех свой кэш-ключ в сцене).
+    pending_visibility_contours: Option<Vec<ContourStroke>>,
     /// M8.4: the screen-space interface overlay -- widget pictures AND text, in one pass so their
     /// z-order is the widget tree's. Built on the first [`Self::render`], since it needs nothing
     /// but the frame's colour format. Kept beside the level's passes rather than inside
@@ -3400,11 +3412,14 @@ impl GpuLevel {
         // nothing [`GridPass::draw`] ever draws for it, the same tolerant per-layer contract every
         // other optional pass in this renderer has for the level as a whole.
         let grid_pass = (!prepared.grid_materials.is_empty()).then(|| {
-            let mut layers: [Option<GridLayerSetup<'_>>; 4] = [None, None, None, None];
+            let mut layers: [Option<GridLayerSetup<'_>>; 5] = [None, None, None, None, None];
             for (slot, (material, name)) in prepared.grid_materials.slots().into_iter().enumerate()
             {
                 layers[slot] = grid_layer_setup(material, name);
             }
+            // ⭐ KDR-147/TD-H03: пятый слот — `purewhite`, материал из shaders.shader,
+            // четырёхслойному соответствию `slots()` не принадлежит.
+            layers[SLOT_CONTOUR] = grid_layer_setup(&prepared.grid_materials.contour, "purewhite");
             GridPass::create(
                 frame.device,
                 frame.queue,
@@ -3455,6 +3470,7 @@ impl GpuLevel {
             grid_pass,
             prepared_grid_materials: Arc::clone(&prepared.grid_materials),
             pending_grid_overlay: None,
+            pending_visibility_contours: None,
             ui_pass: None,
             pending_ui: super::ui::UiFrame::default(),
             pending_curtain: false,
@@ -3863,6 +3879,13 @@ impl GpuLevel {
                 grid.update(frame.device, frame.queue, &layers);
             }
         }
+        // ⭐ KDR-147/TD-H03: тот же контракт для пятого слота — белые контуры зон
+        // видимости; содержимое меняется независимо от четырёх слоёв гексов.
+        if let Some(strokes) = self.pending_visibility_contours.take() {
+            if let Some(grid) = self.grid_pass.as_mut() {
+                grid.update_contours(frame.device, frame.queue, &strokes);
+            }
+        }
         {
             let mut pass = frame
                 .encoder
@@ -4126,6 +4149,16 @@ impl GpuLevel {
         self.pending_grid_overlay = Some(layers);
     }
 
+    /// ⭐ KDR-147/TD-H03: записывает штрихи белых контуров зон видимости (`sub_443FA0`,
+    /// материал `purewhite`), которые следующий [`Self::render`] зальёт в пятый слот пасса
+    /// тактических меток — см. [`Self::set_grid_overlay`]'s «caller sets, `render` uploads»
+    /// контракт. Пустой список (конусы выключены) — легальная константа: слот просто
+    /// перестаёт рисоваться, [`GridPass::update_contours`]'s content-equality skip делает
+    /// повторную заливку того же «пусто» бесплатной.
+    pub fn set_visibility_contours(&mut self, strokes: Vec<ContourStroke>) {
+        self.pending_visibility_contours = Some(strokes);
+    }
+
     /// M5.5b: queues a body's OWN world position/facing to override whatever
     /// [`PreparedLevel::characters`]'s load-time `position`/`facing_degrees` it was drawn with --
     /// [`Self::render`]'s NEXT call applies it (via `SkinPass::set_transform`) before that pass's
@@ -4324,6 +4357,15 @@ impl GpuLevel {
     #[must_use]
     pub fn grid_stats(&self) -> [usize; 4] {
         self.grid_pass.as_ref().map_or([0; 4], GridPass::stats)
+    }
+
+    /// ⭐ KDR-147/TD-H03: отрезки белого контура (`purewhite`), залитые последним
+    /// [`Self::render`], — диагностический шов пятого слота, как [`Self::grid_stats`].
+    #[must_use]
+    pub fn contour_stats(&self) -> usize {
+        self.grid_pass
+            .as_ref()
+            .map_or(0, GridPass::contour_segments)
     }
 
     #[must_use]

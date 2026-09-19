@@ -13,18 +13,19 @@ use super::gpu::{
     PlacedCharacterInstance, PlacedParticles, PreparedDraw, PreparedLevel, ShadowMaterial,
     StageInput, StageTextureInput,
 };
-use super::grid_pass::GridOverlayLayers;
+use super::grid_pass::{ContourStroke, GridOverlayLayers};
 use super::halo::{HaloCollection, HaloInstance};
 use super::keyanim::KeyTracks;
 use super::load_progress::{LoadStage, LogicStage};
 use super::particles::ParticleSystem;
 use super::shader::{
-    MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
+    BlendMode, MaterialState, RenderStage, ShaderDef, ShaderError, ShaderFile, StageTexture, TcGen,
 };
 use super::skin_pass::StancePools;
 use super::skybox;
 use super::sounds::LevelSounds;
 use super::trace::{LevelTrace, LevelTraceError};
+use super::visibility_cone;
 use crate::core::config::SystemConfig;
 use crate::logic::accuracy;
 use crate::logic::activity::{self, Activity};
@@ -194,6 +195,17 @@ struct PressedKeys {
     /// помнить про сброс, и потерянное отпускание (`Cmd`+`Tab`, окно поверх) иначе оставило бы
     /// подписи висеть навсегда.
     tab: bool,
+    /// ⭐ **KDR-147/TD-H03:** `L` (DIK `0x26`) УДЕРЖИВАЕТСЯ — «Зоны видимости (Заж. L)»,
+    /// hold-половина гейта конусов.
+    ///
+    /// `[ДИЗ]` `sub_56A420` пролог: `byte_70DCAE` = `0x70DC88 + 0x26` — тот же массив
+    /// УДЕРЖИВАЕМЫХ клавиш DirectInput, что и у `Tab`, и итоговый флаг слоя конусов — ИЛИ
+    /// с липким битом кнопки 9 ([`GameScene::visibility_zones_sticky`]):
+    /// `((GameForm+40) & 2) != 0 || byte_70DCAE != 0` → `sub_547CC0(0, …)` КАЖДЫЙ кадр.
+    /// Пересчёт — покадровый, поэтому в оригинале нет никакого «нажатия»: пока клавиша
+    /// в массиве, конусы рисуются. Живёт рядом с `tab` по той же причине: потерянное
+    /// отпускание не должно вешать конусы навсегда.
+    l: bool,
 }
 
 impl PressedKeys {
@@ -242,6 +254,9 @@ impl PressedKeys {
             KeyCode::PageDown => self.down = pressed,
             KeyCode::ShiftLeft | KeyCode::ShiftRight => self.shift = pressed,
             KeyCode::Tab => self.tab = pressed,
+            // ⭐ KDR-147/TD-H03: DIK 0x26 — hold-половина конусов («Зоны видимости (Заж. L)»,
+            // str_res.txt:297). Клавиша-состояние, не команда: никаких `repeat`-проверок.
+            KeyCode::KeyL => self.l = pressed,
             _ => {}
         }
     }
@@ -622,10 +637,10 @@ pub struct GameScene {
     /// `sub_547CC0(0, …)` — флаг `ParadiseWorld+617`
     /// (`docs/audit/kdr95-grid-vs-visibility-zones.md` §2–3).
     ///
-    /// ⛔ КОНУСОВ В ПОРТУ НЕТ (слот 22 `sub_443FA0` — белая дуга `sinf/cosf` материалом
-    /// `purewhite` — не перенесён): бит моделируется, но ничего не рисует; расхождение
-    /// записано в `oracle/KNOWN_DIVERGENCES.md`. От сетки тактических меток бит отделён
-    /// (KDR-95): у той ни клавиши, ни выключателя нет вообще, она рисуется всегда
+    /// ⭐ KDR-147/TD-H03: конусы перенесены — итоговый гейт читает
+    /// [`Self::visibility_zones_on`], геометрию строит [`Self::visibility_cone_contours`]
+    /// (слот 22 `sub_443FA0`, белый контур `purewhite`). От сетки тактических меток бит
+    /// отделён (KDR-95): у той ни клавиши, ни выключателя нет вообще, она рисуется всегда
     /// ([ДИЗ] `docs/audit/recon-tactical-markers.md` §3, §6).
     visibility_zones_sticky: bool,
     /// `game.mark_path` (`sub_522910` index 0) — the route of the body that is WALKING, `path_grid`.
@@ -13314,9 +13329,10 @@ impl GameScene {
             HudAction::ToggleRoof => self.toggle_roofs(),
             // ⭐ KDR-95: ≙ `sub_56B670` — переключить ЛИПКИЙ БИТ конусов (`GameForm+40` бит 2);
             // нажатое состояние кнопки 9 обновит `sync` через `HudState::visibility_shown`
-            // (оригинал передаёт тот же бит в `sub_466610(…, 9, …)`). Конусов в порту пока
-            // нет — бит ничего не рисует (поле `Self::visibility_zones_sticky`'s doc); к
-            // сетке тактических меток бит отношения не имеет: у той выключателя нет вообще.
+            // (оригинал передаёт тот же бит в `sub_466610(…, 9, …)`).
+            // ⭐ KDR-147/TD-H03: бит теперь РИСУЕТ — конусы зон видимости строит
+            // [`Self::visibility_cone_contours`] (OR с удержанием `L` там же); к сетке
+            // тактических меток бит отношения не имеет: у той выключателя нет вообще.
             HudAction::ToggleVisibility => {
                 self.visibility_zones_sticky = !self.visibility_zones_sticky;
             }
@@ -33963,6 +33979,77 @@ impl GameScene {
         true
     }
 
+    /// ⭐ **KDR-147/TD-H03 ≙ пролог `sub_56A420`:** итоговый флаг конусов — ИЛИ липкого
+    /// бита кнопки 9 ([`Self::visibility_zones_sticky`], `GameForm+40` бит 2) и удержания
+    /// `L` (`byte_70DC88[DIK 0x26]`, [`PressedKeys::l`]). Оригинал пересчитывает его
+    /// КАЖДЫЙ кадр и пишет `sub_547CC0(0, …)`; здесь то же — читатели спрашивают заново.
+    #[must_use]
+    pub fn visibility_zones_on(&self) -> bool {
+        self.visibility_zones_sticky || self.pressed.l
+    }
+
+    /// ⭐ **KDR-147/TD-H03 ≙ слот 22 сущности, `sub_443FA0` (`0x443FA0`)** — контур зоны
+    /// зрения каждого адресата, тот же вызов, что кормит рендер
+    /// ([`ContourStroke`] на GPU собирается из [`ConeContour::points`] в `render`).
+    ///
+    /// Адресат — КАЖДОЕ нарисованное тело со зрением, не только выделенный боец:
+    /// `[ДИЗ]` `sub_401950` обходит весь вектор мира и при поднятых флагах зовёт слот 22
+    /// каждой сущности; гейты внутри `sub_443FA0` reproduced так:
+    /// * «нарисована» (`+585`, разбор `recon-voice-on-weapon-and-highlight.md` §3.6) —
+    ///   [`Self::drawn_body`] есть (торговцы/несобранные скины не рисуются);
+    /// * «не труп» (`+344 != 128`, §3.7) — [`PopulationPlacement::is_gone`] ложно;
+    /// * «оба радиуса не ноль» ([ВЫВ] из тела `sub_443FA0`) —
+    ///   [`PopulationPlacement::sight`] есть, зрение нулевое/неразрешённое контура не даёт;
+    /// * «в кадре» (`+584`) НЕ моделируется: фрустумное отсечение — забота GPU-кадра, а
+    ///   не логического снимка (контуры вне кадра просто не видны).
+    ///
+    /// Геометрия — [`visibility_cone::cone_contour`]: дуга зрения через полный FOV вокруг
+    /// курса + замыкающая дуга внутреннего радиуса («замочная скважина» — граница зоны
+    /// предиката `sub_5800B0`). Радиус — ДЕЙСТВУЮЩИЙ (`A[14] + A.float[26]`): столбец
+    /// `sight_radius` плюс бонус канала Sight ([`PopulationPlacement::sight_bonus`] — в
+    /// том числе имплант зрения, писатель `sub_516CD0` через `sub_516F50`), как читает
+    /// лист персонажа; позиция/курс — живые ([`Self::entity_world_position`] и ходок),
+    /// чтобы конус ехал вместе с телом.
+    #[must_use]
+    pub fn visibility_cone_contours(&self) -> Vec<visibility_cone::ConeContour> {
+        if !self.visibility_zones_on() {
+            return Vec::new();
+        }
+        let walker = self.active_movement_transform();
+        self.body_numbers()
+            .filter_map(|index| {
+                // Гейт «нарисована»: перевод «размещение → рисуемое» знает только сцена.
+                self.drawn_body(index)?;
+                let placement = self.try_body(index)?;
+                if placement.is_gone() {
+                    return None; // гейт «не труп»
+                }
+                let (sight_radius, sight_angle) = placement.sight?;
+                let (position, facing_degrees) = match walker {
+                    Some((walking, position, facing)) if walking == index => (position, facing),
+                    _ => (placement.position, placement.facing_degrees),
+                };
+                let inner_radius = match placement.section {
+                    Section::People => vision::PERSON_INNER_RADIUS,
+                    Section::Vehicles => vision::TECH_INNER_RADIUS,
+                    // Гейт «оба радиуса не ноль» в порту всегда ложный для торговца:
+                    // у него нет зрения вовсе.
+                    Section::Traders => return None,
+                };
+                Some(visibility_cone::cone_contour(
+                    index,
+                    position,
+                    facing_degrees.to_radians(),
+                    // ДЕЙСТВУЮЩИЙ радиус: база + бонус канала (имплант, levelup-писатель
+                    // `receive_implant_bonus` пишут сюда же).
+                    sight_radius + placement.sight_bonus,
+                    inner_radius,
+                    sight_angle.to_radians(),
+                ))
+            })
+            .collect()
+    }
+
     /// ⭐ **KDR-88, порт-онли шов чтения.** Что лежит на курсоре drag&drop — имя и счётчик
     /// предмета в формате шва земли ([`Self::debug_ground_descriptions`]): разрядка обязана
     /// оставить вынутый магазин «под курсором» (спека KDR-88 §88.2).
@@ -35234,6 +35321,60 @@ fn load_grid_materials(assets: &Assets, diagnostics: &mut BTreeSet<String>) -> G
         front: resolve_grid_layer_material(assets, &shader, "front_grid", diagnostics),
         joint: resolve_grid_layer_material(assets, &shader, "joint_grid", diagnostics),
         land: resolve_grid_layer_material(assets, &shader, "land_grid", diagnostics),
+        // ⭐ KDR-147/TD-H03: пятый материал — `purewhite` конусов; живёт в ДРУГОМ
+        // engine-wide файле, поэтому читается отдельно.
+        contour: load_contour_material(assets, diagnostics),
+    }
+}
+
+/// ⭐ **KDR-147/TD-H03:** материал БЕЛОГО КОНТУРА зон видимости — `purewhite` из
+/// `shaders.sys/shaders.shader` (тот же engine-wide файл, что и тени; НЕ
+/// [`EFFECT_SHADER_PATH`], где живут четыре слоя меток — проверено по корпусу:
+/// `purewhite` объявлен строкой 1 shaders.shader и в effects.shader отсутствует).
+///
+/// Шипнутый `map` — `textures.sys/white.tga`, и это 64×64 равномерного (252,252,252)
+/// (прочитано из шипнутого `datavz.pak`), но частичная распаковка `kdr_textures` файл не
+/// носит. Поэтому промах текстуры — НЕ отказ от контуров: встроенная равномерная
+/// заливка (252,252,252) пиксель-в-пиксель совпадает с шипнутой, а промах пишется в
+/// диагностику как обычно.
+fn load_contour_material(
+    assets: &Assets,
+    diagnostics: &mut BTreeSet<String>,
+) -> Option<GridLayerMaterial> {
+    const MATERIAL_NAME: &str = "purewhite";
+    let bytes = match assets.environment_shader_bytes(SYSTEM_SHADER_PATH) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            diagnostics.insert(format!(
+                "no visibility cones: {SYSTEM_SHADER_PATH}: {error}"
+            ));
+            return None;
+        }
+    };
+    let shader = match ShaderFile::parse_bytes(&bytes) {
+        Ok(shader) => shader,
+        Err(error) => {
+            diagnostics.insert(format!(
+                "no visibility cones: {SYSTEM_SHADER_PATH}: {error}"
+            ));
+            return None;
+        }
+    };
+    let state = shader.definition(MATERIAL_NAME).map(|d| d.material_state());
+    let blend = state.map(|state| state.blend).unwrap_or(BlendMode::Opaque);
+    match resolve_grid_layer_material(assets, &shader, MATERIAL_NAME, diagnostics) {
+        Some(material) => Some(material),
+        None => {
+            diagnostics.insert(format!(
+                "purewhite: textures.sys/white.tga не разрешился из корпуса — встроенная \
+                 равномерная (252,252,252) заливка (шипнутый файл 64x64 uniform 252)"
+            ));
+            Some(GridLayerMaterial {
+                texture: DecodedTexture::new(64, 64, [252u8, 252, 252, 255].repeat(4096))
+                    .expect("фиксированный размер и длина сходятся"),
+                blend,
+            })
+        }
     }
 }
 
@@ -35259,9 +35400,11 @@ fn resolve_grid_layer_material(
 /// engine-wide content, referenced by `3DEffects.txt` rather than by level geometry.
 const EFFECT_SHADER_PATH: &str = "shaders.sys/effects.shader";
 
-/// Where `person_simple_shadow`/`person_complex_shadow` live (`level/shadow_pass.rs`'s module doc).
-/// Engine-wide content like [`EFFECT_SHADER_PATH`]/[`UNITS_SHADER_PATH`], not a per-level `.shader`.
-const SHADOW_SHADER_PATH: &str = "shaders.sys/shaders.shader";
+/// Engine-wide `shaders.sys/shaders.shader`: `person_simple_shadow`/`person_complex_shadow`
+/// (`level/shadow_pass.rs`'s module doc) и — с KDR-147/TD-H03 — `purewhite`, белые контуры
+/// зон видимости (`sub_443FA0`). Not a per-level `.shader`: the same file serves every map
+/// in the original too.
+const SYSTEM_SHADER_PATH: &str = "shaders.sys/shaders.shader";
 
 /// Resolves the `person_complex_shadow` material this port draws (`level/shadow_pass.rs`'s module
 /// doc: `system.video.shadowquality`'s shipped default of `6` selects `ComplexShadow`, and
@@ -35274,24 +35417,24 @@ fn resolve_shadow_material(
     shadow_rate: f32,
     diagnostics: &mut BTreeSet<String>,
 ) -> Option<ShadowMaterial> {
-    let bytes = match assets.environment_shader_bytes(SHADOW_SHADER_PATH) {
+    let bytes = match assets.environment_shader_bytes(SYSTEM_SHADER_PATH) {
         Ok(bytes) => bytes,
         Err(error) => {
-            diagnostics.insert(format!("no shadows: {SHADOW_SHADER_PATH}: {error}"));
+            diagnostics.insert(format!("no shadows: {SYSTEM_SHADER_PATH}: {error}"));
             return None;
         }
     };
     let shader = match ShaderFile::parse_bytes(&bytes) {
         Ok(shader) => shader,
         Err(error) => {
-            diagnostics.insert(format!("no shadows: {SHADOW_SHADER_PATH}: {error}"));
+            diagnostics.insert(format!("no shadows: {SYSTEM_SHADER_PATH}: {error}"));
             return None;
         }
     };
     const MATERIAL_NAME: &str = "person_complex_shadow";
     let Some(definition) = shader.definition(MATERIAL_NAME) else {
         diagnostics.insert(format!(
-            "no shadows: material {MATERIAL_NAME:?} missing from {SHADOW_SHADER_PATH}"
+            "no shadows: material {MATERIAL_NAME:?} missing from {SYSTEM_SHADER_PATH}"
         ));
         return None;
     };
@@ -40683,10 +40826,11 @@ impl GpuScene for GameScene {
                 //
                 // ⛔ KDR-89 привязывала к L слой меток (hold, старт «выключен») — регресс:
                 // сетка исчезала из игры, показываясь только при зажатой L (рапорт
-                // владельца). KDR-95 развязала: слои рисуются всегда, а конусов у порта
-                // пока нет (oracle/KNOWN_DIVERGENCES.md) ⇒ L не рисует НИЧЕГО. Когда
-                // придут честные конусы, сюда вернётся hold-половина бита; липкая
-                // половина (кнопка 9) уже смоделирована —
+                // владельца). KDR-95 развязала: слои рисуются всегда. ⭐ KDR-147/TD-H03:
+                // hold-половина вернулась НА КОНУСЫ — `L` защёлкивается как
+                // клавиша-состояние в [`PressedKeys::l`] ещё в прологе `on_event` (выше
+                // оверлеев, как DirectInput-массив оригинала), а не командой здесь;
+                // рисование — [`Self::visibility_cone_contours`], липкая половина —
                 // [`Self::visibility_zones_sticky`].
 
                 // ⭐ E1: пока висит реплика, четыре клавиши закрывают ЕЁ и никуда дальше не идут.
@@ -41389,6 +41533,17 @@ impl GpuScene for GameScene {
         // ⭐ KDR-100: модели лежащих предметов на этот кадр — до `&mut self.gpu` по той же
         // причине (построитель берёт `&mut self`: разрешение новых скинов грузит ресурсы).
         let (scattered_kinds, scattered_items) = self.scattered_item_frame();
+        // ⭐ KDR-147/TD-H03: белые контуры зон видимости (`sub_443FA0`) на этот кадр —
+        // снятые до `&mut self.gpu` по той же причине борроу-чекера. Пустой список, когда
+        // гейт конусов выключен (кнопка 9 отжата и `L` не держится), — легальное
+        // содержимое: слот `purewhite` перестаёт рисоваться.
+        let visibility_contours: Vec<ContourStroke> = self
+            .visibility_cone_contours()
+            .into_iter()
+            .map(|cone| ContourStroke {
+                points: cone.points,
+            })
+            .collect();
         if let Some(gpu) = &mut self.gpu {
             // Pushed only when `Self::grid_overlay_dirty` -- set by the cache-key miss above
             // and by every layer-content change, cleared here once acted on.
@@ -41412,6 +41567,12 @@ impl GpuScene for GameScene {
                 gpu.set_grid_overlay(layers);
                 self.grid_overlay_dirty = false;
             }
+            // ⭐ KDR-147/TD-H03: конусы зон видимости заливаются КАЖДЫЙ кадр — у них нет
+            // своего кэш-ключа (тела ходят и поворачивают, гейт OR-ный), дедуп лежит ниже:
+            // `GridPass::update_contours` сравнивает содержимое и пропускает повторную
+            // заливку того же. [ДИЗ] `sub_56A420` тоже пересчитывает слой конусов каждый
+            // кадр из состояния клавиши и кнопки.
+            gpu.set_visibility_contours(visibility_contours);
             // ⭐ Всё «телесное» этого кадра — из ОДНОГО места, `Self::take_character_pushes`.
             // Индексы там уже переведены в нумерацию рисуемых тел; порядок внутри каждого списка
             // тот же, каким его собрал сборщик, и его смысл описан там же.

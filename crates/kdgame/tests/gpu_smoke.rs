@@ -2150,6 +2150,7 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
             front: None,
             joint: None,
             land: None,
+            contour: None,
         })
         .unwrap();
     let camera = test_camera(&prepared.bounds);
@@ -2181,6 +2182,81 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
     // whatever was last pushed, not nothing.
     let _ = render(&device, &queue, &prepared, &camera, target, &mut gpu);
     assert_eq!(gpu.grid_stats(), [2, 0, 0, 0]);
+
+    assert!(
+        pollster::block_on(device.pop_error_scope()).is_none(),
+        "wgpu validation error"
+    );
+}
+
+/// ⭐ KDR-147/TD-H03 device gate: пятый слот пасса меток (`purewhite`, контуры зон
+/// видимости `sub_443FA0`) реально собирается, заливается через
+/// [`GpuLevel::set_visibility_contours`] + `render` и рисуется без wgpu-ошибок валидации;
+/// [`GpuLevel::contour_stats`] считает отрезки ([`ContourStroke`]). Синтетический
+/// непрозрачный материал (`purewhite` без `blendfunc`) — то же tolerant-правило, что и у
+/// гекс-теста выше.
+#[test]
+fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_errors() {
+    use kdgame::level::grid_pass::ContourStroke;
+
+    let Some((device, queue)) = test_device() else {
+        skip_no_adapter();
+        return;
+    };
+    let texture = DecodedTexture::new(2, 2, vec![255; 16]).unwrap();
+    let prepared = fixture()
+        .with_grid_materials(GridMaterials {
+            path: None,
+            front: None,
+            joint: None,
+            land: None,
+            contour: Some(GridLayerMaterial {
+                texture,
+                // `purewhite` shipped: no `blendfunc` — opaque.
+                blend: BlendMode::Opaque,
+            }),
+        })
+        .unwrap();
+    let camera = test_camera(&prepared.bounds);
+    let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+    let mut gpu = create_gpu(&device, &queue, &prepared, 64, 64, target.2);
+    assert_eq!(
+        gpu.contour_stats(),
+        0,
+        "ничего не залито — слот контуров пуст"
+    );
+
+    // Конус «замочной скважины» вокруг (0,0): дуга радиуса 5 через 120° + замыкающая
+    // дуга радиуса 1. Замкнутый 36-вершинный контур, как в sub_443FA0.
+    let mut points = Vec::new();
+    let fov = 120f32.to_radians();
+    for step in 0..=16 {
+        let angle = -fov * 0.5 + fov * (step as f32) / 16.0;
+        points.push([5.0 * angle.cos(), 5.0 * angle.sin(), 0.1]);
+    }
+    for step in 0..=16 {
+        let angle = fov * 0.5 + (std::f32::consts::TAU - fov) * (step as f32) / 16.0;
+        points.push([1.0 * angle.cos(), 1.0 * angle.sin(), 0.1]);
+    }
+    points.push(points[0]);
+    gpu.set_visibility_contours(vec![ContourStroke { points }]);
+    let _ = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    assert!(
+        gpu.contour_stats() > 0,
+        "контур залит и отрезки считаются: {}",
+        gpu.contour_stats()
+    );
+
+    // Повторный render без нового пуша — тот же кадр, контур продолжает рисоваться.
+    let _ = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    assert!(gpu.contour_stats() > 0);
+
+    // Пустой список (конусы выключены) — слот опустевает без ошибок.
+    gpu.set_visibility_contours(Vec::new());
+    let _ = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    assert_eq!(gpu.contour_stats(), 0, "конусы выключены — слот пуст");
 
     assert!(
         pollster::block_on(device.pop_error_scope()).is_none(),
