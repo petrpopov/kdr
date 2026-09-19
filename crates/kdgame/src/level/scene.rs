@@ -1724,6 +1724,17 @@ pub struct GameScene {
     /// Заполняется [`Self::open_trade_with`] и обнуляется [`Self::open_screen`] на любом ДРУГОМ
     /// экране: закрыли торговлю — партнёра больше нет.
     trade_with: Option<usize>,
+    /// ⭐ **KDR-136/баг26:** прилавок, отложенный до конца разговора. У оригинала вопрос выдачи
+    /// «Вы желаете отдать предметы?» модален ВНУТРИ обхода подписчиков `on_talk` (`sub_629330` →
+    /// `sub_550A90`), поэтому шаг 2 визитора торговца `sub_572110` — гейт `sub_5C2060` — видит
+    /// его ИСХОД: на «да» очередь уже несёт акты `on success`, и экран в этот клик не открывается
+    /// вовсе; реплика играется ДО прилавка, а не поверх него. Порт поднимает вопрос кадрами
+    /// позже ([`crate::logic::pol::runtime::PolRuntime::pump_bring_deliveries`]), поэтому визитор
+    /// ставит сюда торговца, а открывает экран кадровый насос ([`Self::pump_campaign`]) — когда
+    /// разговор доигран (очередь пуста и выдача resolved).
+    ///
+    /// Сбрасывается открытием экрана ([`Self::open_trade_with`]) и заменой новым визитором.
+    trade_pending: Option<usize>,
     /// ⭐ Блок C, ⭐ E2: цель, к которой боец ИДЁТ прямо сейчас — «подход», между кликом и
     /// разговором (а для торговца — и открытием экрана).
     ///
@@ -5462,6 +5473,7 @@ impl GameScene {
             // ⭐ Блок C: до первого клика по торговцу партнёра нет вовсе -- и это не «пустое
             // значение по умолчанию», а состояние «экран торговли открывать не с кем».
             trade_with: None,
+            trade_pending: None,
             pending_use: None,
             pending_hack: None,
             pending_shipment: None,
@@ -16038,6 +16050,25 @@ impl GameScene {
             self.post_str_res("gf_cant_trade");
             return;
         }
+        // ⭐ **KDR-136/баг26.** Предсказание исхода вопроса выдачи: у оригинала он модален внутри
+        // обхода `on_talk`, и шаг 2 (`sub_5C2060`) уже видит его в очереди — на «да» прилавок в
+        // этот клик не открывается вовсе, реплика успеха играется ДО торговли. Порт спросит
+        // кадрами позже, поэтому здесь исход неизвестен — гейт спрашивает предсказание
+        // ([`crate::logic::pol::runtime::PolRuntime::bring_claim_will_ask`]) и откладывает экран
+        // до конца разговора вместо немедленного открытия.
+        let will_ask = crate::logic::pol::runtime::with(&assets, |campaign| {
+            use crate::logic::pol::world::ScriptWorld as _;
+            campaign.bring_claim_will_ask(&mut |item| self.squad_carries(item))
+        });
+        if will_ask {
+            eprintln!(
+                "kdr level {}: TradeScreen отложен до конца разговора -- bring-заявка этого \
+                 разговора задаст вопрос (KDR-136/баг26, шаг 2 sub_572110)",
+                self.level_name
+            );
+            self.trade_pending = Some(pending.target);
+            return;
+        }
         self.open_trade_with(pending.target);
     }
 
@@ -16049,6 +16080,8 @@ impl GameScene {
     /// на первом кадре наполняет `TradeScreen` через [`Self::trade_partner`].
     fn open_trade_with(&mut self, trader: usize) {
         self.trade_with = Some(trader);
+        // ⭐ KDR-136/баг26: экран открыт -- отложенного открытия больше не ждёт никто.
+        self.trade_pending = None;
         // Ассортимент и слоты подтягиваются лениво -- на экране без них были бы пустые полки.
         self.ensure_trader_table();
         self.ensure_trade_slot_table();
@@ -19869,6 +19902,20 @@ impl GameScene {
             // `impl ScriptWorld for GameScene`. Before this line every one of the sixteen verbs went
             // into `NoWorld`, i.e. nowhere.
             campaign.tick(dt, self);
+            // ⭐ KDR-136/баг26: отложенный прилавок — открывается, когда разговор доигран:
+            // очередь актов пуста И выдача bring resolved (ни вопроса, ни отложенного ответа).
+            // Так реплика «рад, что принёс» играется ДО прилавка, а не поверх него, и вопрос
+            // «Вы желаете отдать предметы?» не встаёт над открытым экраном торговли.
+            if let Some(trader) = self.trade_pending {
+                let quiet =
+                    !campaign.script_holds_the_game() && campaign.bring_deliveries_settled();
+                if quiet {
+                    self.trade_pending = None;
+                    if self.try_body(trader).is_some_and(|body| !body.is_gone()) {
+                        self.open_trade_with(trader);
+                    }
+                }
+            }
             // ⭐ KDR-81: the diary poll lives in the same frame — in the original it is the head of
             // `GameFormImp::Do` (`sub_569F30`), the form whose per-frame update also drives the act
             // scheduler (`sub_46B900`). The borrow this needs is `&PolRuntime` only, so it sits

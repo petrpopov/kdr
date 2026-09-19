@@ -722,6 +722,20 @@ impl Registry {
         self.bring_claims.iter().any(|claim| carried(&claim.item))
     }
 
+    /// ⭐ **KDR-136/баг26.** Гейт прилавка: живая заявка (включена и не решена,
+    /// [`Self::bring_claim_alive`]) И предмет несем — этот разговор ещё заведёт вопрос
+    /// «отдать?» и, на «да», акты `on success`. У оригинала вопрос модален внутри обхода
+    /// `sub_629330`, поэтому гейту `sub_5C2060` (шаг 2 `sub_572110`) его исход уже виден в
+    /// очереди; в порту вопрос поднимается кадрами позже
+    /// (`super::runtime::PolRuntime::pump_bring_deliveries`), и шаг 2 спрашивает это
+    /// предсказание: такой разговор прилавок в ЭТОМ клике не открывает.
+    #[must_use]
+    pub(super) fn bring_claim_will_ask(&self, carried: &mut dyn FnMut(&str) -> bool) -> bool {
+        self.bring_claims
+            .iter()
+            .any(|claim| carried(&claim.item) && self.bring_claim_alive(claim.task))
+    }
+
     /// ⭐ **KDR-104.** The finder half of the talk walk, at the position the original gives it:
     /// the `BringSignal` subscriber (`sub_629260`) is connected by the task-field constructor
     /// BEFORE the remind condition is built, so for every `bring(item, <who>)` of this recipient
