@@ -47,11 +47,12 @@
 //!
 //! # ⚠️ What this port cannot answer, and does not pretend to
 //!
-//! * **`sub_5B4CB0`'s mask `256`.** All three bots pass it and nothing in the corpus says which
-//!   relation the bit encodes (`docs/audit/recon-bots-and-buses.md`, negative result 8). KDR-51:
-//!   the seam [`BotWorld::visible_targets`] now filters by this port's own subteam hostility
-//!   (`GameScene::hostile_between`, `sub_5767A0`) instead of letting EVERY visible body through;
-//!   the bit itself is still unmapped, recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+//! * ~~**`sub_5B4CB0`'s mask `256`.**~~ **CLOSED at KDR-147/D6** (audit
+//!   `docs/audit/2026-09-11-recon-contracts.md` §7.3): `[ДИЗ 516AC0]` answers `entity.word & 0x700`,
+//!   so `256` is the KIND-bit "human" (`registry::KIND_PEOPLE`), not any relation. The seam
+//!   [`BotWorld::visible_targets`] filters by that mask (`GameScene::bot_visible_targets`); the
+//!   subteam-hostility rule KDR-51 had substituted is gone. A VISIBLE PEACEFUL HUMAN is a legal
+//!   target -- an advertising bot walks after a passer-by -- and a visible vehicle fails the mask.
 //! * ~~**the repair bot's shot.**~~ **CLOSED at P1-18.** The engine queues a `ShootActivity` at a
 //!   POINT ([`BotWorld::shoot_above_self`]), and the reason this port had no such path was a wrong
 //!   reading rather than a missing subsystem: `sub_5B71F0` builds its target descriptor from the
@@ -196,11 +197,11 @@ pub trait BotWorld {
 
     /// `sub_5B4CB0(myId, &out, 256)`, or `sub_5B4E00(myId, &out, 256, zone)` when a zone is given.
     ///
-    /// ⚠️ The mask's bit `256` is still UNMAPPED -- KDR-51 replaced the old "no filter at all"
-    /// with this port's own subteam hostility (`GameScene::hostile_between`), which is the honest
-    /// rule the port already had, not a bit reading. See the module doc and
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`. The zone argument IS reproduced: the trading
-    /// bot's candidate targets must additionally stand on one of its own cells (`sub_5B5C70`).
+    /// Audit §7.3 (KDR-147/D6): the mask is `sub_516AC0(entity) & 256` -- the entity's KIND bit
+    /// "human" (`registry::KIND_PEOPLE`), NOT hostility. `GameScene::bot_visible_targets` filters
+    /// by it: a visible peaceful human passes, a visible vehicle does not. The zone argument IS
+    /// reproduced: the trading bot's candidate targets must additionally stand on one of its own
+    /// cells (`sub_5B5C70`).
     fn visible_targets(&mut self, zone: Option<BotZone>) -> Vec<usize>;
 
     /// `sub_55C270(entity, 0, &out, 4)` -- the cells this body can reach this turn.

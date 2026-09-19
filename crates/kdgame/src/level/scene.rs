@@ -39942,16 +39942,14 @@ impl AiWorld for GameScene {
 
     /// `sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`.
     ///
-    /// ⭐ KDR-51: «на кого кидаться» — фильтр по враждебности стоит, и это [`Self::hostile_between`]
-    /// (=`sub_5767A0`, ключ стороны: `4` → `"player"`, `2`/`8` → подкоманда). Прежний ответ
-    /// «всякое видимое тело» переводил бота в атаку на мирного прохожего, после чего
-    /// [`Self::bot_approach_cell`] (тогда ещё отвечавший клеткой самой цели) сжигал ему ход —
-    /// `docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md`.
-    ///
-    /// ⚠️ **Сам бит `256` так и не сопоставлен**: маска `ctx[2] & 0x700`, боты зовут с `0x100`,
-    /// и ничего в корпусе не говорит, какое отношение бит кодирует (recon negative result 8).
-    /// Вместо выдуманного соответствия бит↔сторона стоит честное правило порта — subteam-граф
-    /// `alignment.txt`; расхождение записано в `oracle/KNOWN_DIVERGENCES.md`.
+    /// ⭐ KDR-147/D6, аудит §7.3 (`docs/audit/2026-09-11-recon-contracts.md`): фильтр — ВИД
+    /// ЧЕЛОВЕК, `sub_516AC0(entity) & 256` ([`registry::EntityWord::kind`] & [`registry::KIND_PEOPLE`]),
+    /// а НЕ враждебность. Прежняя подстановка [`Self::hostile_between`] опровергнута дочитанным
+    /// дизассемблером: боевой фильтр с отношением живёт в ОТДЕЛЬНОМ `sub_5B4950` (там же и
+    /// проверка атакуемости техники), сервисный — читает только вид. Видимый мирный человек —
+    /// допустимая цель (рекламный бот ходит за прохожим), видимая техника (`0x200`) маску не
+    /// проходит. KDR-51 про свободную подходную клетку остаётся в силе — поправлен был
+    /// [`Self::bot_approach_cell`], а не этот фильтр.
     ///
     /// The ZONE half of `sub_5B4E00` IS reproduced: a trading bot's candidate must additionally
     /// stand on one of its own cells (`sub_5B5C70`).
@@ -39961,7 +39959,13 @@ impl AiWorld for GameScene {
             if self.is_gone(other) {
                 return false;
             }
-            if !self.hostile_between(body, other) {
+            // `sub_516AC0(entity) & 256` — буквально: бит вида «человек», составные виды
+            // (`0x300` и прочие сочетания) бит не теряют.
+            let is_human = self
+                .entities
+                .entry(other)
+                .is_some_and(|entry| entry.word().kind() & registry::KIND_PEOPLE != 0);
+            if !is_human {
                 return false;
             }
             match (&cells, self.body_hex(other)) {
@@ -58793,12 +58797,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ KDR-51: фильтр «на кого кидаться» (`sub_5B4CB0`, маска `0x100`). Мирный прохожий НЕ
-    /// переводит бота в атаку: подкоманды ботов `tradebot`/`advertbot` строк в `alignment.txt` не
-    /// имеют, «неизвестная фракция никому не враг» — и кандидатов атаки нет вовсе. Враждебное
-    /// тело проходит: достаточно свести пару к известной вражде графа (`police` ↔ `player`).
+    /// ⭐ KDR-147/D6, аудит §7.3 (`docs/audit/2026-09-11-recon-contracts.md`): фильтр «на кого
+    /// кидаться» (`sub_5B4CB0`, маска `256`) — это ВИД ЧЕЛОВЕК (`sub_516AC0(entity) & 256`), а не
+    /// враждебность. Видимый мирный человек — ДОПУСТИМАЯ цель (бот «реклама» ходит за прохожим),
+    /// прежний тест «мирный не манит бота» закреплял опровергнутое чтением бита и обновлён.
+    /// Видимая ТЕХНИКА (вид `0x200`) маску человека не проходит.
+    ///
+    /// Прежняя половина теста «враждебное тело проходит» (`police` ↔ `player`) проверяла
+    /// `hostile_between`, которого в `sub_5B4CB0` нет вовсе — боевой фильтр с отношением живёт в
+    /// отдельном `sub_5B4950`. Зонная половина `sub_5B4E00` покрыта тестом
+    /// `a_shipped_trading_bot_gets_a_real_zone_around_where_it_stands`.
     #[test]
-    fn a_bot_only_throws_itself_at_a_body_its_subteam_is_at_war_with() {
+    fn a_bot_chases_any_visible_human_and_never_a_vehicle() {
         let Some(mut scene) = real_level(CIVIL_LEVEL) else {
             return;
         };
@@ -58811,17 +58821,30 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             })
             .expect("нужна пара «бот — видимое тело»");
 
-        assert!(
-            AiWorld::bot_visible_targets(&mut scene, bot, None).is_empty(),
-            "мирный прохожий {passerby} не должен быть кандидатом атаки"
+        // Видимый человек мирен (подкоманды ботов ни с кем не воюют) — и всё же кандидат.
+        assert_eq!(
+            scene.entities.entry(passerby).map(|e| e.word().kind()),
+            Some(registry::KIND_PEOPLE),
+            "подопытное тело в {CIVIL_LEVEL} обязано быть человеком"
         );
-
-        scene.body_mut(bot).subteam = "police".to_owned();
-        scene.body_mut(passerby).subteam = "player".to_owned();
         let targets = AiWorld::bot_visible_targets(&mut scene, bot, None);
         assert!(
             targets.contains(&passerby),
-            "враждебное тело (subteam police против player) — кандидат: {targets:?}"
+            "видимый мирный человек {passerby} — кандидат (вид, не враждебность): {targets:?}"
+        );
+
+        // Та же точка обзора, но прохожий переписан в вид «техника» (`sub_516AC0` отвечает
+        // `0x200`) — маска `256` его больше не пропускает.
+        scene
+            .entities
+            .clear_word_bits(passerby, registry::KIND_PEOPLE);
+        scene
+            .entities
+            .set_word_bits(passerby, registry::KIND_VEHICLE);
+        let targets = AiWorld::bot_visible_targets(&mut scene, bot, None);
+        assert!(
+            !targets.contains(&passerby),
+            "видимая техника не проходит маску человека: {targets:?}"
         );
     }
 

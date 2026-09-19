@@ -4037,7 +4037,16 @@ meaning; the two are the same thing.
 
 ### Not reproduced, with the reason
 
-- **`sub_5B4CB0`'s mask `256` is UNMAPPED; the filter is the port's own subteam hostility.**
+- ~~**`sub_5B4CB0`'s mask `256` is UNMAPPED; the filter is the port's own subteam hostility.**~~
+  **CLOSED at KDR-147/D6** (`docs/audit/2026-09-11-recon-contracts.md` §7.3): `[ДИЗ 516AC0]`
+  answers `entity.word & 0x700`, so bit `256` is the KIND "human" — a VIEW mask, not a relation.
+  `GameScene::bot_visible_targets` filters by `kind() & KIND_PEOPLE` now; the subteam-hostility
+  rule KDR-51 had substituted (below) is gone. A VISIBLE PEACEFUL HUMAN is a legal target — an
+  advertising bot walks after a passer-by — and a visible vehicle fails the mask. KDR-51's own
+  fix (the free approach cell from the wave, `bot_approach_cell`) stays correct: it addressed
+  where the bot WALKS, not whom it chases. The ZONE half of `sub_5B4E00` **is** reproduced.
+  <details><summary>Прежняя запись (опровергнута аудитом)</summary>
+
   All three bots pass `ctx[2] & 0x700` with `0x100`, and nothing in the corpus says which
   relation the bit encodes (recon negative result 8) — the reading is not invented. Instead
   KDR-51 gives `GameScene::bot_visible_targets` an honest rule the port already had:
@@ -4046,8 +4055,8 @@ meaning; the two are the same thing.
   into `Attack` — before KDR-51 the seam was answered with plain vision, no filter at all,
   which is what sent street bots chasing pedestrians and burning their turns
   (`docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md`). When the bit's relation is
-  recovered, the filter's predicate is the one place to rewrite. The ZONE half of `sub_5B4E00`
-  **is** reproduced.
+  recovered, the filter's predicate is the one place to rewrite.
+  </details>
 - ~~**The repair bot's shot never happens.**~~ **CLOSED at P1-18 — and the entry above was wrong
   about WHY.** It read: "every shot path in this port needs a target BODY, because the damage chain
   is written against one". The damage chain was never the obstacle. `sub_5B71F0` builds its target
