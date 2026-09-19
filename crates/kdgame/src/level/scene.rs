@@ -58282,7 +58282,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(carried::medikit_slot(&scene.body(body).inventory), None);
         // KDR-147/D6, аудит §2.4: лечение берёт АКТИВНУЮ аптечку (`sub_516A10(info, 32)` ==
         // слот рук; раньше здесь был рюкзак и всёинвентарный `medikit_slot`), поэтому аптечка
-        // кладётся В РУКИ, а не в рюкзак.
+        // кладётся В РУКИ, а не в рюкзак. Руки у вооружённого тела заняты стволом — освобождаем.
+        let held: Vec<usize> = scene
+            .body(body)
+            .inventory
+            .iter_group(crate::logic::death::Group::Hands)
+            .map(|(slot, _)| slot)
+            .collect();
+        for slot in held {
+            scene.body_mut(body).inventory.take(slot);
+        }
         let slot = scene
             .body_mut(body)
             .inventory
