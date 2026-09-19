@@ -187,6 +187,56 @@ pub fn playable(name: &str) -> bool {
     !name.is_empty() && name != "-"
 }
 
+/// ⭐ P7 (KDR-147) ≙ ответ `sub_49F010` без порождения слоёв: **абсолютное время прилёта** по
+/// контракту §6.1. Отдельная функция, чтобы [`EffectManager::play_shot`] рисовал ровно то,
+/// что измеряет, и чтобы её можно было проверить числами напрямую.
+///
+/// Скорость полётного слоя читается из ТОЙ ЖЕ ячейки параметров, которой играет класс
+/// (`LineEffect`: колонка 3 = `VelFactor`, та же, что строит `LineSystem::flight_time`).
+/// Полётные классы, не реализованные портом (7/8/9/10/11/17/25/27/28/38/39), вклада не дают —
+/// «не реализованный слой → 0», расхождение для них записано (у оригинала каждый из них
+/// вернул бы своё `now + dist/velocity`).
+fn shot_flight_time(
+    table: &EffectTable,
+    name: &str,
+    from: [f32; 3],
+    to: [f32; 3],
+    now: f32,
+) -> f32 {
+    if !playable(name) {
+        return 0.0;
+    }
+    let defs = table.effects(name);
+    if defs.is_empty() {
+        // «Нет ключа — тихий выход»: нет системы, нет и полёта.
+        return 0.0;
+    }
+    let dx = to[0] - from[0];
+    let dy = to[1] - from[1];
+    let dz = to[2] - from[2];
+    let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+    let mut answer = 0.0;
+    for def in defs {
+        let id = preset_id(&def.class);
+        if id == 36 || id == 37 {
+            // `PlasmaBeamEffect`/`LightningEffect`: ветка с нулём — и она ПЕРЕЗАПИСЫВАЕТ
+            // накопленный ответ (`trace_lightning` — целиком такой слой).
+            answer = 0.0;
+            continue;
+        }
+        if !PlayRoute::Shot.allows(id) {
+            // Нет кейса в switch перегрузки: слой ответа не касается вовсе.
+            continue;
+        }
+        let velocity = if id == 1 { def.param(3) } else { None };
+        answer = match velocity.filter(|velocity| *velocity > 0.0) {
+            Some(velocity) => now + distance / velocity,
+            None => 0.0,
+        };
+    }
+    answer
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // ⭐ KDR-48 §1: у оригинала СЕМЬ фабрик-перегрузок `play`, и у каждой СВОЙ набор поддерживаемых
 // type id. «Одного switch 1..44 нет»: слой с id, которого НЕТ в наборе вызванной перегрузки,
@@ -288,6 +338,13 @@ pub trait EventEffect {
 
     /// Имя материала из колонки 4 `3DEffects.txt` — по нему рендер выбирает пайплайн.
     fn material(&self) -> &str;
+
+    /// ⭐ P7 (KDR-147): концы двухточечной системы (`from`, `to`) — тестовый шов «куда смотрит
+    /// трассер» ([`ParticleSystem::two_point_ends`]). По умолчанию `None`: класс не строится
+    /// по паре.
+    fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
+        None
+    }
 }
 
 /// Событийный эффект поверх одной из четырёх партикль-систем порта.
@@ -418,6 +475,12 @@ impl EventEffect for ParticleEffect {
 
     fn material(&self) -> &str {
         &self.material
+    }
+
+    /// ⭐ P7 (KDR-147): концы двухточечной системы (`from`, `to`) — тестовый шов «куда смотрит
+    /// трассер» ([`ParticleSystem::two_point_ends`]).
+    fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
+        self.system.two_point_ends()
     }
 }
 
@@ -556,6 +619,45 @@ impl EffectManager {
         now: f32,
     ) -> Option<EffectHandle> {
         self.spawn(PlayRoute::Shot, table, name, from, to, now)
+    }
+
+    /// ⭐ P7 (KDR-147) ≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3,
+    /// `0x5BA33F fstp [edi+0x4C]`): сыграть трассер выстрела и вернуть **абсолютное время
+    /// прилёта пули** — то самое, что оригинал кладёт в поле записи `+0x4C`, откуда его читает
+    /// насос `sub_5BA6B0`. Контракт — `docs/audit/2026-09-11-recon-contracts.md` §6.1:
+    ///
+    /// * слой с id из «полётного» набора (`SHOT` без 36/37): `now + distance3d / velocity`;
+    /// * id 36/37 (`PlasmaBeamEffect`/`LightningEffect`): вклад **0** — и они ПЕРЕЗАПИСЫВАЮТ
+    ///   ответ, накопленный предыдущими слоями;
+    /// * нет системы — выход 0. Переменная ответа перезаписывается при проходе слоёв:
+    ///   **последний полётный слой выигрывает**, это не максимум;
+    /// * класс не реализован портом (или без прочитанной скорости) — вклад 0, «мгновенно»,
+    ///   как у оригинала на слое с непрочитанным пресетом.
+    ///
+    /// Порождение слоёв — тот же [`Self::play`], так что «что нарисовано» и «сколько летит»
+    /// не могут разойтись.
+    pub fn play_shot(
+        &mut self,
+        table: &EffectTable,
+        name: &str,
+        from: [f32; 3],
+        to: [f32; 3],
+        now: f32,
+    ) -> f32 {
+        let arrival = shot_flight_time(table, name, from, to, now);
+        self.play(table, name, from, to, now);
+        arrival
+    }
+
+    /// ⭐ P7 (KDR-147), тестовый шов: концы живых ДВУХТОЧЕЧНЫХ систем (`LineEffect`) в порядке
+    /// порождения — «куда направлен трассер» каждого выстрела. Прочие классы `None` и в список
+    /// не попадают.
+    #[must_use]
+    pub fn debug_line_ends(&self) -> Vec<([f32; 3], [f32; 3])> {
+        self.live
+            .iter()
+            .filter_map(|live| live.effect.two_point_ends())
+            .collect()
     }
 
     /// `sub_49CE60` через тханк `sub_546EA0` — **взрыв и попадание**.
@@ -1196,6 +1298,80 @@ trace_small_line_orange\tdesc\t1\n\
 
     fn table() -> EffectTable {
         EffectTable::parse(TABLE)
+    }
+
+    /// ⭐ P7 (KDR-147): синтетика для порядка слоёв — `LineEffect` (реализованный полётный)
+    /// и `LightningEffect` (id 37, ветка нуля), в обоих порядках, плюс голая молния.
+    /// Строки-слии шипнутой `trace_lightning`/`trace_long_line_*` скопированы по составу.
+    const P7_ORDER_TABLE: &str = "System Name\tName\tNumber\tEffect names\tShader\tSound File\tSndMov\tParams\n\
+trace_line_then_lightning\tdesc\t2\n\
+\t\t\tLineEffect\ttracer_red_line\t\t1\tLength=1.0\tWidthFirst=0.05\tWidthSecond=0.08\tVelFactor=50.0\n\
+\t\t\tLightningEffect\ttracer_lightning\t\t0\tBranchNum=3\tSegmentLength=2.0\tWidth=0.3\tLifeTime=1.0\n\
+trace_lightning_then_line\tdesc\t2\n\
+\t\t\tLightningEffect\ttracer_lightning\t\t0\tBranchNum=3\tSegmentLength=2.0\tWidth=0.3\tLifeTime=1.0\n\
+\t\t\tLineEffect\ttracer_red_line\t\t1\tLength=1.0\tWidthFirst=0.05\tWidthSecond=0.08\tVelFactor=50.0\n\
+trace_lightning\tdesc\t1\n\
+\t\t\tLightningEffect\ttracer_lightning\t\t0\tBranchNum=3\tSegmentLength=2.0\tWidth=0.3\tLifeTime=1.0\n";
+
+    /// ⭐ P7 (KDR-147), контракт §6.1: реализованный трассер отвечает `now + dist/VelFactor`,
+    /// и это АБСОЛЮТНОЕ время — приёмник (`sub_5BA230`, поле `+0x4C`) второй раз `now`
+    /// не прибавляет.
+    #[test]
+    fn play_shot_returns_now_plus_flight_for_an_implemented_tracer() {
+        let mut manager = EffectManager::new(1.0);
+        let from = [0.0; 3];
+        let to = [10.0, 0.0, 0.0];
+        let arrival = manager.play_shot(&table(), "trace_small_line_orange", from, to, 5.0);
+        let expected = 5.0 + 10.0 / 50.0;
+        assert!(
+            (arrival - expected).abs() < 1e-4,
+            "now + distance3d/VelFactor: ждали {expected}, получили {arrival}"
+        );
+        // Трассер при этом и РИСУЕТСЯ: «что нарисовано» и «сколько летит» не расходятся.
+        assert_eq!(manager.live_systems(), vec!["trace_small_line_orange"]);
+        // И его концы читаются швом: from → to ровно те, что подали.
+        assert_eq!(manager.debug_line_ends(), vec![(from, to)]);
+    }
+
+    /// ⭐ P7 (KDR-147), контракт §6.1: переменная ответа ПЕРЕЗАПИСЫВАЕТСЯ при проходе слоёв —
+    /// последний полётный слой выигрывает, это НЕ максимум; id 36/37 перезаписывают нулём;
+    /// нет системы — ноль.
+    #[test]
+    fn play_shot_overwrites_the_answer_per_layer_and_answers_zero_without_a_system() {
+        let mut manager = EffectManager::new(1.0);
+        let from = [1.0, 1.0, 1.0];
+        let to = [11.0, 1.0, 1.0]; // 10 юнитов, у Line VelFactor=50 → полёт 0.2 c
+                                   // Молния ПОСЛЕДНЯЯ: её ноль перезаписывает полёт линии — никакой «максимум».
+        assert_eq!(
+            manager.play_shot(
+                &EffectTable::parse(P7_ORDER_TABLE),
+                "trace_line_then_lightning",
+                from,
+                to,
+                7.0
+            ),
+            0.0
+        );
+        // Линия ПОСЛЕДНЯЯ: её абсолютное время побеждает ноль молнии.
+        let arrival = manager.play_shot(
+            &EffectTable::parse(P7_ORDER_TABLE),
+            "trace_lightning_then_line",
+            from,
+            to,
+            7.0,
+        );
+        assert!((arrival - (7.0 + 0.2)).abs() < 1e-4, "получили {arrival}");
+        // Голая молния (`trace_lightning` шипнутых данных) — ноль; нет системы — ноль; прочерк — ноль.
+        let table = EffectTable::parse(P7_ORDER_TABLE);
+        assert_eq!(
+            manager.play_shot(&table, "trace_lightning", from, to, 7.0),
+            0.0
+        );
+        assert_eq!(
+            manager.play_shot(&table, "no_such_system", from, to, 7.0),
+            0.0
+        );
+        assert_eq!(manager.play_shot(&table, "-", from, to, 7.0), 0.0);
     }
 
     /// Пресеты — это НЕ имена классов: 13 из 44 одноимённого класса не имеют, а неизвестное имя

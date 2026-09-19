@@ -2135,6 +2135,17 @@ impl ParticleSystem {
         }
     }
 
+    /// ⭐ P7 (KDR-147): концы ДВУХТОЧЕЧНОЙ системы, если класс строится по паре — тестовый шов
+    /// «куда направлен трассер». У порта из боевых классов пара есть только у `LineEffect` (id 1);
+    /// остальные отвечают `None`.
+    #[must_use]
+    pub fn two_point_ends(&self) -> Option<([f32; 3], [f32; 3])> {
+        match self {
+            Self::Line(system) => Some((system.from, system.to)),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn particle_count(&self) -> usize {
         match self {

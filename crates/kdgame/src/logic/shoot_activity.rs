@@ -319,6 +319,15 @@ pub struct ShootManager {
     pub interrupted: bool,
     /// `mgr+96`: the doubly linked list of records in flight.
     pub in_flight: Vec<PendingHit>,
+    /// ⭐ P7 (KDR-147) ≙ счётчик записей, который `sub_5BA230` увеличивает на каждой пуле и чей
+    /// тест `== 1` (`[ДИЗ 0x5BA342 cmp [edi+0x38], 1]`) разводит ветви ПЕРВОЙ и последующих пуль
+    /// очереди. «Устойчивый» — в отличие от `in_flight.is_empty()`, которым порт ошибочно мерил
+    /// «первую»: насос (`pump`) удаляет прилетевшие записи, и после прилёта первой пули очередь
+    /// снова выглядела пустой — следующая пуля заново проходила first-ветку подбора отклонения
+    /// (KDR-28), повторяя случайный подбор направления и расход RNG. Клиренс — при завершении
+    /// очереди ([`ShootActivity::step`]'s `Firing` → `Returning`), плюс свежий менеджер каждой
+    /// новой очереди начинается с нуля по построению.
+    pub bullets_fired: u32,
 }
 
 impl ShootManager {
@@ -338,6 +347,16 @@ impl ShootManager {
         }
         self.bullets_left -= 1;
         true
+    }
+
+    /// ⭐ P7 (KDR-147): `sub_5BA230`'s own counter increment — the ordinal of the bullet being
+    /// recorded, `1` for the first of the queue. This is the test `[ДИЗ 0x5BA342]` makes against
+    /// `1` to split the first-bullet branch off, and it counts RECORDS, not records still in the
+    /// air: a burst whose first bullet has already landed keeps counting up instead of starting
+    /// over.
+    pub fn take_bullet_ordinal(&mut self) -> u32 {
+        self.bullets_fired += 1;
+        self.bullets_fired
     }
 
     /// `sub_5BA6B0`: walk the in-flight list, hand back everything the clock has caught up with, and
@@ -477,6 +496,7 @@ impl ShootActivity {
                 bullets_left: rounds.max(0),
                 interrupted: false,
                 in_flight: Vec::new(),
+                bullets_fired: 0,
             },
             frame: ShootFrame::default(),
             orders: Vec::new(),
@@ -567,6 +587,10 @@ impl ShootActivity {
                 self.flags |= FLAG_ENTERED_FIRING;
                 if self.manager.queue_spent() {
                     self.state = ShootState::Returning;
+                    // ⭐ P7 (KDR-147): клиренс счётчика записей при завершении очереди — новая
+                    // очередь начинается с чистым `[edi+0x38]` (и так происходит по построению:
+                    // `sub_5AE2E0` строит свежий менеджер на каждое нажатие).
+                    self.manager.bullets_fired = 0;
                     // ⚠️ `sets_deadline: false` -- `0x5BC394`'s `fstp st(0)` discards this one's
                     // answer, which is why state 1 gets to test the distance on the very next frame
                     // instead of waiting out a walk clip.
@@ -1003,5 +1027,54 @@ mod tests {
     fn shoot_the_return_tolerance_is_the_byte_at_0x5bc41a() {
         // `c70424 cdcc4c3e` -> 0x3E4CCCCD
         assert_eq!(RETURN_TOLERANCE.to_bits(), 0x3E4C_CCCD);
+    }
+
+    /// ⭐ P7 (KDR-147), приёмка «(а)» на уровне состояния: счётчик записей (`sub_5BA230`'s
+    /// `[edi+0x38]`) переживает удаление прилетевших пуль и чистится при завершении очереди.
+    /// Прежний `in_flight.is_empty()` после прилёта первой пули снова называл вторую «первой».
+    #[test]
+    fn shoot_the_bullet_ordinal_survives_arrivals_and_clears_when_the_queue_ends() {
+        let mut activity = ShootActivity::new(0, 1, 3);
+        assert_eq!(activity.manager.bullets_fired, 0);
+
+        // Три пули очереди: ординалы идут 1, 2, 3 — независимо от того, сколько записей
+        // успело прилететь между выстрелами.
+        assert_eq!(activity.manager.take_bullet_ordinal(), 1, "первая");
+        activity.push_bullet(PendingHit {
+            arrive_at: 0.5,
+            target: Some(1),
+            point: [1.0, 2.0, 3.0],
+            outcome: bullet(),
+        });
+        // Пуля прилетает и ПОКИДАЕТ список — прежний «детектор первой пули» именно тут
+        // объявлял бы следующую пулю первой.
+        activity.set_frame(frame(1.0));
+        activity.tick();
+        assert_eq!(activity.take_arrivals().len(), 1);
+        assert!(activity.manager.in_flight.is_empty());
+
+        assert_eq!(
+            activity.manager.take_bullet_ordinal(),
+            2,
+            "вторая пуля очереди — не «первая»"
+        );
+        assert_eq!(activity.manager.take_bullet_ordinal(), 3, "и третья — нет");
+
+        // Клиренс при завершении очереди: последняя пуля долетает, машина уходит из 13.
+        activity.set_frame(frame(2.0));
+        activity.tick();
+        let mut f = frame(3.0);
+        f.turned_onto_target = true;
+        for clock in [3.0f32, 4.0, 5.0, 6.0] {
+            f.clock = clock;
+            activity.set_frame(f);
+            activity.tick();
+            activity.set_deadline(clock);
+        }
+        assert_eq!(activity.state(), ShootState::Returning, "очередь иссякла");
+        assert_eq!(
+            activity.manager.bullets_fired, 0,
+            "счётчик чистится вместе с очередью"
+        );
     }
 }

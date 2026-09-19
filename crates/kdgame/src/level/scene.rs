@@ -933,25 +933,37 @@ pub struct GameScene {
     /// resolved inside one call and there was no object at all -- so nothing ever asked a body to
     /// play its `Shoot`/`Shoot Recoil` clips, and the player could not see who had fired.
     active_shot: Option<ActiveShot>,
-    /// M13 (P1-16): the `(entity number, action)` the shooting activity asked for since
+    /// M13 (P1-16): the `(entity number, action, clip)` the shooting activity asked for since
     /// [`Self::render`] last consumed it -- the port's side of `GraphEntity` slot 6.
     ///
     /// A one-shot push exactly like [`Self::just_stopped_movement`]'s, and for the same reason:
     /// `crate::level::skin_pass::Instance::request_action` is an EVENT, not a state, and the scene
     /// cannot reach the renderer from inside its own tick.
-    pending_shot_action: Option<(usize, Action)>,
+    ///
+    /// ⭐ P7 (KDR-147): тройка, а не пара — ВАРИАНТ клипа здесь, выбранный жребием записи
+    /// ([`Self::note_action_played`]) в момент заказа, а не при разборе пуша. Именно этим
+    /// вариантом меряется дедлайн активности (`+0x58`), поэтому рендер обязан играть его же;
+    /// повторный жребий на стороне пуша разошёлся бы с таймером (ячейки `Shoot`/`ShootRecoil`
+    /// ретриггерятся — `idle::RETRIGGERABLE_MASK` — и перекатывали бы вариант каждый кадр).
+    pending_shot_action: Option<(usize, Action, Option<usize>)>,
     /// ⭐ KDR-49: летящие гранаты — `GrenadeThrowManager`+`ThrowActivity` (`sub_5AE600`), тикаются
     /// в [`Self::advance_active_throw`]. Вектор, а не один слот: активности живут на телах, и
     /// бросок одного тела не обязан ждать чужой детонации.
     active_throws: Vec<ActiveThrow>,
     /// ⭐ KDR-49: разовый заказ клипа броска ([`Self::pending_shot_action`]'s twin) —
-    /// [`Self::take_throw_action`], тот же шов `GraphEntity` slot 6.
-    pending_throw_action: Option<(usize, Action)>,
+    /// [`Self::take_throw_action`], тот же шов `GraphEntity` slot 6. Тройка с выбранным
+    /// вариантом — та же причина, что у выстрела выше (P7, KDR-147).
+    pending_throw_action: Option<(usize, Action, Option<usize>)>,
     /// ⭐ KDR-49 test seam: точка ПОСЛЕДНЕЙ детонации ([`Self::detonate_grenade`]). Двери
     /// взрываются по 3D-дистанции, и проверке «уже взломанную дверь не пишут дважды» нужна
     /// ровно та точка, где реально рвалась граната, — воспроизводить её в тесте вручную
     /// значило бы дублировать физику полёта.
     debug_last_blast: Option<[f32; 3]>,
+    /// ⭐ P7 (KDR-147) test seam: сколько раз за всю жизнь сцены first-ветка подбора отклонения
+    /// первой пули (KDR-28, `sub_5BDF90`) крутила жребий направления. Приёмка контракта
+    /// «устойчивый счётчик первой пули»: очередь из N пуль с промахами обязана дать РОВНО ОДИН
+    /// подбор — прилетевшие пули очередь не опустошают ([`ShootManager::bullets_fired`]).
+    scatter_picks: usize,
     /// ⭐ Глазная доводка 10.09: полилиния последней детонации (для приёмочных проверок
     /// «куда легла граната»).
     debug_last_flight: Option<crate::logic::grenade::Flight>,
@@ -5415,6 +5427,7 @@ impl GameScene {
             active_throws: Vec::new(),
             pending_throw_action: None,
             debug_last_blast: None,
+            scatter_picks: 0,
             debug_last_flight: None,
             sweep_origin: BTreeMap::new(),
             turn_counter: 0,
@@ -7256,7 +7269,7 @@ impl GameScene {
         // бы держать в голове их порядок.
         if self
             .pending_shot_action
-            .is_some_and(|(index, _)| index == number)
+            .is_some_and(|(index, ..)| index == number)
         {
             self.pending_shot_action = None;
         }
@@ -17732,20 +17745,26 @@ impl GameScene {
         let walker = self.active_movement_transform();
         let walking = self.active_movement_action();
         let stopped = self.take_stopped_movement_action();
+        // ⭐ P7 (KDR-147): выстрел и бросок приходят УЖЕ С выбранным вариантом — жребий
+        // (`note_action_played`) крутанулся в момент заказа, там же, где дедлайн активности.
+        // Второй жребий здесь перекатывал бы вариант (ячейки `Shoot`/`ShootRecoil` ретриггерятся)
+        // и разводил бы таймер с картинкой.
         let shot = self.take_shot_action();
         // ⭐ KDR-49: замах/бросок (`ThrowActivity`) в той же цепочке, что и выстрел, — побеждает
         // последний заказ, как у пары ходьба/выстрел выше.
         let thrown = self.take_throw_action();
         // ⭐ `R4d`: **запись узнаёт о движении ЗДЕСЬ, там же, где делается разовый пуш.** Порядок
-        // тот же, что у самого списка `actions` ниже (ходок, дошедший, стреляющий), потому что
-        // побеждает последний — и в записи обязан победить тот же, кто победит в рендере.
+        // тот же, что и в самом списке `actions` ниже (ходок, дошедший, стреляющий, бросающий),
+        // потому что побеждает последний — и в записи обязан победить тот же, кто победит в рендере.
         // ⭐ KDR-34 п. 2: заказ несёт и выбранный вариант клипа (`note_action_played` крутит
         // жребий `sub_44A000` на стороне записи) — тот же номер едет в пуш и в пересборку.
         let mut actions = Vec::new();
-        for (index, action) in walking.iter().chain(&stopped).chain(&shot).chain(&thrown) {
+        for (index, action) in walking.iter().chain(&stopped) {
             let clip = self.note_action_played(*index, *action);
             actions.push((*index, *action, clip));
         }
+        actions.extend(shot);
+        actions.extend(thrown);
         let stances: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
         let held = self.take_held_kind_changes();
         CharacterPushes {
@@ -22237,10 +22256,37 @@ impl GameScene {
                         }
                         continue;
                     };
-                    self.pending_shot_action = Some((shooter, action));
+                    // ⭐ P7 (KDR-147): жребий варианта крутится ЗДЕСЬ, один раз на заказ, — тем же
+                    // заходом `note_action_played`, что пишет реестр (+0x160 оригинала). Дедлайн
+                    // меряется ИМЕННО выбранным клипом: у оригинала слот 6 и есть один вызов —
+                    // анимация играет и тем же ответом ставит `+0x58`, «анимация и таймер — один
+                    // звонок». Прежний `pool.first()` мерил не тот клип, если ячейка держит
+                    // варианты разной длины.
+                    //
+                    // Ранний выход гейта (`idle::should_restart` == false — заказ не сменил
+                    // движение) у оригинала возвращает ПЕРЕДАННЫЕ ЧАСЫ (`sub_448B40`'s own early
+                    // exit), т.е. «act again at once» — дедлайн clock+0, а не длина чужого клипа.
+                    let switches = self.entities.payload(shooter).map_or(true, |body| {
+                        let current = body
+                            .playing
+                            .as_ref()
+                            .map_or(SNAPSHOT_ACTION, |playing| playing.action());
+                        crate::logic::idle::should_restart(current, action)
+                    });
+                    let clip = self.note_action_played(shooter, action);
+                    self.pending_shot_action = Some((shooter, action, clip));
                     if sets_deadline {
-                        shot.activity
-                            .set_deadline(clock + self.anim_seconds(shooter, action));
+                        let seconds = if switches {
+                            clip.map_or(
+                                // Пустая ячейка: вариант выбирает сам инстанс (записанное
+                                // расхождение KDR-34 п. 2) — остаётся прежняя оценка пула.
+                                self.anim_seconds(shooter, action),
+                                |clip| self.anim_seconds_for_clip(shooter, action, clip),
+                            )
+                        } else {
+                            0.0
+                        };
+                        shot.activity.set_deadline(clock + seconds);
                     }
                 }
                 ShootOrder::FireOne => self.fire_one_bullet(&mut shot, clock),
@@ -22430,12 +22476,6 @@ impl GameScene {
             self.sound
                 .emit_at(sound::GROUP_ONETIME, &variant, muzzle.into());
         }
-        // ⭐ Блок D: трассер -- `EffectPlayer` слот 3 (`sub_5BA690`), который `sub_5BA230` зовёт
-        // на КАЖДУЮ запись, а не раз на нажатие (за тем же вызовом он берёт и время прилёта).
-        // Поэтому здесь, в `fire_one_bullet`, а не в `fire_between`: очередь даёт очередь
-        // трассеров.
-        let tracer = shot.trace_effect.clone();
-        self.play_tracer_effect(&tracer, muzzle.into(), aim.into());
         // `ShootManagerDetails::AmmoDec`, once per `sub_5BA800` -- so a burst debits exactly as many
         // rounds as it resolves bullets, by construction rather than by two numbers agreeing.
         if let Some(slot) = shot.weapon_slot {
@@ -22454,7 +22494,11 @@ impl GameScene {
         // ⚠️ Стрелок строится ЗАНОВО из живого реестра, а не переиспользуется: `body_weapon`
         // объединяет времена жизни тела и таблиц, и старый заём продлевал бы immutable borrow
         // `self.entities` за `play_tracer_effect`/`spend_rounds` выше.
-        let first_bullet = shot.activity.manager.in_flight.is_empty();
+        // ⭐ P7 (KDR-147): «первая» — по УСТОЙЧИВОМУ счётчику записей (`sub_5BA230`'s
+        // `[edi+0x38]`), а не по пустоте `in_flight`: насос удаляет прилетевшие записи, и после
+        // прилёта первой пули очередь снова выглядела пустой — следующая пуля заново проходила
+        // first-ветку (повторный подбор направления, лишние броски RNG).
+        let first_bullet = shot.activity.manager.take_bullet_ordinal() == 1;
         let (bullet, stray_target) = if first_bullet && !bullet.hit {
             let fresh_shooter = Self::body_of(&self.entities, shooter_index).and_then(|body| {
                 Self::body_weapon(body, &self.item_tables).map(|(weapon, ammo)| attack::Shooter {
@@ -22469,6 +22513,9 @@ impl GameScene {
             let cone_deg = fresh_shooter
                 .as_ref()
                 .map_or(10.0, |shooter| attack::cone_angle_degrees(shooter.weapon));
+            // ⭐ P7 (KDR-147), приёмочный шов: сам факт подбора направления. Очередь из N пуль
+            // с промахами обязана насчитать РОВНО ОДИН такой заход.
+            self.scatter_picks += 1;
             let stray = scatter_first_miss_in(
                 &self.entities,
                 &mut self.rng,
@@ -22544,8 +22591,37 @@ impl GameScene {
         // у точки прилёта; разрушенное имя в AABB-поиск прилёта больше не попадает).
         // Линия огня НЕ различает исход 4 (расхождение — `KNOWN_DIVERGENCES.md`): прицел
         // сквозь стекло разрешён, перехват — только у летящей пули.
+        //
+        // ⭐ P7 (KDR-147): трассер (`EffectPlayer` слот 3, `sub_5BA690`) идёт ПОСЛЕ выбора
+        // задетого тела и перехвата мешом — к ФАКТИЧЕСКОМУ концу трассы, а не всегда в
+        // исходный прицел: у оригинала трасса первой пули уже развёрнута подбором KDR-28,
+        // и рисуемый путь обязан совпадать с решённым исходом. Заодно тем же вызовом
+        // (`sub_49F010`, §6.1) снимается АБСОЛЮТНОЕ время прилёта — оно целиком едет в
+        // поле записи `+0x4C`, `now` второй раз не прибавляется; нет системы/слоя — 0,
+        // «мгновенно».
+        let tracer = shot.trace_effect.clone();
         let aim_point = [aim.x, aim.y, aim.z];
-        if let Some((name, point)) = self.destructible_mesh_hit(muzzle.into(), aim_point) {
+        let glass = self.destructible_mesh_hit(muzzle.into(), aim_point);
+        let tracer_to = glass
+            .as_ref()
+            .map(|(_, point)| *point)
+            .or_else(|| {
+                stray_target
+                    .and_then(|victim| self.try_body(victim))
+                    .map(|victim| {
+                        [
+                            victim.position[0],
+                            victim.position[1],
+                            vision::eye_height(
+                                victim.position[2],
+                                victim.stance == movepoints::Stance::Crouch,
+                            ),
+                        ]
+                    })
+            })
+            .unwrap_or(aim_point);
+        let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), tracer_to);
+        if let Some((name, point)) = glass {
             eprintln!(
                 "kdr level {}: bullet {shooter_index} -> {target_index} caught by object \
                  {name:?} (исход 4) at [{:.1}, {:.1}, {:.1}] -- тело без урона, пуля израсходована",
@@ -22553,7 +22629,7 @@ impl GameScene {
             );
             self.destroy_object(&name, "bullet", Some(point));
             shot.activity.push_bullet(shoot_activity::PendingHit {
-                arrive_at: clock,
+                arrive_at,
                 target: None,
                 point,
                 outcome: attack::BulletResolved {
@@ -22570,7 +22646,7 @@ impl GameScene {
         }
 
         shot.activity.push_bullet(shoot_activity::PendingHit {
-            arrive_at: clock,
+            arrive_at,
             target: stray_target.or(Some(target_index)),
             // Точка прилёта -- прицел цели на момент спуска: пуля, промахнувшаяся мимо
             // тела (и мимо стреляного), у оригинала ловится объектом по исходу трассы,
@@ -22883,24 +22959,12 @@ impl GameScene {
         }
     }
 
-    /// M13 (P1-16): how long the clip a body would play for `action` runs, in the CLOCK's own
-    /// seconds -- the number `GraphEntity` slot 6 hands back as an absolute deadline.
-    ///
-    /// ⚠️ **The port measures the FIRST clip of the cell; the renderer picks a random one.** That is
-    /// the same "any clip in the pool is an equally valid sample" rule
-    /// [`PopulationPlacement::walk_speed`] already runs on, and it is recorded in
-    /// `oracle/KNOWN_DIVERGENCES.md`: the original returns the length of the clip it actually
-    /// started, because in it the animation and the timer are one call.
-    ///
-    /// The `/ self.anispeed` converts the clip's own (already anispeed-scaled) duration back into
-    /// the unscaled seconds the level clock counts -- exactly the inverse of
-    /// `crate::level::skin_pass::Instance::update`'s `raw_time` computation.
-    ///
-    /// `0.0` for a body with no resolved pools at all, which as a deadline means "act again on the
-    /// next frame" -- the original's own answer when nothing plays (`sub_545CF0`'s `fldz`).
-    fn anim_seconds(&self, body: usize, action: Action) -> f32 {
+    /// Ячейка `(стойка, класс, действие)` с тем же пустым фолбэком в `Stay`, каким играет
+    /// инстанс ([`crate::level::skin_pass::Instance::pool_for`]). Пустой срез — у тела нет
+    /// пулов вовсе; иначе всегда непуст (фолбэк в непустой `stay`).
+    fn anim_action_pool(&self, body: usize, action: Action) -> &[Arc<Clip>] {
         let Some(pools) = self.body_pools(body) else {
-            return 0.0;
+            return &[];
         };
         let stance = self
             .try_body(body)
@@ -22919,25 +22983,53 @@ impl GameScene {
             // `crate::level::skin_pass::Instance::pool_for` will do with it.
             _ => &block.stay,
         };
-        let pool = if pool.is_empty() { &block.stay } else { pool };
-        pool.first()
+        if pool.is_empty() {
+            &block.stay
+        } else {
+            pool
+        }
+    }
+
+    /// Длительность КОНКРЕТНОГО варианта клипа действия — та, которой меряется дедлайн
+    /// активности ([`Self::advance_active_shot`]'s `Play` arm), когда жребий записи уже выбрал
+    /// вариант ([`Self::note_action_played`]). `anispeed` — тот же обратный масштаб, что в
+    /// [`Self::anim_seconds`].
+    fn anim_seconds_for_clip(&self, body: usize, action: Action, clip: usize) -> f32 {
+        self.anim_action_pool(body, action)
+            .get(clip)
             .map_or(0.0, |clip| clip.duration() / self.anispeed)
     }
 
-    /// M13 (P1-16): consumes [`Self::pending_shot_action`] -- `Some((index, action))` for exactly
-    /// one frame each time the shooting activity asked for a clip, `None` otherwise.
+    /// M13 (P1-16): how long the body's clip for `action` plays, in unscaled level seconds.
+    ///
+    /// ⚠️ P7 (KDR-147): эталон для «сколько играет действие» — теперь [`Self::anim_seconds_for_clip`]
+    /// по варианту, выбранному [`Self::note_action_played`]; эта функция остаётся для мест без
+    /// заказа варианта (двери, пустые ячейки) и отвечает первой ячейкой пула по прежнему правилу
+    /// «любой клип пула равнодостоин» (`PopulationPlacement::walk_speed`), записанному в
+    /// `oracle/KNOWN_DIVERGENCES.md`: оригинал возвращает длину реально запущенного клипа.
+    fn anim_seconds(&self, body: usize, action: Action) -> f32 {
+        self.anim_action_pool(body, action)
+            .first()
+            .map_or(0.0, |clip| clip.duration() / self.anispeed)
+    }
+
+    /// M13 (P1-16): consumes [`Self::pending_shot_action`] -- `Some((index, action, clip))` for
+    /// exactly one frame each time the shooting activity asked for a clip, `None` otherwise.
     ///
     /// The same one-shot push [`Self::take_stopped_movement_action`] is, feeding the same
-    /// `crate::level::gpu::GpuLevel::set_character_action_override`. **This is the line the user's
+    /// `crate::level::gpu::GpuLevel::set_character_action_clip_override`. **This is the line the user's
     /// symptom hangs on:** without it a firing body plays its idle pool and the player cannot tell
     /// who shot.
-    pub fn take_shot_action(&mut self) -> Option<(usize, Action)> {
+    ///
+    /// ⭐ P7 (KDR-147): вариант клипа едет ВНУТРИ заказа — он выбран (и записан в реестр) в момент
+    /// заказа, тем же жребием, каким отмерен дедлайн активности; здесь его остаётся доставить.
+    pub fn take_shot_action(&mut self) -> Option<(usize, Action, Option<usize>)> {
         self.pending_shot_action.take()
     }
 
     /// ⭐ KDR-49: consumes [`Self::pending_throw_action`] — [`Self::take_shot_action`]'s twin for
     /// the `ThrowActivity` clips (`sub_5BC750`'s codes 12/13).
-    pub fn take_throw_action(&mut self) -> Option<(usize, Action)> {
+    pub fn take_throw_action(&mut self) -> Option<(usize, Action, Option<usize>)> {
         self.pending_throw_action.take()
     }
 
@@ -22961,8 +23053,10 @@ impl GameScene {
             let deadline = shot.activity.deadline();
             self.clock_seconds = self.clock_seconds.max(deadline) + dt;
             self.advance_active_shot(dt);
-            if let Some(request) = self.take_shot_action() {
-                played.push(request);
+            // Возврат — прежняя пара `(index, action)`: вариант клипа остаётся внутри заказа
+            // (P7, KDR-147), тестам же важен КОД анимации.
+            if let Some((index, action, _clip)) = self.take_shot_action() {
+                played.push((index, action));
             }
         }
         played
@@ -22993,8 +23087,10 @@ impl GameScene {
                 .fold(self.clock_seconds, f32::max);
             self.clock_seconds = next + dt;
             self.advance_active_throw(dt);
-            if let Some(request) = self.take_throw_action() {
-                played.push(request);
+            // Тот же срез, что у [`Self::debug_finish_shot`]: наружу — пара, вариант внутри
+            // заказа (P7, KDR-147).
+            if let Some((index, action, _clip)) = self.take_throw_action() {
+                played.push((index, action));
             }
         }
         played
@@ -23012,6 +23108,15 @@ impl GameScene {
     #[must_use]
     pub fn debug_last_blast_point(&self) -> Option<[f32; 3]> {
         self.debug_last_blast
+    }
+
+    /// ⭐ P7 (KDR-147) test seam: сколько раз first-ветка подбора отклонения (KDR-28,
+    /// `sub_5BDF90`) крутила жребий направления. Приёмка контракта `sub_5BA230`+0x38: очередь
+    /// из N пуль с промахами насчитывает ровно один подбор, как бы много пуль ни успело
+    /// прилететь к началу следующей.
+    #[must_use]
+    pub fn debug_scatter_picks(&self) -> usize {
+        self.scatter_picks
     }
 
     /// ⭐ Глазная доводка 10.09: полилиния полёта последней гранаты.
@@ -23450,9 +23555,27 @@ impl GameScene {
                             }
                             continue;
                         };
-                        self.pending_throw_action = Some((throw.thrower, action));
+                        // ⭐ P7 (KDR-147): тот же порядок, что у выстрела, — жребий варианта один
+                        // раз на заказ, дедлайн по выбранному клипу, ранний выход гейта даёт
+                        // clock+0 (`sub_448B40`'s early exit).
+                        let switches = self.entities.payload(throw.thrower).map_or(true, |body| {
+                            let current = body
+                                .playing
+                                .as_ref()
+                                .map_or(SNAPSHOT_ACTION, |playing| playing.action());
+                            crate::logic::idle::should_restart(current, action)
+                        });
+                        let clip = self.note_action_played(throw.thrower, action);
+                        self.pending_throw_action = Some((throw.thrower, action, clip));
                         if sets_deadline {
-                            let end = clock + self.anim_seconds(throw.thrower, action);
+                            let seconds = if switches {
+                                clip.map_or(self.anim_seconds(throw.thrower, action), |clip| {
+                                    self.anim_seconds_for_clip(throw.thrower, action, clip)
+                                })
+                            } else {
+                                0.0
+                            };
+                            let end = clock + seconds;
                             throw.activity.set_deadline(end);
                         }
                     }
@@ -26598,14 +26721,15 @@ impl GameScene {
     /// доказано дизассемблером парсера `sub_53DE10`). До этого коммита эта колонка в порте
     /// разбиралась и выбрасывалась.
     ///
-    /// ⚠️ Ни один из четырёх реализованных классов в трассерных системах не встречается
-    /// (`trace_*` — это `LineEffect`/`TailEffect`/`TracerLineModel`), поэтому сегодня вызов
-    /// ничего не рисует. Он всё равно проведён: без него колонка снова осталась бы мёртвой, а
-    /// оригинал на слой нереализованного класса тоже молчит.
-    fn play_tracer_effect(&mut self, system: &str, from: [f32; 3], to: [f32; 3]) {
+    /// ⭐ P7 (KDR-147) ≙ `sub_49F010` с набором SHOT: тот же вызов оригинала и РИСУЕТ трассер, и
+    /// отвечает **абсолютным временем прилёта** пули (`0x5BA33F fstp [edi+0x4C]` — ответ идёт в
+    /// поле записи, второй раз `now` не прибавляется). Нет системы / нереализованный слой — 0,
+    /// «мгновенно» (§6.1 контракта). Слой нереализованного класса по-прежнему молчит —
+    /// «нет класса — нет слоя».
+    fn play_tracer_effect(&mut self, system: &str, from: [f32; 3], to: [f32; 3]) -> f32 {
         let clock = self.clock_seconds;
         self.effects
-            .play(&self.effect_table, system, from, to, clock);
+            .play_shot(&self.effect_table, system, from, to, clock)
     }
 
     /// Plays one row of a body's `Scripts/species/sounds.txt` scheme at that body — through the
@@ -53846,6 +53970,536 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "стрелку отряда не годен ни один задевающий кандидат"
             );
         }
+    }
+
+    /// ⭐ P7 (KDR-147), приёмка «(а)»: очередь из ≥3 пуль, каждая гарантированно мимо цели.
+    /// Пока пуля летит, насос удаляет её из `in_flight`, поэтому прежний «детектор первой пули»
+    /// (`in_flight.is_empty()`) называл бы ВТОРУЮ пулю очереди первой и заново крутил жребий
+    /// направления KDR-28. Устойчивый счётчик (`sub_5BA230`'s `[edi+0x38]`) обязан дать РОВНО
+    /// ОДИН подбор на всю очередь.
+    ///
+    /// Точность стрелка заведена глубоко в минус: `shot_accuracy` клампит её в 0, вероятность
+    /// `0.0 >= roll` не выполняется никогда (кроме невозможного `roll == 0.0`) — все пули
+    /// очереди промахиваются детерминированно.
+    #[test]
+    fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Стрелок с оружием, чей автог даёт ≥3 пуль, и любая живая цель.
+        let numbers: Vec<usize> = scene.body_numbers().collect();
+        let mut pair = None;
+        'search: for &shooter in &numbers {
+            if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+                continue;
+            }
+            let Some((weapon, _ammo)) =
+                GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+            else {
+                continue;
+            };
+            if shot::rounds_per_pull(weapon, accuracy::FireMode::Autoshot, Some(100)) < 3 {
+                continue;
+            }
+            for &target in &numbers {
+                if target == shooter
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
+                    continue;
+                }
+                let full = scene.body(target).health;
+                scene.body_mut(shooter).current_mp = Some(500);
+                scene.body_mut(shooter).fire_mode = accuracy::FireMode::Autoshot;
+                if scene.fire_between(shooter, target) {
+                    pair = Some((shooter, target));
+                    break 'search;
+                }
+                scene.debug_finish_shot();
+                if scene.try_body(target).is_some() {
+                    scene.body_mut(target).health = full;
+                }
+            }
+        }
+        let (shooter, target) =
+            pair.expect("h_house обязана предложить автог на ≥3 пули с живой целью");
+        let slot = carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+            .expect("стрелок найден по оружию")
+            .0;
+        assert!(carried::set_rounds(
+            &mut scene.body_mut(shooter).inventory,
+            slot,
+            100
+        ));
+        scene.body_mut(shooter).current_mp = Some(500);
+        scene.body_mut(shooter).fire_mode = accuracy::FireMode::Autoshot;
+        scene.body_mut(shooter).accuracy_bonus = -10_000;
+        let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+            .expect("стрелок при оружии");
+        let rounds = shot::rounds_per_pull(weapon, accuracy::FireMode::Autoshot, Some(100));
+        assert!(
+            rounds >= 3,
+            "предусловие поиска: очередь не короче трёх пуль"
+        );
+
+        assert!(scene.fire_between(shooter, target));
+        // Прогон всей очереди с ручным продвижением часов — как [`Self::debug_finish_shot`].
+        for _ in 0..4096 {
+            let Some(shot) = scene.active_shot.as_ref() else {
+                break;
+            };
+            let deadline = shot.activity.deadline();
+            scene.clock_seconds = scene.clock_seconds.max(deadline) + 1.0 / 30.0;
+            scene.advance_active_shot(1.0 / 30.0);
+            scene.take_shot_action();
+        }
+        assert!(!scene.debug_shot_playing(), "очередь обязана доиграться");
+
+        let (_slot, loaded) =
+            carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+                .expect("стрелок при оружии");
+        assert_eq!(
+            loaded,
+            Some(100 - rounds),
+            "все {rounds} пуль очереди обязаны выстрелить"
+        );
+        assert_eq!(
+            scene.debug_scatter_picks(),
+            1,
+            "подбор направления — ровно один на очередь, прилетевшие пули её не «опустошают»"
+        );
+    }
+
+    /// ⭐ P7 (KDR-147), приёмка «(в)»: визуальный трассер идёт к ФАКТИЧЕСКОМУ концу трассы.
+    /// Первая пуля промахивается и задевает враждебного соседа — трассер обязан смотреть
+    /// В СОСЕДА, а не в исходную цель, как рисовало прежнее «дуло → aim до всякого подбора».
+    /// Задевание случайно (жребий конуса KDR-28), поэтому стреляем до первого задевания.
+    #[test]
+    fn the_tracer_visual_follows_the_actually_hit_bystander() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Враждебный стрелок с LineEffect-трассером в патроне.
+        let mut shooter = None;
+        for number in scene.body_numbers().collect::<Vec<_>>() {
+            let placement = scene.body(number);
+            if turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                || placement.strength.is_none()
+            {
+                continue;
+            }
+            let Some((slot, _)) = carried::armed_slot(&placement.inventory, &scene.item_tables)
+            else {
+                continue;
+            };
+            let Some((_weapon, ammo)) = GameScene::body_weapon(placement, &scene.item_tables)
+            else {
+                continue;
+            };
+            let Some(ammo) = ammo else {
+                continue;
+            };
+            let trace = ammo.trace_effect.clone();
+            let layers = scene.effect_table.effects(&trace);
+            if !crate::level::effects::playable(&trace)
+                || !layers.iter().any(|layer| layer.class == "LineEffect")
+            {
+                continue;
+            }
+            assert!(carried::set_rounds(
+                &mut scene.body_mut(number).inventory,
+                slot,
+                100
+            ));
+            shooter = Some(number);
+            break;
+        }
+        let shooter = shooter.expect("h_house обязана заселить врага с LineEffect-патроном");
+        scene.body_mut(shooter).subteam = "police".to_owned();
+        // Стрелок — «enemy» строкой И словом реестра (KDR-144: враждебность читает оба).
+        scene.body_mut(shooter).team = "enemy".to_owned();
+        scene.entities.set_team(shooter, registry::TEAM_ENEMY);
+        let target = scene
+            .bodies()
+            .find(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
+            .map(|(number, _)| number)
+            .expect("h_house places the player");
+        let near_left = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != shooter
+                    && number != target
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Civilian)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a civilian");
+        let near_right = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                number != shooter
+                    && number != target
+                    && number != near_left
+                    && turn::side_of_team(&placement.team) == Some(turn::Side::Civilian)
+            })
+            .map(|(number, _)| number)
+            .expect("h_house places a second civilian");
+        for body in [near_left, near_right] {
+            scene.body_mut(body).team = squad::PLAYER_TEAM.to_owned();
+            scene.entities.set_team(body, registry::TEAM_PLAYER_SQUAD);
+        }
+        let at = scene.body(shooter).position;
+        let sky = at[2] + 50.0;
+        // ВСЕ тела в небо (setup KDR-28): луч строго горизонтален на z+1.8, геометрия уровня
+        // не вмешивается. Соседи — РЯДОМ с линией, но не на ней (сбоку на 0.62 > радиуса
+        // наведения 0.5): центральный луч свободен (иначе пуля отказана целиком), а отклонённые
+        // лучи конуса KDR-28 их достают при любой шипованной max_scatter (5..20°).
+        scene.body_mut(shooter).position = [at[0], at[1], sky];
+        scene.body_mut(target).position = [at[0] + 6.0, at[1] + 2.0, sky];
+        scene.body_mut(near_left).position = [at[0] + 3.60, at[1] + 1.85, sky];
+        scene.body_mut(near_right).position = [at[0] + 4.56, at[1] + 0.87, sky];
+        // Все пули мимо цели. Режим огня оставляем телу его собственный — хватает ОДНОЙ пули.
+        scene.body_mut(shooter).accuracy_bonus = -10_000;
+        scene.body_mut(shooter).current_mp = Some(500);
+        let muzzle = [at[0], at[1], sky + 1.8];
+        let eye_of = |scene: &GameScene, number: usize| {
+            let placement = scene.body(number);
+            [
+                placement.position[0],
+                placement.position[1],
+                vision::eye_height(
+                    placement.position[2],
+                    placement.stance == movepoints::Stance::Crouch,
+                ),
+            ]
+        };
+        let into = |point: [f32; 3], eye: [f32; 3]| {
+            point
+                .iter()
+                .zip(eye)
+                .all(|(axis, origin)| (axis - origin).abs() < 0.5)
+        };
+        let heal = |scene: &mut GameScene| {
+            for &body in &[target, near_left, near_right] {
+                if let Some(health) = scene.try_body(body).and_then(|placement| placement.health) {
+                    scene.body_mut(body).health = Some(crate::logic::health::Health {
+                        current: health.max,
+                        max: health.max,
+                    });
+                }
+            }
+        };
+
+        let mut attempt = 0;
+        let (victim, tracer_to) = loop {
+            attempt += 1;
+            assert!(
+                attempt <= 40,
+                "за 40 выстрелов сосед в конусе не задет ни разу — проверка невозможна"
+            );
+            heal(&mut scene);
+            assert!(scene.fire_between(shooter, target));
+            let mut record = None;
+            for _ in 0..4096 {
+                let Some(shot) = scene.active_shot.as_ref() else {
+                    break;
+                };
+                let deadline = shot.activity.deadline();
+                scene.clock_seconds = scene.clock_seconds.max(deadline) + 1.0 / 30.0;
+                scene.advance_active_shot(1.0 / 30.0);
+                scene.take_shot_action();
+                let Some(shot) = scene.active_shot.as_ref() else {
+                    break;
+                };
+                if let Some(pending) = shot.activity.manager.in_flight.first() {
+                    record = Some(*pending);
+                    break;
+                }
+            }
+            let Some(record) = record else {
+                continue;
+            };
+            let Some(stray) = record.target.filter(|&hit| hit != target) else {
+                // Мимо всех: доигрываем и пробуем снова.
+                scene.debug_finish_shot();
+                continue;
+            };
+            let (_from, to) = scene
+                .effects
+                .debug_line_ends()
+                .last()
+                .copied()
+                .expect("трассер LineEffect обязан родиться в менеджере эффектов");
+            let from = scene
+                .effects
+                .debug_line_ends()
+                .last()
+                .copied()
+                .expect("тот же трассер")
+                .0;
+            for (axis, origin) in from.iter().zip(muzzle) {
+                assert!(
+                    (axis - origin).abs() < 1e-3,
+                    "трассер выходит из дула, получили {from:?}"
+                );
+            }
+            break (stray, to);
+        };
+
+        assert!(
+            into(tracer_to, eye_of(&scene, victim)),
+            "трассер обязан смотреть в задетого соседа {victim}, получили {tracer_to:?}"
+        );
+        assert!(
+            !into(tracer_to, eye_of(&scene, target)),
+            "трассер не в исходную цель: попадание в соседа уже решено трассой"
+        );
+    }
+
+    /// ⭐ P7 (KDR-147), приёмка «(б)»: время прилёта пули — АБСОЛЮТНОЕ время трассера
+    /// (`now + distance3d/VelFactor`, §6.1), а не «следующий продвинувший время тик», каким
+    /// оно было при `arrive_at: clock`. Поле записи `+0x4C` получает готовое значение: `now`
+    /// второй раз не прибавляется.
+    #[test]
+    fn a_bullets_arrival_is_its_tracer_flight_time() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Любой стрелок с LineEffect-трассером в патроне и живая цель.
+        let numbers: Vec<usize> = scene.body_numbers().collect();
+        let mut pair = None;
+        'search: for &shooter in &numbers {
+            let Some((slot, _)) =
+                carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+            else {
+                continue;
+            };
+            let Some((_weapon, ammo)) =
+                GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+            else {
+                continue;
+            };
+            let Some(ammo) = ammo else {
+                continue;
+            };
+            let trace = ammo.trace_effect.clone();
+            if !crate::level::effects::playable(&trace)
+                || !scene
+                    .effect_table
+                    .effects(&trace)
+                    .iter()
+                    .any(|layer| layer.class == "LineEffect")
+            {
+                continue;
+            }
+            for &target in &numbers {
+                if target == shooter
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
+                    continue;
+                }
+                let full = scene.body(target).health;
+                scene.body_mut(shooter).current_mp = Some(500);
+                if scene.fire_between(shooter, target) {
+                    pair = Some((shooter, target, slot));
+                    break 'search;
+                }
+                scene.debug_finish_shot();
+                if scene.try_body(target).is_some() {
+                    scene.body_mut(target).health = full;
+                }
+            }
+        }
+        let (_shooter, _target, _slot) =
+            pair.expect("h_house обязана предложить стрелка с LineEffect-патроном");
+        let dt = 1.0 / 30.0;
+        let mut record = None;
+        let mut fire_clock = 0.0;
+        for _ in 0..4096 {
+            let Some(shot) = scene.active_shot.as_ref() else {
+                break;
+            };
+            let deadline = shot.activity.deadline();
+            scene.clock_seconds = scene.clock_seconds.max(deadline) + dt;
+            scene.advance_active_shot(dt);
+            scene.take_shot_action();
+            let Some(shot) = scene.active_shot.as_ref() else {
+                break;
+            };
+            if let Some(pending) = shot.activity.manager.in_flight.first() {
+                // Ровно это показание часов прочёл advance: выстрел прозвучал в нём же.
+                fire_clock = scene.clock_seconds;
+                record = Some(*pending);
+                break;
+            }
+        }
+        let record = record.expect("очередь обязана отправить пулю в полёт");
+        assert!(
+            record.arrive_at > fire_clock,
+            "прилёт строго в будущем (старый код писал clock): {} <= {}",
+            record.arrive_at,
+            fire_clock
+        );
+        // Ожидание меряется РЕАЛЬНО нарисованным трассером: его `to` — фактический конец
+        // трассы (при задетом соседе — сосед), его `from` — дуло.
+        let (from, to) = scene
+            .effects
+            .debug_line_ends()
+            .first()
+            .copied()
+            .expect("трассер LineEffect обязан родиться");
+        let distance = (to[0] - from[0]).mul_add(
+            to[0] - from[0],
+            (to[1] - from[1]) * (to[1] - from[1]) + (to[2] - from[2]) * (to[2] - from[2]),
+        );
+        let distance = distance.sqrt();
+        let shot = scene.active_shot.as_ref().expect("пуля ещё летит");
+        let velocity = scene
+            .effect_table
+            .effects(&shot.trace_effect)
+            .iter()
+            .filter(|layer| layer.class == "LineEffect")
+            .filter_map(|layer| layer.param(3))
+            .last()
+            .expect("предусловие: LineEffect с VelFactor");
+        let expected = fire_clock + distance / velocity;
+        assert!(
+            (record.arrive_at - expected).abs() < 1e-2,
+            "now + dist/VelFactor: ждали {expected}, запись несёт {}",
+            record.arrive_at
+        );
+    }
+
+    /// ⭐ P7 (KDR-147), приёмка «(г)»: таймер действия меряет длительность РЕАЛЬНО выбранного
+    /// клипа, а не `pool.first()`. Шипленные ячейки одноклиповые или равной длины, поэтому
+    /// «варианты разной длины» ДЕЛАЮТСЯ: ячейке `Stay` стрелка подменяется пул из двух его же
+    /// реальных клипов (из `Shoot` — короткий, из `Stay` — длинный). Жребий settle
+    /// перекатывается каждым выстрелом (`Stay` ретриггерится), так что за ограниченное число
+    /// выстрелов ненулевой вариант обязан выпасть — и дедлайн обязан совпасть с ИМЕННО его
+    /// длительностью.
+    #[test]
+    fn the_action_timer_measures_the_clip_actually_selected() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let numbers: Vec<usize> = scene.body_numbers().collect();
+        let mut pair = None;
+        'search: for &shooter in &numbers {
+            if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+                continue;
+            }
+            for &target in &numbers {
+                if target == shooter
+                    || scene
+                        .try_body(target)
+                        .is_none_or(|placement| placement.health.is_none())
+                {
+                    continue;
+                }
+                let full = scene.body(target).health;
+                scene.body_mut(shooter).current_mp = Some(500);
+                if scene.fire_between(shooter, target) {
+                    pair = Some((shooter, target));
+                    break 'search;
+                }
+                scene.debug_finish_shot();
+                if scene.try_body(target).is_some() {
+                    scene.body_mut(target).health = full;
+                }
+            }
+        }
+        let (shooter, target) = pair.expect("h_house обязана предложить пару для выстрела");
+
+        // ⭐ Подмена ячеек `Shoot`/`ShootRecoil`/`Stay` во ВСЕХ стойках: два реальных клипа
+        // этого тела разной длины — короткий из ячейки `Shoot`, длинный из `Stay`. Живым
+        // таймером (до конца активности) остаётся Recoil — он и несёт проверку.
+        let short = Arc::clone(&scene.anim_action_pool(shooter, Action::Shoot)[0]);
+        let long = Arc::clone(&scene.anim_action_pool(shooter, Action::Stay)[0]);
+        assert_ne!(
+            short.duration(),
+            long.duration(),
+            "предусловие: два клипа тела обязаны иметь разную длину"
+        );
+        let two_variants: Arc<[Arc<Clip>]> = Arc::from(vec![short, long]);
+        let body = scene
+            .entities
+            .payload_mut(shooter)
+            .expect("стрелок в реестре");
+        if let Some(pools) = body.stance_pools.as_mut() {
+            for stance in [&mut pools.stand, &mut pools.guard, &mut pools.crouch] {
+                stance.stay = Arc::clone(&two_variants);
+                stance.shoot = Arc::clone(&two_variants);
+                stance.shoot_recoil = Arc::clone(&two_variants);
+            }
+        }
+
+        let dt = 1.0 / 30.0;
+        let mut saw_nonzero_variant = false;
+        let mut checked = 0;
+        for _ in 0..12 {
+            let full = scene.body(target).health;
+            scene.body_mut(shooter).current_mp = Some(500);
+            if !scene.fire_between(shooter, target) {
+                scene.debug_finish_shot();
+                if scene.try_body(target).is_some() {
+                    scene.body_mut(target).health = full;
+                }
+                continue;
+            }
+            let mut saw_shot_play = false;
+            for _ in 0..4096 {
+                let Some(shot) = scene.active_shot.as_ref() else {
+                    break;
+                };
+                let deadline = shot.activity.deadline();
+                scene.clock_seconds = scene.clock_seconds.max(deadline) + dt;
+                let clock = scene.clock_seconds;
+                scene.advance_active_shot(dt);
+                if let Some((_index, action, clip)) = scene.take_shot_action() {
+                    let playing = scene
+                        .debug_body_playing(shooter)
+                        .expect("заказ движения пишется реестром");
+                    assert_eq!(playing.action(), action, "запись и заказ согласны");
+                    assert_eq!(playing.clip(), clip, "один вариант в заказе и в записи");
+                    if let Some(clip) = clip {
+                        // `ANIM_RETURN` (Walk) — единственный заказ с sets_deadline: false
+                        // (`fstp st(0)`): его ответ оригинал выбрасывает.
+                        if action != Action::Walk {
+                            let expected =
+                                clock + scene.anim_seconds_for_clip(shooter, action, clip);
+                            if let Some(shot) = scene.active_shot.as_ref() {
+                                let deadline = shot.activity.deadline();
+                                assert!(
+                                    (deadline - expected).abs() < 1e-2,
+                                    "дедлайн = длительность выбранного клипа {clip}: ждали \
+                                     {expected}, стоит {deadline}"
+                                );
+                                checked += 1;
+                                saw_nonzero_variant |= clip >= 1;
+                            }
+                        }
+                        saw_shot_play = true;
+                    }
+                }
+                if !scene.debug_shot_playing() {
+                    break;
+                }
+            }
+            assert!(saw_shot_play, "выстрел обязан заказать клипы");
+            if scene.try_body(target).is_some() {
+                scene.body_mut(target).health = full;
+            }
+            if saw_nonzero_variant {
+                break;
+            }
+        }
+        assert!(
+            saw_nonzero_variant,
+            "жребий обязан хоть раз пасть не на первый вариант — иначе проверка пуста"
+        );
+        assert!(checked > 0);
     }
 
     /// ⭐ KDR-27 ≙ шаг 2 `sub_5B9540` (`0x5B963D..0x5B9714`): правило «сквозь кого МОЖНО
