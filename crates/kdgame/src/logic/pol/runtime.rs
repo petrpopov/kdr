@@ -370,6 +370,33 @@ impl PolRuntime {
         self.news.mark_shown(index);
     }
 
+    /// ⭐ KDR-147 J1 ≙ `sub_52E960` — перечитать пул новостей из `news.txt` по фильтру
+    /// (episode, phase). Разведдок: `docs/audit/2026-09-19-journal-full-recon.md` §2 —
+    /// это ПЕРВЫЙ из трёх путей наполнения пула в оригинале (наблюдатель спавнера,
+    /// события 1 «вход на уровень» и 2 «смена фазы»); порт до сих пор знал только
+    /// `add_news` (второй путь), поэтому J на старте показывал пустой лист.
+    ///
+    /// Эпизод и фазу читает ВЫЗЫВАЮЩИЙ (в оригинале — из слотов 2 и 4 спавнера
+    /// `dword_70FD74`, в порту — [`crate::logic::campaign::Campaign`]; см.
+    /// [`refresh_news_if_loaded`]). Отсутствие `news.txt` — не ошибка: это тот же
+    /// «logged miss», что и у [`Self::debug_add_news`].
+    pub fn news_refresh(&mut self, episode: i32, phase: i32) {
+        let Some(table) = self.data.news.clone() else {
+            return;
+        };
+        if let Err(error) = self
+            .news
+            .refresh(&table, &self.data.locale2, episode, phase)
+        {
+            eprintln!("kdr pol: news refresh refused: {error}");
+            return;
+        }
+        eprintln!(
+            "kdr pol: news pool refreshed for episode {episode} phase {phase} — {} item(s)",
+            self.news.len()
+        );
+    }
+
     /// ⭐ TD-Q05b (мост TD-F03): спавн тела группы на текущем уровне — добавить
     /// наблюдаемого в каждый eliminate. Вызывает сцена при входе и спавнах.
     pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
@@ -1165,6 +1192,23 @@ pub fn with<R>(assets: &Assets, body: impl FnOnce(&mut PolRuntime) -> R) -> R {
 /// this one never loads, so a reader cannot accidentally be the thing that decides the load order.
 pub fn peek<R>(body: impl FnOnce(&PolRuntime) -> R) -> Option<R> {
     RUNTIME.with(|cell| cell.borrow().as_ref().map(body))
+}
+
+/// ⭐ KDR-147 J1: перечитать пул новостей по (episode, phase) кампании — если кампания УЖЕ
+/// загружена. ≙ нотификация наблюдателя спавнера `sub_52E960`: в оригинале её отправитель —
+/// события 1 (вход на уровень, `UsualLevelEnter` `sub_5107C0`) и 2 (смена фазы, слот 3
+/// `sub_54BFD0`) существующего спавнера `dword_70FD74`; эпизод и фаза читаются из него же
+/// (слоты 2 и 4). Если скриптовая кампания ещё не поднята, нотификации нет и здесь делать
+/// нечего — лениво создавать рантайм ради очистки пустого пула было бы выдумкой.
+pub fn refresh_news_if_loaded() {
+    let episode =
+        crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0);
+    let phase = crate::logic::campaign::peek(crate::logic::campaign::Campaign::phase).unwrap_or(0);
+    RUNTIME.with(|cell| {
+        if let Some(runtime) = cell.borrow_mut().as_mut() {
+            runtime.news_refresh(episode, phase);
+        }
+    });
 }
 
 /// Put `runtime` in place of whatever campaign is loaded.

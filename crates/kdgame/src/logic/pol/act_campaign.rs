@@ -120,6 +120,10 @@ fn phase(args: &[Arg]) {
     #[allow(clippy::cast_possible_truncation)]
     let value = value as i32;
     campaign::with(|campaign| campaign.set_phase(value));
+    // ⭐ KDR-147 J1 ≙ событие 2 наблюдателя спавнера (хвост слота 3 `sub_54BFD0` —
+    // `sub_50F660(&dword_70FD78, spawner, 2, 0)`): смена фазы перечитывает пул новостей
+    // по новому фильтру (разведдок docs/audit/2026-09-19-journal-full-recon.md §2).
+    crate::logic::pol::runtime::refresh_news_if_loaded();
     eprintln!("kdr campaign: phase = {value}");
 }
 

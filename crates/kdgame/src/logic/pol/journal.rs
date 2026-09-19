@@ -405,10 +405,28 @@ pub const NEWS_TABLE: &str = "news";
 ///
 /// ⚠️ `news` — the column that looks like it holds the text — is **not among them**, and in the
 /// shipped file it is `-` in all 64 rows (report §7.2). The text comes from the locale (see
-/// [`NewsInfo::fill`]). `phase` and `episode` are bound and then read by nobody: `sub_52F270` does
-/// not touch them, and who filters news by episode is UNRESOLVED (report §6.3). They are named
-/// here because the original refuses to load the table without them.
+/// [`NewsInfo::fill`]). `phase` and `episode` ARE read — by [`NewsPool::refresh`], the pool
+/// refill that matches every row against the campaign's current episode and phase
+/// (`[ДИЗ]` `sub_52E960`→`sub_52EC30`; разведка `docs/audit/2026-09-19-journal-full-recon.md`
+/// §2 — снимает старый UNRESOLVED «кто фильтрует новости по episode», report §6.3).
 pub const NEWS_COLUMNS: [&str; 5] = ["sys_name", "phase", "episode", "channel", "image"];
+
+/// ≙ `sub_52CD60` (`0x52CD60`): does the cell's dot-list contain `current`?
+///
+/// `[ДИЗ]` the cell is tokenised over the delimiter set `".,;: "` (the literal the function
+/// carries, `sub_42C2B0`/`sub_42C3A0` walk it), and each token goes through
+/// `sub_4060B0` — `boost::lexical_cast<int>`; a token equal to `current` answers yes, running out
+/// of tokens answers no. An EMPTY cell tokenises to nothing and matches nothing — the shipped
+/// `news.txt` has such rows (`news_07_rt`, `news_06_ug`), they never enter the pool.
+///
+/// ⚠️ One divergence, silent here: a NON-numeric token (`bad_lexical_cast`) throws in the
+/// original and is skipped here — every shipped cell is digits, so nothing observable differs.
+#[must_use]
+pub fn filter_matches(cell: &str, current: i32) -> bool {
+    cell.split(['.', ',', ';', ':', ' '])
+        .filter(|token| !token.is_empty())
+        .any(|token| token.parse::<i32>().is_ok_and(|value| value == current))
+}
 
 /// ≙ `AIUtilsDetail::NewsInfo` (vtable `0x691034`): one news item as the sheet shows it.
 ///
@@ -526,6 +544,57 @@ impl NewsPool {
             .ok_or_else(|| NewsError::UnknownProfile(sys_name.to_owned()))?;
         self.items.push(NewsInfo::fill(&row, locale2));
         Ok(self.items.last().expect("just pushed"))
+    }
+
+    /// ⭐ KDR-147 J1 ≙ `sub_52E960` → `sub_52EC30` (`0x52EC30`): the pool refill the original's
+    /// spawner observer runs on the level-enter and phase-change events (observer ids 1 and 2 of
+    /// `Observer<Spawner*, int, void*>`, vtable `0x6910DC`).
+    ///
+    /// `[ДИЗ]` the pool is CLEARED first, then `sub_52EC30` walks the table from row **1**
+    /// (`v4 = 1`, the header skipped) and every row whose `episode` cell matches the campaign's
+    /// current episode AND whose `phase` cell matches the current phase — both through
+    /// [`filter_matches`] (`sub_52CD60`) — is built by `sub_52F270` (the same
+    /// [`NewsInfo::fill`] `add` uses, locale key included) and added. The `add_news` act is the
+    /// OTHER filling path and lives beside this one: a scripted `add_news` lands on top of the
+    /// refreshed pool and dies at the next refill, exactly as in the original.
+    ///
+    /// The original reads episode/phase out of the spawner (`dword_70FD74`, slots 2 and 4) at the
+    /// call site; here the caller hands them in (see
+    /// [`super::runtime::PolRuntime::news_refresh`]).
+    ///
+    /// The trailing notification of `sub_52E960` (bus id `0xA`, "the news changed") is NOT part of
+    /// this contract: the feed line «В журнал добавлена запись» is written only by `sub_57CBF0`,
+    /// which Refresh does not call (разведдок §2).
+    ///
+    /// # Errors
+    /// [`NewsError::MissingColumn`] when the table is missing one of [`NEWS_COLUMNS`] — checked
+    /// BEFORE the clear, so a refused table leaves the pool untouched (the original refuses the
+    /// whole table at load, `sub_52EDA0`).
+    pub fn refresh(
+        &mut self,
+        table: &Table,
+        locale2: &Locale2,
+        episode: i32,
+        phase: i32,
+    ) -> Result<(), NewsError> {
+        for column in NEWS_COLUMNS {
+            if table.column_index(column).is_none() {
+                return Err(NewsError::MissingColumn(column));
+            }
+        }
+        self.items.clear();
+        for row in table.rows() {
+            let matches = row
+                .get("episode")
+                .is_some_and(|cell| filter_matches(cell, episode))
+                && row
+                    .get("phase")
+                    .is_some_and(|cell| filter_matches(cell, phase));
+            if matches {
+                self.items.push(NewsInfo::fill(&row, locale2));
+            }
+        }
+        Ok(())
     }
 
     /// Every item, oldest first — ≙ slot 5, `CreateIterator` (`sub_5292D0`).
@@ -689,6 +758,149 @@ mod tests {
             pool.add(&table, &news_locale2(), "news_01_rt"),
             Err(NewsError::MissingColumn("phase"))
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // ⭐ KDR-147 J1: Refresh пула по (episode, phase) — sub_52E960/52EC30/52CD60.
+    // Разведдок: docs/audit/2026-09-19-journal-full-recon.md §2 (симптом «J пустой
+    // на старте» — порт не наполнял пул ничем, кроме add_news).
+    // -----------------------------------------------------------------------
+
+    /// Три строки в форме оригинала: два эпизода, фазы-списки разной длины — как в shipped
+    /// `news.txt` (`0`, `0.1`, `2.3`, `0.1.2.3`).
+    fn refresh_table() -> Table {
+        Table::parse(
+            "news.txt",
+            &encode_cp1251(
+                "sys_name\tepisode\tphase\tchannel\timage\r\n\
+                 news_01_rt\t0\t2.3\tКанал: RT16\tnews_01_rt\r\n\
+                 news_02_rt\t0\t0.1\tКанал: RT16\tnews_02_rt\r\n\
+                 news_06_rt\t0\t0.1.2.3\tКанал: RT16\tnews_06_rt\r\n\
+                 news_ncs_01\t1\t0.1\tКанал: NCS\tnews_ncs_01\r\n",
+            ),
+        )
+        .expect("parse")
+    }
+
+    #[test]
+    fn refresh_takes_only_rows_of_the_current_episode_and_phase() {
+        let table = refresh_table();
+        let locale2 = Locale2::default();
+        let mut pool = NewsPool::new();
+
+        // Фаза 0 эпизода 0: 02_rt («0.1») и 06_rt («0.1.2.3»); 01_rt («2.3») и эпизод 1 — мимо.
+        pool.refresh(&table, &locale2, 0, 0).expect("refreshed");
+        let names: Vec<&str> = pool
+            .items()
+            .iter()
+            .map(|item| item.sys_name.as_str())
+            .collect();
+        assert_eq!(names, ["news_02_rt", "news_06_rt"]);
+
+        // Фаза 3 того же эпизода: 01_rt («2.3» содержит 3) и 06_rt.
+        pool.refresh(&table, &locale2, 0, 3).expect("refreshed");
+        let names: Vec<&str> = pool
+            .items()
+            .iter()
+            .map(|item| item.sys_name.as_str())
+            .collect();
+        assert_eq!(names, ["news_01_rt", "news_06_rt"]);
+
+        // Другой эпизод — своя половина таблицы.
+        pool.refresh(&table, &locale2, 1, 0).expect("refreshed");
+        let names: Vec<&str> = pool
+            .items()
+            .iter()
+            .map(|item| item.sys_name.as_str())
+            .collect();
+        assert_eq!(names, ["news_ncs_01"]);
+    }
+
+    #[test]
+    fn refresh_clears_the_pool_before_filling() {
+        // `sub_52E960` очищает пул, и add_news-вставки умирают при следующем рефреше, если
+        // их строка не проходит фильтр — так в оригинале.
+        let (table, locale2) = (news_table(), news_locale2());
+        let mut pool = NewsPool::new();
+        pool.add(&table, &locale2, "news_07_ug").expect("added");
+
+        pool.refresh(&table, &locale2, 0, 0).expect("refreshed");
+
+        let names: Vec<&str> = pool
+            .items()
+            .iter()
+            .map(|item| item.sys_name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["news_07_ug"],
+            "0.1 содержит 0 — строка возвращается"
+        );
+
+        pool.refresh(&table, &locale2, 0, 3).expect("refreshed");
+        let names: Vec<&str> = pool
+            .items()
+            .iter()
+            .map(|item| item.sys_name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["news_01_rt"],
+            "«2.3» содержит 3; add-нутая news_07_ug фильтр не прошла и умерла"
+        );
+    }
+
+    #[test]
+    fn refresh_fills_the_locale_text_like_add_news_does() {
+        // `sub_52EC30` строит NewsInfo тем же `sub_52F270`, что и add_news: текст — из locale2
+        // по ключу news.<sys_name>.news.
+        let (table, locale2) = (news_table(), news_locale2());
+        let mut pool = NewsPool::new();
+
+        pool.refresh(&table, &locale2, 0, 2).expect("refreshed");
+
+        assert_eq!(pool.items()[0].sys_name, "news_01_rt");
+        assert_eq!(pool.items()[0].text, "Компания Нохомото...");
+        assert_eq!(pool.items()[0].channel, "Канал: RT16");
+        assert!(
+            !pool.items()[0].shown,
+            "свежий рефреш — новости непрочитаны"
+        );
+    }
+
+    #[test]
+    fn refresh_refuses_a_table_without_bound_columns_untouched() {
+        // Проверка колонок ДО очистки: оригинал резолвит их при загрузке таблицы (52EDA0)
+        // и падает там же, не на рефреше.
+        let table = Table::parse(
+            "news.txt",
+            &encode_cp1251("sys_name\tnews\r\nnews_01_rt\t-\r\n"),
+        )
+        .expect("parse");
+        let mut pool = NewsPool::new();
+
+        assert_eq!(
+            pool.refresh(&table, &Locale2::default(), 0, 0),
+            Err(NewsError::MissingColumn("phase"))
+        );
+    }
+
+    #[test]
+    fn the_dot_list_filter_is_the_lexical_cast_over_the_delimiters() {
+        // `sub_52CD60`: токены по ".,;: ", каждый через lexical_cast<int>, сравнение с текущим.
+        assert!(filter_matches("0", 0));
+        assert!(filter_matches("0.1", 1));
+        assert!(filter_matches("0.1.2.3", 2));
+        assert!(!filter_matches("0.1", 2));
+        assert!(!filter_matches("2.3", 0));
+        // Пустая ячейка (news_07_rt в shipped news.txt) не содержит ничего.
+        assert!(!filter_matches("", 0));
+        // Остальные разделители набора ".,;: ".
+        assert!(filter_matches("0,1;2:3 4", 4));
+        // Нечисловой токен в оригинале бросает bad_lexical_cast; порт молча пропускает токен
+        // и проверяет остальные (в shipped news.txt таких токенов нет).
+        assert!(filter_matches("x.1", 1));
+        assert!(!filter_matches("x", 1));
     }
 
     #[test]

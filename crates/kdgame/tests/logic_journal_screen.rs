@@ -224,6 +224,10 @@ fn the_database_subtabs_click_where_they_are_drawn() {
     give(&mut scene, "database_06"); // вещи: оружие -> юнит outfit
     give(&mut scene, "database_02"); // сущности: техника -> юнит tech
     open_journal(&mut scene);
+    // ⭐ KDR-147 J1: вход J теперь показывает лист новостей (пул непрочитан после рефреша
+    // 52E960), поэтому на database переходим кликом вкладки, как игрок.
+    let (x, y) = screen_widget_center(&mut scene, "database");
+    click_static(&mut scene, x, y);
     run_frame(&mut scene);
 
     // Первая непустая под-вкладка по порядку юнитов (outfit, tech, forces, people):
@@ -262,11 +266,16 @@ fn the_database_subtabs_click_where_they_are_drawn() {
 }
 
 // ---------------------------------------------------------------------------
-// (в) старт-состояние: J открывает последнюю просмотренную вкладку
+// (в) старт-состояние: J безусловно открывает лист новостей (591A70, код 4)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn reopening_the_journal_shows_the_tab_last_viewed() {
+fn reopening_the_journal_shows_the_news_sheet_again() {
+    // ⭐ KDR-147 J1 (разведдок docs/audit/2026-09-19-journal-full-recon.md §1, J-1):
+    // `sub_591A70` на КАЖДОЕ нажатие J посылает активному листу код 4 БЕЗУСЛОВНО —
+    // не «только при непрочитанных». Прежний порт гейтил вход флагом has_unread и после
+    // прочитанного пула открывал прежнюю вкладку. Статики-вкладки код 4 не трогает:
+    // зажатие вкладки journal переживает закрытие, но активный ЛИСТ — новости.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
         return;
@@ -275,42 +284,38 @@ fn reopening_the_journal_shows_the_tab_last_viewed() {
     open_journal(&mut scene);
     run_frame(&mut scene);
 
-    // Уходим на вкладку journal и читаем счётчик тем.
+    // Уходим на вкладку journal (J открыл новости — пул непрочитан после рефреша).
     let (x, y) = screen_widget_center(&mut scene, "journal");
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     let before = journal_text(&scene, "JournalSheet", "theme_number");
-    assert!(before.starts_with("01/"), "первая тема: {before}");
+    assert!(before.starts_with("01/"), "первая запись: {before}");
 
-    // Закрыть и открыть снова: листы формы оригинала живут сессию (sub_591A70 ничего
-    // не перезапускает), вкладка journal остаётся активной.
+    // Показ новостей при первом входе погасил «непрочитано» — пул прочитан.
+    // Закрыть и открыть снова: вкладка journal остаётся зажатой (статики код 4 не
+    // трогает), но активный лист — СНОВА новости.
     close_journal(&mut scene);
     open_journal(&mut scene);
     assert_eq!(
         static_state(&scene, "journal"),
         1,
-        "зажатая вкладка переживает закрытие"
+        "зажатая вкладка переживает закрытие (статики код 4 не трогает)"
     );
-
-    // Поведенческая проверка страницы: стрелка up на вкладке journal листает темы
-    // (⭐ TD-J01: up/down — темы; прежний «right листает темы» опровергнут).
-    let (x, y) = screen_widget_center(&mut scene, "up");
-    click_button(&mut scene, x, y);
     run_frame(&mut scene);
-    let after = journal_text(&scene, "JournalSheet", "theme_number");
+    let channel = journal_text(&scene, "NewsSheet", "channel");
     assert!(
-        after.starts_with("02/"),
-        "up листает темы вкладки journal: журнал открыт на последней просмотренной \
-         (было {before}, стало {after})"
+        channel.contains("RT16"),
+        "J без непрочитанных новостей открывает ЛИСТ НОВОСТЕЙ (591A70 код 4 безусловно): {channel}"
     );
 }
 
-/// ⭐ TD-J01: стрелки журнала — по ЧИСЛОВЫМ КОДАМ оригинала (`46ECB0` пишет
-/// up/down/left/right в `+0x74/+0x78/+0x7C/+0x80`, диспетчер `4714F0` передаёт ИНДЕКС
-/// кнопки как код): up=0 → следующая ТЕМА (`58CD00`), down=1 → предыдущая тема
-/// (`58CD80`), left=2 → предыдущая ЗАПИСЬ, right=3 → следующая запись. Прежний порт
-/// (и комментарий KDR-82 `[ВЫВ]`) вешал оси по виду стрелки — опровергнуто аудитом
-/// docs/audit/2026-09-12-top-down-parity.md §2 TD-J01; таблица кодов — 58E9A0.
+/// ⭐ KDR-147 J1 (разведдок docs/audit/2026-09-19-journal-full-recon.md §5, J-3 —
+/// коррекция TD-J01): таблица «кнопка → код» верна (up=0, down=1, left=2, right=3 по
+/// `46EE79/46EEBB/46EEFD/46EF47`), но коды 0/1 роутятся в `sub_593180` — выводчик ЗАПИСИ
+/// (`58CD00`/`58CD80`), а 2/3 — в `sub_591CE0` — выводчик ТЕМЫ (байты `0x593320` push 0 /
+/// `0x591EA6 push 3`). Итог: up = следующая ЗАПИСЬ, down = предыдущая запись,
+/// left = предыдущая тема, right = следующая тема. TD-J01 поверил свопу текстов (J-2)
+/// и перевернул оси; направление KDR-82 совпадало с оригиналом.
 #[test]
 fn journal_arrows_follow_the_original_numeric_codes() {
     if !corpus_available() {
@@ -325,45 +330,52 @@ fn journal_arrows_follow_the_original_numeric_codes() {
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
 
-    let first = journal_text(&scene, "JournalSheet", "theme_number");
+    // ⭐ J-2 (своп): theme_number — счётчик ЗАПИСЕЙ, entry_number — счётчик тем.
+    let first = journal_text(&scene, "JournalSheet", "entry_number");
     assert!(first.starts_with("01/"), "старт с первой темы: {first}");
 
-    // up (код 0) — СЛЕДУЮЩАЯ тема.
-    let (x, y) = screen_widget_center(&mut scene, "up");
+    // left (код 2) — ПРЕДЫДУЩАЯ тема (цикл к последней).
+    let (x, y) = screen_widget_center(&mut scene, "left");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
-    let second = journal_text(&scene, "JournalSheet", "theme_number");
-    assert!(second.starts_with("02/"), "up = следующая тема: {second}");
+    let last = journal_text(&scene, "JournalSheet", "entry_number");
+    assert_ne!(
+        last, first,
+        "left = предыдущая тема (циклом к последней): {last}"
+    );
 
-    // down (код 1) — ПРЕДЫДУЩАЯ тема.
-    let (x, y) = screen_widget_center(&mut scene, "down");
+    // right (код 3) — СЛЕДУЮЩАЯ тема: обратно к первой.
+    let (x, y) = screen_widget_center(&mut scene, "right");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
-    let back = journal_text(&scene, "JournalSheet", "theme_number");
-    assert!(back.starts_with("01/"), "down = предыдущая тема: {back}");
+    let back = journal_text(&scene, "JournalSheet", "entry_number");
+    assert_eq!(back, first, "right = следующая тема: {back}");
 
-    // left/right (коды 2/3) — записи: счётчик тем неподвижен.
-    for arrow in ["left", "right"] {
+    // up/down (коды 0/1) — записи: счётчик тем неподвижен (в h_house по одной записи
+    // на тему, модуль группы 1 — запись стоит на месте).
+    for arrow in ["up", "down"] {
         let (x, y) = screen_widget_center(&mut scene, arrow);
         click_button(&mut scene, x, y);
         run_frame(&mut scene);
     }
-    let same = journal_text(&scene, "JournalSheet", "theme_number");
-    assert!(
-        same.starts_with("01/"),
-        "left/right листают записи, не темы: {same}"
-    );
+    let same = journal_text(&scene, "JournalSheet", "entry_number");
+    assert_eq!(same, first, "up/down листают записи, не темы: {same}");
 
-    // Та же ось у database (коды 0..3 обслуживает тот же диспетчер 58E9A0): up меняет
-    // тему базы, right — запись внутри темы.
+    // Та же ось у database (коды 0..3 обслуживает тот же диспетчер): right меняет
+    // тему базы, up — запись внутри темы.
     let (x, y) = screen_widget_center(&mut scene, "database");
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
-    let (x, y) = screen_widget_center(&mut scene, "right");
+    let record_before = journal_text(&scene, "DatabaseSheet", "name");
+    let (x, y) = screen_widget_center(&mut scene, "up");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
     let record_moved = journal_text(&scene, "DatabaseSheet", "name");
-    let (x, y) = screen_widget_center(&mut scene, "up");
+    assert_ne!(
+        record_moved, record_before,
+        "up сменил запись базы — карточка другая"
+    );
+    let (x, y) = screen_widget_center(&mut scene, "right");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
     let topic_moved = journal_text(&scene, "DatabaseSheet", "name");
@@ -373,7 +385,7 @@ fn journal_arrows_follow_the_original_numeric_codes() {
     );
     assert_ne!(
         topic_moved, record_moved,
-        "up сменил тему базы — карточка другая"
+        "right сменил тему базы — карточка другая"
     );
 }
 
@@ -403,14 +415,15 @@ fn the_journal_opens_not_empty() {
 // ---------------------------------------------------------------------------
 
 /// Пролистать базу данных стрелками журнала с запасом, чтобы каждая запись побывала на экране
-/// (навигация зациклена в пределах группы). ⭐ TD-J01: записи — left/right, темы — up/down.
+/// (навигация зациклена в пределах группы). ⭐ KDR-147 J1 (J-3): записи — up/down, темы —
+/// left/right.
 fn leaf_through_database(scene: &mut GameScene) {
     for _ in 0..8 {
         for _ in 0..24 {
-            let (x, y) = screen_widget_center(scene, "right");
+            let (x, y) = screen_widget_center(scene, "up");
             click_button(scene, x, y);
         }
-        let (x, y) = screen_widget_center(scene, "down");
+        let (x, y) = screen_widget_center(scene, "right");
         click_button(scene, x, y);
     }
 }
@@ -426,6 +439,9 @@ fn the_database_indicator_lights_when_every_record_has_been_seen() {
     give(&mut scene, "database_06");
     give(&mut scene, "database_02");
     open_journal(&mut scene);
+    // ⭐ KDR-147 J1: J открывает новости — на database переходим кликом вкладки.
+    let (x, y) = screen_widget_center(&mut scene, "database");
+    click_static(&mut scene, x, y);
     run_frame(&mut scene);
     assert_eq!(
         static_state(&scene, "database_update"),
@@ -469,18 +485,19 @@ fn the_journal_indicator_lights_when_the_whole_diary_has_been_read() {
         "свежие addrec-ы h_house непрочитаны (flag&1, sub_58D960)"
     );
 
-    // На вкладку journal и листать всё (⭐ TD-J01: темы — up/down, записи — left/right).
-    // Гашение бита стоит в ПОКАЗЕ (sub_593180/sub_591CE0) — в порте показ это кадр,
-    // поэтому кадр после каждого шага: каждая пара тема+запись обязана побывать на экране.
+    // На вкладку journal и листать всё (⭐ KDR-147 J1, J-3: записи — up/down, темы —
+    // left/right). Гашение бита стоит в ПОКАЗЕ (sub_593180/sub_591CE0) — в порте показ
+    // это кадр, поэтому кадр после каждого шага: каждая пара тема+запись обязана
+    // побывать на экране.
     let (x, y) = screen_widget_center(&mut scene, "journal");
     click_static(&mut scene, x, y);
     for _ in 0..6 {
         for _ in 0..8 {
-            let (x, y) = screen_widget_center(&mut scene, "right");
+            let (x, y) = screen_widget_center(&mut scene, "up");
             click_button(&mut scene, x, y);
             run_frame(&mut scene);
         }
-        let (x, y) = screen_widget_center(&mut scene, "down");
+        let (x, y) = screen_widget_center(&mut scene, "right");
         click_button(&mut scene, x, y);
         run_frame(&mut scene);
     }
@@ -608,22 +625,46 @@ fn the_live_input_click_switches_the_journal_tab() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn news_sheet_opens_first_and_shows_the_item() {
+fn the_news_pool_is_refilled_by_the_level_entry() {
+    // ⭐ KDR-147 J1 (разведдок docs/audit/2026-09-19-journal-full-recon.md §2, симптом 1
+    // «J показывает пустоту»): пул наполняется Refresh'ом наблюдателя спавнера
+    // (`sub_52E960`→`sub_52EC30`, событие 1 = вход на уровень) — все строки news.txt,
+    // чьи episode/phase проходят фильтр `sub_52CD60`. h_house: episode 0, phase 0.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
         return;
     }
     let mut scene = load_h_house();
+    open_journal(&mut scene);
+    run_frame(&mut scene);
+    let channel = journal_text(&scene, "NewsSheet", "channel");
     assert!(
-        scene.debug_add_news("news_lnc_01"),
-        "профиль news_lnc_01 есть в news.txt: это ошибка, не skip"
+        channel.contains("RT16"),
+        "первая подходящая строка news.txt — news_02_rt (фаза 0.1): {channel}"
     );
+    let content = journal_text(&scene, "NewsSheet", "content");
+    assert!(
+        !content.trim().is_empty(),
+        "текст новости из locale2 (news.news_02_rt.news): {content}"
+    );
+}
+
+#[test]
+fn news_sheet_opens_first_and_shows_the_item() {
+    // ⭐ KDR-147 J1: с рефрешом пула на входе (52E960) лист новостей непрочитан уже на
+    // старте h_house, поэтому J открывает ЕГО; добавление debug_add_news ложится ПОВЕРХ
+    // пула (push_back), как у акта add_news, и первой не является.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
     press_key(&mut scene, KeyCode::KeyJ);
     run_frame(&mut scene);
     let channel = journal_text(&scene, "NewsSheet", "channel");
     assert!(
-        channel.contains("LNC"),
-        "J при непрочитанной новости открывает ЛИСТ НОВОСТЕЙ (591A70): {channel}"
+        channel.contains("RT16"),
+        "J при непрочитанных новостях открывает ЛИСТ НОВОСТЕЙ (591A70): {channel}"
     );
     let content = journal_text(&scene, "NewsSheet", "content");
     assert!(
@@ -639,7 +680,6 @@ fn repeat_click_on_the_active_tab_returns_to_news() {
         return;
     }
     let mut scene = load_h_house();
-    assert!(scene.debug_add_news("news_lnc_01"));
     press_key(&mut scene, KeyCode::KeyJ);
     run_frame(&mut scene);
     // Уходим на вкладку database...
@@ -653,39 +693,39 @@ fn repeat_click_on_the_active_tab_returns_to_news() {
     run_frame(&mut scene);
     let channel = journal_text(&scene, "NewsSheet", "channel");
     assert!(
-        channel.contains("LNC"),
+        channel.contains("RT16"),
         "повторный клик активной вкладки — возврат к новостям (471991 push 4): {channel}"
     );
 }
 
 #[test]
 fn news_arrows_switch_channels_and_entries() {
+    // ⭐ KDR-147 J1: пул после рефреша входа упорядочен как news.txt: RT16, затем UG,
+    // затем PNC; от первой записи RT16 (news_02_rt) каналы листаются теми же кодами
+    // 58EAF0, что и раньше.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
         return;
     }
     let mut scene = load_h_house();
-    assert!(scene.debug_add_news("news_lnc_01"));
-    assert!(scene.debug_add_news("news_lnc_02"));
-    assert!(scene.debug_add_news("news_01_rt"));
     press_key(&mut scene, KeyCode::KeyJ);
     run_frame(&mut scene);
-    assert!(journal_text(&scene, "NewsSheet", "channel").contains("LNC"));
+    assert!(journal_text(&scene, "NewsSheet", "channel").contains("RT16"));
 
-    // up (код 0) — следующий канал циклично: LNC -> RT16.
+    // up (код 0) — следующий канал циклично: RT16 -> UG.
     let (x, y) = screen_widget_center(&mut scene, "up");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
     assert!(
-        journal_text(&scene, "NewsSheet", "channel").contains("RT16"),
+        journal_text(&scene, "NewsSheet", "channel").contains("UG"),
         "up — следующий канал (58EAF0 код 0)"
     );
 
-    // down (код 1) — предыдущий канал: RT16 -> LNC.
+    // down (код 1) — предыдущий канал: UG -> RT16.
     let (x, y) = screen_widget_center(&mut scene, "down");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
-    assert!(journal_text(&scene, "NewsSheet", "channel").contains("LNC"));
+    assert!(journal_text(&scene, "NewsSheet", "channel").contains("RT16"));
 
     // right (код 3) — следующая запись внутри канала: текст меняется, канал тот же.
     let first = journal_text(&scene, "NewsSheet", "content");
@@ -694,8 +734,61 @@ fn news_arrows_switch_channels_and_entries() {
     run_frame(&mut scene);
     let second = journal_text(&scene, "NewsSheet", "content");
     assert!(
-        journal_text(&scene, "NewsSheet", "channel").contains("LNC"),
+        journal_text(&scene, "NewsSheet", "channel").contains("RT16"),
         "запись листается внутри канала"
     );
     assert_ne!(first, second, "запись сменилась");
+}
+
+#[test]
+fn the_journal_editor_widgets_are_hidden_so_clicks_reach_the_text() {
+    // ⭐ KDR-147 J1 (K-1, разведдок §4): `sub_46F210` прячет `theme_edit`/`content_edit`/
+    // `ok`/`cancel` при создании журнала; до правки `content_edit` (тот же регион, что у
+    // `content`, позже по таблице) крал hit_test — «табы/текст не кликаются» и «первые
+    // слова закрыты» (проба docs/audit/probes/2026-09-19-journal-probe.rs).
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
+        assert_eq!(
+            scene.debug_screen_widget_visible("JournalSheet", widget),
+            Some(false),
+            "{widget} скрыт конструктором (sub_46F210) и не отвечает на клики"
+        );
+    }
+    // Показываемые виджеты на месте и видимы.
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "content"),
+        Some(true)
+    );
+}
+
+#[test]
+fn the_news_sheet_draws_the_current_news_picture_in_image_place() {
+    // ⭐ KDR-147 J1 (N-1, разведдок §3): `sub_472560` кладёт картинку текущей новости
+    // `pictures/interface/JournalScreen/News/<image>.tga` в `image_place` (виджет без
+    // картинок в NewsSheet.txt), центрируя по фактическому размеру.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    let pictures = run_frame(&mut scene);
+    let news_pictures: Vec<&String> = pictures
+        .iter()
+        .filter(|key| key.contains("JournalScreen/News/"))
+        .collect();
+    assert!(
+        !news_pictures.is_empty(),
+        "картинка текущей новости нарисована в image_place, из {} картинок",
+        pictures.len()
+    );
+    // Первая подходящая строка news.txt — news_02_rt, у неё своя картинка.
+    assert!(
+        news_pictures.iter().any(|key| key.contains("news_02_rt")),
+        "картинка соответствует ТЕКУЩЕЙ новости: {news_pictures:?}"
+    );
 }
