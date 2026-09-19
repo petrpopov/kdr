@@ -116,6 +116,12 @@ pub struct Sensed {
     /// one field stands in for two of the original's, and a `false` here also declares the turn
     /// played out.
     pub can_act: bool,
+    /// KDR-147/D6, аудит §2.1: `sub_5B60F0` — ЧЕЛОВЕК ЛИ И СИДИТ ЛИ (`GraphHuman+48 == 1`, у
+    /// порта [`super::movepoints::Stance::Crouch`]), НЕ запас MP. Техника («это не человек»)
+    /// отвечает `false` всегда. Потребитель — `FixedEnemyNode::tick_attack` после исчерпания
+    /// ignore-набора: сидит → встать (`sub_5B6D80`, [`Act::StandUp`]) и повторить попытку;
+    /// не сидит → ветка завершения.
+    pub is_sitting: bool,
     pub has_usable_weapon: bool,
     /// The body this one would attack, by the caller's own body index.
     pub target: Option<usize>,
@@ -309,6 +315,13 @@ pub enum Act {
     TakeKit {
         body: usize,
         taken: bool,
+    },
+    /// KDR-147/D6: «встать» — `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
+    /// исчерпания ignore-набора (аудит §2.1: тот предикат — «человек и сидит», не MP). Узел при
+    /// этом уже очистил ignore и держит `phase = 2`: встав, кадр спустя тело перерешает с полным
+    /// набором — у стоящего линия огня может открыться.
+    StandUp {
+        body: usize,
     },
     /// M8.5: a body turning through one leg of its look-round sweep.
     Sweep {
@@ -729,6 +742,17 @@ pub trait AiWorld {
     /// Defaulted to `None` for worlds that never stop a walk on a sighting.
     fn take_walk_interrupt(&mut self, _body: usize) -> Option<usize> {
         None
+    }
+
+    /// KDR-147/D6: «встать» — `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
+    /// исчерпания ignore-набора (аудит §2.1). Тело должно сменить стойку на стоячую
+    /// (`GraphHuman+48` из `1` наружу); `false` — мир не смог (нет тела/таблиц, отказ цены),
+    /// и кадр тогда рапортует [`Act::GaveUp`], а не крутится на месте.
+    ///
+    /// Defaulted to `false`: мир, который не умеет менять стойку, честно отказывает, и сидячее
+    /// тело доигрывает ход там, где стоит.
+    fn stand_up(&mut self, _body: usize) -> bool {
+        false
     }
 }
 
@@ -1965,6 +1989,18 @@ impl AiSide {
                 ignored: target,
             });
         }
+        // KDR-147/D6: да-ветка `sub_5B60F0` (аудит §2.1) — узел решил «сидит: встать и
+        // повторить попытку», очистил ignore и держит `phase = 2`; мир выполняет само вставание
+        // (`sub_5B6D80`) действием кадра. Отказ мира — честный [`Act::GaveUp`] через `None`
+        // ниже, чтобы сидячее тело не крутило кадр впустую.
+        if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
+            if node.take_stand_up_request().is_some() {
+                if world.stand_up(body) {
+                    return Some(Act::StandUp { body });
+                }
+                return None;
+            }
+        }
         None
     }
 
@@ -2334,6 +2370,8 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         in_combat,
         previous_action_busy: sensed.previous_action_busy,
         can_act: sensed.can_act,
+        // KDR-147/D6: `sub_5B60F0` — «человек и сидит», не «есть MP»; см. [`Sensed::is_sitting`].
+        is_sitting: sensed.is_sitting,
         has_usable_weapon: sensed.has_usable_weapon,
         target_found: sensed.target.is_some(),
         // KDR-131: this field feeds ONLY the assault class's `WaitMove` arm (`AiSide::tick`
@@ -2509,6 +2547,13 @@ mod tests {
         take_kit_ok: bool,
         /// KDR-131: every `take_kit` call.
         kits_taken: Vec<(usize, usize)>,
+        /// KDR-147/D6: every `stand_up` call.
+        stood_up: Vec<usize>,
+        /// Whether `stand_up` succeeds. `false` by default, like `take_kit_ok` -- a test that
+        /// wants the stand-up to succeed sets it, and the fake world then also flips the body's
+        /// own `is_sitting` off, so a stood-up body reads as standing on the next frame exactly
+        /// like `GameScene`'s does.
+        stand_up_ok: bool,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -2536,6 +2581,9 @@ mod tests {
                     Sensed {
                         previous_action_busy: false,
                         can_act: true,
+                        // The fake bodies stand by default (`Sensed::is_sitting` is `false`);
+                        // tests that need a sitting body set the field themselves.
+                        is_sitting: false,
                         has_usable_weapon: true,
                         target: Some(target),
                         aimed_at_target: true,
@@ -2596,6 +2644,19 @@ mod tests {
         fn take_kit(&mut self, body: usize, cell: usize) -> bool {
             self.kits_taken.push((body, cell));
             self.take_kit_ok
+        }
+        fn stand_up(&mut self, body: usize) -> bool {
+            self.stood_up.push(body);
+            if self.stand_up_ok {
+                // The real scene's `set_stance` writes the field, so the next `sense` reads a
+                // standing body; the fake world does the same to its own snapshot.
+                if let Some(s) = self.sensed.get_mut(&body) {
+                    s.is_sitting = false;
+                }
+                true
+            } else {
+                false
+            }
         }
         fn fire(&mut self, body: usize, target: usize) -> bool {
             if self.refuse_fire.contains(&body) {
@@ -3277,32 +3338,159 @@ mod tests {
         );
     }
 
-    /// KDR-131: the same branch with NO next target -- the engine's `sub_5B60F0` fall-through.
-    /// The list is cleared (the next turn starts from the full set) and the turn is spent where
-    /// the body stands; nothing is fired at the target it has no line to.
+    /// KDR-131: the same branch with NO next target. ⚠️ KDR-147/D6 ОБНОВЛЁН по аудиту §2.1
+    /// (`docs/audit/2026-09-12-ai-inventory-finish.md`): `sub_5B60F0` — «человек и сидит», а не
+    /// «есть MP». СТОЯЩЕЕ тело (кадр 1 уводит фокус на второго врага, кадр 2 исчерпывает
+    /// ignore-набор) попадает в ветку завершения: ход сыгран, список НЕ чистится — её чистит
+    /// только да-ветка (сидит) и ретейк.
     #[test]
-    fn a_body_with_nowhere_to_retarget_clears_the_list_and_gives_up() {
+    fn a_standing_body_with_nowhere_to_retarget_keeps_the_list_and_gives_up() {
         let mut world = FakeWorld::armed_and_aimed(&[1], 9);
         world
             .sensed
             .entry(1)
             .and_modify(|s| s.aimed_at_target = false);
-        // Only ONE enemy visible: nothing survives the ignore list after the retarget.
-        world.visible = vec![9];
+        // Two visible enemies, NEITHER with a line of fire: frame 1 retargets off 9, frame 2
+        // stands before the exhausted set.
+        world.visible = vec![9, 10];
         let mut side = AiSide::new(2);
 
+        let first = side.tick(&mut world);
+        assert_eq!(
+            first.acted,
+            Some(Act::Retarget {
+                body: 1,
+                ignored: 9
+            }),
+            "precondition: the set is down to one enemy"
+        );
+
         let tick = side.tick(&mut world);
-        assert!(tick.done, "a body with nobody to re-target onto plays out");
+        assert!(tick.done, "a STANDING body takes the completion branch");
         assert_eq!(world.fired, Vec::<(usize, usize)>::new());
+        assert!(
+            world.stood_up.is_empty(),
+            "стоящее тело не встаёт: да-ветка 5B60F0 про сидящих"
+        );
         match side.node_of(1) {
             Some(Node::Fixed(node)) => {
-                assert!(
-                    node.ignored_targets().is_empty(),
-                    "the list is cleared for the next turn, as sub_5B60F0's yes-branch does"
+                assert_eq!(
+                    node.ignored_targets(),
+                    &[9],
+                    "ветка завершения список НЕ чистит: чистит её только да-ветка (сидит)"
                 );
             }
             other => panic!("expected the fixed leaf, got {other:?}"),
         }
+    }
+
+    /// KDR-147/D6, приёмка аудита §2.1: одинаковые оружие/цель/MP, разная стойка — разные
+    /// выходы. Исчерпанный ignore-набор (кадр 1 — retarget, кадр 2 — набор пуст): СИДЯЩЕЕ тело
+    /// встаёт (`sub_5B6D80`), чистит ignore и повторяет попытку; СТОЯЩЕЕ — завершает ход с
+    /// сохранённым списком. `can_act` у обоих одинаков и роли не играет.
+    #[test]
+    fn same_mp_but_different_stance_gives_different_outcomes() {
+        let build = || {
+            let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+            world
+                .sensed
+                .entry(1)
+                .and_modify(|s| s.aimed_at_target = false);
+            world.visible = vec![9, 10];
+            world
+        };
+
+        // Сидит: встать (`5B6D80`), очистить ignore, продолжить попытку.
+        let mut world = build();
+        world.sensed.entry(1).and_modify(|s| s.is_sitting = true);
+        world.stand_up_ok = true;
+        let mut side = AiSide::new(2);
+        let first = side.tick(&mut world);
+        assert_eq!(
+            first.acted,
+            Some(Act::Retarget {
+                body: 1,
+                ignored: 9
+            }),
+            "precondition: the set is down to one enemy"
+        );
+        let tick = side.tick(&mut world);
+        assert_eq!(
+            tick.acted,
+            Some(Act::StandUp { body: 1 }),
+            "сидящее тело встаёт — 5B6D80, а не ветка завершения"
+        );
+        assert!(!tick.done, "ход продолжается: попытка повторяется");
+        match side.node_of(1) {
+            Some(Node::Fixed(node)) => {
+                assert!(
+                    node.ignored_targets().is_empty(),
+                    "да-ветка 5B60F0 чистит ignore перед повторной попыткой"
+                );
+            }
+            other => panic!("expected the fixed leaf, got {other:?}"),
+        }
+        // Цикл затухает сам: встав, тело снова перебирает набор, но второй раз уже не встаёт —
+        // стоит, и исчерпанный набор завершает ход.
+        let mut stood_twice = false;
+        for _ in 0..8 {
+            if side.tick(&mut world).done {
+                break;
+            }
+            if world.stood_up.len() > 1 {
+                stood_twice = true;
+            }
+        }
+        assert!(!stood_twice, "вставание — ровно одно за кадр-цикл");
+        assert_eq!(world.stood_up, vec![1]);
+
+        // Стоит (та же рука, та же цель, тот же запас MP): ветка завершения, без вставания.
+        let mut world = build();
+        let mut side = AiSide::new(2);
+        let first = side.tick(&mut world);
+        assert_eq!(
+            first.acted,
+            Some(Act::Retarget {
+                body: 1,
+                ignored: 9
+            })
+        );
+        let tick = side.tick(&mut world);
+        assert!(tick.done, "стоящее тело завершает ход без вставания");
+        assert!(world.stood_up.is_empty());
+    }
+
+    /// KDR-147/D6: мир, который отказал во вставании, не крутит кадр впустую — тело доигрывает
+    /// ход ([`Act::GaveUp`]), как у всякого отказа мира.
+    #[test]
+    fn a_world_that_refuses_the_stand_up_ends_the_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.aimed_at_target = false)
+            .and_modify(|s| s.is_sitting = true);
+        world.visible = vec![9, 10];
+        world.stand_up_ok = false;
+        let mut side = AiSide::new(2);
+
+        let first = side.tick(&mut world);
+        assert_eq!(
+            first.acted,
+            Some(Act::Retarget {
+                body: 1,
+                ignored: 9
+            }),
+            "precondition: the set is down to one enemy"
+        );
+        let tick = side.tick(&mut world);
+        assert!(tick.done, "отказанный подъём доигрывает ход");
+        assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+        assert_eq!(
+            world.stood_up,
+            vec![1],
+            "попытка встать была, но не удалась"
+        );
     }
 
     /// KDR-131, Этап 2: the event-`6` handler `sub_59CDC0` -- a shot ON the body or within 5.0 of

@@ -88,6 +88,64 @@ pub enum FireMode {
     Autoshot,
 }
 
+/// KDR-147/D6, аудит §7.2 (`docs/audit/2026-09-11-recon-contracts.md`): пары порогов
+/// `sub_5B6CA0` по классам стрелка — константы САМИХ ВЫЗОВОВ, сверены по прочитанному корпусу
+/// (index_src, байты float распакованы):
+///
+/// | класс | вызов | пара |
+/// |---|---|---|
+/// | `FixedEnemyNode` (`sub_59CEB0`) | `sub_5B6CA0(me, 80.0f, 15.0f)` | `(80.0, 15.0)` |
+/// | `PatrolEnemyNode` (`sub_5A00D0`) | `sub_5B6CA0(me, 5.0f, 10.0f)` | `(5.0, 10.0)` |
+/// | `AssaultEnemyNode` (`sub_5A5B10`) | `sub_5B6CA0(me, 30.0f, 15.0f)` | `(30.0, 15.0)` |
+///
+/// Техника (`*Tech`) режим не перекатывает: в её `thinkAttack` вызова `sub_5B6CA0` нет вовсе.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AiFireBand {
+    /// Граница «Aimed»: `roll * 100 < a2` -> `FireMode::Aimed`.
+    pub aimed_below: f32,
+    /// Ширина полосы «Snapshot»: `a2 <= roll*100 < a2 + a3` -> `FireMode::Snapshot`, иначе
+    /// `FireMode::Autoshot`.
+    pub snapshot_width: f32,
+}
+
+/// Пороги «стационарного стража»: 80% Aimed, 15% Snapshot, 5% Autoshot.
+pub const AI_FIRE_BAND_FIXED: AiFireBand = AiFireBand {
+    aimed_below: 80.0,
+    snapshot_width: 15.0,
+};
+/// Пороги патрульного: 5% Aimed, 10% Snapshot, 85% Autoshot — почти весь огонь очередями.
+pub const AI_FIRE_BAND_PATROL: AiFireBand = AiFireBand {
+    aimed_below: 5.0,
+    snapshot_width: 10.0,
+};
+/// Пороги штурмовика: 30% Aimed, 15% Snapshot, 55% Autoshot.
+pub const AI_FIRE_BAND_ASSAULT: AiFireBand = AiFireBand {
+    aimed_below: 30.0,
+    snapshot_width: 15.0,
+};
+
+/// KDR-147/D6: `sub_5B6CA0(entity, a2, a3)` — ОДИН бросок `sub_510BE0` (общий генератор)
+/// выбирает режим огня и ПИШЕТ его в тело (`sub_489F90`: `GraphHuman+84 = режим`), после чего
+/// выстрел `sub_5B71A0` строится уже в этом режиме. Это не «всем одинаковое Aimed».
+///
+/// ```c
+/// v8 = sub_510BE0();                        // [0, 1)
+/// if (a2 <= v8 * 100.0)
+///     return sub_489F90(H, (a2 + a3 <= v8 * 100.0) ? 2 : 1);
+/// return sub_489F90(H, 0);
+/// ```
+#[must_use]
+pub fn rolled_fire_mode(roll: f32, band: AiFireBand) -> FireMode {
+    let draw = roll * 100.0;
+    if draw < band.aimed_below {
+        FireMode::Aimed
+    } else if draw < band.aimed_below + band.snapshot_width {
+        FireMode::Snapshot
+    } else {
+        FireMode::Autoshot
+    }
+}
+
 impl FireMode {
     /// The code `sub_516640` returns for this mode.
     #[must_use]
@@ -490,6 +548,64 @@ mod tests {
 
     /// The fire-mode codes are the original's own `0`/`1`/`2`.
     #[test]
+    /// KDR-147/D6, приёмка §7.2: полосы всех трёх классов, включая границы ровно на пороге
+    /// (сравнение СТРОГОЕ `a2 <= draw`: roll*100 == 80 у стража уже НЕ Aimed).
+    #[test]
+    fn rolled_fire_mode_bands_match_the_call_site_constants() {
+        use super::{
+            rolled_fire_mode, AI_FIRE_BAND_ASSAULT, AI_FIRE_BAND_FIXED, AI_FIRE_BAND_PATROL,
+        };
+        // Fixed (80, 15): Aimed [0,80), Snapshot [80,95), Autoshot [95,100].
+        assert_eq!(rolled_fire_mode(0.0, AI_FIRE_BAND_FIXED), FireMode::Aimed);
+        assert_eq!(
+            rolled_fire_mode(0.7999, AI_FIRE_BAND_FIXED),
+            FireMode::Aimed
+        );
+        assert_eq!(
+            rolled_fire_mode(0.80, AI_FIRE_BAND_FIXED),
+            FireMode::Snapshot
+        );
+        assert_eq!(
+            rolled_fire_mode(0.9499, AI_FIRE_BAND_FIXED),
+            FireMode::Snapshot
+        );
+        assert_eq!(
+            rolled_fire_mode(0.95, AI_FIRE_BAND_FIXED),
+            FireMode::Autoshot
+        );
+        assert_eq!(
+            rolled_fire_mode(0.9999, AI_FIRE_BAND_FIXED),
+            FireMode::Autoshot
+        );
+        // Patrol (5, 10): почти всё — очереди.
+        assert_eq!(rolled_fire_mode(0.0, AI_FIRE_BAND_PATROL), FireMode::Aimed);
+        assert_eq!(
+            rolled_fire_mode(0.05, AI_FIRE_BAND_PATROL),
+            FireMode::Snapshot
+        );
+        assert_eq!(
+            rolled_fire_mode(0.1499, AI_FIRE_BAND_PATROL),
+            FireMode::Snapshot
+        );
+        assert_eq!(
+            rolled_fire_mode(0.15, AI_FIRE_BAND_PATROL),
+            FireMode::Autoshot
+        );
+        // Assault (30, 15).
+        assert_eq!(
+            rolled_fire_mode(0.2999, AI_FIRE_BAND_ASSAULT),
+            FireMode::Aimed
+        );
+        assert_eq!(
+            rolled_fire_mode(0.30, AI_FIRE_BAND_ASSAULT),
+            FireMode::Snapshot
+        );
+        assert_eq!(
+            rolled_fire_mode(0.45, AI_FIRE_BAND_ASSAULT),
+            FireMode::Autoshot
+        );
+    }
+
     fn fire_mode_codes_match_sub_516640() {
         assert_eq!(FireMode::Aimed.code(), 0);
         assert_eq!(FireMode::Snapshot.code(), 1);

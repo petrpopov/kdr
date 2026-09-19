@@ -18429,10 +18429,13 @@ impl GameScene {
     }
 
     /// ⭐ **TD-H02**: единая проверка лечения — те же шаги, тем же порядком, что у
-    /// [`Self::use_medikit`] (⟲ `sub_569350` → `sub_52E540`): первая аптечка в инвентаре
-    /// ([`carried::medikit_slot`]), её строка в `equipment.txt`, эффект, заряд (свой экземпляра
-    /// поверх строкового), цена МП активации — и гейт «в бою МП меньше цены» с отказом
-    /// `aiu_no_mps_for_treat` ДО списания заряда ([`TreatmentVerdict::OutOfMovePoints`]).
+    /// [`Self::use_medikit`] (⟲ `sub_569350` → `sub_52E540`): АКТИВНАЯ аптечка
+    /// ([`carried::active_medikit_slot`] ≙ `sub_516A10(info, 32)`; KDR-147/D6, аудит §2.4 —
+    /// прежний [`carried::medikit_slot`] сканировал весь инвентарь, что опровергнуто: активный
+    /// предмет — слот рук, аптечка в рюкзаке лечению не подлежит), её строка в `equipment.txt`,
+    /// эффект, заряд (свой экземпляра поверх строкового), цена МП активации — и гейт «в бою МП
+    /// меньше цены» с отказом `aiu_no_mps_for_treat` ДО списания заряда
+    /// ([`TreatmentVerdict::OutOfMovePoints`]).
     /// Клик и вторая строка подсказки курсора ([`Self::cursor_hint_lines`]) читают ОДИН этот
     /// вердикт — вторых копий гейтов у порта нет.
     #[must_use]
@@ -18441,7 +18444,7 @@ impl GameScene {
         let Some(placement) = self.try_body(index) else {
             return no_medikit;
         };
-        let Some((slot, carried_charge)) = carried::medikit_slot(&placement.inventory) else {
+        let Some((slot, carried_charge)) = carried::active_medikit_slot(&placement.inventory) else {
             return no_medikit;
         };
         let Some(record) = placement
@@ -39646,6 +39649,9 @@ impl AiWorld for GameScene {
             // Move points left. See `ai_node::Inputs::can_act`'s own warning about this standing in
             // for two different questions of the original.
             can_act: placement.current_mp.unwrap_or(0) > 0,
+            // KDR-147/D6: `sub_5B60F0` — «человек ли И сидит ли» (`GraphHuman+48 == 1`). У
+            // техники человека нет — всегда `false`, как у оригинала.
+            is_sitting: !placement.is_vehicle && placement.stance.is_crouching(),
             has_usable_weapon,
             target,
             aimed_at_target: target.is_some_and(|target| self.ai_can_fire(body, target)),
@@ -39781,6 +39787,25 @@ impl AiWorld for GameScene {
                 }
             }
         }
+        // KDR-147/D6, аудит §7.2: `sub_5B6CA0(me, a2, a3)` — ОДИН бросок общего генератора
+        // (`sub_510BE0`) перекатывает режим огня прямо перед выстрелом (`sub_489F90` пишет
+        // `GraphHuman+84`, `sub_5B71A0` строит выстрел уже в нём). Пороги — константы вызовов
+        // (`sub_59CEB0`: 80/15, `sub_5A00D0`: 5/10, `sub_5A5B10`: 30/15), техника режима не
+        // перекатывает. Бросок только у СТВОЛЬНОЙ ветки: граната идёт мимо (`sub_5B71A0` без
+        // `sub_5B6CA0`), поэтому проводка стоит ПОСЛЕ ветки броска. Побочный эффект живёт ровно
+        // как у оригинала — поле тела меняется, следующий выстрел этого тела катит заново.
+        let band = match self.try_body(body).map(|placement| &placement.behaviour) {
+            Some(ai_table::Behaviour::Fixed) => Some(accuracy::AI_FIRE_BAND_FIXED),
+            Some(ai_table::Behaviour::Patrol) => Some(accuracy::AI_FIRE_BAND_PATROL),
+            Some(ai_table::Behaviour::Assault) => Some(accuracy::AI_FIRE_BAND_ASSAULT),
+            _ => None,
+        };
+        if let Some(band) = band {
+            let mode = accuracy::rolled_fire_mode(self.rng.next_f32(), band);
+            if let Some(placement) = self.try_body_mut(body) {
+                placement.fire_mode = mode;
+            }
+        }
         self.fire_between(body, target)
     }
 
@@ -39788,7 +39813,21 @@ impl AiWorld for GameScene {
         let Some((_hex, path)) = self.ai_route_toward(body, target) else {
             return false;
         };
-        self.start_ai_move(body, &path)
+        // KDR-147/D6, аудит §2.2: `sub_530FD0(&route, begin, begin + n/2)` — вызывающий
+        // «подойдем поближе» (`Assault::thinkAttack`, interrupt `1`) стирает ПОЛОВИНУ маршрута.
+        // У оригинала путь в векторе лежит target-first, стирается дальняя (целевая) половина,
+        // тело идёт по ближним `ceil(n/2)` клеткам и встаёт на середине маршрута —
+        // [`ai_node::half_route`] переносит это в портовый порядок хранения.
+        self.start_ai_move(body, &ai_node::half_route(&path))
+    }
+
+    /// KDR-147/D6: `sub_5B6D80` — «встать», да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
+    /// исчерпания ignore-набора (аудит `2026-09-12-ai-inventory-finish.md` §2.1). Ровно тот же
+    /// [`Self::set_stance`], которым пользуется кнопка позы: SimpleStand, цена по `unit_inv`,
+    /// отказ при нехватке MP. `true` — стойка действительно сменилась.
+    fn stand_up(&mut self, body: usize) -> bool {
+        self.set_stance(body, movepoints::Stance::SimpleStand)
+            .is_some_and(|change| change.changed)
     }
 
     fn reposition(&mut self, body: usize, target: usize, kind: ai_node::HexComparatorKind) -> bool {
@@ -58065,17 +58104,20 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.body_mut(body).inventory.take(slot);
         }
         assert_eq!(carried::medikit_slot(&scene.body(body).inventory), None);
+        // KDR-147/D6, аудит §2.4: лечение берёт АКТИВНУЮ аптечку (`sub_516A10(info, 32)` ==
+        // слот рук; раньше здесь был рюкзак и всёинвентарный `medikit_slot`), поэтому аптечка
+        // кладётся В РУКИ, а не в рюкзак.
         let slot = scene
             .body_mut(body)
             .inventory
             .insert(
-                crate::logic::death::Group::Backpack,
+                crate::logic::death::Group::Hands,
                 carried::Carried::Medikit {
                     equipment: "standart_medikit".to_owned(),
                     charge: Some(24),
                 },
             )
-            .expect("the backpack grows rather than filling up");
+            .expect("the hands take the kit");
         assert!(slot > 0);
         let hurt = scene.body(body).health.expect("checked above").current;
         let done = scene
@@ -58664,6 +58706,146 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             wrote,
             "за 1000 оценок чужое тело обязано было попасть в лог со строкой паники"
+        );
+    }
+
+    /// KDR-147/D6, приёмка аудита §2.3 (`2026-09-12-ai-inventory-finish.md`): `sub_5B54A0`
+    /// выбирает ИНДЕКС общим генератором уровня. То же зерно — тот же розыгрыш, и кандидат по
+    /// этому индексу один и тот же: кандидаты живут в ПОРЯДКЕ ХРАНЕНИЯ, без HashSet/сортировки,
+    /// переставляющих элементы между зерном и выборкой.
+    #[test]
+    fn patrol_draw_with_the_same_seed_redraws_the_same_cell() {
+        let Some(mut scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let body = scene
+            .body_numbers()
+            .find(|&body| scene.body_budget_hexes(body) > 0)
+            .expect("CIVIL_LEVEL must carry a body with move points");
+
+        let draws: Vec<Option<usize>> = (1..=8)
+            .map(|seed| {
+                scene.rng = Lehmer::new(seed);
+                let first = scene.ai_patrol_draw(body);
+                // Тот же зерно заново: ответ обязан совпасть клетка в клетку.
+                scene.rng = Lehmer::new(seed);
+                assert_eq!(
+                    scene.ai_patrol_draw(body),
+                    first,
+                    "зерно {seed}: тот же розыгрыш — та же клетка"
+                );
+                first
+            })
+            .collect();
+        // Кандидатов у живого тела много, а розыгрыш — именно ИНДЕКС: восемь зёрен обязаны
+        // дать больше одной клетки (для сортированного/хэшированного набора с фиксированным
+        // отображением значения в жребий это тоже бы выполнялось, но вместе с проверкой
+        // scan-порядка в `candidate_disc` контракт «индекс в порядке хранения» закрыт с двух
+        // сторон).
+        assert!(
+            draws
+                .iter()
+                .filter_map(|d| *d)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                > 1,
+            "восемь зёрен дали одну клетку — жребий не индексный: {draws:?}"
+        );
+    }
+
+    /// KDR-147/D6, приёмка аудита §2.4 (`2026-09-12-ai-inventory-finish.md`): «активна не
+    /// аптечка, хотя она лежит в рюкзаке → лечебный курсор отказывает».
+    /// `sub_516A10(info, 32)` для этого порта — слот рук (быстрый доступ не моделируется):
+    /// аптечка в рюкзаке при постороннем предмете в руках даёт [`TreatmentVerdict::NoMedikit`],
+    /// та же аптечка в руках — [`TreatmentVerdict::Dose`].
+    #[test]
+    fn treatment_refuses_a_backpack_kit_while_hands_hold_something_else() {
+        let Some(mut scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let body = scene.body_numbers().next().expect("CIVIL_LEVEL carries bodies");
+
+        // Полностью опустошить инвентарь подопытного.
+        let slots: Vec<usize> = scene
+            .body(body)
+            .inventory
+            .iter_group(crate::logic::death::Group::Everything)
+            .map(|(slot, _)| slot)
+            .collect();
+        for slot in slots {
+            scene.body_mut(body).inventory.take(slot);
+        }
+
+        // В руке — оружие, аптечка за спиной: лечить нечем, хотя аптечка НА ТЕЛЕ.
+        let hands = scene
+            .body_mut(body)
+            .inventory
+            .insert(
+                crate::logic::death::Group::Hands,
+                carried::Carried::Weapon {
+                    weapon: "knife".to_owned(),
+                    ammo: None,
+                    rounds: None,
+                },
+            )
+            .expect("hands take the weapon");
+        let hands_slot = scene
+            .body(body)
+            .inventory
+            .iter_group(crate::logic::death::Group::Hands)
+            .map(|(slot, _)| slot)
+            .next()
+            .expect("the weapon is in the hands");
+        let back = scene
+            .body_mut(body)
+            .inventory
+            .insert(
+                crate::logic::death::Group::Backpack,
+                carried::Carried::Medikit {
+                    equipment: "standart_medikit".to_owned(),
+                    charge: Some(24),
+                },
+            )
+            .expect("the backpack grows rather than filling up");
+        let back = scene
+            .body(body)
+            .inventory
+            .iter_group(crate::logic::death::Group::Backpack)
+            .map(|(slot, _)| slot)
+            .next()
+            .expect("the kit is in the backpack");
+        assert!(
+            carried::medikit_slot(&scene.body(body).inventory).is_some(),
+            "precondition: аптечка на теле — прежний всёинвентарный скан её бы нашёл"
+        );
+        assert!(
+            matches!(
+                scene.treatment_verdict(body),
+                TreatmentVerdict::NoMedikit
+            ),
+            "аптечка в рюкзаке не активный предмет: курсор отказывает"
+        );
+
+        // Руки освобождены, та же аптечка переложена в них — лечение доступно.
+        scene.body_mut(body).inventory.take(hands_slot);
+        scene.body_mut(body).inventory.take(back);
+        scene
+            .body_mut(body)
+            .inventory
+            .insert(
+                crate::logic::death::Group::Hands,
+                carried::Carried::Medikit {
+                    equipment: "standart_medikit".to_owned(),
+                    charge: Some(24),
+                },
+            )
+            .expect("hands take the kit");
+        assert!(
+            matches!(
+                scene.treatment_verdict(body),
+                TreatmentVerdict::Dose { .. }
+            ),
+            "аптечка в руках — активный предмет: курсор лечит"
         );
     }
 

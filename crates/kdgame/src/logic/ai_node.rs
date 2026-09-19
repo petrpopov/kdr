@@ -230,6 +230,12 @@ pub struct Inputs {
     pub previous_action_busy: bool,
     /// See this struct's own warning -- one field standing in for two of the original's.
     pub can_act: bool,
+    /// KDR-147/D6, аудит §2.1 (`docs/audit/2026-09-12-ai-inventory-finish.md`): `sub_5B60F0`
+    /// проверяет ЧЕЛОВЕК ЛИ И СИДИТ ЛИ (`GraphHuman+48 == 1`, у порта
+    /// [`super::movepoints::Stance::Crouch`]), а НЕ запас MP. Потребитель один —
+    /// [`LeafNode::tick_attack`] после исчерпания ignore-набора: сидит → встать и повторить
+    /// попытку, не сидит → ветка завершения. У техники («это не человек») ответ всегда `false`.
+    pub is_sitting: bool,
     pub has_usable_weapon: bool,
     pub target_found: bool,
     /// KDR-131: the NEXT visible target after the current one, with the node's ignore list already
@@ -394,6 +400,11 @@ pub struct LeafNode {
     /// KDR-131: the item cell `thinkMedkitTake` walks to -- `+64/+68`, written by `thinkBase`'s
     /// `sub_5B8840` arm on its way to state `7`.
     kit_target: Option<usize>,
+    /// KDR-147/D6: одноразовый запрос «встать» (`sub_5B6D80`) из да-ветки `sub_5B60F0` —
+    /// [`Self::tick_attack`] ставит его, `crate::logic::ai_turn::AiSide::attack_chain` снимает и
+    /// зовёт мир. Не поле оригинала: у движка встать — вызов внутри обработчика, у порта мир
+    /// вызывается из `act`, поэтому сигнал едет на узле один кадр.
+    owe_stand_up: bool,
 }
 
 impl Default for LeafNode {
@@ -422,6 +433,7 @@ impl LeafNode {
             ignored_targets: [0; IGNORED_TARGETS_CAP],
             ignored_len: 0,
             kit_target: None,
+            owe_stand_up: false,
         }
     }
 
@@ -487,6 +499,12 @@ impl LeafNode {
     #[must_use]
     pub fn kit_target(&self) -> Option<usize> {
         self.kit_target
+    }
+
+    /// KDR-147/D6: снять одноразовый запрос «встать», если он стоит. `Some(())` — кадр обязан
+    /// вызвать `AiWorld::stand_up` (`sub_5B6D80`) и отчитаться [`Act`](super::ai_turn::Act).
+    pub fn take_stand_up_request(&mut self) -> Option<()> {
+        self.owe_stand_up.then_some(())
     }
 
     /// KDR-131: store the item cell, or forget it (`None`) once it is reached or lost.
@@ -662,12 +680,16 @@ impl LeafNode {
     ///   means another target exists, `phase = 2`, and the handler returns `1` (the dispatcher
     ///   re-runs it in the SAME frame); this port moves that re-focus to the next frame, which is
     ///   already its own "one action per frame" convention (see [`Inputs::next_target`]);
-    /// * an empty answer falls to `sub_5B60F0` ("are there move points left?"): yes -- the list is
-    ///   CLEARED and the node keeps thinking with the full set (`phase = 2`); no -- `phase = 3`.
-    ///   ⚠️ This port answers the yes-case by spending the turn instead of looping on the same
-    ///   target until the points run out, which is what the engine's loop amounts to when NO
-    ///   visible target has a line of fire; said out loud because it burns no move points where the
-    ///   engine burns them all.
+    /// * an empty answer falls to `sub_5B60F0`.
+    ///   ⭐ KDR-147/D6, аудит §2.1 (`docs/audit/2026-09-12-ai-inventory-finish.md`): тот помощник
+    ///   спрашивает НЕ «остались ли MP», а «ЧЕЛОВЕК ЛИ И СИДИТ ЛИ» (`GraphHuman+48 == 1`):
+    ///   сидит → встать (`sub_5B6D80`), очистить ignore и повторить попытку (`phase = 2`); не
+    ///   сидит → ветка завершения (`phase = 3`), со своей установкой стойки у движка (не
+    ///   воспроизведено — тела функций `5B6D80`/`5B6D30` в корпусе не читаны, см. доку
+    ///   [`AssaultNode::tick_attack`] про ту же пару). Само вставание — действие кадра, его
+    ///   выполняет мир через `AiSide::attack_chain` ([`Self::owe_stand_up`]).
+    ///   Прежняя подстановка `can_act` меняла поведение при одинаковом запасе MP — именно её
+    ///   аудит и снял.
     fn tick_attack(&mut self, inputs: &Inputs) -> bool {
         // As in `tick_base`: a tech node has nowhere to go looking. See [`Inputs::tech`].
         if !inputs.has_usable_weapon && !inputs.tech {
@@ -703,13 +725,18 @@ impl LeafNode {
                     // re-runs `thinkAttack`, which now decides on the difference set. The port's
                     // re-focus lands on the next frame (see `Inputs::next_target`).
                     self.phase = TurnPhase::Working;
-                } else if inputs.can_act {
-                    // `sub_5B60F0(body)` said yes: the list is cleared and the node keeps thinking.
-                    // This port gives the turn up here rather than burning the points on a target
-                    // it has no line to -- see the method doc.
+                } else if inputs.is_sitting {
+                    // KDR-147/D6: `sub_5B60F0` ответил «человек и сидит» — встать (`sub_5B6D80`),
+                    // очистить ignore и повторить попытку (`phase = 2`). Вставание делает мир
+                    // одним действием кадра (`AiWorld::stand_up`), поэтому узел лишь ставит
+                    // одноразовый запрос; встав, тело на следующем кадре перерешает с полным
+                    // набором — у стоящего линия огня может открыться.
                     self.clear_ignored();
-                    self.phase = TurnPhase::Spent;
+                    self.owe_stand_up = true;
+                    self.phase = TurnPhase::Working;
                 } else {
+                    // Не сидит — ветка завершения. Список при выходе НЕ чистится: чистит его
+                    // только да-ветка (и ретейк `phase == 1` / коды `4`/`5`).
                     self.phase = TurnPhase::Spent;
                 }
                 false
@@ -1335,10 +1362,11 @@ impl AssaultNode {
     /// 3. The weapon test is "no assault weapon AND no grenade", so a body holding only grenades is
     ///    armed here.
     ///
-    /// ⚠️ NOT reproduced, deliberately: the engine halves the route it builds
-    /// (`sub_530FD0(&route, begin, begin + 8 * (len / 2))`) so the body closes only half the
-    /// distance per turn. This port's [`super::ai_turn::AiWorld::approach`] walks the route it is
-    /// given and has no route-truncation seam.
+    /// KDR-147/D6, аудит §2.2: the half-route IS reproduced now --
+    /// [`Self::half_route`] (=`sub_530FD0`) inside [`super::ai_turn::AiWorld::approach`], the one
+    /// caller of this branch. The engine erases the TARGET-side half of the stored route (its
+    /// vectors are target-first), so the body walks the near `ceil(n/2)` cells and stops at the
+    /// route's midpoint.
     ///
     /// ⚠️ NOT reproduced, deliberately: the health-driven weapon switch. The second recon pass
     /// settled the reading this note used to hedge on -- PROVED BY DISASSEMBLER,
@@ -1761,6 +1789,35 @@ pub fn candidate_disc(
         }
     }
     out
+}
+
+/// KDR-147/D6, аудит §2.2 (`docs/audit/2026-09-12-ai-inventory-finish.md`): `sub_530FD0` —
+/// «половина маршрута», конкретная операция над представлением пути, а не `resize(floor(n/2))`.
+///
+/// ```text
+/// sub_530FD0(&route, begin, begin + floor(n/2)):  erase ГОЛОВЫ вектора, остаётся ceil(n/2)
+/// ```
+///
+/// # Какая половина и куда — решает порядок хранения
+///
+/// Вызывающий (`Assault::thinkAttack`, «подойдем поближе», interrupt `1`) стирает первую
+/// половину ЗАПИСЕЙ ВЕКТОРА. У оригинала построитель пути кладёт в вектор путь
+/// **target-first** — это не догадка порта, а порядок, зафиксированный при переносе
+/// `PassField::path_to` (`crate::logic::path::PassField::path_to`: «Built target-first (the
+/// original's own order), reversed once at the end»). Значит голова вектора — сторона ЦЕЛИ,
+/// erase сносит дальнюю от тела половину маршрута, и остаётся ближняя `ceil(n/2)` клеток,
+/// связанная с телом: «закрывает полдистанции за ход», идя по СВОИМ клеткам, а не телепортом
+/// через первую половину.
+///
+/// У порта путь хранится в движковом порядке (первый шаг — сосед тела,
+/// `path_to` развёрнут при выдаче), поэтому та же операция — оставить первые `ceil(n/2)`
+/// шагов: `truncate(n - n/2)`. Приёмка аудита: пути длиной 1..5 — оставшиеся клетки и
+/// направление (всегда К цели, последняя клетка — середина исходного маршрута, `n = 1` не
+/// режется вовсе).
+#[must_use]
+pub fn half_route(path: &[usize]) -> Vec<usize> {
+    let keep = path.len() - path.len() / 2;
+    path[..keep].to_vec()
 }
 
 /// M12 (P1-17): `sub_527720` -- an ANGLE priced in move points, WITHOUT the fold
@@ -4963,6 +5020,50 @@ mod tests {
         );
     }
 
+    // -- KDR-147/D6: `sub_530FD0`, половина маршрута ---------------------------------------
+
+    /// Приёмка аудита §2.2: пути длиной 1..5 — оставшиеся клетки и направление. Путь задан в
+    /// портовом движковом порядке (первый шаг — сосед тела, последний — цель); остаётся
+    /// ближняя к телу половина `ceil(n/2)`, направление — к цели.
+    #[test]
+    fn half_route_keeps_the_near_ceil_half_for_paths_of_one_to_five() {
+        let route: Vec<usize> = vec![11, 12, 13, 14, 15];
+        assert_eq!(
+            half_route(&route[..1]),
+            &[11],
+            "n=1: erase(0) — не режется вовсе"
+        );
+        assert_eq!(
+            half_route(&route[..2]),
+            &[11],
+            "n=2: стирается дальняя, остаётся ближняя"
+        );
+        assert_eq!(
+            half_route(&route[..3]),
+            &[11, 12],
+            "n=3: остаётся ceil(3/2)=2 ближних"
+        );
+        assert_eq!(
+            half_route(&route[..4]),
+            &[11, 12],
+            "n=4: остаётся 2 ближних"
+        );
+        assert_eq!(
+            half_route(&route[..5]),
+            &[11, 12, 13],
+            "n=5: остаётся 3 ближних"
+        );
+    }
+
+    /// НЕ `resize(floor(n/2))` — опровергнутое аудитом чтение оставило бы ПОЛОВИНУ С ДРУГОЙ
+    /// стороны (дальнюю) на нечётных длинах: n=3 дало бы [11] вместо [11,12].
+    #[test]
+    fn half_route_is_not_a_floor_resize() {
+        let route: Vec<usize> = vec![11, 12, 13];
+        assert_ne!(half_route(&route), vec![11]);
+        assert_eq!(half_route(&route), vec![11, 12]);
+    }
+
     // -- M12: the `*HexComparator` pipeline ------------------------------------------------
 
     /// The scan is HALF-OPEN: it reaches `cx + r - 1` and never `cx + r`, while it does reach
@@ -5026,6 +5127,33 @@ mod tests {
     fn a_zero_radius_disc_is_empty_not_the_centre_cell() {
         assert!(candidate_disc((20, 20), 0, 57, 77).is_empty());
         assert!(candidate_disc((20, 20), -3, 57, 77).is_empty());
+    }
+
+    /// KDR-147/D6, приёмка аудита §2.3: точные таблицы r=1 и r=2. Обе совпадают со СВОИМ
+    /// скан-квадратом — на таких радиусах усечённый `sqrt` ещё не выбрасывает углов
+    /// (sqrt(2)=1.41 -> 1, sqrt(8)=2.83 -> 2), поэтому диск «толще» геометрического: это
+    /// оригинальное свойство, а не баг порта. Порядок выдачи — скановый, x-major.
+    #[test]
+    fn the_candidate_disc_exact_tables_for_radii_one_and_two() {
+        assert_eq!(
+            candidate_disc((10, 10), 1, 57, 77),
+            vec![(9, 9), (9, 10), (10, 9), (10, 10)],
+            "r=1: полузакрытый скан x,y в [9,11), все четыре проходят усечённый sqrt"
+        );
+        assert_eq!(
+            candidate_disc((10, 10), 2, 57, 77).len(),
+            16,
+            "r=2: весь скан-квадрат [8,12)^2 — углы sqrt(8)=2.83 усекаются до 2 и проходят"
+        );
+        let r2 = candidate_disc((10, 10), 2, 57, 77);
+        assert_eq!(r2[0], (8, 8), "первый кандидат — левый верх скана");
+        assert_eq!(r2[15], (11, 11), "последний — правый низ скана");
+    }
+
+    /// Край карты при r=1: скан уходит за границы, остаётся одна клетка.
+    #[test]
+    fn the_candidate_disc_at_the_map_corner_is_one_cell() {
+        assert_eq!(candidate_disc((0, 0), 1, 57, 77), vec![(0, 0)]);
     }
 
     /// `sub_5B48A0` keeps `candidates[0]` as its opening best and only swaps on a `true`. So a
