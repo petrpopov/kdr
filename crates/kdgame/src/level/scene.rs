@@ -4317,6 +4317,51 @@ fn scatter_first_miss_in(
     None
 }
 
+/// ⭐ **TD-H02**: вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик
+/// ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`), и что пишет вторую строку
+/// подсказки курсора ([`GameScene::cursor_hint_lines`], `sub_5658F0`'s hint slot). Один вопрос —
+/// один ответ, никаких вторых копий гейтов.
+enum TreatmentVerdict {
+    /// Лечить можно: слот аптечки, её эффект, заряд и цена МП активации.
+    Dose {
+        slot: usize,
+        effect: i32,
+        charge: i32,
+        price: i32,
+    },
+    /// Аптечки нет вовсе — или её строку/эффект/заряд достать не удалось. Клик молчит,
+    /// и подсказка молчит: своей строки отказа у этого случая в образе не читано.
+    NoMedikit,
+    /// В бою МП меньше цены активации — отказ `aiu_no_mps_for_treat` ДО списания заряда
+    /// (`sub_537F40`).
+    OutOfMovePoints,
+}
+
+/// ⭐ **TD-H02**: факты одного прицелившегося выстрела — то, что курсор `Attack` показывает
+/// игроку, и ровно то, чем гейтится клик ([`GameScene::fire_between`] ≙ `sub_5B7360`).
+struct ShotProbe {
+    /// Цена СПУСКА курка (`shot::mp_cost` — за очередь, не за пулю).
+    mp_cost: i32,
+    /// Длина чистой линии огня, мировые единицы (`sub_5B9540`'s distance).
+    distance: f32,
+    /// `accuracy::shot_accuracy` — вероятность попадания в целых процентах.
+    accuracy_percent: i32,
+}
+
+/// Почему [`GameScene::price_shot`] не дал чисел. Отказы, чью строку отказа образ НЕ показывает
+/// подсказкой, схлопнуты в [`ShotProbeRefusal::NothingToDo`] — подсказка молчит так же, как
+/// молчал бы оригинал, у которого для них читаны только голос/лента, а не строка курсора.
+enum ShotProbeRefusal {
+    /// Пустой магазин — красная строка `aiu_no_ammo` «Магазин пуст» (`sub_528330`, код `1`).
+    NoAmmo,
+    /// МП меньше цены режима — красная строка `gf_no_mps` («не хватает ходов!»; тот же
+    /// предикат, что гейт 5 курсора взлома: `mp(actor) >= cost || sub_5C3800()`).
+    NoMovePoints,
+    /// Самострел, мёртвые тела, нет оружия/пула, недоступный режим, перекрытая линия огня —
+    /// строки отказа в образе для них не восстановлено, подсказка не врёт числом.
+    NothingToDo,
+}
+
 impl GameScene {
     /// Reads and validates the data-selected start level without inventing a fallback map.
     pub fn start_level(assets: &Assets) -> Result<String, AssetError> {
@@ -6011,6 +6056,51 @@ impl GameScene {
             .is_some()
     }
 
+    /// ⭐ KDR-147 (TD-H02): положить АПТЕЧКУ в АКТИВНУЮ РУКУ тела — зеркало
+    /// [`Self::debug_arm_grenade`]. Курсорная развилка `10 Treatment : 7 Attack` читает
+    /// `sub_516A10(info, 32)` — предмет класса 32 В РУКЕ ([`carried::holds_treatment_item`]),
+    /// поэтому без этой шва Treatment-курсор тестом не достигается. Слот рук ПЕРЕЗАПИСЫВАЕТСЯ
+    /// (то же делает перенос из рюкзака). `false` — тела нет.
+    pub fn debug_arm_medikit(&mut self, index: usize, equipment: &str) -> bool {
+        let Some(body) = self.try_body_mut(index) else {
+            return false;
+        };
+        let hands = crate::logic::death::Group::Hands
+            .range(body.inventory.slot_count())
+            .start;
+        // `place` ВОЗВРАЩАЕТ вытесненное, поэтому успех здесь — «в слоте теперь аптечка»,
+        // а не «шов что-то вернул»: пустой слот отвечал бы None и на успехе.
+        body.inventory.place(
+            hands,
+            crate::logic::carried::Carried::Medikit {
+                equipment: equipment.to_owned(),
+                charge: None,
+            },
+        );
+        body.inventory.slot(hands).is_some()
+    }
+
+    /// ⭐ KDR-147 (TD-H02): положить АПТЕЧКУ в первый пустой слот инвентаря тела — «пациент
+    /// с аптечкой» для второй строки подсказки курсора; читает её тот же
+    /// [`carried::medikit_slot`] (обход [`crate::logic::death::Group::Everything`]), что и
+    /// [`Self::use_medikit`]. `false` — тела нет, инвентарь полон.
+    pub fn debug_give_medikit(&mut self, index: usize, equipment: &str) -> bool {
+        let Some(body) = self.try_body_mut(index) else {
+            return false;
+        };
+        // `insert` ищет первый ПУСТОЙ слот группы (и дорастает рюкзак) — успех проверять
+        // ответом `Result`, а не `place`: тот в пустой слот вернёт None.
+        body.inventory
+            .insert(
+                crate::logic::death::Group::Everything,
+                crate::logic::carried::Carried::Medikit {
+                    equipment: equipment.to_owned(),
+                    charge: None,
+                },
+            )
+            .is_ok()
+    }
+
     /// ⭐ KDR-145: поставить камеру над гексом (мгновенно) — шов `sandbox camera_to`
     /// харнесса; тот же `camera_move_to`, каким иконка отряда приносит камеру к телу.
     /// `false` — гекса нет в сетке.
@@ -6261,6 +6351,18 @@ impl GameScene {
     ) -> (CursorManager, Option<crate::logic::cursors::CursorKind>) {
         let manager = self.refresh_cursor_manager(width, height);
         (manager, manager.accepted_kind())
+    }
+
+    /// ⭐ **KDR-147 (TD-H02)** test/capture seam: все четыре строки подсказки снимка курсора —
+    /// тот же [`Self::cursor_hint_lines`], что кадр кладёт в [`Self::interface_overlay`] через
+    /// [`Self::cursor_hint_quads`]. Пара к [`Self::debug_cursor_over_pick`]: наведение — швом
+    /// [`Self::debug_set_cursor_body`], проверка — этим; тест, пересобирающий строки сам, не
+    /// доказал бы ничего про игру.
+    #[must_use]
+    pub fn debug_cursor_hint_lines(
+        &mut self,
+    ) -> [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] {
+        self.cursor_hint_lines()
     }
 
     /// ⭐ **V2** test/capture seam: open a named object through the SAME path the script's
@@ -12834,16 +12936,43 @@ impl GameScene {
     /// `sub_47AF90` гасит виджет (`*(this+8) = a3 != nullptr`). В шипнутых данных пустых
     /// отображаемых имён четыре ([`PopulationPlacement::display_name`]).
     ///
-    /// ⚠️ Остальные три строки — числа: цена подхода, шанс, стоимость действия. Порт их не
-    /// считает, и пустая строка здесь — то же самое «виджет погашен», что и у оригинала, когда
-    /// менеджер не написал ничего.
+    /// ⭐ **TD-H02: остальные строки больше не пустые.** Оригинальный тракт
+    /// `56EE90 → 55F580 → 47B760 → 47AB80` (`docs/audit/2026-09-12-top-down-parity.md` §6)
+    /// несёт ЧЕТЫРЕ независимых строки/цвета, и теперь порт заполняет их теми же проверками,
+    /// которыми гейтится клик — НЕ вторыми копиями решения:
+    ///
+    /// * [`CursorManager::Treatment`] — вторая строка: цена лечения «с подходом» (форма цены —
+    ///   курсорная форма взлома `0x5625DD`: `(клеток волны − 1) × mp_per_hex + цена действия`),
+    ///   читается вердиктом [`Self::treatment_verdict`] — тем же, что гейтит [`Self::use_medikit`].
+    ///   Отказ «в бою МП меньше цены» — красная строка `aiu_no_mps_for_treat`.
+    /// * [`CursorManager::Attack`] — вторая строка: цена режима (`shot::mp_cost`), третья:
+    ///   вероятность в процентах, четвёртая: дистанция — всё из [`Self::price_shot`], того же
+    ///   `attack::resolve_pull(…, 0 выстрелов, …)`, которым гейтится [`Self::fire_between`].
+    ///   Отказы: пустой магазин — красная `aiu_no_ammo` (код `1` из `sub_528330`), короткие МП —
+    ///   красная `gf_no_mps` (тот же предикат МП, что гейт 5 взлома). Линия огня и недоступный
+    ///   режим строки НЕ получают: строка отказа для них в образе не восстановлена — «no line of
+    ///   fire» это реплика-голос (`event_voice`), а не строка подсказки; молчание честнее выдумки.
+    /// * [`CursorManager::Hack`] — вторая строка: шанс в процентах, третья: цена «с подходом»
+    ///   (`0x5625DD`), — раскладка снята с таблицы строк `sub_562040`
+    ///   (`docs/audit/m8/recon-hack.md` §3.2: «имя цели / шанс% / цена / —»). Вердикт —
+    ///   [`crate::logic::hack::test`] над [`Self::hack_attempt`], тот же вызов, что перед броском;
+    ///   отказ — красная строка его `str_res`-ключа.
+    /// * [`CursorManager::Select`]/[`Use`]/[`Swap`]/[`Shipment`]/остальные — только имя; их
+    ///   числовые строки это порт ещё не читал, и пустая строка здесь — то же «виджет погашен»,
+    ///   что и у оригинала, когда менеджер не написал ничего.
     ///
     /// ⚠️ Гейт «менеджер ПРИНЯЛ» у порта смоделирован только для `Select`
-    /// ([`CursorManager::written_kind`]); у остальных шести имя покажется и там, где оригинал
-    /// отказал бы и написал красную причину. Это то же расхождение «отказ не смоделирован»,
-    /// которое уже записано в `oracle/KNOWN_DIVERGENCES.md`, а не новое.
+    /// ([`CursorManager::written_kind`]); Treatment/Attack/Hack выбираются модификатором ДО
+    /// классификации цели, поэтому их факты (и отказы) показываются ровно там, где оригинал
+    /// писал бы красную причину, — закрытие расхождения «отказ не смоделирован» из
+    /// `oracle/KNOWN_DIVERGENCES.md`.
+    ///
+    /// ⚠️ Формат чисел (голый номер, `NN%`, целая дистанция) — выбор порта: собственное
+    /// форматирование строк `test`'ов в образе не восстановлено; переносимы ЧИСЛА и их
+    /// предикаты, а не литеральный текст.
     #[must_use]
-    fn cursor_hint_lines(&self) -> [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] {
+    fn cursor_hint_lines(&mut self) -> [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] {
+        use crate::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
         let mut lines: [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] =
             Default::default();
         if self.player_input_locked() || !self.cursor_manager.writes_target_name() {
@@ -12865,11 +12994,93 @@ impl GameScene {
         if placement.display_name.is_empty() {
             return lines;
         }
-        lines[0] = Some((
-            placement.display_name.clone(),
-            crate::logic::cursors::HINT_TEXT,
-        ));
+        let target = id as usize;
+        lines[0] = Some((placement.display_name.clone(), HINT_TEXT));
+        // ⭐ TD-H02: факты активного менеджера — ТЕМИ ЖЕ предикатами, что гейтят клик.
+        match self.cursor_manager {
+            CursorManager::Treatment => match self.treatment_verdict(target) {
+                TreatmentVerdict::Dose { price, .. } => {
+                    // «Цена с подходом»: форма `0x5625DD` — волна от актёра до пациента.
+                    let price = self.selected.map_or(price, |actor| {
+                        self.action_price_with_approach(actor, target, price)
+                    });
+                    lines[1] = Some((price.to_string(), HINT_TEXT));
+                }
+                TreatmentVerdict::OutOfMovePoints => {
+                    lines[1] = Some((
+                        self.strings.get("aiu_no_mps_for_treat").to_owned(),
+                        HINT_REFUSAL,
+                    ));
+                }
+                TreatmentVerdict::NoMedikit => {}
+            },
+            CursorManager::Attack => {
+                let Some(shooter) = self.selected else {
+                    return lines;
+                };
+                match self.price_shot(shooter, target) {
+                    Ok(probe) => {
+                        lines[1] = Some((probe.mp_cost.to_string(), HINT_TEXT));
+                        lines[2] = Some((format!("{}%", probe.accuracy_percent), HINT_TEXT));
+                        lines[3] = Some((format!("{:.0}", probe.distance), HINT_TEXT));
+                    }
+                    Err(ShotProbeRefusal::NoAmmo) => {
+                        lines[1] = Some((self.strings.get("aiu_no_ammo").to_owned(), HINT_REFUSAL));
+                    }
+                    Err(ShotProbeRefusal::NoMovePoints) => {
+                        lines[1] = Some((self.strings.get("gf_no_mps").to_owned(), HINT_REFUSAL));
+                    }
+                    // Строки отказа в образе нет ни для одной из этих причин (см. док выше).
+                    Err(ShotProbeRefusal::NothingToDo) => {}
+                }
+            }
+            CursorManager::Hack => {
+                let attempt = self.hack_attempt(self.selected, Some(target));
+                match crate::logic::hack::test(&attempt) {
+                    Ok(chance) => {
+                        // Обратная дорога `success_chance`'а к целым процентам — без второй
+                        // копии формулы: chance = percent * 0.01f (или ровно 1.0).
+                        let percent = (chance / crate::logic::hack::PERCENT).round() as i32;
+                        lines[1] = Some((format!("{percent}%"), HINT_TEXT));
+                        if let Some(actor) = self.selected {
+                            let cost =
+                                self.action_price_with_approach(actor, target, hack::MP_COST);
+                            lines[2] = Some((cost.to_string(), HINT_TEXT));
+                        }
+                    }
+                    Err(refusal) => {
+                        lines[1] = Some((
+                            self.strings.get(refusal.str_res_key()).to_owned(),
+                            HINT_REFUSAL,
+                        ));
+                    }
+                }
+            }
+            // Эти менеджеры имён своих числовых строк порт ещё не читал: только имя.
+            _ => {}
+        }
         lines
+    }
+
+    /// ⭐ **TD-H02**: «цена с подходом» — форма, снятая с курсора взлома
+    /// (`0x5625DD`: `cost_shown = (dword_70FFD0[3*id] − 1) * mp_per_cell + цена действия`,
+    /// `docs/audit/m8/recon-hack.md` §3.5). Волна — [`Self::blocker_toward`], та же, что у
+    /// подхода взлома; целая (стоение вплотную, `cost == 1`) и недостижимая волна дают голую
+    /// цену действия — подсказка не гейт, врать числом недостижимости она не должна.
+    #[must_use]
+    fn action_price_with_approach(&self, actor: usize, target: usize, price: i32) -> i32 {
+        let Some(actor_body) = self.try_body(actor) else {
+            return price;
+        };
+        let per_hex = actor_body
+            .movement
+            .as_ref()
+            .map_or(0, |movement| movement.mp_per_hex);
+        let cells = self
+            .try_body(target)
+            .and_then(|_| self.blocker_toward(actor_body.hex, target))
+            .map_or(1, |blocker| i32::try_from(blocker.cost.max(1)).unwrap_or(1));
+        (cells - 1) * per_hex + price
     }
 
     /// ⭐ Те же строки, уже расставленные по кадру — `(текст, цвет, x, y)`.
@@ -12878,7 +13089,7 @@ impl GameScene {
     /// ([`crate::level::cursor_draw::hint_line_positions`]), шрифт — общий на весь файл
     /// ([`crate::logic::cursors::CursorTable::font`], в поставке `mila_s`).
     #[must_use]
-    fn cursor_hint_quads(&self) -> Vec<(String, u32, i32, i32)> {
+    fn cursor_hint_quads(&mut self) -> Vec<(String, u32, i32, i32)> {
         let Some((x, y)) = self.cursor_screen else {
             return Vec::new();
         };
@@ -18182,6 +18393,49 @@ impl GameScene {
         Some((index, next))
     }
 
+    /// ⭐ **TD-H02**: единая проверка лечения — те же шаги, тем же порядком, что у
+    /// [`Self::use_medikit`] (⟲ `sub_569350` → `sub_52E540`): первая аптечка в инвентаре
+    /// ([`carried::medikit_slot`]), её строка в `equipment.txt`, эффект, заряд (свой экземпляра
+    /// поверх строкового), цена МП активации — и гейт «в бою МП меньше цены» с отказом
+    /// `aiu_no_mps_for_treat` ДО списания заряда ([`TreatmentVerdict::OutOfMovePoints`]).
+    /// Клик и вторая строка подсказки курсора ([`Self::cursor_hint_lines`]) читают ОДИН этот
+    /// вердикт — вторых копий гейтов у порта нет.
+    #[must_use]
+    fn treatment_verdict(&self, index: usize) -> TreatmentVerdict {
+        let no_medikit = TreatmentVerdict::NoMedikit;
+        let Some(placement) = self.try_body(index) else {
+            return no_medikit;
+        };
+        let Some((slot, carried_charge)) = carried::medikit_slot(&placement.inventory) else {
+            return no_medikit;
+        };
+        let Some(record) = placement
+            .inventory
+            .slot(slot)
+            .and_then(|item| item.equipment(&self.item_tables))
+        else {
+            return no_medikit;
+        };
+        let Some(effect) = record.basic_effect else {
+            return no_medikit;
+        };
+        // Заряд экземпляра, когда тот задан спеллингом спавна, иначе строковый — а когда не
+        // задан ни тот ни другой, лечить нечем (то же `?`, что стояло в `use_medikit`).
+        let Some(charge) = carried_charge.or(record.charge) else {
+            return no_medikit;
+        };
+        let price = record.mp_to_activate.unwrap_or(0);
+        if self.combat_mode() && placement.current_mp.is_some_and(|live| live < price) {
+            return TreatmentVerdict::OutOfMovePoints;
+        }
+        TreatmentVerdict::Dose {
+            slot,
+            effect,
+            charge,
+            price,
+        }
+    }
+
     /// M11-fix (audit F3): apply the first medikit `index` is carrying to `index` itself --
     /// `sub_52E540`, through [`crate::logic::treatment::treat`].
     ///
@@ -18217,24 +18471,22 @@ impl GameScene {
         if self.player_input_locked() {
             return None;
         }
+        // ⭐ TD-H02: гейт вынесен в [`Self::treatment_verdict`] — клик и вторая строка
+        // подсказки курсора читают одну и ту же проверку.
+        let (slot, effect, charge, price) = match self.treatment_verdict(index) {
+            TreatmentVerdict::Dose {
+                slot,
+                effect,
+                charge,
+                price,
+            } => (slot, effect, charge, price),
+            TreatmentVerdict::NoMedikit => return None,
+            TreatmentVerdict::OutOfMovePoints => {
+                self.post_message(self.strings.get("aiu_no_mps_for_treat").to_owned());
+                return None;
+            }
+        };
         let placement = self.try_body(index)?;
-        let (slot, carried_charge) = carried::medikit_slot(&placement.inventory)?;
-        let record = placement
-            .inventory
-            .slot(slot)?
-            .equipment(&self.item_tables)?;
-        let effect = record.basic_effect?;
-        // The instance's own charge when the spawn spelling gave it one, otherwise the row's --
-        // `things::ThingSpec`'s third argument is optional and `equipment.txt` carries the default.
-        let charge = carried_charge.or(record.charge)?;
-        // ⭐ D20 ≙ `sub_52E540` шаг 2: цена MP лечащего — поле аптечки `mp_to_activate`
-        // (`sub_537F40`). В бою нехватка — ОТКАЗ с «aiu_no_mps_for_treat» до списания
-        // заряда; вне боя баланс не спрашивается, списание безусловно (как у перезарядки).
-        let price = record.mp_to_activate.unwrap_or(0);
-        if self.combat_mode() && placement.current_mp.is_some_and(|live| live < price) {
-            self.post_message(self.strings.get("aiu_no_mps_for_treat").to_owned());
-            return None;
-        }
         let mut health = placement.health?;
         let at = placement.position;
         let placement = self.try_body_mut(index)?;
@@ -21237,6 +21489,124 @@ impl GameScene {
     /// M7.8: fire the SELECTED body's weapon at whatever body the cursor is over.
     ///
     /// The first thing in this port that spends the combat arithmetic on live bodies:
+    /// ⭐ **TD-H02**: единая фактическая проверка выстрела — `attack::resolve_pull` с НУЛЁМ
+    /// выстрелов, тот же вызов-предикат, которым гейтится клик ([`Self::fire_between`], шаг
+    /// «ZERO rounds on purpose»): гейты цены режима, МП и линии огня проходят, формула
+    /// вероятности считается, ни один жребий НЕ тратится (петля пуль при счётчике 0 не ходит).
+    /// Подсказка курсора ([`Self::cursor_hint_lines`]) читает отсюда цену, вероятность и
+    /// дистанцию; клик — тот же `resolve_pull`, поэтому отказать они могут только одинаково.
+    ///
+    /// Сборка входов повторяет [`Self::fire_between`] шаг за шагом (ствол у глаз, броня цели,
+    /// кандидаты-блокеры) — это вход, а не вторая копия правил: правила живут в
+    /// `attack::resolve_pull`. Разбор [`Self::fire_between`] под `&self`-шов дал бы второй
+    /// код-путь всей фабрики ради одной строки подсказки — не оправдано. `&mut` — только потому,
+    /// что предикат принимает `&mut Lehmer`; при нуле выстрелов жребий он не бросает.
+    #[must_use]
+    fn price_shot(
+        &mut self,
+        shooter_index: usize,
+        target_index: usize,
+    ) -> Result<ShotProbe, ShotProbeRefusal> {
+        // Ровно отказы `fire_between`, в его же порядке, до `resolve_pull`:
+        if shooter_index == target_index {
+            return Err(ShotProbeRefusal::NothingToDo);
+        }
+        if self.is_gone(shooter_index) || self.is_gone(target_index) {
+            return Err(ShotProbeRefusal::NothingToDo);
+        }
+        let Some(inv) = self.unit_inv.as_ref() else {
+            return Err(ShotProbeRefusal::NothingToDo);
+        };
+        let (Some(shooter_body), Some(target_body)) = (
+            Self::body_of(&self.entities, shooter_index),
+            Self::body_of(&self.entities, target_index),
+        ) else {
+            return Err(ShotProbeRefusal::NothingToDo);
+        };
+        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.item_tables) else {
+            return Err(ShotProbeRefusal::NothingToDo);
+        };
+        let Some(health) = target_body.health else {
+            return Err(ShotProbeRefusal::NothingToDo);
+        };
+        let loaded = Self::active_weapon_slot_of(shooter_body, &self.item_tables)
+            .map_or(None, |(_, rounds)| rounds);
+        if !shot::has_rounds(loaded) {
+            // `sub_528330` отвечает кодом `1` — «Магазин пуст» — и фабрика даже не зовётся.
+            return Err(ShotProbeRefusal::NoAmmo);
+        }
+        let fire_mode = shooter_body.fire_mode;
+        let muzzle = Vec3::new(
+            shooter_body.position[0],
+            shooter_body.position[1],
+            vision::eye_height(
+                shooter_body.position[2],
+                shooter_body.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let aim = Vec3::new(
+            target_body.position[0],
+            target_body.position[1],
+            vision::eye_height(
+                target_body.position[2],
+                target_body.stance == movepoints::Stance::Crouch,
+            ),
+        );
+        let shooter = attack::Shooter {
+            muzzle,
+            weapon,
+            ammo,
+            unit_accuracy: shooter_body.effective_accuracy(),
+            sitting: shooter_body.stance == movepoints::Stance::Crouch,
+            current_mp: shooter_body.current_mp.unwrap_or(0),
+        };
+        let worn_armor = target_body
+            .inventory
+            .iter_group(crate::logic::death::Group::Body)
+            .find_map(|(_, item)| item.armor(&self.item_tables));
+        let bare_armor;
+        let armor = match worn_armor {
+            Some(armor) => armor,
+            None => {
+                bare_armor = damage::bare_body_armor();
+                &bare_armor
+            }
+        };
+        let target = attack::Target {
+            aim,
+            armor: Some(armor),
+            // Множитель «со спины» на вероятность не влияет (он читается только уроном),
+            // но считается тем же шагом сборки, что и у клика: вход не должен отличаться.
+            from_rear: Self::shot_from_rear(target_body.facing_degrees, muzzle, aim),
+            resistances: target_body.resistances,
+            health,
+        };
+        let bystanders: Vec<BodyCandidate> =
+            self.line_bodies_for_shot(shooter_index, &[target_index]);
+        match attack::resolve_pull(
+            inv,
+            &shooter,
+            &target,
+            fire_mode,
+            0,
+            Some(&self.world_trace),
+            &bystanders,
+            &mut self.rng,
+        ) {
+            Err(rejected) => Err(match rejected {
+                attack::ShotRejected::NotEnoughMovePoints { .. } => ShotProbeRefusal::NoMovePoints,
+                attack::ShotRejected::ModeUnavailable | attack::ShotRejected::Blocked(_) => {
+                    ShotProbeRefusal::NothingToDo
+                }
+            }),
+            Ok(pull) => Ok(ShotProbe {
+                mp_cost: pull.mp_spent,
+                distance: pull.distance,
+                accuracy_percent: pull.accuracy_percent,
+            }),
+        }
+    }
+
     /// `attack::resolve_shot` runs the whole chain (mode cost -> move points -> line of fire ->
     /// accuracy -> hit roll -> zone roll -> armour -> resistance -> HP pool), the move points and
     /// the target's health are written back, and the outcome is logged.
