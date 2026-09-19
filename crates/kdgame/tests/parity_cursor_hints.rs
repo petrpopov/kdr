@@ -139,7 +139,7 @@ fn hovering_a_healable_patient_shows_his_name_and_the_price() {
     let actor = scene.debug_spawn_at("stormtrooper_2", 2651);
     assert_ne!(actor, 0, "актёр заспавнился");
     assert!(
-        scene.debug_arm_medikit(actor, "standart_medikit"),
+        scene.debug_arm_medikit(actor, "standart_medikit", None),
         "аптечка в руке — иначе Ctrl даёт Attack, а не Treatment"
     );
     let patient = patient_of(&scene, actor);
@@ -190,7 +190,7 @@ fn a_patient_out_of_move_points_shows_the_refusal_and_the_click_refuses_the_same
     };
     let actor = scene.debug_spawn_at("stormtrooper_2", 2651);
     assert_ne!(actor, 0, "актёр заспавнился");
-    assert!(scene.debug_arm_medikit(actor, "standart_medikit"));
+    assert!(scene.debug_arm_medikit(actor, "standart_medikit", None));
     let patient = patient_of(&scene, actor);
     assert!(scene.debug_give_medikit(patient, "standart_medikit"));
     assert!(scene.debug_select(actor));

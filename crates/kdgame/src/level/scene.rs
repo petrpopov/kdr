@@ -6130,7 +6130,12 @@ impl GameScene {
     /// `sub_516A10(info, 32)` — предмет класса 32 В РУКЕ ([`carried::holds_treatment_item`]),
     /// поэтому без этой шва Treatment-курсор тестом не достигается. Слот рук ПЕРЕЗАПИСЫВАЕТСЯ
     /// (то же делает перенос из рюкзака). `false` — тела нет.
-    pub fn debug_arm_medikit(&mut self, index: usize, equipment: &str) -> bool {
+    pub fn debug_arm_medikit(
+        &mut self,
+        index: usize,
+        equipment: &str,
+        charge: Option<i32>,
+    ) -> bool {
         let Some(body) = self.try_body_mut(index) else {
             return false;
         };
@@ -6143,7 +6148,7 @@ impl GameScene {
             hands,
             crate::logic::carried::Carried::Medikit {
                 equipment: equipment.to_owned(),
-                charge: None,
+                charge,
             },
         );
         body.inventory.slot(hands).is_some()

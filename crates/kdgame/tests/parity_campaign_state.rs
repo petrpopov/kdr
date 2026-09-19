@@ -145,13 +145,8 @@ fn treatment_spends_mp_and_starts_original_effect() {
     scene.debug_force_combat_flag(true);
     scene.debug_set_current_mp(actor, 100);
     assert!(scene.debug_set_body_health(actor, 1));
-    assert!(scene.debug_put_in_backpack(
-        actor,
-        Carried::Medikit {
-            equipment: "standart_medikit".to_owned(),
-            charge: Some(24),
-        }
-    ));
+    // D6/контракт 516A10: лечение берёт АКТИВНУЮ аптечку из РУКИ, не из рюкзака.
+    assert!(scene.debug_arm_medikit(actor, "standart_medikit", Some(24)));
     let mp_before = scene.body(actor).current_mp.expect("пул MP");
     let result = scene.debug_use_medikit(actor).expect("лечение исполняется");
     let mp_after = scene.body(actor).current_mp.expect("пул MP");
@@ -216,7 +211,7 @@ fn empty_medikit_is_destroyed_after_the_operation() {
     // Ветка 1: заряд ровно на одно лечение -> аптечка уничтожена, в инвентаре её больше нет.
     let mut scene = load();
     let actor = wounded_player(&mut scene);
-    assert!(scene.debug_put_in_backpack(actor, medikit(6)));
+    assert!(scene.debug_arm_medikit(actor, "standart_medikit", Some(6)));
     let hp_before = scene.body(actor).health.expect("HP игрока").current;
     let done = scene.debug_use_medikit(actor).expect("лечение исполняется");
     assert!(done.restored > 0, "лечение вернуло restoration");
@@ -233,7 +228,7 @@ fn empty_medikit_is_destroyed_after_the_operation() {
     // Ветка 2: заряд с остатком -> аптечка ОСТАЛАСЬ, заряд списан на потраченное.
     let mut scene = load();
     let actor = wounded_player(&mut scene);
-    assert!(scene.debug_put_in_backpack(actor, medikit(24)));
+    assert!(scene.debug_arm_medikit(actor, "standart_medikit", Some(24)));
     let done = scene.debug_use_medikit(actor).expect("лечение исполняется");
     assert_eq!(
         find_medikit_charge(&scene, actor),
