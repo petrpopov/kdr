@@ -22,6 +22,7 @@
 //! * без предмета вопроса не бывает вовсе (порт-решение из §5 разведки).
 
 use kdgame::level::scene::GameScene;
+use kdgame::logic::death::Group;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::Assets;
@@ -878,5 +879,165 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     assert!(
         squad_experience(&scene) > experience_before,
         "[ДАН] _mary.act: `on success : exp(1000)` обязан сработать"
+    );
+}
+
+// ⭐ KDR-147, баг 1: установленный имплант — НЕ переносимый предмет -------------------------
+//
+// [ДАН] `Spawn/h_house.txt:2` — колонка `implants` строки `player` несёт `database`: база
+// знаний ВСТАВЛЕНА в хакера на старте, а вынимать импланты игра не даёт. Первый квест Тору
+// (`_samlee.act`, задание Тору) — `bring(database,toru)`: живой прогон 17.09 показал, что порт
+// предлагал «Вы желаете отдать предметы?» и по «да» ВЫНИМАЛ имплант из тела. Скан Finder/Taker
+// обязан видеть только переносимые слоты — в переносимом смысле имплант в гнезде — часть тела,
+// как она ни есть предмет хранилища ([`Group::Implants`] — «destroyed with the body rather than
+// dropped», модуль death).
+const IMPLANT_CAMPAIGN: &str = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started).
+quest bring_implant =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(database,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(1000);
+.
+";
+
+/// То же с `give(database)` в выдаче: переносимый экземпляр в рюкзаке рядом со вставленным.
+const IMPLANT_GIVE_CAMPAIGN: &str = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & give(database).
+quest bring_implant =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(database,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(1000);
+.
+";
+
+/// Сколько предметов с этим `sys_name` лежит в КОНКРЕТНОЙ группе инвентарей отряда.
+fn carried_in_group(scene: &GameScene, group: Group, name: &str) -> usize {
+    scene
+        .bodies()
+        .flat_map(|(_, body)| body.inventory.iter_group(group).map(|(_, thing)| thing))
+        .filter(|thing| thing.sys_name() == Some(name))
+        .count()
+}
+
+/// Установленных (группа [`Group::Implants`]) `database` у отряда — [ДАН] `h_house`: одна.
+fn implanted_count(scene: &GameScene, name: &str) -> usize {
+    carried_in_group(scene, Group::Implants, name)
+}
+
+/// Установленный имплант не считается носимым: вопроса «отдать?» нет, изъять его нельзя.
+#[test]
+fn an_installed_implant_is_never_offered_to_a_bring_quest() {
+    let Some(mut scene) = level(IMPLANT_CAMPAIGN) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert_eq!(
+        implanted_count(&scene, "database"),
+        1,
+        "[ДАН] h_house.txt:2: база знаний вставлена в хакера колонкой implants спавна"
+    );
+    assert!(scene.debug_select(walker), "-possess-any ведёт всех");
+
+    // Разговор 1: квест выдан. Заявка bring уходит в выдачу, но скан Finder по ПЕРЕНОСИМЫМ
+    // слотам базы знаний не находит — ни импульса, ни вопроса.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(
+        quest_state("bring_implant"),
+        Some(QuestState::Started),
+        "выдача включила квест"
+    );
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "имплант ВСТАВЛЕН: переносимого экземпляра нет — вопроса «Вы желаете отдать \
+         предметы?» не бывает"
+    );
+
+    // Разговор 2: то же самое — вопрос не поднимается, квест ждёт, имплант в теле.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "и второй разговор установленный имплант за предмет не считает"
+    );
+    assert_eq!(
+        quest_state("bring_implant"),
+        Some(QuestState::Started),
+        "несести нечего — сдавать нечего: квест ждёт"
+    );
+    assert_eq!(
+        implanted_count(&scene, "database"),
+        1,
+        "изъятие установленного не срабатывает никогда"
+    );
+}
+
+/// Переносимый экземпляр в рюкзаке вопрос ПОДНИМАЕТ, и «да» изымает ЕГО, а не вставленный.
+#[test]
+fn a_loose_implant_is_offered_and_only_it_is_taken() {
+    let Some(mut scene) = level(IMPLANT_GIVE_CAMPAIGN) else {
+        return;
+    };
+    let Some((walker, target)) = pair(&scene, "bartolomiu") else {
+        return;
+    };
+    assert!(scene.debug_select(walker), "-possess-any ведёт всех");
+
+    // Разговор 1: квест выдан, `give(database)` кладёт ПЕРЕНОСИМЫЙ экземпляр в рюкзак —
+    // рядом со вставленным в хакера спавном.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert_eq!(
+        quest_state("bring_implant"),
+        Some(QuestState::Started),
+        "выдача включила квест"
+    );
+    assert_eq!(
+        carried_in_group(&scene, Group::Backpack, "database"),
+        1,
+        "`give(database)` обязан положить переносимый экземпляр в рюкзак"
+    );
+    assert_eq!(
+        implanted_count(&scene, "database"),
+        1,
+        "вставленный на месте"
+    );
+
+    // Разговор 2: рюкзачный экземпляр есть — вопрос поднят; «да» изымает ЕГО.
+    talk_to(&mut scene, target);
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 4);
+    assert!(
+        scene.debug_bring_question_pending(),
+        "переносимый экземпляр в рюкзаке — вопрос «Вы желаете отдать предметы?» поднят"
+    );
+    press(&mut scene, KeyCode::KeyY);
+    frames(&mut scene, 8);
+    assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
+    assert_eq!(
+        quest_state("bring_implant"),
+        Some(QuestState::TaskDone),
+        "«да» решает задачу выдачи; сдача — отдельный разговор"
+    );
+    assert_eq!(
+        carried_in_group(&scene, Group::Backpack, "database"),
+        0,
+        "ThingsTaker изъял рюкзачный экземпляр"
+    );
+    assert_eq!(
+        implanted_count(&scene, "database"),
+        1,
+        "изъятие установленного не срабатывает никогда"
     );
 }

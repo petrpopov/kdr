@@ -32497,6 +32497,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     ///
     /// `false` — имени в `item_sets.txt` нет (`sub_537C60` промах: ни вопроса, ни импульса) или
     /// отряд не несёт/недоплачивает.
+    ///
+    /// ⭐ **KDR-147 (баг 1):** скан идёт по ПЕРЕНОСИМЫМ слотам ([`Inventory::iter_items_outside`])
+    /// — установленный имплант (группа 6, гнёзда тела) предметом набора не считается, и изъять
+    /// его Тейкер тоже не может. См. заметку о расхождении в модуле [`crate::logic::bring`].
     fn squad_carries(&self, item: &str) -> bool {
         let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
             eprintln!(
@@ -32511,7 +32515,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 .filter(|body| squad::side_of(&body.team) == TargetSide::Player)
                 .any(|body| {
                     body.inventory
-                        .iter_items()
+                        .iter_items_outside(crate::logic::death::Group::Implants)
                         .any(|(_, thing)| crate::logic::bring::carried_matches(thing, wanted))
                 })
         })
@@ -33141,6 +33145,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 impl GameScene {
     /// Изъять ОДИН экземпляр вида+имени (`sub_628FA0`: первое совпадение — слот освобождается,
     /// предмет уничтожается). Порядок тел — порядок реестра сущностей оригинала.
+    ///
+    /// ⭐ **KDR-147 (баг 1):** скан тоже идёт по переносимым слотам
+    /// ([`Inventory::iter_items_outside`]): установленное в гнезде (группа 6) — часть тела,
+    /// Тейкер его не трогает никогда.
     fn take_thing_from_squad(&mut self, wanted: &crate::logic::carried::Carried) -> bool {
         let numbers = self.body_numbers().collect::<Vec<_>>();
         for number in numbers {
@@ -33152,7 +33160,7 @@ impl GameScene {
             }
             let slot = body
                 .inventory
-                .iter_items()
+                .iter_items_outside(crate::logic::death::Group::Implants)
                 .find(|(_, thing)| crate::logic::bring::carried_matches(thing, wanted))
                 .map(|(slot, _)| slot);
             let Some(slot) = slot else { continue };
@@ -33180,7 +33188,7 @@ impl GameScene {
                 .filter(|body| squad::side_of(&body.team) == TargetSide::Player)
                 .any(|body| {
                     body.inventory
-                        .iter_items()
+                        .iter_items_outside(crate::logic::death::Group::Implants)
                         .any(|(_, thing)| crate::logic::bring::carried_matches(thing, wanted))
                 })
         };

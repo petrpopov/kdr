@@ -430,6 +430,24 @@ impl<T> Inventory<T> {
             .filter_map(|(slot, item)| item.as_ref().map(|item| (slot, item)))
     }
 
+    /// Walk every occupied slot OUTSIDE `group`, in index order.
+    ///
+    /// ⭐ **KDR-147 (баг 1, живой прогон 17.09).** What the bring tract's Finder/Taker scan reads.
+    /// A thing in its socket is part of the body, not a carried thing: the group-6 sockets are
+    /// "destroyed with the body rather than dropped" ([`strip_on_death`]), and the game has no
+    /// verb to take an implant out. The port therefore narrows the scan to the loose slots --
+    /// see [`crate::logic::bring`]'s module doc for the full divergence note (the original's
+    /// `sub_628D50` does read rank 6 off a non-civilian holder's storage; the narrowing is the
+    /// owner's decree that fixed the installed database implant being handed over to Toru).
+    pub fn iter_items_outside(&self, group: Group) -> impl Iterator<Item = (usize, &T)> {
+        let excluded = group.range(self.slot_count());
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(move |(slot, item)| !excluded.contains(slot) && item.is_some())
+            .map(|(slot, item)| (slot, item.as_ref().expect("filtered above")))
+    }
+
     /// Empty a group, in the same order [`Inventory::iter_group`] walks it.
     pub fn drain_group(&mut self, group: Group) -> Vec<T> {
         let slots: Vec<usize> = group
