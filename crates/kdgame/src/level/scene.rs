@@ -15569,8 +15569,11 @@ impl GameScene {
                 // argument -- which is also what makes Ctrl-click on an ally different from the
                 // `K` key's "treat myself".
                 if let Some(Pick::Body { id, .. }) = self.cursor_pick {
-                    let index = id as usize;
-                    match self.use_medikit(index) {
+                    let patient = id as usize;
+                    // ⭐ Аудит §4: лекарь — выделенное тело (заряд/МП его), пациент —
+                    // под курсором (ОЗ его). Без выделения — самолечение пациента.
+                    let healer = self.selected.unwrap_or(patient);
+                    match self.treat(healer, patient) {
                         // ⭐ TD-L01: итог лечения в ленту несёт САМ `use_medikit` — оригинальный
                         // `aiu_got_health` (`sub_529C10`, [`Self::announce_healing`]); эта строка —
                         // порт-дубликат без ключа str_res, диагностика, только stderr.
@@ -18646,15 +18649,26 @@ impl GameScene {
     /// Returns `None` when the body carries no medikit, its row is missing or has no
     /// `basic_effect`, the charge is spent, or the body is already whole.
     fn use_medikit(&mut self, index: usize) -> Option<crate::logic::treatment::Treatment> {
+        // Самолечение: лекарь и пациент — одно тело.
+        self.treat(index, index)
+    }
+
+    /// ⭐ Аудит §4 (`sub_52E540`): заряд и МП — ЛЕЧАЩЕГО, ОЗ — ПАЦИЕНТУ. Это две
+    /// разные стороны у лечения другого (TreatmentCursorMgr), и одно тело — у
+    /// самолечения/K. Гейт — [`Self::treatment_verdict`] лекаря: клик и подсказка
+    /// курсора читают одну проверку (TD-H02).
+    fn treat(
+        &mut self,
+        healer: usize,
+        patient: usize,
+    ) -> Option<crate::logic::treatment::Treatment> {
         // P1-17: a player-only entry (`TreatmentManager` in the original, reached through
         // `runManager`), so it is gated here rather than at the key site --
         // [`Self::player_input_locked`].
         if self.player_input_locked() {
             return None;
         }
-        // ⭐ TD-H02: гейт вынесен в [`Self::treatment_verdict`] — клик и вторая строка
-        // подсказки курсора читают одну и ту же проверку.
-        let (slot, effect, charge, price) = match self.treatment_verdict(index) {
+        let (slot, effect, charge, price) = match self.treatment_verdict(healer) {
             TreatmentVerdict::Dose {
                 slot,
                 effect,
@@ -18667,10 +18681,11 @@ impl GameScene {
                 return None;
             }
         };
-        let placement = self.try_body(index)?;
+        // Пациент: ОЗ (и только ОЗ) — его.
+        let placement = self.try_body(patient)?;
         let mut health = placement.health?;
         let at = placement.position;
-        let placement = self.try_body_mut(index)?;
+        let placement = self.try_body_mut(patient)?;
         let done = crate::logic::treatment::treat(
             &mut health,
             &mut placement.stat_penalties,
@@ -18678,13 +18693,14 @@ impl GameScene {
             charge,
         )?;
         placement.health = Some(health);
-        // Списание MP — после решения лечить, до сообщения (`sub_518DF0`).
+        // Лекарь: МП и заряд аптечки — его (`sub_518DF0` — расход MP лечащего).
+        let healer_placement = self.try_body_mut(healer)?;
         if price > 0 {
-            if let Some(live) = placement.current_mp {
-                placement.current_mp = Some(live - price.min(live));
+            if let Some(live) = healer_placement.current_mp {
+                healer_placement.current_mp = Some(live - price.min(live));
             }
         }
-        carried::set_medikit_charge(&mut placement.inventory, slot, done.remaining_charge);
+        carried::set_medikit_charge(&mut healer_placement.inventory, slot, done.remaining_charge);
         if done.remaining_charge == 0 {
             // ⭐ D20 ≙ `TreatmentManager` slot 6 (`sub_56FED0`): ПОСЛЕ завершённой операции
             // опустевшая аптечка удаляется и УНИЧТОЖАЕТСЯ, а не остаётся предметом с зарядом 0
@@ -18692,7 +18708,7 @@ impl GameScene {
             // ограничением порта). Изъятие — через [`crate::logic::death::Inventory::take`]
             // (`sub_51F670`), тот же путь, что у прочих изъятий, чтобы инвентарь и иконки
             // не рассинхронизировались.
-            placement.inventory.take(slot);
+            self.try_body_mut(healer)?.inventory.take(slot);
         }
         // ⭐ D20 ≙ шаги 4–5: сообщение «aiu_got_health» и эффект `hit_medikit` на пациенте
         // (`sub_529C10` → `sub_547070`). Пересчёт ранений/каналов (`sub_526BE0/526B50`) —
