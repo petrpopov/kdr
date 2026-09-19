@@ -546,8 +546,6 @@ mod tests {
         assert!((both - plain * 1.25 / 2.5).abs() < 1e-3, "got {both}");
     }
 
-    /// The fire-mode codes are the original's own `0`/`1`/`2`.
-    #[test]
     /// KDR-147/D6, приёмка §7.2: полосы всех трёх классов, включая границы ровно на пороге
     /// (сравнение СТРОГОЕ `a2 <= draw`: roll*100 == 80 у стража уже НЕ Aimed).
     #[test]
@@ -606,6 +604,8 @@ mod tests {
         );
     }
 
+    /// The fire-mode codes are the original's own `0`/`1`/`2`.
+    #[test]
     fn fire_mode_codes_match_sub_516640() {
         assert_eq!(FireMode::Aimed.code(), 0);
         assert_eq!(FireMode::Snapshot.code(), 1);
