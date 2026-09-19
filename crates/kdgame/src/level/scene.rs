@@ -18444,7 +18444,8 @@ impl GameScene {
         let Some(placement) = self.try_body(index) else {
             return no_medikit;
         };
-        let Some((slot, carried_charge)) = carried::active_medikit_slot(&placement.inventory) else {
+        let Some((slot, carried_charge)) = carried::active_medikit_slot(&placement.inventory)
+        else {
             return no_medikit;
         };
         let Some(record) = placement
@@ -58763,7 +58764,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(mut scene) = real_level(CIVIL_LEVEL) else {
             return;
         };
-        let body = scene.body_numbers().next().expect("CIVIL_LEVEL carries bodies");
+        let body = scene
+            .body_numbers()
+            .next()
+            .expect("CIVIL_LEVEL carries bodies");
 
         // Полностью опустошить инвентарь подопытного.
         let slots: Vec<usize> = scene
@@ -58819,10 +58823,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "precondition: аптечка на теле — прежний всёинвентарный скан её бы нашёл"
         );
         assert!(
-            matches!(
-                scene.treatment_verdict(body),
-                TreatmentVerdict::NoMedikit
-            ),
+            matches!(scene.treatment_verdict(body), TreatmentVerdict::NoMedikit),
             "аптечка в рюкзаке не активный предмет: курсор отказывает"
         );
 
@@ -58841,10 +58842,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             )
             .expect("hands take the kit");
         assert!(
-            matches!(
-                scene.treatment_verdict(body),
-                TreatmentVerdict::Dose { .. }
-            ),
+            matches!(scene.treatment_verdict(body), TreatmentVerdict::Dose { .. }),
             "аптечка в руках — активный предмет: курсор лечит"
         );
     }
