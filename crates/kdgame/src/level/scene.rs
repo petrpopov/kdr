@@ -18549,11 +18549,14 @@ impl GameScene {
     fn announce_healing(&mut self, at: [f32; 3]) {
         self.post_message(self.strings.get("aiu_got_health").to_owned());
         // Тханк попаданий (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка
-        // сажается на землю под пациентом.
+        // сажается на землю под пациентом. TD-E02: `sub_547070` передаёт позициЮ
+        // пациента и как `to`, и как `from` ([ДИЗ] `0x5470EB..0x5470ED` — три push
+        // одного адреса) — направление вырождено, декаль MarkEffect живёт на
+        // посадочной z + 0.1 ([`effects::MARK_GROUND_LIFT`]).
         let ground = self.ground_z_at(at);
         let clock = self.clock_seconds;
         self.effects
-            .play_ground(&self.effect_table, "hit_medikit", at, ground, clock);
+            .play_ground(&self.effect_table, "hit_medikit", at, at, ground, clock);
     }
 
     /// M11-fix wave 4: **reload `index`'s weapon** -- `sub_568A90` behind its own enable predicate
@@ -26750,8 +26753,11 @@ impl GameScene {
     fn play_explosion_effect(&mut self, system: &str, at: [f32; 3]) {
         let ground = self.ground_z_at(at);
         let clock = self.clock_seconds;
+        // TD-E02: `to` = `at` — точка B гранатного менеджера (`0x5BE9C0`, поле +0x10)
+        // в оригинале другая, но её семантика не установлена (хвост KDR-49 §7);
+        // направление на шипнутом пути вырождено, шов `play_ground` готов на дочитку.
         self.effects
-            .play_ground(&self.effect_table, system, at, ground, clock);
+            .play_ground(&self.effect_table, system, at, at, ground, clock);
     }
 
     /// ⭐ Блок D ≙ `sub_5BA690` (`EffectPlayer` слот 3) — трассер выстрела между дулом и целью.

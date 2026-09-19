@@ -89,17 +89,25 @@ pub const DISC_STEP_RISE: f32 = 1.5;
 pub const CENTROID_THIRD: f32 = 0.333_333_34;
 
 /// Пятый аргумент наземной перегрузки `play` — [ДИЗ] `sub_546EA0`:
-/// `mov dword [esp], 0x3FD9999A` = `1.7f`, сразу после того как `call 0x40E580` (высота земли)
-/// заменяет `z` через `fstp [ebp-4]`.
+/// `mov dword [esp], 0x3FD9999A` = `1.7f` (тот же литерал у `sub_547070` лечения).
 ///
-/// ⚠️ **Назначение числа НЕ установлено** (масштаб? радиус? громкость?). Порт его не использует:
-/// он воспроизводит доказанную часть — посадку на землю, — и не выдумывает смысл остального.
+/// ⭐ TD-E02 (KDR-147 волна 6): **назначение установлено** — это z-сдвиг ПОСАДОЧНОЙ точки
+/// (`[ebp+0x14]`, аргумент тханка с z от высоты земли) для кейсов **11** `RotateSpotEffect`
+/// (`0x49E09C`+`0x49E0BC`), **27** `LineBallEffect` (`0x49D380`/`0x49D42A`) и **33**
+/// `RotateSpotEffect2` (`0x49E1C9`+`0x49E1D4`) switch'а `sub_49CE60`: слой живёт на
+/// `grounded.z + 1.7`. Применяется в [`EffectManager::spawn_with_key`]; наблюдаемо будет
+/// с реализацией этих классов (в шипнутых системах кейсы 11/27/33 разрешены, но классы
+/// портом не рисуются — см. `KNOWN_DIVERGENCES.md`).
 pub const GROUND_PLAY_ARG: f32 = 1.7;
 
-/// ⭐ KDR-48 §5.2: масштаб эффекта смерти техники — [ДИЗ] `sub_5824F0`:
-/// `1071225242 = 1.8f` перед вызовом `sub_546EA0`. Назначение числа, как и у
-/// [`GROUND_PLAY_ARG`], НЕ установлено; порт его не использует.
+/// Тот же слот аргумента у смерти техники — [ДИЗ] `sub_5824F0`:
+/// `1071225242 = 1.8f` перед вызовом `sub_546EA0`. Смысл по TD-E02 тот же — z-сдвиг
+/// посадочной точки кейсов 11/27/33; у смерти техники значение своё (1.8 против 1.7).
 pub const VEHICLE_DEATH_PLAY_ARG: f32 = 1.8;
+
+/// z-сдвиг посадочной точки кейса **31** `MarkEffect` — [ДИЗ] `0x49DC63`: декаль живёт на
+/// `grounded.z + 0.1` (константа `0x682D40` = 0.1f; аргумент 1.7 кейс 31 НЕ читает).
+pub const MARK_GROUND_LIFT: f32 = 0.1;
 
 /// ⭐ TD-E03 (KDR-147 волна 6): живой список менеджера НЕ ИМЕЕТ верхней границы —
 /// в оригинале это RB-дерево без лимита, и прежний порт-лимит 48 с вытеснением старейшего
@@ -655,28 +663,33 @@ impl EffectManager {
     ///
     /// [ДИЗ] `sub_546EA0` (`ret 0xC`): `call 0x40E580` (высота земли) → `fstp [ebp-4]` — **`z`
     /// ЗАМЕНЯЕТСЯ, эффект сажается на землю**; затем `mov dword [esp], 0x3FD9999A` = `1.7f`
-    /// ([`GROUND_PLAY_ARG`], смысл не установлен). ⇒ класть взрыв в исходную точку удара —
+    /// ([`GROUND_PLAY_ARG`] — ⭐ TD-E02: смысл установлен, это z-сдвиг ПОСАДОЧНОЙ точки
+    /// для кейсов 11/27/33 switch'а `0x49CE60`). ⇒ класть взрыв в исходную точку удара —
     /// расхождение с оригиналом.
     ///
     /// ⭐ KDR-48: маршрут [`PlayRoute::Ground`] ([`OverloadIds::GROUND`]) — единственный путь,
     /// который порождает вспышки (29/32), искры (3/4/20) и огонь с дымом (14/15). z-сдвиги слоёв
-    /// (+0.2 у `GrenadeEffect`, +0.8 у `ExplosionSmokeEffect`) применяются при спавне.
+    /// (+0.2 у `GrenadeEffect`, +0.8 у `ExplosionSmokeEffect` на СЫРОЙ точке; +[`GROUND_PLAY_ARG`]
+    /// у 11/27/33 и +0.1 у `MarkEffect` на ПОСАДОЧНОЙ — TD-E02) применяются при спавне.
+    ///
+    /// ⭐ TD-E02: полный аргумент `to` — вторая точка перегрузки `sub_49CE60`
+    /// ([ДИЗ] кейс 20 `0x49D533`: направление `DirectSparkles` = `normalize(to − from)`).
+    /// `from` — точка удара, сажаемая на землю; у шипнутых вызывающих направление
+    /// вырождено (лечение `0x547070` передаёт pos и как `to`, и как `from`; у взрыва
+    /// гранаты `0x5BE9C0` `to` = поле +0x10 гранатного менеджера — его семантика
+    /// не установлена, хвост разведки KDR-49 §7), поэтому пока вызывающие передают
+    /// `at`; шов готов на случай дочитки точки B.
     pub fn play_ground(
         &mut self,
         table: &EffectTable,
         name: &str,
         at: [f32; 3],
+        to: [f32; 3],
         ground_z: f32,
         now: f32,
     ) -> Option<EffectHandle> {
-        self.spawn(
-            PlayRoute::Ground,
-            table,
-            name,
-            [at[0], at[1], ground_z],
-            [at[0], at[1], ground_z],
-            now,
-        )
+        let grounded = [at[0], at[1], ground_z];
+        self.spawn(PlayRoute::Ground, table, name, grounded, to, now)
     }
 
     /// ⭐ KDR-145: `sub_4A0790` — визуал разрушения объекта уровня. От «посадки на землю»
@@ -1002,12 +1015,21 @@ impl EffectManager {
             if !ParticleSystem::implements_class(&def.class) {
                 continue;
             }
-            // z-сдвиги фабрики `sub_49CE60` (кейс 2 и 12 -- единственные). ⭐ KDR-145: они
-            // принадлежат ИМЕННО «посадке на землю» -- разрушение (`sub_4A0790`) получает
-            // центр AABB части КАК ЕСТЬ, без сдвигов и без приземления.
+            // z-сдвиги фабрики `sub_49CE60`. ⭐ KDR-145: они принадлежат ИМЕННО «посадке на
+            // землю» -- разрушение (`sub_4A0790`) получает центр AABB части КАК ЕСТЬ, без
+            // сдвигов и без приземления. ⭐ TD-E02: сдвиги делятся на два семейства по опорной
+            // точке ([ДИЗ] таблица switch'а `0x49E700`, случаи):
+            // * кейсы 2 (+0.2) и 12 (+0.8) читают СЫРУЮ точку (`[ebp+0x10]` = аргумент тханка);
+            // * кейсы 11/27/33 (+[`GROUND_PLAY_ARG`] = 1.7: `0x49E09C`/`0x49D380`/`0x49E1C9`)
+            //   и 31 (+0.1, `0x49DC63` + константа `0x682D40`) читают ПОСАДОЧНУЮ точку
+            //   (`[ebp+0x14]`) — у порта `from` уже посажен, прибавляем сдвиг к нему.
+            // Кейсы 11/27/33 портом пока не реализуются как классы — сдвиг записан, чтобы
+            // будущая реализация не могла о нём забыть.
             let shifted_origin = match (route, id) {
                 (PlayRoute::Ground, 2) => [from[0], from[1], from[2] + 0.2],
                 (PlayRoute::Ground, 12) => [from[0], from[1], from[2] + 0.8],
+                (PlayRoute::Ground, 11 | 27 | 33) => [from[0], from[1], from[2] + GROUND_PLAY_ARG],
+                (PlayRoute::Ground, 31) => [from[0], from[1], from[2] + MARK_GROUND_LIFT],
                 _ => from,
             };
             self.seed = self
@@ -1450,7 +1472,14 @@ flash_system\tdesc\t1\n\
         let mut ground = EffectManager::new(1.0);
         assert!(
             ground
-                .play_ground(&table, "flash_system", [1.0, 2.0, 3.0], 0.5, 0.0)
+                .play_ground(
+                    &table,
+                    "flash_system",
+                    [1.0, 2.0, 3.0],
+                    [1.0, 2.0, 3.0],
+                    0.5,
+                    0.0
+                )
                 .is_some(),
             "взрыв играет вспышку: 29 ∈ GROUND"
         );
@@ -1497,6 +1526,7 @@ flash_system\tdesc\t1\n\
                 &table,
                 "hit_huge_g_explosion_fire",
                 [10.0, 20.0, 9.0],
+                [10.0, 20.0, 9.0],
                 3.0,
                 0.0,
             )
@@ -1536,21 +1566,70 @@ flash_system\tdesc\t1\n\
             &table,
             "hit_huge_g_explosion_fire",
             [10.0, 20.0, 30.0],
+            [10.0, 20.0, 30.0],
             4.0,
             0.0,
         );
         let sprites = manager.sprites_by_material(0.0);
         assert!(!sprites.is_empty());
-        for (_, group) in &sprites {
+        for (material, group) in &sprites {
             for sprite in group {
+                assert!((sprite.position[0] - 10.0).abs() < 1e-3);
+                // ⭐ TD-E02: декаль кейса 31 живёт на посадочной z + 0.1 ([ДИЗ] `0x49DC63`
+                // + `0x682D40`), остальные кейсы — на посадочной z.
+                let expected_z = if material == "blackmark" { 4.1 } else { 4.0 };
                 assert!(
-                    (sprite.position[2] - 4.0).abs() < 1e-3,
-                    "z взят с земли, а не из точки удара: {:?}",
+                    (sprite.position[2] - expected_z).abs() < 1e-3,
+                    "z взят с земли ({expected_z}), а не из точки удара: {:?}",
                     sprite.position
                 );
-                assert!((sprite.position[0] - 10.0).abs() < 1e-3);
             }
         }
+    }
+
+    /// ⭐ TD-E02 (KDR-147 волна 6): полный аргумент `to` наземной перегрузки — направление
+    /// для кейса 20 ([ДИЗ] `0x49D533`: `normalize(to − from)`); шов `play_ground(to)` его
+    /// принимает, кейс 31 получает свой +0.1 над посадочной z, кейс 20 — посадочную z.
+    #[test]
+    fn ground_route_takes_a_direction_and_applies_the_mark_lift() {
+        let table = table();
+        let mut manager = EffectManager::new(1.0);
+        manager.play_ground(
+            &table,
+            "hit_small_sparks",
+            [10.0, 10.0, 30.0],
+            [13.0, 10.0, 30.0],
+            2.0,
+            0.0,
+        );
+        assert_eq!(
+            manager.len(),
+            2,
+            "DirectSparkles (20) + MarkEffect (31) — оба в GROUND-наборе"
+        );
+        let sprites = manager.sprites_by_material(0.0);
+        assert_eq!(sprites.len(), 2, "искры и декаль — разные материалы");
+        // Кейс 20: спавн в посадочной точке БЕЗ сдвига (сдвиги кейсов 2/12/11/27/33/31
+        // его не касаются).
+        let spark_z = sprites[0]
+            .1
+            .iter()
+            .map(|sprite| sprite.position[2])
+            .fold(f32::MAX, f32::min);
+        assert!(
+            (spark_z - 2.0).abs() < 1e-3,
+            "кейс 20 сидит на посадочной z: {spark_z}"
+        );
+        // Кейс 31: декаль поднята на 0.1 над землёй.
+        let mark_z = sprites
+            .iter()
+            .flat_map(|(_, group)| group)
+            .map(|sprite| sprite.position[2])
+            .fold(f32::MIN, f32::max);
+        assert!(
+            (mark_z - 2.1).abs() < 1e-3,
+            "кейс 31 (декаль) поднят на 0.1 над землёй: {mark_z}"
+        );
     }
 
     /// ⭐ KDR-145: маршрут разрушения — набор `sub_4A0790` (`+30`/`+41`), точка — центр
@@ -1611,7 +1690,14 @@ wood_destruct\tdesc\t1\n\
     fn an_event_effect_fades_over_reduce_time_and_then_reports_finished() {
         let table = table();
         let mut manager = EffectManager::new(1.0);
-        manager.play_ground(&table, "hit_huge_g_explosion_fire", [0.0; 3], 0.0, 0.0);
+        manager.play_ground(
+            &table,
+            "hit_huge_g_explosion_fire",
+            [0.0; 3],
+            [0.0; 3],
+            0.0,
+            0.0,
+        );
         assert_eq!(manager.len(), 4);
         // Искры: LifeTime=0.2 -- мертвы к 0.3; дым: ReduceTime=2.0; огонь: 3.0; след: 200.
         manager.tick(0.0);
@@ -2015,7 +2101,14 @@ wood_destruct\tdesc\t1\n\
             10.0,
             &mut rng,
         );
-        manager.play_ground(&table, "hit_huge_g_explosion_fire", [0.0; 3], 0.0, 0.0);
+        manager.play_ground(
+            &table,
+            "hit_huge_g_explosion_fire",
+            [0.0; 3],
+            [0.0; 3],
+            0.0,
+            0.0,
+        );
         assert!(!manager.is_empty());
         assert!(!manager.burning_cells().is_empty());
         manager.clear();
