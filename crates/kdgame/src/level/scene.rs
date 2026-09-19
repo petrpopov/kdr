@@ -59839,7 +59839,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.debug_spawn_debris_flight(objects::CrushType::Wood, [2.5, 2.5, 3.5], aabb, None);
         assert_eq!(spawned, 259, "int(Density·1)+3 на каждый из трёх слоёв");
         for _ in 0..15 * spawned {
-            probe.next_f32();
+            let _ = probe.next_f32();
         }
         assert_eq!(
             probe, scene.rng,
@@ -59854,7 +59854,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         ];
         let counts: [usize; 3] = layers.map(|(density, _, _)| (density as usize) + 3);
         let mut low = 0;
-        for (index, &(density, scale_factor, lifetime)) in layers.iter().enumerate() {
+        for (index, &(_, scale_factor, lifetime)) in layers.iter().enumerate() {
             let high = low + counts[index];
             let layer_pieces = &pieces[low..high];
             // Масштаб слоя: [0.2·SF·r, SF·r) при r = 1; 50+ бросков не садятся на

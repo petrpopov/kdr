@@ -135,10 +135,10 @@ pub struct ParticlePassSetup<'a> {
     /// **This is the whole answer to "a static pass cannot draw a dynamic effect".** A shot or an
     /// explosion is a system born and killed inside a frame, while every buffer here is sized once
     /// in [`ParticlePass::create`]; rather than grow a buffer mid-frame, the pass reserves a fixed
-    /// slice per material and [`ParticlePass::set_event_sprites`] fills it. Eviction lives on the
-    /// producing side (`level::effects::MAX_LIVE_EFFECTS`), so a full pool drops the OLDEST effect
-    /// rather than clipping a random half of this frame's sprites. `0` keeps the pass exactly as
-    /// static as it was.
+    /// slice per material and [`ParticlePass::set_event_sprites`] fills it. Since TD-E03 the live
+    /// list on the producing side has NO bound (the original's tree has none either), so a full
+    /// pool clips the NEWCOMER's sprites for this frame only — logic time of hits and fire never
+    /// depends on graphics. `0` keeps the pass exactly as static as it was.
     pub dynamic_reserve: usize,
 }
 
