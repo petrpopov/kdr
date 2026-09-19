@@ -19,6 +19,7 @@
 use kdgame::core::config::{init_registry, registry, SystemConfig};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::shell::scenes::MenuScene;
 use kdgame::shell::Assets;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent};
@@ -327,5 +328,106 @@ fn the_story_movies_ogg_track_really_plays_under_a_sound_engine() {
     assert!(
         playing,
         "дорожка Video/episode2.ogg обязана играть, пока сюжетный ролик на экране"
+    );
+}
+// ---------------------------------------------------------------------------
+// Приёмка 3 — TD-V03: видеотека возвращается в ТОТ ЖЕ экран
+// ---------------------------------------------------------------------------
+
+/// Засеять маску `game.movies` и открыть видеотеку — единственный источник маски, из
+/// которого [`MenuScene`] строит список (`sub_4759D0` → `sub_40C790`, один раз на постройку).
+fn video_menu(mask: i64) -> (Rc<Assets>, MenuScene) {
+    let _ = registry();
+    let config = SystemConfig::parse(&format!("game.movies \"{mask}\"\r\n"));
+    init_registry(config.clone());
+    let assets = Rc::new(Assets::new(game_dir()));
+    let menu = MenuScene::open(assets.clone(), "VideoMenu", config);
+    (assets, menu)
+}
+
+/// Приёмка 3: выбранная НЕпервая строка переживает проигрывание; плёнка — оверлей ТЕКУЩЕЙ
+/// сцены (Redraw, а не Switch с новым меню, — `47B240` не заменяет объекты); заход в титры
+/// beforehand не мешает.
+#[test]
+fn the_video_library_returns_to_the_same_screen_with_the_same_row() {
+    let _file = FILE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !corpus_available() {
+        eprintln!("skip: корпус игры или перекодированные ролики недоступны");
+        return;
+    }
+    let mut ctx = Ctx::new();
+    let mut held = ctx.scene();
+
+    // «Второй заход в титры перед этим не ломает»: форма титров открывается и уводит назад,
+    // и только потом видеотека. Отдельный экземпляр меню — порядок ЖИЗНИ, а не объекты.
+    let credits = MenuScene::open(
+        Rc::new(Assets::new(game_dir())),
+        "CreditsMenu",
+        SystemConfig::default(),
+    );
+    let mut credits = credits;
+    assert!(
+        matches!(
+            credits.on_event(press(KeyCode::Escape), &mut held),
+            SceneCmd::Redraw
+        ),
+        "Esc в титрах уводит назад (слот 37 CreditsMenu)"
+    );
+    drop(credits);
+
+    // Видеотека: маска 0b111 — три строки (pub_logo, mist_logo, intro), уводим подсветку
+    // на ВТОРУЮ и играем её.
+    let (_assets, mut menu) = video_menu(0b111);
+    assert!(
+        matches!(
+            menu.on_event(press(KeyCode::ArrowDown), &mut held),
+            SceneCmd::Redraw
+        ),
+        "стрелка вниз двигает подсветку списка (sub_476E90)"
+    );
+    assert_eq!(
+        menu.film_list_selection(),
+        Some(1),
+        "выбрана не первая строка"
+    );
+
+    let cmd = menu.on_event(press(KeyCode::Enter), &mut held);
+    assert!(
+        matches!(cmd, SceneCmd::Redraw),
+        "ok поднимает плёнку ОВЕРЛЕЕМ текущей сцены (47B240 не заменяет объекты), а не строит новое меню"
+    );
+    assert!(menu.film_playing(), "ролик из видеотеки играет");
+    assert_eq!(
+        menu.film_list_selection(),
+        Some(1),
+        "выбор строки жив, пока плёнка на экране"
+    );
+
+    // Скип Esc — и экран ТОТ ЖЕ, строка ТА ЖЕ.
+    assert!(matches!(
+        menu.on_event(press(KeyCode::Escape), &mut held),
+        SceneCmd::Continue
+    ));
+    for _ in 0..8 {
+        if !menu.film_playing() {
+            break;
+        }
+        assert!(matches!(
+            menu.tick(Duration::from_millis(50), &mut held),
+            SceneCmd::Redraw
+        ));
+    }
+    assert!(!menu.film_playing(), "плёнка доиграла/пропущена");
+    assert_eq!(
+        menu.active_form(),
+        "VideoMenu",
+        "возврат в ТОТ ЖЕ экземпляр: форма не пересоздавалась"
+    );
+    assert_eq!(
+        menu.film_list_selection(),
+        Some(1),
+        "выбранная строка пережила проигрывание и возврат"
     );
 }

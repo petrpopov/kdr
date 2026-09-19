@@ -321,6 +321,15 @@ pub struct MenuScene {
     /// не годится: на дереве без данных `CreditsRoll::open` даёт `None` и роль пуста,
     /// хотя форма титров была показана.
     previous_active: String,
+    /// ⭐ TD-V03: полноэкранный проигрыватель, поднятый `ok`-строки видеотеки, ПОВЕРХ ЭТОЙ
+    /// ЖЕ сцены (≡ [`Self::film_playing`]). Оригинал зовёт проигрыватель (`sub_46AF10` →
+    /// вложенный цикл `sub_46BCE0`) из обработчика существующего диалога и возвращается
+    /// В НЕГО: ни один объект меню не заменяется. Порт раньше строил на возврат НОВЫЙ
+    /// `MenuScene("VideoMenu")` — терялись выбранная строка и паркованные диалоги и
+    /// повторно исполнялся жизненный цикл музыки оболочки. Здесь же меню просто замерает
+    /// на время плёнки, как оно замерает под вопросом выхода, — и продолжается тем же
+    /// экземпляром.
+    film: Option<FilmScene>,
 }
 
 impl MenuScene {
@@ -364,6 +373,7 @@ impl MenuScene {
             double_click: Default::default(),
             double_click_now: false,
             previous_active: String::new(),
+            film: None,
         };
         scene.load_active();
         // ⭐ **KDR-126** ≙ `sub_47A8D0` из конструктора оболочки меню (`sub_477860`):
@@ -645,20 +655,28 @@ impl MenuScene {
         })
     }
 
-    /// ≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться сюда же.
+    /// ≙ `sub_46AF10(имя)`: поставить ролик в очередь проигрывателя и вернуться СЮДА ЖЕ.
     ///
     /// ⚠️ **Отступление порта, названное явно.** Оригинал играет шипнутый `.bik` через Bink; порт
-    /// умеет только офлайн-перекодированные `.h264` рядом с ним (`Assets::film`), а перекодированы
-    /// пока лишь три загрузочных ролика (`pub_logo`, `mist_logo`, `intro`) `[ДАН: `ls Video/`]`.
-    /// Для остальных пяти записей файла нет, и `ok` тогда не делает ничего — вместо чёрного экрана
-    /// на месте ролика. Это **дефект конвейера данных**, а не решение о поведении: появится
-    /// `episode1.h264` — заиграет и он, без правки кода.
+    /// умеет только офлайн-перекодированные `.h264` рядом с ним (`Assets::film`). Для записей без
+    /// перекодировки `ok` не делает ничего — вместо чёрного экрана на месте ролика. Это **дефект
+    /// конвейера данных**, а не решение о поведении: появится `episode1.h264` — заиграет и он, без
+    /// правки кода.
     ///
     /// ⭐ Бит `game.movies` взводится ЗДЕСЬ, до всякой попытки открыть файл — ≙ верхний цикл
     /// `sub_46BCE0`, куда `sub_46AF10` входит первым делом
     /// ([`crate::logic::movies::mark_watched`]). Со стороны меню он и так уже стоял (иначе строки
     /// в списке не было бы), но пометка сидит в проигрывателе, а не в вызывающем, и порт держит
     /// её там же — тогда четвёртому месту проигрывания не придётся вспоминать про маску.
+    ///
+    /// ⭐ **TD-V03 ≙ `47B240` не заменяет объекты.** Оригинальный проигрыватель — вложенный цикл
+    /// внутри вызова из ЖИВУЩЕГО диалога: по выходе управление продолжается в том же
+    /// `VideoMenuImp` с той же строкой выбора. Порт раньше строил на возврат НОВЫЙ
+    /// `MenuScene::open(.., "VideoMenu", ..)`: выбранная строка и паркованные дочерние диалоги
+    /// терялись, а жизненный цикл музыки оболочки исполнялся заново. Теперь плёнка поднимается
+    /// оверлеем ([`FilmScene::overlay`]) НАД этой сценой: [`Self::tick`] тикает только её,
+    /// [`Self::on_event`] отдаёт ей весь ввод (политика TD-V01), [`Self::render`] кладёт её кадр
+    /// поверх всего, а `load_active` не вызывается вовсе — ни строка, ни тема меню не трогаются.
     fn play_film(&mut self, file: &str) -> SceneCmd {
         crate::logic::movies::mark_watched([file]);
         let stem = file
@@ -669,15 +687,25 @@ impl MenuScene {
             eprintln!("kdr: нет перекодированного ролика для {file}");
             return SceneCmd::Continue;
         };
-        let assets = self.assets.clone();
-        let settings = self.level_settings();
-        SceneCmd::Switch(SceneNode::Canvas(Box::new(FilmScene::from_clips(
-            vec![FilmClip {
-                video: Box::new(source),
-                audio: Some(self.assets.film_audio(stem)),
-            }],
-            SceneNode::Canvas(Box::new(MenuScene::open(assets, "VideoMenu", settings))),
-        ))))
+        self.film = Some(FilmScene::overlay(vec![FilmClip {
+            video: Box::new(source),
+            audio: Some(self.assets.film_audio(stem)),
+        }]));
+        SceneCmd::Redraw
+    }
+
+    /// ⭐ Шов headless-прогона (TD-V03): играет ли сейчас полноэкранный ролик видеотеки.
+    /// Приёмка мерит им, что `ok` поднял оверлей, а не переключил сцену.
+    #[must_use]
+    pub fn film_playing(&self) -> bool {
+        self.film.is_some()
+    }
+
+    /// ⭐ Шов headless-прогона (TD-V03): выбранная строка списка роликов — то, что обязан
+    /// пережить проигрывание и возврат.
+    #[must_use]
+    pub fn film_list_selection(&self) -> Option<usize> {
+        self.video.as_ref().map(VideoMenuImpView::selected)
     }
 
     /// ⭐ The settings a starting level is loaded with: a **fresh** snapshot of
@@ -927,7 +955,17 @@ impl MenuScene {
 }
 
 impl Scene for MenuScene {
-    fn tick(&mut self, dt: Duration, _ctx: &mut SceneCtx) -> SceneCmd {
+    fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
+        // ⭐ TD-V03: пока идёт ролик, меню ЗАМЕРЛО — как под вложенным циклом `sub_46BCE0`:
+        // ни титры, ни видео-декорации формы не тикают, тикает только плёнка. Кончилась —
+        // оверлей снимается, и ЭТА ЖЕ сцена продолжается (никакой пересборки формы).
+        if let Some(film) = self.film.as_mut() {
+            film.tick(dt, ctx);
+            if film.is_done() {
+                self.film = None;
+            }
+            return SceneCmd::Redraw;
+        }
         for video in &mut self.videos {
             video.tick(dt);
         }
@@ -939,6 +977,12 @@ impl Scene for MenuScene {
     }
 
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
+        // ⭐ TD-V03: ввод во время ролика читает ТОЛЬКО проигрыватель — та же политика
+        // TD-V01 (Space/Esc/мышь), что у загрузочных роликов. Даже защёлки кнопок мыши
+        // ниже не запускаются: вложенный цикл оригинала управление меню не выпускает.
+        if let Some(film) = self.film.as_mut() {
+            return film.on_event(event, ctx);
+        }
         // ⭐ The button edge is latched BEFORE the dialog or the hotspots see the event — one place
         // to get right, exactly as `GameScene::on_event` latches `held_mouse_buttons` ahead of its
         // own overlay guard. Every consumer below reads the flag; nobody re-derives it.
@@ -1072,7 +1116,7 @@ impl Scene for MenuScene {
         }
     }
 
-    fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
+    fn render(&mut self, ctx: &mut SceneCtx) -> Canvas {
         let mut canvas = Canvas::new(800, 600);
         // Фон — такая же 2D-картинка с ключом, как всё остальное (`OptionsScreen/frame.tga` держит
         // 1298 голубых пикселей по краю рамки), поэтому он кладётся ПО АЛЬФЕ на очищенный кадр, а
@@ -1107,6 +1151,13 @@ impl Scene for MenuScene {
         // (`sub_47A9C0`), и под ним ничего не нажимается и не рисуется поверх.
         if let Some(question) = &self.question {
             question.composite(&self.question_resources, &mut canvas);
+        }
+        // ⭐ TD-V03: кадр ролика — поверх ВСЕГО, непрозрачным листом на весь холст: Bink
+        // оригинала рисуется своим кодом поверх всего экрана. (Ролик непрозрачен целиком —
+        // [`FilmScene::render`] заливает чёрным до первого декодированного кадра.)
+        if let Some(film) = self.film.as_mut() {
+            let frame = film.render(ctx);
+            canvas.blit_opaque(&frame, 0, 0);
         }
         canvas
     }
@@ -2320,11 +2371,22 @@ mod tests {
         menu.on_event(UiEvent::MouseUp, &mut ctx);
         assert_eq!(menu.active, "VideoMenu", "одиночный клик никуда не уводит");
 
-        // Второй клик -- он же двойной.
-        let switched = menu.on_event(UiEvent::MouseDown, &mut ctx);
+        // Второй клик -- он же двойной. ⭐ TD-V03: проигрыватель поднимается ОВЕРЛЕЕМ ЭТОЙ ЖЕ
+        // сцены (`47B240` не заменяет объекты), поэтому сцена перерисовывается, а не
+        // переключается на построенное заново меню.
+        let played = menu.on_event(UiEvent::MouseDown, &mut ctx);
         assert!(
-            matches!(switched, SceneCmd::Switch(_)),
-            "двойной клик обязан УВЕСТИ на проигрыватель, а не перерисовать список"
+            matches!(played, SceneCmd::Redraw),
+            "двойной клик обязан поднять плёнку оверлеем текущей сцены, а не переключить сцену"
+        );
+        assert!(
+            menu.film_playing(),
+            "двойной клик обязан УВЕСТИ на проигрыватель, а не оставить список"
+        );
+        assert_eq!(
+            menu.film_list_selection(),
+            Some(1),
+            "и играет именно выбранная строка: выбор при подъёме плёнки не трогается"
         );
         // ⭐ И заиграл ИМЕННО `intro`: бит 2 таблицы `0x70BD08`, взведённый верхним циклом
         // `sub_46BCE0`. Бит 0 (`pub_logo`) стоял и обязан уцелеть.
