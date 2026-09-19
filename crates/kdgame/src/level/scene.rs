@@ -23189,6 +23189,20 @@ impl GameScene {
         self.advance_destruction(dt);
     }
 
+    /// ⭐ TD-E04a test seam: волна обломков ctor `sub_4EE760` по СВОИМ aabb/hitpoint,
+    /// без разрушения объекта — точечные проверки формул масштаба/скоростей/углов и
+    /// расхода RNG за обломок.
+    #[must_use]
+    pub fn debug_spawn_debris_flight(
+        &mut self,
+        crush: objects::CrushType,
+        at: [f32; 3],
+        aabb: ([f32; 3], [f32; 3]),
+        hitpoint: Option<[f32; 3]>,
+    ) -> usize {
+        self.spawn_debris_flight(crush, at, Some(aabb), hitpoint, "debris_test")
+    }
+
     /// ⭐ KDR-146 test seam: сколько осколков стекла живо и их кадровые матрицы —
     /// движение меряется по трансляции матрицы (сама геометрия — в дроу слепка).
     #[must_use]
@@ -24511,15 +24525,21 @@ impl GameScene {
     /// `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по
     /// индексу обломка (первый цикл ctor), позиции — случайно ВНУТРИ объёма части
     /// ([ДИЗ] `sub_4EF4A0`: центр ± половина экстента по каждой оси), скорость —
-    /// `normalize(центр − hitpoint)·ExplVelFactor + покомпонентно ±U[MinVelFactor..
-    /// MaxVelFactor]` (цикл скоростей ctor; знак z-компоненты в декомпиляте не читан —
-    /// применён ко всем трём, [ВЫВ]), спин — `U[0..MaxAngleVel]` по оси, старт-углы —
-    /// `U[0..π]` (ctor: `sub_4FAB00(π)`), срок жизни — `LifeTime` СЛОЯ (10/7/12 сек).
+    /// `normalize(центр − hitpoint)·ExplVelFactor + разброс` ([ДИЗ] цикл скоростей
+    /// `0x4EEC90..0x4EED8E`: X и Y — величина `min + random(max−min)` и ОТДЕЛЬНЫЙ бросок
+    /// знака (`0x4FABA0` = `1 − rand/16384 ∈ (−1,1]`, минус — менять знак;
+    /// `0x4EECB8`/`0x4EED02`), Z — только положительная величина, знакового броска
+    /// после `0x4EED33` НЕТ), спин — `U[0..MaxAngleVel]` по оси без знака
+    /// (`0x4EEE00..0x4EEE34`, три `sub_4FAB00(param+24)`), старт-углы — `U[0..2π]`
+    /// ([ДИЗ] `0x4EEE45/4EEE6C/4EEE7B` передают `0x40C90FDB` = 2π, НЕ π), масштаб и
+    /// срок жизни — по формуле ctor, см. [`Debris`].
     ///
-    /// ⚠️ Масштаб обломка — `1.0 + rand01()` (волна 1), НЕ формула ctor
-    /// `(rand01()·0.8 + 0.2·ScaleFactor)·(dx·dy·dz)^¼`: это масштаб скелетной модели
-    /// `bone.skel`, а скины-предметы порта уже соразмерны лежащим вещам. См.
-    /// `KNOWN_DIVERGENCES.md`. Кап [`DEBRIS_CAP`] на объект суммарно. Возврат — сколько.
+    /// ⭐ TD-E04a (KDR-147 волна 6): масштаб — ФОРМУЛА ctor, а не `1.0 + rand01()`
+    /// (волна 1): [ДИЗ] `0x4EEF04..0x4EEF5B` читает `ScaleFactor` (+0x20), бросает
+    /// `random(ScaleFactor)` и считает в DOUBLE `(draw·0.8 + ScaleFactor·0.2)·r`
+    /// (`0x68B1F0` = 0.8, `0x682110` = 0.2, `r = (dx·dy·dz)^¼`), затем `cvtpd2ps`.
+    /// Промежуточные double сохранены — не только алгебраическая эквивалентность.
+    /// Кап [`DEBRIS_CAP`] на объект суммарно. Возврат — сколько.
     fn spawn_debris_flight(
         &mut self,
         crush: objects::CrushType,
@@ -24574,6 +24594,7 @@ impl GameScene {
                 Some(accel),
                 Some(max_angle_vel),
                 Some(density),
+                Some(scale_factor),
                 Some(lifetime),
             ) = (
                 single("MinVelFactor"),
@@ -24582,6 +24603,7 @@ impl GameScene {
                 triple("Accel"),
                 single("MaxAngleVel"),
                 single("Density"),
+                single("ScaleFactor"),
                 single("LifeTime"),
             )
             else {
@@ -24597,12 +24619,21 @@ impl GameScene {
                     low[1] + self.rng.next_f32() * (high[1] - low[1]),
                     low[2] + self.rng.next_f32() * (high[2] - low[2]),
                 ];
-                // vel = dir·ExplVel + покомпонентно ±U[Min..Max]; знак — независимый.
-                let scatter = [0, 1, 2].map(|_| {
+                // ⭐ TD-E04a [ДИЗ 0x4EEC90..0x4EED5B]: X/Y — величина U[min..max] и
+                // ОТДЕЛЬНЫЙ бросок знака (`1 − rand/16384` < 0 — минус, порядок бросков
+                // и расход те же 5 на обломок: Xmag, Xsign, Ymag, Ysign, Zmag); Z —
+                // только положительная величина.
+                let mut scatter = [0.0f32; 3];
+                for axis in 0..2 {
                     let magnitude = min_vel + self.rng.next_f32() * (max_vel - min_vel);
-                    let sign = 1.0 - 2.0 * self.rng.next_f32();
-                    sign * magnitude
-                });
+                    let sign_draw = 1.0 - 2.0 * self.rng.next_f32();
+                    scatter[axis] = if sign_draw < 0.0 {
+                        -magnitude
+                    } else {
+                        magnitude
+                    };
+                }
+                scatter[2] = min_vel + self.rng.next_f32() * (max_vel - min_vel);
                 let vel = [
                     dir[0] * expl_vel + scatter[0],
                     dir[1] * expl_vel + scatter[1],
@@ -24611,9 +24642,15 @@ impl GameScene {
                 let angvel = [0, 1, 2]
                     .map(|_| self.rng.next_f32() * max_angle_vel)
                     .map(f32::to_degrees);
+                // [ДИЗ 0x4EEE45/4EEE6C/4EEE7B]: 0x40C90FDB = 2π, полный оборот.
                 let angles = [0, 1, 2]
-                    .map(|_| self.rng.next_f32() * std::f32::consts::PI)
+                    .map(|_| self.rng.next_f32() * std::f32::consts::TAU)
                     .map(f32::to_degrees);
+                // ⭐ TD-E04a [ДИЗ 0x4EEF04..0x4EEF5B]: double-арифметика ctor —
+                // `((draw·0.8) + (SF·0.2))·r`, затем один `cvtpd2ps`.
+                let draw = self.rng.next_f32() * scale_factor;
+                let scale = ((f64::from(draw) * 0.8 + f64::from(scale_factor) * 0.2)
+                    * f64::from(volume_root)) as f32;
                 self.debris.push(Debris {
                     skin: format!("animations/skins/items/{}_{}.skin", material, piece % 5 + 1),
                     position,
@@ -24621,7 +24658,7 @@ impl GameScene {
                     angvel,
                     vel,
                     accel: [accel[0], accel[1], accel[2]],
-                    scale: 1.0 + self.rng.next_f32(),
+                    scale,
                     birth: self.clock_seconds,
                     lifetime,
                 });
@@ -24672,8 +24709,10 @@ impl GameScene {
             }
         }
         // Смерть по LifeTime (у трёх слоёв обломков сроки разные — 10/7/12 сек).
+        // ⭐ TD-E04a [ДИЗ 0x4EF265]: `comiss age, lifetime` + `jb` — обломок жив, пока
+        // `age < lifetime`; на равенстве он ЗАКАНЧИВАЕТСЯ (`mov byte [edi+0x9C], 1`).
         self.debris
-            .retain(|piece| now - piece.birth <= piece.lifetime);
+            .retain(|piece| now - piece.birth < piece.lifetime);
         let expired: Vec<usize> = self
             .shards
             .iter()
@@ -35391,16 +35430,18 @@ const WHAT_IS_SKIN_KEY: &str = "animations/skins/items/what_is.skin";
 ///   взрыва плюс случайный вектор-разброс; знак z-компоненты в декомпиляте не читан —
 ///   применён к всем трём, [ВЫВ]);
 /// * спин — `U[0..MaxAngleVel]` по каждой оси (знака нет и у оригинала: три вызова
-///   `sub_4FAB00(param+24)` без смены знака), старт-углы — `U[0..π]` (ctor читает
-///   `sub_4FAB00(π)`; [ВЫВ] ТЗ «[0..2π]» заменён на бинарный);
+///   `sub_4FAB00(param+24)` без смены знака), старт-углы — `U[0..2π]` ([ДИЗ]
+///   `0x4EEE45/4EEE6C/4EEE7B` = `0x40C90FDB`; волна 1 читала π — опровергнуто);
 /// * тик — `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt (fmod 2π)`;
-/// * смерть — `T > LifeTime` СЛОЯ (у трёх слоёв 10/7/12 сек): обломок ИСЧЕЗАЕТ в полёте,
-///   земли у оригинала нет вовсе.
+/// * смерть — `age >= LifeTime` СЛОЯ ([ДИЗ] `0x4EF265`: жив, пока `age < lifetime`;
+///   у трёх слоёв 10/7/12 сек): обломок ИСЧЕЗАЕТ в полёте, земли у оригинала нет вовсе.
 ///
-/// ⚠️ Масштаб — порт-сторонний `1.0 + rand01()` (волна 1), НЕ формула оригинала
-/// `sub_4EE760`: `(rand01()·0.8 + 0.2·ScaleFactor)·(dx·dy·dz)^¼` — это масштаб СКЕЛЕТНОЙ
-/// модели `bone.skel`, а порт рисует скины-предметы, уже соразмерные лежащим вещам.
-/// Расхождение записано в `KNOWN_DIVERGENCES.md`.
+/// ⭐ TD-E04a: масштаб — ФОРМУЛА ctor `sub_4EE760` (`0x4EEF04..0x4EEF5B`), в DOUBLE:
+/// `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·(dx·dy·dz)^¼`, затем `cvtpd2ps`
+/// (`0x68B1F0` = 0.8, `0x682110` = 0.2). Волна 1 ставила `1.0 + rand01()` «скины
+/// соразмерны» — заменено на доказанное; скорость — X/Y: величина `U[min..max]` и
+/// ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` ∈ (−1,1]), Z — только положительная величина
+/// (знакового броска нет).
 #[derive(Debug, Clone, PartialEq)]
 struct Debris {
     /// Разрешаемый логический путь скина (ключ [`Self::scattered_kinds`]).
@@ -59766,6 +59807,112 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             trace.iter().any(|event| event.kind == "object_smash"),
             "трасса несёт object_smash: {trace:?}"
         );
+    }
+
+    /// ⭐ TD-E04a (KDR-147 волна 6): параметры обломков — формулы ctor `sub_4EE760`,
+    /// дочитанные до инструкций.
+    ///
+    /// * масштаб — `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·объём^¼` в double
+    ///   (`0x4EEF04..0x4EEF5B`), НЕ `1+rand`;
+    /// * скорость — X/Y: величина `U[Min..Max]` с ОТДЕЛЬНЫМ броском знака
+    ///   (`0x4EECB8`/`0x4EED02`), Z — только положительная (`0x4EED33` дальше знака
+    ///   не читает);
+    /// * старт-углы — `U[0..2π]` (`0x40C90FDB`), не `U[0..π]`;
+    /// * расход RNG — 15 бросков вещественного потока на обломок (позиция 3,
+    ///   скорость 5, спин 3, углы 3, масштаб 1);
+    /// * граница жизни — `age >= lifetime` ([ДИЗ] `0x4EF265` `comiss`+`jb`), на
+    ///   равенстве обломок исчезает.
+    #[test]
+    fn debris_pieces_follow_the_ctor_sub_4ee760_formulas_and_rng_budget() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert_eq!(scene.clock_seconds, 0.0, "свежая сцена: birth = 0");
+        // Куб 1×1×1: r = объём^¼ = 1, слои дают int(Density)+3 = 53/153/53 обломков
+        // (Density 50/150/50, кап 384 не достигнут).
+        let aabb = ([2.0, 2.0, 2.0], [3.0, 3.0, 3.0]);
+        // Расход RNG: ровно 15 вещественных бросков на обломок (позиция 3,
+        // скорость 5, спин 3, углы 3, масштаб 1). Клон до спавна догоняет состояние
+        // за столько шагов, сколько спавн потратил.
+        let mut probe = scene.rng;
+        let spawned =
+            scene.debug_spawn_debris_flight(objects::CrushType::Wood, [2.5, 2.5, 3.5], aabb, None);
+        assert_eq!(spawned, 259, "int(Density·1)+3 на каждый из трёх слоёв");
+        for _ in 0..15 * spawned {
+            probe.next_f32();
+        }
+        assert_eq!(
+            probe, scene.rng,
+            "расход вещества != 15·N; probe={probe:?}, rng={:?}",
+            scene.rng
+        );
+        let pieces = &scene.debris;
+        let layers = [
+            (50.0, 6.0, 10.0), // Density, ScaleFactor, LifeTime слоя 1
+            (150.0, 3.0, 7.0), // слоя 2
+            (50.0, 1.0, 12.0), // слоя 3
+        ];
+        let counts: [usize; 3] = layers.map(|(density, _, _)| (density as usize) + 3);
+        let mut low = 0;
+        for (index, &(density, scale_factor, lifetime)) in layers.iter().enumerate() {
+            let high = low + counts[index];
+            let layer_pieces = &pieces[low..high];
+            // Масштаб слоя: [0.2·SF·r, SF·r) при r = 1; 50+ бросков не садятся на
+            // границы (min-бросок < 0.125 и max-бросок > 0.75 в выборке).
+            let (min_scale, max_scale) = layer_pieces
+                .iter()
+                .map(|piece| piece.scale)
+                .fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(s), b.max(s)));
+            assert!(
+                min_scale >= 0.2 * scale_factor - 1e-4 && min_scale < 0.3 * scale_factor,
+                "слой {index}: min масштаб {min_scale} около 0.2·SF·r = {}",
+                0.2 * scale_factor
+            );
+            assert!(
+                max_scale < scale_factor && max_scale > 0.8 * scale_factor,
+                "слой {index}: max масштаб {max_scale} под верхней границей SF·r = {scale_factor}"
+            );
+            // Z-скорость положительна (min + dir_z·Expl, dir = +Z, Expl = 1).
+            assert!(
+                layer_pieces.iter().all(|piece| piece.vel[2] > 0.0),
+                "слой {index}: z-скорость только вверх"
+            );
+            // Знаки X/Y — отдельные броски: в 100+ обломках есть оба знака.
+            for axis in 0..2 {
+                assert!(
+                    layer_pieces.iter().any(|piece| piece.vel[axis] < 0.0)
+                        && layer_pieces.iter().any(|piece| piece.vel[axis] > 0.0),
+                    "слой {index}, ось {axis}: знаков более одного"
+                );
+            }
+            // Старт-углы в полном обороте: выборка из 50+ накрывает больше 3π/2
+            // (при старом `rand·π` разброс не превысил бы 180°).
+            let (min_angle, max_angle) = layer_pieces
+                .iter()
+                .flat_map(|piece| piece.angles)
+                .fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
+            let spread = max_angle - min_angle;
+            assert!(
+                spread > 270.0,
+                "слой {index}: углы должны жить в 2π, разброс {spread}"
+            );
+            // Срок жизни = LifeTime СЛОЯ.
+            assert!(layer_pieces
+                .iter()
+                .all(|piece| (piece.lifetime - lifetime).abs() < 1e-5));
+            low = high;
+        }
+        // Граница жизни: на age == lifetime слой уже НЕ жив ([ДИЗ] 0x4EF265 `jb`).
+        scene.debug_advance_destruction(7.0);
+        assert_eq!(
+            scene.debris.len(),
+            counts[0] + counts[2],
+            "на 7.0 слой 2 умер на равенстве, слои 1/10 и 3/12 живы"
+        );
+        scene.debug_advance_destruction(3.0); // age = 10.0 ровно
+        assert_eq!(scene.debris.len(), counts[2], "слой 1 умер на age == 10");
+        scene.debug_advance_destruction(2.0); // age = 12.0 ровно
+        assert!(scene.debris.is_empty(), "слой 3 умер на age == 12");
     }
 
     /// ⭐ KDR-145: стекло — вход ПУЛИ (прилёт без цели в AABB) и вход СКРИПТА
