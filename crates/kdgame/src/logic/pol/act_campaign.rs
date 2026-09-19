@@ -51,8 +51,12 @@ use crate::logic::campaign;
 pub struct CampaignState {
     /// ≙ `WinGameAct+12`, `[ПСК]` `v = this[12]++`. 0 on the first `update`, 1 on the second.
     takt: i32,
-    /// ≙ the inverse of `MovieAct+34`, which the constructor sets to 1 = "not played yet".
-    movie_played: bool,
+    /// ≙ the inverse of `MovieAct+34` (which the ctor holds at 1 = "not played yet"): true from
+    /// the frame the film has been raised.
+    movie_started: bool,
+    /// ≙ `MovieAct+33`, the act's own done flag: the original sets it on the REPEAT call
+    /// (`if (!this[34]) { this[33] = 1; return; }`), the tail sets it the same way here.
+    movie_done: bool,
 }
 
 /// Run whatever campaign effect this verb has, and answer whether the act may finish now.
@@ -145,7 +149,7 @@ fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
 /// ```text
 /// if (!this[34]) { this[33] = 1; return; }     // a repeat call only marks it done
 /// from = string(sub_522AE0());                 // the name of the CURRENT level
-/// sub_46AF10( string(this+8).c_str() );        // ← the movie starts
+/// sub_46AF10( string(this+8).c_str() );        // ← the movie starts AND PLAYS TO THE END
 /// this[34] = 0;
 /// if (string(this+20).empty())  this[33] = 1;                  // a movie and nothing else
 /// else (*(spawner_vt + 28))(spawner, this + 20, from);          // slot 7 = ChangeLevel(to, from)
@@ -155,9 +159,22 @@ fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
 /// `std::vector<std::string>` of that one string and hands it to the playlist player `sub_46BCE0`.
 /// That is the seam, and the port keeps it: [`ScriptWorld::play_movie`](super::world::ScriptWorld::play_movie) gets the bare name.
 ///
-/// The act does NOT wait for the film: `IsDone` answers as soon as it has been started
-/// (`recon-script-06` §Q7). It does, however, take a second takt when a level follows, because the
-/// branch that calls slot 7 leaves `+33` alone and the repeat call above is what sets it.
+/// ⭐ **TD-V02: the act HOLDS THE QUEUE while the film plays.** `sub_46BCE0` runs its playback as a
+/// nested loop INSIDE the start call — no `update` of this act (nor of anything behind it in the
+/// queue) happens until the film is over or legally skipped, and the level change of the tail only
+/// follows the film. The port has no nested loop: `play_movie` raises the player and the act asks
+/// [`ScriptWorld::movie_playing`](super::world::ScriptWorld::movie_playing) —
+///
+/// * a player that answers `true` holds the act (and the queue behind it) frame by frame until the
+///   film is over — the port's spelling of the nested loop, [`GameScene`](crate::level::scene::GameScene);
+/// * a player that answers `false` — the SYNCHRONOUS player of the original, whose `play_movie`
+///   only returns once the film has played — falls through to the tail IN THE SAME CALL, exactly
+///   the shape of `sub_630350` above: `movie(X)` marks `+33` right there (start + one takt), and
+///   `movie(X, level)` issues slot 7 and leaves `+33` to the repeat call (start + two takts).
+///
+/// The tail itself is one or two calls: `movie(X)` marks done as soon as the film is over;
+/// `movie(X, level)` issues `change_level(L, Some(here))` + `request_level(L)` and marks done on
+/// the next call (`slot 7` leaves `+33` alone; the repeat call sets it).
 ///
 /// ⚠️ The MIDDLE of `sub_630350` is UNRESOLVED (`recon-script-06` §3 item 3): Hex-Rays shows a
 /// `sub_54B1B0`/`sub_523B10` pair before the movie starts whose arguments it has plainly lost, and
@@ -167,15 +184,27 @@ fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
 /// `[ДАН]` All four shipped calls: `movie(episode2,lift)`, `movie(episode3,hall)`,
 /// `movie(episode4,dock)` — the three episode changes — and `movie(add_final)` before `wingame`.
 fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool {
-    if state.movie_played {
+    // The repeat call after the tail: only marks the act done (`this[33] = 1`).
+    if state.movie_done {
         return true;
     }
-    let Some(name) = args.first().and_then(Arg::as_ident) else {
-        return true;
-    };
-    state.movie_played = true;
-    ctx.world().play_movie(name);
+    // Raise the film once; while the world's player keeps it on the screen — and that is
+    // EVERY update of the real scene, not just the first — the act, and the whole queue
+    // behind it, stand still.
+    if !state.movie_started {
+        let Some(name) = args.first().and_then(Arg::as_ident) else {
+            return true;
+        };
+        state.movie_started = true;
+        ctx.world().play_movie(name);
+    }
+    if ctx.world().movie_playing() {
+        return false;
+    }
+    // The film is over (or the player was synchronous and it is over already): the tail.
+    state.movie_done = true;
     let Some(destination) = args.get(1).and_then(Arg::as_ident) else {
+        // `this[33] = 1` right in the start call: a movie and nothing else.
         return true;
     };
     // Slot 7 `sub_549EB0(to, from)`: unlike slot 8 the entry point is named outright, and what it

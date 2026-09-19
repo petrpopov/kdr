@@ -28,6 +28,12 @@ use super::ui::{UiBlend, UiFrame};
 /// Vertices per quad: two triangles, unindexed, like every other quad in this renderer.
 const VERTICES_PER_QUAD: usize = 6;
 
+/// ⭐ TD-V02: префикс ключей, которые [`UiPass::set_frame`] перезаливает КАЖДЫЙ кадр вместо
+/// кеша «один раз навсегда». Единственный потребитель — кадр сюжетного ролика, который
+/// [`GameScene`](super::scene::GameScene) кладёт в интерфейсный слой, пока фильм играет
+/// поверх уровня: контент у него свой каждый кадр, а слот в кеше — один и тот же.
+pub const EPHEMERAL_KEY_PREFIX: &str = "kdr:ephemeral:";
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 struct UiVertex {
@@ -277,6 +283,11 @@ impl UiPass {
     /// `width`/`height` are the framebuffer's, and they are the WHOLE coordinate system: a widget
     /// authored at `x = 639` lands on pixel 639 whatever the window is, which is what
     /// `logic::screens::apply_anchors` exists to compensate for.
+    ///
+    /// ⭐ TD-V02: ключи с префиксом [`EPHEMERAL_KEY_PREFIX`] — кадр фильма — НЕ кешируются:
+    /// каждый такой ключ перезаливается заново в свой же слот. Обычный кеш «загрузил один
+    /// раз навсегда» держал бы первый кадр ролика до конца показа; эфемерный ключ и держит
+    /// размер кеша постоянным, и каждый кадр доезжает до GPU.
     pub fn set_frame(
         &mut self,
         device: &wgpu::Device,
@@ -288,8 +299,21 @@ impl UiPass {
         // Frame-local texture index -> cache slot.
         let mut mapping: Vec<usize> = Vec::with_capacity(frame.textures.len());
         for texture in &frame.textures {
+            let ephemeral = texture.key.starts_with(EPHEMERAL_KEY_PREFIX);
             let slot = match self.slots.get(&texture.key) {
-                Some(slot) => *slot,
+                Some(slot) if !ephemeral => *slot,
+                Some(slot) => {
+                    self.bind_groups[*slot] = upload(
+                        device,
+                        queue,
+                        &self.texture_layout,
+                        &self.sampler,
+                        &texture.key,
+                        &texture.image,
+                        self.srgb_target,
+                    );
+                    *slot
+                }
                 None => {
                     let slot = self.bind_groups.len();
                     let bind_group = upload(

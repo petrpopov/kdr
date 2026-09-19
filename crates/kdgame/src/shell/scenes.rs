@@ -55,6 +55,13 @@ pub struct FilmScene {
     /// Дорожка ТЕКУЩЕГО клипа; режется при переходе к следующему (финал или скип).
     audio: Option<muffle::StreamHandle>,
     next: Option<FilmNext>,
+    /// ⭐ TD-V02/TD-V03 (режим оверлея): плёнка доиграла — очередь исчерпана при пустом
+    /// `next`. Ставится ТОЛЬКО в [`Self::advance`], потому что «очередь пуста» само по себе
+    /// ничего не значит: у одиночного клипа она пуста с самого начала.
+    done: bool,
+    /// ⭐ TD-V02: сколько кадров реально легло в `current` — диагностический шов «фильм
+    /// ПОКАЗАН, а не просто открыт»: приёмка сюжетных роликов мерит именно ход кадров.
+    frames: u64,
 }
 
 enum FilmNext {
@@ -63,6 +70,26 @@ enum FilmNext {
 }
 
 impl FilmScene {
+    /// ⭐ TD-V02/TD-V03: режим «оверлей» — плёнка без следующего экрана. У очереди forcing
+    /// из загрузки (`from_clips`/`from_clips_deferred`) конец списка означает `Switch(next)`;
+    /// здесь следующего экрана нет вовсе, потому что владелец оверлея ([`MenuScene`] для
+    /// видеотеки, [`GameScene`] для сюжетных `movie()`) — ЭТО ЖЕ сцена, куда проигрыватель
+    /// возвращается. Оригинал устроен так же: `sub_46BCE0` крутит свой вложенный цикл
+    /// ВНУТРИ вызова, не трогая ни один объект экрана, и по выходе управление продолжается
+    /// в том же диалоге/уровне. Владелец тикает сцену сам и читает [`Self::is_done`].
+    pub fn overlay(mut clips: Vec<FilmClip>) -> Self {
+        assert!(!clips.is_empty(), "FilmScene requires at least one film");
+        let first = clips.remove(0);
+        Self {
+            current: VideoWidget::new_letterboxed(first.video, (0, 0, 800, 600)),
+            audio: start_film_audio(first.audio),
+            queue: clips.into(),
+            next: None,
+            done: false,
+            frames: 0,
+        }
+    }
+
     pub fn from_clips(mut clips: Vec<FilmClip>, next: SceneNode) -> Self {
         assert!(!clips.is_empty(), "FilmScene requires at least one film");
         let first = clips.remove(0);
@@ -71,6 +98,8 @@ impl FilmScene {
             audio: start_film_audio(first.audio),
             queue: clips.into(),
             next: Some(FilmNext::Ready(next)),
+            done: false,
+            frames: 0,
         }
     }
 
@@ -87,6 +116,8 @@ impl FilmScene {
             audio: start_film_audio(first.audio),
             queue: clips.into(),
             next: Some(FilmNext::Deferred(Box::new(next))),
+            done: false,
+            frames: 0,
         }
     }
 
@@ -99,6 +130,21 @@ impl FilmScene {
             .unwrap_or(false)
     }
 
+    /// ⭐ TD-V02/TD-V03 (только для [`Self::overlay`]): плёнка доиграла — очередь пуста,
+    /// следующего экрана нет. Владелец оверлея читает это после [`Scene::tick`] и снимает
+    /// оверлей, продолжая там, где его прервал `movie()`/`ok` видеотеки.
+    #[must_use]
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
+    /// ⭐ TD-V02: сколько кадров легло в виджет. Приёмка сюжетных роликов мерит «фильм
+    /// ПОКАЗАН (кадры пошли)» именно этим счётчиком, а не самим фактом конструктора.
+    #[must_use]
+    pub fn frames_shown(&self) -> u64 {
+        self.frames
+    }
+
     fn advance(&mut self) -> SceneCmd {
         // Дорожка предыдущего клипа не переживает переход (≈ конец воспроизведения Bink).
         self.audio = None;
@@ -109,15 +155,17 @@ impl FilmScene {
                 SceneCmd::Redraw
             }
             None => {
-                let next = match self
-                    .next
-                    .take()
-                    .expect("FilmScene advanced after switching away")
-                {
-                    FilmNext::Ready(scene) => scene,
-                    FilmNext::Deferred(factory) => factory(),
+                let Some(next) = self.next.take() else {
+                    // Режим оверлея: следующего экрана нет, конец очереди — просто конец.
+                    // Владелец увидит [`Self::is_done`] и продолжит сам (выход из вложенного
+                    // цикла `sub_46BCE0`).
+                    self.done = true;
+                    return SceneCmd::Continue;
                 };
-                SceneCmd::Switch(next)
+                match next {
+                    FilmNext::Ready(scene) => SceneCmd::Switch(scene),
+                    FilmNext::Deferred(factory) => SceneCmd::Switch(factory()),
+                }
             }
         }
     }
@@ -130,7 +178,9 @@ fn start_film_audio(audio: Option<String>) -> Option<muffle::StreamHandle> {
 
 impl Scene for FilmScene {
     fn tick(&mut self, dt: Duration, _ctx: &mut SceneCtx) -> SceneCmd {
-        self.current.tick(dt);
+        if self.current.tick(dt) {
+            self.frames += 1;
+        }
         if self.current.finished() {
             self.advance()
         } else {
@@ -166,6 +216,10 @@ impl Scene for FilmScene {
 
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {
         let mut canvas = Canvas::new(800, 600);
+        // ⭐ TD-V02: чёрная подложка ДО первого декодированного кадра. До этой строки холст
+        // был прозрачным, и владелец оверлея (меню/уровень) светил сквозь плёнку своим
+        // кадром, пока кодек не выдал первый кадр.
+        canvas.fill(0xFF00_0000);
         self.current.composite(&mut canvas);
         canvas
     }

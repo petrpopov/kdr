@@ -310,27 +310,33 @@ impl VideoWidget {
     }
 
     /// Pull the next frame (if due) and nearest-scale it into the region-sized scratch canvas.
-    pub fn tick(&mut self, dt: Duration) {
+    ///
+    /// ⭐ TD-V02: отвечает, лёг ли СЕГОНДНЯ новый кадр — диагностический шов «фильм показан,
+    /// кадры пошли», на который опирается [`super`]-потребитель `FilmScene::frames_shown`.
+    /// Прежние вызовы-выражения от возвращаемого `bool` не меняются.
+    pub fn tick(&mut self, dt: Duration) -> bool {
         let (rw, rh) = (self.scratch.w, self.scratch.h);
         let letterbox = self.letterbox;
-        if let Some((buf, fw, fh)) = self.source.next_rgba(dt) {
-            let (ox, oy, dw, dh) = Self::fit(letterbox, rw, rh, fw, fh);
-            if letterbox && (dw != rw || dh != rh) {
-                // Поля — чёрные и НЕПРОЗРАЧНЫЕ: кадр кладётся `blit_opaque`, и прозрачная альфа
-                // здесь протащила бы в кадр то, что лежало под роликом.
-                self.scratch.px.fill(0xFF00_0000);
-            }
-            for y in 0..dh {
-                for x in 0..dw {
-                    let sx = (x * fw / dw).min(fw - 1);
-                    let sy = (y * fh / dh).min(fh - 1);
-                    let i = ((sy * fw + sx) * 4) as usize;
-                    let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
-                    let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
-                    self.scratch.px[((y + oy) * rw + x + ox) as usize] = argb;
-                }
+        let Some((buf, fw, fh)) = self.source.next_rgba(dt) else {
+            return false;
+        };
+        let (ox, oy, dw, dh) = Self::fit(letterbox, rw, rh, fw, fh);
+        if letterbox && (dw != rw || dh != rh) {
+            // Поля — чёрные и НЕПРОЗРАЧНЫЕ: кадр кладётся `blit_opaque`, и прозрачная альфа
+            // здесь протащила бы в кадр то, что лежало под роликом.
+            self.scratch.px.fill(0xFF00_0000);
+        }
+        for y in 0..dh {
+            for x in 0..dw {
+                let sx = (x * fw / dw).min(fw - 1);
+                let sy = (y * fh / dh).min(fh - 1);
+                let i = ((sy * fw + sx) * 4) as usize;
+                let (r, g, b, a) = (buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
+                let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
+                self.scratch.px[((y + oy) * rw + x + ox) as usize] = argb;
             }
         }
+        true
     }
     pub fn finished(&self) -> bool {
         self.source.finished()

@@ -184,6 +184,18 @@ pub trait ScriptWorld {
     /// ≙ `sub_46AF10` — the movie's name, with no path and no extension.
     fn play_movie(&mut self, name: &str);
 
+    /// ⭐ TD-V02 ≙ the nested playback loop of `sub_46BCE0`: `true` while the film raised by
+    /// [`Self::play_movie`] is still on the screen. The original's `MovieAct` (`0x630350`) spends
+    /// that loop INSIDE its start call — the act never gets an `update`, and the whole level stands
+    /// still, until the film is over or skipped; the port spreads the same stall over frames, and
+    /// this question is what holds the act (and the queue behind it) for that time.
+    ///
+    /// The default is `false` — "already over" — which is the original's own answer for a world
+    /// whose player is synchronous: by the time `play_movie` returns, the film has played.
+    fn movie_playing(&self) -> bool {
+        false
+    }
+
     /// ≙ `WinGameAct` / `LooseGameAct`: raise the "the game is over" flag.
     fn end_game(&mut self, win: bool);
 

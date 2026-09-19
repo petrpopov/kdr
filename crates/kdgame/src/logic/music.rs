@@ -202,6 +202,9 @@ pub struct MusicDirector {
     active: [String; 3],
     /// Путь СЕЙЧАС играющего файла ≙ `ThemesManager+12`; пуст — «не играет».
     current_file: String,
+    /// ⭐ TD-V02: тема, заглушенная сюжетным роликом ([`Self::film_cut_theme`]) и ждущая
+    /// возврата ([`Self::resume_after_film`]). `None` — фильм ничего не глушил.
+    film_cut: Option<String>,
     /// Текущий индекс темы ≙ `ThemesManager+24` / `player+0x14`, умолчание 1.
     current_index: usize,
     /// Часы следующего опроса ≙ `player+0`; дедлайн отложенной смены ≙ `player+4`
@@ -307,6 +310,27 @@ impl MusicDirector {
         } else {
             Some((self.current_index, &self.current_file))
         }
+    }
+
+    /// ⭐ TD-V02/KDR-127: сюжетный ролик глушит тему уровня на время плёнки (stop_theme ≙
+    /// KDR-126), и плеер обязан ОБ ЭТОМ ЗНАТЬ: без стирания `current_file` следующий
+    /// `switch_to` решит «та же тема уже играет» и не станет её перезапускать. Играющий
+    /// путь переезжает в [`Self::film_cut`] — и `debug_theme` честно отвечает «ничего не
+    /// играет», и возврат знает, ЧТО возвращать. Вызывается вместе с настоящим
+    /// `stop_theme` в момент подъёма фильма.
+    pub fn film_cut_theme(&mut self) {
+        if !self.current_file.is_empty() {
+            self.film_cut = Some(std::mem::take(&mut self.current_file));
+        }
+    }
+
+    /// ⭐ TD-V02: плёнка доиграла (или пропущена) — вернуть тему уровня. Ответ — запрос на
+    /// перезапуск заглушенной темы (`None` — фильма ничего не глушил: темы и не было,
+    /// выключатель, пустой набор). Тема начинается с начала — у оригинала Bink-цикл тему
+    /// уровня не хранил, бесшовного продолжения там тоже нет.
+    pub fn resume_after_film(&mut self) -> Option<ThemeCue> {
+        self.film_cut.take()?;
+        self.switch_to(self.current_index)
     }
 
     pub fn debug_danger_state(&self) -> (i32, i32) {

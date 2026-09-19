@@ -95,7 +95,7 @@ use crate::model::skin_mesh::{
 };
 use crate::model::skn2::Skin;
 use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
-use crate::shell::scenes::MenuScene;
+use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
 use crate::shell::Assets;
 use glam::Vec3;
 use skin_ui::raster::Canvas;
@@ -510,6 +510,23 @@ pub struct GameScene {
     /// campaign is borrowed for the duration of that call and this very scene is the world it is
     /// running against.
     pending_level_change: Option<String>,
+    /// ⭐ TD-V02: сюжетный ролик, поднятый `movie()` ([`ScriptWorld::play_movie`]), —
+    /// настоящий полноэкранный проигрыватель ([`FilmScene::overlay`]) ПОВЕРХ живого уровня.
+    ///
+    /// ≙ вложенный цикл проигрывателя `sub_46BCE0`, который `PoL::MovieAct` (`0x630350`)
+    /// крутит ВНУТРИ своего start-вызова: пока он идёт, кадровой функции уровня нет вовсе —
+    /// ни ввода, ни камеры, ни логики хода, ни кольца, ни насоса очереди актов (сам акт
+    /// держится вопросом [`ScriptWorld::movie_playing`]). По выходе из цикла управление
+    /// продолжается тем же актом ТОГО ЖЕ мира — поэтому это оверлей на той же сцене, а не
+    /// переключение: пересборка уровня сбросила бы живое состояние (трупы, двери, спавн),
+    /// которого у оригинала после плёнки не бывает.
+    ///
+    /// ⛔ Поднимается ИЗНУТРИ [`Self::pump_campaign`] — то есть из собственного тика, где
+    /// сцене нельзя заменить саму себя (contract §6) — и потому живёт полем, а не
+    /// [`SceneCmd::Switch`]. Кадр фильма рендерится в [`GpuScene::render`] поверх занавеса,
+    /// ввод разбирает сам [`FilmScene`] (политика TD-V01), дорожка — `.ogg` ролика
+    /// (KDR-127), тема уровня на время плёнки заглушена ([`MusicDirector::film_cut_theme`]).
+    movie: Option<FilmScene>,
     /// The level's `.grid`, parsed once at load time and kept around so [`Self::aim_camera_at_entry`]
     /// (`-entry N`) never has to re-read and re-parse the same file a second time. `None` when the
     /// level ships no `.grid` at all, or it fails to parse -- [`Self::grid_diagnostic`] carries why.
@@ -5330,6 +5347,8 @@ impl GameScene {
             campaign_phase: phase,
             // C4: nothing has asked for a level change on the frame a level is built.
             pending_level_change: None,
+            // TD-V02: a level never opens with a story film already up; `movie()` raises it.
+            movie: None,
             grid,
             sealed_grid,
             grid_diagnostic,
@@ -5802,6 +5821,15 @@ impl GameScene {
         muffle::Sound::with(|sound| {
             sound.play_theme_variant(crate::logic::music::THEME_GROUP, &cue.file);
         });
+    }
+
+    /// ⭐ TD-V02: плёнка сюжетного ролика доиграла (или пропущена) — вернуть тему уровня.
+    /// Пара к [`MusicDirector::film_cut_theme`], вызванному в [`Self::play_movie`]; без
+    /// уровня/themes темы и не было — `None`, тихий пропуск.
+    fn resume_level_theme(&mut self) {
+        if let Some(cue) = self.music.resume_after_film() {
+            self.play_theme_cue(&cue);
+        }
     }
 
     /// Источники звука карты в работе — диагностический и тестовый шов.
@@ -7469,6 +7497,36 @@ impl GameScene {
     #[must_use]
     pub fn debug_pending_level_change(&self) -> Option<&str> {
         self.pending_level_change.as_deref()
+    }
+
+    /// ⭐ TD-V02 test seam: plays a story film (`movie()`) over the level right now — the
+    /// port's spelling of `sub_46BCE0`'s nested playback loop. The acceptance test holds
+    /// the act queue and measures «карта не сменилась до конца фильма» by this.
+    #[must_use]
+    pub fn debug_movie_playing(&self) -> bool {
+        self.movie.is_some()
+    }
+
+    /// ⭐ TD-V02 test seam: how many film frames really landed while the movie is up —
+    /// «фильм ПОКАЗАН (кадры пошли)», not merely opened. Frames are counted by the
+    /// [`FilmScene`] overlay itself ([`FilmScene::frames_shown`]).
+    #[must_use]
+    pub fn debug_movie_frames(&self) -> u64 {
+        self.movie
+            .as_ref()
+            .map(FilmScene::frames_shown)
+            .unwrap_or(0)
+    }
+
+    /// ⭐ TD-V02 test seam: играет ли дорожка текущего клипа сюжетного ролика (KDR-127 —
+    /// «звук в роликах»): приёмка мерит им, что `.ogg` фильма действительно заведён, а не
+    /// только передан конструктору.
+    #[must_use]
+    pub fn debug_movie_audio_playing(&self) -> bool {
+        self.movie
+            .as_ref()
+            .map(FilmScene::film_audio_playing)
+            .unwrap_or(false)
     }
 
     /// ⭐ D3 test/capture seam: `dword_711688`, how many `sscene` locks are alive right now.
@@ -33462,24 +33520,66 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.pending_level_change = Some(destination.to_owned());
     }
 
-    /// ≙ `sub_46AF10` — the movie's name, with no path and no extension, handed to the playlist
-    /// player.
+    /// ⭐ TD-V02 ≙ `sub_46AF10` → `sub_46BCE0` — the movie's name, with no path and no
+    /// extension, handed to the playlist player; the player RUNS HERE (the original's nested
+    /// loop) and only then does the caller continue.
     ///
-    /// ⛔ **Nothing plays, and that is data, not a bug.** The shipped films are `.bik` (Bink), which
-    /// this port cannot decode at all; it plays only films that have been transcoded to `.h264`
-    /// beside the originals, which is what [`crate::shell::scenes::MenuScene`]'s own `play_film`
-    /// does and why it prints «нет перекодированного ролика» rather than failing. The campaign's
-    /// four calls (`movie(episode2,lift)`, `movie(episode3,hall)`, `movie(episode4,dock)`,
-    /// `movie(add_final)`) therefore show nothing — but the LEVEL CHANGE that follows three of them
-    /// still happens, because that is a separate call ([`Self::request_level`]).
+    /// The port has no nested loop, so the player is RAISED as an overlay field
+    /// ([`Self::movie`]) on this same scene, and the act (via
+    /// [`crate::logic::pol::world::ScriptWorld::movie_playing`]) plus this whole tick hold
+    /// until it is over. While it is up:
     ///
-    /// ⚠️ Interrupting a tactical level for a film is a screen the port does not have (the film
-    /// scene replaces a MENU scene today). Named in the C4 report as work nobody has scoped.
+    /// * the film is a REAL [`FilmScene`] — the same `Openh264Source` + `.ogg` soundtrack
+    ///   path the boot films use (KDR-127); `[ДАН]` all eight shipped `.bik` carry their
+    ///   `.h264`/`.fps`/`.ogg` transcodes, so the old «перекодированы только три» no longer
+    ///   explains anything;
+    /// * the LEVEL THEME is cut for the duration (`stop_theme` ≙ KDR-126 +
+    ///   [`MusicDirector::film_cut_theme`]) and comes back when the film ends
+    ///   ([`Self::resume_level_theme`]);
+    /// * the watched bit lands BEFORE the file is opened, ≙ the top loop of `sub_46BCE0`
+    ///   ([`crate::logic::movies::mark_watched`]) — a campaign movie reaches the video
+    ///   library the same way a library one does;
+    /// * a film this port cannot open is a VISIBLE error (`Self::gpu_error` → the
+    ///   diagnostic screen), never a silent «успешное прохождение».
+    ///
+    /// ⛔ Raising it cannot switch the scene (contract §6: this runs inside the act queue's
+    /// own tick) and must not rebuild the level (the film freezes it, nothing behind the
+    /// overlay may advance).
     fn play_movie(&mut self, name: &str) {
+        // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из
+        // КОПИИ имени с расширением, как она лежит в таблице роликов (`episode2.bik`).
+        crate::logic::movies::mark_watched([format!("{name}.bik")]);
+        let Some(source) = video::Openh264Source::open(&self.assets.film(name)) else {
+            // ⭐ Ошибка декодирования/отсутствия файла — ВИДИМАЯ ошибка: диагностический
+            // экран следующего кадра, не «плёнка кончилась, играем дальше».
+            let message = format!(
+                "kdr level {}: movie({name}): нет перекодированного ролика Video/{name}.h264",
+                self.level_name
+            );
+            eprintln!("{message}");
+            self.gpu_error = Some(format!("movie {name}: no transcoded .h264 beside the .bik"));
+            return;
+        };
+        // Тема уровня глохнет на время плёнки: KDR-126 `stop_theme` + знание плеера о
+        // перерыве, чтобы после фильма она вернулась.
+        muffle::Sound::with(|sound| sound.stop_theme());
+        self.music.film_cut_theme();
+        let audio = self.assets.film_audio(name);
+        self.movie = Some(FilmScene::overlay(vec![FilmClip {
+            video: Box::new(source),
+            audio: Some(audio),
+        }]));
         eprintln!(
-            "kdr level {}: movie({name}) -- the port plays no .bik; nothing is shown",
+            "kdr level {}: movie({name}) -- the film is up; the act queue holds",
             self.level_name
         );
+    }
+
+    /// ⭐ TD-V02: вопрос акта «плёнка ещё идёт?» — порт-правописание вложенного цикла
+    /// `sub_46BCE0`. [`Self::movie`] снимается самим тиком кадра, когда плёнка доиграла
+    /// или была пропущена (Space/Esc/мышь — политика TD-V01 внутри [`FilmScene`]).
+    fn movie_playing(&self) -> bool {
+        self.movie.is_some()
     }
 
     /// ≙ `WinGameAct` / `LooseGameAct`: raise the "the game is over" flag
@@ -40366,6 +40466,26 @@ impl GpuScene for GameScene {
                 self.system_config.clone(),
             ));
         }
+        // ⭐ TD-V02 ≙ ветка вложенного цикла `sub_46BCE0`: пока сюжетный ролик на экране,
+        // кадровая функция уровня НЕ ВЫПОЛНЯЕТСЯ ВОВСЕ — ни камеры, ни часов, ни эффектов,
+        // ни кольца ходов, ни насоса очереди актов (у оригинала цикл игрока живёт внутри
+        // start-вызова акта и управление не выпускает). Тикается ТОЛЬКО плёнка; доиграла —
+        // оверлей снимается, тема уровня возвращается, и ЭТОТ ЖЕ кадр живёт обычной
+        // веткой: акт фильма своим следующим update исполнит хвост (смену карты), и та
+        // поедет только теперь. Стоит ВЫШЕ ветки флага конца игры сознательно: плёнка
+        // (`movie(add_final)`) поднимается ДО `wingame`, и замереть на её время должен
+        // весь уровень, а не только его живая часть.
+        if let Some(film) = self.movie.as_mut() {
+            film.tick(dt, ctx);
+            if film.is_done() {
+                self.movie = None;
+                self.resume_level_theme();
+            } else {
+                self.update_listener();
+                self.sound.reap();
+                return SceneCmd::Redraw;
+            }
+        }
         // ⭐ Приоритет 1: настройки, изменённые внутриигровым меню, доезжают до ЭТОГО уровня.
         //
         // ⛔ Стоит ВЫШЕ паузы (`self.options.is_some()` ниже) сознательно, и это не мелочь: пока
@@ -40630,6 +40750,14 @@ impl GpuScene for GameScene {
     /// (Same reason `C` = `sub_56AE20` rather than crouch, and `,`/`/` are not swapped.) The recon
     /// itself left this open as UNRESOLVED-1; the data answer closes it.
     fn on_event(&mut self, event: UiEvent, ctx: &mut SceneCtx) -> SceneCmd {
+        // ⭐ TD-V02: пока играет сюжетный ролик, ввод читает ТОЛЬКО он — та же политика
+        // TD-V01 (Space — следующий клип, Esc — вся очередь, мышь — клип), что у
+        // загрузочных плёнок. Стоит ВЫШЕ защёлок кнопок/клавиш сознательно: вложенный
+        // цикл оригинала управление уровню не выпускает, и защёлкнутое под плёнкой
+        // нажатие не должно выстрелить в уровень после её конца.
+        if let Some(film) = self.movie.as_mut() {
+            return film.on_event(event, ctx);
+        }
         // ⭐ M8 (camera block): every button edge is latched for `sub_402CF0`'s own gestures BEFORE
         // the match below decides what else the click means -- the camera's gestures and the
         // tactical click are two readings of the same event, not competing ones. Same reasoning
@@ -41412,7 +41540,7 @@ impl GpuScene for GameScene {
         }
     }
 
-    fn render(&mut self, _ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
+    fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
         // M5.4: cached for `Self::update_cursor_pick`, which needs a live physical size to
         // unproject against but can also run from the EVENT loop (`Self::refresh_cursor_pick_if_dirty`),
         // with no `GpuFrame` of its own there (`Self::frame_size`'s own doc). Updated
@@ -41558,9 +41686,18 @@ impl GpuScene for GameScene {
         // M8.4: built here for the same borrow reason as everything above -- `&mut self.gpu`
         // below holds a mutable borrow of `self` for the rest of the block. `&mut self` because
         // `apply_anchors` is incremental and records the size it was last applied at.
-        let interface_overlay = self.interface_overlay(frame.width, frame.height);
-        // M8 block 9: read alongside the overlay, for the same borrow reason.
-        let curtain = self.forms.clears_the_frame(self.screens);
+        // ⭐ TD-V02: пока играет сюжетный ролик, интерфейсного слоя НЕТ — есть один
+        // непрозрачный лист плёнки на весь кадр (≡ рисующий своим кодом Bink оригинала,
+        // `sub_46BCE0`). Снимается до borrow'а `&mut self` ниже, из поля оверлея.
+        let film_frame = self.movie.as_mut().map(|film| film.render(ctx));
+        let interface_overlay = match film_frame {
+            Some(canvas) => movie_frame_ui(&canvas, frame.width, frame.height),
+            None => self.interface_overlay(frame.width, frame.height),
+        };
+        // M8 block 9: read alongside the overlay, for the same borrow reason. Под плёнкой —
+        // всегда занавес: кадр уровня, который мир нарисовал под ней, выбрасывается, как
+        // `sub_474CC0` выбрасывает свой.
+        let curtain = self.movie.is_some() || self.forms.clears_the_frame(self.screens);
         // ⭐ Блок D: спрайты живых событийных эффектов на этот кадр, снятые здесь же и по той же
         // причине борроу-чекера. Симуляцию их двигает `EffectManager::tick` в `Self::tick`; здесь
         // только снимок.
@@ -41825,6 +41962,44 @@ impl Scene for DiagnosticScene {
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
+    }
+}
+
+/// ⭐ TD-V02: кадр сюжетного ролика как интерфейсный слой — ОДИН непрозрачный quad на весь
+/// кадр окна, вписанный с сохранением пропорций ([`VideoWidget::fit`]: ролики шипнуты и
+/// 4:3, и 2:1 — тот же выбор, что у загрузочных плёнок), поверх занавеса. Текстура кадра
+/// ЭФЕМЕРНАЯ ([`super::ui_pass::EPHEMERAL_KEY_PREFIX`]): контент у неё свой каждый кадр, а
+/// слот в кеше интерфейсного прохода один и тот же — иначе плеер навсегда застревал бы на
+/// первом кадре.
+///
+/// ⛔ Это НЕ общий путь «CPU-канвас на GPU-сцену»: у уровня один такой слой — плёнка,
+/// живущая в [`GameScene::movie`], и шире отдавать его некому.
+fn movie_frame_ui(canvas: &Canvas, width: u32, height: u32) -> super::ui::UiFrame {
+    let mut rgba = Vec::with_capacity(canvas.px.len() * 4);
+    for &argb in &canvas.px {
+        rgba.extend_from_slice(&[
+            (argb >> 16) as u8,
+            (argb >> 8) as u8,
+            argb as u8,
+            (argb >> 24) as u8,
+        ]);
+    }
+    let Ok(image) = DecodedTexture::new(canvas.w, canvas.h, rgba) else {
+        return super::ui::UiFrame::default();
+    };
+    let (x, y, w, h) = skin_ui::scene::VideoWidget::fit(true, width, height, canvas.w, canvas.h);
+    super::ui::UiFrame {
+        textures: vec![super::ui::UiTexture {
+            key: format!("{}movie-frame", super::ui_pass::EPHEMERAL_KEY_PREFIX),
+            image: Arc::new(image),
+        }],
+        quads: vec![super::ui::UiQuad {
+            texture: 0,
+            dst: [x as i32, y as i32, (x + w) as i32, (y + h) as i32],
+            src: [0, 0, canvas.w as i32, canvas.h as i32],
+            color: [1.0, 1.0, 1.0, 1.0],
+            blend: super::ui::UiBlend::Picture,
+        }],
     }
 }
 
@@ -58781,7 +58956,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
 
         // В руке — оружие, аптечка за спиной: лечить нечем, хотя аптечка НА ТЕЛЕ.
-        let hands = scene
+        scene
             .body_mut(body)
             .inventory
             .insert(
@@ -58800,7 +58975,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .map(|(slot, _)| slot)
             .next()
             .expect("the weapon is in the hands");
-        let back = scene
+        scene
             .body_mut(body)
             .inventory
             .insert(
