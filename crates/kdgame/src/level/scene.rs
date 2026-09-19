@@ -18211,7 +18211,6 @@ impl GameScene {
             // не рассинхронизировались.
             placement.inventory.take(slot);
         }
-        drop(placement);
         // ⭐ D20 ≙ шаги 4–5: сообщение «aiu_got_health» и эффект `hit_medikit` на пациенте
         // (`sub_529C10` → `sub_547070`). Пересчёт ранений/каналов (`sub_526BE0/526B50`) —
         // пакет P2 (волна 4): StatPenalties уже съел свою часть clamp'а.
