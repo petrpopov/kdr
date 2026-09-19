@@ -13158,22 +13158,28 @@ impl GameScene {
         lines[0] = Some((placement.display_name.clone(), HINT_TEXT));
         // ⭐ TD-H02: факты активного менеджера — ТЕМИ ЖЕ предикатами, что гейтят клик.
         match self.cursor_manager {
-            CursorManager::Treatment => match self.treatment_verdict(target) {
-                TreatmentVerdict::Dose { price, .. } => {
-                    // «Цена с подходом»: форма `0x5625DD` — волна от актёра до пациента.
-                    let price = self.selected.map_or(price, |actor| {
-                        self.action_price_with_approach(actor, target, price)
-                    });
-                    lines[1] = Some((price.to_string(), HINT_TEXT));
+            CursorManager::Treatment => {
+                // ⭐ Аудит §4: активная аптечка — у ЛЕКАРЯ (выделенного тела, 516A10
+                // его хранилища); у пациента под курсором проверяется только HP.
+                // Самолечение — healer == target, тот же путь.
+                let healer = self.selected.unwrap_or(target);
+                match self.treatment_verdict(healer) {
+                    TreatmentVerdict::Dose { price, .. } => {
+                        // «Цена с подходом»: форма `0x5625DD` — волна от актёра до пациента.
+                        let price = self.selected.map_or(price, |actor| {
+                            self.action_price_with_approach(actor, target, price)
+                        });
+                        lines[1] = Some((price.to_string(), HINT_TEXT));
+                    }
+                    TreatmentVerdict::OutOfMovePoints => {
+                        lines[1] = Some((
+                            self.strings.get("aiu_no_mps_for_treat").to_owned(),
+                            HINT_REFUSAL,
+                        ));
+                    }
+                    TreatmentVerdict::NoMedikit => {}
                 }
-                TreatmentVerdict::OutOfMovePoints => {
-                    lines[1] = Some((
-                        self.strings.get("aiu_no_mps_for_treat").to_owned(),
-                        HINT_REFUSAL,
-                    ));
-                }
-                TreatmentVerdict::NoMedikit => {}
-            },
+            }
             CursorManager::Attack => {
                 let Some(shooter) = self.selected else {
                     return lines;

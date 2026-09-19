@@ -139,7 +139,7 @@ fn hovering_a_healable_patient_shows_his_name_and_the_price() {
     let actor = scene.debug_spawn_at("stormtrooper_2", 2651);
     assert_ne!(actor, 0, "актёр заспавнился");
     assert!(
-        scene.debug_arm_medikit(actor, "standart_medikit", None),
+        scene.debug_arm_medikit(actor, "standart_medikit", Some(24)),
         "аптечка в руке — иначе Ctrl даёт Attack, а не Treatment"
     );
     let patient = patient_of(&scene, actor);
@@ -190,14 +190,15 @@ fn a_patient_out_of_move_points_shows_the_refusal_and_the_click_refuses_the_same
     };
     let actor = scene.debug_spawn_at("stormtrooper_2", 2651);
     assert_ne!(actor, 0, "актёр заспавнился");
-    assert!(scene.debug_arm_medikit(actor, "standart_medikit", None));
+    assert!(scene.debug_arm_medikit(actor, "standart_medikit", Some(24)));
     let patient = patient_of(&scene, actor);
     assert!(scene.debug_give_medikit(patient, "standart_medikit"));
     assert!(scene.debug_select(actor));
     stand_beside(&mut scene, actor, patient);
-    // Боевой режим и пустой баланс пациента: гейт цены обязан отказать.
+    // Боевой режим и пустой баланс ЛЕКАРЯ: гейт цены (518DF0 — расход MP лечащего,
+    // аудит §4) обязан отказать. Субъект вердикта — выделенный лекарь, не пациент.
     scene.debug_pin_combat_mode(Some(true));
-    scene.body_mut(patient).current_mp = Some(0);
+    scene.body_mut(actor).current_mp = Some(0);
 
     scene.debug_set_cursor_body(Some(patient));
     press_ctrl(&mut scene);
