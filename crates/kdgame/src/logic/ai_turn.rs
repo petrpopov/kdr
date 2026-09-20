@@ -1444,8 +1444,7 @@ impl AiSide {
                     // и тело способно идти → шаг делается в `act`, пустой маршрут честно
                     // доигрывает ход.
                     if node.state() == State::Return2Base {
-                        ins.route_available =
-                            ins.can_act && world.spawn_hex(body).is_some();
+                        ins.route_available = ins.can_act && world.spawn_hex(body).is_some();
                     }
                     if ins.interrupt == Interrupt::NoLineOfFire
                         && first_pass
@@ -5029,7 +5028,10 @@ mod tests {
             vec![(1, 300)],
             "первый кадр уходит на ходьбу к предмету"
         );
-        assert!(world.weapons_taken.is_empty(), "подбор — только на прибытии");
+        assert!(
+            world.weapons_taken.is_empty(),
+            "подбор — только на прибытии"
+        );
 
         // Прибытие: тело стоит на клетке предмета.
         side.begin_turn();
@@ -5073,7 +5075,10 @@ mod tests {
         world.spawn_hexes.insert(1, 77);
         side.tick(&mut world);
         assert_eq!(side.state_of(1), Some(State::Return2Base));
-        assert!(world.walked_to.is_empty(), "ходьба — только со следующего хода");
+        assert!(
+            world.walked_to.is_empty(),
+            "ходьба — только со следующего хода"
+        );
 
         // Ход 3: спавн известен — тело уходит домой на спавн-клетку.
         side.begin_turn();
@@ -5121,10 +5126,7 @@ mod tests {
             vec![(1, 42)],
             "ходьба к клетке обстрела, НЕ к цели (9)"
         );
-        assert_eq!(
-            tick.acted,
-            Some(Act::Reposition { body: 1, target: 9 })
-        );
+        assert_eq!(tick.acted, Some(Act::Reposition { body: 1, target: 9 }));
     }
 
     /// Волна A4: победитель == своя клетка — ходьбы нет, кадр падает к повороту-выстрелу
@@ -5132,7 +5134,10 @@ mod tests {
     #[test]
     fn a_firing_cell_equal_to_the_body_cell_falls_through_to_the_shot() {
         let mut world = assault_world(&[1], 9);
-        world.sensed.entry(1).and_modify(|s| s.aimed_at_target = true);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.aimed_at_target = true);
         world.firing_cells.insert(1, HOME_HEX);
         let mut side = AiSide::new(2);
         side.tick(&mut world);
@@ -5154,7 +5159,10 @@ mod tests {
     #[test]
     fn no_firing_cell_means_no_chase_write_and_no_walk() {
         let mut world = assault_world(&[1], 9);
-        world.sensed.entry(1).and_modify(|s| s.aimed_at_target = true);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.aimed_at_target = true);
         let mut side = AiSide::new(2);
         side.tick(&mut world);
         assert_eq!(world.firing_cells_asked, vec![1]);
@@ -5212,5 +5220,4 @@ mod tests {
         assert!(tick.done, "телу некуда идти — ход окончен");
         assert!(world.walked_to.is_empty() && world.weapons_taken.is_empty());
     }
-
 }

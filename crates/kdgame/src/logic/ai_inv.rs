@@ -61,16 +61,12 @@ pub fn score(comparator: WeaponComparator, item: &Carried, tables: &ItemTables) 
     let record = tables.weapons.get(weapon.as_str())?;
     // `sub_538050(item) != 0` — «магазин установлен»; в порту это пара `ammo: Some(_)`
     // ([`Carried::Weapon`]). Магазин с нечитаемой строкой патрона вклада не даёт.
-    let cartridge = ammo
-        .as_deref()
-        .and_then(|name| tables.ammunition.get(name));
+    let cartridge = ammo.as_deref().and_then(|name| tables.ammunition.get(name));
     Some(match comparator {
         // `sub_5B3B90`: `sub_537FB0(ствол) + sub_537FB0(патрон)` — колонки `range`.
         WeaponComparator::Fixed => record.range + cartridge.map_or(0, |c| c.range),
         // `sub_5B36A0`: `*(info+100)` ствола и патрона — колонки `basic_damage`.
-        WeaponComparator::Assault => {
-            record.basic_damage + cartridge.map_or(0, |c| c.basic_damage)
-        }
+        WeaponComparator::Assault => record.basic_damage + cartridge.map_or(0, |c| c.basic_damage),
         // `sub_5B4090`: сперва `sub_537FF0(предмет, 2)` — пули ОДНОГО спуска режима 2,
         // прижатые к заряженному магазину; предмет без магазина отвечает 0
         // (`v2 = *(item+6) == 0 -> return 0`). Ничья — score AssaultWeapon.
@@ -185,7 +181,10 @@ pub fn equip_best(
         if !top_up_magazine(inventory, tables, slot) {
             continue;
         }
-        let takes_over = match (inventory.slot(slot), best.and_then(|best| inventory.slot(best))) {
+        let takes_over = match (
+            inventory.slot(slot),
+            best.and_then(|best| inventory.slot(best)),
+        ) {
             (Some(candidate), Some(kept)) => prefers(comparator, candidate, kept, tables),
             (Some(_), None) => true,
             (None, _) => false,
@@ -228,7 +227,10 @@ fn has_free_hands_slot(inventory: &Inventory<Carried>) -> bool {
 
 /// Активный предмет рук → рюкзак (общий хвост шага 4 `sub_5B77E0` и тела `sub_5B7900`).
 fn move_hands_to_backpack(inventory: &mut Inventory<Carried>) {
-    let hands = inventory.iter_group(Group::Hands).map(|(slot, _)| slot).next();
+    let hands = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next();
     if let Some(slot) = hands {
         if let Some(item) = inventory.take(slot) {
             // Рюкзак растёт — вставка не отказывает (см. [`Inventory::insert`]).
@@ -485,7 +487,12 @@ mod tests {
         assert!(prefers(WeaponComparator::Fixed, &rifle, &pistol, &tables));
         assert!(!prefers(WeaponComparator::Fixed, &pistol, &rifle, &tables));
         assert!(prefers(WeaponComparator::Assault, &pistol, &rifle, &tables));
-        assert!(!prefers(WeaponComparator::Assault, &rifle, &pistol, &tables));
+        assert!(!prefers(
+            WeaponComparator::Assault,
+            &rifle,
+            &pistol,
+            &tables
+        ));
     }
 
     #[test]
@@ -529,10 +536,7 @@ mod tests {
         ));
         // Пустой магазин: ключ 0 → падаем на damage (15+5=20).
         let dry_rifle = gun("rifle", Some(0));
-        assert_eq!(
-            score(WeaponComparator::Patrol, &dry_rifle, &base),
-            Some(20)
-        );
+        assert_eq!(score(WeaponComparator::Patrol, &dry_rifle, &base), Some(20));
     }
 
     // -- 5B6A90 ------------------------------------------------------------------
@@ -607,7 +611,10 @@ mod tests {
         assert!(equip_best(&mut inventory, &tables, WeaponComparator::Fixed));
         // Дозарядка-побочка: ОБА ствола обслужены (по 15), лучший (rifle, 40+5) в руках.
         assert_eq!(hands_items(&inventory), vec![&gun("rifle", Some(15))]);
-        assert!(inventory.slot(pistol_slot).is_none(), "пистолет ушёл в рюкзак");
+        assert!(
+            inventory.slot(pistol_slot).is_none(),
+            "пистолет ушёл в рюкзак"
+        );
         assert!(
             backpack_items(&inventory)
                 .iter()
@@ -641,7 +648,11 @@ mod tests {
         let tables = tables();
         let mut inventory = Inventory::new();
         inventory.insert(Group::Hands, kit(3)).expect("hands");
-        assert!(!equip_best(&mut inventory, &tables, WeaponComparator::Fixed));
+        assert!(!equip_best(
+            &mut inventory,
+            &tables,
+            WeaponComparator::Fixed
+        ));
     }
 
     // -- 5B7900 / 5B79E0 ---------------------------------------------------------

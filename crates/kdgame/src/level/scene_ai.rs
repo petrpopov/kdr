@@ -18,11 +18,11 @@
 
 use crate::logic::ai_inv;
 use crate::logic::ai_node;
+use crate::logic::ai_turn::AiWorld;
 use crate::logic::carried;
 use crate::logic::death::Group;
 use crate::logic::items::ItemTables;
 use crate::logic::path::PassField;
-use crate::logic::ai_turn::AiWorld;
 use crate::logic::slots;
 
 use super::{GameScene, PopulationPlacement, TreatmentVerdict};
@@ -111,16 +111,16 @@ impl GameScene {
     #[must_use]
     pub(super) fn ai_pickup_cost(item: &carried::Carried, tables: &ItemTables) -> i32 {
         let weight = match item {
-            carried::Carried::Weapon { weapon, .. } => {
-                tables.weapons.get(weapon.as_str()).map_or(0.0, |w| w.weight)
-            }
+            carried::Carried::Weapon { weapon, .. } => tables
+                .weapons
+                .get(weapon.as_str())
+                .map_or(0.0, |w| w.weight),
             // ⚠️ `ammunition.txt`-ряд порта не несёт колонки веса ([`AmmoInfo`]) —
             // пачка идёт по минимуму цены «1», как предмет с нулевым весом у движка.
             carried::Carried::Ammo { .. } => 0.0,
-            carried::Carried::Grenade(name) => tables
-                .grenades
-                .get(name.as_str())
-                .map_or(0.0, |g| g.weight),
+            carried::Carried::Grenade(name) => {
+                tables.grenades.get(name.as_str()).map_or(0.0, |g| g.weight)
+            }
             carried::Carried::Armor(name) => {
                 tables.armors.get(name.as_str()).map_or(0.0, |a| a.weight)
             }
@@ -130,12 +130,15 @@ impl GameScene {
             | carried::Carried::Scanner(name)
             | carried::Carried::Medikit {
                 equipment: name, ..
-            } => tables.equipment.get(name.as_str()).map_or(0.0, |e| e.weight),
+            } => tables
+                .equipment
+                .get(name.as_str())
+                .map_or(0.0, |e| e.weight),
             // Ключ/деньги/энциклопедия: `sub_5278D0` работает по vtable предмета и на
             // нуле веса отвечает своим минимумом «1» — так же и здесь.
-            carried::Carried::Key(_) | carried::Carried::Money(_) | carried::Carried::Info { .. } => {
-                0.0
-            }
+            carried::Carried::Key(_)
+            | carried::Carried::Money(_)
+            | carried::Carried::Info { .. } => 0.0,
         };
         #[expect(
             clippy::cast_precision_loss,
@@ -183,7 +186,10 @@ impl GameScene {
                 continue;
             };
             let cost = Self::ai_pickup_cost(&cost_item, &self.item_tables);
-            let mp = self.try_body(body).and_then(|live| live.current_mp).unwrap_or(0);
+            let mp = self
+                .try_body(body)
+                .and_then(|live| live.current_mp)
+                .unwrap_or(0);
             if cost > mp {
                 // «нехватка MP прекращает обход» — `sub_5B23E0` против цены, `break`.
                 break;
@@ -228,9 +234,7 @@ impl GameScene {
             .try_body(body)
             .map(|placement| match placement.behaviour {
                 crate::logic::ai_table::Behaviour::Patrol
-                | crate::logic::ai_table::Behaviour::PatrolTech => {
-                    ai_inv::WeaponComparator::Patrol
-                }
+                | crate::logic::ai_table::Behaviour::PatrolTech => ai_inv::WeaponComparator::Patrol,
                 crate::logic::ai_table::Behaviour::Assault
                 | crate::logic::ai_table::Behaviour::AssaultTech => {
                     ai_inv::WeaponComparator::Assault
@@ -299,9 +303,8 @@ impl GameScene {
         // `treatment_verdict` (активная аптечка РУК) + [`crate::logic::treatment::treat`],
         // тот же путь, что у кнопки лечения, но БЕЗ `player_input_locked` — гейта игрока
         // у ИИ нет. MP-цена активации гейтится вердиктом, как у движка.
-        if self.with_cloned_inventory(body, |inventory| {
-            ai_inv::switch_to_medikit(inventory)
-        }) != Some(true)
+        if self.with_cloned_inventory(body, |inventory| ai_inv::switch_to_medikit(inventory))
+            != Some(true)
         {
             return false;
         }
