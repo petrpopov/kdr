@@ -125,9 +125,10 @@ fn route_scene(
 }
 
 /// ⭐ KDR-147 P9 волна 3: узел старта из сейва — `-load <имя слота>`. Имя — слот
-/// оригинала (`save0`/`save1`/`os_quicksave`) или порт-имя быстрого (`quicksave`), файл —
-/// `<корень>/saves/<слот>.kdr`. Незнакомое имя держит прежнюю диагностику
-/// ([`GameRoute::diagnostic`]); нечитаемый файл — отказ с его текстом.
+/// оригинала (`save0`…`save7`/`os_quicksave`) или порт-имя быстрого (`quicksave`), файл —
+/// `<корень>/saves/<слот>.kdr`. Незнакомое имя — внятная диагностика с именем и списком
+/// слотов ([`crate::logic::saves::unknown_slot_message`]); нечитаемый файл — отказ с его
+/// текстом. Оба отказа — диагностический экран, не падение.
 #[must_use]
 pub fn deferred_load_node(
     assets: Rc<Assets>,
@@ -163,7 +164,9 @@ pub fn deferred_load_node_from(
         ),
         None => GameScene::diagnostic_node(
             assets,
-            GameRoute::DeferredLoad(save.to_owned()).diagnostic(),
+            // Хвосты KDR-147: раньше здесь была диагностика роута («deferred to M8») —
+            // текст не про слоты; теперь отказ называет введённое имя и перечисляет слоты.
+            crate::logic::saves::unknown_slot_message(save),
             system_config.clone(),
         ),
     }

@@ -449,12 +449,57 @@ fn a_save_of_another_campaign_is_refused_by_index_lengths() {
 
 #[test]
 fn slot_names_inherit_the_original_strings() {
+    // Хвосты KDR-147 (`sub_47DEA0`): регулярных слотов ВОСЕМЬ — save0…save7, плюс
+    // быстрый `os_quicksave` мимо списка (F5/F9).
     assert_eq!(SaveSlot::Zero.original_name(), "save0");
     assert_eq!(SaveSlot::One.original_name(), "save1");
+    for (index, slot) in [
+        SaveSlot::Two,
+        SaveSlot::Three,
+        SaveSlot::Four,
+        SaveSlot::Five,
+        SaveSlot::Six,
+        SaveSlot::Seven,
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(slot.original_name(), format!("save{}", index + 2));
+        assert_eq!(slot.file_name(), format!("save{}.kdr", index + 2));
+    }
     assert_eq!(SaveSlot::Quick.original_name(), "os_quicksave");
     assert_eq!(SaveSlot::Quick.file_name(), "quicksave.kdr");
+    // Список панели — восемь регулярных строк по порядку, быстрого в нём нет.
+    assert_eq!(saves::SAVE_SLOTS.len(), 8);
+    assert_eq!(saves::SAVE_SLOTS[0], SaveSlot::Zero);
+    assert_eq!(saves::SAVE_SLOTS[7], SaveSlot::Seven);
+    assert!(!saves::SAVE_SLOTS.contains(&SaveSlot::Quick));
     let path = saves::slot_path(Path::new("/game"), SaveSlot::One);
     assert_eq!(path, PathBuf::from("/game/saves/save1.kdr"));
+    // `-load` понимает все имена, включая новый диапазон.
+    assert_eq!(saves::slot_by_name("save7"), Some(SaveSlot::Seven));
+    assert_eq!(saves::slot_by_name("save2"), Some(SaveSlot::Two));
+    assert_eq!(saves::slot_by_name("os_quicksave"), Some(SaveSlot::Quick));
+}
+
+/// Хвосты KDR-147: `-load <незнакомое>` обязано называть введённое имя и перечислять
+/// слоты, а не ссылаться на устаревший milestone.
+#[test]
+fn the_unknown_slot_message_names_the_slot_and_the_known_ones() {
+    let message = saves::unknown_slot_message("save9");
+    assert!(message.contains("save9"), "имя введённого слота: {message}");
+    assert!(
+        message.contains("save0"),
+        "нижняя граница слотов: {message}"
+    );
+    assert!(
+        message.contains("save7"),
+        "верхняя граница слотов: {message}"
+    );
+    assert!(
+        message.contains("os_quicksave"),
+        "быстрый слот тоже в списке: {message}"
+    );
 }
 
 #[test]
@@ -697,7 +742,7 @@ mod world {
         reset_process();
         runtime::install(probe_runtime());
         let loaded_file = saves::load_from_file(&path).expect("read back");
-        let mut loaded = load_saved(&assets, &loaded_file);
+        let loaded = load_saved(&assets, &loaded_file);
         let after = loaded.snapshot().expect("мир осел и после лоада");
 
         // ⭐ КРИТЕРИЙ P1: полное состояние мира равно — тела (раскладка реестра
@@ -935,6 +980,96 @@ mod world {
             saves::slot_path(Path::new("/game"), SaveSlot::Quick),
             PathBuf::from("/game/saves/quicksave.kdr")
         );
+    }
+
+    /// Хвосты KDR-147 — «слово записи раунд-трип»: сейв → лоад в свежий процесс →
+    /// повторный сейв даёт БАЙТ-ИДЕНТИЧНЫЙ файл. Канонизируются два производных поля:
+    /// момент записи в шапке (снимается часовыми, а не миром) и слова записи тел
+    /// (волна 2 §2.6: вид в слове пересчитывает вход на уровень, лоад несёт только
+    /// сторону). Всё остальное — тела, кампания, RNG, двери, пол — обязано совпасть
+    /// побайтово: формат стабилен, «сейв не течёт».
+    #[test]
+    fn a_save_load_save_round_trip_is_byte_identical_modulo_the_header_time() {
+        let assets = real_assets();
+        reset_process();
+        let mut scene = usual_entry(&assets);
+        // Немного живой истории, чтобы файл не был пустышкой.
+        super::world_talk(&assets, &mut scene, "moru");
+        settle_scene(&mut scene);
+
+        let dir = temp_dir().join("roundtrip");
+        std::fs::create_dir_all(&dir).expect("roundtrip dir");
+        let path_a = dir.join("roundtrip-a.kdr");
+        let first = scene.snapshot().expect("мир осел");
+        saves::save_to_file(&path_a, &first).expect("write a");
+
+        // Лоад в свежем процессе (новая сцена через штатный тракт лоада)…
+        let loaded_file = saves::load_from_file(&path_a).expect("read a");
+        reset_process();
+        runtime::install(probe_runtime());
+        let reloaded = load_saved(&assets, &loaded_file);
+        // …и повторный сейв из загруженного мира.
+        let second = reloaded.snapshot().expect("и после лоада осел");
+        let path_b = dir.join("roundtrip-b.kdr");
+        saves::save_to_file(&path_b, &second).expect("write b");
+
+        // Канонизация: обнуляем время записи и СЛОВА ЗАПИСИ тел. Время снимается
+        // часовыми, а не миром; слово — производное (волна 2, §2.6: при лоаде
+        // перезаписывается только сторона `set_team`, вид пересчитывает вход на
+        // уровень — записанное отступление). Всё остальное — байт-в-байт.
+        let canonical = |path: &Path| -> Vec<u8> {
+            let mut data = saves::load_from_file(path).expect("canonical read");
+            data.header.unix_time = 0;
+            if let Some(entities) = &mut data.entities {
+                for body in entities.iter_mut() {
+                    body.word = 0;
+                }
+            }
+            bincode::serialize(&data).expect("canonical serialize")
+        };
+        let (bytes_a, bytes_b) = (canonical(&path_a), canonical(&path_b));
+        // Побайтово, и с диагнозом: где именно разошлось.
+        let first_diff = bytes_a
+            .iter()
+            .zip(bytes_b.iter())
+            .position(|(x, y)| x != y)
+            .unwrap_or(bytes_a.len().min(bytes_b.len()));
+        assert_eq!(
+            bytes_a.len(),
+            bytes_b.len(),
+            "длина файла уехала (a = {}, b = {})",
+            bytes_a.len(),
+            bytes_b.len()
+        );
+        assert_eq!(
+            bytes_a, bytes_b,
+            "сейв→лоад→сейв обязан дать байт-идентичный файл; первый расход в байте {first_diff}"
+        );
+        // Шапка без времени — тоже та же (уровень/эпизод/фаза не уехали).
+        let (a, b) = (
+            saves::load_from_file(&path_a).expect("read a"),
+            saves::load_from_file(&path_b).expect("read b"),
+        );
+        assert_eq!(a.header.magic, b.header.magic);
+        assert_eq!(a.header.level, b.header.level);
+        assert_eq!(a.header.episode, b.header.episode);
+        assert_eq!(a.header.phase, b.header.phase);
+        // Но тела (без производного слова) — равны послесловно, включая номера.
+        assert_eq!(
+            a.entities.as_ref().map(|entity| entity.len()),
+            b.entities.as_ref().map(|entity| entity.len())
+        );
+        for (ba, bb) in a
+            .entities
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .zip(b.entities.as_deref().unwrap_or(&[]))
+        {
+            assert_eq!(ba.number, bb.number);
+            assert_eq!(ba.placement, bb.placement, "тело {}", ba.number);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -1568,5 +1703,45 @@ mod ui {
             Transition::LoadMenu,
             "TD-M02: код 2 ведет на экран загрузки, а не в никуда"
         );
+    }
+
+    // -- `-load` с несуществующим слотом: внятная диагностика, не паника -------------
+
+    #[test]
+    fn dash_load_with_a_missing_or_unknown_slot_stays_a_honest_message() {
+        let assets = real_assets();
+        reset_process();
+        let dir = saves_dir("boot-miss");
+
+        // Незнакомое имя: диагностика называет введённое имя и перечисляет слоты,
+        // процесс остается живым канвасом (не паника, не зависание).
+        let node = deferred_load_node_from(
+            assets.clone(),
+            "save9",
+            &dir,
+            &DebugOptions::default(),
+            &SystemConfig::default(),
+        );
+        assert!(
+            matches!(node, SceneNode::Canvas(_)),
+            "незнакомый слот — диагностический канвас, не крах"
+        );
+        let message = saves::unknown_slot_message("save9");
+        assert!(message.contains("save9"));
+        assert!(message.contains("save7"), "список слотов назван: {message}");
+
+        // Существующий слот с ОТСУТСТВУЮЩИМ файлом: отказ с текстом чтения — тоже канвас.
+        let node = deferred_load_node_from(
+            assets,
+            "save3",
+            &dir,
+            &DebugOptions::default(),
+            &SystemConfig::default(),
+        );
+        assert!(
+            matches!(node, SceneNode::Canvas(_)),
+            "нет файла — диагностический канвас с текстом ошибки"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

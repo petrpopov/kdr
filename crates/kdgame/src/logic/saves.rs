@@ -6,11 +6,11 @@
 //!
 //! * **Кодирование** — bincode+serde: все сериализуемые типы плоские, derive закрывает
 //!   весь инвентарь §2; компактный детерминированный бинарник без схемы.
-//! * **Файлы** — `<игра>/saves/save0.kdr`, `save1.kdr`, `quicksave.kdr`: имена слотов
-//!   наследуют строки оригинала (`save0`/`save1`/`os_quicksave` из таблицы `sub_465200`),
-//!   каталог `saves` (`0x477610`) живёт рядом с корнем игры; расширение `.kdr` отделяет
-//!   порт от оригинала. ≙ отступление R-2 проекта: один файл на слот вместо пары
-//!   `<слот>`+`levels.dat`.
+//! * **Файлы** — `<игра>/saves/save0.kdr`…`save7.kdr`, `quicksave.kdr`: имена слотов
+//!   наследуют строки оригинала (`save0`…`save7` из заполнителя списка `sub_47DEA0`,
+//!   `os_quicksave` из тракта F5/F9 `sub_465200`), каталог `saves` (`0x477610`) живёт
+//!   рядом с корнем игры; расширение `.kdr` отделяет порт от оригинала. ≙ отступление
+//!   R-2 проекта: один файл на слот вместо пары `<слот>`+`levels.dat`.
 //! * **Гейт** — magic `KDRSAVE` + `format_version`; несовпадение версии —
 //!   [`SaveError::WrongVersion`], ≙ строка `Wrong save version` (`sub_427870`).
 //! * **Порядок полей** [`SaveData`] = порядок кусков `sub_50EC10` (§1.1 проекта) —
@@ -344,25 +344,47 @@ impl std::fmt::Display for SaveError {
 
 impl std::error::Error for SaveError {}
 
-/// Слоты сейва — строки оригинала из таблицы `sub_465200`: `save0`, `save1`,
-/// `os_quicksave` (2 слота + быстрый; F5/F9).
+/// Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар
+/// виджетов, `sub_47DEA0` заполняет их файлами `save0`…`save7` (glob `save*.sav` в
+/// `Saves`; пустые строки `save0`/`save1` показывает прочерками `------------------`,
+/// пустые `save2`+ — пустым текстом). Быстрый слот `os_quicksave` в списке НЕ живёт:
+/// glob его не подбирает, до него добирают только F5/F9 (`sub_465200`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveSlot {
     /// `save0`.
     Zero,
     /// `save1`.
     One,
-    /// `os_quicksave` — быстрый слот F5/F9.
+    /// `save2`.
+    Two,
+    /// `save3`.
+    Three,
+    /// `save4`.
+    Four,
+    /// `save5`.
+    Five,
+    /// `save6`.
+    Six,
+    /// `save7`.
+    Seven,
+    /// `os_quicksave` — быстрый слот F5/F9, мимо списка панели.
     Quick,
 }
 
 impl SaveSlot {
-    /// Имя слота, как его пишет таблица оригинала — что покажет панель волне 3.
+    /// Имя слота, как его пишет оригинал (`sub_47DEA0`: `"save" + номер`), — что
+    /// покажет панель и что принимает `-load`.
     #[must_use]
     pub fn original_name(self) -> &'static str {
         match self {
             SaveSlot::Zero => "save0",
             SaveSlot::One => "save1",
+            SaveSlot::Two => "save2",
+            SaveSlot::Three => "save3",
+            SaveSlot::Four => "save4",
+            SaveSlot::Five => "save5",
+            SaveSlot::Six => "save6",
+            SaveSlot::Seven => "save7",
             SaveSlot::Quick => "os_quicksave",
         }
     }
@@ -375,6 +397,12 @@ impl SaveSlot {
         match self {
             SaveSlot::Zero => "save0.kdr",
             SaveSlot::One => "save1.kdr",
+            SaveSlot::Two => "save2.kdr",
+            SaveSlot::Three => "save3.kdr",
+            SaveSlot::Four => "save4.kdr",
+            SaveSlot::Five => "save5.kdr",
+            SaveSlot::Six => "save6.kdr",
+            SaveSlot::Seven => "save7.kdr",
             SaveSlot::Quick => "quicksave.kdr",
         }
     }
@@ -510,20 +538,58 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     Ok(())
 }
 
-/// Все три слота в порядке панели сейвов: два сохранения, затем быстрый.
-pub const SAVE_SLOTS: [SaveSlot; 3] = [SaveSlot::Zero, SaveSlot::One, SaveSlot::Quick];
+/// Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк, как их
+/// строит `sub_47D1A0` и заполняет `sub_47DEA0`. Быстрого слота в списке НЕТ (см.
+/// [`SaveSlot`]) — панель в него не кликает, F5/F9 пишут/читают его напрямую.
+pub const SAVE_SLOTS: [SaveSlot; 8] = [
+    SaveSlot::Zero,
+    SaveSlot::One,
+    SaveSlot::Two,
+    SaveSlot::Three,
+    SaveSlot::Four,
+    SaveSlot::Five,
+    SaveSlot::Six,
+    SaveSlot::Seven,
+];
 
-/// Слот по имени — для `-load <имя>` на старте. Принимает оригинальные строки таблицы
-/// `sub_465200` (`save0`/`save1`/`os_quicksave`) и читаемое порт-имя быстрого слота
-/// (`quicksave`); всё остальное — не слот.
+/// Слот по имени — для `-load <имя>` на старте. Принимает имена слотов оригинала
+/// (`save0`…`save7`, `os_quicksave`) и читаемое порт-имя быстрого слота (`quicksave`);
+/// всё остальное — не слот.
 #[must_use]
 pub fn slot_by_name(name: &str) -> Option<SaveSlot> {
-    match name {
-        "save0" => Some(SaveSlot::Zero),
-        "save1" => Some(SaveSlot::One),
-        "os_quicksave" | "quicksave" => Some(SaveSlot::Quick),
-        _ => None,
+    let quick = matches!(name, "os_quicksave" | "quicksave");
+    let regular = name
+        .strip_prefix("save")
+        .and_then(|index| index.parse::<usize>().ok())
+        .map(|index| match index {
+            0 => Some(SaveSlot::Zero),
+            1 => Some(SaveSlot::One),
+            2 => Some(SaveSlot::Two),
+            3 => Some(SaveSlot::Three),
+            4 => Some(SaveSlot::Four),
+            5 => Some(SaveSlot::Five),
+            6 => Some(SaveSlot::Six),
+            7 => Some(SaveSlot::Seven),
+            _ => None,
+        })
+        .unwrap_or(None);
+    if quick {
+        return Some(SaveSlot::Quick);
     }
+    regular
+}
+
+/// Внятный отказ для `-load <имя>` с незнакомым именем слота (диагностический экран
+/// вместо паники): называет введённое и перечисляет, что принято. Диагностика
+/// [`crate::core::boot::GameRoute::diagnostic`] здесь не годится — её текст про
+/// устаревший milestone, а не про слоты.
+#[must_use]
+pub fn unknown_slot_message(name: &str) -> String {
+    let regular: Vec<&str> = SAVE_SLOTS.iter().map(|slot| slot.original_name()).collect();
+    format!(
+        "unknown save slot \"{name}\": known slots are {}, os_quicksave (or quicksave)",
+        regular.join(", ")
+    )
 }
 
 /// Одна строка списка слотов на панели сейвов (волна 3): занятость, читаемость и
@@ -544,49 +610,52 @@ pub struct SlotRow {
 }
 
 /// Строки всех слотов каталога `saves` — то, чем панель заполняется при открытии и
-/// после каждой записи. Имя карты — `LevelName` из `levels.txt`+`locale2` через уже
-/// существующий читатель, с тем же фолбэком `# имя #`, что у экрана загрузки.
+/// после каждой записи. Восемь регулярных строк, как у оригинала (`sub_47D1A0`); имя
+/// карты — `LevelName` из `levels.txt`+`locale2` через уже существующий читатель, с
+/// тем же фолбэком `# имя #`, что у экрана загрузки.
 #[must_use]
-pub fn slot_rows(base_dir: &Path, assets: &Assets) -> [SlotRow; 3] {
+pub fn slot_rows(base_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
     let levels = crate::logic::levels::LevelTable::load(assets).ok();
-    SAVE_SLOTS.map(|slot| {
-        let path = slot_path(base_dir, slot);
-        if !path.is_file() {
-            return SlotRow {
-                slot,
-                occupied: false,
-                readable: false,
-                caption: format!("{} — (пусто)", slot.original_name()),
-            };
-        }
-        match load_from_file(&path) {
-            Ok(data) => {
-                let name = levels
-                    .as_ref()
-                    .and_then(|table| table.get(&data.header.level))
-                    .map(|entry| entry.display_name.clone())
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or_else(|| data.header.level.clone());
-                SlotRow {
+    SAVE_SLOTS
+        .map(|slot| {
+            let path = slot_path(base_dir, slot);
+            if !path.is_file() {
+                return SlotRow {
+                    slot,
+                    occupied: false,
+                    readable: false,
+                    caption: format!("{} — (пусто)", slot.original_name()),
+                };
+            }
+            match load_from_file(&path) {
+                Ok(data) => {
+                    let name = levels
+                        .as_ref()
+                        .and_then(|table| table.get(&data.header.level))
+                        .map(|entry| entry.display_name.clone())
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or_else(|| data.header.level.clone());
+                    SlotRow {
+                        slot,
+                        occupied: true,
+                        readable: true,
+                        caption: format!(
+                            "{} — {} — {}",
+                            slot.original_name(),
+                            name,
+                            format_unix(data.header.unix_time)
+                        ),
+                    }
+                }
+                Err(error) => SlotRow {
                     slot,
                     occupied: true,
-                    readable: true,
-                    caption: format!(
-                        "{} — {} — {}",
-                        slot.original_name(),
-                        name,
-                        format_unix(data.header.unix_time)
-                    ),
-                }
+                    readable: false,
+                    caption: format!("{} — {error}", slot.original_name()),
+                },
             }
-            Err(error) => SlotRow {
-                slot,
-                occupied: true,
-                readable: false,
-                caption: format!("{} — {error}", slot.original_name()),
-            },
-        }
-    })
+        })
+        .to_vec()
 }
 
 /// Дата записи в подписи строки: `YYYY-MM-DD HH:MM` по UTC. Календарь Х. Х. Патерсона
