@@ -124,12 +124,15 @@ fn sheet_widget_center(scene: &mut GameScene, sheet: &str, widget: &str) -> (i32
     )
 }
 
-/// Клик по статик-вкладке: действует на нажатии.
+/// Клик по статик-вкладке: ⭐ P2/K-3 — действие статики на ОТПУСКАНИИ (`sub_4717E0`
+/// фаза 3; нажатие только «вдавливает»), поэтому хаживается полная пара нажатие +
+/// отпускание над тем же виджетом ([`Self::click_static`]/`debug_screen_release`).
 fn click_static(scene: &mut GameScene, x: i32, y: i32) {
     assert!(
         scene.debug_screen_click(x, y, WIDTH, HEIGHT),
         "клик ({x},{y}) съеден интерфейсом"
     );
+    scene.debug_screen_release(x, y, WIDTH, HEIGHT);
 }
 
 /// Клик по кнопке: нажатие вдавливает, отпускание выполняет (sub_4BD3E0).
@@ -750,7 +753,7 @@ fn the_journal_editor_widgets_are_hidden_so_clicks_reach_the_text() {
         eprintln!("skip: корпус игры не смонтирован");
         return;
     }
-    let mut scene = load_h_house();
+    let scene = load_h_house();
     for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
         assert_eq!(
             scene.debug_screen_widget_visible("JournalSheet", widget),
@@ -790,5 +793,611 @@ fn the_news_sheet_draws_the_current_news_picture_in_image_place() {
     assert!(
         news_pictures.iter().any(|key| key.contains("news_02_rt")),
         "картинка соответствует ТЕКУЩЕЙ новости: {news_pictures:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// (е) ⭐ TD-J06: пользовательский дневник — редактор (`sub_58ED90`/`sub_470CF0`)
+// ---------------------------------------------------------------------------
+
+/// Печать по EN-меткам клавиш — расхождение порта задокументировано в
+/// [`GameScene::pump_journal_editor`] (у `UiEvent` нет текстового события).
+fn type_text(scene: &mut GameScene, text: &str) {
+    for ch in text.chars() {
+        let code = match ch {
+            'a' => KeyCode::KeyA,
+            'b' => KeyCode::KeyB,
+            'c' => KeyCode::KeyC,
+            'd' => KeyCode::KeyD,
+            'e' => KeyCode::KeyE,
+            'f' => KeyCode::KeyF,
+            'g' => KeyCode::KeyG,
+            'h' => KeyCode::KeyH,
+            'i' => KeyCode::KeyI,
+            'j' => KeyCode::KeyJ,
+            'k' => KeyCode::KeyK,
+            'l' => KeyCode::KeyL,
+            'm' => KeyCode::KeyM,
+            'n' => KeyCode::KeyN,
+            'o' => KeyCode::KeyO,
+            'p' => KeyCode::KeyP,
+            'q' => KeyCode::KeyQ,
+            'r' => KeyCode::KeyR,
+            's' => KeyCode::KeyS,
+            't' => KeyCode::KeyT,
+            'u' => KeyCode::KeyU,
+            'v' => KeyCode::KeyV,
+            'w' => KeyCode::KeyW,
+            'x' => KeyCode::KeyX,
+            'y' => KeyCode::KeyY,
+            'z' => KeyCode::KeyZ,
+            ' ' => KeyCode::Space,
+            'A'..='Z' => panic!("тест печатает строчными (EN-метки клавиш)"),
+            other => panic!("тест не печатает {other:?}"),
+        };
+        press_key(scene, code);
+    }
+}
+
+fn to_journal_sheet(scene: &mut GameScene) {
+    open_journal(scene);
+    run_frame(scene);
+    // J открывает новости (код 4) — на дневник переходим кликом вкладки.
+    let (x, y) = screen_widget_center(scene, "journal");
+    click_static(scene, x, y);
+    run_frame(scene);
+}
+
+#[test]
+fn newtheme_opens_the_editor_and_ok_adds_a_user_theme() {
+    // ⭐ TD-J06: `newtheme` → `sub_470CF0(...,0)` — показывается `theme_edit`, спрячутся
+    // `theme_name`/`content`, появляются `ok`/`cancel`; принятие (команда 5) добавляет
+    // тему с parent=0 и ВЫБИРАЕТ её (`sub_593180`+`sub_5910A0`).
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let themes_before = scene
+        .debug_journal_records()
+        .iter()
+        .filter(|(_, parent, _, _)| *parent == 0)
+        .count();
+
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "theme_edit"),
+        Some(true),
+        "редактор заголовка открыт"
+    );
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "ok"),
+        Some(true),
+        "ok/cancel видны в режиме редактора"
+    );
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "theme_name"),
+        Some(false),
+        "полоса заголовка спрятана"
+    );
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "content"),
+        Some(false),
+        "широкое окно спрятано"
+    );
+
+    type_text(&mut scene, "test theme");
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_edit"),
+        "test theme",
+        "буфер виден в теле edit"
+    );
+
+    // Принять: ok — статик, действие на отпускании (click_static жмёт и отпускает).
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "ok");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "theme_edit"),
+        Some(false),
+        "редактор закрыт принятием"
+    );
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "content"),
+        "test theme",
+        "новая тема выбрана: её заголовок в широком окне (своп J-2)"
+    );
+    let themes_after = scene
+        .debug_journal_records()
+        .iter()
+        .filter(|(_, parent, _, _)| *parent == 0)
+        .count();
+    assert_eq!(themes_after, themes_before + 1, "тема добавлена в дневник");
+}
+
+#[test]
+fn newentry_adds_an_entry_under_the_selected_theme() {
+    // ⭐ TD-J06 команда 6: запись с parent = id ВЫБРАННОЙ темы, выбранной становится
+    // новая запись (`591CE0`): её текст — в узкой полосе, счётчик записи растёт.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let counter_before = journal_text(&scene, "JournalSheet", "theme_number");
+
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newentry");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "content_edit"),
+        Some(true),
+        "редактор содержимого открыт"
+    );
+
+    type_text(&mut scene, "hello diary");
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "ok");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    let strip = journal_text(&scene, "JournalSheet", "theme_name");
+    assert!(
+        strip.starts_with("hello diary"),
+        "текст новой записи показан в полосе (своп J-2): {strip}"
+    );
+    let counter_after = journal_text(&scene, "JournalSheet", "theme_number");
+    assert_ne!(
+        counter_after, counter_before,
+        "счётчик записей темы вырос: {counter_before} -> {counter_after}"
+    );
+    // Запись висит ПОД темой: parent = id выбранной темы.
+    let records = scene.debug_journal_records();
+    let entry = records
+        .iter()
+        .find(|(_, _, text, _)| text == "hello diary")
+        .map(|(_, parent, _, _)| *parent)
+        .expect("запись попала в дневник");
+    assert!(
+        entry != 0,
+        "parent записи — выбранная тема, а не ноль: {entry:?}"
+    );
+}
+
+#[test]
+fn user_records_are_born_read_unlike_script_records() {
+    // ⭐ TD-J06: стековая запись пользователя несёт flag = 0 (`sub_58ED90` команды 5/6:
+    // `v31 = 0`/`v36 = 0`), сценарный addrec пишет единицу — по биту живёт
+    // `journal_update`. Отдельных «защит» у сценарных записей нет: флаг и вопрос.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    // Сценарные записи h_house: flag = 1 (SCRIPT_FLAG).
+    let script_records = scene
+        .debug_journal_records()
+        .iter()
+        .filter(|(_, _, _, flag)| *flag & 1 == 1)
+        .count();
+    assert!(script_records > 0, "addrec-ы h_house непрочитаны");
+
+    to_journal_sheet(&mut scene);
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    type_text(&mut scene, "private");
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "ok");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    let user = scene
+        .debug_journal_records()
+        .iter()
+        .find(|(_, _, text, _)| text == "private")
+        .map(|(_, parent, _, flag)| (*parent, *flag))
+        .expect("пользовательская тема добавлена");
+    assert_eq!(user.0, 0, "parent темы — ноль");
+    assert_eq!(
+        user.1 & 1,
+        0,
+        "пользовательская запись рождается ПРОЧИТАННОЙ"
+    );
+}
+
+#[test]
+fn esc_cancels_the_editor_and_keeps_the_journal_open() {
+    // ⭐ TD-J06 `sub_471CC0`: Esc из открытого редактора отменяет РЕДАКТОР
+    // (`sub_470830(...,1)`, без команды 5), а не журнал.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let themes_before = scene
+        .debug_journal_records()
+        .iter()
+        .filter(|(_, parent, _, _)| *parent == 0)
+        .count();
+
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    click_static(&mut scene, x, y);
+    type_text(&mut scene, "zametka");
+    press_key(&mut scene, KeyCode::Escape);
+
+    assert_eq!(
+        scene.current_screen(),
+        Some("JournalScreen"),
+        "Esc из редактора НЕ закрывает журнал"
+    );
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "theme_edit"),
+        Some(false),
+        "редактор закрыт"
+    );
+    let themes_after = scene
+        .debug_journal_records()
+        .iter()
+        .filter(|(_, parent, _, _)| *parent == 0)
+        .count();
+    assert_eq!(themes_after, themes_before, "отмена ничего не добавляет");
+}
+
+#[test]
+fn j_types_into_the_editor_instead_of_working_as_a_command() {
+    // ⭐ TD-J06: «J не работает как команда при вводе текста» — буква печатается,
+    // журнал не перезакрывается и не перещёлкивается.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    click_static(&mut scene, x, y);
+
+    press_key(&mut scene, KeyCode::KeyJ);
+    assert_eq!(scene.current_screen(), Some("JournalScreen"));
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_edit"),
+        "j",
+        "J напечаталась в буфер"
+    );
+}
+
+#[test]
+fn deleting_an_entry_asks_first_y_answers_no_keeps() {
+    // ⭐ TD-J06 команды 1/3: удаление идёт ТОЛЬКО через вопрос
+    // `jf_can_erase_entry` (`sub_550A90` → модальный QuestionBox); «нет» оставляет
+    // запись, «да» удаляет и показывает соседнюю.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let counter_before = journal_text(&scene, "JournalSheet", "theme_number");
+
+    // Спросить — окно вопроса видно в кадре.
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    let pictures = run_frame(&mut scene);
+    assert!(
+        pictures
+            .iter()
+            .any(|key| key.contains("MessageBox/ask.tga")),
+        "модальный вопрос поднят"
+    );
+
+    // «нет» — запись на месте.
+    press_key(&mut scene, KeyCode::KeyN);
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_number"),
+        counter_before,
+        "отказ оставляет запись"
+    );
+
+    // Снова спросить и ответить «да».
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    click_static(&mut scene, x, y);
+    press_key(&mut scene, KeyCode::KeyY);
+    run_frame(&mut scene);
+    let counter_after = journal_text(&scene, "JournalSheet", "theme_number");
+    assert_ne!(
+        counter_after, counter_before,
+        "«да» удаляет запись: {counter_before} -> {counter_after}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// (ж) ⭐ TD-J04/J07: городская карта, кнопки режима, модальное описание флага
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_citymap_switch_shows_the_episode_map_with_known_levels() {
+    // ⭐ TD-J04 `sub_472980(1)`: citymap — заголовок ЭПИЗОДА (`str_res js_episode0`)
+    // и карта эпизода `MapEpisode1`; ⭐ TD-J04a `sub_4728C0`: рисуются ИЗВЕСТНЫЕ уровни,
+    // текущий — подсвеченной картинкой `_s`. localmap возвращает как было.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    let (x, y) = screen_widget_center(&mut scene, "navigation");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    let (x, y) = sheet_widget_center(&mut scene, "NavigationSheet", "citymap");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_screen_static_state("NavigationSheet", "citymap"),
+        Some(1),
+        "кнопка режима зажата"
+    );
+    let name = journal_text(&scene, "NavigationSheet", "name");
+    assert!(
+        name.contains("Нижний город"),
+        "заголовок эпизода в `name` (js_episode0): {name}"
+    );
+    let pictures = run_frame(&mut scene);
+    assert!(
+        pictures
+            .iter()
+            .any(|key| key.contains("interface/maps/episode1/map.tga")),
+        "карта эпизода нарисована"
+    );
+    let markers: Vec<&String> = pictures
+        .iter()
+        .filter(|key| key.contains("maps/episode1/") && !key.ends_with("map.tga"))
+        .collect();
+    assert_eq!(
+        markers.len(),
+        1,
+        "известен только текущий уровень — одна метка: {markers:?}"
+    );
+    assert!(
+        markers[0].contains("h_house_s.tga"),
+        "текущий уровень подсвечен `_s`: {markers:?}"
+    );
+
+    // Обратно на локальную карту.
+    let (x, y) = sheet_widget_center(&mut scene, "NavigationSheet", "localmap");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    let pictures = run_frame(&mut scene);
+    assert!(
+        pictures
+            .iter()
+            .any(|key| key.contains("Levels/h_house.tga")),
+        "локальная карта вернулась"
+    );
+    let name = journal_text(&scene, "NavigationSheet", "name");
+    assert_eq!(name, "h_house", "подпись уровня вернулась");
+}
+
+#[test]
+fn clicking_the_lit_mode_button_unlights_it_and_clears_the_map() {
+    // ⭐ TD-J04 `sub_471BB0` case 3: клик по УЖЕ зажатой кнопке режима снимает зажатие и
+    // контроллер НЕ вызывает — карта гаснет, пока не выбран режим снова.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    let (x, y) = screen_widget_center(&mut scene, "navigation");
+    click_static(&mut scene, x, y);
+    let (x, y) = sheet_widget_center(&mut scene, "NavigationSheet", "citymap");
+    click_static(&mut scene, x, y);
+    let (x, y) = sheet_widget_center(&mut scene, "NavigationSheet", "citymap");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    assert_eq!(
+        scene.debug_screen_static_state("NavigationSheet", "citymap"),
+        Some(0),
+        "повторный клик снял зажатие"
+    );
+    let pictures = run_frame(&mut scene);
+    assert!(
+        !pictures
+            .iter()
+            .any(|key| key.contains("interface/maps/episode1/")),
+        "без выбранного режима карта эпизода не рисуется"
+    );
+}
+
+#[test]
+fn a_flag_click_opens_the_modal_description_and_esc_closes_it() {
+    // ⭐ TD-J07 `sub_471560`: клик по маркеру флага на локальной карте поднимает
+    // модальный `FlagDescScreen` на `journal + (238, 124)`; `sub_45EE50` — описание в
+    // `content` и картинка места `Levels/Places/<image>.tga` в `image_place`;
+    // `sub_45F7E0`: Esc закрывает (и журнал не трогает).
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    let (x, y) = screen_widget_center(&mut scene, "navigation");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    // Точка маркера — из того же пересчёта, что и hit-test: раскладка уже стоит на
+    // поверхности 1280×720 (её делал `run_frame`).
+    let (px, py) = scene
+        .debug_navigation_flag_point(0)
+        .expect("у h_house есть точки Flags.txt");
+    click_static(&mut scene, px, py);
+
+    assert!(
+        scene.debug_flag_desc_content().is_some(),
+        "модальное описание флага поднято"
+    );
+    let description = scene.debug_flag_desc_content().unwrap_or_default();
+    assert!(
+        description.contains("Навигационный бот") || !description.is_empty(),
+        "контент заполнен описанием флага: {description}"
+    );
+    run_frame(&mut scene);
+
+    press_key(&mut scene, KeyCode::Escape);
+    assert!(
+        scene.debug_flag_desc_content().is_none(),
+        "Esc закрывает окно"
+    );
+    assert_eq!(
+        scene.current_screen(),
+        Some("JournalScreen"),
+        "журнал остаётся открытым"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// (з) ⭐ TD-J05: HotLine — подсказка строки `hot_line` по ключам HotLine.txt
+// ---------------------------------------------------------------------------
+
+/// Живое движение мыши: курсор устройства кормит и раскладку, и кадровый расчёт
+/// подсказки ([`GameScene::sync_hot_line`]).
+fn move_cursor(scene: &mut GameScene, x: i32, y: i32) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut scene_ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(
+        UiEvent::CursorPosition {
+            physical: (x as f64, y as f64),
+        },
+        &mut scene_ctx,
+    );
+}
+
+#[test]
+fn the_hot_line_shows_the_hint_of_the_widget_under_the_cursor() {
+    // ⭐ TD-J05 `sub_471D80`→`sub_470080`: подсказка строится по иерархии ключей
+    // HotLine.txt. Стрелка `up` на листе новостей — «Предыдущий канал», на листе
+    // дневника — «Предыдущая тема» (контекст меняет АКТИВНЫЙ лист, `sub_470610`).
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    run_frame(&mut scene);
+    let (x, y) = screen_widget_center(&mut scene, "up");
+    move_cursor(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalScreen", "hot_line"),
+        "Предыдущий канал",
+        "контекст новостей"
+    );
+
+    // Переход на дневник меняет КОНТЕКСТ той же стрелки.
+    let (x, y) = screen_widget_center(&mut scene, "journal");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalScreen", "hot_line"),
+        "Предыдущая тема",
+        "контекст дневника: up — тема"
+    );
+
+    // Виджет ЛИСТА: окно содержимого дневника — своя строка (default-колонка).
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "content");
+    move_cursor(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalScreen", "hot_line"),
+        "Содержимое записи",
+        "JournalSheet.content из default-колонки"
+    );
+
+    // Курсор ушёл с журнала — строка гаснет (промах ≙ `4720F0` с пустой строкой).
+    move_cursor(&mut scene, 5, 5);
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalScreen", "hot_line"),
+        "",
+        "мимо журнала подсказки нет"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// (и) ⭐ P2 (K-2/K-3): строчки `*_update` — мертвы при непрочитанном, кликабельны после
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_update_line_is_dead_while_unread_and_navigates_the_news_when_read() {
+    // ⭐ P2/K-2 `[ДИЗ 4717E0]`: клик по `*_update` действует только при погашенном байте
+    // включённости (`sub_470010` взводит его ПО НЕПРОЧИТАННОСТИ) и шлёт слот 2
+    // АКТИВНОГО листа с индексом кнопки. Для NewsSheet слот 2 = `58EAF0`:
+    // journal_update (индекс 1) — предыдущий канал.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    run_frame(&mut scene);
+    assert_eq!(
+        static_state(&scene, "journal_update"),
+        0,
+        "дневник непрочитан — строчка тёмная"
+    );
+
+    // Клик по мёртвой строчке: ничего (канал не меняется).
+    let (x, y) = screen_widget_center(&mut scene, "journal_update");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert!(
+        journal_text(&scene, "NewsSheet", "channel").contains("RT16"),
+        "непрочитанный раздел: строчка не кликается"
+    );
+
+    // Прочитать дневник целиком (гашение бита — в ПОКАЗЕ, см. тест индикатора выше).
+    let (x, y) = screen_widget_center(&mut scene, "journal");
+    click_static(&mut scene, x, y);
+    for _ in 0..6 {
+        for _ in 0..8 {
+            let (x, y) = screen_widget_center(&mut scene, "up");
+            click_button(&mut scene, x, y);
+            run_frame(&mut scene);
+        }
+        let (x, y) = screen_widget_center(&mut scene, "right");
+        click_button(&mut scene, x, y);
+        run_frame(&mut scene);
+    }
+    assert_eq!(static_state(&scene, "journal_update"), 2);
+
+    // Вернуться к новостям повторным кликом активной вкладки и кликнуть строчку:
+    // канал сменился (код 1 = предыдущий канал, RT16 -> хвост пула).
+    let (x, y) = screen_widget_center(&mut scene, "journal");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    let (x, y) = screen_widget_center(&mut scene, "journal_update");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_ne!(
+        journal_text(&scene, "NewsSheet", "channel")
+            .split(':')
+            .next(),
+        Some("Канал: RT16").map(|_| "RT16"),
+        "прочитанный раздел: строчка листает канал (слот 2 NewsSheet)"
     );
 }

@@ -1395,6 +1395,42 @@ pub struct GameScene {
     /// Канал выводится из самой записи (`NewsInfo::channel`); up/down (`58EAF0` коды 0/1)
     /// циклично меняют канал, left/right (2/3) — запись внутри канала.
     news_cursor: usize,
+    /// ⭐ TD-J06: открытый редактор дневника — `sub_470CF0`: `Some(Header)` — ввод
+    /// заголовка новой темы (`theme_edit` виден), `Some(Content)` — ввод текста новой
+    /// записи (`content_edit`); `None` — обычный показ. Закрывают его `ok` (принять,
+    /// команды 5/6) и `cancel`/`Esc` (`sub_470830(...,1)`, `sub_471CC0`).
+    journal_editor: Option<JournalEditorKind>,
+    /// ⭐ TD-J06: буфер ввода — то, что оригинал читает из виджета `edit` слотом
+    /// `sub_471210(0|1)` при принятии. Держится сценой, потому что ввод приходит
+    /// клавишами (`UiEvent::Key`), а не через тело виджета.
+    journal_editor_text: String,
+    /// ⭐ TD-J06: вопрос об удалении, ждущий ответа — `sub_58ED90` команды 1/3 показывают
+    /// `jf_can_erase_theme`/`jf_can_erase_entry` (`sub_550A90` → модальный `QuestionBox`)
+    /// и удаляют ТОЛЬКО на «да». Поле несёт вопрос ВМЕСТЕ с тем, чей он: у вопроса
+    /// журнала свой насос — [`Self::pump_journal_question`] — потому что общий
+    /// [`Self::question`] живёт под оверлеем меню (`pump_ingame_menu`), а дневник
+    /// спрашивает при закрытом меню.
+    journal_question: Option<(crate::shell::question_box::QuestionBox, JournalEraseKind)>,
+    /// ⭐ TD-J07: модальное описание флага (`FlagDescScreen`, `sub_45DCF0`) — `None` пока
+    /// игрок не кликнул по маркеру карты. Пока висит, ест весь ввод (`45F7E0`).
+    flag_desc: Option<FlagDescWindow>,
+    /// ⭐ TD-J07: нажатие на `ok` модального окна — закрывает только отпускание над той же
+    /// кнопкой (`sub_45EA50`, фаза 3).
+    flag_desc_ok_pressed: bool,
+    /// ⭐ TD-J04: режим карты NavigationSheet — `sub_471BB0` кнопки `localmap`/`citymap`,
+    /// показ через `sub_472980(0|1)`. Конструктор (`sub_46F5B0`) зажигает `localmap`
+    /// (`this+124 = 1`), поэтому 0 — стартовое значение.
+    navigation_mode: usize,
+    /// ⭐ TD-J04: карта эпизода (`MapEpisode<эпизод+1>` — runtime-диалог `sub_471FB0`),
+    /// разобранная в виджеты для рисования и кликов по меткам уровней.
+    navigation_episode: Option<EpisodeMap>,
+    /// ⭐ TD-J05: последний ключ HotLine — чтобы менять текст только при изменении
+    /// (`sub_470080`'s хвост: сравнение с текущим текстом `hot_line` перед SetText).
+    hot_line_key: String,
+    /// ⭐ TD-J05: `Scripts/interface/HotLine.txt` — дерево ключей «контекст.виджет →
+    /// строка». Ключ листа = `<колонка>.<имя строки>` (колонка `default` — строка как
+    /// есть). Читается лениво, один раз, как остальные таблицы.
+    hot_line_table: Option<std::collections::BTreeMap<String, String>>,
     /// Реестр знаний игрока ≙ глобалы `0x70F5C4/C8/CC` оригинала (см.
     /// [`crate::logic::handbook`]) — то, что вкладка `database` журнала показывает.
     handbook: crate::logic::handbook::Handbook,
@@ -1455,7 +1491,10 @@ pub struct GameScene {
     /// а действие (слот 48 у хозяина) выполняет ОТПУСКАНИЕ, возвращая кнопку в `Selected`. Порт
     /// делал действие прямо на нажатии, поэтому нажатую картинку не успевал показать никто:
     /// окно реплики закрывалось в том же кадре (находка владельца 2026-08-19, находка 2).
-    armed_screen_button: Option<String>,
+    /// ⭐ P2/K-3: пара `(лист-диспетчер, виджет)` — отпускание должно знать и то, куда
+    /// диспетчировать действие (вложенный лист журнала диспетчится СВОИМ именем), и что
+    /// именно было вдавлено.
+    armed_screen_button: Option<(String, String)>,
     /// ⭐ B3 ≙ `GameScreen`'s OWN `OptionsScreen` child, the one `sub_465160` news with
     /// `operator new(0xA8)` -> `sub_47CCC0` and immediately puts into **mode 1** (`0x4651E6
     /// push 1; call 0x4807E0`). `M` (DIK `0x32`) and HUD button 8 both open it (`sub_56B350`), and
@@ -3209,6 +3248,9 @@ pub fn set_widget_text(screen: &mut crate::logic::interface::Screen, widget: &st
     match &mut w.body {
         Body::Text(style) => style.text = value,
         Body::TextBox(tb) => tb.style.text = value,
+        // ⭐ TD-J06: буфер ввода живёт в теле `edit`/`multiedit` (`sub_471210` читает его
+        // слотом 168 при принятии) — сеттер обязан уметь и его.
+        Body::Edit(edit) | Body::MultiEdit(edit) => edit.style.text = value,
         _ => {}
     }
 }
@@ -3989,6 +4031,12 @@ struct DatabaseCard {
 /// в `sub_46E790` (конструктор NavigationSheet).
 const NAVIGATION_FLAG_TABLE: &str = "Flags";
 
+/// ⭐ TD-J05: таблица подсказок журнала ≙ `scripts/interface/HotLine.txt` (строка
+/// `0x6869C8`, читается конструктором формы журнала). Колонки после `name` — КЛЮЧИ
+/// контекстов (`news`, `database`, `database.outfit`, …, `default`), строки — имена
+/// виджетов или точечные суффиксы (`NewsSheet.channel`); текст ячейки — подсказка.
+const HOT_LINE_TABLE: &str = "HotLine";
+
 /// ⭐ KDR-118: одна строка [`NAVIGATION_FLAG_TABLE`] — точка на карте уровня.
 #[derive(Debug, Clone)]
 struct NavigationFlagRow {
@@ -4000,6 +4048,12 @@ struct NavigationFlagRow {
     pub x: i32,
     /// `y` там же.
     pub y: i32,
+    /// ⭐ TD-J07: `description` — текст `FlagDescScreen` (`sub_46E790` кладёт её в `Flag+17`,
+    /// `sub_471560` передаёт в `sub_45DCF0` → `sub_45EE50` показывает в `content`).
+    pub description: String,
+    /// ⭐ TD-J07: `image` — базовое имя картинки места `Levels/Places/<image>.tga`
+    /// (тот же `sub_46E790`: `+23`, картинка центрируется в `image_place`).
+    pub image: String,
 }
 
 /// Точка, отобранная для ТЕКУЩЕГО уровня, — то, что рисует кадр.
@@ -4011,6 +4065,96 @@ struct NavigationFlag {
     pub x: i32,
     /// `y` относительно верхнего края.
     pub y: i32,
+    /// ⭐ TD-J07: описание флага для `FlagDescScreen` (см. [`NavigationFlagRow`]).
+    pub description: String,
+    /// ⭐ TD-J07: картинка места `Levels/Places/<image>.tga` для того же окна.
+    pub image: String,
+}
+
+/// ⭐ TD-J06: какой из двух `edit`-виджетов JournalSheet открыт — аргумент `sub_470CF0`
+/// (0 = заголовок темы, 1 = содержимое записи). Назван словами, чтобы код читался:
+/// `JournalEditorKind::Header` ≙ `sub_470CF0(node, 0, …)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JournalEditorKind {
+    /// `newtheme` → команда 5: заголовок новой темы (`theme_edit`).
+    Header,
+    /// `newentry` → команда 6: текст новой записи под выбранной темой (`content_edit`).
+    Content,
+}
+
+/// ⭐ TD-J06: чьё удаление сейчас спрашивают — команды 1/3 `sub_58ED90` с их текстами
+/// вопросов `str_res.txt` (`jf_can_erase_theme` — «Удаление темы приведет к удалению всех
+/// записей темы…», `jf_can_erase_entry` — «После удаления запись нельзя будет
+/// восстановить!»).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JournalEraseKind {
+    /// Команда 1 (`deltheme`): унести тему вместе с записями (`Diary::remove`).
+    Theme,
+    /// Команда 3 (`delentry`): убрать одну запись.
+    Entry,
+}
+
+/// ⭐ TD-J07: поднятый `FlagDescScreen` — контент и картинка флага (`sub_45EE50`), позиция
+/// относительно журнала (`sub_471560`: `journal + (238, 124)`). Пока висит, ест весь ввод
+/// (`45F7E0`); колесо над окном съедается — «прокрутка текстбокса» в порту не рисуется
+/// нигде (KNOWN_DIVERGENCES).
+struct FlagDescWindow {
+    /// Лист `FlagDescScreen.txt`, разобранный на окно (ok/content/image_place).
+    screen: crate::logic::interface::Screen,
+    /// Сдвиг листа в устройственных координатах ≙ `(journal.left + 238, journal.top + 124)`.
+    offset: (i32, i32),
+    /// Картинка места `Levels/Places/<image>.tga` — рисуется поверх `image_place`
+    /// натуральным размером по центру ([`UiBuilder::picture_centered`] ≙ `sub_45EE50`).
+    image: Option<String>,
+}
+
+/// ⭐ TD-J04: карта эпизода — runtime-диалог `MapEpisode<эпизод+1>` (`sub_471FB0`):
+/// фон `map.tga` и по статик-метке на каждый уровень эпизода с картинками `_n`/`_s`
+/// (текущий уровень подсвечивается `_s` — `sub_4728C0`).
+struct EpisodeMap {
+    /// Фон ≙ виджет `background` таблицы: картинка и регион.
+    background: String,
+    background_region: crate::logic::interface::Region,
+    /// Метки уровней: имя виджета ≙ sys_name уровня (`h_house`, `china_town`, …).
+    markers: Vec<(String, crate::logic::interface::Region, String, String)>,
+}
+
+impl EpisodeMap {
+    /// Разобрать `MapEpisode<N>.txt` (N = эпизод + 1, `sprintf "%s%d"` у `sub_471FB0`).
+    /// Нечитаемая таблица — `None`: городская карта молча не показывается, как в оригинале
+    /// без файла (`sub_45C8F0` бросает, и форму убивает — порт тише, но живее).
+    fn load(assets: &crate::shell::Assets, episode: i32) -> Option<EpisodeMap> {
+        let path = assets.screen_file(&format!("MapEpisode{}", episode + 1));
+        let bytes = std::fs::read(path).ok()?;
+        let screen = crate::logic::interface::Screen::parse("MapEpisode.txt", &bytes).ok()?;
+        let background = screen.widget("background")?;
+        let background_region = background.region.clone();
+        let background_image = background.image.clone().unwrap_or_default();
+        let markers = screen
+            .widgets
+            .iter()
+            .filter(|widget| widget.name != "background")
+            .map(|widget| {
+                (
+                    widget.name.clone(),
+                    widget.region.clone(),
+                    widget.image.clone().unwrap_or_default(),
+                    // `_s`-картинка — state 1 статики (`static_image1`), подсветка текущего.
+                    match &widget.body {
+                        crate::logic::interface::Body::Static(art) => {
+                            art.images.get(1).cloned().unwrap_or_default()
+                        }
+                        _ => String::new(),
+                    },
+                )
+            })
+            .collect();
+        Some(EpisodeMap {
+            background: background_image,
+            background_region,
+            markers,
+        })
+    }
 }
 
 /// M8/B3-3: `TradeScreen`'s five `guns`/`ammo`/`equip`/`gren`/`armor` widgets --
@@ -5703,6 +5847,19 @@ impl GameScene {
             journal_theme: 0,
             journal_entry: 0,
             news_cursor: 0,
+            // ⭐ TD-J06: дневник открывается в режиме показа — редактор прячет конструктор
+            // (`sub_46F210`), и никто его не открывает сам.
+            journal_editor: None,
+            journal_editor_text: String::new(),
+            journal_question: None,
+            // ⭐ TD-J07: описания флагов не показаны; ⭐ TD-J04: карта — localmap (`sub_46F5B0`
+            // зажигает `localmap`, `this+124 = 1`), городская карта не разобрана.
+            flag_desc: None,
+            flag_desc_ok_pressed: false,
+            navigation_mode: 0,
+            navigation_episode: None,
+            hot_line_key: String::new(),
+            hot_line_table: None,
             armed_screen_button: None,
             inventory_slot_table: None,
             held_item: None,
@@ -11152,6 +11309,38 @@ impl GameScene {
             set_widget_text(screen, "theme_number", journal_line.2);
             set_widget_text(screen, "entry_number", journal_line.1);
             set_widget_text(screen, "content", journal_line.0);
+            // ⭐ TD-J06 (`sub_470CF0`/`sub_470830`): видимость пар «показ ↔ ввод».
+            // Режим показа: `theme_edit`/`content_edit`/`ok`/`cancel` спрятаны конструктором
+            // (`sub_46F210`, K-1) — это то, что тест J1 меряет через
+            // `debug_screen_widget_visible`. Режим ввода: показывается ОДИН edit (Header →
+            // `theme_edit`, Content → `content_edit`), оба показ-виджета спрятаны, `ok`/
+            // `cancel` видны; буфер кладётся в тело edit'а, где его читает `sub_471210`.
+            let editor = self.journal_editor;
+            let buffer = self.journal_editor_text.clone();
+            for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
+                let visible = match (editor, widget) {
+                    (Some(JournalEditorKind::Header), "theme_edit")
+                    | (Some(JournalEditorKind::Content), "content_edit")
+                    | (Some(_), "ok" | "cancel") => true,
+                    _ => false,
+                };
+                if let Some(w) = screen.widget_mut(widget) {
+                    w.visible = visible;
+                }
+            }
+            if let Some(kind) = editor {
+                let edit_widget = match kind {
+                    JournalEditorKind::Header => "theme_edit",
+                    JournalEditorKind::Content => "content_edit",
+                };
+                set_widget_text(screen, edit_widget, buffer);
+                // Показ-виджеты в режиме ввода спрятаны целиком (`sub_470CF0`).
+                for widget in ["theme_name", "content"] {
+                    if let Some(w) = screen.widget_mut(widget) {
+                        w.visible = false;
+                    }
+                }
+            }
         }
 
         // ⭐ TD-J03: лист новостей — заголовок канала и текст текущей записи
@@ -11261,12 +11450,54 @@ impl GameScene {
                         ),
                         x: row.x,
                         y: row.y,
+                        description: row.description.clone(),
+                        image: row.image.clone(),
                     })
                     .collect()
             })
             .unwrap_or_default();
+        // ⭐ TD-J04 (`sub_472980`, ветки 0/1): localmap — имя и карта ТЕКУЩЕГО уровня;
+        // citymap — заголовок ЭПИЗОДА (`sub_470F80`: ключ `str_res` `js_episode<N>` по
+        // эпизоду кампании) и альтернативная карта. После клика по активной кнопке режима
+        // (`usize::MAX`) имя гаснет — так и в байтах: ветка «снять зажатие» контроллер
+        // не вызывает.
+        let navigation_name: String = match self.navigation_mode {
+            0 => self.level_name.clone(),
+            1 => crate::logic::pol::runtime::peek(|runtime| {
+                let episode = runtime.registry().episode();
+                Some(self.strings.get(&format!("js_episode{episode}")).to_owned())
+            })
+            .flatten()
+            .unwrap_or_default(),
+            _ => String::new(),
+        };
         if let Some(screen) = self.in_game_screens.get_mut("NavigationSheet") {
-            set_widget_text(screen, "name", self.level_name.clone());
+            set_widget_text(screen, "name", navigation_name);
+        }
+        // ⭐ TD-J04: карта эпизода лениво — runtime-диалог `MapEpisode<N>` (`sub_471FB0`
+        // строит его по `sprintf "MapEpisode%d"`), N = эпизод + 1.
+        if self.navigation_episode.is_none() {
+            let episode = crate::logic::pol::runtime::peek(|runtime| runtime.registry().episode());
+            if let Some(episode) = episode {
+                let loaded = EpisodeMap::load(&self.assets, episode);
+                let pictures: Vec<String> = loaded
+                    .as_ref()
+                    .map(|map| {
+                        let mut pictures = vec![map.background.clone()];
+                        for (.., normal, highlighted) in &map.markers {
+                            pictures.push(normal.clone());
+                            pictures.push(highlighted.clone());
+                        }
+                        pictures
+                    })
+                    .unwrap_or_default();
+                self.navigation_episode = loaded;
+                for picture in &pictures {
+                    if !picture.is_empty() {
+                        self.ensure_picture(picture);
+                    }
+                }
+            }
         }
         // Картинки догружаются лениво, как баннер database выше: без этого
         // `picture_centered` молча рисовал бы пустоту.
@@ -11325,6 +11556,10 @@ impl GameScene {
             set_widget_text(screen, "right", values.join("\n"));
             set_widget_text(screen, "section", String::new());
         }
+
+        // ⭐ TD-J05: подсказка `hot_line` — последний шаг кадрового наполнения журнала
+        // (читает курсор и активный лист, см. [`Self::sync_hot_line`]).
+        self.sync_hot_line();
     }
 
     /// M8/B3-1: memoizes [`Self::inventory_slot_table`] — read once, kept for the rest of the
@@ -12073,7 +12308,12 @@ impl GameScene {
                         // localmap) — картинка `Levels/<уровень>.tga` центрируется в
                         // `level_map` (тоже `widget` без картинок), точки Flags.txt —
                         // маркеры `Flags/<цвет>_n.tga` в координатах картинки [ДАН].
-                        if self.screen_page == 2 {
+                        // ⭐ TD-J04: ветка citymap — карта эпизода `MapEpisode<N>`: фон
+                        // `map.tga` в `level_map`, ниже — метки ИЗВЕСТНЫХ уровней
+                        // (`sub_4728C0` показывает знакомые), текущий подсвечен картинкой
+                        // `_s` (второе состояние статики). После клика по активной кнопке
+                        // режима (`usize::MAX`) карта не рисуется вовсе.
+                        if self.screen_page == 2 && self.navigation_mode == 0 {
                             let map = self.navigation_map.clone();
                             let flags = self.navigation_flags.clone();
                             if let (Some(map), Some(widget)) = (map, sheet.widget("level_map")) {
@@ -12092,6 +12332,43 @@ impl GameScene {
                                     builder.picture_centered(
                                         &flag.picture,
                                         [center_x, center_y, center_x, center_y],
+                                        clip,
+                                    );
+                                }
+                            }
+                        }
+                        if self.screen_page == 2 && self.navigation_mode == 1 {
+                            let (map_left, map_top) = sheet.origin();
+                            if let Some(episode_map) = &self.navigation_episode {
+                                // Фон встаёт по СОБСТВЕННОМУ региону таблицы
+                                // (`background` = 2,117,447,427 — он и есть область карты),
+                                // а не по `level_map`: у runtime-диалога эпизода своей
+                                // геометрии больше нет.
+                                let (bl, bt, br, bb) = episode_map.background_region.bounds();
+                                let bg_rect =
+                                    [bl + map_left, bt + map_top, br + map_left, bb + map_top];
+                                builder.picture_centered(&episode_map.background, bg_rect, clip);
+                                for (level, region, normal, highlighted) in &episode_map.markers {
+                                    // Известные уровни — `visited_levels` (`sub_52C870`
+                                    // наполняет на входе); незнакомые не рисуются.
+                                    if !self.visited_levels.iter().any(|visited| visited == level) {
+                                        continue;
+                                    }
+                                    // Текущий уровень — `_s`-картинка (`sub_4728C0`:
+                                    // подсветка текущей метки).
+                                    let picture =
+                                        if *level == self.level_name && !highlighted.is_empty() {
+                                            highlighted
+                                        } else {
+                                            normal
+                                        };
+                                    if picture.is_empty() {
+                                        continue;
+                                    }
+                                    let (ml, mt, mr, mb) = region.bounds();
+                                    builder.picture_centered(
+                                        picture,
+                                        [ml + map_left, mt + map_top, mr + map_left, mb + map_top],
                                         clip,
                                     );
                                 }
@@ -12189,6 +12466,32 @@ impl GameScene {
         }
         if let Some(question) = self.question.as_ref() {
             question.render_ui(&mut builder, clip);
+        }
+        // ⭐ TD-J06: вопрос удаления дневника — над журналом (меню при этом закрыто).
+        if let Some((question, _)) = self.journal_question.as_ref() {
+            question.render_ui(&mut builder, clip);
+        }
+        // ⭐ TD-J07: модальное описание флага — `sub_45DCF0` ставит его НАД журналом
+        // (`journal + (238, 124)`); картинка места центрируется в `image_place`
+        // (`sub_45EE50` ≙ [`UiBuilder::picture_centered`]).
+        if let Some(window) = self.flag_desc.as_ref() {
+            builder.screen_at(&window.screen, window.offset.0, window.offset.1, clip);
+            if let Some(image) = &window.image {
+                if let Some(widget) = window.screen.widget("image_place") {
+                    let (sheet_x, sheet_y) = window.screen.origin();
+                    let (left, top, right, bottom) = widget.region.bounds();
+                    builder.picture_centered(
+                        image,
+                        [
+                            left + sheet_x + window.offset.0,
+                            top + sheet_y + window.offset.1,
+                            right + sheet_x + window.offset.0,
+                            bottom + sheet_y + window.offset.1,
+                        ],
+                        clip,
+                    );
+                }
+            }
         }
         // ⭐ «выйти на уровень?» — тот же слой, что и вопрос меню; одновременно они висеть не могут
         // (меню съедает конец хода целиком), так что порядок между ними ни на что не влияет.
@@ -14212,13 +14515,51 @@ impl GameScene {
                     }
                 }
             }
-            // ⭐ **КНОПКА на нажатии только ВДАВЛИВАЕТСЯ** (`[ДИЗ]` `sub_4BD3E0`): её действие
-            // выполнит отпускание ([`Self::screen_release`]). Всё остальное — сетки слотов,
-            // статики-закладки — как было, на нажатии: у них своего состояния нет, и разводить их
-            // по двум событиям было бы изобретением.
+            // ⭐ TD-J07: клик по МАРКЕРУ флага на локальной карте — `sub_471560`
+            // (NavigationSheet::Flag, фаза 3): в оригинале маркеры — дочерние виджеты
+            // `level_map`, то есть лежат ПОВЕРХ него; в порту маркеры таблицей не
+            // объявлены, поэтому точка испытывается, когда hit пришёл в `level_map` (или
+            // мимо всех виджетов листа). Зона попадания — квадрат маркера 24×24
+            // (`Flags/<цвет>.tga`, [КОРПУС]) вокруг своей точки; под ним поднимается
+            // модальный `FlagDescScreen` (`sub_45DCF0`). Метки городской карты
+            // (`MapEpisode`, `sub_4728C0`) — другой класс, своего окна у них нет.
+            if name == "JournalScreen"
+                && self.screen_page == 2
+                && self.navigation_mode == 0
+                && hit.as_deref().is_none_or(|widget| widget == "level_map")
+            {
+                if let Some(index) = self.navigation_flag_under(x, y) {
+                    self.flag_desc_open(index);
+                    return true;
+                }
+                // Мимо маркера, но по `level_map`: оставить hit как есть (клик по карте —
+                // ничего).
+                if hit.as_deref() == Some("level_map") {
+                    return true;
+                }
+            }
+            // ⭐ **КНОПКА и СТАТИК на нажатии только ВДАВЛИВАЮТСЯ** (`[ДИЗ]` `sub_4BD3E0` +
+            // `sub_4717E0`/`sub_471BB0`: фаза 1 — курсорная подмена, фаза 3 — ДЕЙСТВИЕ по
+            // отпусканию, `sub_4BD5F0` — ушёл курсор, действия нет). P2/K-3 (разведдок
+            // §4): прежде статики-закладки (вкладки, под-вкладки, `ok`/`cancel`
+            // редактора, кнопки режима карты) действовали на нажатии — расхождение
+            // снято: они вдавливаются вместе с кнопками и исполняются в
+            // [`Self::screen_release`]. Нарисованное состояние статики НЕ трогаем:
+            // нажатие меняет только курсор (`sub_4BC060`), не картинку.
             if let Some(widget) = hit.as_deref() {
-                if self.screen_widget_is_button(dispatch_screen, widget) {
-                    self.armed_screen_button = Some(widget.to_owned());
+                if self.screen_widget_is_button(dispatch_screen, widget)
+                    || (matches!(
+                        dispatch_screen,
+                        "JournalScreen"
+                            | "DatabaseSheet"
+                            | "JournalSheet"
+                            | "NavigationSheet"
+                            | "NewsSheet"
+                            | "TradeScreen"
+                    ) && self.screen_widget_is_static(dispatch_screen, widget))
+                {
+                    self.armed_screen_button =
+                        Some((dispatch_screen.to_owned(), widget.to_owned()));
                     self.refresh_screen_button_states(x, y);
                     return true;
                 }
@@ -14275,26 +14616,59 @@ impl GameScene {
     }
 
     /// ⭐ **Отпускание левой кнопки над открытым экраном** ≙ ветка `a2[284] || a2[412]` в
-    /// `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`): кнопка возвращается в `Selected` и ВОТ ТУТ выполняется её
-    /// действие — но только если отпустили над той же кнопкой, которую вдавили
-    /// (`sub_4BD5F0`, `0x4BD5F0`: ушёл курсор — состояние падает в `Normal`, действия нет).
+    /// `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`:
+    /// кнопка возвращается в `Selected` и ВОТ ТУТ выполняется её действие — но только если
+    /// отпустили над той же кнопкой, которую вдавили (`sub_4BD5F0`, `0x4BD5F0`: ушёл
+    /// курсор — состояние падает в `Normal`, действия нет). ⭐ P2/K-3: статики журнала и
+    /// торговли ходят тем же путём; для вложенных листов журнал диспетчер идёт ИМЕНЕМ
+    /// ЛИСТА (`DatabaseSheet`/…), сохранённым при нажатии.
     fn screen_release(&mut self, x: i32, y: i32) {
-        let Some(armed) = self.armed_screen_button.take() else {
+        let Some((dispatch_screen, armed)) = self.armed_screen_button.take() else {
             return;
         };
         let Some(name) = self.screens.current_name() else {
             self.refresh_screen_button_states(x, y);
             return;
         };
-        let over = self
-            .in_game_screens
-            .get(name)
-            .and_then(|screen| screen.hit_test(x, y))
-            .is_some_and(|widget| widget.name == armed);
+        // Точка отпускается над тем же листом, где нажимала: для вложенного листа журнала
+        // hit-test открытого окна мимо — лист испытывается со сдвигом окна (тот же ход,
+        // что в [`Self::screen_click`]).
+        let over = if name == "JournalScreen" && dispatch_screen != "JournalScreen" {
+            let journal_origin = self
+                .in_game_screens
+                .get("JournalScreen")
+                .map(crate::logic::interface::Screen::origin);
+            let sheet_hit = journal_origin.and_then(|(journal_x, journal_y)| {
+                self.in_game_screens
+                    .get(&dispatch_screen)
+                    .and_then(|sheet| sheet.hit_test(x - journal_x, y - journal_y))
+                    .map(|widget| widget.name.clone())
+            });
+            sheet_hit.as_deref() == Some(armed.as_str())
+        } else {
+            self.in_game_screens
+                .get(name)
+                .and_then(|screen| screen.hit_test(x, y))
+                .is_some_and(|widget| widget.name == armed)
+        };
         self.refresh_screen_button_states(x, y);
         if over {
-            self.handle_screen_widget(name, &armed);
+            self.handle_screen_widget(&dispatch_screen, &armed);
         }
+    }
+
+    /// Статик ли этот виджет открытого экрана — второй кандидат на «нажатие-отпускание»
+    /// ([`Self::screen_click`]): вкладки журнала, под-вкладки базы, `ok`/`cancel`
+    /// редактора, кнопки режима карты — все они `static` в таблицах, и у оригинала их
+    /// действие стоит на фазе 3 (`sub_4717E0`, `sub_471BB0`).
+    fn screen_widget_is_static(&self, screen: &str, widget: &str) -> bool {
+        matches!(
+            self.in_game_screens
+                .get(screen)
+                .and_then(|sheet| sheet.widget(widget))
+                .map(|widget| &widget.body),
+            Some(crate::logic::interface::Body::Static(_))
+        )
     }
 
     /// ⭐ Три состояния кнопки открытого экрана по одному кадровому вопросу «где курсор»
@@ -14317,13 +14691,14 @@ impl GameScene {
         let hovered = screen.hit_test(x, y).map(|widget| widget.name.clone());
         for widget in &mut screen.widgets {
             if let Body::Button(button) = &mut widget.body {
-                button.state = if armed.as_deref() == Some(widget.name.as_str()) {
-                    ButtonState::Pushed
-                } else if hovered.as_deref() == Some(widget.name.as_str()) {
-                    ButtonState::Selected
-                } else {
-                    ButtonState::Normal
-                };
+                button.state =
+                    if armed.as_ref().map(|(_, w)| w.as_str()) == Some(widget.name.as_str()) {
+                        ButtonState::Pushed
+                    } else if hovered.as_deref() == Some(widget.name.as_str()) {
+                        ButtonState::Selected
+                    } else {
+                        ButtonState::Normal
+                    };
             }
         }
     }
@@ -14348,6 +14723,32 @@ impl GameScene {
         if screen == "DialogScreen" {
             if widget == crate::logic::say::BACK_BUTTON {
                 self.close_say_window();
+            }
+            return;
+        }
+        // ⭐ TD-J06: лист дневника — свой контракт `ok`/`cancel` (редактор), который НЕ
+        // закрывает журнал. Ветка стоит ПЕРЕД общей `ok`/`cancel`-закрывалкой ниже: имена
+        // совпадают, а семантика у JournalSheet другая (`sub_470830` команды 5/6/7).
+        if screen == "JournalSheet" {
+            match widget {
+                "newtheme" => self.journal_sheet_command(0),
+                "deltheme" => self.journal_sheet_command(1),
+                "newentry" => self.journal_sheet_command(2),
+                "delentry" => self.journal_sheet_command(3),
+                "ok" => {
+                    // ok действует только в режиме редактора (виджеты спрятаны конструктором
+                    // `sub_46F210` в режиме показа — клик по невидимому невозможен, hit_test
+                    // проверяет visible).
+                    if self.journal_editor.is_some() {
+                        match self.journal_editor {
+                            Some(JournalEditorKind::Header) => self.journal_sheet_command(5),
+                            Some(JournalEditorKind::Content) => self.journal_sheet_command(6),
+                            None => {}
+                        }
+                    }
+                }
+                "cancel" => self.journal_sheet_command(7),
+                _ => {}
             }
             return;
         }
@@ -14508,7 +14909,82 @@ impl GameScene {
                     crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(3),
                     _ => {}
                 },
+                // ⭐ P2 (K-2, разведдок §4): три строчки `*_update` кликабельны — клик шлёт
+                // слот 2 АКТИВНОГО листа с индексом кнопки 0/1/2 (`[ДИЗ 4717E0]`, вторая
+                // половина: `(*(owner+8))(owner, v5)`), НО только при погашенном флаге
+                // включённости (`*((this+164)+8*v5) == 0`): байтом живёт `sub_470010`,
+                // взводящий его ПО НЕПРОЧИТАННОСТИ — строчка «есть непрочитанное» мертва
+                // для клика, прочитав раздел, игрок получает кликабельную строчку. Порт
+                // спрашивает то же самое у нарисованного состояния: state 2 (зелёный,
+                // прочитано) — клик идёт, state 0 (тёмный) — молчит.
+                name @ ("database_update" | "journal_update" | "navigation_update") => {
+                    let index = match name {
+                        "database_update" => 0usize,
+                        "journal_update" => 1,
+                        _ => 2,
+                    };
+                    let read = self
+                        .in_game_screens
+                        .get("JournalScreen")
+                        .and_then(|screen| screen.widget(name))
+                        .is_some_and(|widget| match &widget.body {
+                            crate::logic::interface::Body::Static(art) => art.state == 2,
+                            _ => false,
+                        });
+                    if !read {
+                        return;
+                    }
+                    match journal_active_sheet(self.screen_page) {
+                        // NewsSheet: слот 2 = `58EAF0` — навигация каналами/записями.
+                        Some("NewsSheet") => match index {
+                            0 => self.news_navigate(0),
+                            1 => self.news_navigate(1),
+                            // 58EAF0 код 2: предыдущая запись (прыжок по имени — `403F70`;
+                            // порт сводит его к обходу канала, сверно с J1).
+                            _ => self.news_navigate(2),
+                        },
+                        // JournalSheet/DatabaseSheet/NavigationSheet: чья функция стоит за
+                        // «слотом 2 контроллера» их листов — вопрос того же
+                        // мультинаследования JF_*, что и K-4 (vtable 0x694F70 называет
+                        // `58ED90` — операции редактора, что для строчки «Посмотреть
+                        // последнее обновление в Дневнике» бессмысленно; ABI дочитан не до
+                        // конца) — не выдумывать: журнал отвечает только там, где контракт
+                        // прочитан.
+                        _ => {}
+                    }
+                }
                 _ => {}
+            }
+        }
+        if screen == "NavigationSheet" {
+            // ⭐ TD-J04: кнопки режима карты — `sub_471BB0`. Фаза 3 (отпускание): клик по
+            // УЖЕ зажатой кнопке только снимает её зажатие (`case 3`, ветка `flag != 0`)
+            // и НЕ переключает режим; клик по чужой гасит обе, зажимает свою и шлёт
+            // контроллеру (слот 2 = `sub_472980`) индекс 0/1. `usize::MAX` — «ни одна не
+            // зажата», состояние после клика по активной кнопке (байты +124/+132 = 0/0).
+            if let Some(mode) = ["localmap", "citymap"].iter().position(|n| *n == widget) {
+                if self.navigation_mode == mode {
+                    self.navigation_mode = usize::MAX;
+                    if let Some(button) = self
+                        .in_game_screens
+                        .get_mut("NavigationSheet")
+                        .and_then(|sheet| sheet.widget_mut(widget))
+                    {
+                        crate::logic::screens::set_static_state(button, 0);
+                    }
+                    return;
+                }
+                self.navigation_mode = mode;
+                for (index, name) in ["localmap", "citymap"].iter().enumerate() {
+                    if let Some(button) = self
+                        .in_game_screens
+                        .get_mut("NavigationSheet")
+                        .and_then(|sheet| sheet.widget_mut(name))
+                    {
+                        crate::logic::screens::set_static_state(button, usize::from(index == mode));
+                    }
+                }
+                return;
             }
         }
         if screen == "TradeScreen" {
@@ -14676,6 +15152,702 @@ impl GameScene {
             self.journal_entry =
                 ((entry_pos as isize) + entry).rem_euclid(entry_count as isize) as usize;
         }
+    }
+
+    // ───────── ⭐ TD-J06: пользовательский дневник — контроллер `sub_58ED90` ─────────
+
+    /// ≙ `sub_58ED90` (слот 2 активного листа JournalSheet): команды 0–3 — кнопки
+    /// `newtheme`/`deltheme`/`newentry`/`delentry` (`sub_4719E0` привязывает их вместе с
+    /// `ok`/`cancel`), 5/6 — принятие ввода (`sub_470830(..., 0)` шлёт их контроллеру),
+    /// 7 — отмена (`cancel`, `sub_470830(..., 1)`).
+    ///
+    /// Пустой текст НЕ отфильтровывается: в `sub_58ED90` команды 5/6 никакого гейта на
+    /// `string::empty` нет (в отличие от `add_news` у акта) — приёмка «пустой текст»
+    /// создаёт запись с пустой строкой, и это поведение оригинала.
+    fn journal_sheet_command(&mut self, code: u8) {
+        match code {
+            // 0 `newtheme`: редактор заголовка — `sub_470CF0(node, 0, "")`.
+            0 => self.journal_editor_open(JournalEditorKind::Header),
+            // 1 `deltheme`: тема выбрана? → вопрос → удалить и выбрать следующую.
+            1 => {
+                let theme_selected = crate::logic::pol::runtime::peek(|runtime| {
+                    runtime.journal().diary().themes().count() > 0
+                });
+                if theme_selected.unwrap_or(false) {
+                    self.ask_journal_erase_question("jf_can_erase_theme", JournalEraseKind::Theme);
+                }
+            }
+            // 2 `newentry`: редактор содержимого — только под выбранной темой.
+            2 => {
+                let theme_selected = crate::logic::pol::runtime::peek(|runtime| {
+                    let diary = runtime.journal().diary();
+                    let themes: Vec<_> = diary.themes().collect();
+                    themes
+                        .get(self.journal_theme.min(themes.len().saturating_sub(1)))
+                        .map(|theme| theme.id)
+                });
+                if theme_selected.flatten().is_some() {
+                    self.journal_editor_open(JournalEditorKind::Content);
+                }
+            }
+            // 3 `delentry`: запись выбрана? → вопрос → удалить и показать соседнюю.
+            3 => {
+                let entry_selected = crate::logic::pol::runtime::peek(|runtime| {
+                    let diary = runtime.journal().diary();
+                    let themes: Vec<_> = diary.themes().collect();
+                    themes
+                        .get(self.journal_theme.min(themes.len().saturating_sub(1)))
+                        .map_or(0, |theme| diary.entries_of(theme.id).count())
+                });
+                if entry_selected.unwrap_or(0) > 0 {
+                    self.ask_journal_erase_question("jf_can_erase_entry", JournalEraseKind::Entry);
+                }
+            }
+            // 5 принять заголовок: прочитать ввод, добавить тему (parent=0, flag=0),
+            // выбрать её (`sub_593180` + `sub_5910A0`).
+            5 => {
+                let text = std::mem::take(&mut self.journal_editor_text);
+                let new_id = crate::logic::pol::runtime::with(&self.assets, |runtime| {
+                    runtime.journal_add_user_theme(&text)
+                });
+                self.journal_select_theme_by_id(new_id);
+                self.journal_editor_close();
+            }
+            // 6 принять текст: добавить запись под ВЫБРАННОЙ темой (`**(this+5)`),
+            // выбрать новую запись.
+            6 => {
+                let text = std::mem::take(&mut self.journal_editor_text);
+                let theme_id = crate::logic::pol::runtime::peek(|runtime| {
+                    let diary = runtime.journal().diary();
+                    let themes: Vec<_> = diary.themes().collect();
+                    themes
+                        .get(self.journal_theme.min(themes.len().saturating_sub(1)))
+                        .map(|theme| theme.id)
+                })
+                .flatten();
+                if let Some(theme_id) = theme_id {
+                    let entry_id = crate::logic::pol::runtime::with(&self.assets, |runtime| {
+                        runtime.journal_add_user_entry(theme_id, &text)
+                    });
+                    self.journal_select_entry_by_id(entry_id);
+                }
+                self.journal_editor_close();
+            }
+            // 7 отмена (`cancel` / Esc из редактора — `sub_471CC0` → `sub_470830(..., 1)`).
+            7 => self.journal_editor_close(),
+            _ => {}
+        }
+    }
+
+    /// Открыть редактор: `sub_470CF0` прячет `theme_name`/`content`, показывает
+    /// `theme_edit`/`content_edit` (один из двух) и `ok`/`cancel`. Буфер — пустой:
+    /// оригинал зовёт с `byte_6820FC` (пустая C-строка).
+    fn journal_editor_open(&mut self, kind: JournalEditorKind) {
+        self.journal_editor = Some(kind);
+        self.journal_editor_text = String::new();
+    }
+
+    /// Закрыть редактор без принятия ≙ `sub_470830(..., 1)`: показать `theme_name`/
+    /// `content`, спрятать `theme_edit`/`content_edit`/`ok`/`cancel`. Видимость сами
+    /// восстановит кадровые ветки ниже — здесь только состояние.
+    fn journal_editor_close(&mut self) {
+        self.journal_editor = None;
+        self.journal_editor_text = String::new();
+    }
+
+    /// Редактор открыт? Какой из двух вводов.
+    fn journal_editor_kind(&self) -> Option<JournalEditorKind> {
+        self.journal_editor
+    }
+
+    /// ⭐ TD-J06: клавиатура редактора ≙ DirectInput → тело `edit`. Пока редактор открыт,
+    /// КЛАВИАТУРА идёт сюда (и «J не работает как команда при вводе текста» — буква J
+    /// просто печатается, как и всякая другая); `Esc` отменяет РЕДАКТОР, не журнал
+    /// (`sub_471CC0`: сначала `sub_470830(...,1)`, и только при закрытом редакторе —
+    /// слот 3, закрытие журнала).
+    ///
+    /// ⛔ Раскладка: у порта нет текстового события (`UiEvent` несёт только коды
+    /// клавиш), поэтому печать идёт по EN-меткам клавиш — расхождение зафиксировано в
+    /// KNOWN_DIVERGENCES (`edit` оригинала получает символы через layout-таблицу
+    /// DirectInput). Русская печать в редактор — будущее расширение `UiEvent`, не
+    /// изобретение раскладки здесь.
+    fn pump_journal_editor(&mut self, event: &UiEvent) -> Option<SceneCmd> {
+        use winit::keyboard::KeyCode;
+        let UiEvent::Key {
+            code,
+            state: UiElementState::Pressed,
+            repeat,
+        } = event
+        else {
+            // Мышь и всё остальное идут своим ходом: `ok`/`cancel` — статики листа,
+            // их трактом и принимаются.
+            return None;
+        };
+        if *repeat {
+            return Some(SceneCmd::Continue);
+        }
+        match code {
+            // DIK 0x01 — отмена редактора (`sub_471CC0` → `sub_470830(..., 1)`).
+            KeyCode::Escape => {
+                self.journal_sheet_command(7);
+                Some(SceneCmd::Redraw)
+            }
+            // DIK 0x0E — забой.
+            KeyCode::Backspace => {
+                self.journal_editor_text.pop();
+                Some(SceneCmd::Redraw)
+            }
+            // DIK 0x1C: в многострочном поле — перенос (`multiedit`), в однострочном
+            // (`edit`, `edit_length = 100`) — ничего: «принять» — только `ok`/`cancel`.
+            KeyCode::Enter if self.journal_editor == Some(JournalEditorKind::Content) => {
+                self.journal_editor_text.push('\n');
+                Some(SceneCmd::Redraw)
+            }
+            _ => {
+                if let Some(ch) = Self::edit_key_char(*code) {
+                    // `edit_length` темы = 100 (`JournalSheet.txt`); multiedit длины не
+                    // имеет. Символ сверх лимита просто не попадает в строку.
+                    let limit = match self.journal_editor {
+                        Some(JournalEditorKind::Header) => 100,
+                        _ => usize::MAX,
+                    };
+                    if self.journal_editor_text.chars().count() < limit {
+                        self.journal_editor_text.push(ch);
+                    }
+                    return Some(SceneCmd::Redraw);
+                }
+                // Незнакомая клавиша съедается: при вводе текста журнал команд не
+                // исполняет.
+                Some(SceneCmd::Continue)
+            }
+        }
+    }
+
+    /// Клавиша → символ для буфера `edit` (EN-метки; см. [`Self::pump_journal_editor`]).
+    /// `winit::keyboard::KeyCode` текстового метода не имеет — таблица рукописная.
+    fn edit_key_char(code: KeyCode) -> Option<char> {
+        use winit::keyboard::KeyCode;
+        match code {
+            KeyCode::Space => Some(' '),
+            KeyCode::Minus => Some('-'),
+            KeyCode::Equal => Some('='),
+            KeyCode::Comma => Some(','),
+            KeyCode::Period => Some('.'),
+            KeyCode::Slash => Some('/'),
+            KeyCode::Semicolon => Some(';'),
+            KeyCode::Quote => Some('\''),
+            KeyCode::Backslash => Some('\\'),
+            KeyCode::BracketLeft => Some('['),
+            KeyCode::BracketRight => Some(']'),
+            KeyCode::Digit1 => Some('1'),
+            KeyCode::Digit2 => Some('2'),
+            KeyCode::Digit3 => Some('3'),
+            KeyCode::Digit4 => Some('4'),
+            KeyCode::Digit5 => Some('5'),
+            KeyCode::Digit6 => Some('6'),
+            KeyCode::Digit7 => Some('7'),
+            KeyCode::Digit8 => Some('8'),
+            KeyCode::Digit9 => Some('9'),
+            KeyCode::Digit0 => Some('0'),
+            KeyCode::KeyA => Some('a'),
+            KeyCode::KeyB => Some('b'),
+            KeyCode::KeyC => Some('c'),
+            KeyCode::KeyD => Some('d'),
+            KeyCode::KeyE => Some('e'),
+            KeyCode::KeyF => Some('f'),
+            KeyCode::KeyG => Some('g'),
+            KeyCode::KeyH => Some('h'),
+            KeyCode::KeyI => Some('i'),
+            KeyCode::KeyJ => Some('j'),
+            KeyCode::KeyK => Some('k'),
+            KeyCode::KeyL => Some('l'),
+            KeyCode::KeyM => Some('m'),
+            KeyCode::KeyN => Some('n'),
+            KeyCode::KeyO => Some('o'),
+            KeyCode::KeyP => Some('p'),
+            KeyCode::KeyQ => Some('q'),
+            KeyCode::KeyR => Some('r'),
+            KeyCode::KeyS => Some('s'),
+            KeyCode::KeyT => Some('t'),
+            KeyCode::KeyU => Some('u'),
+            KeyCode::KeyV => Some('v'),
+            KeyCode::KeyW => Some('w'),
+            KeyCode::KeyX => Some('x'),
+            KeyCode::KeyY => Some('y'),
+            KeyCode::KeyZ => Some('z'),
+            _ => None,
+        }
+    }
+
+    /// ⭐ TD-J07: маркер флага под точкой устройства — индекс в [`Self::navigation_flags`],
+    /// `None` мимо всех. Точка (x, y) маркера живёт в системе КАРТИНКИ карты, а картинка
+    /// центрируется в `level_map` ([`Self::interface_overlay`]) — тот же пересчёт.
+    fn navigation_flag_under(&self, x: i32, y: i32) -> Option<usize> {
+        let sheet = self.in_game_screens.get("NavigationSheet")?;
+        let (sheet_x, sheet_y) = sheet.origin();
+        let (journal_x, journal_y) = self.in_game_screens.get("JournalScreen")?.origin();
+        let widget = sheet.widget("level_map")?;
+        let (left, top, right, bottom) = widget.region.bounds();
+        let rect = [
+            left + sheet_x + journal_x,
+            top + sheet_y + journal_y,
+            right + sheet_x + journal_x,
+            bottom + sheet_y + journal_y,
+        ];
+        // Левый-верхний угол ЦЕНТРИРОВАННОЙ картинки карты; пока картинка не загружена,
+        // считаем от угла виджета — клик по маркеру раньше первого кадра не ждём.
+        let (mut map_left, mut map_top) = (rect[0], rect[1]);
+        if let Some(map) = self
+            .navigation_map
+            .as_ref()
+            .and_then(|map| self.ui_resources.picture(map))
+        {
+            map_left += (rect[2] - rect[0] - map.width as i32) / 2;
+            map_top += (rect[3] - rect[1] - map.height as i32) / 2;
+        }
+        // Маркер 24×24 ([КОРПУС] Flags/*.tga) рисуется ЦЕНТРОМ в (x, y).
+        self.navigation_flags.iter().position(|flag| {
+            (x - map_left - flag.x).abs() <= 12 && (y - map_top - flag.y).abs() <= 12
+        })
+    }
+
+    /// ⭐ TD-J07: поднять модальный `FlagDescScreen` — `sub_471560` (фаза 3 по Flag) →
+    /// `sub_45DCF0`: лист позиционируется относительно журнала `+(238, 124)`,
+    /// `sub_45EE50` заполняет `content` описанием; картинка места
+    /// (`Levels/Places/<image>.tga`) ставится в `image_place` натуральным размером по
+    /// центру — центрирование делает и [`UiBuilder::picture_centered`], рисование держит
+    /// прямоугольник `image_place`. Прочность ввода (`45F7E0`) — в [`Self::pump_flag_desc`].
+    fn flag_desc_open(&mut self, flag_index: usize) {
+        let flag_owned = self
+            .navigation_flags
+            .get(flag_index)
+            .map(|flag| (flag.description.clone(), flag.image.clone()));
+        let Some((description, place_image)) = flag_owned else {
+            return;
+        };
+        let path = self.assets.screen_file("FlagDescScreen");
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("kdr interface: no FlagDescScreen.txt ({})", path.display());
+            return;
+        };
+        let Ok(mut screen) = crate::logic::interface::Screen::parse("FlagDescScreen.txt", &bytes)
+        else {
+            eprintln!("kdr interface: FlagDescScreen.txt не парсится");
+            return;
+        };
+        screen.resolve_tips(&self.strings);
+        set_widget_text(&mut screen, "content", description);
+        // Ресурсы листа (фон, ok, стрелки скролла, гарнитура `smallest`) — сразу, как у
+        // вопроса выхода: окно должно быть нарисовано целиком в первом же кадре.
+        let screen_assets = crate::level::ui::screen_assets(&screen);
+        for face in screen_assets.fonts {
+            self.ensure_font(&face);
+        }
+        for picture in screen_assets.pictures {
+            self.ensure_picture(&picture);
+        }
+        // Позиция ≙ `sub_471560`: `(*(journal+84)+16) + 238` / `+20` + 124.
+        let (journal_x, journal_y) = self
+            .in_game_screens
+            .get("JournalScreen")
+            .map(crate::logic::interface::Screen::origin)
+            .unwrap_or((0, 0));
+        let offset = (journal_x + 238, journal_y + 124);
+        let image = if place_image.is_empty() {
+            None
+        } else {
+            let picture = format!(
+                "pictures/interface/JournalScreen/Levels/Places/{}.tga",
+                place_image
+            );
+            self.ensure_picture(&picture);
+            Some(picture)
+        };
+        self.flag_desc = Some(FlagDescWindow {
+            screen,
+            offset,
+            image,
+        });
+    }
+
+    /// ⭐ TD-J07: ввод модального окна — `sub_45F7E0` (клавиши) + `sub_45EA50` (ok).
+    /// Видимый диалог принимает Esc/Enter/Space/NumEnter (DIK 01/1C/39/9C) и съедает их
+    /// флаги; `ok` закрывает по отпусканию (фаза 3); колесо передаётся текстбоксу, когда
+    /// курсор над `content` — порт колесо только съедает (скролл-смещение текстбокса
+    /// нигде не рисуется, см. KNOWN_DIVERGENCES). Всё остальное — Continue (съедено).
+    fn pump_flag_desc(&mut self, event: &UiEvent) -> Option<SceneCmd> {
+        use winit::keyboard::KeyCode;
+        match event {
+            UiEvent::Key {
+                code,
+                state: UiElementState::Pressed,
+                repeat: false,
+            } => match code {
+                KeyCode::Escape | KeyCode::Enter | KeyCode::Space | KeyCode::NumpadEnter => {
+                    self.flag_desc = None;
+                    Some(SceneCmd::Redraw)
+                }
+                _ => Some(SceneCmd::Continue),
+            },
+            UiEvent::Wheel(_) => Some(SceneCmd::Continue),
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                let Some(window) = self.flag_desc.as_ref() else {
+                    return Some(SceneCmd::Continue);
+                };
+                let Some(cursor) = self.cursor_screen else {
+                    return Some(SceneCmd::Continue);
+                };
+                let (x, y) = (cursor.0 as i32, cursor.1 as i32);
+                let hit = window
+                    .screen
+                    .hit_test(x - window.offset.0, y - window.offset.1)
+                    .map(|widget| widget.name.clone());
+                if *state == UiElementState::Pressed {
+                    // Фаза 1: вдавливание (картинку статики не меняет — как в байтах).
+                    self.flag_desc_ok_pressed = hit.as_deref() == Some("ok");
+                    return Some(SceneCmd::Redraw);
+                }
+                // Фаза 3: закрыть, если нажатие и отпускание оба по `ok` (`sub_45EA50`:
+                // `a2[20] == 3` → `this+92 = 1`).
+                if self.flag_desc_ok_pressed && hit.as_deref() == Some("ok") {
+                    self.flag_desc = None;
+                    self.flag_desc_ok_pressed = false;
+                    return Some(SceneCmd::Redraw);
+                }
+                if hit.is_none() {
+                    self.flag_desc_ok_pressed = false;
+                }
+                Some(SceneCmd::Continue)
+            }
+            _ => None,
+        }
+    }
+
+    // ───────── ⭐ TD-J05: HotLine — контекстные подсказки журнала ─────────
+
+    /// Таблица [`HOT_LINE_TABLE`] лениво: ключ `<колонка>.<строка>` → текст ячейки
+    /// (колонка `default` — строка как есть). Пустые ячейки узлов не создают — как
+    /// отсутствующие ветки дерева `sub_470080`.
+    fn ensure_hot_line(&mut self) {
+        if self.hot_line_table.is_some() {
+            return;
+        }
+        let path = self.assets.screen_file(HOT_LINE_TABLE);
+        let mut map = std::collections::BTreeMap::new();
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(table) = crate::logic::table::Table::parse("HotLine.txt", &bytes) {
+                let columns: Vec<String> = table
+                    .columns()
+                    .iter()
+                    .filter(|column| column.as_str() != "name")
+                    .cloned()
+                    .collect();
+                for row in table.rows() {
+                    let Some(name) = row.get("name") else {
+                        continue;
+                    };
+                    let name = name.trim();
+                    for column in &columns {
+                        let Some(text) = row.get(column) else {
+                            continue;
+                        };
+                        let text = text.trim();
+                        if text.is_empty() {
+                            continue;
+                        }
+                        let key = if column == "default" {
+                            name.to_owned()
+                        } else {
+                            format!("{column}.{name}")
+                        };
+                        map.insert(key, text.to_owned());
+                    }
+                }
+            }
+        } else {
+            eprintln!(
+                "kdr interface: no {} ({}), журнал остаётся без подсказок",
+                HOT_LINE_TABLE,
+                path.display()
+            );
+        }
+        self.hot_line_table = Some(map);
+    }
+
+    /// Ключи-кандидаты виджета под курсором — реконструкция `sub_471D80` (виджет/лист) +
+    /// `470610` (контекст) по НЕПУСТЫМ ячейкам шипнутой таблицы: подсказка показывается
+    /// ровно там, где данные её дают.
+    ///
+    /// * виджеты JournalScreen (вкладки, стрелки, `power`, `*_update`): `<контекст>.<имя>`
+    ///   (`news.up`, `database.up`, `journal.up`, `navigation.localmap.name`) — контекст
+    ///   меняют активный лист и режим карты (`sub_470610`);
+    /// * виджеты листа: `<ИмяЛиста>.<имя>` (`NewsSheet.channel`, `JournalSheet.ok`,
+    ///   `DatabaseSheet.outfit` — они живут в колонке `default`);
+    /// * карточка database: `<database.<юнит>>.DatabaseSheet.<имя>` — колонки
+    ///   `database.outfit/tech/forces/people`.
+    fn hot_line_candidates(&self, widget: &str, sheet: Option<&str>) -> Vec<String> {
+        let context = match journal_active_sheet(self.screen_page) {
+            Some("NewsSheet") => "news",
+            Some("DatabaseSheet") => "database",
+            Some("JournalSheet") => "journal",
+            Some("NavigationSheet") => match self.navigation_mode {
+                0 => "navigation.localmap",
+                1 => "navigation.citymap",
+                _ => "navigation",
+            },
+            _ => "",
+        };
+        let mut candidates = Vec::new();
+        if !context.is_empty() {
+            candidates.push(format!("{context}.{widget}"));
+        }
+        if let Some(sheet) = sheet {
+            // Карточка database — с активным юнитом в контексте.
+            if sheet == "DatabaseSheet" {
+                let unit = crate::logic::handbook::UNITS
+                    .get(self.database_page)
+                    .map(|unit| unit.widget)
+                    .unwrap_or("");
+                candidates.push(format!("database.{unit}.DatabaseSheet.{widget}"));
+            }
+            candidates.push(format!("{sheet}.{widget}"));
+        }
+        candidates.push(widget.to_owned());
+        candidates
+    }
+
+    /// Поиск по дереву ключей — `sub_470080`: точный ключ, затем спуск по контексту
+    /// (кандидаты уже упорядочены от частного к общему), промах — пустая строка.
+    fn hot_line_lookup(&self, candidates: &[String]) -> String {
+        let Some(table) = self.hot_line_table.as_ref() else {
+            return String::new();
+        };
+        for key in candidates {
+            if let Some(text) = table.get(key) {
+                return text.clone();
+            }
+        }
+        String::new()
+    }
+
+    /// Кадровый расчёт подсказки — место [`sub_471D80`] (порт считает его раз в кадр из
+    /// [`Self::sync_in_game_screens`], оригинал — на движении мыши по форме). Текст
+    /// меняется ТОЛЬКО при смене ключа (`sub_470080`'s хвост), промах гасит строку.
+    fn sync_hot_line(&mut self) {
+        self.ensure_hot_line();
+        let mut text = String::new();
+        if self.screens.current_name() == Some("JournalScreen")
+            && self.flag_desc.is_none()
+            && self.journal_question.is_none()
+        {
+            if let Some((x, y)) = self.cursor_screen {
+                let (x, y) = (x as i32, y as i32);
+                if let Some(journal) = self.in_game_screens.get("JournalScreen") {
+                    let frame_hit = journal.hit_test(x, y).map(|widget| widget.name.clone());
+                    // Виджет окна журнала — контекст активного листа + имя (`sub_471D80`).
+                    // Мимо виджетов окна — активный лист: его виджеты испытываются со
+                    // сдвигом окна, как в [`Self::screen_click`].
+                    let (widget, sheet) = if let Some(name) = frame_hit {
+                        (Some(name), None)
+                    } else {
+                        let (journal_x, journal_y) = journal.origin();
+                        let sheet = journal_active_sheet(self.screen_page)
+                            .and_then(|sheet| self.in_game_screens.get(sheet));
+                        match sheet {
+                            Some(sheet) => (
+                                sheet
+                                    .hit_test(x - journal_x, y - journal_y)
+                                    .map(|widget| widget.name.clone()),
+                                Some(sheet.name.as_str()),
+                            ),
+                            None => (None, None),
+                        }
+                    };
+                    if let Some(widget) = widget {
+                        let candidates = self.hot_line_candidates(&widget, sheet);
+                        text = self.hot_line_lookup(&candidates);
+                    }
+                }
+            }
+        }
+        if self.hot_line_key != text {
+            self.hot_line_key = text.clone();
+            if let Some(screen) = self.in_game_screens.get_mut("JournalScreen") {
+                set_widget_text(screen, "hot_line", text);
+            }
+        }
+    }
+
+    /// Выбрать тему по id (команда 5: `sub_5910A0` — тема и её первая запись).
+    fn journal_select_theme_by_id(&mut self, id: i32) {
+        let found = crate::logic::pol::runtime::peek(|runtime| {
+            runtime
+                .journal()
+                .diary()
+                .themes()
+                .position(|theme| theme.id == id)
+        })
+        .flatten();
+        if let Some(index) = found {
+            self.journal_theme = index;
+            self.journal_entry = 0;
+        }
+    }
+
+    /// Выбрать запись по id внутри текущей темы (команда 6).
+    fn journal_select_entry_by_id(&mut self, id: i32) {
+        let found = crate::logic::pol::runtime::peek(|runtime| {
+            let diary = runtime.journal().diary();
+            let themes: Vec<_> = diary.themes().collect();
+            let theme = themes.get(self.journal_theme.min(themes.len().saturating_sub(1)))?;
+            diary.entries_of(theme.id).position(|entry| entry.id == id)
+        })
+        .flatten();
+        if let Some(index) = found {
+            self.journal_entry = index;
+        }
+    }
+
+    /// «да» вопроса удаления: команда 1 — унести тему (`Diary::remove` уносит и записи),
+    /// выбрать следующую тему (по индексу, снятому ДО удаления — `58CCC0`); команда 3 —
+    /// унести запись, выбрать соседнюю.
+    fn journal_erase_confirm(&mut self, kind: JournalEraseKind) {
+        match kind {
+            JournalEraseKind::Theme => {
+                let plan = crate::logic::pol::runtime::peek(|runtime| {
+                    let diary = runtime.journal().diary();
+                    let themes: Vec<_> = diary.themes().collect();
+                    let index = self.journal_theme.min(themes.len().saturating_sub(1));
+                    themes
+                        .get(index)
+                        .map(|theme| (theme.id, index + 1 < themes.len(), index, themes.len()))
+                })
+                .flatten();
+                if let Some((id, has_next, index, _count)) = plan {
+                    crate::logic::pol::runtime::with(&self.assets, |runtime| {
+                        runtime.journal_remove(id);
+                    });
+                    // Следующая тема = та же позиция, если она ещё есть (`58CCC0` — сосед
+                    // ДО удаления); на последней — предыдущая, как ведёт себя clamp ниже.
+                    self.journal_theme = if has_next {
+                        index
+                    } else {
+                        index.saturating_sub(1)
+                    };
+                    self.journal_entry = 0;
+                }
+            }
+            JournalEraseKind::Entry => {
+                let plan = crate::logic::pol::runtime::peek(|runtime| {
+                    let diary = runtime.journal().diary();
+                    let themes: Vec<_> = diary.themes().collect();
+                    let theme =
+                        themes.get(self.journal_theme.min(themes.len().saturating_sub(1)))?;
+                    let entries: Vec<_> = diary.entries_of(theme.id).collect();
+                    let index = self.journal_entry.min(entries.len().saturating_sub(1));
+                    entries.get(index).map(|entry| (entry.id, index))
+                })
+                .flatten();
+                if let Some((id, index)) = plan {
+                    crate::logic::pol::runtime::with(&self.assets, |runtime| {
+                        runtime.journal_remove(id);
+                    });
+                    // Соседняя запись: та же позиция (сдвинулась на место удалённой),
+                    // на конце — предыдущая.
+                    let count = crate::logic::pol::runtime::peek(|runtime| {
+                        let diary = runtime.journal().diary();
+                        let themes: Vec<_> = diary.themes().collect();
+                        themes
+                            .get(self.journal_theme)
+                            .map_or(0, |theme| diary.entries_of(theme.id).count())
+                    })
+                    .unwrap_or(0);
+                    self.journal_entry = if index < count {
+                        index
+                    } else {
+                        count.saturating_sub(1)
+                    };
+                }
+            }
+        }
+    }
+
+    /// Поднять модальный вопрос удаления — `sub_550A90` ≙ [`QuestionBox::open`] поверх
+    /// журнала. Текст — из `str_res.txt` по ключу; нет ни ключа, ни таблицы — вопроса
+    /// нет, удаление не начинается (звонящий `QuestionBox`'s own contract). Ресурсы
+    /// коробки (шрифт, кнопки, фон) прогреваются сразу — как у вопроса выхода.
+    fn ask_journal_erase_question(&mut self, key: &str, kind: JournalEraseKind) {
+        if self.journal_question.is_some() || self.question.is_some() {
+            return;
+        }
+        let (width, height) = self.frame_size;
+        let (width, height) = (width as i32, height as i32);
+        if let Some(question) = crate::shell::question_box::QuestionBox::open(
+            &self.assets,
+            &self.strings,
+            key,
+            (width, height),
+        ) {
+            let assets = question.assets();
+            for face in assets.fonts {
+                self.ensure_font(&face);
+            }
+            for picture in assets.pictures {
+                self.ensure_picture(&picture);
+            }
+            self.journal_question = Some((question, kind));
+        }
+        // Вопрос не построился — команда не исполняется: в оригинале отсутствие таблицы
+        // убивает форму раньше, чем что-то удаляется.
+    }
+
+    /// ⭐ TD-J06: насос вопроса удаления — тот же модальный слой, что у вопроса меню
+    /// ([`Self::pump_ingame_menu`]'s question arm): `Y`/`N` клавишами, мышью по кнопкам,
+    /// всё остальное съедается до ответа. Ответ читает [`Self::journal_erase_confirm`].
+    fn pump_journal_question(&mut self, event: &UiEvent) -> Option<SceneCmd> {
+        use crate::shell::question_box::Answer;
+        use skin_ui::scene::UiMouseButton;
+        let Some((question, _)) = self.journal_question.as_mut() else {
+            return None;
+        };
+        let answer = match event {
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                let Some(cursor) = self.cursor_screen else {
+                    return Some(SceneCmd::Continue);
+                };
+                let (x, y) = (cursor.0 as i32, cursor.1 as i32);
+                if *state == UiElementState::Pressed {
+                    question.on_mouse_down(x, y);
+                    return Some(SceneCmd::Redraw);
+                }
+                question.on_mouse_up(x, y)
+            }
+            UiEvent::Key { .. } => question.on_event(event),
+            // События окна пропускаются (Focus гасит зажатие кнопки), остальное съедается.
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close => return None,
+            _ => return Some(SceneCmd::Continue),
+        };
+        let Some((_, kind)) = self.journal_question.take() else {
+            return Some(SceneCmd::Redraw);
+        };
+        Some(match answer {
+            Answer::Yes => {
+                self.journal_erase_confirm(kind);
+                SceneCmd::Redraw
+            }
+            // «нет» и незавершённый ответ — запись остаётся, команда закончена
+            // (`sub_58ED90` просто не зовёт слот удаления).
+            _ => SceneCmd::Redraw,
+        })
     }
 
     // ───────── Полный журнал: вкладка database (реестр знаний) ─────────
@@ -26763,6 +27935,62 @@ impl GameScene {
         }
     }
 
+    /// ⭐ TD-J07 test/capture seam: устройство-точка центра маркера флага `index` — тот же
+    /// пересчёт, что в [`Self::navigation_flag_under`] (картинка карты центрирована в
+    /// `level_map`), чтобы тест кликал по НАРИСОВАННОМУ маркеру.
+    #[must_use]
+    pub fn debug_navigation_flag_point(&self, index: usize) -> Option<(i32, i32)> {
+        let sheet = self.in_game_screens.get("NavigationSheet")?;
+        let (sheet_x, sheet_y) = sheet.origin();
+        let (journal_x, journal_y) = self.in_game_screens.get("JournalScreen")?.origin();
+        let widget = sheet.widget("level_map")?;
+        let (left, top, right, bottom) = widget.region.bounds();
+        let rect = [
+            left + sheet_x + journal_x,
+            top + sheet_y + journal_y,
+            right + sheet_x + journal_x,
+            bottom + sheet_y + journal_y,
+        ];
+        let (mut map_left, mut map_top) = (rect[0], rect[1]);
+        if let Some(map) = self
+            .navigation_map
+            .as_ref()
+            .and_then(|map| self.ui_resources.picture(map))
+        {
+            map_left += (rect[2] - rect[0] - map.width as i32) / 2;
+            map_top += (rect[3] - rect[1] - map.height as i32) / 2;
+        }
+        let flag = self.navigation_flags.get(index)?;
+        Some((map_left + flag.x, map_top + flag.y))
+    }
+
+    /// ⭐ TD-J07 test/capture seam: поднят ли модальный `FlagDescScreen` — текст его
+    /// `content`, пока окно открыто.
+    #[must_use]
+    pub fn debug_flag_desc_content(&self) -> Option<String> {
+        let window = self.flag_desc.as_ref()?;
+        match window.screen.widget("content").map(|widget| &widget.body) {
+            Some(crate::logic::interface::Body::TextBox(box_)) => Some(box_.style.text.clone()),
+            _ => None,
+        }
+    }
+
+    /// ⭐ TD-J06 test/capture seam: дневник кампании — записи с их флагами, чтобы тест
+    /// отличил пользовательскую запись (flag = 0) от сценарной (flag = 1).
+    #[must_use]
+    pub fn debug_journal_records(&self) -> Vec<(i32, i32, String, i32)> {
+        crate::logic::pol::runtime::peek(|runtime| {
+            runtime
+                .journal()
+                .diary()
+                .records()
+                .iter()
+                .map(|record| (record.id, record.parent, record.text.clone(), record.flag))
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
     /// ⭐ KDR-118 test/capture seam: текст текстового виджета открытого экрана — зеркально
     /// [`set_widget_text`], тем же перебором тел. Нужен, чтобы тест прочёл `theme_number`
     /// журнала и `name` карты, не заводя для каждого поля свой шов.
@@ -26776,6 +28004,9 @@ impl GameScene {
         {
             Some(crate::logic::interface::Body::Text(text)) => Some(text.text.clone()),
             Some(crate::logic::interface::Body::TextBox(text)) => Some(text.style.text.clone()),
+            // ⭐ TD-J06: буфер редактора дневника живёт в телах edit/multiedit.
+            Some(crate::logic::interface::Body::Edit(text))
+            | Some(crate::logic::interface::Body::MultiEdit(text)) => Some(text.style.text.clone()),
             _ => None,
         }
     }
@@ -35459,6 +36690,10 @@ fn load_navigation_flag_rows(assets: &Assets) -> Vec<NavigationFlagRow> {
                 color,
                 x: x.trim().parse().ok()?,
                 y: y.trim().parse().ok()?,
+                // ⭐ TD-J07: колонки описания и картинки места — их читает `sub_470910`
+                // при создании Flag-виджетов (колонка 5 → `Flag+17`, колонка 4 → `+23`).
+                description: row.get("description").unwrap_or_default().trim().to_owned(),
+                image: row.get("image").unwrap_or_default().trim().to_owned(),
             })
         })
         .collect()
@@ -41891,6 +43126,28 @@ impl GpuScene for GameScene {
         // вербовки; забирает ответ кампания в своём следующем кадре.
         if self.bring_question.is_some() {
             if let Some(command) = self.pump_bring_question(&event) {
+                return command;
+            }
+        }
+        // ⭐ TD-J07: модальное описание флага поверх журнала — `sub_45DCF0` крутит свой
+        // модальный цикл и выпускает ввод только через ok/четыре клавиши. Насос стоит
+        // ВЫШЕ журнала, иначе Esc закрыл бы журнал из-под окна.
+        if self.flag_desc.is_some() {
+            if let Some(command) = self.pump_flag_desc(&event) {
+                return command;
+            }
+        }
+        // ⭐ TD-J06: вопрос удаления дневника — свой модальный слой (см.
+        // [`Self::journal_question`]), и клавиатура редактора — `sub_471CC0`: Esc
+        // отменяет РЕДАКТОР (а не журнал), «J не работает как команда при вводе текста» —
+        // буквы печатаются.
+        if self.journal_question.is_some() {
+            if let Some(command) = self.pump_journal_question(&event) {
+                return command;
+            }
+        }
+        if self.journal_editor.is_some() {
+            if let Some(command) = self.pump_journal_editor(&event) {
                 return command;
             }
         }

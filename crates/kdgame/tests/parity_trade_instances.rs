@@ -160,6 +160,9 @@ fn click_screen_static(scene: &mut GameScene, widget: &str) {
         scene.debug_screen_click(x, y, WIDTH, HEIGHT),
         "клик по {widget} ({x},{y}) съеден интерфейсом"
     );
+    // ⭐ KDR-147 J2 (P2/K-3): статики действуют на ОТПУСКАНИИ (`sub_4BD3E0` фаза 3) —
+    // вкладки торговли в том числе.
+    scene.debug_screen_release(x, y, WIDTH, HEIGHT);
 }
 
 /// Прилавок с товаром — Сам Ли: у первого посаженного торговца (`toru`) все ячейки с
