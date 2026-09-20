@@ -41977,20 +41977,12 @@ impl AiWorld for GameScene {
             // M12 (P1-11): `sub_5B6130` -- the RANGE half of it, which is all this port can answer.
             // Same number and same planar distance the four comparators gate on, so a guard that
             // stays put is one whose own cell would have won its comparator's range test anyway.
+            // KDR-131 волна D: гранатная половина гейта дочитана ([СЕГ]) — граната в руках
+            // мерит позицию дальностью БРОСКА (`dist <= max(throw-1, 1)`), а не дальностью
+            // ствола; см. `scene_ai::ai_position_suitable`.
             target_in_weapon_range: target.is_some_and(|target| {
-                self.try_body(target).is_some_and(|victim| {
-                    #[expect(
-                        clippy::cast_precision_loss,
-                        reason = "the engine's own `(float)v4` on an int range column"
-                    )]
-                    let range = ai_node::HexComparator::effective_range(Self::ai_weapon_range(
-                        placement,
-                        &self.item_tables,
-                    )) as f32;
-                    let here = [placement.position[0], placement.position[1]];
-                    let there = [victim.position[0], victim.position[1]];
-                    range >= ai_node::plane_distance(here, there)
-                })
+                self.try_body(target)
+                    .is_some_and(|victim| self.ai_position_suitable(placement, victim))
             }),
             // M9: the civilian factory's own types get civilian nodes. Before this every one of
             // them was handed a combat leaf, which saw "no weapon", went to `thinkWeaponSearch`
@@ -42000,7 +41992,9 @@ impl AiWorld for GameScene {
                 ai_table::Behaviour::RandomNpc(spread) => {
                     Some(ai_turn::CivilianBehaviour::Wanders { spread: *spread })
                 }
-                ai_table::Behaviour::Indifferent => Some(ai_turn::CivilianBehaviour::Still),
+                ai_table::Behaviour::Indifferent => {
+                    Some(ai_turn::CivilianBehaviour::Indifferent)
+                }
                 // M12 (P1-14): the five classes that used to come through as `Still`, which was a
                 // stand-in and said so. They have their own machines now
                 // (`crate::logic::ai_bot`, `ai_bus`, `ai_civil`) -- 43 placements of the shipped
@@ -42075,6 +42069,26 @@ impl AiWorld for GameScene {
             }
         }
         self.fire_between(body, target)
+    }
+
+    /// KDR-131 волна D: гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`, [HEXRAYS]):
+    ///
+    /// ```c
+    /// v79 = sub_5B77E0(me, &AssaultWeaponComparator);   // штурмовое оружие — В РУКИ (побочка)
+    /// if ( sub_5B7900(me)                                // граната есть → РУКИ НА ГРАНАТУ (побочка)
+    ///      && ( v79 == 0                                 // штурмового оружия не нашлось
+    ///           || sub_5B4310(me, target, враги) != 0 ) ) // или враги сбились в кучу
+    ///     → вызывающий бросает (`sub_5B71A0`, он же путь выстрела)
+    /// ```
+    ///
+    /// Обе половины гейта имеют побочки, поэтому шов один и меняет руки сам: на `true` граната
+    /// УЖЕ в руках — следующий [`Self::fire`] уходит в бросок ([`Self::throw_item_slot_of`]
+    /// видит руки при опущенном quick-access, т.е. у всякого ИИ-тела). На провал гейта тело
+    /// повторяет `sub_5B77E0` (оружие возвращается в руки, граната — в рюкзак) и отвечает
+    /// `false`: вызывающий падает к обычному выстрелу тем же кадром, как у оригинала.
+    /// `sub_5B7900 == 0` (гранат нет) — руки не тронуты, `false`.
+    fn arm_grenade(&mut self, body: usize, target: usize) -> bool {
+        self.ai_arm_grenade(body, target)
     }
 
     fn approach(&mut self, body: usize, target: usize) -> bool {
@@ -60920,9 +60934,160 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    // -- KDR-131 волна D: гранатная ветка thinkAttack штурмовика (`5A5B10:375-381`) ------------
+
+    /// Расстановка «куча игроков» на `h_house`: штурмовик-полицейский с гранатой в подсумке
+    /// против двух тел, переведённых словом на сторону ИГРОКА (4). Дефект `sub_5B5E50`
+    /// (любое 2/8-тело у точки запрещает бросок) делает живой бросок возможным только по
+    /// стороне 4 — а `is_enemy("police", "player")` делает их законными целями боевого
+    /// фильтра `sub_5B4950`. Дистанция 5.2 — за самозапретом 1.2×4.0 и внутри обзора.
+    fn seat_assault_grenadier(scene: &mut GameScene) -> (usize, usize, usize) {
+        let police: Vec<usize> = scene
+            .body_numbers()
+            .filter(|&n| {
+                scene.body(n).subteam == "police"
+                    && scene.body(n).health.is_some()
+                    && !scene.body(n).is_vehicle
+            })
+            .collect();
+        assert!(
+            police.len() >= 3,
+            "h_house must seat three police-subteam people, or the cluster is fiction"
+        );
+        let (assault, victim, witness) = (police[0], police[1], police[2]);
+        // Штурмовой класс, ствол в руки, граната в рюкзак; активный предмет = РУКИ
+        // (быстрый доступ ряда (~a b) сажает курсор на второе оружие кольца).
+        scene.body_mut(assault).behaviour = ai_table::Behaviour::Assault;
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(assault).inventory.slot_count())
+            .start;
+        scene.body_mut(assault).inventory.place(
+            hands,
+            carried::Carried::Weapon {
+                weapon: "amc4".to_owned(),
+                ammo: None,
+                rounds: Some(30),
+            },
+        );
+        let _ = scene.body_mut(assault).inventory.insert(
+            crate::logic::death::Group::Backpack,
+            carried::Carried::Grenade("handy_grenade".to_owned()),
+        );
+        scene.body_mut(assault).fast_access = false;
+        scene.body_mut(assault).fast_access_slot = None;
+        scene.body_mut(assault).current_mp = Some(500);
+        scene.body_mut(assault).health = Some(health::Health::full(100_000));
+        // Цели — сторона игрока: и цели боевого фильтра, и не запрет для `sub_5B5E50`.
+        // Остальных живых тел — туда же: дефект обходит ВСЕ тела 2/8 у точки, чужой
+        // прохожий из соседней комнаты запретил бы бросок.
+        let others: Vec<usize> = scene
+            .body_numbers()
+            .filter(|&n| n != assault)
+            .collect();
+        for n in others {
+            scene.entities.set_team(n, registry::TEAM_PLAYER_SQUAD);
+        }
+        scene.debug_teleport_body_beside(victim, assault);
+        scene.debug_teleport_body_beside(witness, victim);
+        // Куча в 5.2 юнитах: жертва с жертвой вплотную (внутри разлёта), метатель за
+        // самозапретом 1.2×radius; лицом к куче, чтобы обзор их видел.
+        let at = scene.body(assault).position;
+        scene.body_mut(victim).position = [at[0] + 5.2, at[1], at[2]];
+        scene.body_mut(witness).position = [at[0] + 5.7, at[1], at[2]];
+        scene.body_mut(assault).facing_degrees = 90.0;
+        (assault, victim, witness)
+    }
+
+    #[test]
+    fn an_assault_grenadier_hits_group_check_sees_the_cluster() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (assault, victim, witness) = seat_assault_grenadier(&mut scene);
+        assert_ne!(assault, witness);
+        // `sub_5B4310` в оригинале читает руки ПОСЛЕ `sub_5B7900` — гейт целиком, одной кнопкой.
+        assert!(
+            scene.ai_arm_grenade(assault, victim),
+            "двое вплотную — «граната зацепит ещё одного» обязано пропустить бросок"
+        );
+        assert!(
+            scene
+                .body(assault)
+                .inventory
+                .iter_group(crate::logic::death::Group::Hands)
+                .any(|(_, item)| matches!(item, carried::Carried::Grenade(_))),
+            "на true граната обязана остаться в руках — следующий fire это бросок"
+        );
+    }
+
+    /// Гранатная половина гейта годности позиции `sub_5B6130`: граната в руках мерит позицию
+    /// дальностью броска (`dist <= max(strength/3.3 - 1, 1)`), а не дальностью ствола.
+    #[test]
+    fn a_grenade_in_hands_measures_position_by_throw_reach() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (assault, victim, _witness) = seat_assault_grenadier(&mut scene);
+        // Граната — в руки вместо ствола: гейт обязан пойти по классу 4 (`sub_4FB390 == 4`).
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(assault).inventory.slot_count())
+            .start;
+        scene.body_mut(assault).inventory.place(
+            hands,
+            carried::Carried::Grenade("handy_grenade".to_owned()),
+        );
+        let suitable = |scene: &GameScene, distance: f32| {
+            let here = scene.body(assault).position;
+            let mut other = scene.body(victim).clone();
+            other.position = [here[0] + distance, here[1], here[2]];
+            scene.ai_position_suitable(scene.body(assault), &other)
+        };
+        // Бросок силой 42 -> `42/3.3 - 1.0 = 11.7`: изнутри позиция годна, издалека — нет.
+        assert!(suitable(&scene, 5.2), "внутри дальности броска позиция годна");
+        assert!(
+            !suitable(&scene, 30.0),
+            "за дальностью броска позиция негодна — гранатомётчик переходит ближе"
+        );
+    }
+
+    #[test]
+    fn an_assault_grenadier_throws_at_a_cluster_instead_of_shooting() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (assault, victim, _witness) = seat_assault_grenadier(&mut scene);
+        // Цепочка кадра thinkAttack: гранатная ветка (`5A5B10:375-381`) ставит гранату в руки
+        // ([`Self::ai_arm_grenade`]), и СЛЕДУЮЩИЙ fire уходит в ThrowActivity — активный
+        // предмет класса 4 идёт путём `sub_5B6E20` -> `sub_5AE600`, а не ствольным.
+        assert!(
+            scene.ai_arm_grenade(assault, victim),
+            "двое вплотную — гейт `sub_5B7900`+`sub_5B4310` обязан пропустить бросок"
+        );
+        assert!(
+            AiWorld::fire(&mut scene, assault, victim),
+            "fire with a grenade in the hands must throw"
+        );
+        assert!(
+            scene
+                .debug_active_throw()
+                .is_some_and(|(thrower, _)| thrower == assault),
+            "the grenade must be in flight -- ShootActivity must not have started instead"
+        );
+        // Доигрываем полёт: граната ушла из подсумка.
+        scene.debug_finish_throw();
+        assert!(
+            !scene
+                .body(assault)
+                .inventory
+                .iter_items()
+                .any(|(_, item)| matches!(item, carried::Carried::Grenade(_))),
+            "the thrown grenade must have left the inventory"
+        );
+        let _ = victim;
+    }
+
     /// y-координата центра гекса -- для пробы зерна в KDR-113.
-    fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {
-        scene
+    fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {        scene
             .grid
             .as_ref()
             .and_then(|grid| grid.hexes.get(hex))

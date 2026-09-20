@@ -347,6 +347,143 @@ impl GameScene {
         true
     }
 
+    /// KDR-131 волна D: `sub_5B4310(me, target, видимые враги)` — «зацепит ли граната, брошенная
+    /// в эту цель, ещё хотя бы одного врага». Тело (recon-assault-node-round2 §4, [HEXRAYS]):
+    /// предмет в РУКАХ инициатора класса 4 (`sub_4FB390 == 1` — не граната → 0), радиус —
+    /// `sub_537850` предмета (у порта [`GrenadeInfo::range`] — тот же столбец, которым живёт
+    /// [`crate::logic::explosion::Blast::from_grenade`]); для каждого врага дерева, КРОМЕ цели,
+    /// планарная дистанция до цели строго меньше радиуса → 1. Дерево заполняет `sub_5B4950` —
+    /// БОЕВОЙ фильтр целей, у порта `hostile_between` (тот же, что у `visible_targets`).
+    /// Своей команды проверка НЕ исключает — но и в причину броска она не входит: считает
+    /// только дополнительных ВРАГОВ; союзников под разлёт бережёт `sub_5B5E50`
+    /// ([`Self::throw_is_safe`], уже в шве `fire`).
+    #[must_use]
+    pub(super) fn ai_grenade_hits_group(&self, body: usize, target: usize) -> bool {
+        let Some(placement) = self.try_body(body) else {
+            return false;
+        };
+        let Some(held) = placement
+            .inventory
+            .iter_group(crate::logic::death::Group::Hands)
+            .find_map(|(_slot, item)| item.grenade(&self.item_tables))
+        else {
+            return false;
+        };
+        let radius = held.range as f32;
+        let Some(victim) = self.try_body(target) else {
+            return false;
+        };
+        let aim = [victim.position[0], victim.position[1]];
+        // Дерево `v73` думAttack — видимые враги боевого фильтра; дистанция планарная,
+        // сравнение СТРОГОЕ (`радиус > dist2D`).
+        self.visible_bodies_matching(body, |other| {
+            other != target && self.hostile_between(body, other)
+        })
+        .is_some_and(|others| {
+            others.into_iter().any(|other| {
+                self.try_body(other).is_some_and(|enemy| {
+                    let dx = enemy.position[0] - aim[0];
+                    let dy = enemy.position[1] - aim[1];
+                    radius * radius > dx * dx + dy * dy
+                })
+            })
+        })
+    }
+
+    /// KDR-131 волна D: гранатная половина гейта годности позиции `sub_5B6130(me, enemy)`
+    /// ([СЕГ], тело из кэша 19.09): активный предмет РУК (маска 5 = ствол|граната) класса 4
+    /// отвечает `dist <= max(sub_527CC0(me) - 1.0, 1.0)`, где `sub_527CC0` — дальность броска
+    /// `strength / grenade_distance_factor`. Класс 1 (ствол) ведёт половину дальности — она
+    /// и была в порту; K2/K3 (потеря урона/точность) и хвост «пустой магазин → 0» остаются
+    /// незапоротыми по спеке §3. Пустые руки (`v11 == nullptr`) → `true`.
+    #[must_use]
+    pub(super) fn ai_position_suitable(
+        &self,
+        placement: &PopulationPlacement,
+        victim: &PopulationPlacement,
+    ) -> bool {
+        use crate::logic::ai_node::{self, AssaultArmament};
+        let here = [placement.position[0], placement.position[1]];
+        let there = [victim.position[0], victim.position[1]];
+        let distance = ai_node::plane_distance(here, there);
+        // `sub_516A10(container, 5)` — активный предмет рук с маской ствол|граната; граната
+        // в руках → ветка класса 4. Пустые руки → `true` («потеря урона нечего мерить»).
+        let grenade_reach = match Self::active_item_slot_of(
+            placement,
+            carried::class::WEAPON | carried::class::GRENADE,
+        )
+        .and_then(|slot| placement.inventory.slot(slot))
+        {
+            Some(item) if item.matches_class(carried::class::GRENADE) => {
+                match Self::ai_assault_armament(placement, &self.item_tables, self.unit_inv.as_ref())
+                {
+                    AssaultArmament::Grenade { throw_distance } => {
+                        // `0x5B34F4 subss` + `0x5B3509 cmovbe` — `max(throw - 1.0, 1.0)`.
+                        Some((throw_distance - 1.0).max(1.0))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match grenade_reach {
+            Some(reach) => distance <= reach,
+            None => {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "the engine's own `(float)v4` on an int range column"
+                )]
+                let range = ai_node::HexComparator::effective_range(Self::ai_weapon_range(
+                    placement,
+                    &self.item_tables,
+                )) as f32;
+                range >= distance
+            }
+        }
+    }
+
+    /// KDR-131 волна D: гранатная ветка `thinkAttack` штурмовика — шов [`AiWorld::arm_grenade`]
+    /// (см. его доку в `scene.rs`); тело здесь, где живут остальные `ai_inv`-помощники.
+    pub(super) fn ai_arm_grenade(&mut self, body: usize, target: usize) -> bool {
+        // `v79`: `sub_5B77E0(me, &AssaultWeaponComparator)` — лучшее штурмовое оружие В РУКИ.
+        let mut inventory = match self.try_body(body) {
+            Some(placement) => placement.inventory.clone(),
+            None => return false,
+        };
+        let armed = ai_inv::equip_best(
+            &mut inventory,
+            &self.item_tables,
+            ai_inv::WeaponComparator::Assault,
+        );
+        // `sub_5B7900`: гранаты нет — гейт закрыт, руки не тронуты.
+        if !ai_inv::switch_to_grenade(&mut inventory) {
+            return false;
+        }
+        // У оригинала `sub_5B4310` вызывается ПОСЛЕ переключения рук и видит его след
+        // (`sub_516A10(inv, 2047)` читает руки) — пишем побочку обратно ДО проверки.
+        if let Some(live) = self.try_body_mut(body) {
+            live.inventory = inventory;
+        }
+        if armed && !self.ai_grenade_hits_group(body, target) {
+            // Провал гейта: хвост ветки повторяет `sub_5B77E0` — оружие в руки, граната в
+            // рюкзак, — и вызывающий падает к обычному выстрелу тем же кадром.
+            let mut inventory = match self.try_body(body) {
+                Some(placement) => placement.inventory.clone(),
+                None => return false,
+            };
+            ai_inv::equip_best(
+                &mut inventory,
+                &self.item_tables,
+                ai_inv::WeaponComparator::Assault,
+            );
+            if let Some(live) = self.try_body_mut(body) {
+                live.inventory = inventory;
+            }
+            return false;
+        }
+        true
+    }
+
     /// Читает-пишет склад тела через копию (шов для [`ai_inv`]-помощников, которые работают
     /// над `&mut Inventory`, пока сцена держит другое тело). `false`/`None` — тела нет.
     fn with_cloned_inventory<R>(

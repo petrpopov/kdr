@@ -277,7 +277,15 @@ pub enum CivilianBehaviour {
     /// Walks to points drawn in a square of `+-spread` around where it was placed --
     /// [`crate::logic::checkpoints::CirclePoints`].
     Wanders { spread: i32 },
-    /// Hands the turn straight back without moving. `indifferent` and `fixednpc`, and nothing else.
+    /// KDR-131 волна D: `IndifferentNode` (`sub_59AA50`) — паника-подготовка/ожидание/
+    /// завершение. Раз в ход тело отдаётся `PanicPlayerImp` (`sub_5AD060`), кадр держится,
+    /// пока реакция играет (`sub_5AD010`), затем ход сдаётся. Поиска оружия у класса НЕТ
+    /// (recon-contracts §7.1) — в боевую машину он не попадает никогда.
+    Indifferent,
+    /// Hands the turn straight back without moving. `fixednpc` only: `sub_59A9B0` does
+    /// literally nothing but re-arm its idle clock, and its callees include NO panic call
+    /// -- the gate below is `Indifferent`'s alone, which is the whole difference between
+    /// the two `Still` classes.
     Still,
     /// M12 (P1-14): `a_bot` / `t_bot` / `r_bot` -- [`super::ai_bot::BotNode`]. 22 placements.
     Bot { kind: BotKind },
@@ -453,6 +461,16 @@ pub trait AiWorld {
     }
     /// Fire at the target. `false` when the shot did not happen (rejected outright).
     fn fire(&mut self, body: usize, target: usize) -> bool;
+
+    /// KDR-131 волна D: гранатная ветка `thinkAttack` штурмовика (`5A5B10:375-381`). Шов меняет
+    /// РУКИ и отвечает, пора ли бросать: `true` — граната уже в руках и гейт прошёл
+    /// (`sub_5B7900` && (`sub_5B77E0(AssaultWC) == 0` || `sub_5B4310`)), бросок делает
+    /// следующий [`AiWorld::fire`] (руки с гранатой ≙ активный предмет у ИИ-тела).
+    /// `false` — гранат нет либо гейт не прошёл (руки возвращены штурмовому оружию —
+    /// побочка-хвост `sub_5B77E0` самой ветки). Только штурмовой класс спрашивает.
+    fn arm_grenade(&mut self, _body: usize, _target: usize) -> bool {
+        false
+    }
     /// Start walking toward the target. `false` when no step could be started.
     ///
     /// ⚠️ **Only `AssaultEnemyNode` does this.** `FixedEnemyNode::thinkAttack` (`sub_59CEB0`) has no
@@ -1027,6 +1045,10 @@ pub struct AiSide {
     /// at that delivery: a retaken turn may choose its firing cell again. Code 4 (the reaction
     /// shot, `sub_5C0030` -> `sub_5BFE50`) still has no writer in this port.
     repositioned: BTreeSet<usize>,
+    /// KDR-131 волна D: кому `IndifferentNode` (`sub_59AA50`) уже отдался в этом ходу.
+    /// Фаза диспетчера сбрасывается его `a2 == nullptr`-вызовом (`AiSide::begin_turn`), и
+    /// `sub_5AD060` (здесь — [`AiSide::panic_gate`] с `assign`) звучит РАЗ В ХОД, не раз в кадр.
+    indifferent_gated: BTreeSet<usize>,
     /// ⭐ KDR-113: bodies whose walk was stopped by a SIGHTING (`OpponentViewDrv`, interrupt
     /// code 5) and whose turn has not been retaken yet. Mirrors the engine's interrupt field
     /// `+9`/`+36`: it PERSISTS until the node's own `thinkAttack` consumes it -- `AiSide::tick`
@@ -1056,6 +1078,7 @@ impl AiSide {
             spent: BTreeSet::new(),
             frames: 0,
             repositioned: BTreeSet::new(),
+            indifferent_gated: BTreeSet::new(),
             new_enemy_interrupts: BTreeSet::new(),
             panic_player: PanicPlayer::new(),
         }
@@ -1169,6 +1192,9 @@ impl AiSide {
                 bot.begin_turn();
             }
         }
+        // KDR-131 волна D: тот же вызов у `IndifferentNode` (`sub_59AA50`) -- см.
+        // [`Self::indifferent_gated`].
+        self.indifferent_gated.clear();
     }
 
     /// One frame of this side -- see the module doc for the shape.
@@ -1310,9 +1336,25 @@ impl AiSide {
                     continue;
                 }
                 match civilian {
-                    // `IndifferentNode::tick` (`sub_59AA50`) and `FixedNPCNode::tick`
-                    // (`sub_59A9B0`) both just hand the turn straight back -- the latter does
-                    // literally nothing else. Neither ever walks.
+                    // `IndifferentNode` (`sub_59AA50`) — «подготовка паники»: в ПЕРВОМ кадре хода
+                    // (`phase == 0`, сбрасываемый `begin_turn`) тело отдаётся `PanicPlayerImp`
+                    // ([`Self::panic_gate`] с `assign`; KDR-35: на выдаче состояние переснимается),
+                    // байт ожидания `+12 = 1`; пока реакция играет (`sub_5AD010`), кадр держится
+                    // (`*a2 = 0`, 0.0), затем ход сдаётся (`*a2 = 1`, 1.0). `sub_5C3800`-гейт
+                    // оригинал ставит ПЕРЕД выдачей — вне боя ход сдаётся сразу. ПОИСКА ОРУЖИЯ
+                    // у класса нет вовсе (recon-contracts §7.1) — в боевые машины он не падает.
+                    CivilianBehaviour::Indifferent => {
+                        let fresh = self.indifferent_gated.insert(body);
+                        let holds = self.panic_gate(body, fresh, world);
+                        fraction_total += 1.0;
+                        if !holds {
+                            self.spent.insert(body);
+                        }
+                        continue;
+                    }
+                    // `FixedNPCNode::tick` (`sub_59A9B0`) просто отдаёт ход — в теле нет НИ
+                    // ОДНОГО panic-вызова (callees: 515C40/516550/5164E0), только перезавод
+                    // часов idle-клипа. Именно этим два класса `Still` и различаются.
                     CivilianBehaviour::Still => {
                         self.spent.insert(body);
                         fraction_total += 1.0;
@@ -2284,6 +2326,21 @@ impl AiSide {
         if !sensed.turned_onto_target && world.turn_toward(body, target) {
             return Some(Act::Turn { body, target });
         }
+        // KDR-131 волна D: гранатная ветка thinkAttack (`5A5B10:375-475`) — между доворотом
+        // и выстрелом, в порядке тела. Гейт с побочками (`sub_5B7900` ПЕРЕКЛЮЧАЕТ руки,
+        // `sub_5B77E0(AssaultWC)` ставит штурмовое оружие) живёт в шве; `true` — бросаем:
+        // следующий `fire` уходит в ThrowActivity через активный предмет. Отказ броска
+        // (`sub_5B71A0 == 0`, в т.ч. «небезопасно» `sub_5B5E50` внутри) — `*(this+12) = 3`:
+        // ход сдан (у оригинала ветка НЕ падает к выстрелу). Провал ГЕЙТА — наоборот,
+        // честное падение к выстрелу тем же кадром (`false` шва).
+        if sensed.assault && world.arm_grenade(body, target) {
+            if world.fire(body, target) {
+                return Some(Act::Fire { body, target });
+            }
+            // Отказ броска (`sub_5B71A0 == 0`) — фаза 3: ход сдан.
+            self.spent.insert(body);
+            return Some(Act::GaveUp { body });
+        }
         if sensed.aimed_at_target && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
@@ -2376,6 +2433,12 @@ impl AiSide {
             Some(CivilianBehaviour::Bus) => return self.bus_step(body, world),
             // Handled above, ahead of the mood dispatch.
             Some(CivilianBehaviour::Alarmist) => return self.alarmist_step(body, world),
+            // KDR-131 волна D: `Indifferent` свой ход сдаёт В ТИКЕ (panic-гейт `sub_59AA50`),
+            // актора он не становится; ветка — страховка на случай будущей проводки.
+            Some(CivilianBehaviour::Indifferent) => {
+                self.spent.insert(body);
+                return Some(Act::GaveUp { body });
+            }
             Some(CivilianBehaviour::Still) | None => {}
         }
 
@@ -3186,6 +3249,11 @@ mod tests {
         healed: Vec<usize>,
         /// Whether `self_heal` succeeds.
         self_heal_ok: bool,
+        /// KDR-131 волна D: every `arm_grenade` question, in order.
+        grenade_asked: Vec<usize>,
+        /// KDR-131 волна D: bodies whose `arm_grenade` answers `true` — «граната в руках,
+        /// гейт `5B7900`+`5B4310` прошёл, бросай».
+        grenade_armed: BTreeSet<usize>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -3354,6 +3422,10 @@ mod tests {
                 }
             }
             true
+        }
+        fn arm_grenade(&mut self, body: usize, _target: usize) -> bool {
+            self.grenade_asked.push(body);
+            self.grenade_armed.contains(&body)
         }
         fn approach(&mut self, body: usize, target: usize) -> bool {
             if self.refuse_approach.contains(&body) {
@@ -3756,6 +3828,74 @@ mod tests {
         );
         assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
         assert!(world.approached.is_empty());
+    }
+
+    /// KDR-131 волна D: гранатная ветка thinkAttack штурмовика (`5A5B10:375-381`) — гейт прошёл
+    /// (`sub_5B7900` && (`v79 == 0` || `sub_5B4310`)) → бросок, а не выстрел и не сближение.
+    #[test]
+    fn an_assault_grenadier_throws_when_the_gate_passes() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.sensed.entry(1).and_modify(|s| {
+            s.aimed_at_target = false; // как в живой сцене: бросок не ждёт ствольной наводки
+            s.assault = true;
+        });
+        world.grenade_armed.insert(1);
+        let mut side = AiSide::new(2);
+        side.tick(&mut world); // thinkFixed -> Attack
+        side.begin_turn();
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 5 }));
+        assert_eq!(world.grenade_asked, vec![1], "гейт спрошен ровно раз за кадр");
+        assert_eq!(world.fired, vec![(1, 5)], "бросок — это следующий fire");
+        assert!(world.approached.is_empty(), "сближения при живой гранате нет");
+    }
+
+    /// ...а провал ГЕЙТА (`v79 != 0` и граната никого второго не накрывает) — честное падение
+    /// к обычному выстрелу тем же кадром; `sub_5B77E0`-хвост вернул оружие в руки.
+    #[test]
+    fn a_failed_grenade_gate_falls_through_to_the_shot() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.sensed.entry(1).and_modify(|s| {
+            s.assault = true;
+        });
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        side.begin_turn();
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 5 }));
+        assert_eq!(world.grenade_asked, vec![1]);
+        assert_eq!(world.fired, vec![(1, 5)]);
+    }
+
+    /// Гейт прошёл, но бросок не состоялся (`sub_5B71A0 == 0`, в т.ч. «небезопасно»
+    /// `sub_5B5E50`) — `*(this+12) = 3`: ход сдан, к выстрелу/сближению ветка НЕ падает.
+    #[test]
+    fn a_refused_throw_ends_the_assault_turn() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.sensed.entry(1).and_modify(|s| {
+            s.assault = true;
+        });
+        world.grenade_armed.insert(1);
+        world.refuse_fire.insert(1);
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        side.begin_turn();
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::GaveUp { body: 1 }));
+        assert!(tick.holding == 0, "фаза 3 — тело сыграло");
+        assert!(world.approached.is_empty());
+    }
+
+    /// Фиксированный лист гранатной ветки не имеет вовсе (`sub_59CEB0` её не зовёт) —
+    /// гейту его не спрашивают.
+    #[test]
+    fn a_fixed_body_is_never_asked_for_the_grenade_gate() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        let mut side = AiSide::new(2);
+        let _ = side.tick(&mut world);
+        let _ = side.tick(&mut world);
+        assert!(world.grenade_asked.is_empty());
+        assert_eq!(world.fired.len(), 2, "стреляет как стрелял");
     }
 
     /// M12: a fixed body DOES walk -- to the cell `FixedHexComparator` picked.
