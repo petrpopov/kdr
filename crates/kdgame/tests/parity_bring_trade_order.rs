@@ -41,6 +41,17 @@ quest bring_money =
 .
 ";
 
+/// Кампания, у которой bring-задача ВЫКЛЮЧЕНА всегда: `q_started` ни разу не инкрементируется,
+/// `depends_on` не выполняется — квест не выдан, задача выключена (не решена), а кошелёк ≥ суммы.
+const SAMLEE_QUEUED_CAMPAIGN: &str = "\
+counter q_started = 0.
+quest bring_money_queued =
+\tdepends_on\t:\tq_started = 2;
+\ttask\t\t:\tbring(money1500,samlee);
+\tholder\t\t:\tsamlee;
+.
+";
+
 /// Реальный `china_town` (три торговца, среди них `samlee`) с подставленной кампанией.
 fn level(source: &str) -> Option<GameScene> {
     let base = game_dir();
@@ -201,6 +212,54 @@ fn talk_recording(scene: &mut GameScene, trader: usize, budget: usize) -> Vec<Ev
     events
 }
 
+/// ⭐ KDR-137/баг27: разговор НЕ поднимает вопрос «Вы желаете отдать предметы?» по МЁРТВОЙ
+/// bring-задаче. Заявка паркуется на позиции обхода независимо от enabled (KDR-104), но вопрос
+/// гейтится открывающим гейтом `sub_629330` (`байт 24 == 0 || dword 16 != 0 → выйти молча`)
+/// НА МОМЕНТ ВОПРОСА: квест не выдан (задача выключена) — разговора-выдачи нет, и кошелёк
+/// ≥ суммы вопроса не поднимает; окно не остаётся висеть.
+#[test]
+fn a_disabled_bring_quest_does_not_raise_the_give_question() {
+    let Some(mut scene) = level(SAMLEE_QUEUED_CAMPAIGN) else {
+        return;
+    };
+    let Some(trader) = scene
+        .bodies()
+        .find(|(_, body)| body.sys_name == "samlee")
+        .map(|(index, _)| index)
+    else {
+        panic!("china_town обязан сажать samlee");
+    };
+    let Some(walker) = nearest_walker(&scene, trader) else {
+        panic!("ходячее тело рядом с samlee обязано быть");
+    };
+    assert!(scene.debug_select(walker), "-possess-any ведёт всех");
+    assert!(
+        scene.debug_teleport_body(walker, 5010),
+        "5010 — свободный гекс двора samlee на закреплённом зерне"
+    );
+
+    // Кошелёк ≥ суммы ДО разговора: при мёртвой задаче деньгами вопрос не оправдать.
+    scene.debug_set_money(1500);
+    settle_script(&mut scene);
+
+    let talk = talk_recording(&mut scene, trader, 400);
+    settle_script(&mut scene);
+    assert_eq!(
+        quest_state("bring_money_queued"),
+        Some(QuestState::NotStarted),
+        "квест не выдан и разговором не выдаётся"
+    );
+    assert!(
+        !talk.contains(&Event::Question),
+        "выключенная bring-задача молча пропускается обходом — вопроса нет: {talk:?}"
+    );
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "окно вопроса не остаётся висеть после разговора"
+    );
+    assert_eq!(scene.debug_money(), 1500, "деньги у игрока");
+}
+
 /// ⭐ KDR-136/баг26: разговор с торговцем, несущим долг квеста, отыгрывается в порядке
 /// «вопрос „отдать?“ → ответ „да“ → реплика успеха → закрытие реплики → прилавок». Прилавок не
 /// открывается раньше вопроса и не висит ПОД репликой: у оригинала вопрос блокирует обход
@@ -312,4 +371,18 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
         "прилавок открыт на том, с кем говорили"
     );
     assert_eq!(scene.debug_money(), 0, "500 кредитов изъяты Taker'ом");
+
+    // ⭐ KDR-137/баг27, нога «сдан»: квест доведён до Completed — следующий разговор вопроса
+    // больше не поднимает (решённая задача молча пропускается обходом, `dword 16 != 0`).
+    let after = talk_recording(&mut scene, trader, 400);
+    settle_script(&mut scene);
+    assert_eq!(quest_state("bring_money"), Some(QuestState::Completed));
+    assert!(
+        !after.contains(&Event::Question),
+        "сданный квест вопроса не поднимает: {after:?}"
+    );
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "окно вопроса не остаётся висеть"
+    );
 }
