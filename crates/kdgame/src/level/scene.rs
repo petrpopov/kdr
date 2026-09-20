@@ -1029,6 +1029,12 @@ pub struct GameScene {
     /// снимает телу «отходивший» и переснимает ход (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 →
     /// фаза 1]. Запись живёт до Consumption — второй раз одно замечание ход не переснимает.
     walk_sighting_interrupts: BTreeMap<usize, usize>,
+    /// ⭐ KDR-147: открытая очередь реакционного выстрела ([`WalkReaction`]) —
+    /// «вторая половина» момента KDR-83, `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`).
+    /// Открывается там же, где гёт KDR-83 останавливает ходьбу
+    /// ([`Self::interrupt_walk_on_new_enemy`]); доигрывается кадрами насоса ходьбы
+    /// ([`Self::advance_walk_reaction`]).
+    walk_reaction: Option<WalkReaction>,
     /// ⭐ KDR-92: body numbers of hostiles the player's squad has EVER spotted since this
     /// scene was loaded — «уже видели». The original keeps the same memory as the KEYS of
     /// the visibility matrix (`sub_554EF0`): a target's row/column key is inserted once,
@@ -2042,6 +2048,31 @@ struct ActiveMovement {
     /// [`crate::logic::movement::MovingBody::hexes_traveled`].
     run_accuracy: bool,
 }
+
+/// ⭐ **KDR-147** — открытая очередь реакционного выстрела `ReactionDrv`
+/// (`sub_5BFA80`/`sub_5BFE50`), пережившая собственно ходьбу.
+///
+/// В оригинале драйвер живёт В ЦЕПОЧКЕ декораторов активности движения (бит `0x200`
+/// слова заказа, [ДИЗ `sub_5AD870`]: `operator new(0x34)` + `call 0x5BFA80`), а у порта
+/// гейт KDR-83 закрывает активность в тот же кадр, когда открывает очередь, — поэтому
+/// очередь хранится здесь и доигрывается насосом ходьбы ([`Self::advance_walk_reaction`]).
+/// Наблюдаемая последовательность та же, что у оригинала: кадры съедаются выстрелами
+/// по одному, после опустошения декоратор перестаёт есть кадры (`sub_5BFE50` → 0).
+struct WalkReaction {
+    /// Кого стреляют — владелец цепочки `sub_5BFA80` (поле `+48` оригинала).
+    walker: usize,
+    /// Номера тел, готовых стрелять, в ПОРЯДКЕ МНОЖЕСТВА (`std::set` — возрастание
+    /// номера; pop начала = `erase(begin())` в `sub_5BFE50`). Кормление —
+    /// `MarkerObserver sub_5C0100` через вопрос готовности `sub_528110`
+    /// ([`Self::may_react_at`]).
+    queue: std::collections::VecDeque<usize>,
+}
+
+/// `dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`:
+/// `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера
+/// `sub_531020` ([ДАН], золотая таблица в заметке `sub_5275C0`: сосед
+/// `pick_up_mps_per_kg = 1.0`, `snapshot_mps_factor = 2.5` подтверждены дизом).
+const REACT_PRB_FACTOR: f32 = 25.0;
 
 /// M8.3: a body turning ON THE SPOT -- the port's `RotateActivity` (vtable `0x697F50`, tick
 /// `sub_5BCBC0`).
@@ -5481,6 +5512,7 @@ impl GameScene {
             autoturn: false,
             just_stopped_movement: None,
             walk_sighting_interrupts: BTreeMap::new(),
+            walk_reaction: None,
             // ⭐ KDR-92: пусто на каждую загрузку уровня — оригинал сбрасывает память
             // «видели» ровно там же (`sub_555550` из `sub_50E610`).
             ever_seen_hostiles: std::collections::HashSet::new(),
@@ -16841,6 +16873,14 @@ impl GameScene {
     /// up wherever it actually STOPPED ([`crate::logic::movement::MovingBody::reached_hex`]), not at
     /// the route's nominal end.
     fn advance_active_movement(&mut self, dt: f32) {
+        // ⭐ KDR-147 (`ReactionDrv`, `sub_5BFE50`-тик ≙ `sub_5C0030`'s slot-1): очередь
+        // реакции ест кадры ДО всякого продвижения — в том числе ПОСЛЕ того, как гейт
+        // KDR-83 уже закрыл активность (у оригинала refusal доходит до шага лишь после
+        // опустошения очереди; здесь активность закрыта раньше, а очередь доигрывает
+        // выстрелы поверх закрытой ходьбы).
+        if self.advance_walk_reaction() {
+            return;
+        }
         let Some(active) = self.active_movement.as_mut() else {
             return;
         };
@@ -17076,10 +17116,12 @@ impl GameScene {
     /// route is dropped, and — on the player's `0x8000` bit — the message pane carries the
     /// `enemy_spotted` line (`sub_5C0FF0`'s mode-2 branch).
     ///
-    /// ⛔ The original's OTHER half of this moment — `ReactionDrv`'s reaction shot
-    /// (`sub_5BFE50` → `sub_5AE2E0(enemy, …, 0x17087, "shoot at the walker")`) — is NOT
-    /// reproduced here; the stop itself is `OpponentViewDrv`'s doing and is. The shot is a
-    /// separate AI-shoot activity and stays recorded debt, not an invention.
+    /// ⛔ → ⭐ KDR-147: the original's OTHER half of this moment — `ReactionDrv`'s reaction shot
+    /// (`sub_5BFE50` → `sub_5AE2E0(enemy, …, 0x17087, "shoot at the walker")`) — IS reproduced,
+    /// fed at this same gate: every newly seen hostile passes the readiness question
+    /// [`Self::may_react_at`] (`sub_528110`), and those who pass open the queue
+    /// ([`Self::walk_reaction`]) the walk pump then discharges one shot per frame. The stop
+    /// itself is `OpponentViewDrv`'s doing and stays as it was.
     fn interrupt_walk_on_new_enemy(&mut self) {
         let Some(active) = self.active_movement.as_ref() else {
             return;
@@ -17099,11 +17141,11 @@ impl GameScene {
         let live_position = active.body.position();
         let live_facing = active.body.facing().to_degrees();
         let known = active.known_hostiles.clone();
-        let enemy = self
-            .hostiles_in_sight_of_walk(walker, live_hex, live_position, live_facing, &known)
-            .into_iter()
-            .next();
-        let Some(enemy) = enemy else {
+        // ⭐ KDR-147: the whole set, not just its first body — every NEWLY seen hostile is a
+        // marker event (`sub_5C0100`'s own feed), and each gets its own readiness question.
+        let spotted =
+            self.hostiles_in_sight_of_walk(walker, live_hex, live_position, live_facing, &known);
+        let Some(enemy) = spotted.first().copied() else {
             if let Some(active) = self.active_movement.as_mut() {
                 active.gated_hexes = crossed;
             }
@@ -17123,7 +17165,153 @@ impl GameScene {
             // ([ДИЗ sub_570650: код 1 → sub_56C300]), а не пересборкой кадра.
             self.memorize_sighted([enemy]);
         }
+        // ⭐ KDR-147: `MarkerObserver`'s feed (`sub_5C0100`) at the same gate — every newly
+        // seen hostile runs the readiness question (`sub_528110`, [`Self::may_react_at`]);
+        // those who pass open the reaction queue, the walk pump discharges it one shot per
+        // frame ([`Self::advance_walk_reaction`]). One queue at a time: the port has one
+        // mover, so at most one move activity — and one `ReactionDrv` — can be in flight.
+        if self.walk_reaction.is_none() {
+            let ready: Vec<usize> = spotted
+                .iter()
+                .copied()
+                .filter(|&marker| self.may_react_at(walker, marker))
+                .collect();
+            if !ready.is_empty() {
+                self.walk_reaction = Some(WalkReaction {
+                    walker,
+                    queue: ready.into(),
+                });
+                let names = spotted
+                    .iter()
+                    .map(|&body| {
+                        format!(
+                            "#{body}{}",
+                            self.try_body(body).map_or("?", |p| p.sys_name.as_str())
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.tech_note(format!(
+                    "reaction queue open: walker #{walker}, ready [{names}] \
+                     (sub_5BFA80/sub_5BFE50, 0x17087)"
+                ));
+            }
+        }
         self.interrupt_walk_at_hex(walker, enemy, live_hex);
+    }
+
+    /// ⭐ **KDR-147** — вопрос готовности реактора, `sub_528110(walker, marker)` в оригинале.
+    /// Порядок вопросов — порядок тела:
+    ///
+    /// 1. враждебность (`sub_5767A0(walker, marker)`) — уже отвечена гейтом
+    ///    [`Self::hostiles_in_sight_of_walk`], повторно не спрашивается;
+    /// 2. оружие в руках (`sub_516A10(person, 1)` — ПРЕДМЕТ, не патроны;
+    ///    [`Self::body_weapon`]; у техники — своя пушка `tech_weapon`, как у ветки слота 28);
+    /// 3. [СЕГ] вне боя — тело, у которого меньше очков, чем стоит выстрел
+    ///    (`sub_537EF0` ≙ [`crate::logic::shot::mp_cost`] — подтверждён D6-волной),
+    ///    не реагирует; в бою — реагирует всегда (`sub_5C3800() == 0` в теле вопроса).
+    ///    ⚠️ Чтение на уровне Hex-Rays: точные ситчики `sub_516640`/`sub_516680` не дочитаны
+    ///    (спека §6.2.8), альтернативное чтение «дистанция против дальности»
+    ///    не воспроизведено сознательно;
+    /// 4. ролл реакции: `(реакция_маркера − реакция_ходока) / [`REACT_PRB_FACTOR`] >
+    ///    rand(0..1)` (`AIUtilsDetail::EntityReactionCalcer` ≙ пара
+    ///    [`PopulationPlacement::reaction`] + [`PopulationPlacement::reaction_bonus`];
+    ///    один бросок общего генератора на маркер — как у оригинала).
+    ///
+    /// Проигравший вопрос уходит в «уже известные» (set `+32` оригинала) и больше
+    /// никогда не прыгнет в очередь — здесь это бесплатно: замечание уже попало в
+    /// `known_hostiles`/`ever_seen_hostiles` гейта выше.
+    fn may_react_at(&mut self, walker: usize, reactor: usize) -> bool {
+        let Some(placement) = self.try_body(reactor) else {
+            return false;
+        };
+        // `sub_516A10(person, 1)` — оружие в руках; техника отвечает своей пушкой.
+        let Some((weapon, _ammo)) = Self::body_weapon(placement, &self.item_tables) else {
+            return false;
+        };
+        if !self.combat_mode {
+            let cost = shot::mp_cost(weapon, placement.fire_mode).unwrap_or(0);
+            if placement.current_mp.unwrap_or(0) < cost {
+                return false;
+            }
+        }
+        let reactor_reaction = placement.reaction.unwrap_or(0) + placement.reaction_bonus;
+        let walker_reaction = self.try_body(walker).map_or(0, |walker| {
+            walker.reaction.unwrap_or(0) + walker.reaction_bonus
+        });
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the engine's own int reaction stats entering a float comparison"
+        )]
+        let (reactor_reaction, walker_reaction) = (reactor_reaction as f32, walker_reaction as f32);
+        (reactor_reaction - walker_reaction) / REACT_PRB_FACTOR > self.rng.next_f32()
+    }
+
+    /// ⭐ **KDR-147** — один кадр очереди реакции, `sub_5BFE50` (тик `ReactionDrv`).
+    /// Возвращает `true`, когда кадр СЪЕДЕН реакцией и ходьба не продвигается.
+    ///
+    /// Порядок тела — порядок оригинала:
+    ///
+    /// * активность выстрела (`+44` оригинала ≙ [`Self::active_shot`]) ещё играет → кадр
+    ///   съеден (`return 1`); доигравшая активность гасится обычным насосом
+    ///   [`Self::advance_active_shot`];
+    /// * очередь пуста → `false`: декоратор больше не ест кадры;
+    /// * иначе pop НАЧАЛА множества (меньший номер тела); развалившееся тело
+    ///   (`sub_515C40` ≙ [`Self::is_gone`]) пропускается БЕЗ съедания кадра;
+    /// * у пропущенного-в-руках оружия нет → кадр съеден, выстрела нет
+    ///   (чтение `sub_5BFE50`: `return 1` мимо создания активности);
+    /// * иначе — выстрел В ХОДОКА существующим путём ([`Self::fire_between`] ≙
+    ///   `sub_5AE2E0(реактор, время, 0x17087, цель)` — патроны, очки, трассер, урон
+    ///   ведёт стандартная фабрика выстрела) и кадр съеден.
+    ///
+    /// Смерть ходока уничтожает очередь целиком: у оригинала драйвер живёт В цепочке
+    /// декораторов активности движения, и с телом активность гибнет вся.
+    fn advance_walk_reaction(&mut self) -> bool {
+        let Some(rx) = self.walk_reaction.as_ref() else {
+            return false;
+        };
+        let walker = rx.walker;
+        if self.active_shot.is_some() {
+            // `sub_5BFE50`: `*(this + 11)` играет → кадр съеден.
+            return true;
+        }
+        if self.is_gone(walker) {
+            // Тело ходока развалилось — активность движения (и её цепочка) уничтожена.
+            self.walk_reaction = None;
+            return false;
+        }
+        let mut rx = self.walk_reaction.take().expect("checked above");
+        while let Some(shooter) = rx.queue.pop_front() {
+            if self.is_gone(shooter) {
+                // `sub_515C40` == 0 → следующий, кадр НЕ съеден.
+                continue;
+            }
+            let armed = self
+                .try_body(shooter)
+                .is_some_and(|body| Self::body_weapon(body, &self.item_tables).is_some());
+            if armed {
+                self.fire_between(shooter, walker);
+            }
+            if rx.queue.is_empty() {
+                self.walk_reaction = None;
+            } else {
+                self.walk_reaction = Some(rx);
+            }
+            return true;
+        }
+        // Очередь опустела — `sub_5BFE50` → 0, декоратор разоружается.
+        false
+    }
+
+    /// ⭐ KDR-147 test seam: открытая очередь реакции — `(ходок, очередь в порядке
+    /// множества)`; `None`, когда реакции нет. Пустой очереди в живом поле не бывает
+    /// (она снимается в тот же кадр), поэтому пара здесь и есть «реакция не доиграла».
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_walk_reaction(&self) -> Option<(usize, Vec<usize>)> {
+        self.walk_reaction
+            .as_ref()
+            .map(|rx| (rx.walker, rx.queue.iter().copied().collect()))
     }
 
     /// ⭐ KDR-83: the question the two drivers answer — which hostiles are in sight of THIS walk,
@@ -17363,8 +17551,12 @@ impl GameScene {
         // ходока (код 5, «увидел нового врага»), и его thinkAttack переснимает ход
         // (фаза 1: цель → огневая позиция → разворот → выстрел, в том же своём ходе). Здесь
         // пишется только пара (ходок, враг); доставляет её стороне шов
-        // [`AiWorld::take_walk_interrupt`]. Реакция (код 4, выстрел по ходоку) — отдельная
-        // подсистема, в порт не входит (`sub_5C0030` -> `sub_5BFE50`; долг в доке метода).
+        // [`AiWorld::take_walk_interrupt`]. Вторая половина оригинального момента —
+        // реакционный выстрел (код 4 у узла ходока + ShootActivity `0x17087` со стороны
+        // реактора, `sub_5C0030` -> `sub_5BFE50`) — перенесена KDR-147: очередь открывается
+        // в [`Self::interrupt_walk_on_new_enemy`] и доигрывается насосом ходьбы
+        // ([`Self::advance_walk_reaction`]); delivery КОДА 4 узлу ходока остаётся долгом
+        // волны D1 (писателей кода 4 в порту нет — см. доку `Interrupt`).
         //
         // Только НЕ игровая команда: у тела игрока узла нет (`PanicPlayerImp` не управляет им),
         // а номер тела после смерти переиспользуется — устаревшее замечание могло бы достаться
