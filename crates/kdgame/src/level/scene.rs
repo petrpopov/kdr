@@ -32874,7 +32874,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// `hex N is unreachable`). `sub_4370A0` оригинала пишет в ЕДИНСТВЕННУЮ таблицу
     /// клеток уровня — у порта их две, и живая из них запечатанная. Успех поднимает
     /// [`Self::grid_overlay_dirty`] (перерисовать слой проходимости, как делает взрыв)
-    /// и пишет KDR-115-память ([`crate::logic::door_memory::record_open`]).
+    /// и перерисовку слоя проходимости ([`Self::grid_overlay_dirty`]). Память кампании
+    /// ([`crate::logic::door_memory::record_open`]) скриптовая дверь НЕ наполняет: дерево 1
+    /// `levels.dat` пишет только `sub_57A960`, чей единственный вызывающий — клик-употребление
+    /// `sub_56FE80`; иначе катсценная дверь ожила бы уже ОТКРЫТОЙ при повторном входе, до
+    /// положенного триггера (KDR-132, аудит 2026-09-10-behavior-parity §9 — дверь бара).
     fn door(&mut self, name: &str, open: bool) -> f32 {
         let key = name.to_ascii_lowercase();
         let Some(grid) = self
@@ -32894,7 +32898,6 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return 0.0;
         };
-        crate::logic::door_memory::record_open(&self.level_name, &key, open);
         self.grid_overlay_dirty = true;
         eprintln!(
             "kdr level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
@@ -52535,15 +52538,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         }
     }
 
-    /// ⭐ KDR-115: возврат на карту с отрядом (`load_arriving`, не новая игра) помнит двери:
-    /// открытая кликом и открытая скриптом восстанавливаются ОБЕИМИ половинами — состоянием
-    /// `Doors` (визуал едет к фазе 1, [`Self::door_part_pushes`] читает фазу каждый кадр)
-    /// и рёбрами `sealed_grid` (проходимость). ≙ `levels.dat` `level_objects_data`:
-    /// байт фазы каждой двери дерева 1 → `sub_524280` → `Entity::SetOpen` при входе
-    /// ([ДИЗ sub_57A810/sub_524280], idalib 2026-09-07). До KDR-115 обе половины
+    /// ⭐ KDR-115/KDR-132: возврат на карту с отрядом (`load_arriving`, не новая игра) помнит
+    /// КЛИК-открытые двери обеими половинами — состоянием `Doors` (визуал едет к фазе 1,
+    /// [`Self::door_part_pushes`] читает фазу каждый кадр) и рёбрами `sealed_grid`
+    /// (проходимость). Скриптовые `open()` память НЕ наполняют: дерево 1 `levels.dat`
+    /// пишет только `sub_57A960`, чей единственный вызывающий — клик-употребление
+    /// `sub_56FE80`; катсценные двери переигрываются триггерами заново (аудит
+    /// 2026-09-10-behavior-parity §9 → KDR-132: дверь бара не открыта при повторном входе).
+    /// ≙ `levels.dat`: байт фазы каждой двери дерева 1 → `sub_524280` → `Entity::SetOpen`
+    /// при входе ([ДИЗ sub_57A810/sub_524280], idalib 2026-09-07). До KDR-115 обе половины
     /// терялись: `Doors` пересобирался закрытым, `seal_all` запечатывал гексы заново.
     #[test]
-    fn a_map_reentered_with_a_squad_remembers_its_open_doors() {
+    fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
         let base = game_dir();
         if !base.is_dir() {
             eprintln!("skip: KDR game dir unavailable ({})", base.display());
@@ -52585,10 +52591,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         first.door(door4, true);
         assert_eq!(first.doors.get(door4).map(|door| door.open), Some(true));
 
-        // Память обеих мутаций + употребления — и ни одной чужой.
+        // Память клик-мутаций + употребления — и ни одной скриптовой (KDR-132).
         let remembered = crate::logic::door_memory::level_snapshot("h_house");
         assert_eq!(remembered.doors.get(door05), Some(&true));
-        assert_eq!(remembered.doors.get(door4), Some(&true));
+        assert_eq!(
+            remembered.doors.get(door4),
+            None,
+            "скриптовое door(name, true) дерево 1 НЕ наполняет (sub_57A960 — единственный \
+             писатель, он же клик-употребление): памяти для door4 нет"
+        );
         assert!(remembered.used.contains(door05), "клик = употребление");
         let squad = first.squad().clone();
         assert!(!squad.is_empty(), "h_house даёт отряд для возврата");
@@ -52619,9 +52630,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         assert_eq!(
             again.doors.get(door4).map(|door| door.open),
-            Some(true),
-            "скрипто-открытая дверь restored -- у порта её помнит память, а не только повтор \
-             триггеров, как у оригинала"
+            Some(false),
+            "скрипто-открытая дверь при возврате ЗАПЕРТА: дерево 1 наполняет только клик \
+             (sub_57A960 ← sub_56FE80), скриптовые open() переигрываются триггерами заново \
+             (KDR-132, аудит 2026-09-10 §9)"
         );
         assert!(
             again.doors.was_used(door05),

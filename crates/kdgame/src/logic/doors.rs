@@ -91,9 +91,9 @@ pub const LIMITS: &[&str] = &[
      five str_res lines go to the log (no HUD before M8) and events 0x30/0x31 are not played",
     "when the 'already used' set is written: the original's writer is sub_56FE80 and its single \
      caller is sub_57A960 (the CLICK open path, [ДИЗ xref 2026-09-07]) -- script and blast doors \
-     are not remembered by the original's levels.dat at all; the port's session memory \
-     (logic::door_memory) also records script-opened doors, a NAMED divergence -- see \
-     KNOWN_DIVERGENCES",
+     are not remembered by the original's levels.dat at all, and the port's session memory \
+     (logic::door_memory) matches since KDR-132: script open() no longer writes it (the earlier \
+     NAMED divergence, audit 2026-09-10 §9), blast never did",
     "the door's VISUAL half is fed but not yet drawn: KDR-97 tracks the phase (Door::phase_at, \
      sub_427EE0's linear advance) and the per-part key tracks are stored whole \
      (ObjectPlacement::anim, sampled by level::keyanim), and the scene pushes the sampled part \
