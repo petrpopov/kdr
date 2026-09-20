@@ -297,9 +297,7 @@ impl GameScene {
         // `treatment_verdict` (активная аптечка РУК) + [`crate::logic::treatment::treat`],
         // тот же путь, что у кнопки лечения, но БЕЗ `player_input_locked` — гейта игрока
         // у ИИ нет. MP-цена активации гейтится вердиктом, как у движка.
-        if self.with_cloned_inventory(body, ai_inv::switch_to_medikit)
-            != Some(true)
-        {
+        if self.with_cloned_inventory(body, ai_inv::switch_to_medikit) != Some(true) {
             return false;
         }
         let verdict = match self.treatment_verdict(body) {

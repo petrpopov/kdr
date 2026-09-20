@@ -47,6 +47,7 @@ use super::ai_civil::{AlarmistNode, AlarmistWorld};
 use super::ai_node::{
     AssaultNode, AssaultState, CivilianAct, CivilianAttacker, CivilianNode, CivilianState,
     CivilianWorld, HexComparatorKind, Inputs, LeafNode, PursuitTrigger, State,
+    AI_ALERT_RANGE_ASSAULT, AI_ALERT_RANGE_FIXED,
 };
 use super::checkpoints::CheckPoint;
 use super::movepoints::Gait;
@@ -769,7 +770,7 @@ pub trait AiWorld {
     ///
     /// Called by `thinkFixed`, `thinkLookRound` and `thinkPursuit` at the moment each prints
     /// "я увидел врага!".
-    fn alert_allies(&mut self, _body: usize, _target: usize) {}
+    fn alert_allies(&mut self, _body: usize, _target: usize, _range: f32) {}
 
     /// M11: the tail of `sub_5A5230`/`sub_5A5000` -- take the cell to chase and CLEAR the flag that
     /// offered it, so the same shot cannot start the same chase twice.
@@ -1349,7 +1350,9 @@ impl AiSide {
             // M11 seams the world has to be told about AFTER the node has thought; collected here
             // because the node entry holds a mutable borrow while it does.
             let mut drop_shot_at = false;
-            let mut alert_about: Option<usize> = None;
+            // KDR-131 волна C: «я увидел врага!» уезжает в мир с РАДИУСОМ своего класса —
+            // 34.0 у гвардии (`0x697c20`), 22.0 у штурмовика и патруля (`0x697c3c`/`0x697c30`).
+            let mut alert_about: Option<(usize, f32)> = None;
             let mut consume_trigger: Option<PursuitTrigger> = None;
 
             let entry = self.nodes.entry(body).or_insert_with(|| {
@@ -1358,13 +1361,12 @@ impl AiSide {
                 } else {
                     Node::Fixed(LeafNode::new())
                 }
-            });
-            // KDR-131: re-focus the node through its own ignore list -- the engine's
-            // `sub_5B7F10(visible, ignore, &rest)` difference, run against the NODE's set. The
-            // first surviving target becomes the focus this frame; the second is `next_target`,
-            // what interrupt `1` ("нет линии огня") hands the node when it drops the current one.
-            // With an empty list nothing is re-asked, so every world and test written before
-            // KDR-131 keeps asking exactly what it used to.
+            }); // KDR-131: re-focus the node through its own ignore list -- the engine's
+                // `sub_5B7F10(visible, ignore, &rest)` difference, run against the NODE's set. The
+                // first surviving target becomes the focus this frame; the second is `next_target`,
+                // what interrupt `1` ("нет линии огня") hands the node when it drops the current one.
+                // With an empty list nothing is re-asked, so every world and test written before
+                // KDR-131 keeps asking exactly what it used to.
             let ignored: &[usize] = match entry {
                 Node::Fixed(node) => node.ignored_targets(),
                 Node::Assault(node) => node.ignored_targets(),
@@ -1494,6 +1496,16 @@ impl AiSide {
                         // reason); the field does not outlive it.
                         self.new_enemy_interrupts.remove(&body);
                     }
+                    // KDR-131 волна C: `sub_59D950`'s ветка СВОЕЙ цели (`sub_5B4950` нашёл,
+                    // не доклад группы) печатает «я увидел врага!» и рассылает его СВОИМ с
+                    // радиусом 34.0 — дальше, чем слышат штурмовики/патруль: гвардия стоит
+                    // на посту и держит большую связь. Ветка группы (`sub_5B4AC0`) не
+                    // рассылает — врага увидел кто-то другой, его «я увидел» уже разошлось.
+                    if left_base && !sensed.group_spotted_enemy {
+                        if let Some(target) = sensed.target {
+                            alert_about = Some((target, AI_ALERT_RANGE_FIXED));
+                        }
+                    }
                     ticked
                 }
                 Node::Assault(node) => {
@@ -1520,11 +1532,14 @@ impl AiSide {
                     ins.remembered_enemy_position = node.remembered_enemy().is_some();
                     ins.at_remembered_position =
                         node.remembered_enemy().is_some() && node.remembered_enemy() == here;
-                    // Review KDR-131: the port carries no body for the assault class's state-7
-                    // sub-machine, so "finished" is the honest constant here. Left at the
-                    // default `false`, a node that entered `WaitMove` off the chase memory never
-                    // leaves it (the original's state-7 body writes the exit itself).
-                    ins.sub_machine_finished = true;
+                    // KDR-131 волна C: `sub_5A6F40` (state 7) зовёт общий ходячий помощник
+                    // `sub_5B8230(this+72)`; его «0» (прибытие/пустой маршрут) пишет
+                    // `state = 0`. У порта помощника выполняет `act` (ходьба + хвост подбора),
+                    // поэтому честное значение здесь — «ещё не ответило» (`false`): кадр
+                    // держится, пока `act` не доведёт ходьбу и не переведёт узел сам. Прежняя
+                    // константа `true` заставляла WaitMove проваливаться в thinkFixed без
+                    // единого шага к погоне — тело в `act` возвращало `None` и рапортовало
+                    // `GaveUp` на месте.
                     // KDR-131: same order argument as the fixed arm -- `sub_5A5B10` runs its
                     // `sub_5A5730` cell choice on phase 1 BEFORE the interrupt switch. The assault
                     // class always has a cell choice on the retake (`sub_5A5730`), so the
@@ -1548,13 +1563,14 @@ impl AiSide {
                     let before = node.state();
                     let ticked = node.tick(&ins);
                     // "я увидел врага!" -- the three handlers that print it all follow it with
-                    // `sub_596A40(..., 22.0)`, which is what raises `enemy_reported` on the allies.
+                    // `sub_596A40(..., 22.0)` (`0x697c3c`), which is what raises
+                    // `enemy_reported` on the allies.
                     if let Some(target) = sensed.target {
                         if matches!(
                             before,
                             AssaultState::Fixed | AssaultState::LookRound | AssaultState::Pursuit
                         ) {
-                            alert_about = Some(target);
+                            alert_about = Some((target, AI_ALERT_RANGE_ASSAULT));
                         }
                     }
                     if before != AssaultState::Pursuit && node.state() == AssaultState::Pursuit {
@@ -1577,8 +1593,8 @@ impl AiSide {
             if drop_shot_at {
                 world.forget_being_shot_at(body);
             }
-            if let Some(target) = alert_about {
-                world.alert_allies(body, target);
+            if let Some((target, range)) = alert_about {
+                world.alert_allies(body, target, range);
             }
             if let Some(which) = consume_trigger {
                 let cell = world.take_pursuit_trigger(body, which);
@@ -2371,10 +2387,46 @@ impl AiSide {
                         None => None,
                     }
                 }
+                // KDR-131 волна C: `sub_5A6F40` — общий ходячий помощник `sub_5B8230(this+72)`
+                // над chase-парой: ходьба к запомненной клетке, на прибытии — подбор
+                // (`sub_5B64B0`, хвост помощника) и `state = 0`; пустой маршрут — тот же
+                // «0» без подбора. Раньше состояние возвращало `None` и тело рапортовало
+                // `GaveUp`, ни разу не шагнув к погоне.
+                AssaultState::WaitMove => {
+                    let cell = match self.nodes.get(&body) {
+                        Some(Node::Assault(node)) => node.remembered_enemy(),
+                        _ => None,
+                    };
+                    match cell {
+                        Some(cell) if world.body_hex(body) == Some(cell) => {
+                            let taken = world.take_kit(body, cell);
+                            if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                                node.set_state(AssaultState::Fixed);
+                            }
+                            return Some(Act::TakeKit { body, taken });
+                        }
+                        Some(cell) => {
+                            if world.patrol_walk(body, cell) {
+                                return Some(Act::Patrol { body });
+                            }
+                            // Пустой маршрут — помощник ответил «0»: в thinkFixed.
+                            if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                                node.set_state(AssaultState::Fixed);
+                            }
+                            None
+                        }
+                        None => {
+                            if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
+                                node.set_state(AssaultState::Fixed);
+                            }
+                            None
+                        }
+                    }
+                }
                 // `sub_561140` does nothing at all -- and a node in state `6` never reaches `act`
-                // anyway, because `tick` asks slot 7 first. `sub_5A6F40`/`sub_5A7430` both put the
-                // node back in `thinkFixed` and have no act of their own.
-                AssaultState::Stopped | AssaultState::WaitMove | AssaultState::Interrupted => None,
+                // anyway, because `tick` asks slot 7 first. `sub_5A7430` puts the node back in
+                // `thinkFixed` inside the tick itself and has no act of its own.
+                AssaultState::Stopped | AssaultState::Interrupted => None,
                 // Handled above, before the class dispatch.
                 AssaultState::LookRound => None,
             },
@@ -2728,6 +2780,8 @@ mod tests {
         triggers_taken: Vec<(usize, PursuitTrigger)>,
         /// M11: `sub_596A40`'s broadcasts.
         alerted: Vec<(usize, usize)>,
+        /// KDR-131 волна C: радиус каждого broadcast — 22.0 у штурмовика/патруля, 34.0 у гвардии.
+        alert_ranges: Vec<f32>,
         /// M11: bodies whose shot-at flag was dropped by the state gate.
         forgotten: Vec<usize>,
         /// M12 (P1-14): what `sub_5B4CB0` hands a bot.
@@ -3033,8 +3087,9 @@ mod tests {
             true
         }
 
-        fn alert_allies(&mut self, body: usize, target: usize) {
+        fn alert_allies(&mut self, body: usize, target: usize, range: f32) {
             self.alerted.push((body, target));
+            self.alert_ranges.push(range);
         }
 
         fn take_pursuit_trigger(&mut self, body: usize, which: PursuitTrigger) -> Option<usize> {
@@ -3862,6 +3917,104 @@ mod tests {
         );
     }
 
+    /// KDR-131 волна C: state `7` штурмовика (`sub_5A6F40`) — общий ходячий помощник
+    /// `sub_5B8230(this+72)`: узел ДЕРЖИТ кадр, пока `act` ведёт тело к chase-клетке, на
+    /// прибытии — подбор (`sub_5B64B0`) и выход в thinkFixed. Прежняя проводка отвечала за
+    /// помощника константой «уже закончил», и тело рапортовало `GaveUp`, ни разу не шагнув.
+    ///
+    /// Естественный вход в state 7: погоня сдалась НА клетке (`thinkPursuit` пишет только
+    /// `state = 0`, память `+72` НЕ чистит), и следующий thinkFixed видит «клетка помнится,
+    /// маршрут есть». Мы уже на ней — помощник отвечает «0» первым же кадром.
+    #[test]
+    fn the_assault_wait_state_walks_to_the_chase_cell_and_takes_on_arrival() {
+        let mut world = assault_world(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.route_to_target = true;
+            s.shot_at = true;
+        });
+        world.pursuit_cells.insert((1, PursuitTrigger::ShotAt), 42);
+        world.take_kit_ok = true;
+        let mut side = AiSide::new(2);
+
+        // Кадр 1: триггер «в меня стреляли» -> Pursuit, память = 42, ходьба.
+        let first = side.tick(&mut world);
+        assert_eq!(side.assault_state_of(1), Some(AssaultState::Pursuit));
+        assert_eq!(first.acted, Some(Act::Pursue { body: 1, cell: 42 }));
+
+        // Кадр 2: стоим на 42 — погоня сдалась в thinkFixed, память жива.
+        world.stands_on.insert(1, 42);
+        world.sensed.entry(1).and_modify(|s| s.shot_at = false);
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(side.assault_state_of(1), Some(AssaultState::Fixed));
+
+        // Кадр 3: thinkFixed видит «+42 помнится, маршрут есть» -> WaitMove; act на той же
+        // клетке выполняет хвост помощника: подбор `sub_5B64B0` и `state = 0`.
+        side.begin_turn();
+        let third = side.tick(&mut world);
+        assert_eq!(
+            third.acted,
+            Some(Act::TakeKit {
+                body: 1,
+                taken: true
+            })
+        );
+        assert_eq!(world.kits_taken, vec![(1, 42)]);
+        assert_eq!(
+            side.assault_state_of(1),
+            Some(AssaultState::Fixed),
+            "sub_5A6F40: «0» помощника пишет thinkFixed, а не «на пост»"
+        );
+    }
+
+    /// KDR-131 волна C: радиус «я увидел врага!» — аргумент КЛАССА: гвардия (`thinkBase`,
+    /// своя цель) кричит на 34.0 (`0x697c20`), штурмовик (`thinkFixed`) — на 22.0
+    /// (`0x697c3c`). Приёмка спеки §2.1: «радиусы 34.0/22.0 — тестами на константы».
+    #[test]
+    fn the_alert_radius_is_the_speakers_own_constant() {
+        let mut fixed_world = FakeWorld::armed_and_aimed(&[1], 5);
+        let mut fixed_side = AiSide::new(2);
+        fixed_side.tick(&mut fixed_world);
+        assert_eq!(fixed_world.alerted, vec![(1, 5)]);
+        assert_eq!(
+            fixed_world.alert_ranges,
+            vec![crate::logic::ai_node::AI_ALERT_RANGE_FIXED],
+            "|F|thinkBase broadcasts at 34.0"
+        );
+
+        let mut assault_world = FakeWorld::armed_and_aimed(&[1], 5);
+        assault_world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.assault = true);
+        let mut assault_side = AiSide::new(2);
+        assault_side.tick(&mut assault_world);
+        assert_eq!(assault_world.alerted, vec![(1, 5)]);
+        assert_eq!(
+            assault_world.alert_ranges,
+            vec![crate::logic::ai_node::AI_ALERT_RANGE_ASSAULT],
+            "|A|thinkFixed broadcasts at 22.0"
+        );
+    }
+
+    /// KDR-131 волна C: доклад ГРУППЫ (`sub_5B4AC0` нашёл, не своё зрение) не рассылается
+    /// повторно — врага увидел кто-то другой, его «я увидел» уже разошлось; гвардия лишь
+    /// берёт цель на прицел (`|F|thinkBase: моя команда засекла врага!`).
+    #[test]
+    fn a_group_report_does_not_rebroadcast() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.group_spotted_enemy = true);
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        assert!(world.alerted.is_empty());
+        assert_eq!(side.state_of(1), Some(State::Attack), "но цель взята");
+    }
+
     /// KDR-108: an IN-RANGE patrol body is asked all the same, and on EVERY turn.
     ///
     /// This is the exact spot where the port used to diverge from the engine: `comparator_for`
@@ -4635,6 +4788,10 @@ mod tests {
 
     /// "Я увидел врага!" broadcasts -- that is what raises the report on everybody else, and it is
     /// the only writer of the second trigger.
+    ///
+    /// KDR-131 волна C: радиус — свой у каждого класса (гвардия 34.0, штурмовик 22.0); прежняя
+    /// редакция этого теста закрепляла «гвардия не рассылает», что дизасемблер `sub_59D950`
+    /// опроверг (`0x697c20` = 34.0 в её собственной ветке «я увидел врага!»).
     #[test]
     fn spotting_an_enemy_tells_the_allies() {
         let mut world = assault_world(&[1], 9);
@@ -4646,11 +4803,20 @@ mod tests {
             "thinkFixed follows \"я увидел врага!\" with sub_596A40(..., 22.0)"
         );
 
-        // A FIXED body has no such broadcast in this port -- it is an assault-class call site.
+        // A FIXED body broadcasts TOO -- `sub_59D950`'s own-sight branch -- but at 34.0
+        // (`0x697c20`): гвардия держит дальнюю связь.
         let mut fixed_world = FakeWorld::armed_and_aimed(&[1], 9);
         let mut fixed_side = AiSide::new(2);
         fixed_side.tick(&mut fixed_world);
-        assert!(fixed_world.alerted.is_empty());
+        assert_eq!(fixed_world.alerted, vec![(1, 9)]);
+        assert_eq!(
+            fixed_world.alert_ranges,
+            vec![crate::logic::ai_node::AI_ALERT_RANGE_FIXED]
+        );
+        assert_eq!(
+            world.alert_ranges,
+            vec![crate::logic::ai_node::AI_ALERT_RANGE_ASSAULT]
+        );
     }
 
     /// The chase is one leg per turn, to the same cell, until the body arrives -- and arriving is

@@ -42515,7 +42515,7 @@ impl AiWorld for GameScene {
         self.start_sweep_leg(body, leg)
     }
 
-    /// M11: `sub_596A40(group, self, 0, &target, 22.0)` -- the broadcast that raises
+    /// M11: `sub_596A40(group, self, 0, &target, range)` -- the broadcast that raises
     /// `enemy_reported` on the allies who did not see the enemy themselves.
     ///
     /// PROVED BY DISASSEMBLER for the radius (`0x5a67da  movss xmm0, [0x697c3c]`; `0x697c3c` holds
@@ -42523,8 +42523,12 @@ impl AiWorld for GameScene {
     /// the caller, computes a 3-D distance between the two bodies' world points and calls slot
     /// `+36` on every one within the radius.
     ///
+    /// KDR-131 волна C: радиус — аргумент класса-отправителя, не константа сцены:
+    /// [`ai_node::AI_ALERT_RANGE_ASSAULT`] (22.0) у штурмовика/патруля,
+    /// [`ai_node::AI_ALERT_RANGE_FIXED`] (34.0, `0x697c20`, `00 00 08 42`) у гвардии.
+    ///
     /// The receiver, `sub_5A5460`, keeps the CLOSEST report -- reproduced below.
-    fn alert_allies(&mut self, body: usize, target: usize) {
+    fn alert_allies(&mut self, body: usize, target: usize, range: f32) {
         let Some((origin, side)) = self
             .try_body(body)
             .map(|placement| (placement.position, turn::side_of_team(&placement.team)))
@@ -42551,7 +42555,7 @@ impl AiWorld for GameScene {
                 continue;
             }
             let listener = placement.position;
-            if distance3(listener, origin) > ALERT_RADIUS {
+            if distance3(listener, origin) > range {
                 continue;
             }
             // `sub_5A5460`: with a report already stored, the new one wins only if its cell is
@@ -42613,7 +42617,12 @@ impl AiWorld for GameScene {
 /// `0x697c3c` are `00 00 b0 41` = `22.0f`. The same constant appears in `thinkLookRound` and
 /// `thinkPursuit`, and it is the same one `sub_5A13D0` uses -- it is the group's alert range, not
 /// anything to do with patrol radii.
-const ALERT_RADIUS: f32 = 22.0;
+///
+/// KDR-131 волна C: сцена больше не держит свою копию — радиус приезжает аргументом
+/// [`AiWorld::alert_allies`] от класса-отправителя ([`ai_node::AI_ALERT_RANGE_ASSAULT`] здесь,
+/// [`ai_node::AI_ALERT_RANGE_FIXED`] = 34.0 у гвардии). Оставлен как алиас для местных
+/// regression-тестов на константу.
+const ALERT_RADIUS: f32 = ai_node::AI_ALERT_RANGE_ASSAULT;
 
 /// M11: how close a shot has to land for a body that was not its target to notice.
 ///
@@ -61786,7 +61795,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let origin = scene.body(speaker).position;
         let speaker_side = side_of(&scene, speaker);
 
-        scene.alert_allies(speaker, enemy);
+        scene.alert_allies(speaker, enemy, ALERT_RADIUS);
 
         let mut told = 0_usize;
         for (index, placement) in scene.bodies() {

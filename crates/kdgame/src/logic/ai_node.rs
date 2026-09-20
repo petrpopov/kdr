@@ -137,6 +137,21 @@ pub const MAX_STEPS_PER_FRAME: u32 = 32;
 /// level spawned, so this is a memory bound, not a behaviour one.
 pub const IGNORED_TARGETS_CAP: usize = 16;
 
+/// KDR-131 волна C: дальность «слуха» группы в `sub_596A40(group, self, 0, &enemy, range)` —
+/// на сколько юнитов расходится «я увидел врага!». У КАЖДОГО класса своя константа в своём
+/// обработчике, и это не один общий параметр:
+///
+/// * `34.0` — `FixedEnemyNode::thinkBase`, `[ДИЗ 0x697c20: movss xmm0, [0x697c20]]`, байты
+///   `00 00 08 42` = `34.0f` (кэш-аннотация 5A13D0, обе константы сверены байтами образа);
+/// * [`AI_ALERT_RANGE_ASSAULT`] (`22.0`) — штурмовик и патруль.
+pub const AI_ALERT_RANGE_FIXED: f32 = 34.0;
+
+/// KDR-131 волна C: `22.0` у штурмового класса (`0x697c3c`, `00 00 b0 41` — думаюFixed/
+/// thinkLookRound/thinkPursuit) и у патрульного (`0x697c30` — thinkPatrol, а также ветки
+/// «я увидел врага!» thinkThingTake/thinkCure/thinkPursuit). Гвардия слышит дальше всех —
+/// стоит на посту и потому держит большую связь.
+pub const AI_ALERT_RANGE_ASSAULT: f32 = 22.0;
+
 /// The six named states plus the two the dispatcher handles without a handler of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -1188,6 +1203,20 @@ impl AssaultNode {
         self.ignored_len = 0;
     }
 
+    /// KDR-131 волна C: снять ПЕРВЫЙ элемент списка -- `sub_5A7430`'s код-0 ветка
+    /// (`0x5a743c`..`0x5a745d`: pop головы набора `+120`, затем re-dispatch). У движка это
+    /// `std::set` и «голова» — наименьший ключ; у порта список в порядке добавления, и
+    /// голова — раньше всех добавленный. Возвращает снятого; `None` — список пуст.
+    pub fn pop_ignored_front(&mut self) -> Option<usize> {
+        if self.ignored_len == 0 {
+            return None;
+        }
+        let front = self.ignored_targets[0];
+        self.ignored_targets.copy_within(1..self.ignored_len, 0);
+        self.ignored_len -= 1;
+        Some(front)
+    }
+
     /// The two pursuit triggers, in the engine's own order: `sub_5A5230` first, then `sub_5A5000`.
     ///
     /// Both bodies end identically -- `sub_5AD6D0(this+32, 7); *(this+40) = 5; *(this+12) = 2;
@@ -1646,6 +1675,12 @@ impl AssaultNode {
                 AssaultState::WeaponTake => self.tick_weapon_take(inputs),
                 // `xor al, al; ret 4` -- the original's whole body.
                 AssaultState::Stopped => false,
+                // `sub_5A6F40`: `sub_5B8230(this + 72)` — общий ходячий помощник; пока он
+                // отвечает 1 (маршрут играет), узел держит кадр, и только его «0» пишет
+                // `state = 0`. У порта помощника выполняет `AiSide::act` (ходьба и хвост
+                // подбора на прибытии), поэтому здесь кадр ДЕРЖИТСЯ, а не читает готовый
+                // ответ: ответ приходит действием кадра. Явный `sub_machine_finished == true`
+                // — контракт «помощник уже ответил 0» для тестов и восстановления узла.
                 AssaultState::WaitMove => {
                     if inputs.sub_machine_finished {
                         self.state = AssaultState::Fixed;
@@ -1659,6 +1694,14 @@ impl AssaultNode {
                         self.phase = TurnPhase::Spent;
                         false
                     } else {
+                        // KDR-131 волна C: код 0 — «pop фронта игнора `+120`»
+                        // (`0x5a743c jne` перепрыгивает pop только для НЕнулевого кода),
+                        // после чего `mov al, 1` — re-dispatch в том же кадре. Очередь
+                        // игноров разгружается по одному: тот, кого штурмовик не смог
+                        // достать, вернётся в набор, когда до него дойдёт черёд.
+                        if inputs.interrupt == Interrupt::None {
+                            self.pop_ignored_front();
+                        }
                         true
                     }
                 }
@@ -4692,6 +4735,59 @@ mod tests {
         );
         assert_eq!(ticked.steps, 1, "code 7 stops the frame");
         assert!(ticked.turn_spent);
+    }
+
+    /// KDR-131 волна C: код 0 разгружает очередь игнора ПО ОДНОМУ за раз
+    /// (`0x5a743c`..`0x5a745d`: pop головы `+120`, затем `mov al, 1` — re-dispatch).
+    /// `std::set` движка отдаёт наименьший ключ; список порта хранит порядок добавления,
+    /// поэтому голова — раньше всех добавленный.
+    #[test]
+    fn the_interrupt_cleanup_pops_one_ignored_target_per_code_zero() {
+        let mut node = AssaultNode::new();
+        node.set_state(AssaultState::Interrupted);
+        node.push_ignored(11);
+        node.push_ignored(22);
+        node.push_ignored(33);
+        let ticked = node.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.interrupt = Interrupt::None;
+        }));
+        assert_eq!(
+            node.state(),
+            AssaultState::Fixed,
+            "the reset is unconditional"
+        );
+        assert!(
+            ticked.steps >= 2,
+            "the pop falls into the re-dispatch (`mov al, 1`)"
+        );
+        assert_eq!(node.ignored_targets(), &[22, 33], "exactly the FRONT left");
+
+        // Код 7 pop НЕ делает: очередь нетронута, ход доигран.
+        let mut keeps = AssaultNode::new();
+        keeps.set_state(AssaultState::Interrupted);
+        keeps.push_ignored(11);
+        keeps.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.interrupt = Interrupt::OutOfMovePoints;
+        }));
+        assert_eq!(keeps.ignored_targets(), &[11], "code 7 never pops");
+
+        // Код 1 — тоже только re-dispatch, без разгрузки.
+        let mut keeps_too = AssaultNode::new();
+        keeps_too.set_state(AssaultState::Interrupted);
+        keeps_too.push_ignored(11);
+        keeps_too.tick(&inputs(|i| {
+            i.in_combat = true;
+            i.can_act = true;
+            i.has_usable_weapon = true;
+            i.interrupt = Interrupt::NoLineOfFire;
+        }));
+        assert_eq!(keeps_too.ignored_targets(), &[11]);
     }
 
     /// State `7` lands in `thinkFixed`, which is state `0`. Fixed's equivalent branch lands in ITS
