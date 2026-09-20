@@ -19,7 +19,13 @@
 //!
 //! UI (панель SaveLoad, F5/F9, `-load`) — волна 3; здесь только швы уровня логики.
 
+use crate::level::scene::PopulationPlacement;
+use crate::logic::carried::Carried;
+use crate::logic::death::{DeathStrategy, WorldDrops};
+use crate::logic::door_memory::Memory as DoorMemory;
+use crate::logic::kills::Kills;
 use crate::logic::levels::SLOTS;
+use crate::logic::movepoints::{Gait, Stance};
 use crate::logic::pol::saves::{PolSaveError, SavePol};
 use crate::shell::Assets;
 use serde::{Deserialize, Serialize};
@@ -28,10 +34,10 @@ use std::path::{Path, PathBuf};
 /// Сигнатура формата: `b"KDRSAVE"`. Несовпадение — [`SaveError::BadMagic`] (чужой файл).
 pub const SAVE_MAGIC: [u8; 7] = *b"KDRSAVE";
 
-/// Версия порт-формата. Волна 1 — первая. Любое изменение состава [`SaveData`] обязано
-/// поднять её: bincode не пропускает неизвестные поля, старый файл читается ошибкой
-/// версии, а не мусором.
-pub const SAVE_FORMAT_VERSION: u32 = 1;
+/// Версия порт-формата. 1 — волна 1 (скелет + кампания); 2 — волна 2 (тела/мир/двери/RNG).
+/// Любое изменение состава [`SaveData`] обязано поднять её: bincode не пропускает
+/// неизвестные поля, старый файл читается ошибкой версии, а не мусором.
+pub const SAVE_FORMAT_VERSION: u32 = 2;
 
 /// Шапка сейва. Проект §3.3.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,9 +128,150 @@ pub struct SaveLevels {
     pub navigation_dirty: bool,
 }
 
-/// Тело сейва: шапка + куски. Проект §3.4 — порядок полей = порядок кусков `sub_50EC10`;
-/// куски, которые волна 1 ещё не заполняет, идут `None` и добираются волнами 2–3.
+/// Одно тело куска `logic_entities` — вся живая запись реестра, ВМЕСТЕ со своим номером
+/// слота и словом вида. Проект §2.3: нагрузка записи — [`PopulationPlacement`] целиком
+/// (позиции/HP/статы/инвентарь/стойки/`gone`/труп-судьба), плюс носители и прилавок с тела
+/// ([`crate::level::scene::Body`]).
+///
+/// ⛔ Рендер и шина НЕ едут: `drawn`/`drawn_parked`/`stance_pools`/`playing`/`bus`
+/// пересобираются построением уровня (§2.3 «НЕ сохранять»).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SaveBody {
+    /// Номер слота — он же адрес тела; расстановка номера — задача реестра, а не файла.
+    pub number: usize,
+    /// Слово вида (`+8` записи оригинала): раздел/сторона/«на карте». У живой записи его
+    /// писатель один (`set_team`), состояние битов — часть мира.
+    pub word: u32,
+    /// Логическое состояние тела целиком.
+    pub placement: PopulationPlacement,
+    /// ⭐ `N2` — в ком это тело сидит.
+    pub carrier: Option<usize>,
+    /// ⭐ `N2` — сколько бойцов ОТРЯДА ИГРОКА в этом носителе.
+    pub player_aboard: u32,
+    /// ⭐ `N2` — счётчик экипажа `[стратегия+8]`. Сама стратегия ленивая, как в живой игре;
+    /// восстанавливается со счётчиком и пустым водительским местом.
+    pub crew_count: u32,
+    /// Прилавок торговца (⭐ D22) — экземпляры, а не имена со счётчиком.
+    pub stock: Option<Vec<Carried>>,
+    /// ⭐ `R4c` — стратегия гибели (`+0x2C` сущности).
+    pub death_strategy: DeathStrategy,
+}
+
+/// Кусок `rng` — отступление R-1 проекта (§3.6): оригинал генератор в сейв НЕ пишет, порт
+/// пишет оба состояния ([`crate::logic::rng::Lehmer`]), иначе приёмка P1 «сравнить следующий
+/// ход через новый процесс» невыполнима в принципе.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveRng {
+    /// `0x702B44` — целочисленный поток.
+    pub integer_state: u32,
+    /// `0x702B4C` — вещественный поток.
+    pub real_state: u32,
+}
+
+/// Один боец отряда в сейве. ≙ часть куска `logic_players` (14): у порта состав/позы/номера
+/// отряда — [`crate::logic::squad::SquadMember`], и без них лоад потерял бы завербованных
+/// (приёмка 3 проекта §6: «номер сущности завербованного переживает сейв/лоад»).
+///
+/// `items` — ключи колонок расстановки (`hands`/`backpack`/…); в живом типе это
+/// `&'static str`, в файле — String, при восстановлении сводимый обратно по
+/// [`crate::logic::spawn::SPAWN_COLUMNS`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveSquadMember {
+    /// `sys_name` в `people.txt`.
+    pub person: String,
+    /// Метка строки расстановки.
+    pub label: String,
+    /// Экипировка по колонкам расстановки — уезжает на следующую карту при высадке.
+    pub items: Vec<(String, Vec<String>)>,
+    /// `GraphHuman+44` — бег/шаг.
+    pub gait: Gait,
+    /// `GraphHuman+48` — присед/стойка.
+    pub stance: Stance,
+    /// Номер сущности тела этого бойца; `None` — тела нет (погиб).
+    pub body: Option<usize>,
+}
+
+/// Кусок `logic_players` (14) у порта: отряд целиком. Сторона кольца — рядом,
+/// [`SaveData::turn_current`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveSquad {
+    /// Бойцы в порядке списка.
+    pub members: Vec<SaveSquadMember>,
+}
+
+/// Одна поза камеры. ≙ [`crate::level::camera::CameraPose`] с расплющенным `Vec3`
+/// (glam без serde-фичи — и не нужно: поза и есть три числа).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SaveCameraPose {
+    /// Глаз камеры в мире.
+    pub position: [f32; 3],
+    /// Азимут, радианы.
+    pub yaw_radians: f32,
+    /// Тангаж, радианы.
+    pub pitch_radians: f32,
+}
+
+/// Кусок `logic_camera_pool` (8): поза камеры и возвратная поза вида «из глаз»
+/// (`GameScene::person_camera_return`). Полёт/фокус — переходное состояние кадра, не едет.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SaveCamera {
+    /// Текущая поза.
+    pub pose: SaveCameraPose,
+    /// Откуда вылететь, когда вид из глаз закроется; `None` — камера не верхом на кости.
+    pub person_return: Option<SaveCameraPose>,
+}
+
+/// Кусок `logic_depot` (13): активное окно-хранилище (`StoreBoxGround2`, KDR-86).
+/// Открытость окна — состояние кадра, восстановлению не подлежит (проект §2.4: `open → false`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveDepot {
+    /// Имя контейнера — ключ полки.
+    pub name: String,
+    /// Остаток полки в порядке набора.
+    pub items: Vec<Carried>,
+}
+
+/// Почему [`crate::level::scene::GameScene::snapshot`] отказался сниматься — гейт «мир осел»
+/// (решение (в) проекта §4). Каждый вариант — одно нарушенное условие из шести.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotGate {
+    /// Очередь актов непуста (`pol.script_holds_the_game()`).
+    ScriptHoldsTheGame,
+    /// Подвешенный bring-вопрос (`pol.bring_deliveries_settled() == false`).
+    BringPending,
+    /// Идёт ролик (`movie.is_some()`).
+    MoviePlaying,
+    /// Кто-то идёт (`active_movement.is_some()`).
+    MovementActive,
+    /// Обход хода не завершён (`player_turn_walk` не в конце).
+    TurnWalkActive,
+    /// Открыт модальный вопрос (`question.is_some()`).
+    QuestionOpen,
+    /// В этом потоке кампания не поднята — сохранять нечего (сцена без кампании не живёт,
+    /// но шов-то общий).
+    NoCampaign,
+}
+
+impl std::fmt::Display for SnapshotGate {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            SnapshotGate::ScriptHoldsTheGame => "the act queue is not empty",
+            SnapshotGate::BringPending => "a bring delivery is still pending",
+            SnapshotGate::MoviePlaying => "a movie is playing",
+            SnapshotGate::MovementActive => "a body is still walking",
+            SnapshotGate::TurnWalkActive => "the turn walk has not finished",
+            SnapshotGate::QuestionOpen => "a modal question is open",
+            SnapshotGate::NoCampaign => "no live campaign to save",
+        };
+        write!(formatter, "saving is gated: {text}")
+    }
+}
+
+impl std::error::Error for SnapshotGate {}
+
+/// Тело сейва: шапка + куски. Проект §3.4 — порядок полей = порядок кусков `sub_50EC10`;
+/// куски, которых волна 1 ещё не заполняла, идут `None` и добираются волнами 2–3.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SaveData {
     /// Шапка с гейтом.
     pub header: SaveHeader,
@@ -133,14 +280,35 @@ pub struct SaveData {
     /// `logic_news` (4) + `logic_diary` (6) + носитель «PoL::Persistent» (§1.3):
     /// живое состояние скриптовой кампании.
     pub pol: Option<SavePol>,
-    /// `logic_money` (5): кошелёк. Волна 1: тип готов, снимок со сцены — волна 2.
+    /// `logic_money` (5): кошелёк.
     pub purse: Option<SavePurse>,
-    /// `logic_force/thing/entity_handbook` (15–17). Волна 1: тип готов, снимок — волна 2.
+    /// `logic_force/thing/entity_handbook` (15–17).
     pub handbook: Option<SaveHandbook>,
-    /// `logic_levels` (7): реестр карт. Волна 1: тип готов, снимок — волна 2.
+    /// `logic_levels` (7): реестр карт.
     pub levels_visited: Option<SaveLevels>,
-    // Дальше по списку §1.1 — волнами 2–3: entities (1), door_memory (10), kills (3, 18–21),
-    // camera (8), depot (13), turn_ring (14), rng (R-1).
+    /// `logic_entities` (1): все живые записи реестра тел, по возрастанию номера.
+    pub entities: Option<Vec<SaveBody>>,
+    /// `logic_bureau` (3) + `level_*_dead_list` (18–21): счётчики убитых и поимённые вета.
+    /// Тип в файле — живой [`Kills`]: он уже плоский и ровно этим куском и является.
+    pub kills: Option<Kills>,
+    /// `logic_objects_mgr` (10): память дверей/употреблённых всех карт (≙ `levels.dat`,
+    /// отступление R-2). Тип в файле — живой [`DoorMemory`].
+    pub doors: Option<DoorMemory>,
+    /// `logic_camera_pool` (8): камера.
+    pub camera: Option<SaveCamera>,
+    /// `logic_depot` (13): активное окно-хранилище.
+    pub depot: Option<SaveDepot>,
+    /// `logic_players` (14), кольцо: чья очередь ([`crate::logic::turn_ring::NO_TURN`]
+    /// включительно). Отряд того же куска — [`SaveData::squad`].
+    pub turn_current: Option<usize>,
+    /// `logic_players` (14), отряд: состав/позы/номера тел (приёмка 3 §6 — вербовка).
+    pub squad: Option<SaveSquad>,
+    /// `rng` — отступление R-1: оба состояния [`crate::logic::rng::Lehmer`].
+    pub rng: Option<SaveRng>,
+    /// Разбросанное по полу (дроп с трупа/с рук) — в оригинале это сущности куска
+    /// `logic_entities`, у порта — [`WorldDrops`]; едет с дырками, чтобы индексы дропов
+    /// не поехали. KDR-117 (полка трупа) читает ровно это.
+    pub ground: Option<WorldDrops<Carried>>,
 }
 
 /// Чем не удалось прочитать сейв. [`SaveError::WrongVersion`] ≙ гейт оригинала
@@ -268,9 +436,9 @@ impl std::fmt::Display for CaptureError {
 impl std::error::Error for CaptureError {}
 
 /// ⭐ Debug-шов волны 1: снять ЖИВУЮ кампанию (синглтоны `logic::campaign` +
-/// `logic::pol::runtime`) в [`SaveData`]. Куски со сцены (кошелёк, справочник, реестр карт)
-/// волна 1 не заполняет — их владельцы в `GameScene`, а `level/scene.rs` в задаче волны 1
-/// закрыт; типы в файле уже стоят (`Option::None`) и добираются волной 2.
+/// `logic::pol::runtime`) в [`SaveData`]. Куски со сцены (тела, кошелёк, справочник, реестр
+/// карт, двери, камера, прилавок, кольцо, генератор, пол) снимает
+/// [`crate::level::scene::GameScene::snapshot`] — их владельцы там; волна 1 кладёт `None`.
 ///
 /// # Errors
 /// [`CaptureError::NoCampaign`] — в этом потоке кампания не поднята.
@@ -302,14 +470,27 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         purse: None,
         handbook: None,
         levels_visited: None,
+        entities: None,
+        kills: None,
+        doors: None,
+        camera: None,
+        depot: None,
+        turn_current: None,
+        squad: None,
+        rng: None,
+        ground: None,
     })
 }
 
-/// ⭐ Debug-шов волны 1: загрузить кампанию из [`SaveData`] в живые синглтоны. Кусок
-/// `campaign` перезаписывает [`crate::logic::campaign`], кусок `pol` идёт через
-/// [`crate::logic::pol::runtime::restore`] — пересборка реестра обычным путём + тихая
-/// перезапись живых полей (решение (а) проекта §5). Кусков сцены (`None` волны 1) здесь
-/// не бывает — их применит волна 2/3 при сборке уровня.
+/// Восстановить ВСЁ сце́нско-независимое из [`SaveData`] в живые синглтоны: кампанию
+/// (`campaign`), живое PoL (`pol` через [`crate::logic::pol::runtime::restore`] —
+/// пересборка реестра обычным путём + тихая перезапись, решение (а) проекта §5),
+/// счётчики убитых (`kills`) и память дверей (`doors`). Вызывается ДО построения сцены:
+/// свежая расстановка обязана пройти вето от уже восстановленных списков убитых и получить
+/// восстановленную память дверей (§2.3 «порядок применения»).
+///
+/// Куски самой сцены (тела/кошелёк/камера/…) перезаписывает
+/// [`crate::level::scene::GameScene::apply_loaded`] ПОСЛЕ построения.
 ///
 /// # Errors
 /// [`PolSaveError`] — поиндексные куски не сошлись со свежесобранным реестром.
@@ -319,6 +500,12 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     }
     if let Some(pol) = &data.pol {
         crate::logic::pol::runtime::restore(assets, pol)?;
+    }
+    if let Some(kills) = &data.kills {
+        crate::logic::kills::with(|live| *live = kills.clone());
+    }
+    if let Some(doors) = &data.doors {
+        crate::logic::door_memory::with(|live| *live = doors.clone());
     }
     Ok(())
 }

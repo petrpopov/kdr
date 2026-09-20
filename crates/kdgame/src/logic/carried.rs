@@ -14,6 +14,8 @@
 //! This costs one map lookup per use and buys the ability to keep an inventory alive for the whole
 //! level -- which is what every combat consumer needs.
 
+use serde::{Deserialize, Serialize};
+
 use super::death::{Group, Inventory};
 use super::inventory::ItemInstance;
 use super::items::{
@@ -89,7 +91,9 @@ pub mod class {
 ///
 /// Mirrors [`ItemInstance`] variant for variant; where that holds `&'a XInfo`, this holds the
 /// record's own `sys_name`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// ⭐ KDR-147 P9 волна 2: serde — предмет едет в сейве как имя записи + состояние
+/// (обойма/заряд/количество), проект `2026-09-20-saves-design.md` §2.3.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Carried {
     Key(String),
     Money(Option<i32>),

@@ -97,6 +97,8 @@ use crate::model::skn2::Skin;
 use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
 use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
 use crate::shell::Assets;
+use serde::{Deserialize, Serialize};
+
 use glam::Vec3;
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
@@ -130,6 +132,10 @@ pub enum GameLoadError {
     BasisTooManyVertices {
         vertices: usize,
     },
+    /// ⭐ KDR-147 P9 волна 2: куски сейва не сошлись со свежесобранным реестром кампании
+    /// (поиндексные длины, [`crate::logic::pol::saves::PolSaveError`]) — ≙ класс
+    /// `Wrong save version`: сейв от другой кампании молча смешивать нельзя (проект §3.5).
+    Save(crate::logic::pol::saves::PolSaveError),
 }
 
 impl fmt::Display for GameLoadError {
@@ -147,6 +153,7 @@ impl fmt::Display for GameLoadError {
                 "general/basis has {vertices} vertices, beyond the {} a u16 index can address",
                 u16::MAX
             ),
+            Self::Save(error) => write!(formatter, "save does not match the campaign: {error}"),
         }
     }
 }
@@ -160,6 +167,7 @@ impl std::error::Error for GameLoadError {
             Self::Prepare(error) => Some(error),
             Self::Trace(error) => Some(error),
             Self::BasisTooManyVertices { .. } => None,
+            Self::Save(error) => Some(error),
         }
     }
 }
@@ -2286,7 +2294,11 @@ pub const TRADER_HEALTH: i32 = 30;
 /// this struct already existed for, than to re-derive from [`Self::hex`] (position: cheap, just a
 /// [`Grid::hexes`] re-index) or plumb a second parallel list through [`load_population`] (sys_name/
 /// record: not derivable from `hex`/`team`/`section` at all).
-#[derive(Debug, Clone, PartialEq)]
+/// ⭐ KDR-147 P9 волна 2: serde — размещение ЕСТЬ нагрузка куска `logic_entities` сейва
+/// (проект `docs/superpowers/specs/2026-09-20-saves-design.md` §2.3: «пишем все живые
+/// записи», derive закрывает состав целиком — все поля плоские; рендер-кэши и шина лежат
+/// НА [`Body`] рядом и в файл не идут).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PopulationPlacement {
     /// Index into the level's [`Grid::hexes`].
     pub hex: usize,
@@ -4116,6 +4128,69 @@ struct Incoming {
     /// порта сцена пересобирается — список едет в [`Incoming`], как камера и генератор; само
     /// добавление имени текущего уровня делает конструктор (ветка `sub_52C870`).
     maps: Option<(Vec<String>, bool)>,
+}
+
+impl Incoming {
+    /// ⭐ KDR-147 P9 волна 2: собрать [`Incoming`] ИЗ СЕЙВА — «вторая точка построения того
+    /// же struct» (проект `docs/superpowers/specs/2026-09-20-saves-design.md` §5, строка
+    /// «кошелёк/справочник в лоаде»). Всё, что у оригинала переживает лоад как состояние
+    /// ЗАПУСКА (кошелёк `52BAD0`, архивы `50EC10`, реестр карт `52B920`, камера
+    /// `52B800` — «один объект `GraphPipe+60` на запуск», генератор `0x702B44`), едет
+    /// отсюда, а не дефолтится первой загрузкой. Точки высадки нет — камеру наводит
+    /// штатный `aim_camera_at_entry`-путь построения.
+    fn from_save(save: &crate::logic::saves::SaveData) -> Incoming {
+        let squad = save.squad.as_ref().map_or_else(Squad::default, |saved| {
+            let mut squad = Squad::default();
+            squad.apply_saved(saved);
+            squad
+        });
+        let purse = save.purse.as_ref().map(|saved| {
+            let mut purse = crate::logic::trade::Purse::with_switch(saved.amount, saved.enabled);
+            purse.apply_saved(saved);
+            purse
+        });
+        let handbook = save.handbook.as_ref().map(|saved| {
+            let mut handbook = crate::logic::handbook::Handbook::new();
+            handbook.apply_saved(saved);
+            handbook
+        });
+        let maps = save
+            .levels_visited
+            .as_ref()
+            .map(|levels| (levels.visited.clone(), levels.navigation_dirty));
+        Incoming {
+            squad,
+            // Сейв снят с осевшего мира: никто не ждал точки высадки.
+            landing_point: None,
+            camera_pose: save.camera.map(|camera| live_camera_pose(camera.pose)),
+            rng: save
+                .rng
+                .map(|rng| Lehmer::with_states(rng.integer_state, rng.real_state)),
+            purse,
+            handbook,
+            maps,
+        }
+    }
+}
+
+/// ⭐ KDR-147 P9 волна 2: поза камеры ↔ кусок `logic_camera_pool` сейва
+/// ([`crate::logic::saves::SaveCameraPose`]); glam без serde-фичи, и не нужно — поза и есть
+/// три числа.
+fn saved_camera_pose(pose: CameraPose) -> crate::logic::saves::SaveCameraPose {
+    crate::logic::saves::SaveCameraPose {
+        position: pose.position.to_array(),
+        yaw_radians: pose.yaw_radians,
+        pitch_radians: pose.pitch_radians,
+    }
+}
+
+/// Парная к [`saved_camera_pose`] — восстановление.
+fn live_camera_pose(saved: crate::logic::saves::SaveCameraPose) -> CameraPose {
+    CameraPose {
+        position: Vec3::from_array(saved.position),
+        yaw_radians: saved.yaw_radians,
+        pitch_radians: saved.pitch_radians,
+    }
 }
 
 struct StaticAssembly {
@@ -7960,12 +8035,68 @@ impl GameScene {
             system_config,
             progress,
         )?;
-        scene.set_possess_any(options.possess_any);
+        scene.apply_debug_options(level_name, options);
+        Ok(scene)
+    }
+
+    /// ⭐ KDR-147 P9 волна 2: загрузка уровня ИЗ СЕЙВА — порт-эквивалент тракта
+    /// `LoadingMenu (47A1F0)` проекта `docs/superpowers/specs/2026-09-20-saves-design.md`
+    /// §1.4/§5: экран-менеджер сносит уровень целиком и строит его ОБЫЧНЫМ входом, затем
+    /// куски перезаписывают состояние. Три шага, и порядок в них несущий:
+    ///
+    /// 1. [`crate::logic::saves::apply`] — сце́нско-независимые синглтоны (кампания, живое
+    ///    PoL, убитые, память дверей) ДО построения: свежая расстановка обязана пройти вето
+    ///    от восстановленных списков убитых и получить восстановленную память дверей
+    ///    (§2.3 «порядок применения»);
+    /// 2. обычная постройка уровня с [`Incoming`] из сейва (кошелёк/справочник/реестр карт/
+    ///    генератор/камера/отряд) — тот же struct, что везёт их между картами (§5 «вторая
+    ///    точка построения»);
+    /// 3. [`Self::apply_loaded`] — перезапись живых состояний поверх свежей сборки
+    ///    (≙ `sub_50FC80` «прогрузка тел с полосой» идёт за сборкой уровня).
+    ///
+    /// Уровень — [`SaveData::header`]`::level` (у оригинала лоад продолжается на карте, где
+    /// сохранялись). Дебаг-оверрайды применяются те же, что у [`Self::load_debug_with_progress`].
+    pub fn load_saved_debug_with_progress(
+        assets: Rc<Assets>,
+        save: &crate::logic::saves::SaveData,
+        options: &DebugOptions,
+        system_config: &SystemConfig,
+        progress: LoadProgressSink<'_>,
+    ) -> Result<Self, GameLoadError> {
+        crate::logic::saves::apply(save, &assets).map_err(GameLoadError::Save)?;
+        let level_name = save.header.level.clone();
+        let level_bytes = assets
+            .level_bytes(&level_name)
+            .map_err(GameLoadError::Asset)?;
+        let mut load_trace = LevelTrace::default();
+        let mut scene = Self::load_from_bytes_with_trace_and_phase_and_incoming(
+            assets,
+            &level_name,
+            &level_bytes,
+            &mut load_trace,
+            options.phase,
+            Some(Incoming::from_save(save)),
+            options.give.as_deref(),
+            system_config,
+            progress,
+        )?;
+        scene.apply_loaded(save);
+        scene.apply_debug_options(&level_name, options);
+        Ok(scene)
+    }
+
+    /// Хвост [`Self::load_debug_with_progress`] и
+    /// [`Self::load_saved_debug_with_progress`]: пост-строительные оверрайды
+    /// `-possess-any`/`-sandbox`/`-seedanger`/`-autoturn`/`-freelook`/`-path-preview` и
+    /// выбор между `-pose` и `-entry`. Вынесен, чтобы у загрузки из сейва он был ТЕМ ЖЕ
+    /// кодом, а не его копией.
+    fn apply_debug_options(&mut self, level_name: &str, options: &DebugOptions) {
+        self.set_possess_any(options.possess_any);
         // `-freelook`: the only place free-look can ever be switched on. Without it the scene
         // stays on its tactical cursor for the whole session and the mouse never grabs the camera.
-        scene.free_look_enabled = options.free_look;
+        self.free_look_enabled = options.free_look;
         if options.free_look {
-            scene.tactical_cursor = false;
+            self.tactical_cursor = false;
             eprintln!(
                 "kdr level {level_name}: -freelook: mouse grabs the camera, `T` switches back to \
                  the tactical cursor"
@@ -7975,7 +8106,7 @@ impl GameScene {
         // on. Without it layer 0 answers exactly what `PathShowDrv` answers -- the route of the
         // body that is walking, and nothing while nobody is (`Self::path_preview`'s own doc).
         if options.path_preview {
-            scene.set_path_preview(true);
+            self.set_path_preview(true);
             eprintln!(
                 "kdr level {level_name}: -path-preview: the route to the hex under the cursor is \
                  drawn in path_grid -- a DEBUG option of the port, the original draws no such thing"
@@ -7985,7 +8116,7 @@ impl GameScene {
             // Pin, do not merely set: `refresh_combat_mode` re-asks vision at the start of every
             // turn and at the end of every walk, so anything short of the override would flip back
             // the first time an enemy came into view.
-            scene.debug_pin_combat_mode(Some(false));
+            self.debug_pin_combat_mode(Some(false));
             eprintln!(
                 "kdr level {level_name}: -sandbox: combat mode PINNED off -- move points are not \
                  spent and the turn stays with the player"
@@ -7994,10 +8125,10 @@ impl GameScene {
         if let Some(danger) = options.seen_danger {
             // ⭐ KDR-46: the music player's danger input, pinned for the session (≙
             // `-sandbox` for the combat flag).
-            scene.pin_seen_danger(Some(danger));
+            self.pin_seen_danger(Some(danger));
         }
         if options.autoturn {
-            scene.autoturn = true;
+            self.autoturn = true;
             eprintln!(
                 "kdr level {level_name}: -autoturn: the player's turn is handed straight back to \
                  the ring, so the AI sides play on their own"
@@ -8010,13 +8141,222 @@ impl GameScene {
             );
         }
         if let Some(pose) = options.pose {
-            scene.set_camera_pose(pose);
+            self.set_camera_pose(pose);
         } else if let Some(entry) = options.entry {
-            if let Err(message) = scene.aim_camera_at_entry(entry) {
+            if let Err(message) = self.aim_camera_at_entry(entry) {
                 eprintln!("kdr level {level_name}: {message}");
             }
         }
-        Ok(scene)
+    }
+
+    /// ⭐ KDR-147 P9 волна 2: снять ПОЛНЫЙ сейв ([`crate::logic::saves::SaveData`] со всеми
+    /// кусками — тела, кошелёк, справочник, реестр карт, убитые, двери, камера, прилавок,
+    /// кольцо, отряд, генератор, пол). Гейт «мир осел» — решение (в) проекта §4: сохранять
+    /// можно только из окна игры, когда очередь актов/bring-вопросы/ролик/движение/обход
+    /// хода/модальный вопрос пусты. Шов сохранения UI — волна 3 (здесь API-гейт: приёмка 6
+    /// проекта §6 — «snapshot недостижим на непустой очереди»).
+    ///
+    /// # Errors
+    /// [`crate::logic::saves::SnapshotGate`] — какое из условий покоя мира нарушено, либо
+    /// кампании в этом потоке нет.
+    pub fn snapshot(
+        &self,
+    ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::SnapshotGate> {
+        use crate::logic::saves::{
+            SaveBody, SaveCamera, SaveData, SaveDepot, SaveHeader, SaveLevels, SaveRng,
+            SnapshotGate, SAVE_FORMAT_VERSION, SAVE_MAGIC,
+        };
+        // Гейт §4 — все шесть условий, по порядку проекта.
+        let (holds, bring_pending) = crate::logic::pol::runtime::peek(|pol| {
+            (pol.script_holds_the_game(), !pol.bring_deliveries_settled())
+        })
+        .ok_or(SnapshotGate::NoCampaign)?;
+        if holds {
+            return Err(SnapshotGate::ScriptHoldsTheGame);
+        }
+        if bring_pending {
+            return Err(SnapshotGate::BringPending);
+        }
+        if self.movie.is_some() {
+            return Err(SnapshotGate::MoviePlaying);
+        }
+        if self.active_movement.is_some() {
+            return Err(SnapshotGate::MovementActive);
+        }
+        if !self.player_turn_walk.is_end() {
+            return Err(SnapshotGate::TurnWalkActive);
+        }
+        if self.question.is_some() {
+            return Err(SnapshotGate::QuestionOpen);
+        }
+
+        let campaign = crate::logic::campaign::peek(crate::logic::campaign::Campaign::saved)
+            .ok_or(SnapshotGate::NoCampaign)?;
+        let pol =
+            crate::logic::pol::runtime::peek(crate::logic::pol::runtime::PolRuntime::snapshot)
+                .ok_or(SnapshotGate::NoCampaign)?;
+
+        // Кусок `logic_entities`: все живые записи реестра, номер слота — адрес.
+        let entities: Vec<SaveBody> = self
+            .entities
+            .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+            .map(|(number, entry)| {
+                let body = entry.payload();
+                SaveBody {
+                    number,
+                    word: entry.word().raw(),
+                    placement: body.placement().clone(),
+                    carrier: body.carrier,
+                    player_aboard: body.player_aboard,
+                    crew_count: body.crew_count(),
+                    stock: body.stock.clone(),
+                    death_strategy: body.death_strategy,
+                }
+            })
+            .collect();
+        let (integer_state, real_state) = self.rng.states();
+        Ok(SaveData {
+            header: SaveHeader {
+                magic: SAVE_MAGIC,
+                format_version: SAVE_FORMAT_VERSION,
+                // Уровень — СО СЦЕНЫ (§2.4): ключ секций дверей/убитых, где сохранялись.
+                level: self.level_name.clone(),
+                episode: campaign.episode,
+                phase: campaign.phase,
+                unix_time: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|elapsed| elapsed.as_secs())
+                    .unwrap_or_default(),
+            },
+            campaign: Some(campaign),
+            pol: Some(pol),
+            purse: Some(self.purse.saved()),
+            handbook: Some(self.handbook.saved()),
+            levels_visited: Some(SaveLevels {
+                visited: self.visited_levels.clone(),
+                navigation_dirty: self.navigation_dirty,
+            }),
+            entities: Some(entities),
+            kills: Some(crate::logic::kills::with(|kills| kills.clone())),
+            doors: Some(crate::logic::door_memory::with(|memory| memory.clone())),
+            camera: Some(SaveCamera {
+                pose: saved_camera_pose(self.camera.pose()),
+                person_return: self.person_camera_return.map(saved_camera_pose),
+            }),
+            depot: self.storebox.as_ref().map(|state| SaveDepot {
+                name: state.name.clone(),
+                items: state.items.clone(),
+            }),
+            turn_current: Some(self.turn_ring.current()),
+            squad: Some(self.squad.saved()),
+            rng: Some(SaveRng {
+                integer_state,
+                real_state,
+            }),
+            ground: Some(self.world_drops.clone()),
+        })
+    }
+
+    /// ⭐ KDR-147 P9 волна 2: перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта
+    /// лоада ([`Self::load_saved_debug_with_progress`], ≙ `sub_50FC80`). Сце́нско-независимые
+    /// куски (кампания/PoL/убитые/двери) к этому моменту уже в синглтонах
+    /// ([`crate::logic::saves::apply`] ДО построения уровня).
+    ///
+    /// Тела: полная реставрация раскладки 256 слотов — занятый слот получает логику сейва
+    /// (рендер и шина свежей записи остаются: их в файле нет по §2.3), пустой в сейве слот
+    /// освобождается, живой в сейве, но не знакомый свежей расстановке — засеивается
+    /// (скриптовый спавн; без фигуры, `drawn: None`). Оружие у отсутствующих кусков
+    /// (`None`) НЕ трогается: файл старой волны обязан грузиться в новую сборку.
+    pub fn apply_loaded(&mut self, save: &crate::logic::saves::SaveData) {
+        if let Some(purse) = &save.purse {
+            self.purse.apply_saved(purse);
+        }
+        if let Some(handbook) = &save.handbook {
+            self.handbook.apply_saved(handbook);
+        }
+        if let Some(levels) = &save.levels_visited {
+            self.visited_levels = levels.visited.clone();
+            self.navigation_dirty = levels.navigation_dirty;
+        }
+        if let Some(rng) = &save.rng {
+            self.rng = Lehmer::with_states(rng.integer_state, rng.real_state);
+        }
+        if let Some(squad) = &save.squad {
+            self.squad.apply_saved(squad);
+        }
+        if let Some(saved) = &save.entities {
+            // Сначала дырки: слоты, которых в сейве нет, а свежая расстановка заполнила.
+            let saved_slots: BTreeSet<usize> = saved.iter().map(|body| body.number).collect();
+            for slot in 0..registry::SLOTS {
+                if !saved_slots.contains(&slot) {
+                    self.entities.erase_if_occupied(slot);
+                }
+            }
+            // Затем записи — по возрастанию номера, как пишет оригинал.
+            for body in saved {
+                let word = registry::EntityWord::from_raw(body.word);
+                let crew = (body.crew_count > 0)
+                    .then(|| crate::logic::carrier::CrewStrategy::restore(body.crew_count));
+                if let Some(live) = self.entities.payload_mut(body.number) {
+                    // Живая запись: логика — из сейва, рендер/шина — свежие.
+                    live.placement = body.placement.clone();
+                    live.carrier = body.carrier;
+                    live.crew = crew;
+                    live.player_aboard = body.player_aboard;
+                    live.stock = body.stock.clone();
+                    live.death_strategy = body.death_strategy;
+                    // Слово вида: его живой писатель один (`set_team`), младший байт — он же
+                    // сторона; остальное у живой записи не меняется.
+                    self.entities.set_team(body.number, word.team());
+                } else {
+                    // Свежая расстановка о нём не знает — логика без фигуры.
+                    let mut bus = observers::ObserverBus::new();
+                    if word.kind() == registry::KIND_PEOPLE {
+                        for event in observers::HUMAN_SOUND_STRATEGY_CODES {
+                            bus.subscribe(ObserverId::HUMAN_SOUND_STRATEGY, event);
+                        }
+                    }
+                    let restored = Body {
+                        placement: body.placement.clone(),
+                        drawn: None,
+                        drawn_parked: None,
+                        stance_pools: None,
+                        stock: body.stock.clone(),
+                        death_strategy: body.death_strategy,
+                        playing: None,
+                        bus,
+                        carrier: body.carrier,
+                        crew,
+                        player_aboard: body.player_aboard,
+                    };
+                    self.entities.restore_slot(body.number, word, restored);
+                }
+            }
+        }
+        if let Some(ground) = &save.ground {
+            self.world_drops = ground.clone();
+        }
+        if let Some(camera) = &save.camera {
+            self.camera.place_at(live_camera_pose(camera.pose));
+            self.person_camera_return = camera.person_return.map(live_camera_pose);
+        }
+        // Открытость окна — состояние кадра (§2.4): полка восстанавливается закрытой.
+        if let Some(depot) = &save.depot {
+            self.storebox = Some(StoreBoxState {
+                name: depot.name.clone(),
+                items: depot.items.clone(),
+            });
+        }
+        self.storebox_open = false;
+        if let Some(turn_current) = save.turn_current {
+            self.turn_ring.restore_current(turn_current);
+        }
+        if let Some(pol) = &save.pol {
+            // dword_710F24 ОДИН: `journal_stamp` волны 1 — он же штамп справочника сцены
+            // ([`Self::handbook_stamp`]; poll днями позже перечитает его же).
+            self.journal_stamp = pol.journal_stamp;
+            self.handbook_stamp = pol.journal_stamp;
+        }
     }
 
     /// Frames the camera at an exact pose instead of the level bounds. Angles in DEGREES, matching

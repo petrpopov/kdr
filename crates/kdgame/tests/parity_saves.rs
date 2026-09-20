@@ -1,17 +1,18 @@
-//! KDR-147 P9 волна 1: сейв/лоад кампании — критерий приёмки P1 из проекта сейвов
-//! (`docs/superpowers/specs/2026-09-20-saves-design.md` §6) в объёме волны 1: квест-часть,
-//! без мира (сцена — волна 2; «новый процесс» здесь = `runtime::reset` + `campaign::reset`
-//! + пересборка реестра обычным путём из тех же источников — те же швы, что у тестов
-//! волн 2–3).
+//! KDR-147 P9: сейв/лоад — критерий приёмки P1 из проекта сейвов
+//! (`docs/superpowers/specs/2026-09-20-saves-design.md` §6).
 //!
-//! Состав защищаемого состояния — §1.3/§2.1 проекта: Trigger.fired, Counter.value,
+//! Волна 1: квест-часть — `runtime::reset` + `campaign::reset` + пересборка реестра
+//! обычным путём из тех же источников. Состав — §1.3/§2.1: Trigger.fired, Counter.value,
 //! Cond-узлы, Quest (6 полей), Task (3 поля + watched eliminate + condition_owned),
 //! пул новостей с прочтённостью, QuestLog/дневник со штампом, зеркала мира, кампания
 //! (кусок `logic_spawner` + отношения); кошелёк, справочник и реестр карт — раунд-трипом
-//! через файл (их владелец — сцена, снимок со сцены — волна 2).
+//! через файл.
 //!
-//! Что здесь НЕ тестировалось и чем закрывается: тела/экипаж/двери/RNG/кольцо ходов —
-//! волна 2; UI-слоты, F5/F9, `-load` — волна 3 (§7 плана).
+//! Волна 2: ПОЛНЫЙ МИР на реальной карте (`h_house`) — тела ([`SaveBody`]-раскладка
+//! реестра), Kills, память дверей, генератор, кольцо ходов, отряд (вербовка, приёмка 3),
+//! прилавок, камера, пол; гейт «мир осел» на [`GameScene::snapshot`]; загрузка —
+//! [`GameScene::load_saved_debug_with_progress`] (синглтоны до постройки, перезапись
+//! поверх свежей сборки — §2.3/§5). UI-слоты, F5/F9, `-load` — волна 3 (§7 плана).
 
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign::{self, Campaign};
@@ -496,4 +497,428 @@ fn alignment_codes_survive_the_snapshot() {
         Some(Relation::Enemy)
     );
     assert_eq!(Relation::from_code(3), None, "чужой код не молчит");
+}
+
+// ---------------------------------------------------------------------------
+// ⭐ KDR-147 P9 волна 2: полный мир — реальные ассеты, обычный вход + перезапись
+// ---------------------------------------------------------------------------
+
+mod world {
+    use super::{probe_runtime, temp_dir};
+    use kdgame::core::config::SystemConfig;
+    use kdgame::level::entities;
+    use kdgame::level::scene::{DebugOptions, GameScene, PickUp, ProgressTick};
+    use kdgame::logic::campaign::{self};
+    use kdgame::logic::carried::Carried;
+    use kdgame::logic::door_memory;
+    use kdgame::logic::kills;
+    use kdgame::logic::pol::quest::QuestState;
+    use kdgame::logic::pol::runtime::{self};
+    use kdgame::logic::pol::world::ScriptWorld;
+    use kdgame::logic::saves::{self, SaveData, SaveSlot};
+    use kdgame::logic::squad::{self};
+    use kdgame::shell::Assets;
+    use std::path::{Path, PathBuf};
+    use std::rc::Rc;
+
+    /// Реальные ассеты игры — как у parity_campaign_state/parity_new_game_reset.
+    fn real_assets() -> Rc<Assets> {
+        Rc::new(Assets::new(
+            std::env::var_os("KDR_GAME_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
+        ))
+    }
+
+    /// «Новый процесс»: все синглтоны запуска снесены — то же, что перезапуск у оригинала
+    /// (§6 проекта: швы тестов волн 2–3).
+    fn reset_process() {
+        runtime::reset();
+        campaign::reset();
+        kills::reset_for_tests();
+        door_memory::reset_for_tests();
+        entities::reset_for_tests();
+        squad::roster::reset();
+    }
+
+    /// Обычный вход на карту (плюс probe-кампания из шапки файла — квест и триггер).
+    fn usual_entry(assets: &Rc<Assets>) -> GameScene {
+        runtime::install(probe_runtime());
+        GameScene::load(Rc::clone(assets), "h_house").expect("реальный h_house")
+    }
+
+    /// Догнать очередь актов сцены до покоя — мир «осел» (гейт §4).
+    fn settle_scene(scene: &mut GameScene) {
+        for _ in 0..200 {
+            scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+            if runtime::peek(|rt| rt.queue().is_empty()) == Some(true) {
+                return;
+            }
+        }
+        panic!("акт-очередь не опустела за 200 кадров");
+    }
+
+    /// Разговор с `who` через живую кампанию сцены — probe-акты применяются кадром.
+    fn talk_to(assets: &Assets, scene: &mut GameScene, who: &str) {
+        runtime::with(assets, |rt| {
+            rt.talk(who, &mut |_item| false);
+        });
+        settle_scene(scene);
+    }
+
+    /// Загрузка из сейва: тот же файл, те же опции — детерминированный второй прогон.
+    fn load_saved(assets: &Rc<Assets>, data: &SaveData) -> GameScene {
+        GameScene::load_saved_debug_with_progress(
+            Rc::clone(assets),
+            data,
+            &DebugOptions::default(),
+            &SystemConfig::default(),
+            &mut |_tick: ProgressTick| {},
+        )
+        .expect("лоад из сейва — обычный вход + перезапись")
+    }
+
+    #[test]
+    fn p1_full_world_survives_save_load_into_a_fresh_scene() {
+        let assets = real_assets();
+        reset_process();
+        let mut scene = usual_entry(&assets);
+
+        // -- мутируем мир ровно по списку P1 -----------------------------------
+        // квест: два разговора с moru закрывают probe-квест moru_job
+        // (те же два разговора, что в parity_new_game_reset и в волне 1).
+        talk_to(&assets, &mut scene, "moru");
+        talk_to(&assets, &mut scene, "moru");
+        assert_eq!(
+            runtime::peek(|rt| rt.registry().quest_state("moru_job")),
+            Some(Some(QuestState::Completed)),
+            "квест закрыт до сейва (предусловие)"
+        );
+        // деньги в кошелёк (кусок logic_money).
+        ScriptWorld::give_money(&mut scene, 1234);
+        // убить чужое тело — запись уходит из реестра, счётчик и полка остаются.
+        let snapshot = scene.debug_snapshot();
+        let victim = snapshot
+            .bodies
+            .iter()
+            .find(|body| !body.is_gone && body.team != "player" && body.hp.is_some())
+            .map(|body| body.number)
+            .expect("на h_house есть чужое живое тело");
+        scene.debug_kill_body(victim, None);
+        let soldier = snapshot.selected.expect("вход сам выделил бойца");
+        // открыть дверь клик-трактом (только он пишет память кампании, KDR-132):
+        // боец ИДЁТ к двери, вскрытие — по прибытии (KDR-85). Дорогу перебивают
+        // замеченные враги (KDR-83) и нехватка ОД — как живой игрок, повторяем
+        // приказ, пока память дверей не запишет открытие.
+        scene.debug_set_current_mp(soldier, 1000);
+        let mut opened = false;
+        for _ in 0..20 {
+            assert!(
+                scene.debug_use_object("door05") || scene.debug_click_object("door05"),
+                "дверь door05 на h_house обязана кликнуться"
+            );
+            for _ in 0..4000 {
+                scene.debug_advance_movement(std::time::Duration::from_millis(50));
+                scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+                if door_memory::level_snapshot("h_house")
+                    .doors
+                    .get("door05")
+                    .copied()
+                    == Some(true)
+                {
+                    opened = true;
+                    break;
+                }
+                if scene.debug_active_route().is_empty() {
+                    break;
+                }
+            }
+            if opened {
+                break;
+            }
+        }
+        assert!(opened, "подход до двери не дошёл за отведённые кадры");
+        assert!(
+            door_memory::level_snapshot("h_house")
+                .doors
+                .get("door05")
+                .copied()
+                .unwrap_or(false),
+            "клик-открытие дошло до памяти дверей"
+        );
+        // очки хода бойцу — живой баланс, а не формулы; хватает и на подбор.
+        scene.debug_set_current_mp(soldier, 10);
+        // предмет на пол у ног бойца → подобрать (дроп с рук = дырка в world_drops).
+        let at = scene
+            .debug_body_world_position(soldier)
+            .expect("у бойца есть позиция");
+        // патроны — в рюкзак; деньги полка не берёт (`UnsuitablePack`).
+        scene.debug_add_world_drop(
+            Carried::Ammo {
+                ammo: "standart_police_shell".to_owned(),
+                count: Some(7),
+            },
+            at,
+        );
+        assert!(
+            matches!(
+                scene.debug_pick_up_from_ground(soldier),
+                PickUp::Taken { .. }
+            ),
+            "подбор у ног обязан удаться"
+        );
+        // и напоследок — заметно потраченный баланс для сверки после лоада.
+        scene.debug_set_current_mp(soldier, 3);
+        settle_scene(&mut scene);
+
+        // -- снять и записать ---------------------------------------------------
+        let before = scene.snapshot().expect("мир осел — гейт пропустил");
+        assert_eq!(before.header.level, "h_house", "уровень шапки — со сцены");
+        let path = temp_dir().join("p1-world.kdr");
+        saves::save_to_file(&path, &before).expect("write");
+
+        // -- «новый процесс» и загрузка из файла --------------------------------
+        reset_process();
+        runtime::install(probe_runtime());
+        let loaded_file = saves::load_from_file(&path).expect("read back");
+        let mut loaded = load_saved(&assets, &loaded_file);
+        let after = loaded.snapshot().expect("мир осел и после лоада");
+
+        // ⭐ КРИТЕРИЙ P1: полное состояние мира равно — тела (раскладка реестра
+        // целиком: позиции/HP/ОД/инвентарь/стойки/трупы), убитые, двери, кошелёк,
+        // справочник, реестр карт, прилавок, кольцо, отряд, пол.
+        assert_eq!(
+            after.entities, before.entities,
+            "раскладка тел реестра равна послесловарно"
+        );
+        assert_eq!(after.kills, before.kills, "счётчики и поимённые веты равны");
+        assert_eq!(after.doors, before.doors, "память дверей равна");
+        assert_eq!(after.purse, before.purse, "кошелёк равен");
+        assert_eq!(after.pol, before.pol, "живая кампания равна");
+        assert_eq!(after.campaign, before.campaign, "кусок спавнера равен");
+        assert_eq!(after.handbook, before.handbook, "справочник равен");
+        assert_eq!(after.levels_visited, before.levels_visited);
+        assert_eq!(after.squad, before.squad, "отряд равен");
+        assert_eq!(after.ground, before.ground, "полка пола равна (с дырками)");
+        assert_eq!(after.depot, before.depot);
+        assert_eq!(
+            after.turn_current, before.turn_current,
+            "чья очередь — пережила лоад"
+        );
+
+        // убитое тело НЕ воскресло: его номера в живой раскладке нет.
+        assert!(
+            !after
+                .entities
+                .as_deref()
+                .expect("живая раскладка в сейве")
+                .iter()
+                .any(|body| body.number == victim),
+            "убитое тело не переиграно свежей расстановкой"
+        );
+
+        // живые чтения того же состояния — как их увидит игрок.
+        assert_eq!(
+            loaded
+                .debug_snapshot()
+                .bodies
+                .iter()
+                .find(|body| body.number == soldier)
+                .map(|body| body.mp),
+            Some(Some(3)),
+            "потраченные очки хода пережили лоад"
+        );
+        assert_eq!(
+            loaded.debug_door_state("door05").map(|(open, _)| open),
+            Some(true),
+            "дверь открыта после лоада (анимация на часах новой сцены не в счёт)"
+        );
+        assert_eq!(
+            loaded.debug_money(),
+            scene.debug_money(),
+            "кошелёк на месте"
+        );
+
+        // RNG (отступление R-1): зерна поехали из сейва через Incoming — если бы кусок
+        // не восстановился, сцена посеялась бы от часов и два лоада одного файла
+        // разошлись бы почти наверняка.
+        assert!(after.rng.is_some(), "кусок rng в сейве");
+        let again = load_saved(&assets, &loaded_file);
+        assert_eq!(
+            again.snapshot().expect("осел").rng,
+            after.rng,
+            "продолжение генератора детерминировано сейвом"
+        );
+        assert_eq!(
+            again.snapshot().expect("осел").entities,
+            after.entities,
+            "и вся раскладка второго лоада та же"
+        );
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// Приёмка 3 проекта §6: номер сущности завербованного переживает сейв/лоад —
+    /// отряд (кусок `logic_players` у порта) и тела едут вместе.
+    #[test]
+    fn a_recruited_body_number_survives_save_load() {
+        let assets = real_assets();
+        reset_process();
+        let mut scene = usual_entry(&assets);
+
+        // Верботь первого доступного: ростер + штатный тракт add_hero.
+        let snapshot = scene.debug_snapshot();
+        let candidates: Vec<String> = snapshot
+            .bodies
+            .iter()
+            .filter(|body| !body.is_gone && body.team != "player")
+            .map(|body| body.sys_name.clone())
+            .collect();
+        let mut recruited = None;
+        for name in &candidates {
+            squad::roster::with(|roster| roster.allow(name));
+            if ScriptWorld::squad_add(&mut scene, name) {
+                recruited = Some(name.clone());
+                break;
+            }
+        }
+        let recruited = recruited.expect("на h_house должен найтись вербуемый");
+        let number = scene
+            .debug_snapshot()
+            .bodies
+            .iter()
+            .find(|body| body.sys_name == recruited)
+            .map(|body| body.number)
+            .expect("вербовка держит тело в реестре");
+
+        let before = scene.snapshot().expect("мир осел");
+        let path = temp_dir().join("recruit.kdr");
+        saves::save_to_file(&path, &before).expect("write");
+
+        reset_process();
+        runtime::install(probe_runtime());
+        let loaded_file = saves::load_from_file(&path).expect("read back");
+        let loaded = load_saved(&assets, &loaded_file);
+        let after = loaded.snapshot().expect("осел");
+
+        let member = after
+            .squad
+            .as_ref()
+            .expect("отряд в сейве")
+            .members
+            .iter()
+            .find(|member| member.person == recruited)
+            .expect("завербованный пережил сейв/лоад");
+        assert_eq!(
+            member.body,
+            Some(number),
+            "номер сущности завербованного тот же"
+        );
+        assert!(
+            after
+                .entities
+                .as_deref()
+                .expect("живая раскладка в сейве")
+                .iter()
+                .any(|body| body.number == number && body.placement.sys_name == recruited),
+            "и тело лежит в своём слоте"
+        );
+        assert_eq!(after.squad, before.squad);
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// Приёмка 6 проекта §6 (полволны — сам API-гейт, UI-отказ — волна 3):
+    /// пока мир не осел, [`GameScene::snapshot`] недостижим.
+    #[test]
+    fn a_snapshot_is_refused_while_the_world_is_not_settled() {
+        let assets = real_assets();
+        reset_process();
+        let mut scene = usual_entry(&assets);
+        use kdgame::logic::saves::SnapshotGate;
+
+        // Очередь актов непуста — сохранение отказывает (решение (в) §4, первое условие):
+        // разговор поднят, акты ещё не доиграли.
+        runtime::with(&assets, |rt| {
+            rt.talk("moru", &mut |_item| false);
+        });
+        let error = scene.snapshot().expect_err("очередь актов — гейт");
+        assert_eq!(error, SnapshotGate::ScriptHoldsTheGame);
+
+        // Мир осел — гейт пропускает.
+        settle_scene(&mut scene);
+        let _ = scene.snapshot().expect("после покоя гейт пропускает");
+    }
+
+    /// Куски мира как ТИПЫ: раунд-трип Kills/дверей/генератора/полки через файл,
+    /// без сцены — владельцы этих кусков видны и так.
+    #[test]
+    fn world_chunks_round_trip_through_the_file() {
+        reset_process();
+        // кампания live — `capture` шапки без неё отказывает.
+        runtime::install(probe_runtime());
+        campaign::with(|_live| {});
+        // убитые и память дверей — из живых синглтонов.
+        kills::with(|kills| {
+            kills.dead_traders.record_death("samlee");
+            kills.dead_heroes.record_death("job");
+        });
+        door_memory::record_open("h_house", "door05", true);
+        door_memory::record_used("h_house", "atm01");
+        use kdgame::logic::rng::Lehmer;
+        let mut rng = Lehmer::with_states(12345, 6789);
+        let _ = rng.next_below(100);
+        let (integer_state, real_state) = rng.states();
+
+        let mut data = saves::capture().expect("live campaign");
+        data.kills = Some(kills::with(|kills| kills.clone()));
+        data.doors = Some(door_memory::with(|memory| memory.clone()));
+        data.rng = Some(saves::SaveRng {
+            integer_state,
+            real_state,
+        });
+        data.turn_current = Some(2);
+        let path = temp_dir().join("world-chunks.kdr");
+        saves::save_to_file(&path, &data).expect("write");
+
+        let loaded = saves::load_from_file(&path).expect("read back");
+        let kills_loaded = loaded.kills.expect("kills chunk");
+        assert!(kills_loaded.dead_traders.contains("samlee"));
+        assert!(kills_loaded.dead_heroes.contains("job"));
+        let doors_loaded = loaded.doors.expect("doors chunk");
+        assert_eq!(
+            doors_loaded
+                .levels
+                .get("h_house")
+                .and_then(|level| level.doors.get("door05"))
+                .copied(),
+            Some(true),
+            "память дверей пережила файл"
+        );
+        let rng_loaded = loaded.rng.expect("rng chunk");
+        let mut restored = Lehmer::with_states(rng_loaded.integer_state, rng_loaded.real_state);
+        let mut reference = Lehmer::with_states(integer_state, real_state);
+        assert_eq!(
+            restored.next_below(100),
+            reference.next_below(100),
+            "генератор продолжает тот же поток"
+        );
+        assert_eq!(
+            restored.next_f32(),
+            reference.next_f32(),
+            "и вещественный поток тоже"
+        );
+        assert_eq!(loaded.turn_current, Some(2));
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// Слоты сейва: quicksave — тот же путь файлов (приёмка 4 §6 — механика файлов;
+    /// клавиши F5/F9 — волна 3).
+    #[test]
+    fn quicksave_slot_path_is_the_original_name() {
+        assert_eq!(
+            saves::slot_path(Path::new("/game"), SaveSlot::Quick),
+            PathBuf::from("/game/saves/quicksave.kdr")
+        );
+    }
 }

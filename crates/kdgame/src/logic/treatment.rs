@@ -62,6 +62,8 @@
 //! `sub_5B4490`/`sub_5B85B0` remain a DIFFERENT mechanism -- treatment with a chosen item /
 //! the AI's self-treatment -- and must not stand in for the implant tick.
 
+use serde::{Deserialize, Serialize};
+
 use super::health::Health;
 
 /// How many penalty slots a body has -- `sub_526B50` loops exactly five times, and five is also the
@@ -72,7 +74,7 @@ pub const PENALTY_SLOTS: usize = 5;
 ///
 /// Every slot is floored at zero (`sub_51FAA0`'s own `if (a3 < 0) a3 = 0`), so a penalty never
 /// becomes a bonus however much healing is applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct StatPenalties {
     slots: [i32; PENALTY_SLOTS],
 }

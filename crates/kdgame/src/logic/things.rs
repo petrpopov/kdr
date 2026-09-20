@@ -29,6 +29,8 @@
 //! returns an error for that record instead of inventing an `equip` item, and the caller records
 //! the diagnostic the same way the original does.
 
+use serde::{Deserialize, Serialize};
+
 use std::error::Error;
 use std::fmt;
 
@@ -74,7 +76,7 @@ pub enum ThingSpec {
 /// `info` itself — so an encyclopedia entry can be filed under an item kind as readily as under
 /// `human`. The shipped `database_06`/`database_13` use `info(weapon, …)`, which is why this is
 /// not the four-value enum the `human`/`vehicle`/`organization`/`trader` majority suggests.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InfoCategory {
     Key,
     Implant,

@@ -54,6 +54,7 @@
 //! `normal`" was read here off the four vtables; the byte that proves it is in a different
 //! function entirely.
 
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 use super::rng::Lehmer;
@@ -200,7 +201,7 @@ impl From<TableError> for PanicError {
 }
 
 /// The four states, in the order the table's own columns run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PanicState {
     Normal,
     Shock,
@@ -323,7 +324,7 @@ impl PanicTable {
 }
 
 /// A body's own panic selector: it remembers the last state and how long it stays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PanicSelector {
     state: PanicState,
     endurance: u32,

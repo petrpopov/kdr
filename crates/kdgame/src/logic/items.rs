@@ -15,6 +15,8 @@
 //! * Names are `sys_name`s: the same namespace item scripts, spawn tables and container `storage`
 //!   properties all draw from.
 
+use serde::{Deserialize, Serialize};
+
 use super::locale2::Locale2;
 use super::table::{Row, Table, TableError};
 use super::tables::{load_logic_table, LogicError};
@@ -34,7 +36,7 @@ use std::collections::BTreeMap;
 /// are the three resisted branches — `shock` (2) against `shock_res`, `electric` (4) against
 /// `electric_res`, `flame` (6) against `flame_res`. That the count of resisted codes and the count
 /// of resistance columns agree is the cross-check that the recovered numbering is the right one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum DamageType {
     #[default]
     None,
@@ -89,7 +91,7 @@ impl DamageType {
 }
 
 /// Columns every item table shares.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ItemCommon {
     pub sys_name: String,
     /// Display name.
@@ -135,7 +137,10 @@ impl ItemCommon {
 }
 
 /// A row of `weapons.txt`.
-#[derive(Debug, Clone, PartialEq, Default)]
+///
+/// ⭐ KDR-147 P9 волна 2: serde — встроенная пушка техники едет в сейве внутри
+/// `PopulationPlacement::tech_weapon` (проект `2026-09-20-saves-design.md` §2.3).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct WeaponInfo {
     pub common: ItemCommon,
     pub weight: f32,

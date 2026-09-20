@@ -41,6 +41,7 @@
 //! запертой до положенного триггера (дверь бара). Взрыв (`force_open`) память не наполняет
 //! — как у оригинала.
 
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,7 +50,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// **`doors` не «список дверей карты», а список ТРОНУТЫХ**: имя попадает сюда в момент
 /// первой мутации и переживает закрытие (`open = false` тоже запись) — так `levels.dat`
 /// отличает «закрыта, потому что никто не трогал» от «закрыта, потому что закрыли».
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LevelMemory {
     /// Имя двери (нижний регистр, как ключ [`crate::logic::doors::Doors`]) → открыта?
     pub doors: BTreeMap<String, bool>,
@@ -73,7 +74,10 @@ impl LevelMemory {
 }
 
 /// Вся память процесса — синглтон `dword_710EE8` целиком: карта → её [`LevelMemory`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// ⭐ KDR-147 P9 волна 2: serde — синглтон целиком ЕСТЬ кусок сейва `logic_objects_mgr`
+/// (проект `2026-09-20-saves-design.md` §1.1/§2.2, отступление R-2: вместо пары
+/// `<слот>`+`levels.dat` память карт едет в самом сейве).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Memory {
     pub levels: BTreeMap<String, LevelMemory>,
 }

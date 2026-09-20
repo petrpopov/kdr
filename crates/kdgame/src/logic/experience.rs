@@ -36,6 +36,8 @@
 //! сторож бита `0x100000` (писателя бита нет, скан .text 2026-08-24 — ветка недостижима),
 //! постоянная запись героя между картами (`sub_57C200`, нет сохранений).
 
+use serde::{Deserialize, Serialize};
+
 use super::people::PersonInfo;
 
 /// Числитель раздачи: `mulss xmm0, [0x684B14]` перед `cvttss2si` — доля убийцы
@@ -111,7 +113,7 @@ impl LevelThresholds {
 /// Заводится только людям (`people.txt`): техника опыт не получает вовсе — фильтр раздачи
 /// `sub_5205F0(..., 0x100, …)` берёт kind `0x100` (`[ДИЗ 0x52687C: push 0x100]`), и штраф
 /// смерти её не трогает (`sub_5274C0` выходит при непустом слоте 7).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Experience {
     /// `+0x10` — уровень.
     pub level: i32,

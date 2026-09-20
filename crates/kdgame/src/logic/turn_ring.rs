@@ -298,6 +298,16 @@ impl TurnRing {
         self.current
     }
 
+    /// ⭐ KDR-147 P9 волна 2: чья очередь — единственное живое состояние кольца, которое
+    /// уходит в сейв (кусок `logic_players`, проект `docs/superpowers/specs/2026-09-20-saves-design.md`
+    /// §2.2: сидящие стороны пересобираются входом на уровень, `current` — нет). Шов восстановления
+    /// [`crate::level::scene::GameScene::apply_loaded`]: значение из [`super::saves::SaveData`],
+    /// `NO_TURN` включительно. Сами стороны не трогаются.
+    #[doc(hidden)]
+    pub fn restore_current(&mut self, current: usize) {
+        self.current = current;
+    }
+
     /// The side code seated in the current slot, or `None` before the first turn has begun.
     #[must_use]
     pub fn current_side_code(&self) -> Option<i32> {

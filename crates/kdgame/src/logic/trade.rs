@@ -60,6 +60,8 @@
 //! call site passes an empty one, because the port has no level-state persistence to carry a name
 //! across a map change yet. Wiring the source later is a change of ARGUMENT, not of logic.
 
+use serde::{Deserialize, Serialize};
+
 use super::carried::Carried;
 use super::items::ItemTables;
 use super::locale2::Locale2;
@@ -1027,7 +1029,7 @@ pub fn scroll_hero(heroes: &[usize], current: Option<usize>, forward: bool) -> O
 /// across a save is deferred to M10 along with the rest of level state; what clears it
 /// (`sub_579D50`, an observer callback whose sender was not found) is UNRESOLVED and deliberately
 /// not guessed at here.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeadTraders {
     names: BTreeSet<String>,
 }

@@ -117,6 +117,8 @@
 //! (`sub_582180`), which is how we know `3` belongs to this family of state codes rather than being
 //! a flag -- what each code renders is still unread.
 
+use serde::{Deserialize, Serialize};
+
 use super::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
 use super::unit_inv::UnitInv;
 
@@ -254,7 +256,7 @@ pub fn resisted(amount: f32, resistance: i32) -> i32 {
 }
 
 /// A body's three resistance columns, already summed with whatever equipment adds (M6.8).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Resistances {
     pub shock: i32,
     pub electric: i32,

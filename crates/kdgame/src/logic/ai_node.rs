@@ -77,6 +77,8 @@
 //! SHAPE is recovered and this table's conditions are a faithful transcription of that reading --
 //! neither is disassembler-grade the way `hit_zone` or `attack::hits` are.
 
+use serde::{Deserialize, Serialize};
+
 use super::activity::{Interrupt, TurnPhase};
 use super::movepoints::Gait;
 
@@ -3331,7 +3333,7 @@ impl CivilianNode {
 }
 
 /// Who shot this civilian, in the terms [`CivilianNode::on_hit`] stores.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CivilianAttacker {
     /// `sub_516670(attacker)` -- the faction byte, or-ed into the node's `+56`.
     pub faction: u32,

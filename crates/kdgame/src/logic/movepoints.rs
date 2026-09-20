@@ -127,6 +127,8 @@
 //! стойки последним шагом загрузки уровня
 //! (`crate::level::scene::GameScene::recompute_alert_stances`).
 
+use serde::{Deserialize, Serialize};
+
 use super::inventory::{self, ContainerContents, ItemInstance};
 use super::item_sets::ItemSets;
 use super::items::{ItemKind, ItemTables};
@@ -163,7 +165,7 @@ use crate::model::species::WeaponClass;
 /// freshly built body is "not crouching", which is what this default means. See
 /// [`stance_change_cost`] for the ONE place that `0` is not equivalent to a `2` — a quirk this port
 /// does not reproduce, deliberately, and whose reachability is an open recon question.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Stance {
     #[default]
     SimpleStand,
@@ -190,7 +192,7 @@ impl Stance {
 /// it `== 1` — so anything that is not literally "running" behaves as a walk (recon notes
 /// `0x545F70` and `0x545720`, the latter disassembled). Unlike the stance field, `0` and `2` are
 /// interchangeable here in every respect: nothing bills a gait change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Gait {
     #[default]
     Walk,
@@ -945,7 +947,9 @@ pub fn set_stance(
 /// A [`PlacedCharacter`]'s movement facts, computed once — see [`character_movement`]'s own doc for
 /// exactly when and from what. Deliberately a load-time SNAPSHOT, not a live per-turn balance: see
 /// the module doc's "what this module does NOT track" section.
-#[derive(Debug, Clone, PartialEq)]
+/// ⭐ KDR-147 P9 волна 2: serde — снимок формул движения едет в сейве внутри тела
+/// (проект `2026-09-20-saves-design.md` §2.3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CharacterMovement {
     pub dexterity: i32,
     pub strength: i32,

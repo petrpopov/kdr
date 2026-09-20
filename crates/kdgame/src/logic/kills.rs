@@ -95,6 +95,8 @@
 //! Разведка: `docs/audit/recon-respawn-difficulty.md`, `docs/backlog.md` §R4c; сверка байтов —
 //! сессия KDR-44 (2026-09-02, `tools/pe_disasm.py` по `~/.cache/kdr-recon/kdgame/bin/kdgame.exe`).
 
+use serde::{Deserialize, Serialize};
+
 use super::trade::DeadTraders;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -123,7 +125,7 @@ pub fn spawn_kind_of(section: crate::logic::spawn::Section) -> i32 {
 
 /// Одна запись списка — 48 байт оригинала (см. раскладку в доке модуля) плюс имя уровня, добавка
 /// порта вместо per-level секций `saves\levels.dat`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct CounterRecord {
     kind: i32,
     people: String,
@@ -136,7 +138,7 @@ struct CounterRecord {
 
 /// Вектор записей счётчиков ≙ `+0x0c..+0x10` синглтона `dword_710E74`. Линейный поиск — как у
 /// оригинала: записей по числу строк таблицы текущего поколения, а не по всему корпусу.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KillCounters {
     records: Vec<CounterRecord>,
 }
@@ -212,7 +214,7 @@ impl KillCounters {
 /// Имена героев, убитых в этой партии, — `DeadListImp1<IsHero>` (`sub_5795E0`). У оригинала это
 /// второй `std::set<std::string>`; своего синглтона-адреса разведка не назвала, поведению это не
 /// мешает — читается список только правилом расстановки с маской 256.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeadHeroes {
     names: BTreeSet<String>,
 }
@@ -255,7 +257,10 @@ impl DeadHeroes {
 /// Весь синглтон разом: счётчики рядовых и оба поимённых списка. Так его держит процесс —
 /// [`KILLS`], thread-local по тем же причинам, что и у [`crate::logic::campaign`]: логика игры
 /// идёт на одном потоке, а каждому тесту достаётся своё чистое состояние.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// ⭐ KDR-147 P9 волна 2: serde — синглтон целиком ЕСТЬ кусок сейва (`logic_bureau` +
+/// `level_*_dead_list`, проект `2026-09-20-saves-design.md` §1.1/§2.2): тип уже плоский,
+/// отдельное зеркальное `Save*` породило бы только дрейф.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kills {
     /// ≙ `RespawnerDeadList` (`dword_710E74`): счётчики рядовых.
     pub counters: KillCounters,

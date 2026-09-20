@@ -73,12 +73,14 @@
 //! aim-point push showed up as a two-point gap at one angle. Neither would have been visible to a
 //! test written from the disassembly the way the rest of this module was.
 
+use serde::{Deserialize, Serialize};
+
 use super::unit_inv::UnitInv;
 
 /// Which of the three fire modes a shot is taken in -- `sub_516640` returns exactly `0`/`1`/`2` and
 /// `sub_527930` branches on it (recon note `0x527930`). The names are the original's own
 /// (`Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FireMode {
     /// `0` -- aimed fire. The ONLY mode with no accuracy divisor at all.
     Aimed,

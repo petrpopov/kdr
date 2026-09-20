@@ -134,6 +134,8 @@
 //! in this crate that performs that conversion; nothing here does it, so a future caller reading
 //! either field directly (bypassing `Spectator`) must not skip it.
 
+use serde::{Deserialize, Serialize};
+
 use super::items::DamageType;
 use super::items::{ItemCommon, WeaponInfo};
 use super::locale2::Locale2;
@@ -164,7 +166,7 @@ use std::path::PathBuf;
 pub const VEHICLE_SPECIES_FILES: [&str; 1] = ["Scripts/species/vehicle.txt"];
 
 /// `people.txt`'s `type` column. Measured across all 166 rows: exactly these four spellings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PersonRole {
     Hero,
     Antihero,
@@ -339,7 +341,7 @@ impl TechKind {
 
 /// One of `tech.txt`'s combined `"amount,type"` damage cells — see the module doc for why this
 /// differs from `logic/items.rs`'s two-column convention.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct TechDamage {
     pub amount: i32,
     pub damage_type: DamageType,

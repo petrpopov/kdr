@@ -144,6 +144,8 @@
 //! the table mapping an item to its type bit was never recovered, so [`Inventory`] iterates groups
 //! whole rather than pretending to a filter it cannot evaluate.
 
+use serde::{Deserialize, Serialize};
+
 use super::rng::Lehmer;
 use std::ops::Range;
 
@@ -306,7 +308,9 @@ impl std::fmt::Display for GroupFull {
 /// Generic over the item, because nothing here reads one. The original's passes are pure slot
 /// bookkeeping -- what an item IS only ever matters to the type mask, which this module does not
 /// model (see the module doc).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// ⭐ KDR-147 P9 волна 2: serde — склад тела едет в сейве целиком (проект
+/// `2026-09-20-saves-design.md` §2.3); generic-вывод требует `T: Serialize`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inventory<T> {
     slots: Vec<Option<T>>,
 }
@@ -548,7 +552,7 @@ pub fn strip_on_death<T>(inventory: &mut Inventory<T>) -> Spoils<T> {
 /// решить за разведку (запрет 2 регламента), поэтому порт стратегию заводит, ответ её переносит,
 /// а раздаёт её только шов проверок. Расхождение записано в
 /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DeathStrategy {
     /// `StrategyDetail::HumanDeathStrategy`, таблица `0x694764`.
     Human,
@@ -574,7 +578,7 @@ impl DeathStrategy {
 }
 
 /// What becomes of the body itself once its inventory is empty.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CorpseFate {
     /// `sub_546430`: unregistered from the scene, its id overwritten with `-1`. The body is gone.
     RemovedFromScene,
@@ -769,7 +773,7 @@ pub fn scatter_drop(hex_centre: [f32; 3], rng: &mut Lehmer) -> [f32; 3] {
 }
 
 /// One item lying on the ground, as `sub_53DD60` records it: the item, and where it landed.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct GroundItem<T> {
     pub item: T,
     pub position: [f32; 3],
@@ -780,7 +784,10 @@ pub struct GroundItem<T> {
 /// A vector with holes rather than a compacting list: removing an item leaves its entry free, and
 /// the next drop REUSES the earliest free entry before the vector is allowed to grow. That is what
 /// makes the returned index meaningful, and the original writes it back into the item itself.
-#[derive(Debug, Clone, PartialEq)]
+/// ⭐ KDR-147 P9 волна 2: serde — разбросанное по полу (дроп с трупа/с рук) едет в сейве
+/// целиком, ВМЕСТЕ С ДЫРКАМИ: записи с `None` держат индексы повторных дропов (`add`
+/// переиспользует ближайшую дырку — lossy-восстановление сдвинуло бы индексы).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldDrops<T> {
     entries: Vec<Option<GroundItem<T>>>,
 }

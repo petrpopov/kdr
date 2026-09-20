@@ -17,6 +17,7 @@
 //! This module only READS the table and classifies the strings; it builds no nodes and decides no
 //! behaviour. The behaviour tree itself is the next task.
 
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use super::table::{Table, TableError, TableErrorKind};
@@ -26,7 +27,7 @@ use super::table::{Table, TableError, TableErrorKind};
 // ---------------------------------------------------------------------------
 
 /// One `type` cell, already classified. The tokenized forms carry their argument.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Behaviour {
     /// No AI at all -- the shipped `none` row.
     None,

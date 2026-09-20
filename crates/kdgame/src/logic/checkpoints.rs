@@ -20,6 +20,8 @@
 //! shipped `h_house` row uses it; `bus` is a vehicle route. Both are left out rather than guessed
 //! at.
 
+use serde::{Deserialize, Serialize};
+
 use super::rng::Lehmer;
 
 /// M12 (P1-12): what `CheckPoints` slot 3 (`vtable +12`) fills in -- **FOUR fields, not two**.
@@ -44,7 +46,7 @@ use super::rng::Lehmer;
 /// This corrects the project's own earlier reading, which had the pause counter armed "behind an
 /// impossible condition" -- right about the shipped behaviour, wrong about the cause, and so wrong
 /// about any map that ships an authored route.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CheckPoint {
     /// `[ebp-0x18]` / `[ebp-0x14]` -- the cell to stand on, as the hex INDEX the rest of this port
     /// speaks rather than the engine's `(x, y)` pair. The conversion belongs to whoever owns the

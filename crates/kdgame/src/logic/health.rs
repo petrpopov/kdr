@@ -50,7 +50,9 @@
 /// `**(pool[+6]+80)` (module doc). `max` never changes here -- nothing in the recon corpus shows
 /// the original's own max HP moving during play either, only `current` moving toward and away from
 /// it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Health {
     pub current: i32,
     pub max: i32,

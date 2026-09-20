@@ -254,6 +254,62 @@ impl Squad {
     pub fn is_empty(&self) -> bool {
         self.members.is_empty()
     }
+
+    /// ⭐ KDR-147 P9 волна 2: отряд целиком в кусок `logic_players` сейва
+    /// ([`crate::logic::saves::SaveSquad`]; проект
+    /// `docs/superpowers/specs/2026-09-20-saves-design.md` §2.2, приёмка 3 §6 — вербовка
+    /// переживает сейв/лоад). Все поля члены уже носят на себе, кроме ключей колонок
+    /// `items`: в живом типе это `&'static str` из [`super::spawn::SPAWN_COLUMNS`], в файле
+    /// — String; обратное сведение — [`Self::apply_saved`].
+    #[must_use]
+    pub fn saved(&self) -> crate::logic::saves::SaveSquad {
+        crate::logic::saves::SaveSquad {
+            members: self
+                .members
+                .iter()
+                .map(|member| crate::logic::saves::SaveSquadMember {
+                    person: member.person.clone(),
+                    label: member.label.clone(),
+                    items: member
+                        .items
+                        .iter()
+                        .map(|(column, names)| ((*column).to_owned(), names.clone()))
+                        .collect(),
+                    gait: member.gait,
+                    stance: member.stance,
+                    body: member.body,
+                })
+                .collect(),
+        }
+    }
+
+    /// Перезаписать отряд приехавшим из сейва — парная к [`Self::saved`]. Ключ колонки,
+    /// которого нет в [`super::spawn::SPAWN_COLUMNS`], тихо выбрасывается: именем колонки
+    /// расстановки может быть только она сама (файл шипнутых данных имеет ровно 15), всё
+    /// прочее — порча сейва, которую молча носить нельзя.
+    pub fn apply_saved(&mut self, saved: &crate::logic::saves::SaveSquad) {
+        self.members = saved
+            .members
+            .iter()
+            .map(|member| SquadMember {
+                person: member.person.clone(),
+                label: member.label.clone(),
+                items: member
+                    .items
+                    .iter()
+                    .filter_map(|(column, names)| {
+                        let column = super::spawn::SPAWN_COLUMNS
+                            .iter()
+                            .find(|key| *key == column)?;
+                        Some((*column, names.clone()))
+                    })
+                    .collect(),
+                gait: member.gait,
+                stance: member.stance,
+                body: member.body,
+            })
+            .collect();
+    }
 }
 
 /// ≙ the absolute limit of `sub_5C64B0(candidate, 4)`: the join is refused once the player's team

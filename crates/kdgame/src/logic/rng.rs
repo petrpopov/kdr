@@ -242,6 +242,16 @@ impl Lehmer {
         }
     }
 
+    /// ⭐ KDR-147 P9 волна 2: оба состояния разом — то, что уходит в кусок `rng` сейва
+    /// ([`crate::logic::saves::SaveRng`]; отступление R-1 проекта
+    /// `docs/superpowers/specs/2026-09-20-saves-design.md`: оригинал генератор НЕ пишет,
+    /// порт пишет — иначе «сравнить следующий ход через новый процесс» невыполнимо).
+    /// Пара с [`Self::with_states`].
+    #[must_use]
+    pub const fn states(&self) -> (u32, u32) {
+        (self.integer_state, self.real_state)
+    }
+
     /// `sub_510E40(48271, state)` — один шаг рекуррентности над переданным состоянием.
     fn step(state: &mut u32) -> u32 {
         // `state` и `MULTIPLIER` умещаются в `u64`, так что произведение не переполняется и
