@@ -2266,9 +2266,7 @@ impl AiSide {
                 // — тело доигрывает ход; random-из-диска базы (`sub_5B54A0`) не
                 // воспроизводим и остаётся задокументированной разницей.
                 State::Return2Base => {
-                    let Some(home) = world.spawn_hex(body) else {
-                        return None;
-                    };
+                    let home = world.spawn_hex(body)?;
                     if world.body_hex(body) == Some(home) {
                         // На месте: `tick_return_to_base` следующим проходом снимет узел
                         // в `Base` (at_home из мира).

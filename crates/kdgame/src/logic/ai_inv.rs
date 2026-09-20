@@ -107,7 +107,7 @@ fn magazine_rounds(
     };
     // Ключ «доступные пули» жив, только пока счётчик относится к ТОМУ ЖЕ патрону, что
     // назван в паре: расхождение имён — мусор инвентаря, `sub_537FF0` его не чинит.
-    if cartridge.map_or(true, |cartridge| cartridge.common.sys_name != ammo) {
+    if cartridge.is_none_or(|cartridge| cartridge.common.sys_name != ammo) {
         return 0;
     }
     shot::rounds_per_pull(record, FireMode::Autoshot, Some(loaded))
@@ -623,7 +623,7 @@ mod tests {
     fn equip_best_top_ups_every_candidate_then_swaps_the_best_into_the_hands() {
         let tables = tables();
         let mut inventory = Inventory::new();
-        let pistol_slot = inventory
+        inventory
             .insert(Group::Hands, gun("pistol", Some(0)))
             .expect("hands");
         let rifle_slot = inventory

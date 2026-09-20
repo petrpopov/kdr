@@ -140,10 +140,6 @@ impl GameScene {
             | carried::Carried::Money(_)
             | carried::Carried::Info { .. } => 0.0,
         };
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "the engine's own float weight column"
-        )]
         let cost = (weight * slots::PICK_UP_MPS_PER_KG).ceil();
         if cost < 1.0 {
             1
@@ -294,16 +290,14 @@ impl GameScene {
             return false;
         }
         // `sub_5B5B70`: пустышки долой, живая аптечка есть?
-        if self.with_cloned_inventory(body, |inventory| ai_inv::medikit_reserve(inventory))
-            != Some(true)
-        {
+        if self.with_cloned_inventory(body, ai_inv::medikit_reserve) != Some(true) {
             return false;
         }
         // `sub_5B79E0`: аптечка — в руки. Далее `sub_5B4490(healer, healer)`: у порта это
         // `treatment_verdict` (активная аптечка РУК) + [`crate::logic::treatment::treat`],
         // тот же путь, что у кнопки лечения, но БЕЗ `player_input_locked` — гейта игрока
         // у ИИ нет. MP-цена активации гейтится вердиктом, как у движка.
-        if self.with_cloned_inventory(body, |inventory| ai_inv::switch_to_medikit(inventory))
+        if self.with_cloned_inventory(body, ai_inv::switch_to_medikit)
             != Some(true)
         {
             return false;
