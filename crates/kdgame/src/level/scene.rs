@@ -41945,6 +41945,21 @@ impl AiWorld for GameScene {
             // KDR-131 волна A2: `sub_5B59A0(body, &cell)` — ближайший лежащий предмет
             // классов 1|2|4, без ограничения радиуса.
             weapon_site: self.ai_nearest_ground_hex(placement, scene_ai::GROUND_CLASS_WEAPONISH),
+            // KDR-131 волна C: входы патрульного класса — граната/аптечка в запасе,
+            // раненый союзник, ближайший предмет классов 35 (`sub_5B57C0(me, 35)`).
+            has_grenade: placement
+                .inventory
+                .iter_items()
+                .any(|(_, item)| item.matches_class(carried::class::GRENADE)),
+            has_medikit: placement
+                .inventory
+                .iter_items()
+                .any(|(_, item)| match item {
+                    carried::Carried::Medikit { charge, .. } => charge.is_some_and(|c| c > 0),
+                    _ => false,
+                }),
+            wounded_ally: self.ai_wounded_ally(body),
+            item_site: self.ai_nearest_ground_hex(placement, scene_ai::GROUND_CLASS_RALLY),
             // M11: `thinkAttack`'s `+84/+88`, which becomes the cell an assault body chases the
             // moment its target is gone. Without it the chase would have nowhere to go.
             target_hex: target.and_then(|target| self.body_hex(target)),
@@ -42103,6 +42118,25 @@ impl AiWorld for GameScene {
     /// KDR-131 волна B2: `sub_5B8460(&cell, &comparator)` — хвост WeaponTake на клетке.
     fn take_weapon_at(&mut self, body: usize, cell: usize) -> bool {
         self.ai_take_weapon_at(body, cell)
+    }
+
+    /// KDR-131 волна C: хвост `thinkThingTake` на точке сбора — тройня подбора и
+    /// нормализация стволов ([`Self::ai_take_things_at`]).
+    fn take_things_at(&mut self, body: usize, cell: usize) -> bool {
+        self.ai_take_things_at(body, cell)
+    }
+
+    /// KDR-131 волна C: `sub_5B4490(healer, patient)` в обрамлении `sub_5A0BB0`
+    /// ([`Self::ai_cure_ally`]).
+    fn cure_ally(&mut self, body: usize, patient: usize) -> bool {
+        self.ai_cure_ally(body, patient)
+    }
+
+    /// KDR-131 волна C: планарная дистанция между телами (`sub_5B59FAD0`).
+    fn bodies_distance(&self, a: usize, b: usize) -> Option<f32> {
+        let me = self.try_body(a)?.position;
+        let him = self.try_body(b)?.position;
+        Some(ai_node::plane_distance([me[0], me[1]], [him[0], him[1]]))
     }
 
     /// KDR-131 волна A4: центр `sub_5A5730` — клетка обстрела штурмового класса

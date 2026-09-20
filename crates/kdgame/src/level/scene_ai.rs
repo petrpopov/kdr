@@ -33,6 +33,10 @@ pub(super) const GROUND_CLASS_WEAPONISH: i32 =
 /// `sub_5B67D0`/`sub_5B6640`: маска «ствол или граната».
 pub(super) const GROUND_CLASS_WEAPON_OR_GRENADE: i32 =
     carried::class::WEAPON | carried::class::GRENADE;
+/// KDR-131 волна C: маска точки сбора `thinkPatrol`/`thinkThingTake` — `sub_5B57C0(me, 35)`:
+/// ствол (1) | патроны (2) | аптечка (32).
+pub(super) const GROUND_CLASS_RALLY: i32 =
+    carried::class::WEAPON | carried::class::AMMO | carried::class::MEDIKIT;
 
 impl GameScene {
     /// KDR-131 волна A2: `sub_5B8840(node, &cell)` — «точка аптечки» `thinkBase`'a:
@@ -416,5 +420,147 @@ impl GameScene {
                 point(best),
             )
         })
+    }
+
+    /// KDR-131 волна C: раненый союзник для «нужно лечить» — `sub_5B5100 < 50.0`. Ближайший
+    /// по планарной дистанции, той же стороны, живой, НЕ сам проситель. Писателя поля-пациента
+    /// `+56` узла в корпусе не прочитано (ветка thinkPatrol известна по строке и переходу), поэтому
+    /// кандидат даёт мир, а узел его хранит — порт-решение, зафиксировано в доке [`Sensed`].
+    #[must_use]
+    pub(super) fn ai_wounded_ally(&self, body: usize) -> Option<usize> {
+        let placement = self.try_body(body)?;
+        let side = crate::logic::turn::side_of_team(&placement.team)?;
+        let mut best: Option<(f32, usize)> = None;
+        for (index, other) in self.bodies() {
+            if index == body || other.is_gone() {
+                continue;
+            }
+            if crate::logic::turn::side_of_team(&other.team) != Some(side) {
+                continue;
+            }
+            let Some(health) = other.health else {
+                continue;
+            };
+            // `sub_5B5100` отвечает процентами (сравнение с `50.0`); «ранен» = меньше половины.
+            if health.max <= 0 || health.current * 2 >= health.max {
+                continue;
+            }
+            let dx = other.position[0] - placement.position[0];
+            let dy = other.position[1] - placement.position[1];
+            let d2 = dx * dx + dy * dy;
+            if best.is_none_or(|(best_d2, _)| d2 < best_d2) {
+                best = Some((d2, index));
+            }
+        }
+        best.map(|(_, index)| index)
+    }
+
+    /// KDR-131 волна C: хвост `sub_5A2330` НА точке сбора — «тройня» подбора в радиусе 1.5
+    /// (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый
+    /// предмет со своей ценой MP) и нормализация ≤2 стволов с выбросом лишних НА ЗЕМЛЮ
+    /// (`sub_5B4510` с `PatrolWeaponComparator` — компаратор вызывающего обработчика).
+    pub(super) fn ai_take_things_at(&mut self, body: usize, _cell: usize) -> bool {
+        let mut taken = false;
+        // Порядок тела: патроны, аптечки, ствол/граната.
+        taken |= self.ai_pick_up_ground(body, carried::class::AMMO, false);
+        taken |= self.ai_pick_up_ground(body, carried::class::MEDIKIT, false);
+        taken |= self.ai_pick_up_ground(body, GROUND_CLASS_WEAPON_OR_GRENADE, false);
+        // `sub_5B4510`: третьи стволы — на землю рядом (тот же хвост, что у `sub_5B8460`).
+        let Some(placement) = self.try_body(body) else {
+            return taken;
+        };
+        let mut inventory = placement.inventory.clone();
+        let dropped = ai_inv::normalize_weapons(
+            &mut inventory,
+            &self.item_tables,
+            ai_inv::WeaponComparator::Patrol,
+        );
+        if !dropped.is_empty() {
+            if let Some(at) = self.try_body(body).map(|placement| placement.position) {
+                for item in dropped {
+                    self.world_drops.add(item, at);
+                }
+            }
+        }
+        if let Some(live) = self.try_body_mut(body) {
+            live.inventory = inventory;
+        }
+        taken
+    }
+
+    /// KDR-131 волна C: `sub_5B4490(healer, patient)` в обрамлении ≤1.5-ветки `sub_5A0BB0`:
+    /// `sub_5B79E0` (аптечку хиллера в руки), лечение ПАЦИЕНТА, списание МП хиллера,
+    /// опустевшая аптечка долой (`TreatmentManager` slot 6), и возврат к оружию —
+    /// `sub_5B7900`, а при неудаче `sub_5B77E0(PatrolWeaponComparator)`.
+    pub(super) fn ai_cure_ally(&mut self, healer: usize, patient: usize) -> bool {
+        if healer == patient {
+            // `5B85B0` — самолечение; у `5A0BB0` пациент всегда ДРУГОЙ.
+            return false;
+        }
+        if self.with_cloned_inventory(healer, ai_inv::medikit_reserve) != Some(true) {
+            return false;
+        }
+        if self.with_cloned_inventory(healer, ai_inv::switch_to_medikit) != Some(true) {
+            return false;
+        }
+        let verdict = match self.treatment_verdict(healer) {
+            TreatmentVerdict::Dose {
+                slot,
+                effect,
+                charge,
+                price,
+            } => Some((slot, effect, charge, price)),
+            _ => None,
+        };
+        let Some((slot, effect, charge, price)) = verdict else {
+            return false;
+        };
+        let Some(target) = self.try_body(patient) else {
+            return false;
+        };
+        let Some(mut health) = target.health else {
+            return false;
+        };
+        let mut penalties = target.stat_penalties;
+        let Some(done) =
+            crate::logic::treatment::treat(&mut health, &mut penalties, effect, charge)
+        else {
+            return false;
+        };
+        let Some(live) = self.try_body_mut(patient) else {
+            return false;
+        };
+        live.health = Some(health);
+        live.stat_penalties = penalties;
+        // Цена активации — с ХИЛЛЕРА (`sub_518DF0`), не с пациента.
+        if price > 0 {
+            if let Some(mps) = self
+                .try_body_mut(healer)
+                .and_then(|h| h.current_mp.as_mut())
+            {
+                *mps = (*mps - price).max(0);
+            }
+        }
+        let Some(healer_live) = self.try_body(healer) else {
+            return false;
+        };
+        let mut inventory = healer_live.inventory.clone();
+        crate::logic::carried::set_medikit_charge(&mut inventory, slot, done.remaining_charge);
+        if done.remaining_charge == 0 {
+            let _ = inventory.take(slot);
+        }
+        // Возврат к вооружению: граната, иначе лучшее по `PatrolWeaponComparator`.
+        if !ai_inv::switch_to_grenade(&mut inventory) {
+            let _ = ai_inv::equip_best(
+                &mut inventory,
+                &self.item_tables,
+                ai_inv::WeaponComparator::Patrol,
+            );
+        }
+        let Some(live) = self.try_body_mut(healer) else {
+            return false;
+        };
+        live.inventory = inventory;
+        true
     }
 }

@@ -46,8 +46,8 @@ use super::ai_bus::{BusAct, BusNode, BusState, BusWorld, RouteCell};
 use super::ai_civil::{AlarmistNode, AlarmistWorld};
 use super::ai_node::{
     AssaultNode, AssaultState, CivilianAct, CivilianAttacker, CivilianNode, CivilianState,
-    CivilianWorld, HexComparatorKind, Inputs, LeafNode, PursuitTrigger, State,
-    AI_ALERT_RANGE_ASSAULT, AI_ALERT_RANGE_FIXED,
+    CivilianWorld, HexComparatorKind, Inputs, LeafNode, PatrolNode, PatrolState, PursuitTrigger,
+    State, AI_ALERT_RANGE_ASSAULT, AI_ALERT_RANGE_FIXED, CURE_REACH,
 };
 use super::checkpoints::CheckPoint;
 use super::movepoints::Gait;
@@ -214,6 +214,19 @@ pub struct Sensed {
     /// report it was -- the split `FixedEnemyNode::thinkBase` itself builds its comparator
     /// branch on (own set -> `Assault`, group set -> `Fixed`).
     pub group_spotted_enemy: bool,
+    /// KDR-131 волна C: граната в запасе (`sub_5B7900`-вопрос без переключения) — вторая
+    /// половина гейта вооружённости патруля. Техника и остальные классы не читают.
+    pub has_grenade: bool,
+    /// KDR-131 волна C: живая аптечка в запасе (`sub_5B5B70`, чистый запрос) — читают
+    /// «нужно лечить» и снятие пациента `thinkCure`.
+    pub has_medikit: bool,
+    /// KDR-131 волна C: ближайший раненый союзник (`sub_5B5100 < 50.0`, не сам проситель).
+    /// Писателя поля-пациента `+56` в корпусе не прочитано — мир отвечает кандидатом
+    /// ([`Inputs::wounded_ally`]).
+    pub wounded_ally: Option<usize>,
+    /// KDR-131 волна C: клетка ближайшего лежащего предмета классов 35
+    /// (`sub_5B57C0(me, &cell, 35)`) — вход в `thinkThingTake`.
+    pub item_site: Option<usize>,
 }
 
 /// M9: which civilian node the `ai.txt` `type` cell asks for.
@@ -380,6 +393,19 @@ pub enum Act {
     TakeWeapon {
         body: usize,
         taken: bool,
+    },
+    /// KDR-131 волна C: хвост `thinkThingTake` на точке сбора — тройня подбора
+    /// (`sub_5B6320`/`sub_5B64B0`/`sub_5B6640`) и нормализация ≤2 стволов (`sub_5B4510`);
+    /// `taken` — подобралось ли что-нибудь. Узел в любом случае уходит в `thinkPatrol`.
+    TakeThings {
+        body: usize,
+        taken: bool,
+    },
+    /// KDR-131 волна C: `sub_5B4490(healer, patient)` — хиллер переключил аптечку и полечил
+    /// раненого союзника (`sub_5A0BB0`'s ≤1.5-ветка).
+    Cure {
+        body: usize,
+        patient: usize,
     },
 }
 
@@ -801,6 +827,25 @@ pub trait AiWorld {
         None
     }
 
+    /// KDR-131 волна C: хвост `sub_5A2330` НА ТОЧКЕ СБОРА — тройня подбора в радиусе 1.5
+    /// (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с
+    /// ценой MP) и нормализация ≤2 стволов (`sub_5B4510`, лишние на землю). `false` —
+    /// ничего не подобралось; узел в любом случае уходит в `thinkPatrol`.
+    fn take_things_at(&mut self, _body: usize, _cell: usize) -> bool {
+        false
+    }
+    /// KDR-131 волна C: `sub_5B4490(healer, patient)` в полном обрамлении `sub_5A0BB0`'s
+    /// ≤1.5-ветки: `sub_5B79E0` (аптечку в руки), лечение, `sub_5B7900`/`sub_5B77E0`
+    /// (вернуться к оружию). `false` — лечение не состоялось.
+    fn cure_ally(&mut self, _body: usize, _patient: usize) -> bool {
+        false
+    }
+    /// KDR-131 волна C: планарная дистанция между телами — `sub_5B59FAD0`, вопрос
+    /// «пациент в досягаемости 1.5?». `None` читается «в досягаемости»: мир, который не
+    /// отвечает, завершает машину вместо вечной ходьбы к пациенту.
+    fn bodies_distance(&self, _a: usize, _b: usize) -> Option<f32> {
+        None
+    }
     /// KDR-147/D6: «встать» — `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
     /// исчерпания ignore-набора (аудит §2.1). Тело должно сменить стойку на стоячую
     /// (`GraphHuman+48` из `1` наружу); `false` — мир не смог (нет тела/таблиц, отказ цены),
@@ -872,6 +917,8 @@ pub enum Node {
     Bus(BusNode),
     /// M12 (P1-14): `AlarmistNode` (`sub_59C6C0`).
     Alarmist(AlarmistNode),
+    /// KDR-131 волна C: `PatrolEnemyNode` (`sub_59F910`, vtable `0x6960B8`).
+    Patrol(PatrolNode),
 }
 
 impl Node {
@@ -881,6 +928,7 @@ impl Node {
         match self {
             Self::Fixed(node) => NodeState::Fixed(node.state()),
             Self::Assault(node) => NodeState::Assault(node.state()),
+            Self::Patrol(node) => NodeState::Patrol(node.state()),
             Self::Civilian(node) => NodeState::Civilian(node.state()),
             Self::Bot(node) => NodeState::Bot(node.state()),
             Self::Bus(node) => NodeState::Bus(node.state()),
@@ -896,6 +944,9 @@ impl Node {
         match self {
             Self::Fixed(node) => node.stop(),
             Self::Assault(node) => node.stop(),
+            // KDR-131 волна C: у патруля СВОИ слоты стопа (`sub_59FAC0` пишет 7 — шестёрка
+            // занята thinkPursuit), механика та же.
+            Self::Patrol(node) => node.stop(),
             // ...and `CivilianNode`'s own slot 8 (`sub_59ADE0`) writes `11`, a value its own
             // dispatcher has no case for. See [`CivilianState::Finished`].
             Self::Civilian(node) => node.stop(),
@@ -914,6 +965,7 @@ impl Node {
         match self {
             Self::Fixed(node) => node.is_stopped(action_busy),
             Self::Assault(node) => node.is_stopped(action_busy),
+            Self::Patrol(node) => node.is_stopped(action_busy),
             Self::Civilian(node) => node.is_stopped(action_busy),
             // See `stop`: no such slot on these three, so they are never "switched off".
             Self::Bot(_) | Self::Bus(_) | Self::Alarmist(_) => false,
@@ -926,6 +978,8 @@ impl Node {
 pub enum NodeState {
     Fixed(State),
     Assault(AssaultState),
+    /// KDR-131 волна C: see [`PatrolState`].
+    Patrol(PatrolState),
     /// M12 (P1-12): see [`CivilianState`].
     Civilian(CivilianState),
     /// M12 (P1-14): see [`BotState`].
@@ -1358,6 +1412,11 @@ impl AiSide {
             let entry = self.nodes.entry(body).or_insert_with(|| {
                 if assault {
                     Node::Assault(AssaultNode::new())
+                } else if sensed.patrols && !sensed.tech {
+                    // KDR-131 волна C: `patrol` — ОТДЕЛЬНЫЙ класс (7 состояний, свой
+                    // диспетчер `sub_59F910`); `patroltech` остаётся на листе — у техники
+                    // из трёх состояний нет ни лечения, ни сбора, ни охоты за оружием.
+                    Node::Patrol(PatrolNode::new())
                 } else {
                     Node::Fixed(LeafNode::new())
                 }
@@ -1370,6 +1429,7 @@ impl AiSide {
             let ignored: &[usize] = match entry {
                 Node::Fixed(node) => node.ignored_targets(),
                 Node::Assault(node) => node.ignored_targets(),
+                Node::Patrol(node) => node.ignored_targets(),
                 Node::Civilian(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_) => &[],
             };
             {
@@ -1578,6 +1638,78 @@ impl AiSide {
                     }
                     ticked
                 }
+                // KDR-131 волна C: `PatrolEnemyNode` (`sub_59F910`) — свой набор входных
+                // правок, по тем же правилам, что у двух других классов.
+                Node::Patrol(node) => {
+                    let mut ins = inputs_from(in_combat, &sensed);
+                    // `sub_5B85B0` зовут в верху thinkPatrol/thinkWeaponSearch/thinkThingTake/
+                    // thinkCure (по телам всех четырёх обработчиков) — до машины.
+                    if matches!(
+                        node.state(),
+                        PatrolState::Patrol
+                            | PatrolState::WeaponSearch
+                            | PatrolState::ThingTake
+                            | PatrolState::Cure
+                    ) && !sensed.previous_action_busy
+                    {
+                        world.self_heal(body);
+                    }
+                    // Охота за оружием живёт на ТОЙ ЖЕ паре `+80/+84`, что и точка патруля:
+                    // `sub_5B59A0(me, this+20)` пишет клетку предмета прямо в неё.
+                    if node.state() == PatrolState::WeaponSearch
+                        || (!ins.has_usable_weapon
+                            && !ins.has_grenade
+                            && node.state() != PatrolState::WeaponTake)
+                    {
+                        node.set_patrol_target(sensed.weapon_site);
+                    }
+                    if node.state() == PatrolState::WeaponSearch
+                        || node.state() == PatrolState::WeaponTake
+                    {
+                        ins.kit_site = None;
+                        ins.weapon_site_known = node.patrol_target().is_some();
+                        ins.weapon_taken = false;
+                        ins.route_available = ins.can_act;
+                    }
+                    // Пациент и его досягаемость:.patient живёт на узле (+56), дистанцию
+                    // спрашивает мир (`sub_5B59FAD0`, порог 1.5).
+                    ins.patient_in_reach = match node.patient() {
+                        Some(p) => world
+                            .bodies_distance(body, p)
+                            .is_none_or(|d| d <= CURE_REACH),
+                        None => false,
+                    };
+                    // «Стоим на запомненной точке» (`+80/+84 == here`): сбор на точке,
+                    // сдача погони. Тот же вопрос, что у chase-пары штурмовика.
+                    ins.at_remembered_position =
+                        node.patrol_target().is_some() && node.patrol_target() == here;
+                    // `sub_59FD00`'s резерв на ретейке — как у штурмовой ветки: код 1 не
+                    // должен списать ход до выбора клетки обстрела.
+                    if ins.interrupt == Interrupt::NoLineOfFire && first_pass {
+                        ins.interrupt = Interrupt::None;
+                    }
+                    let before = node.state();
+                    let ticked = node.tick(&ins);
+                    // «я увидел врага!» у патруля — в thinkPatrol/thinkThingTake/thinkCure/
+                    // thinkPursuit, всегда с 22.0 (`0x697c30`); thinkAttack не рассылает.
+                    if let Some(target) = sensed.target {
+                        if node.state() == PatrolState::Attack
+                            && matches!(
+                                before,
+                                PatrolState::Patrol
+                                    | PatrolState::ThingTake
+                                    | PatrolState::Cure
+                                    | PatrolState::Pursuit
+                            )
+                        {
+                            alert_about = Some((target, AI_ALERT_RANGE_ASSAULT));
+                        }
+                    }
+                    if before != PatrolState::Pursuit && node.state() == PatrolState::Pursuit {
+                        consume_trigger = node.last_trigger();
+                    }
+                    ticked
+                }
                 // Unreachable by construction: the civilian arm above `continue`s before this,
                 // and nothing else ever puts a `Node::Civilian` in the map. Reported as "played
                 // out" rather than silently ticked on the wrong machine, so a future caller that
@@ -1600,6 +1732,11 @@ impl AiSide {
                 let cell = world.take_pursuit_trigger(body, which);
                 if let Some(Node::Assault(node)) = self.nodes.get_mut(&body) {
                     node.set_remembered_enemy(cell);
+                }
+                // KDR-131 волна C: у патруля клетка триггера пишется в ТО ЖЕ поле, что и
+                // точка патруля (`+80/+84`), — погоня и маршрут живут на одной паре.
+                if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                    node.set_patrol_target(cell);
                 }
             }
             let state_now = self
@@ -1704,6 +1841,9 @@ impl AiSide {
             .or_insert_with(|| Node::Fixed(LeafNode::new()))
         {
             Node::Fixed(node) => node.patrol_target(),
+            // KDR-131 волна C: у `PatrolEnemyNode` та же пара `+80/+84` — и она же его
+            // точка сбора/погони; ходячую ногу оба класса делят здесь.
+            Node::Patrol(node) => node.patrol_target(),
             Node::Assault(_)
             | Node::Civilian(_)
             | Node::Bot(_)
@@ -1727,10 +1867,20 @@ impl AiSide {
         };
 
         let walked = world.patrol_walk(body, target);
-        if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
-            // An empty route clears the point: the original writes the body's own position into
-            // `+80/+84`, which is exactly "arrived", so the next pass draws again.
-            node.set_patrol_target(walked.then_some(target));
+        match self.nodes.get_mut(&body) {
+            Some(Node::Fixed(node)) => {
+                // An empty route clears the point: the original writes the body's own position
+                // into `+80/+84`, which is exactly "arrived", so the next pass draws again.
+                node.set_patrol_target(walked.then_some(target));
+            }
+            // KDR-131 волна C: у патруля тот же контракт той же пары `+80/+84`.
+            Some(Node::Patrol(node)) => node.set_patrol_target(walked.then_some(target)),
+            Some(Node::Assault(_))
+            | Some(Node::Civilian(_))
+            | Some(Node::Bot(_))
+            | Some(Node::Bus(_))
+            | Some(Node::Alarmist(_))
+            | None => {}
         }
         walked
     }
@@ -1756,9 +1906,12 @@ impl AiSide {
             Node::Civilian(node) => node,
             // The body already carries a combat leaf -- it was classified as an enemy earlier this
             // turn and `sense` has changed its mind. Left alone rather than silently re-classed.
-            Node::Fixed(_) | Node::Assault(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_) => {
-                return None
-            }
+            Node::Fixed(_)
+            | Node::Assault(_)
+            | Node::Patrol(_)
+            | Node::Bot(_)
+            | Node::Bus(_)
+            | Node::Alarmist(_) => return None,
         };
         let mut bound = CivilianBody { world, body };
         // The activity slot: `AiSide::tick` only ever picks a body whose previous action has
@@ -2114,7 +2267,13 @@ impl AiSide {
         if sensed.aimed_at_target && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
-        if sensed.assault && sensed.route_to_target && world.approach(body, target) {
+        // KDR-131 волна C: «подойдем поближе» с half-route (`sub_530FD0`) — у ШТУРМОВИКА и
+        // ПАТРУЛЯ (callers `sub_530FD0`: `5A5B10`, `5A00D0`, `5A9000`, `5AB170`); фиксированный
+        // лист маршрута в коде 1 не строит вовсе.
+        if (sensed.assault || sensed.patrols)
+            && sensed.route_to_target
+            && world.approach(body, target)
+        {
             return Some(Act::Approach { body, target });
         }
         // KDR-131: "нет линии огня - добавляем врага в список игнорирования". THIS is where the
@@ -2217,6 +2376,9 @@ impl AiSide {
             let leg = match self.nodes.get(&body) {
                 Some(Node::Fixed(node)) => node.look_step(),
                 Some(Node::Assault(node)) => node.look_step(),
+                // KDR-131 волна C: у `PatrolEnemyNode` look-round нет вовсе — сюда он не
+                // доходит по построению (guards выше), счётчик читать не у кого.
+                Some(Node::Patrol(_)) => 0,
                 // No civilian node has a look-round state at all -- the guard above cannot select
                 // one, and a `CivilianNode` that somehow got here has no sweep counter to read.
                 Some(Node::Civilian(_) | Node::Bot(_) | Node::Bus(_) | Node::Alarmist(_))
@@ -2429,6 +2591,135 @@ impl AiSide {
                 AssaultState::Stopped | AssaultState::Interrupted => None,
                 // Handled above, before the class dispatch.
                 AssaultState::LookRound => None,
+            },
+            // KDR-131 волна C: `PatrolEnemyNode`'s own acts. Ноги ходьбы у него те же, что у
+            // фиксированного листа (patrol_step / patrol_walk), но состояния — свои семь.
+            NodeState::Patrol(state) => match state {
+                PatrolState::Attack => self.attack_chain(world, body, sensed, from_base),
+                // `thinkPatrol`'s ходячая нога — тот же `patrol_step`, что у листа: кадр либо
+                // ведёт тело к точке, либо честно доигрывает ход («мне некуда ходить!!!»).
+                PatrolState::Patrol => {
+                    let walked = self.patrol_step(body, world);
+                    self.spent.insert(body);
+                    return walked.then_some(Act::Patrol { body });
+                }
+                // `sub_5A2B60`/`sub_5A30A0`: ходьба к клетке предмета (+80/+84) и хвост
+                // `sub_5B8460` на ней; «домой» у патруля — это thinkPatrol, а не Return2Base.
+                PatrolState::WeaponSearch | PatrolState::WeaponTake => {
+                    let cell = match self.nodes.get(&body) {
+                        Some(Node::Patrol(node)) => node.patrol_target(),
+                        _ => None,
+                    };
+                    let Some(cell) = cell else {
+                        // Оружия нигде нет: доигрываем ход — прежняя честная дыра.
+                        self.spent.insert(body);
+                        return Some(Act::GaveUp { body });
+                    };
+                    if world.body_hex(body) == Some(cell) {
+                        let taken = world.take_weapon_at(body, cell);
+                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                            node.set_patrol_target(None);
+                            node.set_state(PatrolState::Patrol);
+                        }
+                        return Some(Act::TakeWeapon { body, taken });
+                    }
+                    if world.patrol_walk(body, cell) {
+                        return Some(Act::Patrol { body });
+                    }
+                    // Маршрута нет — к патрулю; следующий thinkPatrol переспросит гейт оружия.
+                    if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                        node.set_patrol_target(None);
+                        node.set_state(PatrolState::Patrol);
+                    }
+                    None
+                }
+                // `sub_5A2330` на точке сбора: тройня подбора + нормализация, затем thinkPatrol.
+                PatrolState::ThingTake => {
+                    let cell = match self.nodes.get(&body) {
+                        Some(Node::Patrol(node)) => node.patrol_target(),
+                        _ => None,
+                    };
+                    match cell {
+                        Some(cell) if world.body_hex(body) == Some(cell) => {
+                            let taken = world.take_things_at(body, cell);
+                            if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                                node.set_patrol_target(None);
+                                node.set_state(PatrolState::Patrol);
+                            }
+                            return Some(Act::TakeThings { body, taken });
+                        }
+                        Some(cell) => {
+                            if world.patrol_walk(body, cell) {
+                                return Some(Act::Patrol { body });
+                            }
+                            if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                                node.set_patrol_target(None);
+                                node.set_state(PatrolState::Patrol);
+                            }
+                            None
+                        }
+                        None => None,
+                    }
+                }
+                // `sub_5A0BB0`: в досягаемости — `sub_5B4490(healer, patient)`; иначе — подход
+                // к пациенту. Отказ мира снимает пациента и возвращает тело к патрулю.
+                PatrolState::Cure => {
+                    let patient = match self.nodes.get(&body) {
+                        Some(Node::Patrol(node)) => node.patient(),
+                        _ => None,
+                    };
+                    let Some(patient) = patient else { return None };
+                    let in_reach = world
+                        .bodies_distance(body, patient)
+                        .is_none_or(|d| d <= CURE_REACH);
+                    if in_reach {
+                        if world.cure_ally(body, patient) {
+                            if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                                node.set_patient(None);
+                                node.set_state(PatrolState::Patrol);
+                            }
+                            return Some(Act::Cure { body, patient });
+                        }
+                        return None;
+                    }
+                    let Some(hex) = world.body_hex(patient) else {
+                        if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                            node.set_patient(None);
+                            node.set_state(PatrolState::Patrol);
+                        }
+                        return None;
+                    };
+                    if world.patrol_walk(body, hex) {
+                        return Some(Act::Patrol { body });
+                    }
+                    // Подхода нет (`55CC20` ложь у движка): пациента снять, к патрулю.
+                    if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                        node.set_patient(None);
+                        node.set_state(PatrolState::Patrol);
+                    }
+                    None
+                }
+                // `sub_5A1E80`'s нога: та же ходьба, но клетка — общая точка `+80/+84`.
+                PatrolState::Pursuit => {
+                    let cell = match self.nodes.get(&body) {
+                        Some(Node::Patrol(node)) => node.patrol_target(),
+                        _ => None,
+                    };
+                    match cell {
+                        Some(cell) => {
+                            if world.patrol_walk(body, cell) {
+                                return Some(Act::Patrol { body });
+                            }
+                            // Пустой маршрут: точка = своя клетка, следующий проход сдается.
+                            if let Some(Node::Patrol(node)) = self.nodes.get_mut(&body) {
+                                node.set_patrol_target(None);
+                            }
+                            None
+                        }
+                        None => None,
+                    }
+                }
+                PatrolState::Stopped => None,
             },
             // M12 (P1-12): handled above, before the mood and the sweep -- a civilian's whole turn
             // is `CivilianNode::tick` and it never reaches the class dispatch.
@@ -2701,6 +2992,13 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // `sub_5A5730` never queues a repositioning walk in this port -- the hex comparators are
         // not ported. See `Inputs::repositioning`.
         repositioning: false,
+        // KDR-131 волна C: входы патрульного класса. `patient_in_reach` заполняет тик
+        // из узла (чей пациент) и мира (сколько до него) — здесь честный `false`.
+        has_grenade: sensed.has_grenade,
+        has_medikit: sensed.has_medikit,
+        wounded_ally: sensed.wounded_ally,
+        item_site: sensed.item_site,
+        patient_in_reach: false,
     }
 }
 
@@ -2782,6 +3080,18 @@ mod tests {
         alerted: Vec<(usize, usize)>,
         /// KDR-131 волна C: радиус каждого broadcast — 22.0 у штурмовика/патруля, 34.0 у гвардии.
         alert_ranges: Vec<f32>,
+        /// KDR-131 волна C: вызовы хвоста точки сбора и его ответ.
+        things_taken: Vec<(usize, usize)>,
+        take_things_ok: bool,
+        /// KDR-131 волна C: вызовы лечения союзника и его ответ.
+        cures: Vec<(usize, usize)>,
+        cure_ok: bool,
+        /// KDR-131 волна C: ответ `bodies_distance` — `None` значит «мир молчит», что
+        /// читается «в досягаемости» (машина завершается, а не ходит вечно).
+        distance_answer: Option<f32>,
+        /// KDR-131 волна C: выключать ли телу `can_act` после выстрела — мини-модель
+        /// биллинга MP (у фейка очки не убывают, и ход из вооружённых тел не кончился бы).
+        fire_ends_turn: bool,
         /// M11: bodies whose shot-at flag was dropped by the state gate.
         forgotten: Vec<usize>,
         /// M12 (P1-14): what `sub_5B4CB0` hands a bot.
@@ -2896,6 +3206,12 @@ mod tests {
                         kit_site: None,
                         // KDR-131 волна A: no ground weapon anywhere, unless a test drops one.
                         weapon_site: None,
+                        // KDR-131 волна C: патрульные входы — по умолчанию «мир молчит»
+                        // (ни гранат, ни аптечек, ни раненых, ни предметов на земле).
+                        has_grenade: false,
+                        has_medikit: false,
+                        wounded_ally: None,
+                        item_site: None,
                     },
                 );
             }
@@ -2937,6 +3253,17 @@ mod tests {
             self.weapons_taken.push((body, cell));
             true
         }
+        fn take_things_at(&mut self, body: usize, cell: usize) -> bool {
+            self.things_taken.push((body, cell));
+            self.take_things_ok
+        }
+        fn cure_ally(&mut self, body: usize, patient: usize) -> bool {
+            self.cures.push((body, patient));
+            self.cure_ok
+        }
+        fn bodies_distance(&self, _a: usize, _b: usize) -> Option<f32> {
+            self.distance_answer
+        }
         fn firing_cell(&mut self, body: usize, _target: usize) -> Option<usize> {
             self.firing_cells_asked.push(body);
             self.firing_cells.get(&body).copied()
@@ -2963,6 +3290,13 @@ mod tests {
                 return false;
             }
             self.fired.push((body, target));
+            if self.fire_ends_turn {
+                // Хвост диспетчера кончает ход на `MP == 0`; выстрел в реальной сцене
+                // списывает цену. Мини-модель для пробы «полный ход».
+                if let Some(s) = self.sensed.get_mut(&body) {
+                    s.can_act = false;
+                }
+            }
             true
         }
         fn approach(&mut self, body: usize, target: usize) -> bool {
@@ -5409,5 +5743,318 @@ mod tests {
         assert_eq!(side.state_of(1), Some(State::WeaponSearch));
         assert!(tick.done, "телу некуда идти — ход окончен");
         assert!(world.walked_to.is_empty() && world.weapons_taken.is_empty());
+    }
+
+    // -- KDR-131 волна C: PatrolEnemyNode как ОТДЕЛЬНЫЙ класс ---------------------------------
+
+    /// Приёмка спеки §2.2: патруль ведётся собственной машиной (`Node::Patrol`), а «патрульtech»
+    /// остаётся на листе — у техники из трёх состояний нет лечения, сбора и охоты за оружием.
+    #[test]
+    fn the_patrol_class_gets_its_own_node_and_patroltech_does_not() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+        });
+        world.sensed.entry(2).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+            s.tech = true;
+        });
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        assert!(
+            matches!(side.node_of(1), Some(Node::Patrol(_))),
+            "patrol -> PatrolEnemyNode"
+        );
+        assert!(
+            matches!(side.node_of(2), Some(Node::Fixed(_))),
+            "patroltech -> the leaf (three states, no weapon hunt)"
+        );
+    }
+
+    /// Приёмка спеки §2.2 state 5: раненый союзник (<50% HP) с аптечкой в запасе — тело идёт к
+    /// нему и лечит (`sub_5B4490(healer, patient)`); повторный вызов не лечит дважды — пациент
+    /// снят, узел в thinkPatrol. Здесь же проверка заказа: пациент живёт НА УЗЛЕ (+56).
+    #[test]
+    fn a_wounded_ally_gets_the_patrol_medic_and_one_cure_only() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+            s.has_medikit = true;
+            s.wounded_ally = Some(7);
+        });
+        world.cure_ok = true;
+        world.distance_answer = Some(5.0);
+        let mut side = AiSide::new(2);
+
+        // Далеко: узел в Cure, нога ведёт к клетке пациента.
+        world.stands_on.insert(1, 100);
+        let first = side.tick(&mut world);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::Cure)),
+            "|P|thinkCure"
+        );
+        assert_eq!(first.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(
+            world.walked_to,
+            vec![(1, HOME_HEX)],
+            "подход — к КЛЕТКЕ пациента (55CAA0 у движка); у фейка это HOME_HEX"
+        );
+
+        // В досягаемости: одно лечение, пациент снят, узел вернулся к thinkPatrol.
+        world.distance_answer = None;
+        let second = side.tick(&mut world);
+        assert_eq!(
+            second.acted,
+            Some(Act::Cure {
+                body: 1,
+                patient: 7
+            })
+        );
+        assert_eq!(world.cures, vec![(1, 7)]);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::Patrol))
+        );
+
+        // Пациент выздоровел (мир больше не называет его раненым): Cure не возвращается.
+        world.sensed.entry(1).and_modify(|s| s.wounded_ally = None);
+        side.begin_turn();
+        side.tick(&mut world);
+        assert!(world.cures.len() == 1, "повторного лечения нет");
+    }
+
+    /// Приёмка спеки §2.2 state 3: предмет классов 35 на земле — точка сбора переписывается
+    /// и тело собирает тройню подбора; после точки сбора — thinkPatrol.
+    #[test]
+    fn the_patrol_collects_the_rally_point_and_returns_to_patrol() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+            s.item_site = Some(400);
+        });
+        world.stands_on.insert(1, 100);
+        world.take_things_ok = true;
+        world.next_draw = 42;
+        let mut side = AiSide::new(2);
+
+        let first = side.tick(&mut world);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::ThingTake)),
+            "|P|thinkThingTake"
+        );
+        assert_eq!(first.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(
+            world.walked_to,
+            vec![(1, 400)],
+            "точка сбора = клетка предмета (+80/+84)"
+        );
+        assert!(
+            world.draws.is_empty(),
+            "добыча предмета не переписывает точку патруля жеребьёвкой"
+        );
+
+        // На точке: тройня подбора + нормализация, затем thinkPatrol.
+        world.stands_on.insert(1, 400);
+        let second = side.tick(&mut world);
+        assert_eq!(
+            second.acted,
+            Some(Act::TakeThings {
+                body: 1,
+                taken: true
+            })
+        );
+        assert_eq!(world.things_taken, vec![(1, 400)]);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::Patrol)),
+            "sub_5A2330: LABEL_7 — state = 0"
+        );
+    }
+
+    /// Приёмка спеки §2.2 state 6: цель скрылась из thinkAttack — не «на базу» (его нет), а
+    /// погоня по последней позиции (+80/+84 = +92/+96, state 6).
+    #[test]
+    fn a_patrol_that_loses_the_target_chases_where_it_last_saw_him() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.patrols = true;
+            s.target_in_weapon_range = false;
+        });
+        world.offer_reposition.insert(1);
+        let mut side = AiSide::new(2);
+
+        // Кадр 1: «я увидел врага!» -> thinkAttack (и рассылка 22.0 — thinkPatrol'ова ветка).
+        side.tick(&mut world);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::Attack))
+        );
+
+        // Кадр 2: цель скрылась — погоня по последней позиции.
+        world.sensed.entry(1).and_modify(|s| s.target = None);
+        let second = side.tick(&mut world);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::Pursuit))
+        );
+        assert_eq!(
+            second.acted,
+            Some(Act::Patrol { body: 1 }),
+            "нога погони — та же ходьба, клетка = последняя виденная"
+        );
+        assert_eq!(
+            world.walked_to.last(),
+            Some(&(1, TARGET_HEX)),
+            "+92/+96 = клетка цели, туда и идём"
+        );
+    }
+
+    /// Приёмка спеки §2.2 (слоты стопа vtable `0x6960B8`): `sub_59FAC0` пишет СЕМЁРКУ, и
+    /// `sub_59FB00` отвечает «остановлен» только у пустой активности.
+    #[test]
+    fn the_patrol_stopped_slot_writes_seven_and_answers_slot_seven() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+        });
+        // Второе тело нужно лишь чтобы кольцо не опустело; даём ему доиграть за кадр.
+        world.sensed.entry(2).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+        });
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+
+        // Тело покидает сторону: тик пишет слот 8 (`sub_59FAC0` — СЕМЁРКУ, не шестёрку:
+        // у патруля 6 занята thinkPursuit) и больше не считает его держателем хода.
+        world.bodies.retain(|&b| b != 1);
+        let tick = side.tick(&mut world);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::Stopped))
+        );
+        assert!(
+            side.node_of(1).is_some_and(|n| n.is_stopped(false)),
+            "slot 7 (`sub_59FB00`): state == 7 && activity == 0"
+        );
+        assert!(tick.done, "остановленное тело не держит ход");
+    }
+
+    /// Приёмка спеки §2.1: безоружный гвардеец у подходящего оружия идёт в 4→5 и поднимает
+    /// его, затем возвращается на пост (wave A входы живут).
+    #[test]
+    fn an_unarmed_guard_walks_to_a_dropped_weapon_picks_it_up_and_returns() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.has_usable_weapon = false;
+            s.target = None;
+            s.aimed_at_target = false;
+            s.at_home = false;
+            s.weapon_site = Some(400);
+        });
+        world.stands_on.insert(1, 100);
+        world.spawn_hexes.insert(1, HOME_HEX);
+        let mut side = AiSide::new(2);
+
+        // 4: WeaponSearch, нога к клетке предмета.
+        let first = side.tick(&mut world);
+        assert_eq!(side.state_of(1), Some(State::WeaponSearch));
+        assert_eq!(first.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(world.walked_to, vec![(1, 400)]);
+
+        // 5: прибытие — полный хвост `sub_5B8460`, затем Return2Base («взял, домой»).
+        world.stands_on.insert(1, 400);
+        let second = side.tick(&mut world);
+        assert_eq!(
+            second.acted,
+            Some(Act::TakeWeapon {
+                body: 1,
+                taken: true
+            })
+        );
+        assert_eq!(side.state_of(1), Some(State::Return2Base));
+
+        // Возврат на пост: ходьба к спавну.
+        world.walked_to.clear();
+        let _third = side.tick(&mut world);
+        assert_eq!(world.walked_to, vec![(1, HOME_HEX)], "домой = спавн-клетка");
+    }
+
+    // -- KDR-131 волна C: интеграционная приёмка ----------------------------------------------
+
+    /// Приёмка спеки (интеграционная): ПОЛНЫЙ ход смешанной ИИ-стороны — гвардия, патруль,
+    /// штурмовик, patroltech, безоружный — доигрывается без предохранителя
+    /// («this is a bug» не срабатывает), и каждый класс рапортует узнаваемо.
+    #[test]
+    fn a_mixed_side_plays_out_its_whole_turn_without_the_fuse() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2, 3, 4, 5], 9);
+        world.fire_ends_turn = true;
+        // 1 — гвардия: стоит, считает пустые кадры, доигрывает.
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+        });
+        // 2 — патруль: ходит (патрульная нога).
+        world.sensed.entry(2).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+        });
+        // 3 — штурмовик: видит цель, стреляет.
+        world.sensed.entry(3).and_modify(|s| s.assault = true);
+        // 4 — patroltech: лист с флагами, ходит.
+        world.sensed.entry(4).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+            s.tech = true;
+        });
+        // 5 — безоружный: мир молчит об оружии — честно доигрывает.
+        world.sensed.entry(5).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.has_usable_weapon = false;
+        });
+        let mut side = AiSide::new(2);
+
+        // Три хода: штурмовик по прочитанному телу thinkFixed тратит кадр обнаружения на
+        // вход в thinkAttack (фаза 3), а стреляет со следующего хода — как в оригинале.
+        for _ in 0..3 {
+            side.begin_turn();
+            let mut frames = 0;
+            loop {
+                let tick = side.tick(&mut world);
+                frames += 1;
+                assert!(
+                    !tick.exhausted,
+                    "предохранитель сработал на кадре {frames}: это баг, а не правило"
+                );
+                assert!(frames < MAX_FRAMES_PER_TURN, "ход не кончается сам по себе");
+                if tick.done {
+                    break;
+                }
+            }
+        }
+        assert_eq!(side.spent_count(), 5, "все тела сыграли");
+        assert!(
+            !world.walked_to.is_empty(),
+            "патруль и patroltech сходили с места"
+        );
+        assert!(
+            world.fired.iter().any(|&(body, _)| body == 3),
+            "штурмовик выстрелил"
+        );
     }
 }
