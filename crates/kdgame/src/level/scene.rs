@@ -33,6 +33,10 @@ use crate::logic::ai_bot;
 use crate::logic::ai_node;
 use crate::logic::ai_table;
 use crate::logic::ai_turn::{self, AiWorld};
+
+// KDR-131 волны A/B: инхерентные методы ИИ в дочернем модуле (видит приватные поля).
+#[path = "scene_ai.rs"]
+mod scene_ai;
 use crate::logic::alignment;
 use crate::logic::attack;
 use crate::logic::blast;
@@ -40655,17 +40659,20 @@ impl AiWorld for GameScene {
             // see `Sensed::turned_onto_target`. A body with no target counts as turned, so the
             // field never holds a turn open for a body with nothing to aim at.
             turned_onto_target: target.is_none_or(|target| self.is_aimed_at(body, target)),
-            // ⚠️ A CHEAP predicate on purpose: "this body could walk if it had somewhere to go".
-            // The real route is built in `Self::approach`, once, for the one body that actually
-            // acts this frame -- `PassField::compute` floods the whole grid, and asking it here
-            // would run that flood once per body per frame for a side of twenty.
+            // KDR-131 волна A1: `route_to_target` — настоящая достижимость цели волной
+            // [`Self::ai_hex_reachable`] (PassField от тела), а не «есть движение и MP».
+            // Флуд запускается только для тел с целью и живым бюджетом.
             route_to_target: target.is_some()
                 && placement.movement.is_some()
-                && placement.current_mp.unwrap_or(0) > 0,
-            // No body has a home to return to: the original's `Return2Base` walks back to a spawn
-            // site this port does not record. Saying "already home" sends the node straight back to
-            // `Base` instead of parking it in a state that can never complete.
-            at_home: true,
+                && placement.current_mp.unwrap_or(0) > 0
+                && target
+                    .and_then(|target| self.body_hex(target))
+                    .is_some_and(|hex| self.ai_hex_reachable(body, hex)),
+            // KDR-131 волна A1: `at_home` — «тело на своей спавн-клетке»
+            // (`thinkReturn2Base`'s `+44/+48`, записанный конструктором класса из клетки
+            // старта; у порта это [`PopulationPlacement::spawn_hex`]). Прежняя константа
+            // `true` мгновенно сваливала `Return2Base` в `Base` — состояние не жило.
+            at_home: placement.hex == placement.spawn_hex,
             // M7.7: only the two patrolling behaviours of `ai.txt` walk when idle. `fixed` stands
             // its ground by name, and the civilian behaviours (`randomNPC`, `indifferent`,
             // `alarmist`, the bots) have their own nodes this port does not model at all.
@@ -40694,11 +40701,15 @@ impl AiWorld for GameScene {
             // `AiSide::tick` against the node's own ignore list (the engine's `sub_5B7F10`
             // difference); `shot_fired_nearby` is the event-`6` handler's own question -- a shot
             // landed ON the body or within 5.0 of it (`shot_at_from` is written on exactly that
-            // test, `PopulationPlacement::shot_at_from`); `kit_site` stays `None` because no
-            // scene feeds item cells to the tree yet (`AiWorld::kit_site`'s own doc).
+            // test, `PopulationPlacement::shot_at_from`).
             next_target: None,
             shot_fired_nearby: placement.shot_at_from.is_some(),
-            kit_site: None,
+            // KDR-131 волна A2: `sub_5B8840(this+64)` — «нести меньше двух аптечек И есть
+            // лежащая на земле» (`sub_5B5740(body, 32) < 2 && sub_5B57C0(body, &cell, 32)`).
+            kit_site: self.ai_kit_site(placement),
+            // KDR-131 волна A2: `sub_5B59A0(body, &cell)` — ближайший лежащий предмет
+            // классов 1|2|4, без ограничения радиуса.
+            weapon_site: self.ai_nearest_ground_hex(placement, scene_ai::GROUND_CLASS_WEAPONISH),
             // M11: `thinkAttack`'s `+84/+88`, which becomes the cell an assault body chases the
             // moment its target is gone. Without it the chase would have nowhere to go.
             target_hex: target.and_then(|target| self.body_hex(target)),
@@ -40831,6 +40842,44 @@ impl AiWorld for GameScene {
             return false;
         };
         self.start_ai_move(body, &path)
+    }
+
+    /// KDR-131 волна A2: `sub_5B64B0` — подбор аптечек в радиусе 1.5 на клетке прибытия
+    /// ([`Self::ai_pick_up_ground`], маска 32, в РЮКЗАК с ценой MP за каждый предмет).
+    fn take_kit(&mut self, body: usize, _cell: usize) -> bool {
+        self.ai_pick_up_ground(body, crate::logic::carried::class::MEDIKIT, false)
+    }
+
+    /// KDR-131 волна A1: спавн-клетка тела — дом `thinkReturn2Base`
+    /// ([`PopulationPlacement::spawn_hex`], записан при размещении).
+    fn spawn_hex(&self, body: usize) -> Option<usize> {
+        self.try_body(body).map(|placement| placement.spawn_hex)
+    }
+
+    /// KDR-131 волна A2: `sub_5B59A0(body, &cell)` — клетка ближайшего лежащего предмета
+    /// классов 1|2|4 ([`Self::ai_nearest_ground_hex`], без ограничения радиуса).
+    fn weapon_site(&mut self, body: usize) -> Option<usize> {
+        let Some(placement) = self.try_body(body) else {
+            return None;
+        };
+        self.ai_nearest_ground_hex(placement, scene_ai::GROUND_CLASS_WEAPONISH)
+    }
+
+    /// KDR-131 волна B2: `sub_5B8460(&cell, &comparator)` — хвост WeaponTake на клетке.
+    fn take_weapon_at(&mut self, body: usize, cell: usize) -> bool {
+        self.ai_take_weapon_at(body, cell)
+    }
+
+    /// KDR-131 волна A4: центр `sub_5A5730` — клетка обстрела штурмового класса
+    /// ([`Self::ai_firing_cell`]; победитель пишется вызывающим в chase-паря узла).
+    fn firing_cell(&mut self, body: usize, target: usize) -> Option<usize> {
+        self.ai_firing_cell(body, target)
+    }
+
+    /// KDR-131 волна B1: `sub_5B85B0` — самолечение раненого узла
+    /// ([`Self::ai_self_heal`]; верх thinkBase/thinkPatrol).
+    fn self_heal(&mut self, body: usize) -> bool {
+        self.ai_self_heal(body)
     }
 
     fn flee(&mut self, body: usize, from: usize) -> bool {

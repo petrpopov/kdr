@@ -1,0 +1,425 @@
+//! KDR-131 волны A/B: входы мира и помощники ИИ с побочными эффектами — инхерентные
+//! методы [`GameScene`], вынесенные в дочерний модуль (дочерний видит приватные поля
+//! сцены; отдельный файл — чтобы параллельные волны не гонялись за одним блоком).
+//!
+//! Контракты — спека `docs/superpowers/specs/2026-09-19-kdr131-ai-full-tree.md` §3 и
+//! Hex-Rays-тела кэша `~/.cache/kdr-recon` ([СЕГ] поверх [ПСК]):
+//!
+//! * входы мира: `sub_5B8840` (точка аптечки), `sub_5B59A0` (предмет рядом),
+//!   `sub_5B54F0`-достижимость, центр `sub_5A5730`/`sub_59FD00` (клетка обстрела);
+//! * помощники: `sub_5B6320`/`sub_5B64B0`/`sub_5B6640` (подбор в радиусе 1.5 с ценой MP),
+//!   `sub_5B67D0`, `sub_5B8460` (хвост WeaponTake), `sub_5B85B0` (самолечение),
+//!   цена подъёма `sub_5278D0`.
+//!
+//! Маски классов предметов — биты [`crate::logic::carried::class`]:
+//! * `sub_5B59A0` — 1|2|4 (ствол, патроны, граната);
+//! * `sub_5B67D0`/`sub_5B6640` — 5 (ствол|граната);
+//! * `sub_5B6320` — 2 (патроны); `sub_5B64B0` — 32 (аптечка).
+
+use crate::logic::ai_inv;
+use crate::logic::ai_node;
+use crate::logic::carried;
+use crate::logic::death::Group;
+use crate::logic::items::ItemTables;
+use crate::logic::path::PassField;
+use crate::logic::ai_turn::AiWorld;
+use crate::logic::slots;
+
+use super::{GameScene, PopulationPlacement, TreatmentVerdict};
+
+/// `sub_5B59A0`: маска запроса «предмет рядом» — ствол, патроны, граната.
+pub(super) const GROUND_CLASS_WEAPONISH: i32 =
+    carried::class::WEAPON | carried::class::AMMO | carried::class::GRENADE;
+/// `sub_5B67D0`/`sub_5B6640`: маска «ствол или граната».
+pub(super) const GROUND_CLASS_WEAPON_OR_GRENADE: i32 =
+    carried::class::WEAPON | carried::class::GRENADE;
+
+impl GameScene {
+    /// KDR-131 волна A2: `sub_5B8840(node, &cell)` — «точка аптечки» `thinkBase`'a:
+    /// `sub_5B5740(body, 32) < 2` (несёт МЕНЬШЕ ДВУХ аптечек) И `sub_5B57C0(body, &cell, 32)`
+    /// (на земле есть лежащая аптечка — ближайшая, без ограничения радиуса).
+    #[must_use]
+    pub(super) fn ai_kit_site(&self, placement: &PopulationPlacement) -> Option<usize> {
+        let carried_kits = placement
+            .inventory
+            .iter_items()
+            .filter(|(_, item)| item.matches_class(carried::class::MEDIKIT))
+            .count();
+        if carried_kits >= 2 {
+            return None;
+        }
+        self.ai_nearest_ground_hex(placement, carried::class::MEDIKIT)
+    }
+
+    /// `sub_5B57C0(body, &cell, mask)` — клетка БЛИЖАЙШЕГО лежащего предмета класса из
+    /// маски: запрос без радиуса, минимум планарной дистанции до позиции тела (накопитель
+    /// 10000.0, сравнение строгое — первый по порядку реестра остаётся при ничьей).
+    /// Клетка — гекс рассеянной позиции предмета; вне сетки предмет пропускается.
+    #[must_use]
+    pub(super) fn ai_nearest_ground_hex(
+        &self,
+        placement: &PopulationPlacement,
+        mask: i32,
+    ) -> Option<usize> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let mut best: Option<(f32, usize)> = None;
+        for (_entry, ground) in self.world_drops.iter() {
+            if !ground.item.matches_class(mask) {
+                continue;
+            }
+            let dx = ground.position[0] - placement.position[0];
+            let dy = ground.position[1] - placement.position[1];
+            let d2 = dx * dx + dy * dy;
+            if best.is_some_and(|(best_d2, _)| d2 >= best_d2) {
+                continue;
+            }
+            let (x, y) =
+                crate::logic::hex::world_to_hex_coords(ground.position[0], ground.position[1]);
+            let Ok(x) = usize::try_from(x) else {
+                continue;
+            };
+            let Ok(y) = usize::try_from(y) else {
+                continue;
+            };
+            if let Some(cell) = sealed.index(x, y) {
+                best = Some((d2, cell));
+            }
+        }
+        best.map(|(_, cell)| cell)
+    }
+
+    /// KDR-131 волна A1: честная достижимость клетки — PassField от тела, как у
+    /// `sub_5B54F0` (`+12 != -1` = «клетка в волне, которую тело только что залило»).
+    /// Вызывается из `sense` только для тел с целью и живым бюджетом: один флуд на
+    /// тело-кадр, не на весь мир.
+    #[must_use]
+    pub(super) fn ai_hex_reachable(&self, body: usize, hex: usize) -> bool {
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return false;
+        };
+        let Some(mover) = self.try_body(body) else {
+            return false;
+        };
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
+        field.distance(hex).is_some()
+    }
+
+    /// Цена подъёма предмета — `sub_5278D0`: `ceil(вес * dword_703F1C)`, минимум 1.
+    /// Коэффициент — существующий [`slots::PICK_UP_MPS_PER_KG`] (тот же «1.0 за кг»,
+    /// снятый при переносе полки пола).
+    #[must_use]
+    pub(super) fn ai_pickup_cost(item: &carried::Carried, tables: &ItemTables) -> i32 {
+        let weight = match item {
+            carried::Carried::Weapon { weapon, .. } => {
+                tables.weapons.get(weapon.as_str()).map_or(0.0, |w| w.weight)
+            }
+            // ⚠️ `ammunition.txt`-ряд порта не несёт колонки веса ([`AmmoInfo`]) —
+            // пачка идёт по минимуму цены «1», как предмет с нулевым весом у движка.
+            carried::Carried::Ammo { .. } => 0.0,
+            carried::Carried::Grenade(name) => tables
+                .grenades
+                .get(name.as_str())
+                .map_or(0.0, |g| g.weight),
+            carried::Carried::Armor(name) => {
+                tables.armors.get(name.as_str()).map_or(0.0, |a| a.weight)
+            }
+            carried::Carried::Implant(name)
+            | carried::Carried::Camera(name)
+            | carried::Carried::Shield(name)
+            | carried::Carried::Scanner(name)
+            | carried::Carried::Medikit {
+                equipment: name, ..
+            } => tables.equipment.get(name.as_str()).map_or(0.0, |e| e.weight),
+            // Ключ/деньги/энциклопедия: `sub_5278D0` работает по vtable предмета и на
+            // нуле веса отвечает своим минимумом «1» — так же и здесь.
+            carried::Carried::Key(_) | carried::Carried::Money(_) | carried::Carried::Info { .. } => {
+                0.0
+            }
+        };
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the engine's own float weight column"
+        )]
+        let cost = (weight * slots::PICK_UP_MPS_PER_KG).ceil();
+        if cost < 1.0 {
+            1
+        } else {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the engine's own `(int)` on the ceil result"
+            )]
+            let cost = cost as i32;
+            cost
+        }
+    }
+
+    /// KDR-131 волна B2: тройня подбора `sub_5B6320`/`sub_5B64B0`/`sub_5B6640` — одна
+    /// операция с маской: предметы классов из маски в радиусе 1.5 (`sub_545330`:
+    /// `1069547520` = `1.5f`) берутся в РЮКЗАК (группа 7), каждая операция списывает свою
+    /// цену MP (`sub_518DF0`), нехватка MP ПРЕРЫВАЕТ обход. `first_only` — ветка
+    /// `sub_5B67D0` («первый попавшийся предмет маски 5»); его вне-боевую поблажку
+    /// (`sub_5C3800 != 0`) ИИ-путь не спрашивает: тройня живёт только в бою.
+    pub(super) fn ai_pick_up_ground(&mut self, body: usize, mask: i32, first_only: bool) -> bool {
+        let Some(placement) = self.try_body(body) else {
+            return false;
+        };
+        let here = placement.position;
+        let entries: Vec<usize> = self
+            .world_drops
+            .iter()
+            .filter(|(_, ground)| {
+                ground.item.matches_class(mask) && Self::within_pickup_radius(here, ground.position)
+            })
+            .map(|(entry, _)| entry)
+            .collect();
+        let mut any = false;
+        for entry in entries {
+            let Some(cost_item) = self
+                .world_drops
+                .get(entry)
+                .map(|ground| ground.item.clone())
+            else {
+                continue;
+            };
+            let cost = Self::ai_pickup_cost(&cost_item, &self.item_tables);
+            let mp = self.try_body(body).and_then(|live| live.current_mp).unwrap_or(0);
+            if cost > mp {
+                // «нехватка MP прекращает обход» — `sub_5B23E0` против цены, `break`.
+                break;
+            }
+            self.world_drops.take(entry);
+            let Some(live) = self.try_body_mut(body) else {
+                return any;
+            };
+            // Группа 7 растёт — вставка не отказывает (см. `Inventory::insert`).
+            let _ = live.inventory.insert(Group::Backpack, cost_item);
+            live.current_mp = Some(mp - cost);
+            any = true;
+            if first_only {
+                return true;
+            }
+        }
+        any
+    }
+
+    /// Предикт круга подбора — тот же строгий f32-квадрат, что у полки пола
+    /// (`within_ground_shelf_radius`), но радиус `sub_545330` = **1.5**, не 2.0.
+    #[must_use]
+    pub(super) fn within_pickup_radius(center: [f32; 3], position: [f32; 3]) -> bool {
+        let dx = position[0] - center[0];
+        let dy = position[1] - center[1];
+        const PICKUP_RADIUS: f32 = 1.5;
+        PICKUP_RADIUS * PICKUP_RADIUS > dx * dx + dy * dy
+    }
+
+    /// KDR-131 волна B2: `sub_5B8460(&cell, &comparator)` — хвост `thinkWeaponTake` на
+    /// клетке предмета. Порядок тела сохранён: подбор патронов в 1.5 (`sub_5B6320`),
+    /// граната (`sub_5B7900`), экипировка компаратором (`sub_5B77E0`), догоняющий
+    /// одиночный подбор с земли (`sub_5B67D0`) с циклом «пока экипировка не удаётся»,
+    /// нормализация ≤2 стволов с выбросом лишнего НА ЗЕМЛЮ (`sub_5B4510` + `sub_53DD60`).
+    /// Ответ — всегда `true` при состоявшемся прибытии: тело функции пишет
+    /// `*(this+12) = 2` и отвечает 1 независимо от результата подбора.
+    pub(super) fn ai_take_weapon_at(&mut self, body: usize, cell: usize) -> bool {
+        if self.body_hex(body) != Some(cell) {
+            return false;
+        }
+        let comparator = self
+            .try_body(body)
+            .map(|placement| match placement.behaviour {
+                crate::logic::ai_table::Behaviour::Patrol
+                | crate::logic::ai_table::Behaviour::PatrolTech => {
+                    ai_inv::WeaponComparator::Patrol
+                }
+                crate::logic::ai_table::Behaviour::Assault
+                | crate::logic::ai_table::Behaviour::AssaultTech => {
+                    ai_inv::WeaponComparator::Assault
+                }
+                // Fixed/fixedtech и все мирные: стационарный компаратор `sub_5B3B90`.
+                _ => ai_inv::WeaponComparator::Fixed,
+            })
+            .unwrap_or(ai_inv::WeaponComparator::Fixed);
+        // `sub_5B6320` — патроны вокруг.
+        self.ai_pick_up_ground(body, carried::class::AMMO, false);
+        let Some(placement) = self.try_body(body) else {
+            return true;
+        };
+        let mut inventory = placement.inventory.clone();
+        // `sub_5B7900` → `sub_5B77E0` → цикл с `sub_5B67D0`.
+        if !ai_inv::switch_to_grenade(&mut inventory)
+            && !ai_inv::equip_best(&mut inventory, &self.item_tables, comparator)
+            && self.ai_pick_up_ground(body, GROUND_CLASS_WEAPON_OR_GRENADE, true)
+        {
+            loop {
+                if ai_inv::equip_best(&mut inventory, &self.item_tables, comparator)
+                    || ai_inv::switch_to_grenade(&mut inventory)
+                {
+                    break;
+                }
+                if !self.ai_pick_up_ground(body, GROUND_CLASS_WEAPON_OR_GRENADE, true) {
+                    break;
+                }
+            }
+            // `sub_5B4510` — оставить ≤2 стволов, лишние на землю рядом (тело функции
+            // `sub_53DD60`/`sub_546900` пишет их в мировой реестр по позиции тела).
+            let dropped = ai_inv::normalize_weapons(&mut inventory, &self.item_tables, comparator);
+            if !dropped.is_empty() {
+                if let Some(at) = self.try_body(body).map(|placement| placement.position) {
+                    for item in dropped {
+                        self.world_drops.add(item, at);
+                    }
+                }
+            }
+        }
+        if let Some(live) = self.try_body_mut(body) {
+            live.inventory = inventory;
+        }
+        true
+    }
+
+    /// KDR-131 волна B1: `sub_5B85B0` — самолечение раненого узла активной аптечкой.
+    /// Порядок тела: `sub_5B5100 >= 100.0` → 0 (НЕ таймер регенерации `A[19]`); запас
+    /// аптечек с удалением пустышек (`sub_5B5B70`); переключение активного предмета на
+    /// аптечку (`sub_5B79E0`); лечение себя (`sub_5B4490(body, body)`).
+    pub(super) fn ai_self_heal(&mut self, body: usize) -> bool {
+        let wounded = self
+            .try_body(body)
+            .and_then(|placement| placement.health)
+            .is_some_and(|health| health.current < health.max);
+        if !wounded {
+            return false;
+        }
+        // `sub_5B5B70`: пустышки долой, живая аптечка есть?
+        if self.with_cloned_inventory(body, |inventory| ai_inv::medikit_reserve(inventory))
+            != Some(true)
+        {
+            return false;
+        }
+        // `sub_5B79E0`: аптечка — в руки. Далее `sub_5B4490(healer, healer)`: у порта это
+        // `treatment_verdict` (активная аптечка РУК) + [`crate::logic::treatment::treat`],
+        // тот же путь, что у кнопки лечения, но БЕЗ `player_input_locked` — гейта игрока
+        // у ИИ нет. MP-цена активации гейтится вердиктом, как у движка.
+        if self.with_cloned_inventory(body, |inventory| {
+            ai_inv::switch_to_medikit(inventory)
+        }) != Some(true)
+        {
+            return false;
+        }
+        let verdict = match self.treatment_verdict(body) {
+            TreatmentVerdict::Dose {
+                slot,
+                effect,
+                charge,
+                price,
+            } => Some((slot, effect, charge, price)),
+            _ => None,
+        };
+        let Some((slot, effect, charge, price)) = verdict else {
+            return false;
+        };
+        let Some(placement) = self.try_body(body) else {
+            return false;
+        };
+        let Some(mut health) = placement.health else {
+            return false;
+        };
+        let mut penalties = placement.stat_penalties;
+        let Some(done) =
+            crate::logic::treatment::treat(&mut health, &mut penalties, effect, charge)
+        else {
+            return false;
+        };
+        let Some(live) = self.try_body_mut(body) else {
+            return false;
+        };
+        live.health = Some(health);
+        live.stat_penalties = penalties;
+        if price > 0 {
+            if let Some(mp) = live.current_mp {
+                live.current_mp = Some(mp - price.min(mp));
+            }
+        }
+        crate::logic::carried::set_medikit_charge(&mut live.inventory, slot, done.remaining_charge);
+        if done.remaining_charge == 0 {
+            // ⭐ D20 ≙ `TreatmentManager` slot 6 (`sub_56FED0`): опустевшая аптечка
+            // удаляется и уничтожается — тот же хвост, что у `use_medikit`.
+            let _ = live.inventory.take(slot);
+        }
+        true
+    }
+
+    /// Читает-пишет склад тела через копию (шов для [`ai_inv`]-помощников, которые работают
+    /// над `&mut Inventory`, пока сцена держит другое тело). `false`/`None` — тела нет.
+    fn with_cloned_inventory<R>(
+        &mut self,
+        body: usize,
+        step: impl FnOnce(&mut crate::logic::death::Inventory<carried::Carried>) -> R,
+    ) -> Option<R> {
+        let mut inventory = self.try_body(body)?.inventory.clone();
+        let result = step(&mut inventory);
+        self.try_body_mut(body)?.inventory = inventory;
+        Some(result)
+    }
+
+    /// KDR-131 волна A4: центр `sub_5A5730`/`sub_59FD00` — клетка обстрела. Резерв очков
+    /// хода с лестницей {0→2→1} ([`ai_node::walk_candidate_radius`], он же
+    /// `ai_walk_radius`), диск вокруг СЕБЯ этим радиусом (`sub_5B47D0`), достижимые
+    /// (`sub_5B54F0`), лучший AssaultHex-компаратором (`sub_5B48A0` + `sub_5B30D0`).
+    /// Возвращает ПОБЕДИТЕЛЯ, даже если это своя клетка — «победитель == своя → 0»
+    /// решает вызывающий; `None` — резерв исчерпан или диск пуст.
+    #[must_use]
+    pub(super) fn ai_firing_cell(&self, body: usize, target: usize) -> Option<usize> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let mover = self.try_body(body)?;
+        let victim = self.try_body(target)?;
+        let (centre_x, centre_y) = sealed.coords(mover.hex)?;
+        #[expect(
+            clippy::cast_possible_wrap,
+            reason = "grid coordinates are file-bounded (57x77 on the largest shipped map)"
+        )]
+        let raw = ai_node::candidate_disc(
+            (centre_x as i32, centre_y as i32),
+            self.ai_walk_radius(body),
+            sealed.width,
+            sealed.height,
+        );
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
+        let reachable = ai_node::keep_reachable(
+            &raw,
+            |(x, y)| {
+                sealed
+                    .index(x, y)
+                    .is_some_and(|hex| field.distance(hex).is_some())
+            },
+            true,
+        );
+        let candidates: Vec<usize> = reachable
+            .into_iter()
+            .filter_map(|(x, y)| sealed.index(x, y))
+            .collect();
+        let comparator = ai_node::HexComparator::new(
+            [mover.position[0], mover.position[1]],
+            [victim.position[0], victim.position[1]],
+            Self::ai_weapon_range(mover, &self.item_tables),
+        )
+        .with_armament(
+            Self::ai_assault_armament(mover, &self.item_tables, self.unit_inv.as_ref()),
+            self.unit_inv.map_or(
+                crate::logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT,
+                |inv| inv.damage_fall_off_factor,
+            ),
+        );
+        let point = |hex: usize| {
+            let centre = sealed.hexes[hex].center;
+            [centre[0], centre[1]]
+        };
+        ai_node::pick_best(&candidates, |candidate, best| {
+            comparator.prefers(
+                ai_node::HexComparatorKind::Assault,
+                point(candidate),
+                point(best),
+            )
+        })
+    }
+}
