@@ -406,6 +406,10 @@ pub struct Inputs {
     /// `sub_5B59FAD0 <= 1.5`. Заполняется из узла (чей пациент) и мира (сколько до него);
     /// `false` — идти (`55CAA0`-подход у движка, ходьба к клетке пациента у порта).
     pub patient_in_reach: bool,
+    /// KDR-131 волна C: тело смотрит на СВОЙ исходный курс (порог `dword_7088D0` = 6°,
+    /// тот же эпсилон, что у доворота на цель). Читает выход `sub_5A8910` — возврат
+    /// НАПРАВЛЕНИЯ FixedTech считается выполненным, когда разница меньше порога.
+    pub at_spawn_heading: bool,
 }
 
 /// What one frame of the node produced.
@@ -792,13 +796,21 @@ impl LeafNode {
     }
 
     fn tick_return_to_base(&mut self, inputs: &Inputs) -> bool {
-        if inputs.at_home {
+        // KDR-131 волна C: у техники state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: тело не
+        // ходит, «дошёл» означает «снова смотрит на исходный курс» (разница < 6°). Маршрута
+        // домой у неё тоже нет — вопрос route_available пропускáется целиком.
+        let home_reached = if inputs.tech {
+            inputs.at_spawn_heading
+        } else {
+            inputs.at_home
+        };
+        if home_reached {
             self.enter(State::Base);
             false
         } else if inputs.interrupt != Interrupt::None || !inputs.can_act {
             self.phase = TurnPhase::Spent;
             false
-        } else if !inputs.route_available {
+        } else if !inputs.tech && !inputs.route_available {
             self.enter(State::Base);
             false
         } else {
@@ -1934,12 +1946,13 @@ impl PatrolNode {
     /// `sub_5A13D0` (`thinkPatrol`) — ветки в порядке тела:
     ///
     /// 1. `sub_5B7900 == 0 && sub_5B77E0(PatrolWC) == 0` — «надо искать пушку!» -> 2;
-    /// 2. `sub_5B4950`+`sub_5B5240` — «я увидел врага!», рассылка 22.0, -> 1 (`sub_59FD00`
-    ///    на этом же проходе — у порта это `attack_chain`'s first-pass выбор клетки);
+    /// 1.  `sub_5B7900 == 0 && sub_5B77E0(PatrolWC) == 0` — «надо искать пушку!» -> 2;
+    /// 2.  `sub_5B4950`+`sub_5B5240` — «я увидел врага!», рассылка 22.0, -> 1 (`sub_59FD00`
+    ///     на этом же проходе — у порта это `attack_chain`'s first-pass выбор клетки);
     /// 3/4. триггеры -> 6 (точку ставит consume-проводка);
-    /// 5. «нужно лечить» -> 5 (пациента даёт мир, [`Inputs::wounded_ally`]);
-    /// 6. `sub_5B85B0` — самолечение (выполняет тик ДО машины);
-    /// 7. `sub_5B57C0(…, 35)` — «увидел оружие/патроны/аптечку» -> 3, точка = клетка;
+    /// 5.  «нужно лечить» -> 5 (пациента даёт мир, [`Inputs::wounded_ally`]);
+    /// 6.  `sub_5B85B0` — самолечение (выполняет тик ДО машины);
+    /// 7.  `sub_5B57C0(…, 35)` — «увидел оружие/патроны/аптечку» -> 3, точка = клетка;
     /// 8-10. «дошел — новая точка»/«не хватило мувпоинтов»/«идем в заданную точку» —
     ///     ходьбу делает `AiSide::patrol_step`, узел просто держит кадр.
     fn tick_patrol(&mut self, inputs: &Inputs) -> bool {

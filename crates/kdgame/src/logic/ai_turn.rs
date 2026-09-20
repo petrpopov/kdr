@@ -227,6 +227,9 @@ pub struct Sensed {
     /// KDR-131 волна C: клетка ближайшего лежащего предмета классов 35
     /// (`sub_5B57C0(me, &cell, 35)`) — вход в `thinkThingTake`.
     pub item_site: Option<usize>,
+    /// KDR-131 волна C: тело снова смотрит на курс расстановки (разница < 6°,
+    /// `dword_7088D0`) — выход `sub_5A8910`, возврат направления FixedTech.
+    pub at_spawn_heading: bool,
 }
 
 /// M9: which civilian node the `ai.txt` `type` cell asks for.
@@ -406,6 +409,12 @@ pub enum Act {
     Cure {
         body: usize,
         patient: usize,
+    },
+    /// KDR-131 волна C: `sub_5AE170(entity, heading, 0x87)` — доворот НАПРАВЛЕНИЯ на исходный
+    /// курс (FixedTech `thinkReturn2Base`): машина возвращается к курсу расстановки, а не
+    /// к клетке.
+    ReturnHeading {
+        body: usize,
     },
 }
 
@@ -845,6 +854,17 @@ pub trait AiWorld {
     /// отвечает, завершает машину вместо вечной ходьбы к пациенту.
     fn bodies_distance(&self, _a: usize, _b: usize) -> Option<f32> {
         None
+    }
+    /// KDR-131 волна C: курс расстановки тела (`sub_5A8910`'s `+40`, у порта —
+    /// [`crate::level::PopulationPlacement::spawn_facing_degrees`]), в радианах.
+    /// `None` — «домашнего курса нет»: узел честно доигрывает ход.
+    fn spawn_facing(&self, _body: usize) -> Option<f32> {
+        None
+    }
+    /// KDR-131 волна C: `sub_5AE170(entity, heading, 0x87)` — доворот на заданный курс
+    /// (маска AIM `0x87`, биллинг по `sub_527830`). `false` — поворот не состоялся.
+    fn turn_to_heading(&mut self, _body: usize, _heading: f32) -> bool {
+        false
     }
     /// KDR-147/D6: «встать» — `sub_5B6D80`, да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после
     /// исчерпания ignore-набора (аудит §2.1). Тело должно сменить стойку на стоячую
@@ -2443,6 +2463,26 @@ impl AiSide {
                 // тот же маршрут+MoveActivity (`0x227`), каким ходит патруль. «Маршрут пуст»
                 // — тело доигрывает ход; random-из-диска базы (`sub_5B54A0`) не
                 // воспроизводим и остаётся задокументированной разницей.
+                //
+                // KDR-131 волна C: у ТЕХНИКИ тот же state 2 — `sub_5A8910`, возврат
+                // НАПРАВЛЕНИЯ: доворот на курс расстановки, а не путь на клетку. Тело не
+                // ходит, поэтому `at_home` у него всегда true — раньше состояние мгновенно
+                // сваливалось в Base и разворот не играл вовсе.
+                State::Return2Base if sensed.tech => {
+                    // Arm принимает обе tech-строки листа: `fixedtech` — по контракту §2.4,
+                    // `patroltech` — у которого состояния возврата в таблице нет вовсе
+                    // (§2.5), и разворот на курс для него честнее прежней ходьбы «домой»
+                    // через карту. Курс восстановлен — Base, дальше патруль.
+                    if sensed.at_spawn_heading {
+                        // Курс восстановлен: тик следующим проходом снимет узел в Base.
+                        return None;
+                    }
+                    let heading = world.spawn_facing(body)?;
+                    if world.turn_to_heading(body, heading) {
+                        return Some(Act::ReturnHeading { body });
+                    }
+                    None
+                }
                 State::Return2Base => {
                     let home = world.spawn_hex(body)?;
                     if world.body_hex(body) == Some(home) {
@@ -2664,11 +2704,10 @@ impl AiSide {
                 // `sub_5A0BB0`: в досягаемости — `sub_5B4490(healer, patient)`; иначе — подход
                 // к пациенту. Отказ мира снимает пациента и возвращает тело к патрулю.
                 PatrolState::Cure => {
-                    let patient = match self.nodes.get(&body) {
-                        Some(Node::Patrol(node)) => node.patient(),
+                    let patient = self.nodes.get(&body).and_then(|node| match node {
+                        Node::Patrol(node) => node.patient(),
                         _ => None,
-                    };
-                    let Some(patient) = patient else { return None };
+                    })?;
                     let in_reach = world
                         .bodies_distance(body, patient)
                         .is_none_or(|d| d <= CURE_REACH);
@@ -2999,6 +3038,7 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         wounded_ally: sensed.wounded_ally,
         item_site: sensed.item_site,
         patient_in_reach: false,
+        at_spawn_heading: sensed.at_spawn_heading,
     }
 }
 
@@ -3092,6 +3132,9 @@ mod tests {
         /// KDR-131 волна C: выключать ли телу `can_act` после выстрела — мини-модель
         /// биллинга MP (у фейка очки не убывают, и ход из вооружённых тел не кончился бы).
         fire_ends_turn: bool,
+        /// KDR-131 волна C: курсы расстановки и журнал доворотов на курс.
+        spawn_facings: BTreeMap<usize, f32>,
+        heading_turns: Vec<(usize, f32)>,
         /// M11: bodies whose shot-at flag was dropped by the state gate.
         forgotten: Vec<usize>,
         /// M12 (P1-14): what `sub_5B4CB0` hands a bot.
@@ -3212,6 +3255,7 @@ mod tests {
                         has_medikit: false,
                         wounded_ally: None,
                         item_site: None,
+                        at_spawn_heading: true,
                     },
                 );
             }
@@ -3263,6 +3307,18 @@ mod tests {
         }
         fn bodies_distance(&self, _a: usize, _b: usize) -> Option<f32> {
             self.distance_answer
+        }
+        fn spawn_facing(&self, body: usize) -> Option<f32> {
+            self.spawn_facings.get(&body).copied()
+        }
+        fn turn_to_heading(&mut self, body: usize, heading: f32) -> bool {
+            self.heading_turns.push((body, heading));
+            // Как `set_stance` у настоящего мира: фейк пишет «живой» курс, чтобы следующий
+            // sense увидел разворот.
+            if let Some(s) = self.sensed.get_mut(&body) {
+                s.at_spawn_heading = true;
+            }
+            true
         }
         fn firing_cell(&mut self, body: usize, _target: usize) -> Option<usize> {
             self.firing_cells_asked.push(body);
@@ -6056,5 +6112,101 @@ mod tests {
             world.fired.iter().any(|&(body, _)| body == 3),
             "штурмовик выстрелил"
         );
+    }
+
+    // -- KDR-131 волна C: техника --------------------------------------------------------------
+
+    /// Приёмка спеки §2.4: FixedTech state 2 — `sub_5A8910`, возврат НАПРАВЛЕНИЯ: после боя
+    /// машина доворачивается на КУРС расстановки (`sub_5AE170(.., 0x87)`), а не идёт на
+    /// клетку. Прежняя проводка (at_home=true) сваливала Return2Base в Base мгновенно.
+    #[test]
+    fn a_fixedtech_returns_to_its_original_heading_not_to_a_cell() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.tech = true;
+            s.at_spawn_heading = false;
+        });
+        world.spawn_facings.insert(1, 1.0);
+        let mut side = AiSide::new(2);
+
+        // Ход 1: цель есть -> Attack (техника стоит, компаратора у неё нет).
+        side.tick(&mut world);
+        // Ход 2: цель ушла -> thinkAttack отвечает «врагов нет» -> Return2Base = направление.
+        world.sensed.entry(1).and_modify(|s| s.target = None);
+        side.begin_turn();
+        let second = side.tick(&mut world);
+        assert_eq!(side.state_of(1), Some(State::Return2Base));
+        assert_eq!(
+            second.acted,
+            Some(Act::ReturnHeading { body: 1 }),
+            "разворот НАПРАВЛЕНИЯ, а не шаг к клетке"
+        );
+        assert_eq!(world.heading_turns, vec![(1, 1.0)]);
+        assert!(world.wandered.is_empty(), "техника не ходит");
+
+        // Фейк повернул тело (`at_spawn_heading = true`): следующий проход — Base.
+        side.begin_turn();
+        side.tick(&mut world);
+        assert_eq!(side.state_of(1), Some(State::Base));
+    }
+
+    /// Приёмка спеки §2.6 state 0: AssaultTech в ожидании НЕ делает патрульный шаг
+    /// без цели или сигнала (отличие от PatrolTech), и не охотится за оружием.
+    #[test]
+    fn an_assaulttech_standby_never_patrol_steps() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        // В сцене `assaulttech` читается `assault: true` (свой класс), а НЕ `patrols: true`
+        // (та — у Patrol/PatrolTech): очередь «if assault { AssaultNode }» в тике решает.
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.assault = true;
+            s.tech = true;
+        });
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_ne!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert!(
+            world.wandered.is_empty(),
+            "никакого патрульного шага без цели"
+        );
+        assert!(
+            world.weapon_site_asked.is_empty(),
+            "у техники оружейных состояний нет"
+        );
+        assert_eq!(
+            side.assault_state_of(1),
+            Some(AssaultState::Fixed),
+            "thinkFixed стоит на месте (после двух пустых проходов — sweep, не шаг)"
+        );
+    }
+
+    /// Приёмка спеки §2.5: PatrolTech патрулирует (точка всегда проходимая) и в атаке
+    /// выбирает клетку WalkingTech-компаратором.
+    #[test]
+    fn a_patroltech_walks_its_patrol_and_picks_cells_like_a_walker() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+            s.tech = true;
+        });
+        world.next_draw = 42;
+        let mut side = AiSide::new(2);
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(world.walked_to, vec![(1, 42)]);
+
+        // В бою — WalkingTech (`sub_5B31C0`).
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = Some(9);
+            s.target_in_weapon_range = false;
+        });
+        world.offer_reposition.insert(1);
+        side.begin_turn();
+        let second = side.tick(&mut world);
+        assert_eq!(second.acted, Some(Act::Reposition { body: 1, target: 9 }));
+        assert_eq!(world.reposition_kinds, vec![HexComparatorKind::WalkingTech]);
     }
 }

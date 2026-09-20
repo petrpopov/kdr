@@ -2418,6 +2418,10 @@ pub struct PopulationPlacement {
     /// (`CircleCheckPoints` captures the position once, in `sub_5221F0`) -- which is the difference
     /// between a body milling about near its own house and one drifting across the map.
     pub spawn_hex: usize,
+    /// KDR-131 волна C: курс при расстановке — `sub_5A8910`'s «исходное направление»
+    /// FixedTech (`+40` узла, куда возврат-НАПРАВЛЕНИЕ разворачивает машину). У порта
+    /// узлового поля нет — снимок при размещении, как [`PopulationPlacement::spawn_hex`].
+    pub spawn_facing_degrees: f32,
     pub team: String,
     pub section: Section,
     /// Copied verbatim from [`crate::logic::spawn_runtime::PlacedCharacter::position`] (itself
@@ -40161,6 +40165,7 @@ fn load_population(
                 // `CircleCheckPoints` draws around the cell it was placed on and nothing else
                 // (`sub_5221F0` captures the position at construction, once).
                 spawn_hex: body.hex,
+                spawn_facing_degrees: body.facing_degrees,
                 team: body.team.clone(),
                 section: body.section,
                 position: body.position,
@@ -41960,6 +41965,12 @@ impl AiWorld for GameScene {
                 }),
             wounded_ally: self.ai_wounded_ally(body),
             item_site: self.ai_nearest_ground_hex(placement, scene_ai::GROUND_CLASS_RALLY),
+            // KDR-131 волна C: снова смотрим на курс расстановки? Порог тот же, что у
+            // доворота на цель — `dword_7088D0` = 6° ([`activity::AIM_EPSILON`]).
+            at_spawn_heading: activity::is_turned_onto(
+                placement.spawn_facing_degrees.to_radians(),
+                placement.facing_degrees.to_radians(),
+            ),
             // M11: `thinkAttack`'s `+84/+88`, which becomes the cell an assault body chases the
             // moment its target is gone. Without it the chase would have nowhere to go.
             target_hex: target.and_then(|target| self.body_hex(target)),
@@ -42137,6 +42148,18 @@ impl AiWorld for GameScene {
         let me = self.try_body(a)?.position;
         let him = self.try_body(b)?.position;
         Some(ai_node::plane_distance([me[0], me[1]], [him[0], him[1]]))
+    }
+
+    /// KDR-131 волна C: курс расстановки ([`PopulationPlacement::spawn_facing_degrees`]).
+    fn spawn_facing(&self, body: usize) -> Option<f32> {
+        self.try_body(body)
+            .map(|placement| placement.spawn_facing_degrees.to_radians())
+    }
+
+    /// KDR-131 волна C: `sub_5AE170(entity, heading, 0x87)` — та же дверь поворота, что у
+    /// прицельного доворота ([`Self::queue_rotation`] с [`activity::MASK_ROTATE_AIM`]).
+    fn turn_to_heading(&mut self, body: usize, heading: f32) -> bool {
+        self.queue_rotation(body, heading, activity::MASK_ROTATE_AIM)
     }
 
     /// KDR-131 волна A4: центр `sub_5A5730` — клетка обстрела штурмового класса
