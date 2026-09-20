@@ -574,6 +574,9 @@ pub struct LoadingScene {
     level: String,
     options: DebugOptions,
     system_config: SystemConfig,
+    /// ⭐ KDR-147 P9 волна 3: сейв, из которого грузит эта сцена (`-load`, список слотов
+    /// меню, F9). `None` — обычный вход в уровень. Уровень — `header.level` сейва.
+    save: Option<crate::logic::saves::SaveData>,
     /// Кадр заглушки, посчитанный один раз: `render` может быть вызван драйвером и до тика.
     stand_by: Canvas,
     /// Что эта сцена сделает на следующем тике — см. [`LoadingPhase`].
@@ -623,6 +626,29 @@ impl LoadingScene {
         )))
     }
 
+    /// ⭐ KDR-147 P9 волна 3: сцена загрузки УРОВНЯ ИЗ СЕЙВА — один и тот же занавес для
+    /// всех трёх входов лоада (`-load` на старте, список слотов главного меню, F9).
+    /// Тракт загрузки — [`GameScene::load_saved_debug_with_progress`]: обычная сборка
+    /// уровня по `header.level` + перезапись кусков из сейва.
+    #[must_use]
+    pub fn saved_node(
+        assets: Rc<Assets>,
+        save: crate::logic::saves::SaveData,
+        options: DebugOptions,
+        system_config: SystemConfig,
+    ) -> SceneNode {
+        let level = save.header.level.clone();
+        SceneNode::Canvas(Box::new(LoadingScene {
+            stand_by: stand_by_frame(&assets),
+            save: Some(save),
+            level,
+            assets,
+            options,
+            system_config,
+            phase: LoadingPhase::Warmup,
+        }))
+    }
+
     #[must_use]
     pub fn new(
         assets: Rc<Assets>,
@@ -636,6 +662,7 @@ impl LoadingScene {
             level: level.to_owned(),
             options,
             system_config,
+            save: None,
             stand_by,
             phase: LoadingPhase::Warmup,
         }
@@ -664,18 +691,28 @@ impl Scene for LoadingScene {
         let level = self.level.clone();
         let options = self.options.clone();
         let system_config = self.system_config.clone();
+        let self_save = self.save.clone();
         let node = with_loading_screen(
             &self.assets,
             &self.level,
             ctx.present.as_deref_mut(),
-            |progress| {
-                GameScene::load_node_debug_with_progress(
+            |progress| match &self_save {
+                // ⭐ Волна 3: лоад из сейва — тот же занавес, другой загрузчик
+                // ([`GameScene::load_saved_debug_with_progress`]).
+                Some(save) => GameScene::load_saved_node_debug_with_progress(
+                    assets,
+                    save,
+                    &options,
+                    &system_config,
+                    progress,
+                ),
+                None => GameScene::load_node_debug_with_progress(
                     assets,
                     &level,
                     &options,
                     &system_config,
                     progress,
-                )
+                ),
             },
         );
         SceneCmd::Switch(node)

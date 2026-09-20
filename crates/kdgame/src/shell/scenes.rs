@@ -3,6 +3,7 @@ use crate::core::boot::{next_menu, MenuAction, Transition};
 use crate::core::config::{registry, registry_snapshot, SystemConfig};
 use crate::core::menu::{Screen, Widget, WidgetKind};
 use crate::level::scene::{DebugOptions, GameScene};
+use crate::logic::saves;
 use crate::logic::str_res::StringTable;
 pub use crate::shell::assets::Assets;
 use crate::shell::credits_roll::CreditsRoll;
@@ -16,6 +17,7 @@ use skin_ui::scene::{
 };
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, Rect};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 use video::Openh264Source;
@@ -330,6 +332,18 @@ pub struct MenuScene {
     /// на время плёнки, как оно замерает под вопросом выхода, — и продолжается тем же
     /// экземпляром.
     film: Option<FilmScene>,
+    /// ⭐ KDR-147 P9 волна 3 (TD-M02): экран списка сейвов — порт-эквивалент формы
+    /// `LoadingMenu` (`47A1F0`, код 2). Таблицы `LoadingMenu.txt` в дереве нет (форма
+    /// строится кодом), поэтому панель — тот же диалог [`OptionsScreenView`] в режиме 2
+    /// ([`OptionsMode::LoadOnly`]: только `ok`/`cancel`, вкладки спрятаны, старт на панели
+    /// сейвов) — тот же конструктор, что предполагает recon (`sub_475660` ≙ `sub_47CCC0`),
+    /// поднятый НАД живой формой `GameMenu`: отказ/отмена возвращают в неё, а не в
+    /// `MainMenu` (⟙ различение результата/возврата `47A4F0`).
+    saveload: Option<OptionsScreenView>,
+    /// Каталог сейвов `<игра>/saves` — откуда [`Self::refresh_saveload_rows`] читает строки
+    /// списка. По умолчанию — рядом с корнем ассетов; тест подменяет швом
+    /// [`Self::set_saves_dir`].
+    saves_dir: PathBuf,
 }
 
 impl MenuScene {
@@ -352,6 +366,8 @@ impl MenuScene {
             .ok()
             .and_then(|bytes| StringTable::parse("str_res.txt", &bytes).ok())
             .unwrap_or_default();
+        // ⭐ KDR-147 P9 волна 3: каталог сейвов — до переезда `assets` в сцену.
+        let saves_dir = assets.base.join("saves");
         let mut scene = Self {
             assets,
             strings,
@@ -374,6 +390,8 @@ impl MenuScene {
             double_click_now: false,
             previous_active: String::new(),
             film: None,
+            saves_dir,
+            saveload: None,
         };
         scene.load_active();
         // ⭐ **KDR-126** ≙ `sub_47A8D0` из конструктора оболочки меню (`sub_477860`):
@@ -594,11 +612,116 @@ impl MenuScene {
             // keeps it out of the hit test, so this arm is unreachable from the menu. It is not a
             // `todo!()`: the menu has no level to leave, so "do nothing" is the honest answer.
             // ⭐ KDR-71: и `Load` сюда не доходит — это исход `ok` режима 2, окно конца игры
-            // уровня; меню строит диалог в режиме 0.
+            // уровня; меню строит диалог в режиме 0. ⭐ Волна 3: и новые исходы панели сейвов —
+            // их хостом меню НЕ является (список сейвов главного меню живёт в [`Self::saveload`]).
+            OptionsOutcome::Idle | OptionsOutcome::ConfirmExit | OptionsOutcome::Load => {
+                SceneCmd::Continue
+            }
+            OptionsOutcome::SaveLoadOpened | OptionsOutcome::SaveSlot(_) => SceneCmd::Continue,
+            OptionsOutcome::LoadSlot(_) => SceneCmd::Continue,
+        })
+    }
+
+    /// ⭐ KDR-147 P9 волна 3: один вход окна, пока открыт экран списка сейвов
+    /// ([`Self::saveload`], порт-эквивалент формы `LoadingMenu`). Модален над активной
+    /// формой — её живые кнопки ввод не получают; `Esc` — возврат в `GameMenu`.
+    fn pump_saveload(&mut self, event: UiEvent) -> Option<SceneCmd> {
+        // `Esc` ≙ `47A4F0`-возврат: экран закрыт, активной осталась `GameMenu`.
+        if let UiEvent::Key {
+            code: KeyCode::Escape,
+            state: UiElementState::Pressed,
+            repeat: false,
+        } = event
+        {
+            self.saveload = None;
+            return Some(SceneCmd::Redraw);
+        }
+        let outcome = match event {
+            UiEvent::MouseMove { x, y } => {
+                self.mouse = (x, y);
+                let down = self.mouse_down;
+                let config = registry().lock().unwrap_or_else(|error| error.into_inner());
+                let outcome = self.saveload.as_mut()?.on_mouse_move(x, y, down, &config);
+                drop(config);
+                outcome
+            }
+            UiEvent::Focused(false) => {
+                let (x, y) = self.mouse;
+                let config = registry().lock().unwrap_or_else(|error| error.into_inner());
+                let outcome = self.saveload.as_mut()?.on_focus_lost(x, y, &config);
+                drop(config);
+                outcome
+            }
+            UiEvent::MouseDown => {
+                let (x, y) = self.mouse;
+                let mut config = registry().lock().unwrap_or_else(|error| error.into_inner());
+                let outcome = self.saveload.as_mut()?.on_mouse_down(x, y, &mut config);
+                drop(config);
+                outcome
+            }
+            UiEvent::MouseUp => {
+                let (x, y) = self.mouse;
+                let mut config = registry().lock().unwrap_or_else(|error| error.into_inner());
+                let outcome = self.saveload.as_mut()?.on_mouse_up(x, y, &mut config);
+                drop(config);
+                outcome
+            }
+            _ => return None,
+        };
+        Some(match outcome {
+            // `cancel`/`Esc` — возврат в `GameMenu`: форма не менялась, экран просто снят.
+            OptionsOutcome::Close => {
+                self.saveload = None;
+                SceneCmd::Redraw
+            }
+            // Панель открыта заново — строки перечитываются: файлы могли измениться.
+            OptionsOutcome::SaveLoadOpened => {
+                self.refresh_saveload_rows();
+                SceneCmd::Redraw
+            }
+            // Стратегия записи главному меню недоступна (панель у него открыта в загрузке).
+            OptionsOutcome::SaveSlot(_) => SceneCmd::Continue,
+            // `ok` ≙ `47A4F0`-результат: читаем файл; отказ остаётся сообщением на экране,
+            // успех уводит в загрузку уровня.
+            OptionsOutcome::LoadSlot(slot) => self.load_from_slot(slot),
+            OptionsOutcome::Redraw => SceneCmd::Redraw,
             OptionsOutcome::Idle | OptionsOutcome::ConfirmExit | OptionsOutcome::Load => {
                 SceneCmd::Continue
             }
         })
+    }
+
+    /// Перечитать строки слотов в открытый экран. Отдельная функция — её зовут и при
+    /// открытии ([`Self::act`]), и при возврате на панель после чужих операций.
+    fn refresh_saveload_rows(&mut self) {
+        if let Some(view) = self.saveload.as_mut() {
+            let rows = saves::slot_rows(&self.saves_dir, &self.assets);
+            view.refresh_save_slots(rows.to_vec());
+        }
+    }
+
+    /// Загрузить выбранный слот: файл читается ЗДЕСЬ, чтобы отказ (`Wrong save version`-класс,
+    /// мусор, пустой слот) остался СООБЩЕНИЕМ на экране загрузки — процесс жив, менеджер
+    /// «различает результат/возврат» (`47A4F0`). Успех — смена сцены на [`LoadingScene`].
+    fn load_from_slot(&mut self, slot: saves::SaveSlot) -> SceneCmd {
+        let path = saves::slot_path(&self.saves_dir, slot);
+        match saves::load_from_file(&path) {
+            Ok(data) => {
+                self.saveload = None;
+                SceneCmd::Switch(LoadingScene::saved_node(
+                    self.assets.clone(),
+                    data,
+                    DebugOptions::default(),
+                    registry_snapshot(),
+                ))
+            }
+            Err(error) => {
+                if let Some(view) = self.saveload.as_mut() {
+                    view.set_saveload_error(error.to_string());
+                }
+                SceneCmd::Redraw
+            }
+        }
     }
 
     /// Feed one input event to the film-list dialog, if it is open.
@@ -800,6 +923,21 @@ impl MenuScene {
                 SceneCmd::Redraw
             }
             Transition::Quit => SceneCmd::Quit,
+            // ⭐ KDR-147 P9 волна 3 (TD-M02): код 2 `GameMenu` — экран списка сейвов. Форма
+            // поднимается НАД живой `GameMenu` (см. поле [`Self::saveload`]); строки слотов
+            // перечитываются при каждом открытии — файлы могли измениться.
+            Transition::LoadMenu => {
+                let config = registry_snapshot();
+                match OptionsScreenView::open(&self.assets, OptionsMode::LoadOnly, &config) {
+                    Some(mut view) => {
+                        let rows = saves::slot_rows(&self.saves_dir, &self.assets);
+                        view.refresh_save_slots(rows.to_vec());
+                        self.saveload = Some(view);
+                        SceneCmd::Redraw
+                    }
+                    None => SceneCmd::Continue,
+                }
+            }
             Transition::IntoGame => {
                 // ⭐ KDR-126 ≙ состояние «меню -> игра» (`sub_630350`): пара «создать
                 // `IThemeSession` … уничтожить» (`sub_557690`/`sub_59C900`) — остановить
@@ -952,6 +1090,43 @@ impl MenuScene {
             })
             .collect()
     }
+
+    /// ⭐ KDR-147 P9 волна 3, шов headless-прогона: подменить каталог сейвов, из которого
+    /// экран списка читает строки. Тестам — чтобы не писать в настоящий профиль игры.
+    #[doc(hidden)]
+    pub fn set_saves_dir(&mut self, dir: PathBuf) {
+        self.saves_dir = dir;
+    }
+
+    /// ⭐ Шов headless-прогона: поднят ли экран списка сейвов.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn saveload_open(&self) -> bool {
+        self.saveload.is_some()
+    }
+
+    /// ⭐ Шов headless-прогона: прямоугольник строки слота на открытом экране списка
+    /// (холст 800×600) — то, куда рисуется `selection` и куда кликает игрок.
+    #[doc(hidden)]
+    pub fn save_slot_rect(&mut self, index: usize) -> Option<[i32; 4]> {
+        self.saveload.as_mut()?.slot_row_rect(index, 800, 600)
+    }
+
+    /// ⭐ Шов headless-прогона: прямоугольник видимой кнопки экрана списка (`ok`/`cancel`).
+    #[doc(hidden)]
+    pub fn saveload_button_rect(&mut self, name: &str) -> Option<[i32; 4]> {
+        self.saveload.as_mut()?.visible_button_rect(name, 800, 600)
+    }
+
+    /// ⭐ Шов headless-прогона: отказ последней операции на экране списка — то «сообщение»,
+    /// которое обязан оставить битый файл или чужая версия.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn saveload_error(&self) -> Option<&str> {
+        self.saveload
+            .as_ref()
+            .and_then(OptionsScreenView::saveload_error)
+    }
 }
 
 impl Scene for MenuScene {
@@ -1031,6 +1206,12 @@ impl Scene for MenuScene {
         // и живых кнопок под ним у формы нет — выход из него только через `cancel`/`Esc`.
         if self.video.is_some() {
             if let Some(cmd) = self.pump_video(event) {
+                return cmd;
+            }
+        }
+        // ⭐ KDR-147 P9 волна 3: экран списка сейвов — поверх формы, её кнопки ввода не видят.
+        if self.saveload.is_some() {
+            if let Some(cmd) = self.pump_saveload(event) {
                 return cmd;
             }
         }
@@ -1146,6 +1327,10 @@ impl Scene for MenuScene {
         }
         if let Some(video) = &self.video {
             video.render(&mut canvas);
+        }
+        // ⭐ KDR-147 P9 волна 3: экран списка сейвов — над формой, под вопросом выхода.
+        if let Some(saveload) = &self.saveload {
+            saveload.render(&mut canvas);
         }
         // ⭐ TD-M01: вопрос выхода — последним, поверх всего: он модальный ребёнок
         // (`sub_47A9C0`), и под ним ничего не нажимается и не рисуется поверх.

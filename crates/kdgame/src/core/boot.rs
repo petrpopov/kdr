@@ -95,6 +95,15 @@ pub enum Transition {
     /// base name of the form's `Scripts/interface/<name>.txt` table.
     Goto(&'static str),
     IntoGame,
+    /// ⭐ KDR-147 P9 волна 3 (TD-M02): `GameMenu`'s `load` (code 2) opens the SAVE SLOT LIST —
+    /// the `LoadingMenu` form (`47A1F0` code-2 branch). Not a `Goto`: the shipped tree has NO
+    /// `LoadingMenu.txt` (the form is built in code, per recon's INFERENCE reusing
+    /// `OptionsScreen`'s constructor `sub_47CCC0` — `sub_475660`), so there is no table for
+    /// [`crate::shell::scenes::MenuScene`]'s data-driven loader to read. The host scene opens
+    /// its code-built slot list over the still-active `GameMenu` form instead — which is also
+    /// what `47A4F0`'s "return" half needs: a refusal (empty slot, `Wrong save version`) lands
+    /// back in `GameMenu`, not in `MainMenu`.
+    LoadMenu,
     Quit,
     None,
 }
@@ -120,13 +129,15 @@ pub fn next_menu(current: &str, action: MenuAction) -> Transition {
         ("MainMenu", MenuAction::Exit) => Transition::Quit,
 
         ("GameMenu", MenuAction::NewGame) => Transition::IntoGame,
-        // Code 2 goes to the `LoadingMenu` form, which ships no `LoadingMenu.txt`: it is built in
-        // code and, per recon's INFERENCE, reuses `OptionsScreen`'s constructor `sub_47CCC0`
-        // (`sub_475660`).  Which mode and which tab it then shows the save list with is UNRESOLVED
-        // -- the `sub_47A4F0` branch was never examined (`recon-menu-graph.md` §1.3, §3).  None of
-        // that matters yet: the port has no saves at all, so the button is inert rather than
-        // opening an empty screen.  See also `docs/audit/recon-ingame-menu.md` §3.3.
-        ("GameMenu", MenuAction::Load) => Transition::None,
+        // ⭐ KDR-147 P9 волна 3: code 2 opens the save-slot list — the `LoadingMenu` form
+        // (`47A1F0`'s code-2 branch). The shipped tree ships no `LoadingMenu.txt`; the form is
+        // built in code (recon's INFERENCE: it reuses `OptionsScreen`'s constructor
+        // `sub_47CCC0` — `sub_475660`), so the host scene raises its own code-built slot list
+        // over `GameMenu` — see [`Transition::LoadMenu`] and `shell::scenes`. WHICH panel and
+        // load strategy the original's own list shows stays UNRESOLVED (`sub_47A4F0`'s branch
+        // was never examined, `recon-menu-graph.md` §1.3/§3); the port shows the load list,
+        // which is what the button says.
+        ("GameMenu", MenuAction::Load) => Transition::LoadMenu,
         // Codes 3 and 4 fall through `sub_47A1F0`'s `sub eax,3 / jne` into an empty return: the
         // ORIGINAL does nothing for these two either, so this `None` is faithful and not a port
         // shortcut.  Both must stay real buttons -- see `shell::scenes::action_for`.
@@ -209,7 +220,7 @@ mod tests {
 
     /// `sub_47A1F0` decodes codes 1, 2 and 5 only; 3 and 4 hit `sub eax,3 / jne` and return.
     #[test]
-    fn game_menu_starts_a_game_goes_back_and_leaves_three_buttons_inert() {
+    fn game_menu_starts_a_game_loads_and_leaves_three_buttons_inert() {
         assert_eq!(
             next_menu("GameMenu", MenuAction::NewGame),
             Transition::IntoGame
@@ -218,7 +229,11 @@ mod tests {
             next_menu("GameMenu", MenuAction::Back),
             Transition::Goto("MainMenu")
         );
-        assert_eq!(next_menu("GameMenu", MenuAction::Load), Transition::None);
+        // ⭐ KDR-147 P9 волна 3: code 2 is the save-slot list, not `None` any more.
+        assert_eq!(
+            next_menu("GameMenu", MenuAction::Load),
+            Transition::LoadMenu
+        );
         assert_eq!(
             next_menu("GameMenu", MenuAction::Multiplayer),
             Transition::None

@@ -14,6 +14,7 @@
 //! [`GameScene::load_saved_debug_with_progress`] (синглтоны до постройки, перезапись
 //! поверх свежей сборки — §2.3/§5). UI-слоты, F5/F9, `-load` — волна 3 (§7 плана).
 
+use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign::{self, Campaign};
 use kdgame::logic::handbook::{self, Handbook};
@@ -87,6 +88,21 @@ fn talk(who: &str) {
         runtime.talk(who, &mut |_item| false);
     });
     settle();
+}
+
+/// Разговор через живую кампанию СЦЕНЫ — обёртка для `mod ui` (та же работа, что
+/// `talk_to` в `mod world`, на уровне файла).
+fn world_talk(assets: &Assets, scene: &mut GameScene, who: &str) {
+    runtime::with(assets, |rt| {
+        rt.talk(who, &mut |_item| false);
+    });
+    for _ in 0..200 {
+        scene.debug_pump_campaign(std::time::Duration::from_millis(50));
+        if runtime::peek(|rt| rt.queue().is_empty()) == Some(true) {
+            return;
+        }
+    }
+    panic!("акт-очередь не опустела за 200 кадров");
 }
 
 fn quest_state(name: &str) -> Option<QuestState> {
@@ -912,13 +928,645 @@ mod world {
         std::fs::remove_file(&path).ok();
     }
 
-    /// Слоты сейва: quicksave — тот же путь файлов (приёмка 4 §6 — механика файлов;
-    /// клавиши F5/F9 — волна 3).
+    /// Слоты сейва: quicksave — тот же путь файлов (приёмка 4 §6 — механика файлов; клавиши F5/F9 — волна 3).
     #[test]
     fn quicksave_slot_path_is_the_original_name() {
         assert_eq!(
             saves::slot_path(Path::new("/game"), SaveSlot::Quick),
             PathBuf::from("/game/saves/quicksave.kdr")
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ⭐ KDR-147 P9 волна 3: UI — игрок сохраняет/загружает КЛИКАМИ и КЛАВИШАМИ
+// ---------------------------------------------------------------------------
+
+/// Приёмка волны 3 (задача KDR-147): (1) сейв слота A из окна игры → мутация мира →
+/// Load из GameMenu → мир равен снимку; (2) битый файл/чужая версия → сообщение,
+/// меню живо; (3) F5 в неосевшем мире → отказ с сообщением; (4) F9 без квиксейва →
+/// сообщение. Плюс вопрос перезаписи `mm_resaving` и `-load` на старте.
+mod ui {
+    use super::{full_save_data, probe_runtime, temp_dir};
+    use kdgame::core::boot::{next_menu, MenuAction, Transition};
+    use kdgame::core::config::SystemConfig;
+    use kdgame::level::scene::{DebugOptions, GameScene};
+    use kdgame::logic::campaign;
+    use kdgame::logic::carried::Carried;
+    use kdgame::logic::pol::runtime;
+    use kdgame::logic::saves::{self, SaveData};
+    use kdgame::shell::app::deferred_load_node_from;
+    use kdgame::shell::scenes::MenuScene;
+    use kdgame::shell::Assets;
+    use skin_ui::audio::SoundPlayer;
+    use skin_ui::scene::{
+        GpuScene, Scene, SceneCmd, SceneCtx, SceneNode, UiElementState, UiEvent, UiMouseButton,
+    };
+    use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+    use std::path::{Path, PathBuf};
+    use std::rc::Rc;
+    use std::time::Duration;
+    use winit::keyboard::KeyCode;
+
+    /// Реальные ассеты игры — как в `mod world`.
+    fn real_assets() -> Rc<Assets> {
+        Rc::new(Assets::new(
+            std::env::var_os("KDR_GAME_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")),
+        ))
+    }
+
+    fn reset_process() {
+        runtime::reset();
+        campaign::reset();
+        kdgame::logic::kills::reset_for_tests();
+        kdgame::logic::door_memory::reset_for_tests();
+        kdgame::level::entities::reset_for_tests();
+        kdgame::logic::squad::roster::reset();
+    }
+
+    fn usual_entry(assets: &Rc<Assets>) -> GameScene {
+        runtime::install(probe_runtime());
+        GameScene::load(Rc::clone(assets), "h_house").expect("реальный h_house")
+    }
+
+    fn settle_scene(scene: &mut GameScene) {
+        for _ in 0..200 {
+            scene.debug_pump_campaign(Duration::from_millis(50));
+            if runtime::peek(|rt| rt.queue().is_empty()) == Some(true) {
+                return;
+            }
+        }
+        panic!("акт-очередь не опустела за 200 кадров");
+    }
+
+    struct SilentPlayer;
+
+    impl SoundPlayer for SilentPlayer {
+        fn play_oneshot(&self, _path: &Path) {}
+    }
+
+    /// Затычка звука + рендерер текста — пара на тест, под `SceneCtx` по ссылкам.
+    fn ctx_parts() -> (SilentPlayer, TextRenderer) {
+        (SilentPlayer, TextRenderer::from_bytes(BUNDLED_FONT))
+    }
+
+    /// Кликом интерфейса, как живой игрок: позиция курсора + оба края кнопки.
+    /// Тот же ход, что у `click_interface` юнит-тестов сцены, но через ПУБЛИЧНЫЙ ввод
+    /// (кадр 800×600 — масштаб курсора единичный, физические пиксели = логические).
+    fn click(scene: &mut GameScene, x: i32, y: i32, ctx: &mut SceneCtx) -> SceneCmd {
+        scene.on_event(
+            UiEvent::CursorPosition {
+                physical: (x as f64, y as f64),
+            },
+            ctx,
+        );
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Pressed,
+            },
+            ctx,
+        );
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state: UiElementState::Released,
+            },
+            ctx,
+        )
+    }
+
+    fn key(scene: &mut GameScene, code: KeyCode, ctx: &mut SceneCtx) -> SceneCmd {
+        scene.on_event(
+            UiEvent::Key {
+                code,
+                state: UiElementState::Pressed,
+                repeat: false,
+            },
+            ctx,
+        )
+    }
+
+    /// Центр живой кнопки открытого окна опций, в пикселях кадра 800×600.
+    fn button(scene: &mut GameScene, name: &str) -> (i32, i32) {
+        let [l, t, r, b] = scene
+            .debug_interface_widget_rect(name, 800, 600)
+            .unwrap_or_else(|| panic!("кнопка {name} должна быть видима"));
+        ((l + r) / 2, (t + b) / 2)
+    }
+
+    /// Центр строки слота на панели SaveLoad, в пикселях кадра 800×600.
+    fn slot_row(scene: &mut GameScene, index: usize) -> (i32, i32) {
+        let [l, t, r, b] = scene
+            .debug_save_slot_rect(index, 800, 600)
+            .unwrap_or_else(|| panic!("строка слота {index} должна быть на панели"));
+        ((l + r) / 2, (t + b) / 2)
+    }
+
+    /// Сейв в слот КЛИКАМИ: меню в игре → `save` → строка слота → `ok` → `Esc`.
+    fn ui_save_into_slot(scene: &mut GameScene, ctx: &mut SceneCtx, slot: usize) {
+        let _ = key(scene, KeyCode::KeyM, ctx);
+        let (x, y) = button(scene, "save");
+        click(scene, x, y, ctx);
+        let (x, y) = slot_row(scene, slot);
+        click(scene, x, y, ctx);
+        let (x, y) = button(scene, "ok");
+        click(scene, x, y, ctx);
+        let _ = key(scene, KeyCode::Escape, ctx);
+    }
+
+    /// Временный КАТАЛОГ СЕЙВОВ конкретного теста: он служит корнем игры, слоты живут
+    /// в `<корень>/saves/` ([`saves::slot_path`]).
+    fn saves_dir(tag: &str) -> PathBuf {
+        let dir = temp_dir().join(format!("ui-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("saves")).expect("saves dir");
+        dir
+    }
+
+    /// Файл слота внутри корня теста.
+    fn slot_file(dir: &Path, file: &str) -> PathBuf {
+        dir.join("saves").join(file)
+    }
+
+    /// Мутация мира ПОСЛЕ сейва: убить чужое тело и потратить ОД бойцу — мир уехал
+    /// от снимка, и лоад обязан вернуть ровно снимок.
+    fn mutate_after_save(scene: &mut GameScene) {
+        let snapshot = scene.debug_snapshot();
+        let victim = snapshot
+            .bodies
+            .iter()
+            .find(|body| !body.is_gone && body.team != "player" && body.hp.is_some())
+            .map(|body| body.number)
+            .expect("есть чужое живое тело");
+        scene.debug_kill_body(victim, None);
+        let soldier = snapshot.selected.expect("боец выделен");
+        scene.debug_set_current_mp(soldier, 1);
+        settle_scene(scene);
+    }
+
+    /// Один тик сцены-enum — [`SceneNode`] сам тик не диспатчит.
+    fn tick_node(node: &mut SceneNode, ctx: &mut SceneCtx) -> SceneCmd {
+        match node {
+            SceneNode::Canvas(scene) => scene.tick(Duration::from_millis(16), ctx),
+            SceneNode::Gpu(scene) => scene.tick(Duration::from_millis(16), ctx),
+        }
+    }
+
+    /// Мир, который вернули клики/клавиши: из `Switch(LoadingScene)` прокруткой тиков
+    /// до GPU-сцены уровня и снапшотом её мира.
+    fn loaded_world(command: SceneCmd, ctx: &mut SceneCtx) -> SaveData {
+        let mut current = match command {
+            SceneCmd::Switch(node) => node,
+            _other => panic!("ожидалась смена сцены, а не другой исход"),
+        };
+        // LoadingScene: первый тик — кадр заглушки, второй — сама загрузка (Switch).
+        for _ in 0..3 {
+            if let SceneCmd::Switch(next) = tick_node(&mut current, ctx) {
+                current = next;
+            }
+        }
+        let SceneNode::Gpu(mut gpu) = current else {
+            panic!("лоад обязан привести к GPU-сцене уровня");
+        };
+        let scene = gpu
+            .as_any_mut()
+            .downcast_mut::<GameScene>()
+            .expect("GPU-сцена — это GameScene");
+        scene.snapshot().expect("загруженный мир осел и снимается")
+    }
+
+    /// Раскладка тел БЕЗ слова записи: бит тревоги пересчитывается входом на уровень
+    /// (волна 2, §2.6 «производное»), поэтому критерий P1 сверяет СОДЕРЖИМОЕ мира —
+    /// номера слотов и логическое состояние тел целиком.
+    fn body_content(data: &SaveData) -> Vec<(usize, kdgame::level::scene::PopulationPlacement)> {
+        data.entities
+            .as_deref()
+            .expect("раскладка тел в сейве")
+            .iter()
+            .map(|body| (body.number, body.placement.clone()))
+            .collect()
+    }
+
+    fn click_menu(menu: &mut MenuScene, name: &str, ctx: &mut SceneCtx) -> SceneCmd {
+        let (_, [l, t, r, b]) = menu
+            .buttons()
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("кнопка {name} должна существовать"));
+        click_menu_at(menu, (l + r) / 2, (t + b) / 2, ctx)
+    }
+
+    fn click_menu_at(menu: &mut MenuScene, x: i32, y: i32, ctx: &mut SceneCtx) -> SceneCmd {
+        menu.on_event(UiEvent::MouseMove { x, y }, ctx);
+        menu.on_event(UiEvent::MouseDown, ctx);
+        menu.on_event(UiEvent::MouseUp, ctx)
+    }
+
+    fn menu_slot_row(menu: &mut MenuScene, index: usize) -> (i32, i32) {
+        let [l, t, r, b] = menu
+            .save_slot_rect(index)
+            .unwrap_or_else(|| panic!("строка слота {index} должна быть на экране"));
+        ((l + r) / 2, (t + b) / 2)
+    }
+
+    fn menu_button(menu: &mut MenuScene, name: &str) -> (i32, i32) {
+        let [l, t, r, b] = menu
+            .saveload_button_rect(name)
+            .unwrap_or_else(|| panic!("кнопка {name} должна быть видима на экране загрузки"));
+        ((l + r) / 2, (t + b) / 2)
+    }
+
+    // -- приёмка 1: сейв из окна игры → Load из GameMenu → мир равен снимку --------
+
+    #[test]
+    fn loading_from_the_game_menu_restores_the_saved_world() {
+        let assets = real_assets();
+        reset_process();
+        let mut scene = usual_entry(&assets);
+        let (sound, text) = ctx_parts();
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+
+        // Мутируем мир до сейва: квест двумя разговорами, деньги, убитое тело,
+        // патроны с пола, потраченные ОД (критерий P1).
+        super::world_talk(&assets, &mut scene, "moru");
+        super::world_talk(&assets, &mut scene, "moru");
+        let snapshot = scene.debug_snapshot();
+        let victim = snapshot
+            .bodies
+            .iter()
+            .find(|body| !body.is_gone && body.team != "player" && body.hp.is_some())
+            .map(|body| body.number)
+            .expect("есть чужое живое тело");
+        scene.debug_kill_body(victim, None);
+        let soldier = snapshot.selected.expect("вход сам выделил бойца");
+        kdgame::logic::pol::world::ScriptWorld::give_money(&mut scene, 4321);
+        let at = scene.debug_body_world_position(soldier).expect("позиция");
+        scene.debug_add_world_drop(
+            Carried::Ammo {
+                ammo: "standart_police_shell".to_owned(),
+                count: Some(5),
+            },
+            at,
+        );
+        scene.debug_set_current_mp(soldier, 7);
+        settle_scene(&mut scene);
+
+        // Сейв в слот save0 КЛИКАМИ из окна игры.
+        let dir = saves_dir("load-menu");
+        scene.debug_set_saves_dir(dir.clone());
+        let before = scene.snapshot().expect("мир осел");
+        ui_save_into_slot(&mut scene, &mut ctx, 0);
+        let path = slot_file(&dir, "save0.kdr");
+        assert!(path.is_file(), "клик-сейв обязан записать save0.kdr");
+        // «Игра сохранена.» — в ленту (паритет mm_gamesaved, отступление порта).
+        let saved_line = scene.debug_str_res("mm_gamesaved");
+        assert!(
+            !saved_line.is_empty() && scene.debug_messages().contains(&saved_line),
+            "после клик-сейва лента обязана нести «{saved_line}»; лента: {:?}",
+            scene.debug_messages()
+        );
+
+        // Мир уехал от снимка.
+        mutate_after_save(&mut scene);
+        let drifted = scene.snapshot().expect("осел");
+        assert_ne!(
+            drifted.entities, before.entities,
+            "предусловие: после мутации раскладка другая"
+        );
+
+        // Load из ГЛАВНОГО меню: MainMenu → game → load → строка → ok.
+        reset_process();
+        runtime::install(probe_runtime());
+        let mut menu = MenuScene::open(assets.clone(), "MainMenu", SystemConfig::default());
+        menu.set_saves_dir(dir.clone());
+        let _ = click_menu(&mut menu, "game", &mut ctx);
+        assert_eq!(menu.active_form(), "GameMenu");
+        let command = click_menu(&mut menu, "load", &mut ctx);
+        assert!(
+            matches!(command, SceneCmd::Redraw),
+            "load обязан открыть экран списка слотов"
+        );
+        let (x, y) = menu_slot_row(&mut menu, 0);
+        let _ = click_menu_at(&mut menu, x, y, &mut ctx);
+        let (x, y) = menu_button(&mut menu, "ok");
+        let command = click_menu_at(&mut menu, x, y, &mut ctx);
+        let loaded = loaded_world(command, &mut ctx);
+
+        // ⭐ КРИТЕРИЙ P1 через UI: загруженный мир равен снимку на момент сейва.
+        assert_eq!(
+            body_content(&loaded),
+            body_content(&before),
+            "тела равны послесловарно (содержимое, без пересчитанного слова записи)"
+        );
+        assert_eq!(loaded.kills, before.kills, "убитые равны");
+        assert_eq!(loaded.doors, before.doors, "двери равны");
+        assert_eq!(loaded.purse, before.purse, "кошелек равен");
+        assert_eq!(loaded.pol, before.pol, "кампания равна");
+        assert_eq!(loaded.squad, before.squad, "отряд равен");
+        assert_eq!(
+            loaded.header.level, before.header.level,
+            "уровень шапки — тот же"
+        );
+        // И убитое тело не воскресло.
+        assert!(
+            !loaded
+                .entities
+                .as_deref()
+                .expect("раскладка в сейве")
+                .iter()
+                .any(|body| body.number == victim),
+            "убитое тело не переиграно свежей расстановкой"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- приёмка 2: битый файл/чужая версия → сообщение, меню живо -----------------
+
+    #[test]
+    fn a_broken_or_foreign_slot_is_refused_with_a_message_and_everything_survives() {
+        let assets = real_assets();
+        reset_process();
+        runtime::install(probe_runtime());
+        campaign::with(|_live| {});
+        let dir = saves_dir("broken");
+        let mut data = full_save_data();
+        data.header.format_version = 999;
+
+        // Экран загрузки с БИТЫМ save0 и ЧУЖОЙ ВЕРСИЕЙ save1.
+        let (sound, text) = ctx_parts();
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
+        menu.set_saves_dir(dir.clone());
+        std::fs::write(slot_file(&dir, "save0.kdr"), b"not a save at all").expect("junk");
+        saves::save_to_file(slot_file(&dir, "save1.kdr"), &data).expect("wrong version file");
+        let _ = click_menu(&mut menu, "load", &mut ctx);
+
+        // save0: мусор — сообщение, смены сцены нет, меню живо.
+        let (x, y) = menu_slot_row(&mut menu, 0);
+        let _ = click_menu_at(&mut menu, x, y, &mut ctx);
+        let (x, y) = menu_button(&mut menu, "ok");
+        let command = click_menu_at(&mut menu, x, y, &mut ctx);
+        assert!(!matches!(command, SceneCmd::Switch(_) | SceneCmd::Quit));
+        let error = menu
+            .saveload_error()
+            .expect("отказ обязан оставить сообщение на экране загрузки");
+        assert!(
+            error.contains("not a KDR save"),
+            "битый файл назван своим отказом: {error}"
+        );
+
+        // save1: чужая версия — «Wrong save version»-класс, процесс жив.
+        let (x, y) = menu_slot_row(&mut menu, 1);
+        let _ = click_menu_at(&mut menu, x, y, &mut ctx);
+        let (x, y) = menu_button(&mut menu, "ok");
+        let command = click_menu_at(&mut menu, x, y, &mut ctx);
+        assert!(!matches!(command, SceneCmd::Switch(_) | SceneCmd::Quit));
+        let error = menu.saveload_error().expect("сообщение о версии");
+        assert!(
+            error.contains("wrong save version 999"),
+            "чужая версия названа своим отказом: {error}"
+        );
+        // Меню продолжает отвечать: cancel возвращает в GameMenu.
+        let (x, y) = menu_button(&mut menu, "cancel");
+        let _ = click_menu_at(&mut menu, x, y, &mut ctx);
+        assert_eq!(menu.active_form(), "GameMenu", "отказ вернул в GameMenu");
+
+        // И F9 с битым квиксейвом в игре: сообщение в ленту, процесс жив.
+        std::fs::write(slot_file(&dir, "quicksave.kdr"), b"junk").expect("junk quick");
+        let mut scene = usual_entry(&assets);
+        scene.debug_set_saves_dir(dir.clone());
+        let command = key(&mut scene, KeyCode::F9, &mut ctx);
+        assert!(!matches!(command, SceneCmd::Switch(_)));
+        assert!(
+            scene
+                .debug_messages()
+                .iter()
+                .any(|line| line.contains("Загрузка")),
+            "F9 с битым файлом обязан сообщить в ленту: {:?}",
+            scene.debug_messages()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- приёмки 3+4: гейт F5, запись F5, перезагрузка F9, F9 без файла ------------
+
+    #[test]
+    fn f5_is_gated_f5_writes_the_quick_slot_and_f9_reloads_it() {
+        let assets = real_assets();
+        reset_process();
+        let dir = saves_dir("quick");
+        let mut scene = usual_entry(&assets);
+        scene.debug_set_saves_dir(dir.clone());
+        let (sound, text) = ctx_parts();
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let quick = slot_file(&dir, "quicksave.kdr");
+
+        // Приёмка 3: мир НЕ осел (разговор поднят, акты не доиграли) → F5 отказывает
+        // С СООБЩЕНИЕМ и ничего не пишет (гейт §4, отступление R-3).
+        runtime::with(&assets, |rt| {
+            rt.talk("moru", &mut |_item| false);
+        });
+        let command = key(&mut scene, KeyCode::F5, &mut ctx);
+        assert!(!matches!(command, SceneCmd::Switch(_)));
+        assert!(!quick.exists(), "отказанный F5 не пишет файл");
+        assert!(
+            scene
+                .debug_messages()
+                .iter()
+                .any(|line| line.contains("Сохранение")),
+            "отказ F5 обязан прийти в ленту: {:?}",
+            scene.debug_messages()
+        );
+
+        // Осел → F5 пишет быстрый слот и сообщает в ленту.
+        settle_scene(&mut scene);
+        let soldier = scene.debug_snapshot().selected.expect("боец");
+        scene.debug_set_current_mp(soldier, 9);
+        let _ = key(&mut scene, KeyCode::F5, &mut ctx);
+        assert!(quick.exists(), "F5 обязан записать quicksave.kdr");
+        let saved = saves::load_from_file(&quick).expect("quick файл читается");
+        let saved_line = scene.debug_str_res("mm_gamesaved");
+        assert!(
+            scene.debug_messages().contains(&saved_line),
+            "после F5 лента обязана нести «{saved_line}»; лента: {:?}",
+            scene.debug_messages()
+        );
+
+        // Мир уехал → F9 перезагружает уровень ИЗ квиксейва.
+        scene.debug_set_current_mp(soldier, 2);
+        settle_scene(&mut scene);
+        let command = key(&mut scene, KeyCode::F9, &mut ctx);
+        let loaded = loaded_world(command, &mut ctx);
+        // ⛔ Слово записи (`word`) не сверяется: бит тревоги пересчитывается входом
+        // (волна 2, §2.6 «производное»), а между F5 и F9 мир успел пожить.
+        let saved_map: Vec<(usize, usize)> = saved
+            .entities
+            .as_deref()
+            .expect("раскладка в квиксейве")
+            .iter()
+            .map(|body| (body.number, body.placement.hex))
+            .collect();
+        let loaded_map: Vec<(usize, usize)> = loaded
+            .entities
+            .as_deref()
+            .expect("раскладка после F9")
+            .iter()
+            .map(|body| (body.number, body.placement.hex))
+            .collect();
+        assert_eq!(
+            loaded_map, saved_map,
+            "F9 вернул раскладку тел (номера+гексы) на момент F5"
+        );
+        let reloaded_mp = loaded
+            .entities
+            .as_deref()
+            .expect("раскладка после F9")
+            .iter()
+            .find(|body| body.number == soldier)
+            .and_then(|body| body.placement.current_mp);
+        assert_eq!(
+            reloaded_mp,
+            Some(9),
+            "потраченные после F5 очки хода откатились к моменту F5"
+        );
+        assert_eq!(loaded.purse, saved.purse, "и кошелек тоже");
+
+        // Приёмка 4: F9 без квиксейва — сообщение, процесс жив, сцены не сменилось.
+        std::fs::remove_file(&quick).expect("cleanup quick");
+        let mut scene = usual_entry(&assets);
+        scene.debug_set_saves_dir(dir.clone());
+        let command = key(&mut scene, KeyCode::F9, &mut ctx);
+        assert!(!matches!(command, SceneCmd::Switch(_)));
+        assert!(
+            scene
+                .debug_messages()
+                .iter()
+                .any(|line| line.contains("Загрузка")),
+            "F9 без файла обязан сообщить в ленту: {:?}",
+            scene.debug_messages()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- вопрос перезаписи занятого слота (mm_resaving) -----------------------------
+
+    #[test]
+    fn saving_over_an_occupied_slot_asks_and_only_yes_writes() {
+        let assets = real_assets();
+        reset_process();
+        let dir = saves_dir("resave");
+        let mut scene = usual_entry(&assets);
+        scene.debug_set_saves_dir(dir.clone());
+        let (sound, text) = ctx_parts();
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+
+        ui_save_into_slot(&mut scene, &mut ctx, 0);
+        let path = slot_file(&dir, "save0.kdr");
+        let first: SaveData = saves::load_from_file(&path).expect("первый сейв");
+
+        // Мир уехал, игрок снова жмет «сохранить» в ЗАНЯТЫЙ слот — вопрос `mm_resaving`.
+        mutate_after_save(&mut scene);
+        let _ = key(&mut scene, KeyCode::KeyM, &mut ctx);
+        let (x, y) = button(&mut scene, "save");
+        let _ = click(&mut scene, x, y, &mut ctx);
+        let (x, y) = slot_row(&mut scene, 0);
+        let _ = click(&mut scene, x, y, &mut ctx);
+        let (x, y) = button(&mut scene, "ok");
+        let _ = click(&mut scene, x, y, &mut ctx);
+        assert!(
+            scene.debug_save_question_pending(),
+            "перезапись занятого слота обязана спросить «Перезаписать игру?»"
+        );
+
+        // «Нет» (клавиатура, слот 37): вопрос закрыт, файл НЕ перезаписан.
+        let _ = key(&mut scene, KeyCode::KeyN, &mut ctx);
+        assert!(!scene.debug_save_question_pending());
+        let after_no = saves::load_from_file(&path).expect("файл на месте");
+        assert_eq!(
+            after_no.entities, first.entities,
+            "отказ от перезаписи не трогает файл"
+        );
+
+        // Повтор → «да» (Y): файл перезаписан текущим миром.
+        let (x, y) = button(&mut scene, "ok");
+        let _ = click(&mut scene, x, y, &mut ctx);
+        let _ = key(&mut scene, KeyCode::KeyY, &mut ctx);
+        assert!(!scene.debug_save_question_pending());
+        let after_yes = saves::load_from_file(&path).expect("перезаписанный файл");
+        let now = scene.snapshot().expect("мир осел");
+        assert_eq!(
+            after_yes.entities, now.entities,
+            "согласие перезаписало файл текущим миром"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- `-load` на старте (DeferredLoad путь) ---------------------------------------
+
+    #[test]
+    fn dash_load_boots_into_the_saved_slot() {
+        let assets = real_assets();
+        reset_process();
+        let dir = saves_dir("boot");
+        let mut scene = usual_entry(&assets);
+        settle_scene(&mut scene);
+        let snapshot = scene.debug_snapshot();
+        let soldier = snapshot.selected.expect("боец");
+        scene.debug_set_current_mp(soldier, 6);
+        settle_scene(&mut scene);
+        let before = scene.snapshot().expect("осел");
+        saves::save_to_file(slot_file(&dir, "save1.kdr"), &before).expect("write");
+
+        reset_process();
+        runtime::install(probe_runtime());
+        let (sound, text) = ctx_parts();
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let node = deferred_load_node_from(
+            assets,
+            "save1",
+            &dir,
+            &DebugOptions::default(),
+            &SystemConfig::default(),
+        );
+        let loaded = loaded_world(SceneCmd::Switch(node), &mut ctx);
+        assert_eq!(
+            body_content(&loaded),
+            body_content(&before),
+            "-load вернул мир из слота (содержимое тел)"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- граф меню: кнопка load больше не инертна ------------------------------------
+
+    #[test]
+    fn the_load_button_of_the_game_menu_opens_the_loading_screen() {
+        assert_eq!(
+            next_menu("GameMenu", MenuAction::Load),
+            Transition::LoadMenu,
+            "TD-M02: код 2 ведет на экран загрузки, а не в никуда"
         );
     }
 }

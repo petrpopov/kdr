@@ -112,9 +112,58 @@ fn route_scene(
             DebugOptions::from_launch_options(options),
             system_config.clone(),
         ),
-        Route::IntoGame(GameRoute::DeferredLoad(save)) => GameScene::diagnostic_node(
+        // ⭐ KDR-147 P9 волна 3: `-load` грузит слот на старте (DeferredLoad путь) — тот же
+        // занавес, тот же тракт лоада, что у списка слотов меню. Отказ (нет слота с таким
+        // именем, пустой файл, чужая версия) — диагностический экран, не падение.
+        Route::IntoGame(GameRoute::DeferredLoad(save)) => deferred_load_node(
             assets,
-            GameRoute::DeferredLoad(save.clone()).diagnostic(),
+            save,
+            &DebugOptions::from_launch_options(options),
+            system_config,
+        ),
+    }
+}
+
+/// ⭐ KDR-147 P9 волна 3: узел старта из сейва — `-load <имя слота>`. Имя — слот
+/// оригинала (`save0`/`save1`/`os_quicksave`) или порт-имя быстрого (`quicksave`), файл —
+/// `<корень>/saves/<слот>.kdr`. Незнакомое имя держит прежнюю диагностику
+/// ([`GameRoute::diagnostic`]); нечитаемый файл — отказ с его текстом.
+#[must_use]
+pub fn deferred_load_node(
+    assets: Rc<Assets>,
+    save: &str,
+    options: &DebugOptions,
+    system_config: &SystemConfig,
+) -> SceneNode {
+    let saves_dir = assets.base.join("saves");
+    deferred_load_node_from(assets, save, &saves_dir, options, system_config)
+}
+
+/// [`deferred_load_node`] с явным каталогом сейвов — шов тестов, чтобы не писать в
+/// настоящий профиль игры.
+#[must_use]
+pub fn deferred_load_node_from(
+    assets: Rc<Assets>,
+    save: &str,
+    saves_dir: &std::path::Path,
+    options: &DebugOptions,
+    system_config: &SystemConfig,
+) -> SceneNode {
+    match crate::logic::saves::slot_by_name(save)
+        .map(|slot| crate::logic::saves::slot_path(saves_dir, slot))
+        .map(|path| crate::logic::saves::load_from_file(&path))
+    {
+        Some(Ok(data)) => {
+            LoadingScene::saved_node(assets, data, options.clone(), system_config.clone())
+        }
+        Some(Err(error)) => GameScene::diagnostic_node(
+            assets,
+            format!("save loading (-load {save}): {error}"),
+            system_config.clone(),
+        ),
+        None => GameScene::diagnostic_node(
+            assets,
+            GameRoute::DeferredLoad(save.to_owned()).diagnostic(),
             system_config.clone(),
         ),
     }

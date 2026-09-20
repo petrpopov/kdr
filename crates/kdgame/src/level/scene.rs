@@ -70,6 +70,7 @@ use crate::logic::people::{PeopleTables, TechDamage, TechInfo};
 use crate::logic::pick::{self, BodyCandidate, Pick};
 use crate::logic::registry;
 use crate::logic::rng::Lehmer;
+use crate::logic::saves;
 use crate::logic::shoot_activity::{self, ShootOrder, ShootTarget};
 use crate::logic::shot;
 use crate::logic::sound;
@@ -1497,6 +1498,15 @@ pub struct GameScene {
     /// the menu rather than inside it because the original's is a nested `ModalLoop` and this port
     /// cannot block -- see [`crate::shell::question_box`]. While it is up it takes the mouse first.
     question: Option<crate::shell::question_box::QuestionBox>,
+    /// ⭐ KDR-147 P9 волна 3: ЧЕЙ вопрос сейчас висит в [`Self::question`] — выхода
+    /// ([`OptionsOutcome::ConfirmExit`]) или перезаписи занятого слота (`mm_resaving`,
+    /// `sub_47DC30`). У вопроса перезаписи свой «да» — не снос уровня, а запись сейва.
+    /// `None` при поднятом `question` — вопрос выхода (так его ставили до волны 3).
+    resave_question: Option<crate::logic::saves::SaveSlot>,
+    /// ⭐ KDR-147 P9 волна 3: каталог сейвов `<игра>/saves`, откуда пишутся и читаются слоты.
+    /// По умолчанию — рядом с корнем ассетов; тесты подменяют швом
+    /// [`Self::debug_set_saves_dir`].
+    saves_dir: std::path::PathBuf,
     /// ⭐ «Вы действительно хотите выйти на уровень %s?» — the SECOND place the original raises the
     /// yes/no box, and the one the 2026-08-16 live run found missing entirely.
     ///
@@ -3161,6 +3171,26 @@ impl PopulationPlacement {
         // either way and the fallback never decides anything on its own.
         let class = self.weapon_class.unwrap_or(hold::EMPTY_HANDS_CLASS);
         movepoints::can_run(self.wears_scuba, class, run_clips)
+    }
+}
+
+/// ⭐ KDR-147 P9 волна 3: причина отказа гейта «мир осел» для ленты сообщений — по-русски,
+/// как остальные строки ленты ([`SnapshotGate`]'s own `Display` остаётся английским для
+/// логов и тестов API-гейта).
+#[must_use]
+fn gate_reason(gate: &crate::logic::saves::SnapshotGate) -> String {
+    match gate {
+        crate::logic::saves::SnapshotGate::ScriptHoldsTheGame => {
+            String::from("не доиграла очередь актов")
+        }
+        crate::logic::saves::SnapshotGate::BringPending => {
+            String::from("не закрыт вопрос о передаче")
+        }
+        crate::logic::saves::SnapshotGate::MoviePlaying => String::from("идет ролик"),
+        crate::logic::saves::SnapshotGate::MovementActive => String::from("кто-то идет"),
+        crate::logic::saves::SnapshotGate::TurnWalkActive => String::from("обход хода не завершен"),
+        crate::logic::saves::SnapshotGate::QuestionOpen => String::from("открыт вопрос"),
+        crate::logic::saves::SnapshotGate::NoCampaign => String::from("кампания не поднята"),
     }
 }
 
@@ -5437,6 +5467,9 @@ impl GameScene {
         let random_phrases = crate::logic::random_phrases::RandomPhrases::load_or_empty(&assets);
         let (hud, in_game_screens, mut ui_resources, fonts, forms, cursor_table) =
             load_interface(&assets, &strings);
+        // ⭐ KDR-147 P9 волна 3: каталог сейвов — до переезда `assets` в сцену (тот же
+        // приём, что у строк ниже).
+        let saves_dir = assets.base.join("saves");
         load_portraits(
             &assets,
             entities
@@ -5656,6 +5689,8 @@ impl GameScene {
             game_ended: None,
             pending_shell_menu: None,
             question: None,
+            resave_question: None,
+            saves_dir,
             exit_question: None,
             recruit_question: None,
             bring_question: None,
@@ -7775,6 +7810,40 @@ impl GameScene {
         self.pending_shell_menu
     }
 
+    /// ⭐ KDR-147 P9 волна 3, шов headless-прогона: подменить каталог сейвов. Тестам — чтобы
+    /// не писать в настоящий профиль игры.
+    #[doc(hidden)]
+    pub fn debug_set_saves_dir(&mut self, dir: std::path::PathBuf) {
+        self.saves_dir = dir;
+    }
+
+    /// ⭐ Шов headless-прогона: прямоугольник строки слота ОТКРЫТОЙ панели сейвов при окне
+    /// `width × height` — куда рисуется `selection` и куда кликает игрок.
+    #[doc(hidden)]
+    pub fn debug_save_slot_rect(
+        &mut self,
+        index: usize,
+        width: i32,
+        height: i32,
+    ) -> Option<[i32; 4]> {
+        self.options.as_mut()?.slot_row_rect(index, width, height)
+    }
+
+    /// ⭐ Шов headless-прогона: висит ли вопрос перезаписи занятого слота (`mm_resaving`).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_save_question_pending(&self) -> bool {
+        self.resave_question.is_some() && self.question.is_some()
+    }
+
+    /// ⭐ Шов headless-прогона: строка `str_res` уровня — для сообщений, которые тест
+    /// ищет в ленте по НАСТОЯЩЕЙ локализованной строке, а не по жесткому литералу.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_str_res(&self, key: &str) -> String {
+        self.strings.get(key).to_owned()
+    }
+
     // ⭐ `R9`: для «sandbox board <пассажир> <носитель>» шов УЖЕ ЕСТЬ —
     // [`Self::debug_board_carrier`] (заведён задачей `N2`, порядок аргументов там
     // `(carrier, passenger)`); второй не заводится, DSL зовёт его.
@@ -8083,6 +8152,29 @@ impl GameScene {
         scene.apply_loaded(save);
         scene.apply_debug_options(&level_name, options);
         Ok(scene)
+    }
+
+    /// [`Self::load_saved_debug_with_progress`], обёрнутая в [`SceneNode`] — точка, через
+    /// которую лоад из сейва подключён к экрану загрузки (⟙ [`Self::load_node_debug_with_progress`]
+    /// для обычного входа). Отказ — диагностический Canvas-экран, не паника: «Wrong save
+    /// version»-класс обязан оставлять процесс живым.
+    pub fn load_saved_node_debug_with_progress(
+        assets: Rc<Assets>,
+        save: &crate::logic::saves::SaveData,
+        options: &DebugOptions,
+        system_config: &SystemConfig,
+        progress: LoadProgressSink<'_>,
+    ) -> SceneNode {
+        match Self::load_saved_debug_with_progress(
+            assets.clone(),
+            save,
+            options,
+            system_config,
+            progress,
+        ) {
+            Ok(scene) => SceneNode::Gpu(Box::new(scene)),
+            Err(error) => Self::diagnostic_node(assets, error.to_string(), system_config.clone()),
+        }
     }
 
     /// Хвост [`Self::load_debug_with_progress`] и
@@ -12932,6 +13024,8 @@ impl GameScene {
         // dialog UP" flag every other reader treats it as; this only moves the object aside.
         self.parked_options = self.options.take();
         self.question = None;
+        // ⭐ Волна 3: вопрос ушёл вместе с меню — «чей это был вопрос» тоже.
+        self.resave_question = None;
         if let Some(hud) = self.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, false);
         }
@@ -12995,6 +13089,134 @@ impl GameScene {
         ))))
     }
 
+    /// ⭐ KDR-147 P9 волна 3: открыть модальный вопрос НАД окном меню — общий хвост
+    /// `exit` (`mm_exitfromgame`, `sub_47EFE0`) и перезаписи занятого слота
+    /// (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`). Второй аргумент — «чей» вопрос:
+    /// `Some(slot)` — перезапись слота, `None` — выход.
+    fn open_ingame_question(
+        &mut self,
+        key: &str,
+        resave_slot: Option<crate::logic::saves::SaveSlot>,
+    ) {
+        let (width, height) = self.frame_size;
+        let (width, height) = (width as i32, height as i32);
+        self.question = crate::shell::question_box::QuestionBox::open(
+            &self.assets,
+            &self.strings,
+            key,
+            (width, height),
+        );
+        self.resave_question = resave_slot;
+        if let Some(question) = self.question.as_ref() {
+            let assets = question.assets();
+            let (pictures, fonts) = (assets.pictures, assets.fonts);
+            for picture in &pictures {
+                self.ensure_picture(picture);
+            }
+            for face in &fonts {
+                self.ensure_font(face);
+            }
+        }
+    }
+
+    /// ⭐ KDR-147 P9 волна 3: перечитать строки слотов в ОТКРЫТУЮ панель сейвов.
+    /// Меню закрыто (`options` нет) — делать нечего: перечитывание случится при открытии.
+    fn refresh_save_slots(&mut self) {
+        let rows = crate::logic::saves::slot_rows(&self.saves_dir, &self.assets);
+        if let Some(view) = self.options.as_mut() {
+            view.refresh_save_slots(rows.to_vec());
+        }
+    }
+
+    /// ⭐ KDR-147 P9 волна 3: записать сейв в слот — общий хвост кнопки `save` панели и F5.
+    /// Гейт «мир осел» ([`Self::snapshot`]) стоит ПЕРЕД файлом: отказ — строка в ленту
+    /// (решение (в) §4, отступление R-3), успех — `mm_gamesaved` в ленту (отступление порта:
+    /// у оригинала это отдельный экран `sub_47A300`).
+    fn perform_ui_save(&mut self, slot: crate::logic::saves::SaveSlot) {
+        match self.snapshot() {
+            Err(gate) => {
+                self.post_message(format!("Сохранение невозможно: {}.", gate_reason(&gate)));
+            }
+            Ok(data) => {
+                let path = crate::logic::saves::slot_path(&self.saves_dir, slot);
+                match crate::logic::saves::save_to_file(path, &data) {
+                    Ok(()) => {
+                        // `str_res` здесь недоступен (это метод trait-impl ScriptWorld) —
+                        // читается та же таблица напрямую.
+                        let line = self.strings.get("mm_gamesaved").to_owned();
+                        self.post_message(if line.is_empty() {
+                            String::from("Игра сохранена.")
+                        } else {
+                            line
+                        });
+                    }
+                    Err(error) => {
+                        self.post_message(format!("Сохранение невозможно: {error}."));
+                    }
+                }
+            }
+        }
+        self.refresh_save_slots();
+    }
+
+    /// ⭐ KDR-147 P9 волна 3: загрузить слот из окна игры — `ok` панели в стратегии загрузки.
+    /// Успех ≙ `OptionsScreen+160 = 2`: уровень СНОСИТСЯ целиком и строится заново из сейва
+    /// ([`LoadingScene::saved_node`] → [`Self::load_saved_debug_with_progress`]). Отказ
+    /// чтения (`Wrong save version`-класс) остаётся сообщением на панели — процесс жив.
+    fn ui_load_slot(&mut self, slot: crate::logic::saves::SaveSlot) -> SceneCmd {
+        let path = crate::logic::saves::slot_path(&self.saves_dir, slot);
+        match crate::logic::saves::load_from_file(path) {
+            Ok(data) => {
+                self.close_ingame_menu();
+                self.captured = false;
+                self.pressed.clear();
+                SceneCmd::Switch(crate::shell::loading_screen::LoadingScene::saved_node(
+                    self.assets.clone(),
+                    data,
+                    DebugOptions::default(),
+                    self.system_config.clone(),
+                ))
+            }
+            Err(error) => {
+                if let Some(view) = self.options.as_mut() {
+                    view.set_saveload_error(error.to_string());
+                }
+                SceneCmd::Redraw
+            }
+        }
+    }
+
+    /// ⭐ KDR-147 P9 волна 3: F5 (DIK `0x3F`, `0x70DBC7`) — квиксейв в быстрый слот
+    /// (`sub_465200(shell, 0, 1)`). Быстрый слот перезаписывается БЕЗ вопроса `mm_resaving`
+    /// — таков тракт быстрых клавиш оригинала; гейт «мир осел» общий с кнопкой.
+    fn quicksave(&mut self) {
+        self.perform_ui_save(crate::logic::saves::SaveSlot::Quick);
+    }
+
+    /// ⭐ KDR-147 P9 волна 3: F9 (DIK `0x43`, `0x70DBCB`) — квиклоад из быстрого слота
+    /// (`sub_465200(shell, 0, 0)`). Файл читается сразу: отказ — строка в ленту, мир
+    /// жив; успех — тот же снос уровня, что у кнопки «загрузить».
+    fn quickload(&mut self) -> SceneCmd {
+        let path =
+            crate::logic::saves::slot_path(&self.saves_dir, crate::logic::saves::SaveSlot::Quick);
+        match crate::logic::saves::load_from_file(path) {
+            Ok(data) => {
+                self.captured = false;
+                self.pressed.clear();
+                SceneCmd::Switch(crate::shell::loading_screen::LoadingScene::saved_node(
+                    self.assets.clone(),
+                    data,
+                    DebugOptions::default(),
+                    self.system_config.clone(),
+                ))
+            }
+            Err(error) => {
+                self.post_message(format!("Загрузка невозможна: {error}."));
+                SceneCmd::Redraw
+            }
+        }
+    }
+
     /// ⭐ B3: one input event, while the in-game menu is up.
     ///
     /// `Some(cmd)` means the event was CONSUMED. Everything is, except the events the window
@@ -13004,13 +13226,12 @@ impl GameScene {
     /// (`sub_54F770`: `byte_70DB89` -> `controller->slot1()`), and it closes the menu.
     fn pump_ingame_menu(&mut self, event: &UiEvent) -> Option<SceneCmd> {
         use crate::shell::options_screen::{OptionsOutcome, EXIT_QUESTION_KEY};
-        use crate::shell::question_box::{Answer, QuestionBox};
+        use crate::shell::question_box::Answer;
 
         // ⭐ Window pixels, exactly like `Self::screen_click` and `Hud::hit_test`: this port has no
         // fixed interface resolution (`crate::logic::interface::Screen::sheet`'s own doc), every
         // in-game sheet is laid out at the LIVE size, and the overlay is centred in it -- so the
         // dialog has to be re-centred before it is asked about a point.
-        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
         self.layout_overlays();
         let point = self.cursor_screen.map(|(x, y)| (x as i32, y as i32));
 
@@ -13070,10 +13291,22 @@ impl GameScene {
             return Some(match answer {
                 // «да» ≙ `OptionsScreen+160 := 1` -> `GameScreen` slot 12 (`sub_4654D0`)
                 // asking ITS parent to tear the whole `GameScreen` down.
-                Answer::Yes => self.switch_to_main_menu(),
+                // ⭐ KDR-147 P9 волна 3: «да» вопроса `mm_resaving` — ДРУГОЙ «да»: не снос
+                // уровня, а записать сейв в занятый слот (тот же строй, что у оригинала,
+                // где у каждого окна свой слот-обработчик «да»).
+                Answer::Yes => {
+                    if let Some(slot) = self.resave_question.take() {
+                        self.question = None;
+                        self.perform_ui_save(slot);
+                        SceneCmd::Redraw
+                    } else {
+                        self.switch_to_main_menu()
+                    }
+                }
                 // «нет» -- back to the menu, level untouched.
                 Answer::No => {
                     self.question = None;
+                    self.resave_question = None;
                     SceneCmd::Redraw
                 }
                 Answer::Pending => SceneCmd::Redraw,
@@ -13135,32 +13368,37 @@ impl GameScene {
                         self.close_ingame_menu();
                         SceneCmd::Redraw
                     }
-                    // ⭐ KDR-71: `ok` режима 2 («грузить выбранный сейв», `recon-ingame-menu`
-                    // §4). Сейвов у порта нет (запись в KNOWN_DIVERGENCES), поэтому «грузить»
-                    // вырождается в тот же снос уровня, что у `Esc` режима 2, — уход в главное
-                    // меню через смену сцены.
-                    OptionsOutcome::Load => self.switch_to_main_menu(),
-                    OptionsOutcome::ConfirmExit => {
-                        self.question = QuestionBox::open(
-                            &self.assets,
-                            &self.strings,
-                            EXIT_QUESTION_KEY,
-                            (width, height),
-                        );
-                        if let Some(question) = self.question.as_ref() {
-                            let assets = question.assets();
-                            let (pictures, fonts) = (assets.pictures, assets.fonts);
-                            for picture in &pictures {
-                                self.ensure_picture(picture);
-                            }
-                            for face in &fonts {
-                                self.ensure_font(face);
-                            }
+                    // ⭐ KDR-147 P9 волна 3: панель сейвов открыта — строки перечитываются
+                    // (файлы могли измениться с прошлого показа).
+                    OptionsOutcome::SaveLoadOpened => {
+                        self.refresh_save_slots();
+                        SceneCmd::Redraw
+                    }
+                    // ⭐ KDR-147 P9 волна 3: `ok` панели в стратегии ЗАПИСИ. Занятый слот
+                    // сначала спрашивает (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`), пустой
+                    // пишется сразу. Обе ветки остаются в меню.
+                    OptionsOutcome::SaveSlot(slot) => {
+                        if saves::slot_path(&self.saves_dir, slot).is_file() {
+                            self.open_ingame_question("mm_resaving", Some(slot));
+                        } else {
+                            self.perform_ui_save(slot);
                         }
+                        SceneCmd::Redraw
+                    }
+                    // ⭐ KDR-147 P9 волна 3: `ok` панели в стратегии ЗАГРУЗКИ ≙
+                    // `OptionsScreen+160 = 2` — снос уровня и пересборка из сейва. Отказ
+                    // чтения остаётся сообщением на панели: процесс жив.
+                    OptionsOutcome::LoadSlot(slot) => self.ui_load_slot(slot),
+                    OptionsOutcome::ConfirmExit => {
+                        self.open_ingame_question(EXIT_QUESTION_KEY, None);
                         SceneCmd::Redraw
                     }
                     OptionsOutcome::Redraw => SceneCmd::Redraw,
                     OptionsOutcome::Idle => SceneCmd::Continue,
+                    // ⛔ Вышел из употребления в волне 3: `ok` режима 2 теперь несёт слот
+                    // ([`OptionsOutcome::LoadSlot`]); прежнее «грузить = уйти в меню» было
+                    // заглушкой времён, когда сейвов у порта не было.
+                    OptionsOutcome::Load => SceneCmd::Continue,
                 })
             }
             UiEvent::MouseButton { .. }
@@ -41802,6 +42040,17 @@ impl GpuScene for GameScene {
                     KeyCode::KeyM if !repeat => {
                         self.run_hud_action(crate::level::hud::HudAction::OpenMenu);
                     }
+                    // ⭐ KDR-147 P9 волна 3: F5 (0x3F, `0x70DBC7`) quicksave, F9 (0x43,
+                    // `0x70DBCB`) quickload (`docs/audit/recon-keyboard-bindings.md`; таблица
+                    // `sub_465200` зовёт слот `os_quicksave`). F5 пишет через гейт «мир осел»,
+                    // F9 сносит уровень и строит его заново из сейва — смена сцены прямо из
+                    // обработчика, как у «да» в вопросах.
+                    KeyCode::F5 if !repeat => {
+                        self.quicksave();
+                    }
+                    KeyCode::F9 if !repeat => {
+                        return self.quickload();
+                    }
                     // `I` (0x17): the inventory, and the ONLY key that opens it -- `sub_56B270` ->
                     // `sub_550850`. Nothing on the panel opens it either.
                     KeyCode::KeyI if !repeat => {
@@ -48474,12 +48723,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(scene.debug_game_ended(), Some(false));
     }
 
-    /// ⭐ KDR-71, `ok` режима 2: панель сейвов у порта нет (расхождение записано), поэтому «ok»
-    /// ≙ «уход в главное меню» — снос уровня сменой сцены, как у `Esc` и как у «да» в вопросе
-    /// выхода (`sub_4654D0`). Смена приходит ПРЯМО из отпускания кнопки — событие может вернуть
-    /// `Switch` ([`Self::pump_ingame_menu`]'s `Answer::Yes` arm — тот же приём).
+    /// ⭐ KDR-71 + волна 3: `ok` режима 2 («загрузись или уходи») — это «грузить выбранный
+    /// слот» ([`OptionsOutcome::LoadSlot`]): с выбранным слотом уровень СНОСИТСЯ и строится
+    /// заново из сейва — смена сцены приходит ПРЯМО из отпускания кнопки (тот же приём, что
+    /// у «да» в вопросе выхода). Без выбора — отказ на панели, уровень жив.
     #[test]
-    fn the_mode_2_ok_tears_the_level_down_and_leaves_for_the_main_menu() {
+    fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
         let Some(mut scene) = real_h_house() else {
             return;
         };
@@ -48489,11 +48738,67 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
         scene.set_clock_seconds(0.0);
 
+        // Без выбора: `ok` отказывает (≙ `sub_47E850` «пустое имя»), сцены не сменилось.
+        let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+        assert!(
+            !matches!(command, SceneCmd::Switch(_)),
+            "`ok` без выбранного слота обязан отказать, а не сносить уровень"
+        );
+        let error = scene
+            .options
+            .as_ref()
+            .and_then(crate::shell::options_screen::OptionsScreenView::saveload_error)
+            .expect("отказ обязан остаться на панели");
+        assert_eq!(error, "Слот не выбран.");
+
+        // С выбранным слотом: минимальный (волна-1-стиль, куски сцен — `None`) сейв
+        // `h_house` в save0 → сцена сносится лоадом. Кампания — без триггеров, чтобы
+        // свежая сборка не тащила длинную вступительную сцену.
+        install_triggerless_campaign();
+        let data = crate::logic::saves::SaveData {
+            header: crate::logic::saves::SaveHeader {
+                magic: crate::logic::saves::SAVE_MAGIC,
+                format_version: crate::logic::saves::SAVE_FORMAT_VERSION,
+                level: String::from("h_house"),
+                episode: 0,
+                phase: 0,
+                unix_time: 0,
+            },
+            campaign: None,
+            pol: None,
+            purse: None,
+            handbook: None,
+            levels_visited: None,
+            entities: None,
+            kills: None,
+            doors: None,
+            camera: None,
+            depot: None,
+            turn_current: None,
+            squad: None,
+            rng: None,
+            ground: None,
+        };
+        let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("saves")).expect("saves dir");
+        scene.debug_set_saves_dir(dir.clone());
+        crate::logic::saves::save_to_file(
+            crate::logic::saves::slot_path(&dir, crate::logic::saves::SaveSlot::Zero),
+            &data,
+        )
+        .expect("write save0");
+        if let Some(view) = scene.options.as_mut() {
+            let rows = crate::logic::saves::slot_rows(&dir, &scene.assets);
+            view.refresh_save_slots(rows.to_vec());
+            let [l, t, r, b] = view.slot_row_rect(0, 800, 600).expect("строка save0");
+            click_interface(&mut scene, &mut ctx, (l + r) / 2, (t + b) / 2);
+        }
         let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
         assert!(
             matches!(command, SceneCmd::Switch(_)),
-            "`ok` режима 2 обязан снести уровень уходом в главное меню"
+            "`ok` режима 2 с выбранным слотом обязан снести уровень лоадом"
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// ⭐ KDR-71: `Esc` ПОД окном режима 2 — тот же снос уровня уходом в главное меню

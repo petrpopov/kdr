@@ -44,18 +44,24 @@
 //!
 //! # What is deliberately NOT drawn
 //!
-//! Mode 2 starts on `SaveLoad`, and that panel is not drawn: it needs save games, which do not
-//! exist. A missing panel draws nothing — no placeholder text, no panic.
+//! Nothing any more: ⭐ KDR-147 P9 волна 3 started drawing the `SaveLoad` panel (`+104`,
+//! `sub_47D1A0`) — the save-slot list (the shipped `Scripts/interface/SaveLoad.txt` names its
+//! backdrop `save.tga`, one `slot` row and a `selection` marker). A missing table still draws
+//! nothing — no placeholder text, no panic.
 //!
 //! Mode 1's `TipOfTheDay` **is** drawn, by the quad path ([`OptionsScreenView::render_ui`]) — which
 //! is the host mode 1 actually runs under. Only the CPU path ([`OptionsScreenView::render`]) leaves
 //! it blank, having no text machinery. An earlier revision of this doc called the tip undrawn
-//! outright, and stayed that way after the panel was implemented and tested.
+//! outright, and stayed that way after the panel was implemented and tested. The `SaveLoad` panel
+//! is the one panel BOTH paths draw: the main-menu slot list ([`crate::shell::scenes::MenuScene`])
+//! is a CPU host and the slot captions have to be readable there.
 
 use crate::core::config::SystemConfig;
 use crate::core::menu::{Screen, WidgetKind};
+use crate::level::ui::{text_color, UiBlend, UiBuilder, UiResources};
 use crate::logic::interface::Body;
 use crate::logic::options::{self, Control, OptionsWrapper, Tab, SETTINGS};
+use crate::logic::saves::{SaveSlot, SlotRow, SAVE_SLOTS};
 use crate::shell::assets::Assets;
 use skin_ui::raster::Canvas;
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, HotspotState, Rect};
@@ -91,8 +97,72 @@ pub enum Panel {
     /// the two hosts that has a text machinery, so the CPU [`OptionsScreenView::render`] path
     /// leaves it blank.
     Tip,
-    /// `+104`, `sub_47D1A0`. Not drawn — see the module doc.
+    /// `+104`, `sub_47D1A0` — the save-slot list. ⭐ KDR-147 P9 волна 3: DRAWN, on both paths —
+    /// the main-menu slot list is a CPU host and the captions have to be readable there. See
+    /// [`SaveLoadPanel`].
     SaveLoad,
+}
+
+/// `SaveLoad::setStrategy` (`sub_4809B0`): к какому краю панель готовит выбранный слот —
+/// ЗАПИСЬ (кнопка `save`, код 1) или ЗАГРУЗКА (кнопка `load`, код 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveLoadStrategy {
+    /// `setStrategy(1)`: `ok` запишет сейв в выбранный слот.
+    Save,
+    /// `setStrategy(2)`: `ok` загрузит выбранный слот.
+    Load,
+}
+
+/// ⭐ KDR-147 P9 волна 3: состояние панели `SaveLoad` (`+104`, `sub_47D1A0`) — стратегия,
+/// строки слотов, выбор и отказ последней операции. Строки хост кладёт готовыми
+/// ([`OptionsScreenView::refresh_save_slots`]); выбор и клики по строкам — здесь.
+///
+/// ⚠️ **[ВЫВОД ПОРТА]** геометрия списка. `SaveLoad.txt` объявляет РОВНО ОДНУ строку
+/// (`slot` 66,87,396,114), `selection`-маркер того же размера и поле правки. Три слота
+/// оригинала (`sub_465200`: save0/save1/os_quicksave) рисуются кодом, и их шаг в коде не
+/// снят; порт кладёт строки в столбец с шагом «высота строки + 4px зазор».
+const SAVE_LOAD_ROW_GAP: i32 = 4;
+
+/// Цвет строки-отказа на панели. **[ВЫВ ПОРТА]**: как рисует отказ оригинал (экран
+/// `off_6F28A4` / «Wrong save version») не снято; порт печатает текст красным под списком.
+const SAVE_LOAD_ERROR_COLOR: u32 = 0xFF50_50;
+
+/// Отказ последней операции загрузки/выбора, показанный на панели. Свой текст — потому что
+/// тексты отказов оригинала (`sub_47E850` пустое имя, экран `off_6F28A4`) не сняты; порт
+/// пишет текст ошибки чтения как есть.
+struct SaveLoadPanel {
+    /// Запись или загрузка — чьё `ok` сейчас на панели.
+    strategy: SaveLoadStrategy,
+    /// Строки слотов, перечитанные хостом при открытии панели и после записи.
+    rows: Vec<SlotRow>,
+    /// Выбранная строка; `None` — пока не выбрана (`ok` тогда отказывает, ≙ `sub_47E850`
+    /// «пустое имя → отказ»).
+    selected: Option<SaveSlot>,
+    /// Отказ последней операции (нечитаемый файл, слот не выбран). Снимается выбором строки.
+    error: Option<String>,
+    /// Прямоугольники строк в координатах ДИАЛОГА (лист `OptionsScreen.txt` 471×420) —
+    /// те же координаты, в которых живут кнопки и вкладки.
+    row_rects: Vec<Rect>,
+}
+
+impl SaveLoadPanel {
+    fn new(strategy: SaveLoadStrategy, row_rects: Vec<Rect>) -> Self {
+        Self {
+            strategy,
+            rows: Vec::new(),
+            selected: None,
+            error: None,
+            row_rects,
+        }
+    }
+
+    /// Строка под точкой, если она попадает в список.
+    fn hit_row(&self, x: i32, y: i32) -> Option<usize> {
+        self.row_rects
+            .iter()
+            .position(|rect| rect.contains(x, y))
+            .filter(|index| *index < self.rows.len())
+    }
 }
 
 impl Panel {
@@ -110,7 +180,7 @@ impl Panel {
 }
 
 /// What an input event asks the caller to do next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OptionsOutcome {
     /// Nothing changed on screen.
     Idle,
@@ -129,7 +199,24 @@ pub enum OptionsOutcome {
     /// оригинале это механизм сейвов, у порта его нет, поэтому хост уводит в главное меню —
     /// то же «снос уровня», что у `Esc`. Настройки при этом НЕ применяются и файл конфигурации
     /// не пишется: на панели режима 2 настроек нет вовсе.
+    ///
+    /// ⛔ Вышел из употребления в волне 3: `ok` панели `SaveLoad` теперь несёт ВЫБРАННЫЙ СЛОТ
+    /// ([`OptionsOutcome::LoadSlot`]), а не голый факт «грузи».
+    #[allow(dead_code)]
     Load,
+    /// ⭐ KDR-147 P9 волна 3: кнопка `save`/`load` (≙ `SaveLoad::setStrategy(1)`/`(2)`,
+    /// `sub_4809B0`) открыла панель `SaveLoad`. Хост обязан перечитать строки слотов
+    /// ([`OptionsScreenView::refresh_save_slots`]) — файлы могли измениться с прошлого раза,
+    /// — иначе это тот же [`OptionsOutcome::Redraw`].
+    SaveLoadOpened,
+    /// ⭐ KDR-147 P9 волна 3: `ok` на панели `SaveLoad` в стратегии ЗАПИСИ — записать сейв в
+    /// выбранный слот. Занятый слот хост сначала спрашивает (`mm_resaving`, `sub_47DC30` →
+    /// `sub_47A9C0`), отказ по гейту «мир осел» — его дело.
+    SaveSlot(SaveSlot),
+    /// ⭐ KDR-147 P9 волна 3: `ok` на панели `SaveLoad` в стратегии ЗАГРУЗКИ — загрузить
+    /// выбранный слот (снос уровня и пересборка — дело хоста, ⟙ `OptionsScreen+160 = 2`).
+    /// Файл хост читает сам: отказ (`Wrong save version`-класс) остаётся сообщением на панели.
+    LoadSlot(SaveSlot),
 }
 
 /// The string resource `sub_47EFE0` pushes into the confirmation before leaving a level:
@@ -183,12 +270,16 @@ fn button_visible(mode: OptionsMode, panel: Panel, name: &str) -> bool {
     match name {
         // ⛔ In mode 1 this pair depends on the PANEL, not on the mode alone -- see this function's
         // own doc. On the tip page it is `back`/`exit` that occupy the two rectangles; the moment a
-        // settings tab is up, `ok`/`cancel` do.
+        // settings tab is up, `ok`/`cancel` do. ⭐ KDR-147 P9 волна 3: и на панели `SaveLoad` —
+        // ей нужен свой «подтвердить/отменить» [ВЫВ ПОРТА: как режим 2 «загрузись или уходи»,
+        // чья панель это та же `SaveLoad` с `ok`/`cancel`].
         "ok" | "cancel" => match mode {
             OptionsMode::Options | OptionsMode::LoadOnly => true,
-            OptionsMode::InGame => panel.tab().is_some(),
+            OptionsMode::InGame => panel.tab().is_some() || panel == Panel::SaveLoad,
         },
-        "back" | "exit" => mode == OptionsMode::InGame && panel.tab().is_none(),
+        "back" | "exit" => {
+            mode == OptionsMode::InGame && panel.tab().is_none() && panel != Panel::SaveLoad
+        }
         "save" | "load" => mode == OptionsMode::InGame,
         "video" | "audio" | "system" | "camera" => mode != OptionsMode::LoadOnly,
         _ => false,
@@ -275,6 +366,20 @@ pub struct OptionsScreenView {
     active: Panel,
     /// Index into [`Self::controls`] of the slider the mouse is dragging.
     dragging: Option<usize>,
+    /// ⭐ KDR-147 P9 волна 3: панель сейвов — стратегия, строки, выбор, отказ.
+    save_load: SaveLoadPanel,
+    /// Угол листа `SaveLoad.txt` (53,77,415,365) на экране — подложка рисуется из него.
+    save_load_origin: (i32, i32),
+    /// Подложка панели `SaveLoad.txt` (`save.tga`) — логический путь (обе дороги рисования
+    /// идут через [`UiBuilder`], канвасы не нужны).
+    save_load_backdrop_logical: String,
+    /// Маркер выбора (`selection.tga`) — логический путь.
+    save_load_selection_logical: String,
+    /// Ресурсы для CPU-хоста (MenuScene): тот же [`UiBuilder`] кадр панели блютится в холст.
+    save_load_resources: UiResources,
+    /// Гарнитура и цвет подписей строк — `edit_font`/`edit_color` из `SaveLoad.txt`.
+    save_load_face: String,
+    save_load_color: [f32; 4],
 }
 
 impl OptionsScreenView {
@@ -410,6 +515,102 @@ impl OptionsScreenView {
             }
         }
 
+        // ⭐ KDR-147 P9 волна 3: панель сейвов (`Scripts/interface/SaveLoad.txt`). Таблица
+        // объявляет подложку `save.tga` (лист 53,77,415,365 — в той же системе координат, что
+        // вкладки: их виджеты лежат в координатах диалога без сдвига на угол листа, см.
+        // [`ControlView`]), ОДНУ строку-шаблон `slot` и `selection`-маркер того же размера.
+        // Три слота оригинала рисуются кодом; шаг строк в коде не снят — порт берёт
+        // «высота строки + [`SAVE_LOAD_ROW_GAP`]» [ВЫВ ПОРТА].
+        let save_load_table = load_screen(assets, "SaveLoad");
+        let save_load_origin = save_load_table
+            .as_ref()
+            .map(|table| (table.region.x0 + offset.0, table.region.y0 + offset.1))
+            .unwrap_or((offset.0, offset.1));
+        let slot_region = save_load_table.as_ref().and_then(|table| {
+            table.widget("slot").map(|widget| {
+                (
+                    widget.region.x0,
+                    widget.region.y0,
+                    widget.region.x1,
+                    widget.region.y1,
+                )
+            })
+        });
+        let row_rects = match slot_region {
+            Some((l, t, r, b)) => SAVE_SLOTS
+                .iter()
+                .enumerate()
+                .map(|(index, _)| {
+                    let shift = (b - t + SAVE_LOAD_ROW_GAP) * index as i32;
+                    Rect::new(
+                        l + offset.0,
+                        t + offset.1 + shift,
+                        r + offset.0,
+                        b + offset.1 + shift,
+                    )
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let backdrop_logical = save_load_table
+            .as_ref()
+            .and_then(|table| table.background.clone())
+            .unwrap_or_default();
+        let selection_logical = save_load_table
+            .as_ref()
+            .and_then(|table| table.widget("selection"))
+            .map(|widget| match &widget.kind {
+                WidgetKind::Image { image } => image.clone(),
+                _ => String::new(),
+            })
+            .unwrap_or_default();
+        // Гарнитура/цвет подписей — из тела поля правки (`edit_font msg_b`,
+        // `edit_color 16768375` = тёплый жёлтый `0xFFD777`, тот же, что у строки статуса
+        // экрана загрузки). Нет таблицы/поля — подписи рисуются умолчанием.
+        let (save_load_face, save_load_color) = save_load_table
+            .as_ref()
+            .and_then(|table| table.model.widget("edit"))
+            .and_then(|widget| match &widget.body {
+                Body::Edit(edit) | Body::MultiEdit(edit) => {
+                    Some((edit.style.font.clone(), edit.style.color))
+                }
+                _ => None,
+            })
+            .map_or((String::from("msg_b"), 0xFFD7_77), |(font, color)| {
+                (font, color)
+            });
+        // Ресурсы CPU-пути: картинки панели и гарнитура подписей. Всё промахом —
+        // панель просто рисует меньше, как и у «нет таблицы».
+        let mut save_load_resources = UiResources::new();
+        for logical in [&backdrop_logical, &selection_logical] {
+            if logical.is_empty() {
+                continue;
+            }
+            if let Ok(image) = assets.texture_rgba(logical) {
+                save_load_resources.insert_picture(logical, image);
+            }
+        }
+        if !save_load_face.is_empty() {
+            let path = assets.font(&save_load_face);
+            if let Ok(bytes) = std::fs::read(&path) {
+                if let Ok(font) = crate::model::font::Font::parse(&save_load_face, &bytes) {
+                    save_load_resources.insert_font(&save_load_face, font);
+                }
+            }
+        }
+        // Подписи строк панель получает от хоста ([`Self::refresh_save_slots`]); при открытии
+        // каталог ещё не читался — пустой список, панель рисует подложку и всё.
+        let save_load = SaveLoadPanel::new(
+            // Режим 2 («загрузись или уходи») открывается СРАЗУ на панели в стратегии
+            // загрузки; режим 1 приходит на неё кнопкой `save`/`load`.
+            if mode == OptionsMode::LoadOnly {
+                SaveLoadStrategy::Load
+            } else {
+                SaveLoadStrategy::Save
+            },
+            row_rects,
+        );
+
         let mut view = Self {
             mode,
             offset,
@@ -428,6 +629,13 @@ impl OptionsScreenView {
                 OptionsMode::LoadOnly => Panel::SaveLoad,
             },
             dragging: None,
+            save_load,
+            save_load_origin,
+            save_load_backdrop_logical: backdrop_logical,
+            save_load_selection_logical: selection_logical,
+            save_load_resources,
+            save_load_face,
+            save_load_color: text_color(save_load_color),
         };
         view.resync(config);
         Some(view)
@@ -469,6 +677,11 @@ impl OptionsScreenView {
         for panel in &mut self.panels {
             panel.origin = (panel.origin.0 + dx, panel.origin.1 + dy);
         }
+        // ⭐ Волна 3: панель сейвов переезжает вместе со всеми.
+        self.save_load_origin = (self.save_load_origin.0 + dx, self.save_load_origin.1 + dy);
+        for rect in &mut self.save_load.row_rects {
+            *rect = Rect::new(rect.l + dx, rect.t + dy, rect.r + dx, rect.b + dy);
+        }
         self.offset = offset;
     }
 
@@ -491,6 +704,38 @@ impl OptionsScreenView {
             button.name == name && button_visible(self.mode, self.active, button.name)
         })?;
         let rect = button.hotspot.rect;
+        Some([rect.l, rect.t, rect.r, rect.b])
+    }
+
+    /// ⭐ KDR-147 P9 волна 3, шов headless-прогона: переложить в панель строки слотов,
+    /// перечитанные хостом из каталога сейвов. Порядок — [`SAVE_SLOTS`] (save0, save1,
+    /// быстрый); лишние/недостающие строки хоста — его ошибка, панель рисует что дали.
+    #[doc(hidden)]
+    pub fn refresh_save_slots(&mut self, rows: Vec<SlotRow>) {
+        self.save_load.rows = rows;
+    }
+
+    /// ⭐ Шов headless-прогона: отказ последней операции на панели (`None` — панель чиста).
+    /// То самое «сообщение об ошибке», которое обязан оставить нечитаемый файл.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn saveload_error(&self) -> Option<&str> {
+        self.save_load.error.as_deref()
+    }
+
+    /// ⭐ Шов headless-прогона: показать на панели отказ (нечитаемый файл и т.п.). Хост зовёт
+    /// при отказе загрузки; клик по любой строке снимает.
+    #[doc(hidden)]
+    pub fn set_saveload_error(&mut self, error: impl Into<String>) {
+        self.save_load.error = Some(error.into());
+    }
+
+    /// ⭐ Шов headless-прогона: абсолютный прямоугольник строки слота при окне
+    /// `width × height` — куда рисуется `selection` и куда кликает игрок.
+    #[doc(hidden)]
+    pub fn slot_row_rect(&mut self, index: usize, width: i32, height: i32) -> Option<[i32; 4]> {
+        self.layout(width, height);
+        let rect = *self.save_load.row_rects.get(index)?;
         Some([rect.l, rect.t, rect.r, rect.b])
     }
 
@@ -517,6 +762,11 @@ impl OptionsScreenView {
             for control in self.controls.iter().filter(|c| SETTINGS[c.rec].tab == tab) {
                 self.draw_control(canvas, control);
             }
+        } else if self.active == Panel::SaveLoad {
+            // ⭐ KDR-147 P9 волна 3: панель сейвов — единственная панель, которую CPU-путь
+            // рисует (модуль-док): главное меню — CPU-хост, подписи слотов обязаны быть
+            // читаемы и там.
+            self.render_save_load_cpu(canvas);
         }
         for index in 0..self.buttons.len() {
             let button = &self.buttons[index];
@@ -525,6 +775,98 @@ impl OptionsScreenView {
             }
             if let Some(image) = pick(&button.hotspot.images, self.draw_state(index)) {
                 canvas.blit_alpha(image, button.hotspot.rect.l, button.hotspot.rect.t);
+            }
+        }
+    }
+
+    /// ⭐ KDR-147 P9 волна 3: панель `SaveLoad` как интерфейсные квады — общая эмиссия обеих
+    /// дорог рисования. Подложка, маркер выбора на выбранной строке, подписи слотов и
+    /// отказ последней операции.
+    fn render_save_load(&self, builder: &mut UiBuilder<'_>, clip: [i32; 4]) {
+        let (x, y) = self.save_load_origin;
+        builder.picture(&self.save_load_backdrop_logical, x, y, clip);
+        if let Some(slot) = self.save_load.selected {
+            if let Some(index) = SAVE_SLOTS.iter().position(|candidate| *candidate == slot) {
+                if let Some(rect) = self.save_load.row_rects.get(index) {
+                    builder.picture(&self.save_load_selection_logical, rect.l, rect.t, clip);
+                }
+            }
+        }
+        for (index, row) in self.save_load.rows.iter().enumerate() {
+            let Some(rect) = self.save_load.row_rects.get(index) else {
+                continue;
+            };
+            // Подпись — одной строкой гарнитурой поля правки (`msg_b`), по вертикали
+            // по центру строки.
+            builder.line(
+                &self.save_load_face,
+                &row.caption,
+                rect.l + 6,
+                rect.t + (rect.h() - 12) / 2,
+                self.save_load_color,
+                clip,
+            );
+        }
+        // Отказ последней операции — под списком, красным [ВЫВ ПОРТА: цвет экрана отказа
+        // оригинала (`off_6F28A4`) не снят; порт различает отказ цветом].
+        if let Some(error) = &self.save_load.error {
+            if let Some(last) = self.save_load.row_rects.last() {
+                builder.line(
+                    &self.save_load_face,
+                    error,
+                    last.l + 6,
+                    last.b + 8,
+                    text_color(SAVE_LOAD_ERROR_COLOR),
+                    clip,
+                );
+            }
+        }
+    }
+
+    /// Та же эмиссия на CPU-хосте: кадр [`UiBuilder`] блютится в холст — тем же ходом,
+    /// каким вопрос выхода собирает свой кадр (`QuestionBox::composite`; тот — приватный,
+    /// дубликат ~30 строк честно повторён).
+    fn render_save_load_cpu(&self, canvas: &mut Canvas) {
+        let clip = [0, 0, canvas.w as i32, canvas.h as i32];
+        let mut builder = UiBuilder::new(&self.save_load_resources);
+        self.render_save_load(&mut builder, clip);
+        let frame = builder.finish();
+        for quad in frame.quads {
+            let Some(texture) = frame.textures.get(quad.texture) else {
+                continue;
+            };
+            let (source_w, source_h) = (texture.image.width as i32, texture.image.height as i32);
+            let rgba = texture.image.rgba.as_slice();
+            let [left, top, right, bottom] = quad.dst;
+            for y in top.max(0)..bottom.min(canvas.h as i32) {
+                for x in left.max(0)..right.min(canvas.w as i32) {
+                    let (sx, sy) = (quad.src[0] + (x - left), quad.src[1] + (y - top));
+                    if sx < 0 || sy < 0 || sx >= source_w || sy >= source_h {
+                        continue;
+                    }
+                    let offset = ((sy * source_w + sx) * 4) as usize;
+                    let source = match quad.blend {
+                        UiBlend::Picture => {
+                            let (b, g, r, a) = (
+                                rgba[offset] as u32,
+                                rgba[offset + 1] as u32,
+                                rgba[offset + 2] as u32,
+                                rgba[offset + 3] as u32,
+                            );
+                            (a << 24) | (r << 16) | (g << 8) | b
+                        }
+                        UiBlend::Glyph => {
+                            let coverage = rgba[offset] as f32 / 255.0;
+                            let channel = |value: f32| ((value * coverage) * 255.0 + 0.5) as u32;
+                            (channel(quad.color[3]) << 24)
+                                | (channel(quad.color[0]) << 16)
+                                | (channel(quad.color[1]) << 8)
+                                | channel(quad.color[2])
+                        }
+                    };
+                    let index = (y as u32 * canvas.w + x as u32) as usize;
+                    canvas.px[index] = skin_ui::raster::over(source, canvas.px[index]);
+                }
             }
         }
     }
@@ -589,6 +931,10 @@ impl OptionsScreenView {
                     if let Some(tip) = &self.tip {
                         builder.screen_at(tip, self.offset.0, self.offset.1, clip);
                     }
+                } else if self.active == Panel::SaveLoad {
+                    // ⭐ KDR-147 P9 волна 3: панель сейвов — та же эмиссия, что у CPU-пути
+                    // ([`Self::render_save_load_cpu`]).
+                    self.render_save_load(builder, clip);
                 }
             }
         }
@@ -625,6 +971,13 @@ impl OptionsScreenView {
         add(&self.frame_logical);
         for panel in &self.panels {
             add(&panel.background_logical);
+        }
+        // ⭐ Волна 3: арт панели сейвов + гарнитура подписей — хост, предзагружающий интерфейс,
+        // обязан знать и их.
+        add(&self.save_load_backdrop_logical);
+        add(&self.save_load_selection_logical);
+        if !self.save_load_face.is_empty() {
+            assets.fonts.insert(self.save_load_face.clone());
         }
         for control in &self.controls {
             for logical in &control.logicals {
@@ -766,6 +1119,15 @@ impl OptionsScreenView {
             }
             return OptionsOutcome::Redraw;
         }
+        // ⭐ KDR-147 P9 волна 3: строка списка сейвов — выбор слота (и снятие отказа).
+        // Срабатывает только при ОТЖАТОЙ кнопке мыши — выбор, а не перетаскивание.
+        if self.active == Panel::SaveLoad {
+            if let Some(index) = self.save_load.hit_row(x, y) {
+                self.save_load.selected = Some(SAVE_SLOTS[index]);
+                self.save_load.error = None;
+                return OptionsOutcome::Redraw;
+            }
+        }
         let mut redraw = false;
         for index in 0..self.buttons.len() {
             if !button_visible(self.mode, self.active, self.buttons[index].name) {
@@ -815,15 +1177,29 @@ impl OptionsScreenView {
     /// `OptionsScreen::onWidget` (`sub_47EFE0`, slot 41), restricted to the buttons this port draws.
     fn activate(&mut self, name: &'static str, config: &mut SystemConfig) -> OptionsOutcome {
         match name {
+            // ⭐ KDR-147 P9 волна 3: `ok` панели сейвов ≙ `sub_47FA60` — исполнить стратегию
+            // с выбранным слотом. Выбора нет — отказ (≙ `sub_47E850`, «пустое имя → отказ»;
+            // текст его отказа не снят, порт пишет свой и рисует его на панели).
+            "ok" if self.active == Panel::SaveLoad => {
+                return match self.save_load.selected {
+                    None => {
+                        self.save_load.error = Some(String::from("Слот не выбран."));
+                        OptionsOutcome::Redraw
+                    }
+                    Some(slot) => match self.save_load.strategy {
+                        SaveLoadStrategy::Save => OptionsOutcome::SaveSlot(slot),
+                        SaveLoadStrategy::Load => OptionsOutcome::LoadSlot(slot),
+                    },
+                };
+            }
             // `sub_4811A0` = Apply, ending in `sub_48F120(1)`: the WHOLE registry goes to the file,
             // every registered key, not only the touched ones. A write failure is reported and
             // swallowed -- a read-only profile directory must not kill the game.
             "ok" => {
-                // ⭐ KDR-71: в режиме 2 `ok` — это «грузить сейв», а не «применить настройки»:
-                // реестр не пишется и не применяется (см. [`OptionsOutcome::Load`]).
-                if self.mode == OptionsMode::LoadOnly {
-                    return OptionsOutcome::Load;
-                }
+                // ⛔ Режим 2 сюда не доходит: его активная панель — всегда `SaveLoad`, и `ok`
+                // уходит в первый рычаг этого match (выбор слота → [`OptionsOutcome::LoadSlot`]),
+                // как и вело KDR-71 «ok режима 2 грузит». Реестр настроек на панели сейвов
+                // не применяется и не пишется.
                 self.wrapper.apply(config);
                 if let Err(error) = config.save() {
                     eprintln!("kdr: could not write system.cfg ({error})");
@@ -831,14 +1207,30 @@ impl OptionsScreenView {
                 match self.mode {
                     OptionsMode::Options => OptionsOutcome::Close,
                     // §5.3: in mode 1 `ok` applies and drops back to the tip page.
-                    // (Режим 2 вышел выше с [`OptionsOutcome::Load`] — применять ему нечего.)
+                    // (Режим 2 вышел выше — применять ему нечего.)
                     OptionsMode::InGame => {
                         self.active = Panel::Tip;
                         OptionsOutcome::Redraw
                     }
-                    // Недостижимо: LoadOnly возвращён выше, до всякой записи реестра.
+                    // Недостижимо: LoadOnly обслужен первым рычагом (панель сейвов).
                     OptionsMode::LoadOnly => OptionsOutcome::Redraw,
                 }
+            }
+            // ⭐ KDR-147 P9 волна 3: `save`/`load` (коды +124/+128 ≙ `sub_4809B0`
+            // `setStrategy(1)`/`(2)`) открывают панель `SaveLoad` в своей стратегии. Хост на
+            // исходе [`OptionsOutcome::SaveLoadOpened`] перечитывает строки слотов — файлы
+            // могли измениться с прошлого показа.
+            "save" if self.mode == OptionsMode::InGame => {
+                self.active = Panel::SaveLoad;
+                self.save_load.strategy = SaveLoadStrategy::Save;
+                self.save_load.error = None;
+                OptionsOutcome::SaveLoadOpened
+            }
+            "load" if self.mode == OptionsMode::InGame => {
+                self.active = Panel::SaveLoad;
+                self.save_load.strategy = SaveLoadStrategy::Load;
+                self.save_load.error = None;
+                OptionsOutcome::SaveLoadOpened
             }
             // `sub_4800C0` = Revert, then the four tab resynchronizations. NO file write: the
             // reverted values sit in the registry and ride out on the next write.
@@ -1223,7 +1615,8 @@ mod tests {
     }
 
     /// Mode 1's own button set ON THE TIP PAGE, by CLICKING rather than by asking
-    /// [`button_visible`]: `back` and `exit` answer, `save`/`load` are visible-but-inert, and the
+    /// [`button_visible`]: `back` and `exit` answer, `save`/`load` open the save-slot panel
+    /// (⭐ KDR-147 P9 волна 3), and the
     /// `ok`/`cancel` pair that shares their rectangles cannot be reached while the tip page is up.
     ///
     /// ⚠️ "while the tip page is up" is the whole point — see
@@ -1256,15 +1649,35 @@ mod tests {
             "`exit` must never close the dialog on its own"
         );
 
-        // `save` and `load` are on screen (mode 1 shows them) and do nothing.
-        for name in ["save", "load"] {
+        // `save` and `load` are on screen (mode 1 shows them) and each OPENS the save-slot
+        // panel in its own strategy (⭐ KDR-147 P9 волна 3 ≙ `setStrategy(1)`/`(2)`); the
+        // host re-reads the slot rows on the returned `SaveLoadOpened`. `ok` with nothing
+        // selected refuses on the panel (≙ `sub_47E850`'s «пустое имя → отказ»).
+        for (name, strategy) in [
+            ("save", SaveLoadStrategy::Save),
+            ("load", SaveLoadStrategy::Load),
+        ] {
+            let mut view = open_mode(OptionsMode::InGame, &config).expect("mounted above");
             assert!(button_visible(OptionsMode::InGame, view.active, name));
             let (x, y) = centre(button(&view, name));
             assert_eq!(
                 click(&mut view, x, y, &mut config),
-                OptionsOutcome::Idle,
+                OptionsOutcome::SaveLoadOpened,
                 "{name}"
             );
+            assert_eq!(
+                view.active,
+                Panel::SaveLoad,
+                "{name}: панель сейвов открыта"
+            );
+            assert_eq!(view.save_load.strategy, strategy, "{name}");
+            let (x, y) = centre(button(&view, "ok"));
+            assert_eq!(
+                click(&mut view, x, y, &mut config),
+                OptionsOutcome::Redraw,
+                "{name}: `ok` без выбора — отказ на панели, не смена сцены"
+            );
+            assert_eq!(view.saveload_error(), Some("Слот не выбран."), "{name}");
         }
 
         // The other side: while the TIP page is up, `ok` and `cancel` share their rectangles with

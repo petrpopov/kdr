@@ -509,3 +509,106 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     }
     Ok(())
 }
+
+/// Все три слота в порядке панели сейвов: два сохранения, затем быстрый.
+pub const SAVE_SLOTS: [SaveSlot; 3] = [SaveSlot::Zero, SaveSlot::One, SaveSlot::Quick];
+
+/// Слот по имени — для `-load <имя>` на старте. Принимает оригинальные строки таблицы
+/// `sub_465200` (`save0`/`save1`/`os_quicksave`) и читаемое порт-имя быстрого слота
+/// (`quicksave`); всё остальное — не слот.
+#[must_use]
+pub fn slot_by_name(name: &str) -> Option<SaveSlot> {
+    match name {
+        "save0" => Some(SaveSlot::Zero),
+        "save1" => Some(SaveSlot::One),
+        "os_quicksave" | "quicksave" => Some(SaveSlot::Quick),
+        _ => None,
+    }
+}
+
+/// Одна строка списка слотов на панели сейвов (волна 3): занятость, читаемость и
+/// ГОТОВАЯ подпись для рисования. Собирается здесь, а не ввиде, потому что для
+/// подписи нужны каталог сейвов и таблица `levels.txt` — хозяева хоста, не диалога.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotRow {
+    /// Какой это слот.
+    pub slot: SaveSlot,
+    /// Файл слота существует.
+    pub occupied: bool,
+    /// Файл прочитался (magic + версия + структура). Нечитаемый занятый слот —
+    /// «Wrong save version»-класс, панель показывает его отказ вместо подписи.
+    pub readable: bool,
+    /// Подпись строки: `save0 — Жилая зона — 2026-09-20 14:33` / `… — (пусто)` /
+    /// `… — wrong save version 999, …`.
+    pub caption: String,
+}
+
+/// Строки всех слотов каталога `saves` — то, чем панель заполняется при открытии и
+/// после каждой записи. Имя карты — `LevelName` из `levels.txt`+`locale2` через уже
+/// существующий читатель, с тем же фолбэком `# имя #`, что у экрана загрузки.
+#[must_use]
+pub fn slot_rows(base_dir: &Path, assets: &Assets) -> [SlotRow; 3] {
+    let levels = crate::logic::levels::LevelTable::load(assets).ok();
+    SAVE_SLOTS.map(|slot| {
+        let path = slot_path(base_dir, slot);
+        if !path.is_file() {
+            return SlotRow {
+                slot,
+                occupied: false,
+                readable: false,
+                caption: format!("{} — (пусто)", slot.original_name()),
+            };
+        }
+        match load_from_file(&path) {
+            Ok(data) => {
+                let name = levels
+                    .as_ref()
+                    .and_then(|table| table.get(&data.header.level))
+                    .map(|entry| entry.display_name.clone())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| data.header.level.clone());
+                SlotRow {
+                    slot,
+                    occupied: true,
+                    readable: true,
+                    caption: format!(
+                        "{} — {} — {}",
+                        slot.original_name(),
+                        name,
+                        format_unix(data.header.unix_time)
+                    ),
+                }
+            }
+            Err(error) => SlotRow {
+                slot,
+                occupied: true,
+                readable: false,
+                caption: format!("{} — {error}", slot.original_name()),
+            },
+        }
+    })
+}
+
+/// Дата записи в подписи строки: `YYYY-MM-DD HH:MM` по UTC. Календарь Х. Х. Патерсона
+/// («civil_from_days»), часовых поясов в шапке сейва нет — оригинал показывает время
+/// своей локалью, порт пишет UTC и не притворяется, что снял формат оригинала.
+#[must_use]
+fn format_unix(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rest = secs % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
+        rest / 3_600,
+        (rest % 3_600) / 60
+    )
+}
