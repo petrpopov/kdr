@@ -1423,15 +1423,22 @@ impl AiSide {
                         ins.kit_site = node.kit_target();
                     }
                     // KDR-131 волна A: у состояний охоты за оружием тот же слот `+64/+68`
-                    // несёт клетку ПРЕДМЕТА (`sub_5B59A0` пишет её в `thinkWeaponSearch`).
-                    // Парковка — один раз, с мира; дальше узел живёт запасённой клеткой,
-                    // пока `act` не доведёт тело до неё (`sub_5B8460`) или маршрут не
-                    // обнулится. `kit_site` в этих состояниях сбрасывается: два продюсера
-                    // одного слота в одном проходе не спорят.
-                    if matches!(node.state(), State::WeaponSearch | State::WeaponTake) {
-                        if node.kit_target().is_none() {
-                            node.set_kit_target(sensed.weapon_site);
-                        }
+                    // несёт клетку ПРЕДМЕТА. Тело `sub_59EC80` зовёт `sub_5B59A0` внутри
+                    // `thinkWeaponSearch` — свежим ответом мира на каждом проходе, а
+                    // `thinkWeaponTake` судит «предмет пропал» по ЗАПАСЁННОЙ клетке.
+                    // Безоружность — достаточное условие парковки: переход Base ->
+                    // WeaponSearch происходит в том же проходе диспетчера, и вопросы
+                    // мира должны быть готовы ДО него. `kit_site` в этих состояниях
+                    // сбрасывается: два продюсера одного слота не спорят.
+                    let weapon_hunt = node.state() == State::WeaponSearch
+                        || node.state() == State::WeaponTake
+                        || !ins.has_usable_weapon;
+                    if node.state() == State::WeaponSearch
+                        || (!ins.has_usable_weapon && node.state() != State::WeaponTake)
+                    {
+                        node.set_kit_target(sensed.weapon_site);
+                    }
+                    if weapon_hunt {
                         ins.kit_site = None;
                         ins.weapon_site_known = node.kit_target().is_some();
                         ins.weapon_taken = false;
@@ -1445,6 +1452,13 @@ impl AiSide {
                     // доигрывает ход.
                     if node.state() == State::Return2Base {
                         ins.route_available = ins.can_act && world.spawn_hex(body).is_some();
+                    }
+                    // KDR-131 волна B1: `sub_59D950`/`sub_5A13D0` зовут `sub_5B85B0` в самом
+                    // верху thinkBase/thinkPatrol — вопрос мира обязан звучать ДО решения
+                    // обработчика, поэтому он здесь, в тике, а не в `act`. Один раз на кадр
+                    // МЫШЛЕНИЯ: пока играет активность, обработчик не запускается вовсе.
+                    if node.state() == State::Base && !sensed.previous_action_busy {
+                        world.self_heal(body);
                     }
                     if ins.interrupt == Interrupt::NoLineOfFire
                         && first_pass
@@ -1484,13 +1498,21 @@ impl AiSide {
                 }
                 Node::Assault(node) => {
                     let mut ins = inputs_from(in_combat, &sensed);
+                    // KDR-131 волна B1: `sub_5A6650` (thinkFixed) зовёт `sub_5B85B0` в своём
+                    // верху — та же проводка, что у стационарного листа выше.
+                    if node.state() == AssaultState::Fixed && !sensed.previous_action_busy {
+                        world.self_heal(body);
+                    }
                     // KDR-131 волна A: охота за оружием штурмового класса живёт на chase-паре
-                    // (`+72/+76`, порт-сжатие из доки `AssaultNode::tick_weapon_search`) —
-                    // парковка клетки предмета из мира ровно как у фиксированного листа.
-                    if matches!(
-                        node.state(),
-                        AssaultState::WeaponSearch | AssaultState::WeaponTake
-                    ) && node.remembered_enemy().is_none()
+                    // (`+72/+76`, порт-сжатие из доки `AssaultNode::tick_weapon_search`).
+                    // В `WeaponSearch` клетка перечитывается из мира КАЖДЫЙ кадр (тело
+                    // `sub_5A7480` зовёт `sub_5B59A0` на каждом проходе); безоружность —
+                    // достаточное условие, чтобы вопрос мира опередил вход в состояние.
+                    // У техники (`assaulttech`) оружейных состояний нет вовсе.
+                    if node.state() == AssaultState::WeaponSearch
+                        || (!ins.has_usable_weapon
+                            && !ins.tech
+                            && node.state() != AssaultState::WeaponTake)
                     {
                         node.set_remembered_enemy(sensed.weapon_site);
                     }
@@ -2232,9 +2254,6 @@ impl AiSide {
                 // M7.7: a patrolling body walks a leg of its patrol; anything else in these states
                 // ends on its own (`tick_base`'s retry branch, `tick_look_round`'s step counter).
                 State::Base if sensed.patrols && sensed.target.is_none() => {
-                    // KDR-131 волна B1: `sub_5A13D0` зовёт `sub_5B85B0` в своём верху —
-                    // раненый патрульный лечится ПЕРЕД ногой патруля.
-                    world.self_heal(body);
                     let walked = self.patrol_step(body, world);
                     // Either way this body's turn is over: it either walked toward its point or has
                     // nowhere to walk to, and asking it again every frame would hold the turn open.
@@ -2262,12 +2281,7 @@ impl AiSide {
                     self.spent.insert(body);
                     Some(Act::GaveUp { body })
                 }
-                State::Base => {
-                    // KDR-131 волна B1: `sub_59D950` (thinkBase) зовёт `sub_5B85B0` в своём
-                    // верху — раненый узел лечится активной аптечкой каждый свой ход.
-                    world.self_heal(body);
-                    return None;
-                }
+                State::Base => return None,
                 // KDR-131 волна A: ходьба к запасённой клетке предмета и `sub_5B8460` на ней.
                 // Без запаса (мир не ответил `weapon_site`) тело по-прежнему доигрывает ход —
                 // но теперь это случай «оружия нигде нет», а не вечная дыра.
@@ -2277,7 +2291,10 @@ impl AiSide {
                         _ => None,
                     };
                     let Some(cell) = cell else {
-                        return None;
+                        // Оружия нигде нет: тело доигрывает ход — прежняя честная дыра,
+                        // теперь с понятной причиной (мир ответил «предметов нет»).
+                        self.spent.insert(body);
+                        return Some(Act::GaveUp { body });
                     };
                     if world.body_hex(body) == Some(cell) {
                         // Прибытие: полный хвост `sub_5B8460` (подбор 1.5, граната,
@@ -5020,8 +5037,8 @@ mod tests {
         side.tick(&mut world);
         assert_eq!(
             side.state_of(1),
-            Some(State::WeaponTake),
-            "клетка предмета запаркована, узел уже в WeaponTake"
+            Some(State::WeaponSearch),
+            "клетка предмета запаркована; в WeaponTake узел перейдёт следующим проходом"
         );
         assert_eq!(
             world.walked_to,
@@ -5048,10 +5065,17 @@ mod tests {
             "взял (или предмет пропал) — домой, как у тела sub_59F030"
         );
 
-        // Дом не задан миром — Return2Base честно отвечает «ход окончен».
+        // Дом задан — Return2Base уводит тело на спавн-клетку (ходьба тем же ходом).
         side.begin_turn();
+        world.spawn_hexes.insert(1, 100);
+        world.sensed.entry(1).and_modify(|s| s.at_home = false);
         let tick = side.tick(&mut world);
-        assert!(tick.done, "без spawn_hex состояние доигрывает ход");
+        assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
+        assert_eq!(
+            world.walked_to,
+            vec![(1, 300), (1, 100)],
+            "взял — и ушёл домой, как у тела sub_59F030"
+        );
     }
 
     /// Волна A1: `thinkReturn2Base` ходит ДОМОЙ на спавн-клетку, и по прибытии
@@ -5065,7 +5089,9 @@ mod tests {
         side.tick(&mut world);
         assert_eq!(side.state_of(1), Some(State::Attack));
 
-        // Ход 2: мир снял цель — thinkAttack отвечает «врагов нет - на базу».
+        // Ход 2: мир снял цель, дом известен — thinkAttack отвечает «врагов нет - на
+        // базу», и ходьба домой начинается В ТОМ ЖЕ ХОДЕ (обработчик строит маршрут
+        // сам, `sub_59E8E0`).
         side.begin_turn();
         world.sensed.entry(1).and_modify(|s| {
             s.target = None;
@@ -5073,20 +5099,12 @@ mod tests {
             s.at_home = false;
         });
         world.spawn_hexes.insert(1, 77);
-        side.tick(&mut world);
-        assert_eq!(side.state_of(1), Some(State::Return2Base));
-        assert!(
-            world.walked_to.is_empty(),
-            "ходьба — только со следующего хода"
-        );
-
-        // Ход 3: спавн известен — тело уходит домой на спавн-клетку.
-        side.begin_turn();
         let tick = side.tick(&mut world);
+        assert_eq!(side.state_of(1), Some(State::Return2Base));
         assert_eq!(tick.acted, Some(Act::Patrol { body: 1 }));
-        assert_eq!(world.walked_to, vec![(1, 77)]);
+        assert_eq!(world.walked_to, vec![(1, 77)], "уходит на спавн-клетку");
 
-        // Прибытие: at_home = true из мира -> узел в Base.
+        // Ход 3: прибытие — at_home = true из мира -> узел в Base.
         side.begin_turn();
         world.stands_on.insert(1, 77);
         world.sensed.entry(1).and_modify(|s| s.at_home = true);
@@ -5106,6 +5124,10 @@ mod tests {
         });
         world.firing_cells.insert(1, 42);
         let mut side = AiSide::new(2);
+        // Ход 1: thinkFixed берёт цель (state 2) и тратит ход; ход 2 — первый проход
+        // thinkAttack, в котором `sub_5A5730` выбирает клетку.
+        side.tick(&mut world);
+        side.begin_turn();
         let tick = side.tick(&mut world);
 
         assert_eq!(
@@ -5118,7 +5140,7 @@ mod tests {
                 Node::Assault(node) => Some(node.remembered_enemy()),
                 _ => None,
             }),
-            Some(42),
+            Some(Some(42)),
             "победитель записан в chase-поля узла"
         );
         assert_eq!(
@@ -5141,6 +5163,8 @@ mod tests {
         world.firing_cells.insert(1, HOME_HEX);
         let mut side = AiSide::new(2);
         side.tick(&mut world);
+        side.begin_turn();
+        side.tick(&mut world);
 
         assert_eq!(world.walked_to, vec![], "ходить некуда");
         assert_eq!(world.fired, vec![(1, 9)], "выстрел тем же кадром");
@@ -5149,7 +5173,7 @@ mod tests {
                 Node::Assault(node) => Some(node.remembered_enemy()),
                 _ => None,
             }),
-            Some(HOME_HEX),
+            Some(Some(HOME_HEX)),
             "победитель пишется и когда он совпадает с собственной клеткой"
         );
     }
@@ -5165,13 +5189,15 @@ mod tests {
             .and_modify(|s| s.aimed_at_target = true);
         let mut side = AiSide::new(2);
         side.tick(&mut world);
+        side.begin_turn();
+        side.tick(&mut world);
         assert_eq!(world.firing_cells_asked, vec![1]);
         assert_eq!(
             side.node_of(1).and_then(|node| match node {
                 Node::Assault(node) => Some(node.remembered_enemy()),
                 _ => None,
             }),
-            None,
+            Some(None),
             "None оригинала не пишет в +72/+76"
         );
         assert_eq!(world.fired, vec![(1, 9)]);
