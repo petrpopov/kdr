@@ -50,6 +50,14 @@ pub enum WeaponComparator {
 /// над `Item` и его магазином. Предмет не-оружие даёт `None` (перебор его пропускает).
 #[must_use]
 pub fn score(comparator: WeaponComparator, item: &Carried, tables: &ItemTables) -> Option<i32> {
+    score_pair(comparator, item, tables).map(|(primary, _)| primary)
+}
+
+fn score_pair(
+    comparator: WeaponComparator,
+    item: &Carried,
+    tables: &ItemTables,
+) -> Option<(i32, i32)> {
     let Carried::Weapon {
         weapon,
         ammo,
@@ -62,22 +70,21 @@ pub fn score(comparator: WeaponComparator, item: &Carried, tables: &ItemTables) 
     // `sub_538050(item) != 0` — «магазин установлен»; в порту это пара `ammo: Some(_)`
     // ([`Carried::Weapon`]). Магазин с нечитаемой строкой патрона вклада не даёт.
     let cartridge = ammo.as_deref().and_then(|name| tables.ammunition.get(name));
+    let damage = record.basic_damage + cartridge.map_or(0, |c| c.basic_damage);
     Some(match comparator {
         // `sub_5B3B90`: `sub_537FB0(ствол) + sub_537FB0(патрон)` — колонки `range`.
-        WeaponComparator::Fixed => record.range + cartridge.map_or(0, |c| c.range),
+        WeaponComparator::Fixed => (record.range + cartridge.map_or(0, |c| c.range), 0),
         // `sub_5B36A0`: `*(info+100)` ствола и патрона — колонки `basic_damage`.
-        WeaponComparator::Assault => record.basic_damage + cartridge.map_or(0, |c| c.basic_damage),
+        WeaponComparator::Assault => (damage, 0),
         // `sub_5B4090`: сперва `sub_537FF0(предмет, 2)` — пули ОДНОГО спуска режима 2,
         // прижатые к заряженному магазину; предмет без магазина отвечает 0
-        // (`v2 = *(item+6) == 0 -> return 0`). Ничья — score AssaultWeapon.
-        WeaponComparator::Patrol => {
-            let pull = magazine_rounds(ammo.as_deref(), *rounds, cartridge, record);
-            if pull > 0 {
-                pull
-            } else {
-                record.basic_damage + cartridge.map_or(0, |c| c.basic_damage)
-            }
-        }
+        // (`v2 = *(item+6) == 0 -> return 0`). Ничья — урон: тело сравнивает ПАРУ
+        // ключей лексикографически (`if (v2 > v3) return true; if (v2 != v3) return
+        // false;` и только затем урон), одиночный «сводный» score сломал бы ничью.
+        WeaponComparator::Patrol => (
+            magazine_rounds(ammo.as_deref(), *rounds, cartridge, record),
+            damage,
+        ),
     })
 }
 
@@ -117,8 +124,8 @@ pub fn prefers(
     tables: &ItemTables,
 ) -> bool {
     match (
-        score(comparator, candidate, tables),
-        score(comparator, kept, tables),
+        score_pair(comparator, candidate, tables),
+        score_pair(comparator, kept, tables),
     ) {
         (Some(candidate), Some(kept)) => candidate > kept,
         (Some(_), None) => true,
@@ -430,8 +437,9 @@ mod tests {
         }
     }
 
-    /// `pistol`: range 10 / damage 10 / burst 1; `rifle`: range 40 / damage 15 / burst 3;
-    /// патрон `bullets` (range 5, damage 5) один на оба.
+    /// `pistol`: range 10 / damage 10 / burst 1; `rifle`: range 40 / damage 8 / burst 3;
+    /// `zip`: range 1 / damage 1 — явно худший; патрон `bullets` (range 5, damage 5)
+    /// один на все.
     fn tables() -> ItemTables {
         let mut tables = ItemTables::default();
         tables
@@ -439,7 +447,10 @@ mod tests {
             .insert("pistol".to_owned(), weapon("pistol", 10, 10, 1));
         tables
             .weapons
-            .insert("rifle".to_owned(), weapon("rifle", 40, 15, 3));
+            .insert("rifle".to_owned(), weapon("rifle", 40, 8, 3));
+        tables
+            .weapons
+            .insert("zip".to_owned(), weapon("zip", 1, 1, 1));
         tables
             .ammunition
             .insert("bullets".to_owned(), ammo("bullets", 5, 5));
@@ -483,7 +494,7 @@ mod tests {
         let tables = tables();
         let rifle = gun("rifle", Some(15));
         let pistol = gun("pistol", Some(15));
-        // range: 40+5 против 10+5; damage: 15+5 против 10+5 — направления противоположны.
+        // range: 40+5 против 10+5; damage: 8+5 против 10+5 — направления противоположны.
         assert!(prefers(WeaponComparator::Fixed, &rifle, &pistol, &tables));
         assert!(!prefers(WeaponComparator::Fixed, &pistol, &rifle, &tables));
         assert!(prefers(WeaponComparator::Assault, &pistol, &rifle, &tables));
@@ -534,9 +545,21 @@ mod tests {
             &pistol,
             &heavy_tables
         ));
-        // Пустой магазин: ключ 0 → падаем на damage (15+5=20).
+        // Пустой магазин: первый ключ 0 → проигрывает pistol (1) при любом уроне —
+        // тело сравнивает пару ключей лексикографически.
         let dry_rifle = gun("rifle", Some(0));
-        assert_eq!(score(WeaponComparator::Patrol, &dry_rifle, &base), Some(20));
+        assert!(!prefers(
+            WeaponComparator::Patrol,
+            &dry_rifle,
+            &pistol,
+            &base
+        ));
+        assert!(prefers(
+            WeaponComparator::Patrol,
+            &pistol,
+            &dry_rifle,
+            &base
+        ));
     }
 
     // -- 5B6A90 ------------------------------------------------------------------
@@ -612,8 +635,10 @@ mod tests {
         // Дозарядка-побочка: ОБА ствола обслужены (по 15), лучший (rifle, 40+5) в руках.
         assert_eq!(hands_items(&inventory), vec![&gun("rifle", Some(15))]);
         assert!(
-            inventory.slot(pistol_slot).is_none(),
-            "пистолет ушёл в рюкзак"
+            backpack_items(&inventory)
+                .iter()
+                .any(|(_, item)| *item == &gun("pistol", Some(15))),
+            "пистолет в рюкзаке и дозаряжен перед сравнением"
         );
         assert!(
             backpack_items(&inventory)
@@ -671,9 +696,10 @@ mod tests {
             hands_items(&inventory),
             vec![&Carried::Grenade("frag".to_owned())]
         );
-        assert_eq!(
-            inventory.slot(22),
-            Some(&gun("pistol", Some(9))),
+        assert!(
+            backpack_items(&inventory)
+                .iter()
+                .any(|(_, item)| *item == &gun("pistol", Some(9))),
             "ствол в рюкзаке"
         );
         assert!(inventory.slot(grenade_slot).is_none());
@@ -732,11 +758,11 @@ mod tests {
             .insert(Group::Backpack, gun("rifle", Some(9)))
             .expect("bp");
         inventory
-            .insert(Group::Backpack, gun("rifle", Some(0)))
+            .insert(Group::Backpack, gun("zip", Some(5)))
             .expect("bp");
 
         let dropped = normalize_weapons(&mut inventory, &tables, WeaponComparator::Fixed);
-        assert_eq!(dropped, vec![gun("rifle", Some(0))], "худший выкинут");
+        assert_eq!(dropped, vec![gun("zip", Some(5))], "худший выкинут");
         assert_eq!(
             inventory
                 .iter_group(Group::Everything)
