@@ -81,6 +81,7 @@ pub mod pol;
 pub mod random_phrases;
 pub mod registry;
 pub mod rng;
+pub mod saves;
 pub mod say;
 pub mod screens;
 pub mod script_scene;

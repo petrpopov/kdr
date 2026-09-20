@@ -95,7 +95,11 @@ pub enum Side {
 }
 
 /// Узел архива — 24 байта оригинала без указателя `next` (порядок держит `Vec`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: справочник идёт в сейв узлами как есть
+/// (проект §2.2, куски 15–17 `logic_force/thing/entity_handbook`), ПОРЯДОК вектора значим:
+/// `nodes[0]` — свежайшая запись.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Node {
     /// `sys_name` записи — ключ в таблицах и в `locale2`, имя файла-баннера.
     pub sys_name: String,
@@ -196,6 +200,20 @@ impl Archive {
     pub fn clear(&mut self) {
         self.nodes.clear();
     }
+
+    /// ⭐ KDR-147 P9 волна 1: узлы в порядке головы-списка — `nodes[0]` свежайшая запись,
+    /// тот же порядок, в котором сейв их хранит и итератор оригинала читает.
+    #[must_use]
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    /// ⭐ KDR-147 P9 волна 1: перезаписать архив из сейва — ЦЕЛИКОМ, в сохранённом
+    /// порядке (не через `add`: дублей в сейве нет по контракту `add`, а порядок
+    /// головы-списка — часть состояния, как у `sub_50E750` лоада).
+    pub fn restore(&mut self, nodes: Vec<Node>) {
+        self.nodes = nodes;
+    }
 }
 
 /// Реестр целиком: три архива ≙ три глобала `0x70F5C4/C8/CC`.
@@ -252,6 +270,25 @@ impl Handbook {
         self.forces.clear();
         self.things.clear();
         self.entities.clear();
+    }
+
+    /// ⭐ KDR-147 P9 волна 1: снять справочник в сериализуемый снимок — куски
+    /// `logic_force/thing/entity_handbook` (`sub_50E750`), порядок узлов каждого архива
+    /// сохраняется (`nodes[0]` — свежайшая запись).
+    #[must_use]
+    pub fn saved(&self) -> crate::logic::saves::SaveHandbook {
+        crate::logic::saves::SaveHandbook {
+            forces: self.forces.nodes().to_vec(),
+            things: self.things.nodes().to_vec(),
+            entities: self.entities.nodes().to_vec(),
+        }
+    }
+
+    /// ⭐ KDR-147 P9 волна 1: перезаписать три архива из сейва, в сохранённом порядке.
+    pub fn apply_saved(&mut self, saved: &crate::logic::saves::SaveHandbook) {
+        self.forces.restore(saved.forces.clone());
+        self.things.restore(saved.things.clone());
+        self.entities.restore(saved.entities.clone());
     }
 }
 

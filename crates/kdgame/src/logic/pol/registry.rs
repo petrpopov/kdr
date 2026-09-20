@@ -334,9 +334,13 @@ enum Body {
 pub struct Registry {
     pub(super) conditions: Vec<CondNode>,
     pub(super) counters: Vec<CounterNode>,
-    triggers: Vec<TriggerNode>,
+    /// ⭐ KDR-147 P9 волна 1: `pub(super)` для сейва — `Trigger.fired` перезаписывается
+    /// тихо, без нотификации (проект §2.1, §3.5: поимённо, по `name`).
+    pub(super) triggers: Vec<TriggerNode>,
     acts: Vec<ActBody>,
-    quests: Vec<QuestSlot>,
+    /// ⭐ KDR-147 P9 волна 1: `pub(super)` для сейва — узлы квестов читаются поиндексно
+    /// (проект §2.1: порядок узлов детерминирован `RegistryBuilder::build`).
+    pub(super) quests: Vec<QuestSlot>,
     tasks: Vec<TaskSlot>,
 
     /// ≙ T3, the server's `+0x74` vector: every live object, indexed by its id.
@@ -395,11 +399,16 @@ pub struct Registry {
     hero_leaves: Vec<CondId>,
     alive_leaves: Vec<CondId>,
 
-    level: String,
-    phase: i32,
-    episode: i32,
-    heroes: BTreeSet<String>,
-    corpses: BTreeSet<String>,
+    /// ⭐ KDR-147 P9 волна 1: зеркала мира (`level/phase/episode/heroes/corpses`) —
+    /// `pub(super)` для сейва (проект §2.1 «убитые/живые — целиком»). Лоад пишет их
+    /// НАПРЯМУЮ, без `set_context`/`set_hero`/`set_alive`: тихо, чтобы восстановление
+    /// состояния не переигрывало триггеры и не просыпало граф (стрiggers с `fired`
+    /// из сейва не должны сработать второй раз — тест-приёмка 2).
+    pub(super) level: String,
+    pub(super) phase: i32,
+    pub(super) episode: i32,
+    pub(super) heroes: BTreeSet<String>,
+    pub(super) corpses: BTreeSet<String>,
 
     files: Vec<String>,
     unresolved: Vec<UnresolvedRef>,

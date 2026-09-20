@@ -75,6 +75,7 @@ pub mod quest;
 pub mod registry;
 pub mod report;
 pub mod runtime;
+pub mod saves;
 pub mod sched;
 pub mod signal;
 pub mod task;

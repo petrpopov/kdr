@@ -863,6 +863,24 @@ impl Purse {
             self.amount = value;
         }
     }
+
+    /// ⭐ KDR-147 P9 волна 1: снять кошелёк в сериализуемый снимок — кусок `logic_money`
+    /// (`sub_52BAD0`): оба поля, `amount` «сырым» (без пересчёта
+    /// [`Self::DISABLED_AMOUNT`]), переключатель рядом.
+    #[must_use]
+    pub fn saved(&self) -> crate::logic::saves::SavePurse {
+        crate::logic::saves::SavePurse {
+            amount: self.amount,
+            enabled: self.enabled,
+        }
+    }
+
+    /// ⭐ KDR-147 P9 волна 1: перезаписать кошелёк из сейва — тихая запись обоих полей,
+    /// как кусок лоада оригинала.
+    pub fn apply_saved(&mut self, saved: &crate::logic::saves::SavePurse) {
+        self.amount = saved.amount;
+        self.enabled = saved.enabled;
+    }
 }
 
 impl Default for Purse {

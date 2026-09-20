@@ -111,7 +111,11 @@ pub const SCRIPT_FLAG: i32 = 1;
 ///
 /// Layout `[ДИЗ]` (§4.1 of the report): `+0` `id`, `+4` `parent`, `+8` `STL::string text`,
 /// `+20` `flag`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: это в точности то, что пишет `sub_52D560`
+/// (`{id, parent, string, flag}` per record) и читает его парный лоадер; модуль-док
+/// («It does not serialize») закрыт волной сейвов.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Record {
     /// Assigned by [`Diary::add`], never by the caller — see that method.
     pub id: i32,
@@ -265,7 +269,7 @@ impl Diary {
 
 /// What one quest key owns in the diary. ≙ the hash node's `+0x10` / `+0x14`
 /// (`[ДИЗ]` `0x5cbcbf` pushes `[esi + 0x14]`, `0x5cbcce` pushes `[esi + 0x10]`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct QuestEntry {
     /// The theme record `addrec` made out of `header`.
     pub theme_id: i32,
@@ -391,6 +395,18 @@ impl QuestLog {
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
+
+    /// ⭐ KDR-147 P9 волна 1: перезапись живого состояния из сейва — `last_id`, записи
+    /// и ключевой индекс ЦЕЛИКОМ. ≙ парный лоадер `sub_52D560` (слот 3 `DiaryManagerImp`):
+    /// `last_id`, затем счётчик и `{id, parent, string, flag}` на запись; ключевой индекс
+    /// `dword_711340` читает его же парный кусок. Тихая запись: ни `Diary::Add`, ни
+    /// `sub_57CBF0` при лоаде не зовутся — «В журнал добавлена запись» после загрузки
+    /// звучать не должно.
+    pub fn restore(&mut self, last_id: i32, records: Vec<Record>, keys: Vec<(String, QuestEntry)>) {
+        self.diary.last_id = last_id;
+        self.diary.records = records;
+        self.keys = keys.into_iter().collect();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -432,7 +448,11 @@ pub fn filter_matches(cell: &str, current: i32) -> bool {
 ///
 /// The original's object is 52 bytes: a vptr and four `STL::string`s. The four are exactly these
 /// fields — `sub_52F270` writes `+4`, `+16`, `+28`, `+40` and nothing else.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: пул новостей идёт в сейв целиком
+/// (проект §2.1 «новости | pol::journal::NewsPool.items — целиком»), вместе с
+/// ⭐ TD-J03-признаком прочтённости `shown`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NewsInfo {
     /// `+4` — the row's own key, the name `add_news(...)` was called with.
     pub sys_name: String,
@@ -627,6 +647,14 @@ impl NewsPool {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    /// ⭐ KDR-147 P9 волна 1: перезапись пула из сейва — в порядке, в котором кампания
+    /// выдавал новости, с сохранённой прочтённостью. ≙ парный лоадер куска `logic_news`
+    /// (`sub_52BB00`): счётчик, затем элементы в порядке записи. Тихая запись: `add`/`fill`
+    /// при лоаде не зовутся — ни таблица, ни локаль лоадеру не нужны.
+    pub fn restore(&mut self, items: Vec<NewsInfo>) {
+        self.items = items;
     }
 }
 

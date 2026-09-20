@@ -332,6 +332,57 @@ impl Campaign {
     pub fn alignment_overrides(&self) -> &[(String, String, Relation)] {
         &self.alignment_overrides
     }
+
+    // -- сейв (KDR-147 P9 волна 1) -------------------------------------------
+
+    /// Снять кампанию в сериализуемый снимок [`crate::logic::saves::SaveCampaign`] —
+    /// кусок `logic_spawner` (слот 1 `sub_54AE70`) + отношения менеджера фракций.
+    /// Порядок полей снимка повторяет порядок записи куска.
+    #[must_use]
+    pub fn saved(&self) -> crate::logic::saves::SaveCampaign {
+        crate::logic::saves::SaveCampaign {
+            episode: self.episode,
+            phase: self.phase,
+            current_level: self.current_level.clone(),
+            exits: self.exits.clone(),
+            blocked: self.blocked.clone(),
+            pending_entry: self.pending_entry.clone(),
+            alignment_overrides: self
+                .alignment_overrides
+                .iter()
+                .map(
+                    |(first, second, relation)| crate::logic::saves::SaveAlignment {
+                        first: first.clone(),
+                        second: second.clone(),
+                        relation: relation.code(),
+                    },
+                )
+                .collect(),
+        }
+    }
+
+    /// Перезаписать кампанию из сейва — вторая половина лоада куска `logic_spawner`.
+    /// Тихая запись (как у оригинала: куски перезаписывают поля, ничего не рассылая);
+    /// события спавнера и перерасчёт масок выходов — работа вызывающего лоад.
+    pub fn apply_saved(&mut self, saved: &crate::logic::saves::SaveCampaign) {
+        self.episode = saved.episode;
+        self.phase = saved.phase;
+        self.current_level = saved.current_level.clone();
+        self.exits = saved.exits.clone();
+        self.blocked = saved.blocked.clone();
+        self.pending_entry = saved.pending_entry.clone();
+        self.alignment_overrides = saved
+            .alignment_overrides
+            .iter()
+            .filter_map(|saved| {
+                Some((
+                    saved.first.clone(),
+                    saved.second.clone(),
+                    crate::logic::alignment::Relation::from_code(saved.relation)?,
+                ))
+            })
+            .collect();
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -84,7 +84,22 @@ pub const MAX_TASK_REF_DEPTH: usize = 16;
 
 /// The three values a task can hold. ≙ the table `PoL::Task::dump` (`sub_622000`) prints from:
 /// `{"not completed", "completed", "failed"}`, i.e. `0`, `1`, `2` in that order.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: `internal`/`published` идут в сейв
+/// (проект §2.1, поле `Task`; `code()` — то, что сериализует оригинал).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum TaskState {
     /// `0`.
     #[default]
@@ -257,6 +272,13 @@ impl TaskNode {
         self.condition_owned
     }
 
+    /// ⭐ TD-Q05b: наблюдаемые тела EliminateTask (`+60`) — читает parity-тест сейва:
+    /// список и есть счётчик задачи, восстановление списка = восстановление задачи.
+    #[must_use]
+    pub fn watched(&self) -> &[String] {
+        &self.watched
+    }
+
     /// `+20` — the state the quest's mirror holds.
     #[must_use]
     pub fn published(&self) -> TaskState {
@@ -267,6 +289,22 @@ impl TaskNode {
     #[must_use]
     pub fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// ⭐ KDR-147 P9 волна 1: тихая перезапись живого состояния из сейва — все три поля
+    /// базового класса (`internal +16 / published +20 / enabled +24`) разом, БЕЗ публикации
+    /// и нотификации: лоад не имеет права поднять граф и переиграть квестовые переходы
+    /// (проект §2.1 «перезапись состояния», §6 тест-приёмка 2). `watched` и
+    /// `condition_owned` пишет сам [`super::saves`] — они `pub(super)`.
+    pub(super) fn restore_state(
+        &mut self,
+        internal: TaskState,
+        published: TaskState,
+        enabled: bool,
+    ) {
+        self.internal = internal;
+        self.published = published;
+        self.enabled = enabled;
     }
 }
 

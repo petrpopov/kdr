@@ -81,7 +81,23 @@ use super::registry::{ActId, FiredAct, QuestId, Registry};
 use super::task::{TaskNodeId, TaskState};
 
 /// The ten states of `PoL::Quest`, in the order the image's own name table holds them.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// `Serialize`/`Deserialize` — KDR-147 P9 волна 1: state идёт в сейв как есть
+/// (проект §2.1, поле `Quest.state`, ≙ `Quest+20` — «the number the original stores
+/// in `Quest+20` and serialises»).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum QuestState {
     /// `0` — the quest has not been handed out.
     #[default]
