@@ -312,13 +312,12 @@ fn reopening_the_journal_shows_the_news_sheet_again() {
     );
 }
 
-/// ⭐ KDR-147 J1 (разведдок docs/audit/2026-09-19-journal-full-recon.md §5, J-3 —
-/// коррекция TD-J01): таблица «кнопка → код» верна (up=0, down=1, left=2, right=3 по
-/// `46EE79/46EEBB/46EEFD/46EF47`), но коды 0/1 роутятся в `sub_593180` — выводчик ЗАПИСИ
-/// (`58CD00`/`58CD80`), а 2/3 — в `sub_591CE0` — выводчик ТЕМЫ (байты `0x593320` push 0 /
-/// `0x591EA6 push 3`). Итог: up = следующая ЗАПИСЬ, down = предыдущая запись,
-/// left = предыдущая тема, right = следующая тема. TD-J01 поверил свопу текстов (J-2)
-/// и перевернул оси; направление KDR-82 совпадало с оригиналом.
+/// ⭐ KDR-82, восстановлено 2026-09-21 (живой прогон владельца). Коррекция J-3
+/// (разведдок docs/audit/2026-09-19-journal-full-recon.md §5) переворачивала оси по
+/// байтовому прочтению «коды 0/1 роутятся в `sub_593180` = выводчик ЗАПИСИ» — того же,
+/// что опровергнутый своп текстов (J-2). Направление по виду стрелок (KDR-82)
+/// подтвердилось: **up = следующая ТЕМА, down = предыдущая тема, left = предыдущая
+/// ЗАПИСЬ, right = следующая запись**; зацикливание в пределах группы.
 #[test]
 fn journal_arrows_follow_the_original_numeric_codes() {
     if !corpus_available() {
@@ -333,62 +332,59 @@ fn journal_arrows_follow_the_original_numeric_codes() {
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
 
-    // ⭐ J-2 (своп): theme_number — счётчик ЗАПИСЕЙ, entry_number — счётчик тем.
-    let first = journal_text(&scene, "JournalSheet", "entry_number");
+    // ⭐ KDR-82: theme_number — счётчик тем, entry_number — счётчик записей.
+    let first = journal_text(&scene, "JournalSheet", "theme_number");
     assert!(first.starts_with("01/"), "старт с первой темы: {first}");
 
-    // left (код 2) — ПРЕДЫДУЩАЯ тема (цикл к последней).
-    let (x, y) = screen_widget_center(&mut scene, "left");
+    // up — СЛЕДУЮЩАЯ тема.
+    let (x, y) = screen_widget_center(&mut scene, "up");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
-    let last = journal_text(&scene, "JournalSheet", "entry_number");
-    assert_ne!(
-        last, first,
-        "left = предыдущая тема (циклом к последней): {last}"
-    );
+    let second = journal_text(&scene, "JournalSheet", "theme_number");
+    assert_ne!(second, first, "up = следующая тема: {second}");
 
-    // right (код 3) — СЛЕДУЮЩАЯ тема: обратно к первой.
-    let (x, y) = screen_widget_center(&mut scene, "right");
+    // down — предыдущая тема: обратно к первой.
+    let (x, y) = screen_widget_center(&mut scene, "down");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
-    let back = journal_text(&scene, "JournalSheet", "entry_number");
-    assert_eq!(back, first, "right = следующая тема: {back}");
+    let back = journal_text(&scene, "JournalSheet", "theme_number");
+    assert_eq!(back, first, "down = предыдущая тема: {back}");
 
-    // up/down (коды 0/1) — записи: счётчик тем неподвижен (в h_house по одной записи
+    // left/right — записи: счётчик тем неподвижен (в h_house по одной записи
     // на тему, модуль группы 1 — запись стоит на месте).
-    for arrow in ["up", "down"] {
+    for arrow in ["left", "right"] {
         let (x, y) = screen_widget_center(&mut scene, arrow);
         click_button(&mut scene, x, y);
         run_frame(&mut scene);
     }
-    let same = journal_text(&scene, "JournalSheet", "entry_number");
-    assert_eq!(same, first, "up/down листают записи, не темы: {same}");
+    let same = journal_text(&scene, "JournalSheet", "theme_number");
+    assert_eq!(same, first, "left/right листают записи, не темы: {same}");
 
     // Та же ось у database (коды 0..3 обслуживает тот же диспетчер): right меняет
-    // тему базы, up — запись внутри темы.
+    // запись базы внутри темы, up — тему базы.
     let (x, y) = screen_widget_center(&mut scene, "database");
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
     let record_before = journal_text(&scene, "DatabaseSheet", "name");
-    let (x, y) = screen_widget_center(&mut scene, "up");
+    let (x, y) = screen_widget_center(&mut scene, "right");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
     let record_moved = journal_text(&scene, "DatabaseSheet", "name");
     assert_ne!(
         record_moved, record_before,
-        "up сменил запись базы — карточка другая"
+        "right сменил запись базы — карточка другая"
     );
-    let (x, y) = screen_widget_center(&mut scene, "right");
+    let (x, y) = screen_widget_center(&mut scene, "up");
     click_button(&mut scene, x, y);
     run_frame(&mut scene);
     let topic_moved = journal_text(&scene, "DatabaseSheet", "name");
     assert!(
         !topic_moved.trim().is_empty(),
-        "соседняя тема базы непуста (даны два набора): {topic_moved}"
+        "соседняя тема базы непуста (дан набор organization): {topic_moved}"
     );
     assert_ne!(
         topic_moved, record_moved,
-        "right сменил тему базы — карточка другая"
+        "up сменил тему базы — карточка другая"
     );
 }
 
@@ -413,20 +409,61 @@ fn the_journal_opens_not_empty() {
     assert!(!card.trim().is_empty(), "карточка database непуста");
 }
 
+#[test]
+fn the_quest_entry_body_shows_in_the_content_window() {
+    // ⭐ KDR-82, восстановлено 2026-09-21 (живой прогон владельца; своп волны J1 снят):
+    // широкое окно `content` несёт ТЕЛО записи квеста, узкая полоса `theme_name` —
+    // короткий заголовок темы. Своп давал обратное — «в квестах остались одни
+    // заголовки, текст пропал».
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+
+    // h_house при старте кладёт addrec-ы (`strigger start_game`): первый addrec пишет
+    // тему (parent = 0) и её запись (parent = id темы) — первый заголовок и первое
+    // тело дневника.
+    let records = scene.debug_journal_records();
+    let title = records
+        .iter()
+        .find(|(_, parent, _, _)| *parent == 0)
+        .map(|(_, _, text, _)| text.clone())
+        .expect("тема в журнале есть");
+    let body = records
+        .iter()
+        .find(|(_, parent, _, _)| *parent != 0)
+        .map(|(_, _, text, _)| text.clone())
+        .expect("запись в журнале есть");
+    assert!(!body.trim().is_empty(), "тело записи непусто");
+
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_name"),
+        title,
+        "полоса theme_name — заголовок темы"
+    );
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "content"),
+        body,
+        "широкое окно content — тело записи квеста"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // (б) индикаторы: зелёные (state 2) — раздел прочитан, тёмные (state 0) — есть непрочитанное
 // ---------------------------------------------------------------------------
 
 /// Пролистать базу данных стрелками журнала с запасом, чтобы каждая запись побывала на экране
-/// (навигация зациклена в пределах группы). ⭐ KDR-147 J1 (J-3): записи — up/down, темы —
-/// left/right.
+/// (навигация зациклена в пределах группы). ⭐ KDR-82 (восстановлено, живой прогон
+/// 2026-09-21): записи — left/right, темы — up/down.
 fn leaf_through_database(scene: &mut GameScene) {
     for _ in 0..8 {
         for _ in 0..24 {
-            let (x, y) = screen_widget_center(scene, "up");
+            let (x, y) = screen_widget_center(scene, "right");
             click_button(scene, x, y);
         }
-        let (x, y) = screen_widget_center(scene, "right");
+        let (x, y) = screen_widget_center(scene, "up");
         click_button(scene, x, y);
     }
 }
@@ -677,6 +714,29 @@ fn news_sheet_opens_first_and_shows_the_item() {
 }
 
 #[test]
+fn the_news_sheet_lives_at_its_authored_place_inside_the_journal() {
+    // ⭐ KDR-147-хвост (живой прогон владельца 2026-09-21): NewsSheet — ЧЕТВЁРТЫЙ ребёнок
+    // журнала, раскладка не центрирует его в окне устройства. Бывшее центрирование
+    // уводило лист с авторского места (140,81) на центр окна: текст новости вставал
+    // справа-внизу поверх игры, внутри рамки журнала оставалась пустота.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    run_frame(&mut scene);
+
+    // Лист на авторском месте: угол (140,81) + виджет `channel` (313,0,506,15)
+    // из NewsSheet.txt. Центрирование давало [700,176,893,191] при 1280×720.
+    assert_eq!(
+        scene.debug_screen_widget_rect("NewsSheet", "channel", WIDTH, HEIGHT),
+        Some([453, 81, 646, 96]),
+        "NewsSheet стоит на авторском месте внутри журнала, а не по центру устройства"
+    );
+}
+
+#[test]
 fn repeat_click_on_the_active_tab_returns_to_news() {
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
@@ -884,9 +944,9 @@ fn newtheme_opens_the_editor_and_ok_adds_a_user_theme() {
         "редактор закрыт принятием"
     );
     assert_eq!(
-        journal_text(&scene, "JournalSheet", "content"),
+        journal_text(&scene, "JournalSheet", "theme_name"),
         "test theme",
-        "новая тема выбрана: её заголовок в широком окне (своп J-2)"
+        "новая тема выбрана: её заголовок в полосе theme_name (раскладка KDR-82)"
     );
     let themes_after = scene
         .debug_journal_records()
@@ -899,14 +959,15 @@ fn newtheme_opens_the_editor_and_ok_adds_a_user_theme() {
 #[test]
 fn newentry_adds_an_entry_under_the_selected_theme() {
     // ⭐ TD-J06 команда 6: запись с parent = id ВЫБРАННОЙ темы, выбранной становится
-    // новая запись (`591CE0`): её текст — в узкой полосе, счётчик записи растёт.
+    // новая запись: её текст — в широком окне `content` (раскладка KDR-82,
+    // восстановлена живым прогоном 2026-09-21), счётчик записи растёт.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
         return;
     }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
-    let counter_before = journal_text(&scene, "JournalSheet", "theme_number");
+    let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
 
     let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newentry");
     click_static(&mut scene, x, y);
@@ -922,12 +983,12 @@ fn newentry_adds_an_entry_under_the_selected_theme() {
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
 
-    let strip = journal_text(&scene, "JournalSheet", "theme_name");
+    let body = journal_text(&scene, "JournalSheet", "content");
     assert!(
-        strip.starts_with("hello diary"),
-        "текст новой записи показан в полосе (своп J-2): {strip}"
+        body.starts_with("hello diary"),
+        "текст новой записи показан в окне content: {body}"
     );
-    let counter_after = journal_text(&scene, "JournalSheet", "theme_number");
+    let counter_after = journal_text(&scene, "JournalSheet", "entry_number");
     assert_ne!(
         counter_after, counter_before,
         "счётчик записей темы вырос: {counter_before} -> {counter_after}"
@@ -1114,9 +1175,9 @@ fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
     run_frame(&mut scene);
 
     assert_eq!(
-        journal_text(&scene, "JournalSheet", "content"),
+        journal_text(&scene, "JournalSheet", "theme_name"),
         "Привет",
-        "новая тема выбрана: её заголовок в широком окне"
+        "новая тема выбрана: её заголовок в полосе theme_name (раскладка KDR-82)"
     );
     let added = scene
         .debug_journal_records()
@@ -1192,7 +1253,7 @@ fn deleting_an_entry_asks_first_y_answers_no_keeps() {
     }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
-    let counter_before = journal_text(&scene, "JournalSheet", "theme_number");
+    let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
 
     // Спросить — окно вопроса видно в кадре.
     let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
@@ -1210,7 +1271,7 @@ fn deleting_an_entry_asks_first_y_answers_no_keeps() {
     press_key(&mut scene, KeyCode::KeyN);
     run_frame(&mut scene);
     assert_eq!(
-        journal_text(&scene, "JournalSheet", "theme_number"),
+        journal_text(&scene, "JournalSheet", "entry_number"),
         counter_before,
         "отказ оставляет запись"
     );
@@ -1220,7 +1281,7 @@ fn deleting_an_entry_asks_first_y_answers_no_keeps() {
     click_static(&mut scene, x, y);
     press_key(&mut scene, KeyCode::KeyY);
     run_frame(&mut scene);
-    let counter_after = journal_text(&scene, "JournalSheet", "theme_number");
+    let counter_after = journal_text(&scene, "JournalSheet", "entry_number");
     assert_ne!(
         counter_after, counter_before,
         "«да» удаляет запись: {counter_before} -> {counter_after}"

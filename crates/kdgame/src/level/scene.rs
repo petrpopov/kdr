@@ -4014,6 +4014,21 @@ const JOURNAL_TABS: [(&str, &str); 3] = [
     ("navigation", "NavigationSheet"),
 ];
 
+/// Все ЧЕТЫРЕ листа-ребёнка `JournalScreen` — вкладки и лист новостей без вкладки.
+/// ⭐ KDR-147-хвост (живой прогон владельца 2026-09-21): их раскладка не центрирует
+/// [`GameScene::layout_in_game_screens`] — у оригинала все четверо дети ЖУРНАЛА
+/// (`sub_46ECB0` кладёт их через `sub_45CDC0`), едут вместе с ним, и рисует их
+/// [`Self::interface_overlay`] со смещением окна журнала. `NewsSheet` попал сюда
+/// последним: центрированный в устройстве, он уезжал с авторского места (140,81) на
+/// центр окна, и текст новости вставал справа-внизу поверх игры, а внутри рамки
+/// журнала оставалась пустота.
+const JOURNAL_SHEETS: [&str; 4] = [
+    "JournalSheet",
+    "DatabaseSheet",
+    "NavigationSheet",
+    "NewsSheet",
+];
+
 /// Лист журнала, показываемый на странице `page`: одна из трёх вкладок или лист новостей.
 /// ⭐ KDR-147 J1: ЕДИНСТВЕННЫЙ источник выбора активного листа — рисование
 /// ([`GameScene::interface_overlay`]) и клик-тракт ([`GameScene::screen_click`]) обязаны
@@ -11246,18 +11261,19 @@ impl GameScene {
         }
 
         // --- JournalScreen (KDR-82) ---
-        // ⭐ KDR-147 J1 (разведдок docs/audit/2026-09-19-journal-full-recon.md §5, J-2):
-        // раскладка записи оригиналом КОНТРИНТУИТИВНА, но однозначна по байтам, и порт ставил
-        // тексты НАОБОРАТ. Выводчик `sub_4724D0(node, text, code)`: 0 → `theme_name`,
-        // 1 → `theme_number`, 2 → `entry_number`, 3 → `content`.
-        // * показ ЗАПИСИ `sub_593180` (`0x593326 push 0`): текст ЗАПИСИ → **theme_name**
-        //   (узкая полоса 293px — виден только начальный кусок), счётчик «позиция записи/
-        //   записей в теме» (%02d/%02d) → theme_number;
-        // * показ ТЕМЫ `sub_591CE0` (`0x591EA6 push 3`): заголовок ТЕМЫ (короткий
-        //   `*_header`) → **content** (широкое окно 113,134,599,422), счётчик «тема/всего
-        //   тем» → entry_number.
-        // Прежний порт («593180 кладёт заголовок темы в theme_name; 591CE0 — текст записи
-        // в content») был зеркален оригиналу — symptom 3 «первые слова закрыты».
+        // ⭐ KDR-82, восстановлено 2026-09-21 (живой прогон владельца). Волна J1
+        // (разведдок docs/audit/2026-09-19-journal-full-recon.md §5, J-2) поменяла тексты
+        // местами по байтовому прочтению `sub_593180`/`sub_591CE0` (выводчик
+        // `sub_4724D0(node, text, code)`: 0 → `theme_name`, 1 → `theme_number`,
+        // 2 → `entry_number`, 3 → `content`): текст ЗАПИСИ → `theme_name`, заголовок
+        // ТЕМЫ → `content`. Живой прогон это чтение ОПРОГВЕРГ: игрок видит ТЕЛО записи
+        // в широком окне `content`, а в узкой полосе `theme_name` (293px) — короткий
+        // заголовок темы (симптом вернулся бы зеркально: «текст квеста пропал, одни
+        // заголовки»). Байтовое прочтение 593180/591CE0 требует переразбора — см.
+        // KNOWN_DIVERGENCES.md, раздел KDR-147-хвост.
+        // Раскладка порта (KDR-82): заголовок темы → `theme_name`, счётчик «тема/всего
+        // тем» → `theme_number`, счётчик «запись/записей в теме» → `entry_number`, тело
+        // записи → `content`.
         //
         // Хранилище — [`crate::logic::pol::journal::QuestLog`] в `PolRuntime`, пишут его
         // только скриптовые `addrec`/`eraserec`; экран читает через `peek` — чтение без
@@ -11314,13 +11330,14 @@ impl GameScene {
             )
         });
         if let Some(screen) = self.in_game_screens.get_mut("JournalSheet") {
-            // Своп J-2: текст ТЕМЫ — в широкое окно `content`, текст ЗАПИСИ — в узкую
-            // полосу `theme_name`; счётчики едут вместе со своими текстами
-            // (`entry_number` — тема/всего тем, `theme_number` — запись/записей в теме).
-            set_widget_text(screen, "theme_name", journal_line.3);
-            set_widget_text(screen, "theme_number", journal_line.2);
-            set_widget_text(screen, "entry_number", journal_line.1);
-            set_widget_text(screen, "content", journal_line.0);
+            // Раскладка KDR-82: заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи —
+            // в широкое окно `content`; счётчики при своих текстах (`theme_number` —
+            // тема/всего тем, `entry_number` — запись/записей в теме). Своп J-1
+            // (2026-09-20) снят живым прогоном владельца — см. комментарий выше.
+            set_widget_text(screen, "theme_name", journal_line.0);
+            set_widget_text(screen, "theme_number", journal_line.1);
+            set_widget_text(screen, "entry_number", journal_line.2);
+            set_widget_text(screen, "content", journal_line.3);
             // ⭐ TD-J06 (`sub_470CF0`/`sub_470830`): видимость пар «показ ↔ ввод».
             // Режим показа: `theme_edit`/`content_edit`/`ok`/`cancel` спрятаны конструктором
             // (`sub_46F210`, K-1) — это то, что тест J1 меряет через
@@ -11948,16 +11965,19 @@ impl GameScene {
     /// `apply_anchors`, и на окне реплики `500×300` это давало рамку в углу, текст посреди экрана
     /// и кнопку в углу экрана — находки 1 и 2 живого прогона 2026-08-19.
     ///
-    /// Три листа `JournalScreen` (`JournalSheet`/`DatabaseSheet`/`NavigationSheet`) пропускаются:
-    /// у оригинала они дети ЖУРНАЛА, а не `GameScreen` (`sub_46ECB0` кладёт все четыре через
-    /// `sub_45CDC0`), и едут вместе с ним — их рисует [`Self::interface_overlay`] со смещением
-    /// журнала.
+    /// Четыре листа `JournalScreen` (`JournalSheet`/`DatabaseSheet`/`NavigationSheet`/
+    /// `NewsSheet`) пропускаются: у оригинала они дети ЖУРНАЛА, а не `GameScreen`
+    /// (`sub_46ECB0` кладёт все четыре через `sub_45CDC0`), и едут вместе с ним — их
+    /// рисует [`Self::interface_overlay`] со смещением журнала. ⭐ KDR-147-хвост
+    /// (живой прогон 2026-09-21): раньше пропускались только три вкладки
+    /// ([`JOURNAL_TABS`]), `NewsSheet` центрировался в устройстве и уезжал с
+    /// авторского места — «текст новости справа-внизу поверх игры».
     ///
     /// Отдельный метод, а не строки внутри отрисовки, потому что раскладка и клик обязаны
     /// договориться: [`Self::debug_screen_click`] зовёт ровно это.
     fn layout_in_game_screens(&mut self, width: i32, height: i32) {
         for (name, screen) in &mut self.in_game_screens {
-            if JOURNAL_TABS.iter().any(|(_, sheet)| sheet == name) {
+            if JOURNAL_SHEETS.contains(&name.as_str()) {
                 continue;
             }
             crate::logic::screens::center_child_screen(screen, width, height);
@@ -14882,41 +14902,39 @@ impl GameScene {
             // журнал: раньше они всегда листали квестовый лог, хотя первая вкладка —
             // database). Контракт команд один у всех листов ≙ `sub_58E9A0` (лист дневника) и
             // слот 5 юнитов database (`sub_58FFA0` и братья).
-            // ⭐ KDR-147 J1 (разведдок docs/audit/2026-09-19-journal-full-recon.md §5, J-3 —
-            // КОРРЕКЦИЯ TD-J01): таблица «кнопка → код» TD-J01 верна (up=0, down=1, left=2,
-            // right=3 по `46EE79/46EEBB/46EEFD/46EF47`), но разметка КОДОВ была ошибочной:
-            // байты роутят коды 0/1 в `sub_593180` — выводчик ЗАПИСИ (`58CD00` = следующая
-            // запись-сиблинг, `58CD80` = предыдущая; `0x593320`), а коды 2/3 — в
-            // `sub_591CE0` — выводчик ТЕМЫ (`0x591EA6`). Итог: up = СЛЕДУЮЩАЯ ЗАПИСЬ,
-            // down = предыдущая запись, left = предыдущая тема, right = следующая тема.
-            // TD-J01 поверил свопу текстов (J-2: «593180 = тема») и перевернул оси;
-            // прежний маппинг KDR-82 был по виду стрелок — направление совпадает с
-            // оригиналом, что и подтвердил байтовый разбор.
+            // ⭐ KDR-82, восстановлено 2026-09-21 (живой прогон владельца). Коррекция J-3
+            // (разведдок docs/audit/2026-09-19-journal-full-recon.md §5) переворачивала
+            // оси по байтовому прочтению «коды 0/1 → sub_593180 = выводчик ЗАПИСИ» —
+            // того же, что опровергнут своп текстов выше. Живой прогон подтвердил
+            // прежнее прочтение KDR-82 (по виду стрелок): **up/down — ТЕМЫ** (up =
+            // следующая, down = предыдущая), **left/right — ЗАПИСИ** (left = предыдущая,
+            // right = следующая); зацикливание в пределах группы. Байтовый разбор
+            // 593180/591CE0 требует переразбора — см. KNOWN_DIVERGENCES.md.
             match widget {
                 "up" => match self.screen_page {
-                    0 => self.database_navigate(0, 1),
-                    1 => self.journal_navigate(0, 1),
+                    0 => self.database_navigate(1, 0),
+                    1 => self.journal_navigate(1, 0),
                     // ⭐ TD-J03 `58EAF0`: код 0 — следующий канал (циклично).
                     crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(0),
                     _ => {}
                 },
                 "down" => match self.screen_page {
-                    0 => self.database_navigate(0, -1),
-                    1 => self.journal_navigate(0, -1),
+                    0 => self.database_navigate(-1, 0),
+                    1 => self.journal_navigate(-1, 0),
                     // код 1 — предыдущий канал.
                     crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(1),
                     _ => {}
                 },
                 "left" => match self.screen_page {
-                    0 => self.database_navigate(-1, 0),
-                    1 => self.journal_navigate(-1, 0),
+                    0 => self.database_navigate(0, -1),
+                    1 => self.journal_navigate(0, -1),
                     // NewsSheet: у 58EAF0 код 2 — своя семантика (предыдущая запись канала).
                     crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(2),
                     _ => {}
                 },
                 "right" => match self.screen_page {
-                    0 => self.database_navigate(1, 0),
-                    1 => self.journal_navigate(1, 0),
+                    0 => self.database_navigate(0, 1),
+                    1 => self.journal_navigate(0, 1),
                     // NewsSheet: код 3 — следующая запись канала.
                     crate::level::scene::JOURNAL_NEWS_PAGE => self.news_navigate(3),
                     _ => {}
@@ -64561,62 +64579,60 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.frame_size = (800, 600);
         let _frame = scene.interface_overlay(800, 600);
 
-        // ⭐ KDR-147 J1 (разведдок 2026-09-19 §5, J-2 — своп): заголовок ТЕМЫ идёт в широкое
-        // окно `content`, текст ЗАПИСИ — в узкую полосу `theme_name`; счётчик записей — в
-        // `theme_number` (запись/записей в теме), счётчик тем — в `entry_number`
-        // (593180: `4724D0(..., 0)` запись→theme_name, счётчик → theme_number;
-        // 591CE0: `4724D0(..., 3)` тема→content, счётчик → entry_number).
+        // ⭐ KDR-82, восстановлено (живой прогон владельца 2026-09-21, своп волны J1
+        // снят): заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи — в широкое окно
+        // `content`; счётчик тем — в `theme_number`, счётчик записей в теме — в
+        // `entry_number`.
         assert_eq!(
-            screen_text(&scene, "JournalSheet", "entry_number"),
+            screen_text(&scene, "JournalSheet", "theme_number"),
             format!("01/{theme_count:02}")
         );
-        assert_eq!(screen_text(&scene, "JournalSheet", "theme_number"), "01/01");
-        assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[0].0);
+        assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "01/01");
         assert_eq!(
             screen_text(&scene, "JournalSheet", "theme_name"),
-            themes[0].1
+            themes[0].0
         );
+        assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[0].1);
 
-        // ⭐ KDR-147 J1 (J-3, коррекция TD-J01): `right` (код 3 → sub_591CE0) — следующая
-        // ТЕМА, запись сбрасывается на первую (`sub_5910A0`).
+        // ⭐ KDR-82: `up` — следующая ТЕМА, запись сбрасывается на первую (`sub_5910A0`).
+        scene.handle_screen_widget("JournalScreen", "up");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "JournalSheet", "theme_number"),
+            format!("02/{theme_count:02}")
+        );
+        assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[1].1);
+
+        // `down` — назад; `left`/`right` (записи) на единственной записи темы
+        // стоят на месте (модуль группы 1: любое смещение по кругу -- та же запись).
+        scene.handle_screen_widget("JournalScreen", "down");
+        scene.handle_screen_widget("JournalScreen", "left");
         scene.handle_screen_widget("JournalScreen", "right");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
-            screen_text(&scene, "JournalSheet", "entry_number"),
-            format!("02/{theme_count:02}")
-        );
-        assert_eq!(screen_text(&scene, "JournalSheet", "content"), themes[1].0);
-
-        // `left` — назад; `up`/`down` (коды 0/1 → sub_593180) на единственной записи темы
-        // стоят на месте (модуль группы 1: любое смещение по кругу -- та же запись).
-        scene.handle_screen_widget("JournalScreen", "left");
-        scene.handle_screen_widget("JournalScreen", "up");
-        scene.handle_screen_widget("JournalScreen", "down");
-        let _frame = scene.interface_overlay(800, 600);
-        assert_eq!(
-            screen_text(&scene, "JournalSheet", "entry_number"),
+            screen_text(&scene, "JournalSheet", "theme_number"),
             format!("01/{theme_count:02}")
         );
-        assert_eq!(screen_text(&scene, "JournalSheet", "theme_number"), "01/01");
+        assert_eq!(screen_text(&scene, "JournalSheet", "entry_number"), "01/01");
 
-        // Граница тем: right до конца, и ещё раз -- ЗАЦИКЛИВАНИЕ на первую
+        // Граница тем: up до конца, и ещё раз -- ЗАЦИКЛИВАНИЕ на первую
         // (оригинал: seek к началу группы, sub_58CD00; кламп снят по ревью).
         for _ in 0..theme_count - 1 {
-            scene.handle_screen_widget("JournalScreen", "right");
+            scene.handle_screen_widget("JournalScreen", "up");
         }
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
-            screen_text(&scene, "JournalSheet", "entry_number"),
+            screen_text(&scene, "JournalSheet", "theme_number"),
             format!("{theme_count:02}/{theme_count:02}")
         );
         assert_eq!(
             screen_text(&scene, "JournalSheet", "content"),
-            themes[theme_count - 1].0
+            themes[theme_count - 1].1
         );
-        scene.handle_screen_widget("JournalScreen", "right");
+        scene.handle_screen_widget("JournalScreen", "up");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
-            screen_text(&scene, "JournalSheet", "entry_number"),
+            screen_text(&scene, "JournalSheet", "theme_number"),
             format!("01/{theme_count:02}"),
             "next за концом -- возврат на первую тему (цикл), не кламп"
         );
@@ -64625,16 +64641,16 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // у оригинала (`sub_58E3C0`), `open_screen`'s сброс их не трогает; J, впрочем,
         // открывает ЛИСТ НОВОСТЕЙ (591A70 код 4 безусловно), поэтому снова выбираем
         // вкладку journal кликом.
-        scene.handle_screen_widget("JournalScreen", "left");
+        scene.handle_screen_widget("JournalScreen", "down");
         scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
         assert_eq!(scene.screens.current(), GameScreenState::None);
         scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
         scene.handle_screen_widget("JournalScreen", "journal");
         let _frame = scene.interface_overlay(800, 600);
-        // После цикла стоим на ПЕРВОЙ теме; `left` перед началом -- проход до
+        // После цикла стоим на ПЕРВОЙ теме; `down` перед началом -- проход до
         // КОНЦА группы (sub_58CD80): последняя тема.
         assert_eq!(
-            screen_text(&scene, "JournalSheet", "entry_number"),
+            screen_text(&scene, "JournalSheet", "theme_number"),
             format!("{theme_count:02}/{theme_count:02}"),
             "prev перед началом -- последняя тема (цикл), не кламп"
         );
@@ -64871,29 +64887,35 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "показ записи гасит «непрочитано» (sub_590DB0)"
         );
 
-        // ⭐ KDR-147 J1 (J-3): `right` (код 3 → показ ТЕМЫ) — следующая тема
+        // ⭐ KDR-82 (восстановлено живым прогоном 2026-09-21): `up` — следующая тема
         // «Правительственные», первая запись СБС (свежая в теме).
-        scene.handle_screen_widget("JournalScreen", "right");
+        scene.handle_screen_widget("JournalScreen", "up");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "DatabaseSheet", "name"),
             "Служба Безопасности Системы (СБС)",
             "имя из locale2 (forces.securityservice.name), не колонка forces.txt"
         );
-        // `up` (код 0 → показ ЗАПИСИ) — следующая запись темы: crusaders (архивный
-        // порядок) — «Крестоносцы».
-        scene.handle_screen_widget("JournalScreen", "up");
+        // `right` — следующая запись темы: crusaders (архивный порядок) — «Крестоносцы».
+        scene.handle_screen_widget("JournalScreen", "right");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(screen_text(&scene, "DatabaseSheet", "name"), "Крестоносцы");
-        // `left` — назад к «Частным» (позиция записи сбрасывается на первую).
+        // `left` — назад по записям темы, к СБС.
         scene.handle_screen_widget("JournalScreen", "left");
+        let _frame = scene.interface_overlay(800, 600);
+        assert_eq!(
+            screen_text(&scene, "DatabaseSheet", "name"),
+            "Служба Безопасности Системы (СБС)"
+        );
+        // `down` — назад к «Частным» (позиция записи сбрасывается на первую).
+        scene.handle_screen_widget("JournalScreen", "down");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "DatabaseSheet", "name"),
             "Бар \"Красный глаз\""
         );
-        // Цикл: left перед первой темой — последняя.
-        scene.handle_screen_widget("JournalScreen", "left");
+        // Цикл: down перед первой темой — последняя.
+        scene.handle_screen_widget("JournalScreen", "down");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
             screen_text(&scene, "DatabaseSheet", "name"),
@@ -64944,14 +64966,14 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.handle_screen_widget("JournalScreen", "journal");
         let _frame = scene.interface_overlay(800, 600);
         assert_eq!(
-            screen_text(&scene, "JournalSheet", "entry_number"),
+            screen_text(&scene, "JournalSheet", "theme_number"),
             format!("01/{theme_count:02}"),
             "листание новостей не двигало выбор квестового лога"
         );
         assert_eq!(
-            screen_text(&scene, "JournalSheet", "theme_number"),
+            screen_text(&scene, "JournalSheet", "entry_number"),
             "01/01",
-            "первая запись первой темы (KDR-147 J1: theme_number — счётчик записей)"
+            "первая запись первой темы (theme_number — счётчик тем, KDR-82)"
         );
     }
 
