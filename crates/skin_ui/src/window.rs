@@ -327,6 +327,12 @@ impl InputRouter {
         }
     }
 
+    /// Text a key press (or an IME commit) PRODUCED — see [`UiEvent::Text`]. Feeds the same
+    /// `UiEvent` stream as every other input, so scenes consume both channels uniformly.
+    pub fn text(&self, text: String) -> UiEvent {
+        UiEvent::Text(text)
+    }
+
     pub fn wheel(&self, delta: MouseScrollDelta) -> UiEvent {
         UiEvent::Wheel(map_wheel(delta))
     }
@@ -1422,11 +1428,29 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 let event = self.input.wheel(delta);
                 self.dispatch(event, el)
             }
+            // ⭐ KDR-147: one physical press reaches a scene as TWO events, mirroring the
+            // original's DirectInput (WM_KEYDOWN) + WM_CHAR pair: the `Key` with the keycode
+            // first, then — when the platform produced characters for the press — the
+            // layout-aware `Text` (`KeyEvent::text`; Cyrillic on a Russian layout comes out
+            // Cyrillic). `Ime::Commit` (dead keys, IME, and some Wayland keystrokes) takes the
+            // same `Text` channel. Control characters in `text` ("\r" Enter, "\x7f" Backspace,
+            // "\x1b" Escape) are passed through: their semantics stay with `Key`, consumers
+            // filter them.
             WindowEvent::KeyboardInput { event, .. } => {
                 if let winit::keyboard::PhysicalKey::Code(code) = event.physical_key {
                     let translated = self.input.key(code, event.state, event.repeat);
                     self.dispatch(translated, el);
                 }
+                if event.state == ElementState::Pressed {
+                    if let Some(text) = event.text.as_ref() {
+                        let translated = self.input.text(text.to_string());
+                        self.dispatch(translated, el);
+                    }
+                }
+            }
+            WindowEvent::Ime(winit::event::Ime::Commit(text)) => {
+                let translated = self.input.text(text);
+                self.dispatch(translated, el);
             }
             WindowEvent::RedrawRequested => self.present(el),
             _ => {}

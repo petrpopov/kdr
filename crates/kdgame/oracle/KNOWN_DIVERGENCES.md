@@ -7705,8 +7705,17 @@ ShootRecoil доказаны jump-table'ом `sub_545CF0` (гипотеза сп
 
 ## KDR-147 J2 / TD-J06 (2026-09-20): печать в редакторе дневника — по EN-меткам клавиш
 
-* **Русская печать в `theme_edit`/`content_edit` недостижима, пока `UiEvent` не несёт
-  текстового события.** У порта клавиатура — только `UiEvent::Key { code }`
+**[ЗАКРЫТО 2026-09-21, KDR-147-хвост]** — у `skin_ui::scene::UiEvent` появился вариант
+`Text(String)`: winit-драйвер (`skin_ui/src/window.rs`) шлёт его из `KeyEvent::text`
+(с учётом раскладки — ЙЦУКЕН печатает кириллицу) и `Ime::Commit`; одна физическая
+клавиша доходит двумя событиями (`Key`, затем `Text`), как WM_KEYDOWN+WM_CHAR
+оригинала. Редактор дневника печатает `Text` (управляющие `\r`/`\x7f`/`\x1b`
+фильтруются — их семантика осталась за `Key`), EN-таблица `edit_key_char` удалена.
+История вопроса ниже, приёмочные тесты — `logic_journal_screen.rs`
+(`ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts`).
+
+* [БЫЛО] Русская печать в `theme_edit`/`content_edit` недостижима, пока `UiEvent` не несёт
+  текстового события. У порта клавиатура — только `UiEvent::Key { code }`
   (физические коды winit), событий `Ime`/`ReceivedCharacter` нет. Оригинал получает
   символы через layout-таблицу DirectInput (`ToAscii` поверх DIK-сканкодов), поэтому на
   ЙЦУКЕН печатает кириллицу. Порт собирает текст по EN-меткам ([`GameScene

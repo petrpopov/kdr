@@ -1189,29 +1189,32 @@ impl Scene for MenuScene {
         }
         // ⭐ TD-M01: вопрос выхода модален над ВСЕЙ формой — события достаются ему
         // первому, раньше и настроек, и роликов: `sub_47A9C0` крутит свой цикл поверх
-        // активной формы, и живых кнопок под ним нет.
+        // активной формы, и живых кнопок под ним нет. ⭐ KDR-147: `UiEvent` больше не
+        // `Copy` (новый вариант `Text(String)`), а насос может и съесть событие, и
+        // пропустить его дальше форме — клон здесь дешевле перевода всех насосов на
+        // ссылки (аллокацию носит только `Text`).
         if self.question.is_some() {
-            if let Some(cmd) = self.pump_exit_question(event) {
+            if let Some(cmd) = self.pump_exit_question(event.clone()) {
                 return cmd;
             }
         }
         // ⭐ While the settings dialog is up it takes the mouse FIRST: it is the child form, drawn
         // over the backdrop, and the backdrop under it has no live buttons at all.
         if self.options.is_some() {
-            if let Some(cmd) = self.pump_options(event) {
+            if let Some(cmd) = self.pump_options(event.clone()) {
                 return cmd;
             }
         }
         // ⭐ Ровно та же очерёдность для списка роликов: дочерний диалог нарисован поверх подложки,
         // и живых кнопок под ним у формы нет — выход из него только через `cancel`/`Esc`.
         if self.video.is_some() {
-            if let Some(cmd) = self.pump_video(event) {
+            if let Some(cmd) = self.pump_video(event.clone()) {
                 return cmd;
             }
         }
         // ⭐ KDR-147 P9 волна 3: экран списка сейвов — поверх формы, её кнопки ввода не видят.
         if self.saveload.is_some() {
-            if let Some(cmd) = self.pump_saveload(event) {
+            if let Some(cmd) = self.pump_saveload(event.clone()) {
                 return cmd;
             }
         }

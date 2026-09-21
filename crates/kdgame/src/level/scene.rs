@@ -15265,115 +15265,78 @@ impl GameScene {
     /// (`sub_471CC0`: сначала `sub_470830(...,1)`, и только при закрытом редакторе —
     /// слот 3, закрытие журнала).
     ///
-    /// ⛔ Раскладка: у порта нет текстового события (`UiEvent` несёт только коды
-    /// клавиш), поэтому печать идёт по EN-меткам клавиш — расхождение зафиксировано в
-    /// KNOWN_DIVERGENCES (`edit` оригинала получает символы через layout-таблицу
-    /// DirectInput). Русская печать в редактор — будущее расширение `UiEvent`, не
-    /// изобретение раскладки здесь.
+    /// ⭐ KDR-147: символы печатает [`UiEvent::Text`] — то, что winit отдаёт с учётом
+    /// РАСКЛАДКИ (`KeyEvent::text` / `Ime::Commit`; русская раскладка печатает кириллицу),
+    /// ≙ WM_CHAR оригинала. Одна физическая клавиша приходит двумя событиями (`Key`, затем
+    /// `Text`), поэтому `Key` здесь больше символов не синтезирует (русская EN-таблица
+    /// удалена): он отвечает только за клавиши-КОМАНДЫ буфера — Esc/Backspace/Enter —
+    /// и съедает всё остальное, чтобы журнал не командовал из-под ввода. Управляющие
+    /// символы внутри `Text` ("\r", "\x7f", "\x1b" от тех же Enter/Backspace/Esc) в буфер
+    /// не пишутся — иначе клавиши сработали бы дважды.
     fn pump_journal_editor(&mut self, event: &UiEvent) -> Option<SceneCmd> {
         use winit::keyboard::KeyCode;
-        let UiEvent::Key {
-            code,
-            state: UiElementState::Pressed,
-            repeat,
-        } = event
-        else {
+        match event {
+            UiEvent::Text(text) => {
+                // `edit_length` темы = 100 (`JournalSheet.txt`); multiedit длины не имеет.
+                // Символ сверх лимита просто не попадает в строку.
+                let limit = match self.journal_editor {
+                    Some(JournalEditorKind::Header) => 100,
+                    _ => usize::MAX,
+                };
+                let mut typed = false;
+                for ch in text.chars() {
+                    // Управляющие (\r Enter, \n, \x7f забой, \x1b Esc — winit включает их
+                    // в `KeyEvent::text`) приходят и по каналу `Key`; здесь они не символы.
+                    if ch.is_control() {
+                        continue;
+                    }
+                    if self.journal_editor_text.chars().count() >= limit {
+                        break;
+                    }
+                    self.journal_editor_text.push(ch);
+                    typed = true;
+                }
+                // Печать перерисовывает буфер; съедается в любом случае: при вводе текста
+                // журнал команд не исполняет.
+                Some(if typed {
+                    SceneCmd::Redraw
+                } else {
+                    SceneCmd::Continue
+                })
+            }
+            UiEvent::Key {
+                code,
+                state: UiElementState::Pressed,
+                repeat,
+            } => {
+                if *repeat {
+                    return Some(SceneCmd::Continue);
+                }
+                match code {
+                    // DIK 0x01 — отмена редактора (`sub_471CC0` → `sub_470830(..., 1)`).
+                    KeyCode::Escape => {
+                        self.journal_sheet_command(7);
+                        Some(SceneCmd::Redraw)
+                    }
+                    // DIK 0x0E — забой.
+                    KeyCode::Backspace => {
+                        self.journal_editor_text.pop();
+                        Some(SceneCmd::Redraw)
+                    }
+                    // DIK 0x1C: в многострочном поле — перенос (`multiedit`), в однострочном
+                    // (`edit`, `edit_length = 100`) — ничего: «принять» — только `ok`/`cancel`.
+                    KeyCode::Enter if self.journal_editor == Some(JournalEditorKind::Content) => {
+                        self.journal_editor_text.push('\n');
+                        Some(SceneCmd::Redraw)
+                    }
+                    // Незнакомая клавиша съедается: при вводе текста журнал команд не
+                    // исполняет. Символы этой клавиши (если есть) придут следом каналом
+                    // `UiEvent::Text`.
+                    _ => Some(SceneCmd::Continue),
+                }
+            }
             // Мышь и всё остальное идут своим ходом: `ok`/`cancel` — статики листа,
             // их трактом и принимаются.
-            return None;
-        };
-        if *repeat {
-            return Some(SceneCmd::Continue);
-        }
-        match code {
-            // DIK 0x01 — отмена редактора (`sub_471CC0` → `sub_470830(..., 1)`).
-            KeyCode::Escape => {
-                self.journal_sheet_command(7);
-                Some(SceneCmd::Redraw)
-            }
-            // DIK 0x0E — забой.
-            KeyCode::Backspace => {
-                self.journal_editor_text.pop();
-                Some(SceneCmd::Redraw)
-            }
-            // DIK 0x1C: в многострочном поле — перенос (`multiedit`), в однострочном
-            // (`edit`, `edit_length = 100`) — ничего: «принять» — только `ok`/`cancel`.
-            KeyCode::Enter if self.journal_editor == Some(JournalEditorKind::Content) => {
-                self.journal_editor_text.push('\n');
-                Some(SceneCmd::Redraw)
-            }
-            _ => {
-                if let Some(ch) = Self::edit_key_char(*code) {
-                    // `edit_length` темы = 100 (`JournalSheet.txt`); multiedit длины не
-                    // имеет. Символ сверх лимита просто не попадает в строку.
-                    let limit = match self.journal_editor {
-                        Some(JournalEditorKind::Header) => 100,
-                        _ => usize::MAX,
-                    };
-                    if self.journal_editor_text.chars().count() < limit {
-                        self.journal_editor_text.push(ch);
-                    }
-                    return Some(SceneCmd::Redraw);
-                }
-                // Незнакомая клавиша съедается: при вводе текста журнал команд не
-                // исполняет.
-                Some(SceneCmd::Continue)
-            }
-        }
-    }
-
-    /// Клавиша → символ для буфера `edit` (EN-метки; см. [`Self::pump_journal_editor`]).
-    /// `winit::keyboard::KeyCode` текстового метода не имеет — таблица рукописная.
-    fn edit_key_char(code: KeyCode) -> Option<char> {
-        use winit::keyboard::KeyCode;
-        match code {
-            KeyCode::Space => Some(' '),
-            KeyCode::Minus => Some('-'),
-            KeyCode::Equal => Some('='),
-            KeyCode::Comma => Some(','),
-            KeyCode::Period => Some('.'),
-            KeyCode::Slash => Some('/'),
-            KeyCode::Semicolon => Some(';'),
-            KeyCode::Quote => Some('\''),
-            KeyCode::Backslash => Some('\\'),
-            KeyCode::BracketLeft => Some('['),
-            KeyCode::BracketRight => Some(']'),
-            KeyCode::Digit1 => Some('1'),
-            KeyCode::Digit2 => Some('2'),
-            KeyCode::Digit3 => Some('3'),
-            KeyCode::Digit4 => Some('4'),
-            KeyCode::Digit5 => Some('5'),
-            KeyCode::Digit6 => Some('6'),
-            KeyCode::Digit7 => Some('7'),
-            KeyCode::Digit8 => Some('8'),
-            KeyCode::Digit9 => Some('9'),
-            KeyCode::Digit0 => Some('0'),
-            KeyCode::KeyA => Some('a'),
-            KeyCode::KeyB => Some('b'),
-            KeyCode::KeyC => Some('c'),
-            KeyCode::KeyD => Some('d'),
-            KeyCode::KeyE => Some('e'),
-            KeyCode::KeyF => Some('f'),
-            KeyCode::KeyG => Some('g'),
-            KeyCode::KeyH => Some('h'),
-            KeyCode::KeyI => Some('i'),
-            KeyCode::KeyJ => Some('j'),
-            KeyCode::KeyK => Some('k'),
-            KeyCode::KeyL => Some('l'),
-            KeyCode::KeyM => Some('m'),
-            KeyCode::KeyN => Some('n'),
-            KeyCode::KeyO => Some('o'),
-            KeyCode::KeyP => Some('p'),
-            KeyCode::KeyQ => Some('q'),
-            KeyCode::KeyR => Some('r'),
-            KeyCode::KeyS => Some('s'),
-            KeyCode::KeyT => Some('t'),
-            KeyCode::KeyU => Some('u'),
-            KeyCode::KeyV => Some('v'),
-            KeyCode::KeyW => Some('w'),
-            KeyCode::KeyX => Some('x'),
-            KeyCode::KeyY => Some('y'),
-            KeyCode::KeyZ => Some('z'),
             _ => None,
         }
     }
@@ -52408,7 +52371,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             repeat: true,
         };
         assert!(!scene.tactical_cursor);
-        scene.on_event(repeat_t, &mut ctx); // a REPEAT event with nothing pressed before it yet
+        scene.on_event(repeat_t.clone(), &mut ctx); // a REPEAT event with nothing pressed before it yet
         assert!(
             !scene.tactical_cursor,
             "a repeat event must not toggle tactical_cursor on its own"

@@ -800,42 +800,18 @@ fn the_news_sheet_draws_the_current_news_picture_in_image_place() {
 // (е) ⭐ TD-J06: пользовательский дневник — редактор (`sub_58ED90`/`sub_470CF0`)
 // ---------------------------------------------------------------------------
 
-/// Печать по EN-меткам клавиш — расхождение порта задокументировано в
-/// [`GameScene::pump_journal_editor`] (у `UiEvent` нет текстового события).
+/// Печать текстовым событием `UiEvent::Text` — то, что порт с KDR-147 получает из winit
+/// (`KeyEvent.text` / `Ime::Commit`), с учётом раскладки: кириллица входит.
 fn type_text(scene: &mut GameScene, text: &str) {
+    let sound = SilentPlayer;
+    let font = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut scene_ctx = SceneCtx {
+        sound: &sound,
+        text: &font,
+        present: None,
+    };
     for ch in text.chars() {
-        let code = match ch {
-            'a' => KeyCode::KeyA,
-            'b' => KeyCode::KeyB,
-            'c' => KeyCode::KeyC,
-            'd' => KeyCode::KeyD,
-            'e' => KeyCode::KeyE,
-            'f' => KeyCode::KeyF,
-            'g' => KeyCode::KeyG,
-            'h' => KeyCode::KeyH,
-            'i' => KeyCode::KeyI,
-            'j' => KeyCode::KeyJ,
-            'k' => KeyCode::KeyK,
-            'l' => KeyCode::KeyL,
-            'm' => KeyCode::KeyM,
-            'n' => KeyCode::KeyN,
-            'o' => KeyCode::KeyO,
-            'p' => KeyCode::KeyP,
-            'q' => KeyCode::KeyQ,
-            'r' => KeyCode::KeyR,
-            's' => KeyCode::KeyS,
-            't' => KeyCode::KeyT,
-            'u' => KeyCode::KeyU,
-            'v' => KeyCode::KeyV,
-            'w' => KeyCode::KeyW,
-            'x' => KeyCode::KeyX,
-            'y' => KeyCode::KeyY,
-            'z' => KeyCode::KeyZ,
-            ' ' => KeyCode::Space,
-            'A'..='Z' => panic!("тест печатает строчными (EN-метки клавиш)"),
-            other => panic!("тест не печатает {other:?}"),
-        };
-        press_key(scene, code);
+        scene.on_event(UiEvent::Text(ch.to_string()), &mut scene_ctx);
     }
 }
 
@@ -1053,7 +1029,9 @@ fn esc_cancels_the_editor_and_keeps_the_journal_open() {
 #[test]
 fn j_types_into_the_editor_instead_of_working_as_a_command() {
     // ⭐ TD-J06: «J не работает как команда при вводе текста» — буква печатается,
-    // журнал не перезакрывается и не перещёлкивается.
+    // журнал не перезакрывается и не перещёлкивается. Живой путь одной буквы — ДВА
+    // события (KDR-147): `Key{KeyJ}` (семантика клавиши) и `Text{"j"}` (её символ);
+    // клавиша команду журнала не запускает, символ печатается.
     if !corpus_available() {
         eprintln!("skip: корпус игры не смонтирован");
         return;
@@ -1068,8 +1046,138 @@ fn j_types_into_the_editor_instead_of_working_as_a_command() {
     run_frame(&mut scene);
     assert_eq!(
         journal_text(&scene, "JournalSheet", "theme_edit"),
+        "",
+        "клавиша J при открытом редакторе НЕ печатает и НЕ командует"
+    );
+
+    type_text(&mut scene, "j");
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_edit"),
         "j",
-        "J напечаталась в буфер"
+        "J напечаталась в буфер текстовым событием"
+    );
+}
+
+#[test]
+fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
+    // ⭐ KDR-147: winit отдаёт вводимый текст с учётом раскладки (`KeyEvent.text` /
+    // `Ime::Commit` → `UiEvent::Text`), поэтому в редакторе дневника печатается
+    // кириллица, а не только EN-метки клавиш. Приёмка ТЗ: newtheme → Text("Привет") →
+    // буфер содержит «Привет» → команда 5 (ok) → тема называется «Привет». Плюс
+    // латиница и цифры по тому же каналу (и забой по ним).
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let themes_before = scene
+        .debug_journal_records()
+        .iter()
+        .filter(|(_, parent, _, _)| *parent == 0)
+        .count();
+
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    type_text(&mut scene, "ab12");
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_edit"),
+        "ab12",
+        "латиница и цифры печатаются текстовым событием"
+    );
+    for _ in 0..4 {
+        press_key(&mut scene, KeyCode::Backspace);
+    }
+    // Тело виджета (`debug_screen_widget_text`) наполняется из буфера кадровой веткой sync.
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_edit"),
+        "",
+        "Backspace стирает напечатанное текстом"
+    );
+
+    type_text(&mut scene, "Привет");
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_edit"),
+        "Привет",
+        "кириллица печатается в буфер редактора"
+    );
+
+    // Принять (команда 5): ok — статик, действие на отпускании.
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "ok");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "content"),
+        "Привет",
+        "новая тема выбрана: её заголовок в широком окне"
+    );
+    let added = scene
+        .debug_journal_records()
+        .iter()
+        .find(|(_, _, text, _)| *text == "Привет")
+        .map(|(_, parent, _, _)| *parent)
+        .expect("тема «Привет» попала в дневник");
+    assert_eq!(added, 0, "parent темы — ноль");
+    let themes_after = scene
+        .debug_journal_records()
+        .iter()
+        .filter(|(_, parent, _, _)| *parent == 0)
+        .count();
+    assert_eq!(themes_after, themes_before + 1, "тема добавлена");
+}
+
+#[test]
+fn text_event_ignores_control_characters_and_stays_behind_key() {
+    // ⭐ KDR-147: `KeyEvent.text` несёт и управляющие символы ("\r" Enter,
+    // "\x7f" забой, "\x1b" Esc) — их семантика живёт в `UiEvent::Key`, текстовый
+    // канал их в буфер не пишет (иначе Enter/Esc/Backspace сработали бы дважды).
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let records_before = scene.debug_journal_records().len();
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newentry");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "content_edit"),
+        Some(true),
+        "многострочный редактор открыт"
+    );
+
+    type_text(&mut scene, "a");
+    press_key(&mut scene, KeyCode::Enter); // Key: multiedit → перенос
+    type_text(&mut scene, "\r\n"); // Text-дубль Enter: управляющие — мимо буфера
+    run_frame(&mut scene);
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "content_edit"),
+        "a\n",
+        "перенос ровно один: от Key, не задвоен текстовым \\r"
+    );
+
+    // Esc через Key отменяет редактор; шедший следом текстовый "\x1b" (и любые
+    // последующие Text) в закрытый редактор не попадают.
+    press_key(&mut scene, KeyCode::Escape);
+    type_text(&mut scene, "x");
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "content_edit"),
+        Some(false),
+        "Esc закрыл редактор"
+    );
+    assert_eq!(
+        scene.debug_journal_records().len(),
+        records_before,
+        "отмена не записала набранное"
     );
 }
 

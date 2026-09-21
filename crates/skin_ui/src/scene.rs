@@ -41,7 +41,10 @@ pub enum UiWheelDelta {
 
 /// Input events delivered to a scene. Canvas pointer coordinates are logical pixels; all GPU
 /// coordinates, resize values and relative deltas are physical surface pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
+///
+/// ⭐ KDR-147: because of the [`UiEvent::Text`](UiEvent::Text) variant carrying owned text this
+/// enum is [`Clone`] but no longer `Copy`; every scene hook already takes its event by value.
+#[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
     MouseMove {
         x: i32,
@@ -58,6 +61,14 @@ pub enum UiEvent {
         state: UiElementState,
         repeat: bool,
     },
+    /// ⭐ KDR-147: the text a key press PRODUCED, not which key was pressed — what an
+    /// edit field wants. Sourced from winit's `KeyEvent::text` (layout-aware, so a Russian
+    /// layout types Cyrillic) and from `Ime::Commit` (dead keys, IME); one variant because
+    /// a scene should not care which of the two carried the characters. May arrive alongside
+    /// a [`UiEvent::Key`] for the same physical press and carries the raw control
+    /// characters (`"\r"`, `"\x7f"`, `"\x1b"`) that winit includes for Enter/Backspace/Escape —
+    /// their semantics stay with `Key`, so a text consumer filters controls itself.
+    Text(String),
     Wheel(UiWheelDelta),
     CursorPosition {
         physical: (f64, f64),
