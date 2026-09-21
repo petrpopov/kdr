@@ -305,13 +305,13 @@ impl GridOverlayLayers {
     /// ([`GridPass::update_contours`]) с собственной проверкой равенства, потому что меняется
     /// независимо от четырёх слоёв гексов.
     fn slots(&self) -> [&Vec<[f32; 3]>; 5] {
+        // Пятый слот — заглушка под CONTOUR_LAYER (см. `update`: он из цикла исключён,
+        // гек-центров не потребляет — геометрия конусов идёт своим входом).
         let mut slots = [&self.path, &self.path, &self.path, &self.path, &self.path];
         slots[SLOT_PATH] = &self.path;
         slots[SLOT_FRONT] = &self.front;
         slots[SLOT_JOINT] = &self.joint;
         slots[SLOT_LAND] = &self.land;
-        // Пятый слой — ContourStroke (конусы видимости, KDR-147 TD-H03): гек-центры ему
-        // не нужны (геометрия своя), сюда идёт заглушка — но индекс существовать обязан.
         slots
     }
 }
@@ -348,6 +348,8 @@ pub const SLOT_PATH: usize = 0;
 pub const SLOT_FRONT: usize = 1;
 pub const SLOT_JOINT: usize = 2;
 pub const SLOT_LAND: usize = 3;
+/// Пятый слой пасса — контуры видимости ([`ContourStroke`]): гек-центров не ест.
+const CONTOUR_LAYER: usize = 4;
 /// ⭐ KDR-147/TD-H03: пятый слот, `purewhite` — белые КОНТУРЫ зон видимости
 /// (`sub_443FA0`). Отдельный материал того же `Shaders.sys` (текстура
 /// `textures.sys/white.tga`, без `blendfunc` — непрозрачный), отдельный вход содержимого
@@ -791,6 +793,12 @@ impl GridPass {
         }
         let centres = layers.slots();
         for (slot, layer) in self.layers.iter_mut().enumerate() {
+            if slot == CONTOUR_LAYER {
+                // Пятый слой (конусы видимости) НЕ питается гек-центрами: его геометрия
+                // приходит собственным входом `update_contours`. Кормить его центрами
+                // пути нельзя — рисует белую заливку поверх карты (живой прогон 21.09).
+                continue;
+            }
             if let Some(layer) = layer.as_mut() {
                 layer.update(device, queue, centres[slot]);
             }

@@ -15259,11 +15259,6 @@ impl GameScene {
         self.journal_editor_text = String::new();
     }
 
-    /// Редактор открыт? Какой из двух вводов.
-    fn journal_editor_kind(&self) -> Option<JournalEditorKind> {
-        self.journal_editor
-    }
-
     /// ⭐ TD-J06: клавиатура редактора ≙ DirectInput → тело `edit`. Пока редактор открыт,
     /// КЛАВИАТУРА идёт сюда (и «J не работает как команда при вводе текста» — буква J
     /// просто печатается, как и всякая другая); `Esc` отменяет РЕДАКТОР, не журнал
@@ -42737,8 +42732,9 @@ impl AiWorld for GameScene {
 ///
 /// KDR-131 волна C: сцена больше не держит свою копию — радиус приезжает аргументом
 /// [`AiWorld::alert_allies`] от класса-отправителя ([`ai_node::AI_ALERT_RANGE_ASSAULT`] здесь,
-/// [`ai_node::AI_ALERT_RANGE_FIXED`] = 34.0 у гвардии). Оставлен как алиас для местных
-/// regression-тестов на константу.
+/// [`ai_node::AI_ALERT_RANGE_FIXED`] = 34.0 у гвардии). Алиас ТОЛЬКО для тестов
+/// (в игровом коде читай `ai_node::AI_ALERT_RANGE_*` напрямую).
+#[cfg(test)]
 const ALERT_RADIUS: f32 = ai_node::AI_ALERT_RANGE_ASSAULT;
 
 /// M11: how close a shot has to land for a body that was not its target to notice.
