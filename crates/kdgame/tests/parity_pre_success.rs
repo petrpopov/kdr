@@ -37,6 +37,8 @@ struct ProbeWorld {
     asks: Vec<(String, String)>,
     /// Что `ThingsTaker` изъял.
     taken: Vec<String>,
+    /// ⭐ Волна 2: каждая показанная реплика `say(<кто>,<ключ>)` — окно открылось по-настоящему.
+    shown: Vec<(String, String)>,
 }
 
 impl ScriptWorld for ProbeWorld {
@@ -117,8 +119,9 @@ impl ScriptWorld for ProbeWorld {
 
     fn leave_scene_mode(&mut self) {}
 
-    fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
-        false
+    fn say_show(&mut self, who: &str, phrase_key: &str) -> bool {
+        self.shown.push((who.to_owned(), phrase_key.to_owned()));
+        true
     }
 
     fn say_window_open(&self) -> bool {
@@ -350,5 +353,100 @@ fn qsend_nested_in_pre_success_still_reaches_its_quest() {
         quest_state(&rt, "bring_me"),
         Some(QuestState::Completed),
         "выдача при этом завершается как обычно — тем же разговором"
+    );
+}
+
+// =====================================================================================
+// ⭐ KDR-136/137-хвост, волна 2 (живой прогон 21.09): выдача «формой Б» —
+// `start_task : talk(holder)` + `on start` (живые samlee___1/2/3/9, bartolomiu_2-5).
+// start_task решается ХВОСТОМ приостановленного bring-обхода
+// ([`PolRuntime::talk`]'s `settle_bring_claims` → `bring_resume_walk`), и его хук обязан
+// стоять в очереди уже к возврату talk() — иначе гейты возврата (`sub_5C2060`, болтовня)
+// читают пустую очередь: прилавок открывается этим же кликом, реплика приезжает кадром
+// позже ПОВЕРХ него, а болтовня глотает say-акт целиком.
+//
+// Порядок объявлений — как в живых данных: talker ПЕРЕД bring_me. Обход сигнала идёт в
+// обратном порядке подписки (KDR-123), паркуется на bring-заявке bring_me, и talker'ов
+// start_task достаётся хвосту обхода.
+// =====================================================================================
+
+const FORM_B_CAMPAIGN: &str = "\
+counter bring_started = 0.
+strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started).
+quest talker =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\ttalk(moru);
+\tstart_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton start\t:\tsay(bartolomiu,talker_start);
+.
+quest bring_me =
+\tdepends_on\t:\tbring_started = 1;
+\ttask\t\t:\tbring(k52_normal,bartolomiu);
+\tend_task\t:\ttalk(bartolomiu);
+\tholder\t\t:\tbartolomiu;
+\ton success\t:\texp(100);
+.
+";
+
+/// ⭐ **Главный тест волны 2.** Разговор «предмета нет»: хвост обхода решает start_task
+/// формы Б, и `on start` (say) встаёт в очередь ДО возврата `talk` — `script_holds_the_game`
+/// истинен СРАЗУ после возврата (≙ `sub_5C2060` видит акты хвоста обхода), болтовне отказано,
+/// и следующий кадр показывает реплику.
+#[test]
+fn the_talk_return_sees_the_form_b_handout_acts_of_the_suspended_walk_tail() {
+    let mut rt = PolRuntime::from_sources(vec![(
+        "form_b.act".to_owned(),
+        FORM_B_CAMPAIGN.as_bytes().to_vec(),
+    )]);
+    let mut world = ProbeWorld::default();
+
+    // Разговор 1: выдача bring_me (start-задачи нет => Started), talker включён, но ждёт.
+    rt.talk("bartolomiu", &mut |_| false);
+    frames(&mut rt, &mut world, SETTLE);
+    assert_eq!(
+        quest_state(&rt, "bring_me"),
+        Some(QuestState::Started),
+        "разговор 1 обязан выдать bring-квест"
+    );
+    assert_eq!(
+        quest_state(&rt, "talker"),
+        Some(QuestState::NotStarted),
+        "форма Б включена, но start_task ещё не решён: выдача — ВТОРОЙ разговор"
+    );
+
+    // Разговор 2 — выдача формы Б: bring-заявка снята («предмета нет»), хвост обхода
+    // завершает start_task, хук `on start` обязан УЖЕ стоять в очереди.
+    let chatter_allowed = rt.talk("bartolomiu", &mut |_| false);
+    assert!(
+        rt.script_holds_the_game(),
+        "акты `on start` хвоста обхода обязаны стоять в очереди к возврату talk \
+         (sub_5C2060): иначе гейты возврата видят пустую очередь"
+    );
+    assert!(
+        !chatter_allowed,
+        "болтовня молчит, когда скрипт завёл реплику выдачи (sub_5D04B0)"
+    );
+    assert_eq!(
+        quest_state(&rt, "talker"),
+        Some(QuestState::Started),
+        "start_task решён хвостом обхода — квест запущен тем же разговором"
+    );
+    assert!(
+        world.shown.is_empty(),
+        "реплика ещё не показана: она в очереди, а не сыграна мимо гейтов"
+    );
+
+    // Следующий кадр: реплика `on start` показывается — один раз, тем актом из очереди.
+    frames(&mut rt, &mut world, SETTLE);
+    assert_eq!(
+        world.shown,
+        vec![("bartolomiu".to_owned(), "talker_start".to_owned())],
+        "реплика выдачи обязана показаться следующим кадром"
+    );
+    assert_eq!(
+        quest_state(&rt, "bring_me"),
+        Some(QuestState::Started),
+        "выдача формы Б bring-квест не задевает"
     );
 }

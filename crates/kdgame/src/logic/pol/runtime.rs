@@ -894,6 +894,17 @@ impl PolRuntime {
         // голову-«не несём» и разрешает торговлю/фразу, а вопрос следующей bring встаёт
         // поверх открытого прилавка. См. [`super::task::Registry::settle_bring_claims`].
         self.registry.settle_bring_claims(carried);
+        // ⭐ KDR-136/137-хвост, волна 2 (живой прогон 21.09, выдача «формой Б» —
+        // `start_task : talk(holder)` + `on start` квестов samlee___1/2/3/9, bartolomiu_2-5):
+        // хвост settle — это [`super::task::Registry::bring_resume_walk`], и он ЗАВЕРШАЕТ
+        // задачи — переход квеста `NotStarted -> Started` гонит хук `on start` в
+        // [`super::quest`]'s `push_fired`, а pump() выше уже отработал. Без этого pump акты
+        // выдачи остаются вне очереди до следующего кадра, и гейты возврата читаются
+        // пустыми: болтовня успевает открыть окно, прилавок открывается ЭТИМ же кликом, а
+        // реплика выдачи приезжает кадром позже ПОВЕРХ прилавка. У оригинала акты хвоста
+        // обхода стоят в очереди уже к моменту возврата `sub_5D04B0` (`sub_625B20` качает
+        // изнутри обхода) — здесь ровно та же модальность, одним pump.
+        self.pump();
         self.registry.talk_context = None;
         // ⭐ N5: вторая половина тракта разговора. У оригинала подписки `bring` висят на том же
         // сигнале `on_talk(<who>)` (`sub_628740` → `sub_5CED20(…, who, 3)`), и их обработчик
@@ -959,10 +970,11 @@ impl PolRuntime {
 
     /// One logic frame. `dt` is seconds since the previous one.
     ///
-    /// Five steps, in an order that matters: queue whatever fired since the last frame, run one
+    /// Six steps, in an order that matters: queue whatever fired since the last frame, run one
     /// frame of the head act, apply the writes that frame produced — which can fire further
-    /// triggers and move quests, inside this call — queue those too, and only then honour a
-    /// quest that is waiting on `on pre_success`.
+    /// triggers and move quests, inside this call — queue those too, honour a quest that is
+    /// waiting on `on pre_success`, walk the bring deliveries — whose resume walks can fire
+    /// further quest hooks — and queue THOSE as well, before the frame's readers ask the gates.
     ///
     /// `world` is the level the acts may touch ([`ScriptWorld`], task C0). It is threaded straight
     /// down to the act bodies and read nowhere in this module: `apply_new_effects` below stays the
@@ -975,6 +987,15 @@ impl PolRuntime {
         self.pump();
         self.drain_pre_success(dt, world);
         self.pump_bring_deliveries(world);
+        // ⭐ KDR-136/137-хвост, волна 2 (живой прогон 21.09): выдачи «предмета нет» /
+        // «задача вне игры» / «мертва» / «нечем спросить» доигрывают
+        // [`super::task::Registry::bring_resume_walk`] БЕЗ своего pump (он стоит только
+        // в ветке ответа «да/нет»), и хук `on start` квеста, выданного этим хвостом,
+        // остаётся в `registry.fired`. Гейт отложенного прилавка читается сценой ТЕМ ЖЕ
+        // кадром после tick — пустая очередь отвечала «торговля можно», и прилавок
+        // открывался на кадр раньше реплики выдачи (≙ `sub_5C2060` у оригинала: вопрос и
+        // реплика модальны ВНУТРИ обхода, к возврату очередь уже несёт акты хвоста).
+        self.pump();
     }
 
     /// Очередь выдач пополняется заявками реестра — и из [`Self::talk`] (заявка этого импульса),

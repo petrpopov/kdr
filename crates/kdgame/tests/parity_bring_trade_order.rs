@@ -38,10 +38,20 @@ fn corpus_available(base: &Path) -> bool {
 /// `on_start_turn` — и параллельный `samlee_notebook` (второй bring на том же получателе, с
 /// `on pre_success`), выданный тем же стартовым триггером (`inc(samlee_notebook_started)`).
 /// Имена и порядок declarations повторяют файл дословно, наградные `give` сохранены.
+///
+/// ⭐ KDR-136/137-хвост, волна 2 (живой прогон 21.09): выдача «формой Б» — живая форма
+/// `samlee___1` того же файла (`task` на другом получателе + `start_task : talk(samlee)` +
+/// `on start` с репликой и `addrec`), выдана `passed(samlee___0)` после сдачи денег.
+/// Объявлена В ФАЙЛЕ ПЕРЕД `samlee_notebook`: обход `on_talk` паркуется на первой
+/// незавершённой bring в ОБРАТНОМ порядке подписки (KDR-123/KDR-104), поэтому start_task
+/// формы Б доигрывается хвостом приостановленного обхода (`bring_resume_walk` хвостом
+/// `settle_bring_claims`) — ровно как в живой кампании, где `_bartolomiu.act` и квесты
+/// `_samlee.act` до bring-квестов парсятся раньше и попадают в хвост.
 const SAMLEE_LIVE_CAMPAIGN: &str = "\
 counter samlee___0_started;
 counter samlee_notebook_started;
 counter samlee___remind_counter;
+counter follow_up_cnt;
 trigger inc_samlee_remind = context(china_town) & on_start_turn : inc(samlee___remind_counter);
 strigger samlee___0_start_trigger = on_talk(samlee) : (camfocus(samlee) | wait(2)) & say(samlee,samlee___0_start) & addrec(samlee___0q,samlee___0_header,samlee___0_entry) & inc(samlee___0_started) & reset(samlee___remind_counter) & inc(samlee_notebook_started).
 trigger samlee___0_remind_trigger = on_talk(samlee) & samlee___0_started = 1 & samlee___remind_counter > 5 : say(samlee,samlee___0_remind) & reset(samlee___remind_counter).
@@ -51,6 +61,13 @@ quest samlee___0 =
 \tend_task\t:\ttalk(samlee);
 \tholder\t\t:\tsamlee;
 \ton success\t:\tsay(samlee,samlee___0_success) & eraserec(samlee___0q) & inc(samlee___0_started) & exp(100) & give(mac15c_normal) & give(add_04_normal) & give(standart_medikit);
+.
+quest follow_up =
+\tdepends_on\t:\tpassed(samlee___0);
+\ttask\t\t:\ttalk(doshi);
+\tstart_task\t:\ttalk(samlee);
+\tholder\t\t:\tsamlee;
+\ton start\t:\t(camfocus(samlee) | wait(2)) & say(samlee,follow_up_start) & addrec(follow_up_h,follow_up_t,follow_up_e) & inc(follow_up_cnt);
 .
 quest samlee_notebook =
 \tdepends_on\t:\tsamlee_notebook_started = 1;
@@ -233,6 +250,88 @@ fn talk_recording(scene: &mut GameScene, trader: usize, budget: usize) -> Vec<Ev
         }
     }
     events
+}
+
+/// ⭐ KDR-136/137-хвост, волна 2: сценарий выдачи «формой Б» на живой структуре. Выдача
+/// samlee___0 → сдача 500 кредитов (квест закрыт, `passed(samlee___0)` включил follow_up) →
+/// разговор-выдача follow_up. Возвращает ленты РАЗГОВОРА-ВЫДАЧИ и СЛЕДУЮЩЕГО разговора:
+/// у выдачи реплика `on start` обязана играть ДО всякого прилавка, прилавок — только следующим
+/// кликом (у торговца очередь из хвоста обхода держит гейт `sub_5C2060` этого же клика).
+fn form_b_handout_scenario() -> Option<(Vec<Event>, Vec<Event>)> {
+    let mut scene = level(SAMLEE_LIVE_CAMPAIGN)?;
+    let Some(trader) = scene
+        .bodies()
+        .find(|(_, body)| body.sys_name == "samlee")
+        .map(|(index, _)| index)
+    else {
+        panic!("china_town обязан сажать samlee");
+    };
+    let Some(walker) = nearest_walker(&scene, trader) else {
+        panic!("ходячее тело рядом с samlee обязано быть");
+    };
+    assert!(scene.debug_select(walker), "-possess-any ведёт всех");
+    assert!(
+        scene.debug_teleport_body(walker, 5010),
+        "5010 — свободный гекс двора samlee на закреплённом зерне"
+    );
+
+    // Разговор 1: выдача samlee___0 + samlee_notebook (реплика старта, прилавка нет).
+    settle_script(&mut scene);
+    let _handout = talk_recording(&mut scene, trader, 400);
+    settle_script(&mut scene);
+    assert_eq!(quest_state("samlee___0"), Some(QuestState::Started));
+
+    // Кошелёк — к моменту сдачи (приём главного теста выше).
+    scene.debug_set_money(500);
+
+    // Разговор 2: сдача — «да» закрывает samlee___0 тем же разговором, `passed` включает
+    // follow_up (start_task : talk(samlee) включается, но НЕ завершается — ждёт разговора).
+    let delivery = talk_recording(&mut scene, trader, 600);
+    frames(&mut scene, 8);
+    assert_eq!(
+        quest_state("samlee___0"),
+        Some(QuestState::Completed),
+        "сдача обязана закрыть samlee___0 тем же разговором"
+    );
+    assert!(
+        delivery.contains(&Event::Question),
+        "санитария сценария: вопрос выдачи обязан подняться: {delivery:?}"
+    );
+    settle_script(&mut scene);
+    assert_eq!(
+        quest_state("follow_up"),
+        Some(QuestState::NotStarted),
+        "passed(samlee___0) включил квест, но start_task ещё не решён — разговора-выдачи \
+         не было"
+    );
+
+    // Прилавок сдачи закрыт РУКАМИ (Esc, приём parity_trade_instances) — владелец: вопрос →
+    // реплика → торговля → закрыл → кликнул Сам-Ли ещё раз. Без этого открытый экран сдачи
+    // даёт ложный TradeOpen в первом же кадре ленты выдачи.
+    press(&mut scene, KeyCode::Escape);
+    assert_eq!(scene.current_screen(), None, "прилавок закрыт Esc");
+    frames(&mut scene, 2);
+
+    // Разговор 3 — САМА выдача формы Б: start_task : talk(samlee) доигрывает хвостом
+    // приостановленного bring-обхода (samlee_notebook паркует обход, KDR-123), хук `on start`
+    // кладёт (camfocus|wait) & say & addrec & inc в очередь.
+    let handout = talk_recording(&mut scene, trader, 400);
+    settle_script(&mut scene);
+    assert_eq!(
+        quest_state("follow_up"),
+        Some(QuestState::Started),
+        "разговор-выдача обязан решить start_task и запустить квест"
+    );
+    assert_eq!(
+        runtime::peek(|campaign| campaign.counter("follow_up_cnt")).flatten(),
+        Some(1),
+        "хвост `on start` (inc) обязан доиграть — реплика не проглочена, тело акта цело"
+    );
+
+    // Разговор 4: прилавок — только СЛЕДУЮЩИМ кликом.
+    let next = talk_recording(&mut scene, trader, 400);
+    settle_script(&mut scene);
+    Some((handout, next))
 }
 
 /// ⭐ KDR-137/баг27: разговор НЕ поднимает вопрос «Вы желаете отдать предметы?» по МЁРТВОЙ
@@ -434,5 +533,65 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     assert!(
         !scene.debug_bring_question_pending(),
         "окно вопроса не остаётся висеть"
+    );
+}
+
+/// ⭐ KDR-136/137-хвост, волна 2 (живой прогон 21.09): выдача квеста «формой Б»
+/// (`start_task : talk(holder)` + `on start` с репликой — живые samlee___1/2/3/9,
+/// bartolomiu_2-5) идёт в порядке «реплика выдачи → игрок закрыл руками → прилавок следующим
+/// кликом». Хвост приостановленного bring-обхода решает start_task и гонит хук `on start` —
+/// его акты обязаны стоять в очереди УЖЕ К ВОЗВРАТУ из разговора: тогда гейт прилавка
+/// `sub_5C2060` этого же клика их видит и торговля не открывается вовсе. Симптом до фикса:
+/// акты приезжали кадром позже — `TradeOpen` шёл раньше `SayOpen`, реплика ложилась ПОВЕРХ
+/// прилавка.
+#[test]
+fn the_form_b_handout_plays_its_line_before_any_trade_screen() {
+    let Some((handout, next)) = form_b_handout_scenario() else {
+        return;
+    };
+    assert!(
+        !handout.contains(&Event::TradeOpen),
+        "реплика выдачи держит очередь — прилавок в этот клик не открывается \
+         (sub_5C2060, шаг 2 sub_572110): {handout:?}"
+    );
+    assert!(
+        next.contains(&Event::TradeOpen),
+        "прилавок открывается следующим разговором (торговец без невысказанных реплик): \
+         {next:?}"
+    );
+}
+
+/// ⭐ И второе лицо того же дефекта: реплика `on start` НЕ проглатывается болтовней. До фикса
+/// пустая на возврате очередь разрешала `play_random_phrase` — окно болтовни открывалось
+/// синхронно, приезжавший следом say-акт упирался в занятое окно и молча завершался: квест
+/// выдавался БЕЗ текста (жалоба «Сам-Ли/Бартоломью перестали давать квесты»). После фикса в
+/// ленте выдачи ровно одна реплика — сюжетная, и открыта она раньше всякого прилавка.
+#[test]
+fn the_form_b_handout_line_is_not_swallowed_by_the_chatter() {
+    let Some((handout, _next)) = form_b_handout_scenario() else {
+        return;
+    };
+    let say_open = handout
+        .iter()
+        .position(|event| *event == Event::SayOpen)
+        .expect("реплика `on start` обязана показаться в разговоре-выдаче");
+    assert_eq!(
+        handout
+            .iter()
+            .filter(|event| **event == Event::SayOpen)
+            .count(),
+        1,
+        "ровно одно окно реплики — болтовня молчит, когда скрипт говорит: {handout:?}"
+    );
+    assert!(
+        handout
+            .iter()
+            .position(|event| *event == Event::TradeOpen)
+            .is_none_or(|trade| say_open < trade),
+        "реплика открывается ДО всякого прилавка: {handout:?}"
+    );
+    assert!(
+        handout.contains(&Event::SayClosed),
+        "показанная реплика закрыта игроком — акт доиграл, а не отказал: {handout:?}"
     );
 }
