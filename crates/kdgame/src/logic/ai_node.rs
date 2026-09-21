@@ -3251,6 +3251,8 @@ pub enum CivilianAct {
     Turn,
     /// An attack activity (`sub_5AE2E0`) was queued at that body -- state `6`.
     Shoot(usize),
+    /// KDR-131 волна D: лежащий ствол взят в руки — охота state `9` (`sub_599EA0`, else).
+    TakeWeapon,
 }
 
 /// The seams `CivilianNode` needs from a running level, already bound to ONE body.
@@ -3351,6 +3353,11 @@ pub trait CivilianWorld {
     /// `sub_5B59A0` -- the cell of the nearest object of type `7`, the "point of interest" state `8`
     /// walks to.
     fn interest_cell(&mut self) -> Option<usize>;
+    /// KDR-131 волна D: взять ПЕРВЫЙ ДОСТИЖИМЫЙ лежащий ствол В РУКИ — охота за оружием
+    /// ветки «оружия нет вовсе» (`sub_599EA0`, else): скан тип-8/режим-1, проверка
+    /// достижимости `sub_527F80(1, entity, item, 3, ...)` и `sub_516F50(container, 3, item)`.
+    /// Цены MP у тела `sub_599EA0` нет. `false` — оружия в пределах досягаемости нет.
+    fn take_ground_weapon(&mut self) -> bool;
 }
 
 /// How many ticks the frightened pose is held after a hit -- `0x00598ad9 mov [edi+0x28], 0xA`.
@@ -3772,25 +3779,41 @@ impl CivilianNode {
     ///             load it whole, or split a magazine's worth off it
     ///             state = 10, +24 = cooldown,  return 0              -- the turn ends here
     /// else:                                                          -- no weapon at all
-    ///     ... hunt for something on the ground ...   (NOT ported, see the type doc)
+    ///     stow ANY active item into the backpack (sub_516A10(.., 2047) + 51F670/516F50(.., 7))
+    ///     first REACHABLE ground weapon -> into the HANDS, state stays 9, return 1
+    ///     ... nothing found: state = 8,  return 1
     /// state = 8,  return 1
     /// ```
     ///
     /// **The middle branch is a RELOAD**, which is why it is here now and was not before: the
     /// iterator is opened on `sub_538050(body)` -- the body's own container -- not on the level,
     /// and this port has had [`super::carried::reload`] since M11. The branch that really does
-    /// search the ground is the `else`, and that one stays unported.
+    /// search the ground is the `else`, ported at KDR-131 волна D on the wave-A ground scan.
     ///
-    /// Note that the reload branch returns `0`: it does NOT re-dispatch, so a civilian that
-    /// reloads spends the rest of its frame doing nothing, exactly as one that queued a walk does.
+    /// The reload branch returns `0`: it does NOT re-dispatch, so a civilian that reloads spends
+    /// the rest of its frame doing nothing. The hunt branch returns `1` and STAYS in state `9` --
+    /// the same-tick re-dispatch the engine does; the taken weapon makes the next pass read
+    /// "armed", so the loop terminates (and [`MAX_STEPS_PER_FRAME`] guards the rest).
     fn tick_ammo(&mut self, world: &mut dyn CivilianWorld) -> bool {
         if world.loaded_weapon() {
             self.state = CivilianState::Root;
             return true;
         }
-        if world.has_weapon() && world.reload() {
-            self.state = CivilianState::ReloadCooldown;
-            return false;
+        if world.has_weapon() {
+            if world.reload() {
+                self.state = CivilianState::ReloadCooldown;
+                return false;
+            }
+            self.state = CivilianState::GoToInterest;
+            return true;
+        }
+        // Ветки «оружия нет вовсе»: любой активный предмет — в рюкзак (в порту пустые руки
+        // и так не мешают; активного не-оружия машина не носит), затем первый достижимый
+        // лежащий ствол — В РУКИ, состояние `9` сохраняется до следующего прохода.
+        if world.take_ground_weapon() {
+            self.last_act = Some(CivilianAct::TakeWeapon);
+            self.state = CivilianState::Ammo;
+            return true;
         }
         self.state = CivilianState::GoToInterest;
         true
@@ -6529,6 +6552,8 @@ mod civilian_tests {
         flee_cell: Option<usize>,
         offset_cell: Option<usize>,
         interest: Option<usize>,
+        /// KDR-131 волна D: ответ охоты state `9` — лежащий ствол взят в руки.
+        take_ground_weapon: bool,
         /// `sub_516A10(character, 1) != 0` -- a weapon in the hands, loaded or not.
         has_weapon: bool,
         /// Whether `sub_599EA0`'s own-container scan finds matching ammunition.
@@ -6566,6 +6591,7 @@ mod civilian_tests {
                 flee_cell: Some(77),
                 offset_cell: Some(88),
                 interest: None,
+                take_ground_weapon: false,
                 has_weapon: false,
                 reloadable: false,
                 gaits: Vec::new(),
@@ -6645,6 +6671,13 @@ mod civilian_tests {
         }
         fn interest_cell(&mut self) -> Option<usize> {
             self.interest
+        }
+        fn take_ground_weapon(&mut self) -> bool {
+            // Взятый ствол появляется в руках: следующий проход state `9` читает «вооружён».
+            if self.take_ground_weapon {
+                self.has_weapon = true;
+            }
+            self.take_ground_weapon
         }
     }
 
@@ -6846,8 +6879,7 @@ mod civilian_tests {
         assert_eq!(node.state(), CivilianState::Arrived);
     }
 
-    /// The same state with nothing to load falls out on the engine's own tail, state `8` -- the
-    /// branch that hunts the ground for a weapon is NOT ported, so this is the only way out.
+    /// The same state with nothing to load falls out on the engine's own tail, state `8`.
     #[test]
     fn a_civilian_with_nothing_to_load_falls_out_of_the_ammo_state() {
         let mut node = CivilianNode::new();
@@ -6866,6 +6898,49 @@ mod civilian_tests {
             "8 loses its roll, 3 walks the route point"
         );
         assert_eq!(node.state(), CivilianState::Arrived);
+    }
+
+    /// KDR-131 волна D: ветка «оружия нет вовсе» (`sub_599EA0`, else) — достижимый лежащий
+    /// ствол берётся В РУКИ, ветка отвечает 1 и машина ПЕРЕЗАХОДИТ в state `9` тем же тиком;
+    /// следующий проход уже читает «вооружён, но пуст» и пытается перезарядить взятое.
+    #[test]
+    fn an_unarmed_civilian_hunts_a_reachable_ground_weapon() {
+        let mut node = CivilianNode::new();
+        node.set_state(CivilianState::Ammo);
+        let mut world = FakeWorld {
+            take_ground_weapon: true,
+            reloadable: true,
+            ..FakeWorld::default()
+        };
+        let ticked = node.tick(&mut world, false, true);
+        assert_eq!(
+            node.last_act(),
+            Some(CivilianAct::TakeWeapon),
+            "охота отметила взятый ствол"
+        );
+        assert_eq!(
+            world.reloads, 1,
+            "взятым стволом машина занялась тем же тиком"
+        );
+        assert_eq!(
+            node.state(),
+            CivilianState::ReloadCooldown,
+            "перезарядка взятого ствола оставляет узел в 10"
+        );
+        assert!(!ticked.turn_spent, "ветка перезарядки кадр не сдаёт");
+        assert!(world.walks.is_empty(), "охота не строит маршрута");
+    }
+
+    /// ...а когда на земле ничего нет — машина проваливается в state `8` тем же тиком
+    /// (поиск вещи -> маршрут), как у оригинала.
+    #[test]
+    fn an_unarmed_civilian_with_no_ground_weapon_goes_to_the_interest_state() {
+        let mut node = CivilianNode::new();
+        node.set_state(CivilianState::Ammo);
+        let mut world = FakeWorld::default();
+        node.tick(&mut world, false, true);
+        assert_eq!(node.state(), CivilianState::Arrived, "8 -> 3 -> маршрут");
+        assert_ne!(node.last_act(), Some(CivilianAct::TakeWeapon));
     }
 
     /// Two hits from two factions OR into one mask -- `*(this+56) |= sub_516670(a2)`.

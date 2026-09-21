@@ -616,6 +616,11 @@ pub trait AiWorld {
     fn civilian_interest_cell(&mut self, _body: usize) -> Option<usize> {
         None
     }
+    /// KDR-131 волна D: охота state `9` мирного — первый достижимый лежащий ствол В РУКИ
+    /// (`sub_599EA0`, else-ветка). `false` — оружия в пределах досягаемости нет.
+    fn civilian_take_ground_weapon(&mut self, _body: usize) -> bool {
+        false
+    }
     /// The observer event `5` of `sub_59AD60`, taken and cleared.
     ///
     /// The engine delivers it the instant the damage lands; this port parks it on the body and
@@ -1987,6 +1992,8 @@ impl AiSide {
             CivilianAct::Walk => Act::Patrol { body },
             CivilianAct::Turn => Act::CivilianTurn { body },
             CivilianAct::Shoot(target) => Act::Fire { body, target },
+            // KDR-131 волна D: ствол в руки — мировой эффект уже случился в шве.
+            CivilianAct::TakeWeapon => Act::TakeWeapon { body, taken: true },
         })
     }
 
@@ -2918,6 +2925,9 @@ impl CivilianWorld for CivilianBody<'_> {
     fn interest_cell(&mut self) -> Option<usize> {
         self.world.civilian_interest_cell(self.body)
     }
+    fn take_ground_weapon(&mut self) -> bool {
+        self.world.civilian_take_ground_weapon(self.body)
+    }
 }
 
 /// M12 (P1-14): one body's view of the world, as [`BotNode`] wants it.
@@ -3195,6 +3205,14 @@ mod tests {
         /// KDR-131 волна C: выключать ли телу `can_act` после выстрела — мини-модель
         /// биллинга MP (у фейка очки не убывают, и ход из вооружённых тел не кончился бы).
         fire_ends_turn: bool,
+        /// KDR-131 волна D: ходьба списывает ход — мини-модель биллинга MP для пробы
+        /// «мирная сторона доигрывает без предохранителя» (мгновенные маршруты фейка
+        /// иначе крутят бота/мирного на месте вечно).
+        walk_ends_turn: bool,
+        /// KDR-131 волна D: `sub_5AD010` -- «реакция паники ещё играет».
+        panic_playing: bool,
+        /// KDR-131 волна D: ответ `sub_5AD200` на выдаче (`None` = normal).
+        panic_state: Option<crate::logic::panic::PanicState>,
         /// KDR-131 волна C: курсы расстановки и журнал доворотов на курс.
         spawn_facings: BTreeMap<usize, f32>,
         heading_turns: Vec<(usize, f32)>,
@@ -3540,12 +3558,24 @@ mod tests {
             Some(self.next_draw)
         }
 
+        fn panic_reaction_playing(&self, _body: usize) -> bool {
+            self.panic_playing
+        }
+        fn refresh_panic(&mut self, _body: usize) -> Option<crate::logic::panic::PanicState> {
+            self.panic_state
+        }
         fn patrol_walk(&mut self, body: usize, target: usize) -> bool {
             if self.unreachable.contains(&target) {
                 return false;
             }
             self.wandered.push(body);
             self.walked_to.push((body, target));
+            if self.walk_ends_turn {
+                // Мини-модель `sub_5AD6D0(.., 7)`: маршрут съел остаток очков.
+                if let Some(s) = self.sensed.get_mut(&body) {
+                    s.can_act = false;
+                }
+            }
             true
         }
 
@@ -3845,9 +3875,16 @@ mod tests {
         side.begin_turn();
         let tick = side.tick(&mut world);
         assert_eq!(tick.acted, Some(Act::Fire { body: 1, target: 5 }));
-        assert_eq!(world.grenade_asked, vec![1], "гейт спрошен ровно раз за кадр");
+        assert_eq!(
+            world.grenade_asked,
+            vec![1],
+            "гейт спрошен ровно раз за кадр"
+        );
         assert_eq!(world.fired, vec![(1, 5)], "бросок — это следующий fire");
-        assert!(world.approached.is_empty(), "сближения при живой гранате нет");
+        assert!(
+            world.approached.is_empty(),
+            "сближения при живой гранате нет"
+        );
     }
 
     /// ...а провал ГЕЙТА (`v79 != 0` и граната никого второго не накрывает) — честное падение
@@ -5605,6 +5642,106 @@ mod tests {
         let tick = side.tick(&mut world);
         assert_eq!(tick.acted, Some(Act::Frozen { body: 1 }));
         assert!(world.civilian_draws.is_empty(), "the node never thought");
+    }
+
+    /// `IndifferentNode` (`sub_59AA50`): раз в ход тело отдаётся panic-player'у и кадр
+    /// держится, ПОКА реакция играет; затем ход сдаётся. Поиска оружия нет — acted пуст.
+    #[test]
+    fn an_indifferent_holds_its_turn_only_while_the_panic_reaction_plays() {
+        let mut world = civilian_world(&[1], CivilianBehaviour::Indifferent);
+        // Реакция играет: выдача (`sub_5AD060`) прозвучала в первом кадре, ход держится.
+        // У выданного состояния (шок) есть объект поведения -- иначе singleton тут же чистится.
+        world.panic_state = Some(crate::logic::panic::PanicState::Shock);
+        let mut side = AiSide::new(8);
+        world.panic_playing = true;
+        let tick = side.tick(&mut world);
+        assert!(!tick.done, "реакция играет -- кадр держится");
+        assert_eq!(tick.acted, None, "никакого поиска оружия");
+        // Реакция доиграла: тот же ход сдаётся, узел НИЧЕГО не сделал.
+        world.panic_playing = false;
+        let tick = side.tick(&mut world);
+        assert!(tick.done);
+        // Новый ход: выдача ПОВТОРЯЕТСЯ (`a2 == nullptr`-вызов сбрасывает фазу)...
+        world.panic_playing = true;
+        side.begin_turn();
+        let tick = side.tick(&mut world);
+        assert!(!tick.done, "следующий ход снова ждёт свою реакцию");
+    }
+
+    /// KDR-131 волна D, интеграционная: МИРНАЯ СТОРОНА целиком — семь классов фабрики
+    /// (`randomNPC`, `a_bot`, `r_bot`, `bus`, `alarmist`, `indifferent`, `fixednpc`) — три
+    /// полных хода, каждый доигрывается БЕЗ ПРЕДОХРАНИТЕЛЯ (`exhausted == false`, «this is
+    /// a bug» молчит), все тела spent. Indifferent сдает ход через СВОЙ panic-гейт
+    /// (`sub_59AA50`), FixedNPC — немедленно (без гейта), т.е. в пр SIDE не просачивается
+    /// ни один поиск оружия боевых классов.
+    #[test]
+    fn a_mixed_peaceful_side_plays_out_whole_turns_without_the_fuse() {
+        let behaviours: [(usize, CivilianBehaviour); 7] = [
+            (1, CivilianBehaviour::Wanders { spread: 4 }),
+            (
+                2,
+                CivilianBehaviour::Bot {
+                    kind: BotKind::Advertising,
+                },
+            ),
+            (
+                3,
+                CivilianBehaviour::Bot {
+                    kind: BotKind::Repair,
+                },
+            ),
+            (4, CivilianBehaviour::Bus),
+            (5, CivilianBehaviour::Alarmist),
+            (6, CivilianBehaviour::Indifferent),
+            (7, CivilianBehaviour::Still),
+        ];
+        let bodies: Vec<usize> = behaviours.iter().map(|(b, _)| *b).collect();
+        let mut world = FakeWorld::armed_and_aimed(&bodies, 9);
+        for &(body, behaviour) in &behaviours {
+            world.sensed.entry(body).and_modify(|s| {
+                s.civilian = Some(behaviour);
+                s.target = None;
+                s.aimed_at_target = false;
+                s.route_to_target = false;
+            });
+            world.stands_on.insert(body, HOME_HEX);
+        }
+        world.bot_reachable = vec![55];
+        // Мгновенные маршруты фейка списывают ход: как `sub_5AD6D0(.., 7)` в живой сцене.
+        world.walk_ends_turn = true;
+
+        let mut side = AiSide::new(8);
+        for turn in 1..=3 {
+            side.begin_turn();
+            // Начало хода: бюджет восстановлен (в живой сцене это refill стороны).
+            for &(body, _) in &behaviours {
+                world.sensed.entry(body).and_modify(|s| s.can_act = true);
+            }
+            let mut frames = 0;
+            let tick = loop {
+                let ticked = side.tick(&mut world);
+                if ticked.done {
+                    break ticked;
+                }
+                frames += 1;
+                assert!(
+                    frames < 500,
+                    "turn {turn} never played out; holding={:?}",
+                    side.still_holding()
+                );
+            };
+            assert!(!tick.exhausted, "turn {turn}: сработал предохранитель");
+            assert_eq!(
+                side.spent_count(),
+                bodies.len(),
+                "turn {turn}: не все тела сыграли"
+            );
+        }
+        // Пройденные кадры: у мирных ходят randomNPC/a_bot, у остальных ход = сам факт тика.
+        assert!(
+            !world.walked_to.is_empty(),
+            "мирная сторона живёт: кто-то ходил"
+        );
     }
 
     /// The panic gate is opened for every peaceful body, and for a `normal` one it costs nothing --

@@ -415,8 +415,11 @@ impl GameScene {
         .and_then(|slot| placement.inventory.slot(slot))
         {
             Some(item) if item.matches_class(carried::class::GRENADE) => {
-                match Self::ai_assault_armament(placement, &self.item_tables, self.unit_inv.as_ref())
-                {
+                match Self::ai_assault_armament(
+                    placement,
+                    &self.item_tables,
+                    self.unit_inv.as_ref(),
+                ) {
                     AssaultArmament::Grenade { throw_distance } => {
                         // `0x5B34F4 subss` + `0x5B3509 cmovbe` — `max(throw - 1.0, 1.0)`.
                         Some((throw_distance - 1.0).max(1.0))

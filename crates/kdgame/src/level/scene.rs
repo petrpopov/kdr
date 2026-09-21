@@ -41992,9 +41992,7 @@ impl AiWorld for GameScene {
                 ai_table::Behaviour::RandomNpc(spread) => {
                     Some(ai_turn::CivilianBehaviour::Wanders { spread: *spread })
                 }
-                ai_table::Behaviour::Indifferent => {
-                    Some(ai_turn::CivilianBehaviour::Indifferent)
-                }
+                ai_table::Behaviour::Indifferent => Some(ai_turn::CivilianBehaviour::Indifferent),
                 // M12 (P1-14): the five classes that used to come through as `Still`, which was a
                 // stand-in and said so. They have their own machines now
                 // (`crate::logic::ai_bot`, `ai_bus`, `ai_civil`) -- 43 placements of the shipped
@@ -42019,6 +42017,54 @@ impl AiWorld for GameScene {
                 panic::PanicState::Berserk => ai_turn::Mood::Berserk,
             },
         }
+    }
+
+    /// KDR-131 волна D: охота state `9` мирного (`sub_599EA0`, else-ветка, [СЕГ]) — первый
+    /// ДОСТИЖИМЫЙ лежащий ствол В РУКИ (`sub_516F50(container, 3, item)`). Сканирование —
+    /// волна-A `sub_5B57C0` (ближайший по планарной дистанции), достижимость — `sub_527F80`,
+    /// у порта PassField ([`Self::ai_hex_reachable`]). Цены MP тело `sub_599EA0` не списывает.
+    fn civilian_take_ground_weapon(&mut self, body: usize) -> bool {
+        let Some(placement) = self.try_body(body) else {
+            return false;
+        };
+        let Some(cell) = self.ai_nearest_ground_hex(placement, carried::class::WEAPON) else {
+            return false;
+        };
+        if !self.ai_hex_reachable(body, cell) {
+            return false;
+        }
+        // Первый лежащий ствол на этой клетке — в РУКИ (группа 3).
+        let sealed = self.sealed_grid.clone();
+        let taken = self
+            .world_drops
+            .iter()
+            .find(|(_, ground)| {
+                if !ground.item.matches_class(carried::class::WEAPON) {
+                    return false;
+                }
+                let Some(sealed) = sealed.as_ref() else {
+                    return false;
+                };
+                let (x, y) =
+                    crate::logic::hex::world_to_hex_coords(ground.position[0], ground.position[1]);
+                let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
+                    return false;
+                };
+                sealed.index(x, y) == Some(cell)
+            })
+            .map(|(entry, _)| entry);
+        let Some(entry) = taken else {
+            return false;
+        };
+        let Some(item) = self.world_drops.take(entry) else {
+            return false;
+        };
+        if let Some(live) = self.try_body_mut(body) {
+            let _ = live
+                .inventory
+                .insert(crate::logic::death::Group::Hands, item.item);
+        }
+        true
     }
 
     fn fire(&mut self, body: usize, target: usize) -> bool {
@@ -60980,10 +61026,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Цели — сторона игрока: и цели боевого фильтра, и не запрет для `sub_5B5E50`.
         // Остальных живых тел — туда же: дефект обходит ВСЕ тела 2/8 у точки, чужой
         // прохожий из соседней комнаты запретил бы бросок.
-        let others: Vec<usize> = scene
-            .body_numbers()
-            .filter(|&n| n != assault)
-            .collect();
+        let others: Vec<usize> = scene.body_numbers().filter(|&n| n != assault).collect();
         for n in others {
             scene.entities.set_team(n, registry::TEAM_PLAYER_SQUAD);
         }
@@ -61020,6 +61063,145 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// KDR-131 волна D: охота state `9` мирного (`sub_599EA0`, else) — безоружный мирный
+    /// подбирает лежащий рядом ствол СЕБЕ В РУКИ, без цены MP; предмет уходит с земли.
+    #[test]
+    fn an_unarmed_civilian_takes_a_reachable_ground_weapon_into_the_hands() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let civ = scene
+            .body_numbers()
+            .find(|&n| {
+                let p = scene.body(n);
+                turn::side_of_team(&p.team) == Some(turn::Side::Civilian)
+                    && p.health.is_some()
+                    && p.inventory
+                        .iter_items()
+                        .all(|(_, item)| !item.matches_class(carried::class::WEAPON))
+            })
+            .expect("h_house seats an unarmed civilian");
+        let at = scene.body(civ).position;
+        scene.world_drops.add(
+            carried::Carried::Weapon {
+                weapon: "amc4".to_owned(),
+                ammo: None,
+                rounds: Some(30),
+            },
+            at,
+        );
+        assert!(
+            scene.civilian_take_ground_weapon(civ),
+            "ствол в 1.5 от мирного обязан быть взят"
+        );
+        assert!(
+            scene
+                .body(civ)
+                .inventory
+                .iter_group(crate::logic::death::Group::Hands)
+                .any(|(_, item)| item.matches_class(carried::class::WEAPON)),
+            "ствол обязан оказаться в руках"
+        );
+        assert!(
+            scene.world_drops.iter().all(|(_, ground)| !ground
+                .item
+                .matches_class(carried::class::WEAPON)
+                || {
+                    let dx = ground.position[0] - at[0];
+                    let dy = ground.position[1] - at[1];
+                    1.5 * 1.5 > dx * dx + dy * dy
+                }),
+            "взятый предмет обязан уйти с земли"
+        );
+    }
+
+    /// KDR-131 волна D, интеграционная: рекламный бот ИДЁТ К МИРНОМУ ЧЕЛОВЕКУ. Один a_bot,
+    /// один видимый человек рядом (прочие тела далеко): машина `sub_59A520` обязана взять его
+    /// целью (маска вида `5B4CB0`, D6) и ПРОЙТИ кадры сближения — позиция бота меняется.
+    /// Техника/враг фильтром отсекаются (D6: `a_bot_chases_any_visible_human_and_never_a_vehicle`).
+    #[test]
+    fn an_advertising_bot_walks_after_a_peaceful_human() {
+        let Some(mut scene) = real_level(CIVIL_LEVEL) else {
+            return;
+        };
+        let bot = bots_of(&scene)
+            .into_iter()
+            .find(|&bot| {
+                matches!(
+                    scene.body(bot).behaviour,
+                    ai_table::Behaviour::AdvertisingBot
+                )
+            })
+            .expect("china_town seats advertising bots");
+        // Одинокий человек вплотную к боту: соседние клетки заняты только ими двумя.
+        let passerby = scene
+            .body_numbers()
+            .find(|&n| {
+                n != bot
+                    && scene.body(n).health.is_some()
+                    && scene
+                        .entities
+                        .entry(n)
+                        .map(|e| e.word().kind() == registry::KIND_PEOPLE)
+                        .unwrap_or(false)
+            })
+            .expect("china_town seats a peaceful human");
+        scene.debug_teleport_body_beside(passerby, bot);
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let frame = std::time::Duration::from_millis(16);
+        scene.debug_pin_combat_mode(Some(true));
+        // Каждый кандидат фильтра — ЧЕЛОВЕК (маска вида `sub_5B4CB0`); техника/враг-не-человек
+        // в списке не появляется, кому бы ни была враждебна подкоманда бота.
+        let targets = AiWorld::bot_visible_targets(&mut scene, bot, None);
+        assert!(targets.contains(&passerby), "видимый человек — кандидат");
+        assert!(
+            targets.iter().all(|&t| {
+                scene
+                    .entities
+                    .entry(t)
+                    .map(|e| e.word().kind() == registry::KIND_PEOPLE)
+                    .unwrap_or(false)
+            }),
+            "в кандидатах только люди: {targets:?}"
+        );
+        let before = scene.body(bot).position;
+        let mut side = ai_turn::AiSide::new(
+            i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"),
+        );
+        let mut walked = false;
+        'turns: for _ in 0..3 {
+            scene.body_mut(bot).current_mp = Some(500);
+            side.begin_turn();
+            let mut frames = 0;
+            loop {
+                let ticked = AiWorld::in_combat(&scene)
+                    .then(|| side.tick(&mut scene))
+                    .expect("the gate was just forced open");
+                scene.tick(frame, &mut ctx);
+                frames += 1;
+                if scene.body(bot).position != before {
+                    walked = true;
+                    break 'turns;
+                }
+                if ticked.done {
+                    break;
+                }
+                assert!(frames < 24000, "the side never played out");
+            }
+        }
+        assert!(
+            walked,
+            "рекламный бот не двинулся к мирному человеку за три хода — машина `sub_59A520` \
+             не связана с фильтром `sub_5B4CB0`"
+        );
+    }
+
     /// Гранатная половина гейта годности позиции `sub_5B6130`: граната в руках мерит позицию
     /// дальностью броска (`dist <= max(strength/3.3 - 1, 1)`), а не дальностью ствола.
     #[test]
@@ -61032,10 +61214,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let hands = crate::logic::death::Group::Hands
             .range(scene.body(assault).inventory.slot_count())
             .start;
-        scene.body_mut(assault).inventory.place(
-            hands,
-            carried::Carried::Grenade("handy_grenade".to_owned()),
-        );
+        scene
+            .body_mut(assault)
+            .inventory
+            .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
         let suitable = |scene: &GameScene, distance: f32| {
             let here = scene.body(assault).position;
             let mut other = scene.body(victim).clone();
@@ -61043,7 +61225,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.ai_position_suitable(scene.body(assault), &other)
         };
         // Бросок силой 42 -> `42/3.3 - 1.0 = 11.7`: изнутри позиция годна, издалека — нет.
-        assert!(suitable(&scene, 5.2), "внутри дальности броска позиция годна");
+        assert!(
+            suitable(&scene, 5.2),
+            "внутри дальности броска позиция годна"
+        );
         assert!(
             !suitable(&scene, 30.0),
             "за дальностью броска позиция негодна — гранатомётчик переходит ближе"
@@ -61087,7 +61272,8 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// y-координата центра гекса -- для пробы зерна в KDR-113.
-    fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {        scene
+    fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {
+        scene
             .grid
             .as_ref()
             .and_then(|grid| grid.hexes.get(hex))
