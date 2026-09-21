@@ -9,10 +9,30 @@
 //!
 //! `sub_557040`: a computer side's turn is exactly ONE tick of its tree root per frame, and the
 //! fraction that tick returns is the numerator of the progress bar (`sub_557040`'s own quotient,
-//! recon note; a leaf weighs `1.0`, a `SubteamNode` the sum of its children). This module is the
-//! `SubteamNode` shape: one leaf per body of the side, all ticked, the fractions averaged.
+//! recon note; a leaf weighs `1.0`, a `SubteamNode` the sum of its children).
+//!
+//! KDR-131 волна F1: корень воспроизведён как **`CompoundNode`** (`sub_596870`, тело целиком):
+//!
+//! * [`AiSide::order`] — список детей (`this+1`): по листу на тело стороны, порядок
+//!   ВСТАВКИ (первое появление тела в `side_bodies`, ≙ спавн);
+//! * [`AiSide::cursor`] — курсор (`this+2`): ровно ОДИН ребёнок получает полный кадр,
+//!   остальные обслуживаются [`AiSide::service`] (`sub_5969D0`: reep остановленных с
+//!   фиксапом курсора + `tick(NULL)` некурсорных — сброс фазы диспетчера,
+//!   [`super::ai_node::LeafNode::tick_null`]);
+//! * [`AiSide::completed_weight`] — накопитель `this+12`: завершённый ребёнок приносит
+//!   свой вес (`slot4` = 1.0, `sub_59AE10`); `sub_557040` делит на вес корня — это
+//!   ЗНАМЕНАТЕЛЬ полосы прогресса ([`AiSide::fraction_of`]);
+//! * `sub_5B8750`, пре-гейт листа, — активность КОНКРЕТНОГО узла: у настоящего мира это
+//!   [`AiWorld::activity_owner`] ([`Sensed::previous_action_busy`] отвечает
+//!   `owner == Some(body)`); ходящий ребёнок держит курсор на себе, пока играет.
 //!
 //! # What is this port's own, and is NOT recovered
+//!
+//! ⚠️ **Подкоманды (`SubteamNode`) не воспроизводимы.** Вставка листьев data-driven из
+//! `ai.txt` (`subteam`), и точная связка «контекст → узел дерева» в корпусе не собрана:
+//! у порта плоский список «лист на тело», архитектура order/cursor/completed_weight готова
+//! к рекурсивному обобщению, когда связка будет дочитана. Записано в
+//! `oracle/KNOWN_DIVERGENCES.md`.
 //!
 //! ⚠️ **The state BODIES are not recovered at all** -- recon note `0x59CCE0` reads the dispatcher
 //! and the transitions, and every handler's body (0.6-2.7 KB each) is unread. So what a node in
@@ -21,11 +41,12 @@
 //! there is no line to it. Nothing here claims to be the original's behaviour beyond the state it
 //! is done in.
 //!
-//! ⚠️ **One action per side per frame.** The original shows an AI turn body by body -- that is what
-//! the hidden-movement camera and the progress bar are FOR -- and this port has exactly one active
-//! mover ([`super::movement`] has no queue). So a frame performs the action of the first body that
-//! has not played out yet, and ticks every node regardless. A side whose bodies all fire at once
-//! would be both invisible and unlike the original.
+//! ⚠️ **One action per side per frame — и ровно один активный ребёнок.** Оригинал показывает
+//! ИИ-ход тело за телом — для того существуют скрытая камера и полоса прогресса; у порта тоже
+//! один движок ([`super::movement`] не имеет очереди). Курсор даёт это из контракта движка:
+//! кадр получает только `order[cursor]`; его «нога» (патруль/возврат/подход) отмечает тело
+//! сыгравшим в тот же кадр, но курсор отпускает тело, лишь когда его активность доиграла
+//! ([`AiWorld::activity_owner`]) — так, как у движка держал бы ходящий ребёнок.
 //!
 //! ⚠️ **Patrolling is recovered only as far as its SHAPE.** `thinkPatrol` (`sub_5A13D0`, state `0`
 //! of `PatrolEnemyNode`) picks a point through `sub_596A40(list, self, 0, &out, 22.0f)` -- a walk
@@ -892,6 +913,22 @@ pub trait AiWorld {
         None
     }
 
+    /// F1.1/F1.3 (G3): ЧЬЁ тело сейчас играет активностью — `MoveActivity`/`RotateActivity`/
+    /// `ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает его, а не
+    /// «какую-то активность мира»). Потребители:
+    ///
+    /// * завершение курсорного ребёнка и его догоняющий каскад ([`Self::tick`]): тело,
+    ///   чья активность ещё играет, курсор не отпускает — как у движка, где ходящий
+    ///   ребёнок и остаётся курсорным;
+    /// * `Sensed::previous_action_busy` у настоящего мира: `owner == Some(body)`
+    ///   ([`crate::level::scene::GameScene::activity_owner`]).
+    ///
+    /// Умолчание `None` — «ничего не играет»: миры без активностей (тестовые фейки) не
+    /// держат ход никогда.
+    fn activity_owner(&self) -> Option<usize> {
+        None
+    }
+
     /// KDR-131 волна C: хвост `sub_5A2330` НА ТОЧКЕ СБОРА — тройня подбора в радиусе 1.5
     /// (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с
     /// ценой MP) и нормализация ≤2 стволов (`sub_5B4510`, лишние на землю). `false` —
@@ -1070,6 +1107,24 @@ impl Node {
             Self::Bot(_) | Self::Bus(_) | Self::Alarmist(_) => false,
         }
     }
+
+    /// F1.3 (G1): `sub_5B8750(this, NULL)` — тик БЕЗ указателя `done`: пре-гейт сбрасывает
+    /// фазу диспетчера в начало ([`crate::logic::activity::TurnPhase::Clear`], значение `0`)
+    /// и выходит, не запуская автомат. Так движок обслуживает НЕкурсорных детей каждый кадр
+    /// (`sub_5969D0`: `if (child != курсор) slot2(child, NULL)`).
+    pub fn tick_null(&mut self) {
+        match self {
+            Self::Fixed(node) => node.tick_null(),
+            Self::Assault(node) => node.tick_null(),
+            Self::Patrol(node) => node.tick_null(),
+            // ⚠️ Мирные и боты — no-op, и это чтение их диспетчеров, а не пробел: у
+            // `CivilianNode`/`IndifferentNode`/`FixedNPCNode`/`BusNode` и трёх ботов
+            // пре-гейта `sub_5B8750` в диспетчерах нет (их тики не начинаются с него),
+            // и NULL-вызов им фазу не сбрасывает. Собственный сброс фазы ботов —
+            // `BotNode::begin_turn`, который зовёт [`Self::begin_turn`].
+            Self::Civilian(_) | Self::Bot(_) | Self::Bus(_) | Self::Alarmist(_) => {}
+        }
+    }
 }
 
 /// M11: a state of either class, so one log line can name both.
@@ -1090,12 +1145,32 @@ pub enum NodeState {
 }
 
 /// One computer side's turn: a leaf per body, plus who has already played out.
+///
+/// KDR-131 волна F1.2: это [`AiSide`]'s own reading of the engine's **`CompoundNode`**
+/// (`sub_596870`) — список детей `this+1`, курсор `this+2`, накопитель веса `this+12`.
+/// Каждую сторону обходит ровно ОДИН курсорный ребёнок; остальные обслуживаются
+/// ([`Self::service`], `sub_5969D0`). Подкоманды (`SubteamNode`) не воспроизводимы — см.
+/// модульную доку; архитектура готова к рекурсивному обобщению.
 #[derive(Debug, Clone, Default)]
 pub struct AiSide {
     side: i32,
     nodes: BTreeMap<usize, Node>,
     spent: BTreeSet<usize>,
     frames: u32,
+    /// F1.2 (G2): порядок первого появления тел — `CompoundNode`'s child list `this+1`.
+    /// Порядок ВСТАВКИ (как тело впервые попал в `side_bodies`, ≙ порядок спавна), не
+    /// порядок номеров: переиспользованный номер встаёт в конец списка, как новый ребёнок.
+    /// Держится под [`Self::service`]: покинувшие сторону тела вычёркиваются с фиксапом
+    /// курсора.
+    order: Vec<usize>,
+    /// F1.2 (G2): курсор `this+2` — индекс в [`Self::order`] текущего ребёнка.
+    /// `cursor == order.len()` ≙ «курсор == хвост» — ход стороны доигран
+    /// (`sub_596870`: `*done = 1`). Сбрасывается в 0 в [`Self::begin_turn`].
+    cursor: usize,
+    /// F1.2/F2.2 (G4): накопитель веса завершённых детей — `this+12`. Ребёнок приносит
+    /// свой вес (`slot4` листа = 1.0, `sub_59AE10`) в момент, когда курсор его проходит;
+    /// знаменатель полосы — [`Self::order`].len() (`sub_557040`'s quotient).
+    completed_weight: f32,
     /// M12: bodies whose fixed leaf has already chosen its firing cell THIS TURN.
     ///
     /// The engine gates the whole choose-a-cell block on `*(this+12) == 1`, its phase field, which
@@ -1138,6 +1213,9 @@ impl AiSide {
             nodes: BTreeMap::new(),
             spent: BTreeSet::new(),
             frames: 0,
+            order: Vec::new(),
+            cursor: 0,
+            completed_weight: 0.0,
             repositioned: BTreeSet::new(),
             indifferent_gated: BTreeSet::new(),
             new_enemy_interrupts: BTreeSet::new(),
@@ -1197,13 +1275,31 @@ impl AiSide {
     ///
     /// [`PanicPlayer`] отпускается той же дорогой, какой его отпускает движок
     /// (`sub_5AD010`: `sub_515A20(this)` + `this[1] = 0`), и только когда занят ИМЕННО этим телом.
+    ///
+    /// F1.2: тело вычёркивается и из [`Self::order`] с фиксапом курсора (`sub_596870`'s own
+    /// fixup: индекс < курсора сдвигает курсор влево; == курсора — курсор остаётся на индексе
+    /// и сам указывает на следующего).
     pub fn forget_body(&mut self, body: usize) {
         self.nodes.remove(&body);
         self.spent.remove(&body);
         self.repositioned.remove(&body);
         self.new_enemy_interrupts.remove(&body);
+        self.forget_from_order(body);
         if self.panic_player.assigned() == Some(body) {
             self.panic_player.busy(false);
+        }
+    }
+
+    /// F1.2: вычеркнуть тело из списка детей с фиксапом курсора — `sub_596870`'s own
+    /// bookkeeping, общий для [`Self::forget_body`] и reep'а [`Self::service`].
+    fn forget_from_order(&mut self, body: usize) {
+        if let Some(index) = self.order.iter().position(|&child| child == body) {
+            self.order.remove(index);
+            if index < self.cursor {
+                self.cursor -= 1;
+            }
+            // index == cursor: курсор остаётся НА индексе — после удаления он указывает на
+            // следующего ребёнка, как у движка.
         }
     }
 
@@ -1217,15 +1313,37 @@ impl AiSide {
         self.nodes.keys().copied().collect()
     }
 
+    /// F1.2: порядок детей дерева — [`Self::order`] как он есть. Порядок ВСТАВКИ (первого
+    /// появления), не порядок номеров; шов для красной пробы
+    /// `the_child_list_order_is_insertion_order_not_body_number`.
+    #[must_use]
+    pub fn child_order(&self) -> &[usize] {
+        &self.order
+    }
+
+    /// F1.2: курсор — индекс текущего ребёнка в [`Self::child_order`]; `== len` — ход доигран.
+    #[must_use]
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// F2.2 (G4): накопленный вес завершённых детей — `this+12`, числитель полосы прогресса
+    /// вместе с долей курсорного ребёнка.
+    #[must_use]
+    pub fn completed_weight(&self) -> f32 {
+        self.completed_weight
+    }
+
     /// M8.3: the bodies still holding the turn, with the state each is parked in -- what the frame
     /// budget's "this is a bug" line needs in order to name names.
+    ///
+    /// F1.2: «кто держит ход» — курсорная истина (`order[cursor..]`), не фильтр по `spent`:
+    /// истина у движка одна — курсор; `spent` — производный кэш.
     #[must_use]
     pub fn still_holding(&self) -> Vec<(usize, Option<NodeState>)> {
-        self.nodes
-            .keys()
-            .copied()
-            .filter(|body| !self.spent.contains(body))
-            .map(|body| (body, self.nodes.get(&body).map(|node| node.state())))
+        self.order[self.cursor.min(self.order.len())..]
+            .iter()
+            .map(|body| (*body, self.nodes.get(body).map(|node| node.state())))
             .collect()
     }
 
@@ -1238,9 +1356,17 @@ impl AiSide {
     ///
     /// The NODES are kept. A leaf's state is what the body remembers between turns -- in the
     /// original it is a field of a tree that outlives the turn, not something rebuilt per turn.
+    ///
+    /// F1.2: курсор — на начало списка детей, накопитель веса — в ноль (`this+2 = 0`,
+    /// `this+12 = 0`). ⚠️ Механизм сброса курсора у движка НЕ найден (вероятно, observer
+    /// `{side, 0}` — событие «ход стороны начался», на которое подписан корень); порт
+    /// сбрасывает его здесь, в [`SidePlayer::begin_turn`] — записано в
+    /// `oracle/KNOWN_DIVERGENCES.md`.
     pub fn begin_turn(&mut self) {
         self.spent.clear();
         self.frames = 0;
+        self.cursor = 0;
+        self.completed_weight = 0.0;
         // The engine's phase field is `1` at the top of a turn, which is what re-opens the
         // choose-a-firing-cell block -- see `AiSide::repositioned`.
         self.repositioned.clear();
@@ -1258,13 +1384,18 @@ impl AiSide {
         self.indifferent_gated.clear();
     }
 
-    /// One frame of this side -- see the module doc for the shape.
+    /// One frame of this side -- `CompoundNode::slot2` (`sub_596870`), the port's own reading.
+    ///
+    /// F1.2 (G2): ровно ОДИН ребёнок — курсорное тело `order[cursor]` — получает полный кадр
+    /// («v7 = ТОЛЬКО курсорный ребёнок: slot2(child, done)»); остальные обслуживаются
+    /// ([`Self::service`], `sub_5969D0`). Курсор == хвост — ход стороны доигран. Ребёнок,
+    /// сообщивший «отходил», приносит свой вес (`slot4` = 1.0) в накопитель, курсор сдвигается.
     pub fn tick(&mut self, world: &mut dyn AiWorld) -> SideTick {
         let bodies = world.side_bodies(self.side);
         if bodies.is_empty() {
             return SideTick {
                 done: true,
-                fraction: 0.0,
+                fraction: self.completed_weight,
                 acted: None,
                 exhausted: false,
                 holding: 0,
@@ -1272,50 +1403,63 @@ impl AiSide {
             };
         }
         let spent_before = self.spent.len();
+        let weight_before = self.completed_weight;
         let in_combat = world.in_combat();
 
-        // Bodies that left the side between frames (killed, removed) must not hold the turn.
-        self.spent.retain(|body| bodies.contains(body));
+        // F1.3 (G1): `sub_5969D0()` — обслуживание ВСЕГДА, даже когда ход доигран: reep
+        // остановленных детей с фиксапом курсора, доставка прерываний ходьбы (ретейк),
+        // tick(NULL) некурсорных.
+        self.service(world, &bodies);
 
-        // ...and their NODES are switched off rather than left to be woken by a later frame --
-        // `sub_5A4B90`, vtable slot 8 of both classes, which writes state `6`
-        // (`super::ai_node::State::Stopped`). Nothing inside either machine writes that value, so
-        // this is the port's answer to "who calls slot 8", and it is a decision, not a reading:
-        // `docs/audit/recon-assault-node-round2.md` §3 leaves the engine's own call site UNRESOLVED
-        // and names death/removal as its own leading candidate. `side_bodies` already excludes the
-        // dead, so leaving the list IS "this body is out of the fight".
-        for (&body, node) in &mut self.nodes {
-            if !bodies.contains(&body) {
-                node.stop();
+        // F1.3: догоняющее завершение. Ходьба очередью отмечает тело «отходившим» РАНЬШЕ,
+        // чем играет его активность (M7.7: одна нога = ход); движок в такой момент держит
+        // ходящего ребёнка КУРСОРНЫМ, пока его слот `+0x10` занят (пре-гейт BUSY). Порт
+        // повторяет это наблюдаемое: курсор стоит на сыгравшем теле, пока его активность
+        // играет, — и завершает ребёнка тем же кадром, как только слот свободен.
+        while let Some(&body) = self.order.get(self.cursor) {
+            if !self.spent.contains(&body) || world.activity_owner() == Some(body) {
+                break;
             }
+            self.completed_weight += 1.0;
+            self.cursor += 1;
         }
 
-        let mut fraction_total = 0.0_f32;
         let mut census = Census::default();
-        // The first body that has not played out is the one whose action this frame performs.
-        let mut actor: Option<(usize, NodeState, Sensed, bool)> = None;
-        // M8.1: an activity playing IS progress. Before this, a frame in which an AI body was
-        // simply walking counted as a frame without progress, and once a hidden move stopped being
-        // fast-forwarded (`GameScene::start_ai_move`) a normal-length walk tripped
-        // `MAX_FRAMES_PER_TURN` and cut the side's turn short mid-step.
+        // M8.1: an activity playing IS progress (see the constants' own docs). F1.2: как и у
+        // движка, кадр держит только активность КУРСОРНОГО ребёнка — чужие ходьбы его не
+        // замораживают, но и его собственная ждёт в том числе в этом флаге.
         let mut any_action_playing = false;
 
         let mut sit_report: Option<usize> = None;
-        for &body in &bodies {
+        // F1.2: актор кадра — ТОЛЬКО курсорное тело (`sub_596870` не спрашивает никого,
+        // кроме курсорного ребёнка). Условия `actor.is_none() && !sensed.previous_action_busy`
+        // ниже сохранены как есть: для одного тела они отвечают то же, а busy-гейт теперь
+        // пер-тельный (G3, F1.1).
+        let mut actor: Option<(usize, NodeState, Sensed, bool)> = None;
+        // F1.2: курсорный ребёнок. Ниже — прежний цикл `1304-1928`, исполняемый ровно один
+        // раз, для него; записан одноитерационным циклом, чтобы `continue` ветвей сохранили
+        // прежний смысл.
+        let Some(&cursor_body) = self.order.get(self.cursor) else {
+            // Курсор == хвост: дети доиграли (возможно, прямо в каскаде выше).
+            return SideTick {
+                done: true,
+                fraction: self.fraction_of(),
+                acted: None,
+                exhausted: false,
+                holding: 0,
+                census: Census::default(),
+            };
+        };
+        for &body in std::iter::once(&cursor_body) {
             // ⭐ KDR-113: the sighting that stopped this body's walk (`sub_5C0F20`'s code 5)
-            // arrives HERE, before the played-out check -- the engine's walk interrupt does not ask
-            // whether the body had finished its turn, it retakes the turn. A body the patrol leg
-            // already marked played out goes back to thinking, exactly as `thinkPatrol`'s
-            // "я увидел врага!" branch retakes the engine's patrol; the CODE itself is delivered
-            // to the node at its next Attack-state tick, where the handlers clear `*(this+9)`.
-            if world.take_walk_interrupt(body).is_some() {
-                self.spent.remove(&body);
-                self.new_enemy_interrupts.insert(body);
-            }
+            // is delivered in `service` for EVERY body now -- the engine's walk interrupt does
+            // not ask whether the body had finished its turn, it retakes the turn. The CODE
+            // itself is delivered to the node at its next Attack-state tick, where the handlers
+            // clear `*(this+9)`.
             if self.spent.contains(&body) {
-                // A body that has played out weighs a full `1.0` -- it contributed its share of the
-                // progress bar when it finished.
-                fraction_total += 1.0;
+                // Курсорное тело сыграло, но его активность ещё играет — кадр ждёт её
+                // (см. каскад выше); нового решения эта ветка не принимает.
+                any_action_playing = true;
                 continue;
             }
             // KDR-131: `mut` because the ignore-list re-focus below may move the node's target
@@ -1334,7 +1478,6 @@ impl AiSide {
                 .is_some_and(|node| node.is_stopped(sensed.previous_action_busy))
             {
                 self.spent.insert(body);
-                fraction_total += 1.0;
                 continue;
             }
             census.asked += 1;
@@ -1366,7 +1509,6 @@ impl AiSide {
             {
                 // Shock: the rest of the turn is lost where it stands.
                 self.spent.insert(body);
-                fraction_total += 1.0;
                 if actor.is_none() {
                     actor = Some((body, NodeState::Fixed(State::Base), sensed, false));
                 }
@@ -1394,7 +1536,6 @@ impl AiSide {
                 // of two classes disagreeing.
                 if !in_combat {
                     self.spent.insert(body);
-                    fraction_total += 1.0;
                     continue;
                 }
                 match civilian {
@@ -1408,7 +1549,6 @@ impl AiSide {
                     CivilianBehaviour::Indifferent => {
                         let fresh = self.indifferent_gated.insert(body);
                         let holds = self.panic_gate(body, fresh, world);
-                        fraction_total += 1.0;
                         if !holds {
                             self.spent.insert(body);
                         }
@@ -1419,7 +1559,6 @@ impl AiSide {
                     // часов idle-клипа. Именно этим два класса `Still` и различаются.
                     CivilianBehaviour::Still => {
                         self.spent.insert(body);
-                        fraction_total += 1.0;
                         continue;
                     }
                     // M12 (P1-12): a real `CivilianNode`. The machine itself runs in `act`,
@@ -1442,7 +1581,6 @@ impl AiSide {
                                 node.on_hit(&mut bound, Some(hit));
                             }
                         }
-                        fraction_total += 1.0;
                         if sensed.can_act {
                             if actor.is_none() && !sensed.previous_action_busy {
                                 actor = Some((
@@ -1476,7 +1614,6 @@ impl AiSide {
                                 node.on_event(super::ai_bot::EVENT_OUT_OF_POINTS);
                             }
                         }
-                        fraction_total += 1.0;
                         if actor.is_none() && !sensed.previous_action_busy {
                             let state = self
                                 .nodes
@@ -1491,7 +1628,6 @@ impl AiSide {
                     // declared played out by the caller, which is this port's own answer and is
                     // recorded in `oracle/KNOWN_DIVERGENCES.md`.
                     CivilianBehaviour::Bus => {
-                        fraction_total += 1.0;
                         if sensed.can_act {
                             if actor.is_none() && !sensed.previous_action_busy {
                                 let state = self
@@ -1511,7 +1647,6 @@ impl AiSide {
                     // walks, and a body with an empty budget still forces its own panic byte and
                     // still burns its turn on the reaction.
                     CivilianBehaviour::Alarmist => {
-                        fraction_total += 1.0;
                         if actor.is_none() && !sensed.previous_action_busy {
                             actor = Some((body, NodeState::Alarmist, sensed, false));
                         }
@@ -1880,7 +2015,6 @@ impl AiSide {
                 .nodes
                 .get(&body)
                 .map_or(NodeState::Fixed(State::Base), |node| node.state());
-            fraction_total += ticked.fraction;
             if ticked.turn_spent {
                 // M7.7: `thinkPatrol` is state 0 of `PatrolEnemyNode` the way `thinkBase` is state
                 // 0 of `FixedEnemyNode` -- a patrolling body with nothing to attack does not stand
@@ -1935,11 +2069,35 @@ impl AiSide {
             })
         };
 
+        // F1.2: завершение курсорного ребёнка — порт-версия `sub_596870`'s
+        // `if (*done == 1) { this+12 += child->slot4(); курсор = следующий; }`. «Отходил» =
+        // тело в `spent` — и ветви тика, и `act` (ходьба-очередь, отказ мира и т.д.).
+        // Активность самого ребёнка, ещё играющая, завершение держит (см. каскад в начале
+        // кадра): у движка ходящий ребёнок и остаётся курсорным, пока его слот занят.
+        if let Some(&body) = self.order.get(self.cursor) {
+            if self.spent.contains(&body) && world.activity_owner() != Some(body) {
+                self.completed_weight += 1.0;
+                self.cursor += 1;
+            }
+        }
+
+        // F2.2: кадр, ждущий активность курсорного ребёнка (сыгравшего, но ещё играющего),
+        // — тоже прогресс: активность ВИДИМА.
+        if !any_action_playing {
+            if let Some(&body) = self.order.get(self.cursor) {
+                any_action_playing =
+                    self.spent.contains(&body) && world.activity_owner() == Some(body);
+            }
+        }
+
         // The safety net counts frames WITHOUT PROGRESS, not frames: a side of twenty patrolling
         // bodies legitimately takes a walk's worth of frames each, and a wall-clock budget would
         // cut the turn short mid-patrol. Progress is anything moving: a body playing out, or an
         // action being performed.
-        if self.spent.len() != spent_before || acted.is_some() {
+        if self.spent.len() != spent_before
+            || self.completed_weight != weight_before
+            || acted.is_some()
+        {
             self.frames = 0;
         } else {
             self.frames += 1;
@@ -1952,13 +2110,113 @@ impl AiSide {
             MAX_FRAMES_PER_TURN
         };
         let exhausted = self.frames >= budget;
+        // F1.2: ход доигран, когда курсор == хвост (`sub_596870`'s `*done = 1`).
+        let done = self.cursor >= self.order.len() || exhausted;
         SideTick {
-            done: self.spent.len() == bodies.len() || exhausted,
-            fraction: fraction_total / bodies.len() as f32,
+            done,
+            // F2.2: числитель — накопитель веса + доля курсорного ребёнка; знаменатель —
+            // число детей (reep уменьшает знаменатель — «остановленный ребёнок исчезает
+            // из slot4»). Детали — на [`Self::fraction_of`].
+            fraction: self.fraction_of(),
             acted,
             exhausted,
-            holding: bodies.len().saturating_sub(self.spent.len()),
+            holding: self.order.len().saturating_sub(self.cursor),
             census,
+        }
+    }
+
+    /// F2.2 (G4): `sub_557040`'s quotient — `this+12` (накопитель завершённых детей) плюс доля
+    /// курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля
+    /// бинарная; курсорное тело, уже отмеченное «отходившим», весит полный 1.0, даже если его
+    /// завершение ещё держит играющая активность. Знаменатель — [`Self::order`].len(): reep
+    /// вычёркивает ребёнка и из знаменателя («остановленный ребёнок исчезает из slot4»).
+    /// ⚠️ При будущем `SubteamNode` знаменатель = СУММА весов детей (`sub_596930`), не их
+    /// число — слот под это готов.
+    fn fraction_of(&self) -> f32 {
+        if self.order.is_empty() {
+            return 0.0;
+        }
+        let child = match self.order.get(self.cursor) {
+            Some(&body) if self.spent.contains(&body) => 1.0,
+            _ => 0.0,
+        };
+        (self.completed_weight + child) / self.order.len() as f32
+    }
+
+    /// F1.3 (G1): `sub_5969D0` — обслуживание детей, выполняемое КАЖДЫЙ кадр, даже когда
+    /// ход уже доигран. Две половины тела:
+    ///
+    /// * **reep** — ребёнок, отвечающий слотом 7 «остановлен и ничего не играет»
+    ///   ([`Node::is_stopped`]), снимается с дерева: из [`Self::nodes`] и из [`Self::order`],
+    ///   с фиксапом курсора (индекс < курсора — курсор влево; == курсора — курсор остаётся на
+    ///   индексе, теперь указывая на следующего). Тела, покинувшие сторону (`side_bodies`
+    ///   их больше не называет), снимаются целиком — прежняя пара «`spent.retain` +
+    ///   `node.stop()`» заменена этим; их активность играть уже не может, владелец мёртв.
+    ///   ⚠️ Прежняя остановка «на месте» (state 6 с сохранением узла) ушла: reep движка
+    ///   удаляет ребёнка, а узел привязан к сущности, которой больше нет — новый жилец
+    ///   номера получает свежий лист (тот же ответ, что [`Self::forget_body`]).
+    /// * **доставка прерываний ходьбы** — ⭐ KDR-113, для КАЖДОГО тела (прежде — в цикле
+    ///   тика, до проверки «отходил»): sighting снимает «отходил» и возвращает ход; курсор,
+    ///   уже прошедший тело, возвращается к нему — у движка ходящее тело и не перестаёт
+    ///   быть курсорным.
+    /// * **tick(NULL)** — каждый ребёнок, кроме курсорного, получает
+    ///   [`Node::tick_null`] (`sub_5B8750(this, NULL)`): сброс фазы диспетчера без запуска
+    ///   автомата.
+    fn service(&mut self, world: &mut dyn AiWorld, bodies: &[usize]) {
+        // Список детей пополняется первым появлением тела в `side_bodies` — порядок
+        // ВСТАВКИ (≙ спавна), не порядок номеров.
+        for &body in bodies {
+            if !self.order.contains(&body) {
+                self.order.push(body);
+            }
+        }
+        // reep: покинувшие сторону — целиком; остановленные и без активности — тоже
+        // (слот 7 = «остановлен и ничего не играет»).
+        let mut reap: Vec<usize> = self
+            .nodes
+            .iter()
+            .filter(|(&body, node)| !bodies.contains(&body) || node.is_stopped(false))
+            .map(|(&body, _)| body)
+            .collect();
+        for &body in &self.order {
+            if !bodies.contains(&body) && !reap.contains(&body) && !self.nodes.contains_key(&body) {
+                // Тело без узла (ещё не тикалось), покинувшее сторону, — просто из списка.
+                reap.push(body);
+            }
+        }
+        for body in reap {
+            self.nodes.remove(&body);
+            self.spent.remove(&body);
+            self.repositioned.remove(&body);
+            self.new_enemy_interrupts.remove(&body);
+            self.forget_from_order(body);
+            if self.panic_player.assigned() == Some(body) {
+                self.panic_player.busy(false);
+            }
+        }
+        // Доставка прерываний ходьбы: ретейк снимает «отходил» и возвращает курсор.
+        for &body in bodies {
+            if world.take_walk_interrupt(body).is_some() {
+                self.spent.remove(&body);
+                self.new_enemy_interrupts.insert(body);
+                if let Some(index) = self.order.iter().position(|&child| child == body) {
+                    if index < self.cursor {
+                        // Ход вернули телу, курсор уже ушедшему дальше, — как у движка,
+                        // где ходящее тело не перестаёт быть курсорным. Сознательное
+                        // исключение из «курсор не откатывается»: откат — не регулярный
+                        // выбор, а движковый ретейк (код 5).
+                        self.cursor = index;
+                    }
+                }
+            }
+        }
+        // tick(NULL) некурсорных — сброс фазы диспетчера (`sub_5B8750(this, NULL)`).
+        for (index, &body) in self.order.iter().enumerate() {
+            if index != self.cursor {
+                if let Some(node) = self.nodes.get_mut(&body) {
+                    node.tick_null();
+                }
+            }
         }
     }
 
@@ -3385,6 +3643,15 @@ mod tests {
         sat_down: Vec<usize>,
         /// KDR-131 хвост (B6): every `stance_by_health` call.
         health_stanced: Vec<usize>,
+        /// F1.1/F1.3 (G3): whose body's activity is playing right now — шов
+        /// [`AiWorld::activity_owner`]. `None` по умолчанию: фейк без активностей не
+        /// держит ход никогда. Тесты ставят `Some(body)`, чтобы сдержать курсор на
+        /// ходящем ребёнке или проверить пер-тельность busy.
+        activity_owner: Option<usize>,
+        /// F1.2: every `sense` question, in order — проба «курсор не откатывается за
+        /// сыгравших детей»: тело позади курсора не спрашивается вовсе. `RefCell`, потому
+        /// что шов `sense(&self)`.
+        sense_asked: std::cell::RefCell<Vec<usize>>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -3471,7 +3738,11 @@ mod tests {
             self.bodies.clone()
         }
         fn sense(&self, body: usize) -> Sensed {
+            self.sense_asked.borrow_mut().push(body);
             self.sensed.get(&body).copied().unwrap_or_default()
+        }
+        fn activity_owner(&self) -> Option<usize> {
+            self.activity_owner
         }
         fn visible_targets(&mut self, _body: usize) -> Vec<usize> {
             self.visible.clone()
@@ -3761,19 +4032,33 @@ mod tests {
         }
     }
 
-    /// Out of combat a side plays out in ONE frame and does nothing at all -- the combat gate of
+    /// Out of combat a side plays out without acting at all -- the combat gate of
     /// `sub_59CCE0`, which is what a computer side did before any tree existed.
+    ///
+    /// KDR-131 волна F1.2: «один кадр» стало «по кадру на ребёнка»: полный кадр получает
+    /// только курсорный ребёнок (`sub_596870`), и каждый из трёх сдаёт ход своим тиком.
     #[test]
     fn out_of_combat_a_side_plays_out_in_one_frame_without_acting() {
         let mut world = FakeWorld::armed_and_aimed(&[1, 2, 3], 9);
         world.in_combat = false;
         let mut side = AiSide::new(2);
+        for frame in 1..4 {
+            let tick = side.tick(&mut world);
+            assert_eq!(
+                tick.acted, None,
+                "frame {frame}: nothing may be fired out of combat"
+            );
+            assert_eq!(
+                tick.fraction,
+                frame as f32 / 3.0,
+                "frame {frame}: one more child has landed its weight"
+            );
+        }
         let tick = side.tick(&mut world);
-        assert!(tick.done);
+        assert!(tick.done, "три ребёнка — три кадра, ход доигран");
         assert_eq!(tick.fraction, 1.0);
-        assert_eq!(tick.acted, None);
-        assert!(world.fired.is_empty(), "nothing may be fired out of combat");
         assert_eq!(side.spent_count(), 3);
+        assert!(world.fired.is_empty(), "nothing may be fired out of combat");
     }
 
     /// A side with no bodies is done immediately, and its fraction is zero rather than a division
@@ -3792,6 +4077,11 @@ mod tests {
     }
 
     /// In combat exactly ONE body acts per frame, and the bodies take their turns in order.
+    ///
+    /// KDR-131 волна F1.2: «кто действует» решает КУРСОР (`sub_596870`), а не «первое
+    /// несыгравшее тело»: кадр отдаётся `order[cursor]`, и следующий ребёнок получает кадр
+    /// только после того, как курсорный сообщил «отходил». Поэтому кадр, на котором тело 4
+    /// доигрывает (кончились очки), кадра телу 7 уже не приносит — оно играет следующим.
     #[test]
     fn one_body_acts_per_frame_and_they_go_in_order() {
         let mut world = FakeWorld::armed_and_aimed(&[4, 7], 9);
@@ -3801,20 +4091,34 @@ mod tests {
         assert_eq!(first.acted, Some(Act::Fire { body: 4, target: 9 }));
         assert_eq!(world.fired, vec![(4, 9)]);
         assert!(!first.done, "a body with MP left holds the turn");
+        assert_eq!(side.cursor(), 0, "body 4 is still the cursor child");
 
-        // Body 4 runs out of move points; body 7 gets the frame.
+        // Body 4 runs out of move points: ITS frame plays it out, and the cursor moves on.
         world.sensed.entry(4).and_modify(|s| s.can_act = false);
         let second = side.tick(&mut world);
-        assert_eq!(second.acted, Some(Act::Fire { body: 7, target: 9 }));
-        assert_eq!(world.fired, vec![(4, 9), (7, 9)]);
+        assert_eq!(
+            world.fired,
+            vec![(4, 9)],
+            "the played-out frame fires nothing and nobody else's"
+        );
         assert!(!second.done);
+        assert_eq!(side.cursor(), 1, "the cursor passed body 4");
+        assert_eq!(side.completed_weight(), 1.0, "slot4 = 1.0 landed");
 
-        // Both out of points: the side plays out and nothing else is fired.
-        world.sensed.entry(7).and_modify(|s| s.can_act = false);
+        // Body 7's frame.
         let third = side.tick(&mut world);
-        assert!(third.done);
-        assert_eq!(third.acted, None);
+        assert_eq!(third.acted, Some(Act::Fire { body: 7, target: 9 }));
+        assert_eq!(world.fired, vec![(4, 9), (7, 9)]);
+        assert!(!third.done);
+
+        // Both out of points: body 7's played-out frame finishes the side.
+        world.sensed.entry(7).and_modify(|s| s.can_act = false);
+        let fourth = side.tick(&mut world);
+        assert!(fourth.done);
+        assert_eq!(fourth.acted, None);
         assert_eq!(world.fired.len(), 2, "a played-out side fires nothing");
+        assert_eq!(side.cursor(), 2, "cursor == хвост");
+        assert_eq!(side.still_holding(), vec![]);
     }
 
     /// M8.5: a body with nothing to attack sweeps -- three `RotateActivity` legs -- and THEN its
@@ -4905,6 +5209,10 @@ mod tests {
 
     /// While a body is walking, nothing acts: the node is still ticked but the machine is not
     /// entered (`previous_action_busy`), so the frame passes without a shot.
+    ///
+    /// KDR-131 волна F1.1 (G3): busy — пер-тельный вопрос (`sub_5B8750` читает слот `+0x10`
+    /// КОНКРЕТНОГО узла; у настоящего мира — [`AiWorld::activity_owner`] `== Some(body)`),
+    /// не свойство мира. Здесь заняты оба ребёнка, поэтому кадр пуст.
     #[test]
     fn a_busy_body_blocks_the_frame_without_acting() {
         let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -4920,6 +5228,192 @@ mod tests {
         assert!(!tick.done);
         assert!(world.fired.is_empty());
         assert!(world.approached.is_empty());
+    }
+
+    /// KDR-131 волна F1.1 (G3): ходьба ОДНОГО тела не замораживает решения другого.
+    /// Тело 1 сыграло, его ходьба ещё играет (`activity_owner == Some(1)`); курсор стоит
+    /// на теле 2, чей собственный слот пуст, — машина тела 2 вводится и тело действует.
+    /// Прежний глобальный ответ (`activity_in_flight()`) морозил узел тела 2 из-за ходьбы
+    /// тела 1; сценическая половина шва закреплена тестом `GameScene`'а на `activity_owner`.
+    #[test]
+    fn a_walking_body_does_not_freeze_other_nodes() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        let mut side = AiSide::new(2);
+        // Тело 1 доигрывает; его активность (дописанная нога) ещё играет.
+        side.tick(&mut world);
+        world.activity_owner = Some(1);
+        world
+            .sensed
+            .entry(2)
+            .and_modify(|s| s.previous_action_busy = false);
+        let tick = side.tick(&mut world);
+        assert_eq!(
+            tick.acted,
+            Some(Act::Fire { body: 2, target: 9 }),
+            "чужая ходьба не держит кадр курсорного ребёнка"
+        );
+        assert_eq!(world.fired, vec![(2, 9)]);
+    }
+
+    /// KDR-131 волна F1.2 (G2): курсор не откатывается за сыгравших детей. Тело 1 сыграло;
+    /// кадр курсорного тела 2 держит ЕГО собственная активность — тело 1 при этом не
+    /// спрашивается вовсе (sense не зовётся: оно позади курсора), и решение остаётся за
+    /// курсорным ребёнком, сколько бы кадров ни прошло.
+    #[test]
+    fn the_cursor_does_not_fall_back_behind_done_children() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        world
+            .sensed
+            .entry(2)
+            .and_modify(|s| s.previous_action_busy = true);
+        let mut side = AiSide::new(2);
+        side.tick(&mut world); // тело 1 доиграло, курсор -> тело 2
+        assert_eq!(side.cursor(), 1);
+        let asked_after_first = world.sense_asked.borrow().len();
+
+        // Кадры ожидания тела 2: никто не действует, тело 1 не спрашивается.
+        for _ in 0..3 {
+            let tick = side.tick(&mut world);
+            assert_eq!(tick.acted, None);
+            assert!(!tick.done);
+            assert_eq!(side.cursor(), 1, "курсор стоит на несыгравшем ребёнке");
+        }
+        assert_eq!(
+            world.fired,
+            vec![],
+            "тело 1 не переигрывает: оно позади курсора"
+        );
+        assert_eq!(
+            world.sense_asked.borrow().len() - asked_after_first,
+            3,
+            "спрашивается только курсорное тело, один раз за кадр"
+        );
+        assert!(
+            world.sense_asked.borrow()[asked_after_first..]
+                .iter()
+                .all(|&b| b == 2),
+            "и это тело 2, не сыгравшее тело 1"
+        );
+    }
+
+    /// KDR-131 волна F1.2 (G2): порядок детей — порядок ВСТАВКИ (первое появление в
+    /// `side_bodies`, ≙ спавн), не порядок номеров. У движка список строит конструктор;
+    /// переиспользованный номер встаёт как новый ребёнок, и «сортировка по номерам» дала бы
+    /// другой порядок решений. Красная проба: тела приходят `[5, 2]`, и первым играет 5.
+    #[test]
+    fn the_child_list_order_is_insertion_order_not_body_number() {
+        let mut world = FakeWorld::armed_and_aimed(&[5, 2], 9);
+        world.sensed.entry(5).and_modify(|s| s.can_act = false);
+        let mut side = AiSide::new(2);
+
+        assert_eq!(side.child_order(), &[], "до первого кадра список пуст");
+        let first = side.tick(&mut world);
+        assert_eq!(
+            side.child_order(),
+            &[5, 2],
+            "порядок вставки, не сортировка номеров"
+        );
+        assert_eq!(
+            first.acted, None,
+            "тело 5 кадром своего «отходил»; тело 2 — следующий ребёнок"
+        );
+        let second = side.tick(&mut world);
+        assert_eq!(
+            second.acted,
+            Some(Act::Fire { body: 2, target: 9 }),
+            "первое действие стороны принадлежит телу 2, вставшему вторым"
+        );
+    }
+
+    /// KDR-131 волна F1.2/F1.3: нога, закортавшая ходьбу, держит курсор на ребёнке, ПОКА
+    /// играет его активность, — как у движка, где ходящий ребёнок и остаётся курсорным
+    /// (пре-гейт `sub_5B8750` видит его занятый слот `+0x10`). Когда активность доиграла,
+    /// тот же ребёнок завершается БЕЗ нового решения, и курсор уходит дальше.
+    #[test]
+    fn a_queued_walk_holds_the_cursor_until_the_activity_ends() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.patrols = true;
+        });
+        world.next_draw = 42;
+        // Активность тела 1 начинает играть в момент, когда нога закортавана ходьбу, —
+        // завершение ребёнка держится, пока она играет.
+        world.activity_owner = Some(1);
+        let mut side = AiSide::new(2);
+
+        // Кадр ноги: ходьба закортавана, но курсор ребёнка не отпустил.
+        let leg = side.tick(&mut world);
+        assert_eq!(leg.acted, Some(Act::Patrol { body: 1 }));
+        assert!(!leg.done, "ходьба тела 1 держит ход");
+        assert_eq!(side.cursor(), 0, "курсор стоит на ходящем ребёнке");
+
+        // Кадры ожидания: ребёнок сыграл, но его активность играет — решение не повторяется.
+        for _ in 0..2 {
+            let waiting = side.tick(&mut world);
+            assert!(!waiting.done);
+            assert_eq!(side.cursor(), 0);
+            assert_eq!(waiting.acted, None, "ходьба не переигрывается");
+        }
+        assert_eq!(world.draws.len(), 1);
+
+        // Ходьба доиграла: тот же кадр завершает ребёнка и отдаёт следующий — телу 2.
+        world.activity_owner = None;
+        let resumed = side.tick(&mut world);
+        assert_eq!(side.cursor(), 1, "тело 1 завершено тем же кадром");
+        assert_eq!(side.completed_weight(), 1.0);
+        assert_eq!(world.draws.len(), 1, "завершение без нового решения тела 1");
+        assert_eq!(
+            resumed.acted,
+            Some(Act::Fire { body: 2, target: 9 }),
+            "тело 2 получило свой кадр"
+        );
+        assert_eq!(world.walked_to, vec![(1, 42)]);
+    }
+
+    /// KDR-131 волна F1.3 (G1): reep с фиксапом курсора. Индекс снимаемого ребёнка МЕНЬШЕ
+    /// курсора — курсор сдвигается влево, и следующий кадр достаётся следующему живому
+    /// ребёнку, а не перескакивает через него.
+    #[test]
+    fn a_stopped_node_is_reaped_with_cursor_fixup() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2, 3], 9);
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        let mut side = AiSide::new(2);
+        side.tick(&mut world); // тело 1 доиграло, курсор = 1 (тело 2)
+        assert_eq!(side.cursor(), 1);
+
+        // Тело 1 (ПОЗАДИ курсора) умирает: reep вычёркивает его, курсор 1 -> 0.
+        world.bodies = vec![2, 3];
+        let tick = side.tick(&mut world);
+        assert_eq!(side.child_order(), &[2, 3], "ребёнок снят и со списка");
+        assert_eq!(side.cursor(), 0, "фиксап: индекс был меньше курсора");
+        assert_eq!(
+            tick.acted,
+            Some(Act::Fire { body: 2, target: 9 }),
+            "кадр достался телу 2, а не пропущен"
+        );
+
+        // Тело 2 доигрывает; курсор встаёт на тело 3 (индекс 1).
+        world.sensed.entry(2).and_modify(|s| s.can_act = false);
+        let middle = side.tick(&mut world);
+        assert_eq!(middle.acted, None);
+        assert_eq!(side.cursor(), 1);
+
+        // Тело 3 (индекс == курсора) умирает: курсор ОСТАЁТСЯ на индексе — теперь это
+        // хвост списка, ход доигран.
+        world.bodies = vec![2];
+        let last = side.tick(&mut world);
+        assert_eq!(side.child_order(), &[2], "тело 3 снято");
+        assert!(
+            last.done,
+            "== курсора: курсор указывает на следующего, то есть на хвост"
+        );
+        // F2.2: знаменатель сжался (1 ребёнок); числитель — накопитель, который уже
+        // собрал вес ДОИГРАВШИХ детей и не уменьшается при reep'е — как `this+12`
+        // у движка (sub_5969D0 ничего из него не вычитает). 2.0 == вес обоих доигравших.
+        assert_eq!(last.fraction, 2.0);
     }
 
     /// A body with no target at all sees its leaf ask for a retry, which reports the turn played
@@ -5666,6 +6160,11 @@ mod tests {
         });
         world.bodies = vec![1, 2];
         let mut side = AiSide::new(2);
+        // F1.2: полный кадр получает только курсорный ребёнок. Тело 1 доигрывает своим
+        // кадром, тело 2 получает следующий.
+        side.tick(&mut world);
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        side.tick(&mut world);
         side.tick(&mut world);
 
         assert!(side.assault_state_of(1).is_some());
@@ -5678,54 +6177,56 @@ mod tests {
         );
     }
 
-    /// Vtable slot 8 (`sub_5A4B90`) has a caller here: a body that leaves the side -- killed or
-    /// removed -- has its node switched off, and slot 7 (`sub_59CE60`) is then what keeps the side
-    /// from holding its turn open for it.
-    ///
-    /// The engine's own call site for slot 8 is UNRESOLVED (`recon-assault-node-round2.md` §3); this
-    /// is the port's choice of one, and it is written down as such.
+    /// Vtable slot 8 (`sub_5A4B90`) and reep (`sub_5969D0`), волна F1.3: тело, покинувшее
+    /// сторону (убито, удалено), снимается с ДЕРЕВА ЦЕЛИКОМ — из узлов и из списка детей,
+    /// с фиксапом курсора. Прежняя остановка «на месте» (state 6 с сохранением узла) —
+    /// порт-решение времён «все дети тикаются», reep движка удаляет ребёнка; узел привязан
+    /// к сущности, которой больше нет, поэтому вернувшийся НОМЕР получает свежий лист —
+    /// тот же ответ, что у [`Self::forget_body`] (⭐ R4a2b). Юнит-семантика слотов 8/7
+    /// ([`Node::stop`]/[`Node::is_stopped`]) остаётся в тестах `ai_node`.
     #[test]
-    fn a_body_that_leaves_the_side_has_its_node_switched_off() {
+    fn a_body_that_leaves_the_side_is_reaped_from_the_tree() {
         let mut world = assault_world(&[1], 9);
         world.bodies = vec![1, 2];
         world.sensed.insert(
             2,
             Sensed {
-                can_act: true,
+                can_act: false,
                 has_usable_weapon: true,
                 assault: true,
                 ..Default::default()
             },
         );
         let mut side = AiSide::new(2);
+        // Тело 1 доигрывает своим кадром; тело 2 строит узел и доигрывает своим.
+        side.tick(&mut world);
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        side.tick(&mut world);
         side.tick(&mut world);
         assert!(side.assault_state_of(2).is_some(), "body 2 has a node");
-        assert_ne!(side.assault_state_of(2), Some(AssaultState::Stopped));
+        assert_eq!(side.child_order(), &[1, 2]);
 
-        // Body 2 dies: `side_bodies` stops listing it.
+        // Body 2 dies: `side_bodies` stops listing it; the next frame's service pass reaps
+        // it -- узла нет и в списке детей нет, ход сторона не держит.
         world.bodies = vec![1];
         side.begin_turn();
-        side.tick(&mut world);
-        assert_eq!(
-            side.assault_state_of(2),
-            Some(AssaultState::Stopped),
-            "state = 6 -- the node is switched off, not left mid-thought"
-        );
-        assert!(
-            side.node_of(2).is_some_and(|node| node.is_stopped(false)),
-            "and slot 7 says so"
-        );
+        let tick = side.tick(&mut world);
+        assert!(side.node_of(2).is_none(), "reep: узла больше нет");
+        assert_eq!(side.child_order(), &[1], "вычеркнут и из списка детей");
+        assert!(tick.done, "остановленное/снятое тело не держит ход");
 
-        // ...and if the body ever comes back into the list, the stopped node is finished rather
-        // than resuming: it contributes its share of the bar and never acts.
+        // ...и вернувшийся НОМЕР — новое тело со свежим листом: ничего из прежней мысли.
         world.bodies = vec![1, 2];
         side.begin_turn();
         side.tick(&mut world);
-        assert_eq!(side.assault_state_of(2), Some(AssaultState::Stopped));
-        assert!(
-            side.still_holding().iter().all(|(body, _)| *body != 2),
-            "a stopped node does not hold the side's turn"
+        side.tick(&mut world);
+        assert!(side.node_of(2).is_some(), "свежий узел построен");
+        assert_ne!(
+            side.assault_state_of(2),
+            Some(AssaultState::Stopped),
+            "не унаследовал остановку предшественника номера"
         );
+        assert_eq!(side.child_order(), &[1, 2], "вернулся в конец списка детей");
     }
 
     // -- M12 (P1-14): the bots, the bus and the alarmist reach the turn ------------------------
@@ -6324,6 +6825,9 @@ mod tests {
             s.tech = true;
         });
         let mut side = AiSide::new(2);
+        // F1.2: полный кадр получает только курсорный ребёнок, поэтому узел тела 2 строится
+        // на ЕГО кадре — втором.
+        side.tick(&mut world);
         side.tick(&mut world);
         assert!(
             matches!(side.node_of(1), Some(Node::Patrol(_))),
@@ -6545,21 +7049,20 @@ mod tests {
             s.aimed_at_target = false;
         });
         let mut side = AiSide::new(2);
+        // F1.2: узлы строятся на кадрах своих тел.
         side.tick(&mut world);
+        side.tick(&mut world);
+        assert!(matches!(side.node_of(1), Some(Node::Patrol(_))));
 
-        // Тело покидает сторону: тик пишет слот 8 (`sub_59FAC0` — СЕМЁРКУ, не шестёрку:
-        // у патруля 6 занята thinkPursuit) и больше не считает его держателем хода.
+        // Тело покидает сторону: волна F1.3 — reep (`sub_5969D0`) снимает узел с дерева
+        // ЦЕЛИКОМ (см. `a_body_that_leaves_the_side_is_reaped_from_the_tree`); юнит-семантика
+        // слота 8 (`sub_59FAC0` — СЕМЁРКУ, не шестёрку: у патруля 6 занята thinkPursuit)
+        // остаётся в тестах `ai_node`.
         world.bodies.retain(|&b| b != 1);
         let tick = side.tick(&mut world);
-        assert_eq!(
-            side.node_of(1).map(|n| n.state()),
-            Some(NodeState::Patrol(PatrolState::Stopped))
-        );
-        assert!(
-            side.node_of(1).is_some_and(|n| n.is_stopped(false)),
-            "slot 7 (`sub_59FB00`): state == 7 && activity == 0"
-        );
-        assert!(tick.done, "остановленное тело не держит ход");
+        assert!(side.node_of(1).is_none(), "reep: узла нет");
+        assert_eq!(side.child_order(), &[2], "и из списка детей");
+        assert!(tick.done, "снятое тело не держит ход");
     }
 
     /// Приёмка спеки §2.1: безоружный гвардеец у подходящего оружия идёт в 4→5 и поднимает

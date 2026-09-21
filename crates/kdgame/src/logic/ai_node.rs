@@ -593,6 +593,13 @@ impl LeafNode {
         self.state == State::Stopped && !action_busy
     }
 
+    /// F1.3 волна F (KDR-131): `sub_5B8750(this, NULL)` — тик БЕЗ указателя `done`:
+    /// пре-гейт пишет в фазу начало ([`TurnPhase::Clear`], `0`) и выходит, автомат не
+    /// запускается. Так `sub_5969D0` обслуживает НЕкурсорных детей каждый кадр.
+    pub fn tick_null(&mut self) {
+        self.phase = TurnPhase::Clear;
+    }
+
     /// M12: which comparator a STATIONARY leaf picks its firing cell with -- `sub_59D950`
     /// (`FixedEnemyNode::thinkBase`), and **it is not the class, it is the branch**.
     ///
@@ -1238,6 +1245,13 @@ impl AssaultNode {
     #[must_use]
     pub fn is_stopped(&self, action_busy: bool) -> bool {
         self.state == AssaultState::Stopped && !action_busy
+    }
+
+    /// F1.3 волна F (KDR-131): `sub_5B8750(this, NULL)` — тик БЕЗ указателя `done`:
+    /// пре-гейт пишет в фазу начало ([`TurnPhase::Clear`], `0`) и выходит, автомат не
+    /// запускается. Так `sub_5969D0` обслуживает НЕкурсорных детей каждый кадр.
+    pub fn tick_null(&mut self) {
+        self.phase = TurnPhase::Clear;
     }
 
     /// Store the cell to chase -- what `sub_5A5230`/`sub_5A5000` write into `+72/+76` after they
@@ -1935,6 +1949,13 @@ impl PatrolNode {
     #[must_use]
     pub fn is_stopped(&self, action_busy: bool) -> bool {
         self.state == PatrolState::Stopped && !action_busy
+    }
+
+    /// F1.3 волна F (KDR-131): `sub_5B8750(this, NULL)` — тик БЕЗ указателя `done`:
+    /// пре-гейт пишет в фазу начало ([`TurnPhase::Clear`], `0`) и выходит, автомат не
+    /// запускается. Так `sub_5969D0` обслуживает НЕкурсорных детей каждый кадр.
+    pub fn tick_null(&mut self) {
+        self.phase = TurnPhase::Clear;
     }
 
     #[must_use]
