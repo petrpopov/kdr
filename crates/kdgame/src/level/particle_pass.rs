@@ -53,6 +53,17 @@ struct MaterialUniform {
 /// билбордом. wgsl при этом не меняется вовсе: квад и там и там приходит готовыми мировыми
 /// вершинами.
 ///
+/// ⭐ Исправление живой игры («трассеры летают поперёк выстрела»): у
+/// [`SpriteOrientation::Segment`] (`LineEffect`) квад строится «цилиндрическим билбордом» —
+/// длинная сторона ВДОЛЬ оси линии (`axis * length/2`), поперечная — по
+/// `normalize(cross(axis, view_dir))` шириной `size/2`. `view_dir` выводится из того же
+/// камерного базиса (`cross(right, up)` ≙ `±camera.forward()` — знак лишь зеркалит
+/// симметричный квад); при вырождении `axis ∥ view_dir` (трасса в камеру/от камеры)
+/// поперечная ось падает на камерный right, NaN не возникает ни в одном случае. Ширина —
+/// в мировых единицах, как у декали (без камерного [`SPRITE_SCALE`]); `Length`/`Width*`
+/// — мировые колонки данных `sub_4DCBD0`. Тело рендера оригинала не прочитано — сверить
+/// при дочитке слота 2 vtable `0x68B41C` (`oracle/KNOWN_DIVERGENCES.md`).
+///
 /// The colour goes into every one of the six vertices because that is what the materials read:
 /// `rgbGen vertex` / `alphaGen vertex` is genuine per-vertex colour here, unlike level geometry
 /// where this port renders those directives as identity.
@@ -62,19 +73,35 @@ pub fn sprite_vertices(
     right: [f32; 3],
     up: [f32; 3],
 ) -> [ParticleVertex; VERTICES_PER_SPRITE] {
-    let (right, up) = match sprite.orientation {
-        SpriteOrientation::Billboard => (right, up),
-        SpriteOrientation::GroundFlat => ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+    // Две оси квада, УЖЕ в полуразмерах: длинная `r` и поперечная `u` в мировых единицах.
+    let (r, u) = match sprite.orientation {
+        // ⭐ Глазная доводка 10.09: ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель --
+        // её `Radius` из данных уже мировые единицы (blackmark Radius=1.0 ≈ гекс). Умножение
+        // раздувало след взрыва до 4+ клеток «чёрными ромбами».
+        SpriteOrientation::GroundFlat => (
+            scaled([1.0, 0.0, 0.0], sprite.size),
+            scaled([0.0, 1.0, 0.0], sprite.size),
+        ),
+        // Сегмент линии: длинная сторона вдоль `axis`, поперечная — «цилиндрический»
+        // билборд вокруг трассы.
+        SpriteOrientation::Segment { axis, length } => {
+            let axis = normalized(axis);
+            let view = cross(right, up);
+            let mut side = cross(axis, view);
+            let side_len = (side[0] * side[0] + side[1] * side[1] + side[2] * side[2]).sqrt();
+            if side_len <= 1e-6 {
+                // axis ∥ view_dir (трасса в камеру или от неё) — фолбэк на камерный right.
+                side = normalized(right);
+            } else {
+                side = [side[0] / side_len, side[1] / side_len, side[2] / side_len];
+            }
+            (scaled(axis, 0.5 * length), scaled(side, 0.5 * sprite.size))
+        }
+        SpriteOrientation::Billboard => {
+            let extent = sprite.size * SPRITE_SCALE;
+            (scaled(right, extent), scaled(up, extent))
+        }
     };
-    // ⭐ Глазная доводка 10.09: ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель --
-    // её `Radius` из данных уже мировые единицы (blackmark Radius=1.0 ≈ гекс). Умножение
-    // раздувало след взрыва до 4+ клеток «чёрными ромбами».
-    let extent = match sprite.orientation {
-        SpriteOrientation::Billboard => sprite.size * SPRITE_SCALE,
-        SpriteOrientation::GroundFlat => sprite.size,
-    };
-    let r = [right[0] * extent, right[1] * extent, right[2] * extent];
-    let u = [up[0] * extent, up[1] * extent, up[2] * extent];
     let center = sprite.position;
     let corner = |sr: f32, su: f32| {
         [
@@ -97,6 +124,32 @@ pub fn sprite_vertices(
         vertex(corner(1.0, -1.0), [u1, v1]),
         vertex(corner(-1.0, -1.0), [u0, v1]),
     ]
+}
+
+/// Векторное произведение — локальный хелпер: у прохода частиц векторной математики не было,
+/// тянуть зависимость ради одного векторного произведения излишне.
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// Растянуть вектор на скаляр (полуоси квада).
+fn scaled(v: [f32; 3], k: f32) -> [f32; 3] {
+    [v[0] * k, v[1] * k, v[2] * k]
+}
+
+/// Нормировка с защитным фолбэком: нулевой (или вырожденный) вектор даёт `+X`, а не NaN —
+/// проход не должен паниковать и не должен рисовать вырожденные вершины.
+fn normalized(v: [f32; 3]) -> [f32; 3] {
+    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if len > 1e-6 {
+        [v[0] / len, v[1] / len, v[2] / len]
+    } else {
+        [1.0, 0.0, 0.0]
+    }
 }
 
 /// One placed system as the pass runs it: the pass's own mutable clone of the prepared level's
@@ -638,6 +691,75 @@ mod tests {
         // Углы доходят ровно до extent по обеим осям земли (right-top / left-bottom).
         assert_eq!(vertices[1].position, [10.0 + extent, 20.0 + extent, 30.0]);
         assert_eq!(vertices[5].position, [10.0 - extent, 20.0 - extent, 30.0]);
+    }
+
+    /// ⭐ Исправление «трассеров поперёк выстрела»: квад `Segment` ВЫТЯНУТ вдоль оси линии
+    /// ровно на `length` (смещения углов ±length/2) и ВПОПЕРЁК ровно на `size`
+    /// (±size/2); поперечный базис ортогонален оси. Камера right=(0,1,0), up=(0,0,1)
+    /// даёт view_dir = cross(right,up) = (1,0,0); ось линии берём по Y, чтобы не
+    /// вырождаться.
+    #[test]
+    fn a_segment_sprite_stretches_along_the_line_and_barely_across_it() {
+        let mut sprite = sprite();
+        sprite.orientation = SpriteOrientation::Segment {
+            axis: [0.0, 1.0, 0.0],
+            length: 2.0,
+        };
+        // Ширина `size=0.5` — мировые единицы (колонки Width*), без камерного SPRITE_SCALE.
+        let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+
+        let axis = [0.0f32, 1.0, 0.0];
+        let half_len = 1.0; // length/2
+        let half_width = 0.25; // size/2
+        for vertex in &vertices {
+            let offset = [
+                vertex.position[0] - sprite.position[0],
+                vertex.position[1] - sprite.position[1],
+                vertex.position[2] - sprite.position[2],
+            ];
+            let along = offset[0] * axis[0] + offset[1] * axis[1] + offset[2] * axis[2];
+            assert!(
+                (along.abs() - half_len).abs() < 1e-6,
+                "вдоль оси ровно ±length/2: {offset:?}"
+            );
+            // Поперечное смещение лежит на side=(0,0,−1): |z-смещение| = width/2, X пуст.
+            assert_eq!(offset[0], 0.0, "поперёк оси X не смещается: {offset:?}");
+            assert!(
+                (offset[2].abs() - half_width).abs() < 1e-6,
+                "поперёк ровно ±width/2: {offset:?}"
+            );
+            // Поперечный базис ⊥ axis (здесь тривиально, но контракт фиксируем).
+            assert!((along - offset[1]).abs() < 1e-6);
+        }
+        // Углы: длинная сторона по Y (±1.0), короткая по Z (±0.25, знак side не важен).
+        assert_eq!(vertices[0].position, [10.0, 19.0, 29.75]);
+        assert_eq!(vertices[1].position, [10.0, 21.0, 29.75]);
+        assert_eq!(vertices[2].position, [10.0, 21.0, 30.25]);
+        assert_eq!(vertices[5].position, [10.0, 19.0, 30.25]);
+    }
+
+    /// Вырождение: ось линии СМОТРИТ В КАМЕРУ (axis ∥ view_dir) — поперечный базис
+    /// падает на камерный right, вершины конечны (без NaN), квад вытянут по-прежнему
+    /// вдоль оси.
+    #[test]
+    fn a_segment_parallel_to_the_view_falls_back_to_camera_right_without_nan() {
+        let mut sprite = sprite();
+        // Камера right=(0,1,0), up=(0,0,1) ⇒ view_dir=cross=(1,0,0) — коллинеарен оси.
+        sprite.orientation = SpriteOrientation::Segment {
+            axis: [1.0, 0.0, 0.0],
+            length: 2.0,
+        };
+        let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        for vertex in &vertices {
+            for component in vertex.position {
+                assert!(component.is_finite(), "фолбэк без NaN: {vertex:?}");
+            }
+        }
+        // side = камерный right=(0,1,0): поперёк — по Y, вдоль оси — по X.
+        assert_eq!(vertices[0].position, [9.0, 20.25, 30.0]);
+        assert_eq!(vertices[1].position, [11.0, 20.25, 30.0]);
+        assert_eq!(vertices[2].position, [11.0, 19.75, 30.0]);
+        assert_eq!(vertices[5].position, [9.0, 19.75, 30.0]);
     }
 
     /// `rgbGen vertex` / `alphaGen vertex` read the colour off the vertex, and the original writes

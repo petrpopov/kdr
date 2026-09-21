@@ -75,13 +75,25 @@ impl Rng {
 /// билбордный — camera right/up (`0x4D7860` и соседи). `MarkEffect` (id 31) — декаль,
 /// лежащая НА ЗЕМЛЕ: его квад строится из базиса плоскости земли (`right = +X`,
 /// `up = +Y`), а не из камеры.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+///
+/// ⭐ Исправление живой игры («трассеры летают поперёк выстрела»): у `LineEffect` квад
+/// больше не билборд — он ВЫТЯНУТ вдоль линии (`Segment`). Колонки `LineEffect` —
+/// `Length WidthFirst WidthSecond VelFactor` (`sub_4DCBD0`): `Length` — длина сегмента
+/// ВДОЛЬ линии, ширины заданы на концах. Квадратные билборды читались на изометричной
+/// камере как штрихи поперёк трассы. См. [`SpriteOrientation::Segment`].
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum SpriteOrientation {
     /// Camera-facing quad, the only orientation the original's particle passes have.
     #[default]
     Billboard,
     /// Flat on the ground plane (XY), what `MarkEffect`'s decals need.
     GroundFlat,
+    /// Вытянутый вдоль линии сегмент (`LineEffect`): `axis` — нормированный
+    /// `to − from`, `length` — длина сегмента ВДОЛЬ линии (колонка `Length`). Квад
+    /// строится «цилиндрическим билбордом»: длинная сторона вдоль `axis`, поперечная —
+    /// по `normalize(cross(axis, view_dir))` (при вырождении — камерный right).
+    /// Ширина несёт `ParticleSprite::size` (интерполяция `WidthFirst → WidthSecond`).
+    Segment { axis: [f32; 3], length: f32 },
 }
 
 /// One particle ready to draw: a camera-facing sprite. `color` is straight RGBA in `0..=1`; the
@@ -1612,10 +1624,17 @@ impl MeatSystem {
 /// `LineEffect` (id 1) -- трассер-линия между ДВУМЯ точками. Колонки (`sub_4DCBD0`):
 /// `Length WidthFirst WidthSecond VelFactor`.
 ///
-/// ⚠️ [ВЫВ] Тело рендера линии не прочитано; порт честно рисует «цепочку спрайтов вдоль from→to»
-/// из спеки: сегменты шагом `Length`, ширина спрайта интерполируется `WidthFirst → WidthSecond`
-/// от источника к цели, фаза бежит со скоростью `VelFactor` (то и есть «длительность полёта»,
-/// которую возвращает `sub_49F010`). Живёт `dist / VelFactor` секунд.
+/// ⚠️ [ВЫВ] Тело рендера линии не прочитано (слот 2 vtable `0x68B41C`); порт рисует
+/// цепочку СЕГМЕНТОВ вдоль from→to: каждый спрайт вытянут на `Length` ВДОЛЬ линии
+/// ([`SpriteOrientation::Segment`] — «цилиндрический билборд» в
+/// `particle_pass::sprite_vertices`), центр сегмента бежит шагом `Length`, ширина
+/// интерполируется `WidthFirst → WidthSecond` по ВСЕЙ линии от источника к цели, фаза
+/// бежит со скоростью `VelFactor` (то и есть «длительность полёта», которую возвращает
+/// `sub_49F010`). Живёт `dist / VelFactor` секунд.
+///
+/// История: до исправления живой игры («трассеры летают поперёк выстрела») сегменты
+/// были квадратными билбордами — на изометричной камере штрихи читались поперёк трассы.
+/// Сверить геометрию с оригиналом при дочитке слота 2 (`oracle/KNOWN_DIVERGENCES.md`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineSystem {
     length: f32,
@@ -1674,7 +1693,7 @@ impl LineSystem {
         if distance <= 1e-6 || self.length <= 1e-6 {
             return Vec::new();
         }
-        let direction = [
+        let axis = [
             (self.to[0] - self.from[0]) / distance,
             (self.to[1] - self.from[1]) / distance,
             (self.to[2] - self.from[2]) / distance,
@@ -1692,16 +1711,21 @@ impl LineSystem {
                 let progress = along / distance;
                 ParticleSprite {
                     position: [
-                        self.from[0] + direction[0] * along,
-                        self.from[1] + direction[1] * along,
-                        self.from[2] + direction[2] * along,
+                        self.from[0] + axis[0] * along,
+                        self.from[1] + axis[1] * along,
+                        self.from[2] + axis[2] * along,
                     ],
                     size: self
                         .width_first
                         .mul_add(1.0 - progress, self.width_second * progress),
                     color: [1.0; 4],
                     uv: [0.0, 0.0, 1.0, 1.0],
-                    orientation: SpriteOrientation::Billboard,
+                    // ⭐ Исправление «трассеров поперёк выстрела»: спрайт несёт ось линии и
+                    // длину `Length`, рендер строит из них вытянутый вдоль трассы квад.
+                    orientation: SpriteOrientation::Segment {
+                        axis,
+                        length: self.length,
+                    },
                 }
             })
             .collect()
@@ -2803,6 +2827,25 @@ mod tests {
                 assert!(
                     (10.0..=15.0).contains(&sprite.position[0]),
                     "спрайт на отрезке: {sprite:?}"
+                );
+                // ⭐ Исправление «трассеров поперёк выстрела»: спрайт несёт ОСЬ линии —
+                // нормированный to−from — и длину сегмента, равную колонке `Length`.
+                let SpriteOrientation::Segment { axis, length } = sprite.orientation else {
+                    panic!(
+                        "спрайт линии обязан быть Segment, а не {:?}",
+                        sprite.orientation
+                    );
+                };
+                let expected_axis = [1.0, 0.0, 0.0]; // normalize([15,10,3] − [10,10,3])
+                for (component, expected) in axis.iter().zip(expected_axis) {
+                    assert!(
+                        (component - expected).abs() < 1e-6,
+                        "axis == normalize(to−from): {axis:?}"
+                    );
+                }
+                assert!(
+                    (length - 1.0).abs() < 1e-6,
+                    "длина сегмента == Length: {length}"
                 );
             }
         }
