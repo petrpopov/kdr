@@ -42662,11 +42662,19 @@ impl AiWorld for GameScene {
         body: usize,
         which: ai_node::PursuitTrigger,
     ) -> Option<usize> {
+        // KDR-131 хвост: движок берёт не саму клетку триггера, а случайную достижимую из
+        // диска вокруг неё (`sub_5B47D0` радиуса 3/1 → `sub_5B54F0` → `sub_5B54A0`) —
+        // [`Self::ai_scatter_pursuit_cell`]. Флаг снимается так же одноразово.
         let placement = self.try_body_mut(body)?;
-        match which {
+        let cell = match which {
             ai_node::PursuitTrigger::ShotAt => placement.shot_at_from.take(),
             ai_node::PursuitTrigger::Reported => placement.reported_enemy_at.take(),
-        }
+        }?;
+        let radius = match which {
+            ai_node::PursuitTrigger::ShotAt => ai_node::PURSUIT_SCATTER_SHOT_AT,
+            ai_node::PursuitTrigger::Reported => ai_node::PURSUIT_SCATTER_REPORTED,
+        };
+        Some(self.ai_scatter_pursuit_cell(body, cell, radius))
     }
 
     /// M11: `sub_5A44A0`'s state gate. The engine never RAISES the shot-at flag while the node sits
@@ -62201,8 +62209,12 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// The trigger seam is one-shot: `take_pursuit_trigger` hands the cell over and clears the flag,
+    /// The trigger seam is one-shot: `take_pursuit_trigger` hands A CELL over and clears the flag,
     /// so one shot cannot restart the same chase on every later turn.
+    ///
+    /// KDR-131 хвост: ячейка больше не сама клетка триггера, а случайная достижимая из диска
+    /// (`sub_5B47D0`/`sub_5B54F0`/`sub_5B54A0`) — поэтому здесь закреплены свойство
+    /// одноразовости и принадлежность диску, а не конкретный номер клетки.
     #[test]
     fn a_pursuit_trigger_is_consumed_exactly_once() {
         let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
@@ -62211,24 +62223,84 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.body_mut(1).shot_at_from = Some(31);
         scene.body_mut(1).reported_enemy_at = Some(77);
 
-        assert_eq!(
-            AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::ShotAt),
-            Some(31)
-        );
+        let first = AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::ShotAt);
+        assert!(first.is_some(), "the trigger owns a cell to hand over");
         assert_eq!(
             AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::ShotAt),
             None,
             "the flag is cleared on the way out (`*(this+68) = 0`)"
         );
         // The other trigger is a DIFFERENT field and must survive the first one being taken.
-        assert_eq!(
-            AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::Reported),
-            Some(77)
+        assert!(
+            AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::Reported)
+                .is_some()
         );
         assert_eq!(
             AiWorld::take_pursuit_trigger(&mut scene, 1, ai_node::PursuitTrigger::Reported),
             None
         );
+    }
+
+    /// KDR-131 хвост: рассыпка триггера — `sub_5A5230`/`sub_5A5000` идут не в клетку
+    /// стрелка/доклада, а в случайную ДОСТИЖИМУЮ клетку диска радиуса 3/1 вокруг неё
+    /// (`sub_5B47D0` → `sub_5B54F0` → `sub_5B54A0`). Закреплено: ответ всегда лежит в
+    /// диске своего радиуса вокруг клетки триггера, при обоих триггерах и на реальном
+    /// уровне; пустой/недостижимый диск деградирует к самой клетке (документированное
+    /// расхождение с `{0, 0}` оригинала).
+    #[test]
+    fn a_pursuit_trigger_scatters_over_its_disc_around_the_trigger_cell() {
+        let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
+            return;
+        };
+        let Some(sealed) = scene.sealed_grid.as_ref() else {
+            return;
+        };
+        // Клетки 31 и 77 существуют на уровне и различны; вторая — подальше первой.
+        let (Some((ax, ay)), Some((bx, by))) = (sealed.coords(31), sealed.coords(77)) else {
+            panic!("the fixed trigger cells must resolve on the level grid");
+        };
+        drop(sealed);
+        // Диск-тест — тот же предикат допуска `sub_5B47D0`, `(int)sqrt(d2) <= r`.
+        let in_disc = |xy: Option<(usize, usize)>, cx: (usize, usize), radius: i32| {
+            let Some((x, y)) = xy else {
+                return false;
+            };
+            #[expect(
+                clippy::cast_possible_wrap,
+                reason = "grid coordinates are file-bounded"
+            )]
+            let (dx, dy) = (cx.0 as i32 - x as i32, cx.1 as i32 - y as i32);
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the engine's own `(int)sqrtf(d2) <= r` admission test"
+            )]
+            let reach = ((dx * dx + dy * dy) as f32).sqrt() as i32;
+            reach <= radius
+        };
+
+        for which in [
+            ai_node::PursuitTrigger::ShotAt,
+            ai_node::PursuitTrigger::Reported,
+        ] {
+            scene.body_mut(1).shot_at_from = Some(31);
+            scene.body_mut(1).reported_enemy_at = Some(77);
+            let (cell, radius, centre) = match which {
+                ai_node::PursuitTrigger::ShotAt => (31, ai_node::PURSUIT_SCATTER_SHOT_AT, (ax, ay)),
+                ai_node::PursuitTrigger::Reported => {
+                    (77, ai_node::PURSUIT_SCATTER_REPORTED, (bx, by))
+                }
+            };
+            let drawn = AiWorld::take_pursuit_trigger(&mut scene, 1, which)
+                .unwrap_or_else(|| panic!("{which:?} must hand a cell over"));
+            let xy = scene
+                .sealed_grid
+                .as_ref()
+                .and_then(|sealed| sealed.coords(drawn));
+            assert!(
+                in_disc(xy, centre, radius),
+                "{which:?}: drawn cell {drawn} escaped the radius-{radius} disc around {cell}"
+            );
+        }
     }
 
     // -----------------------------------------------------------------------------------------

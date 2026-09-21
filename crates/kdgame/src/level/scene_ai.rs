@@ -445,6 +445,66 @@ impl GameScene {
         }
     }
 
+    /// KDR-131 хвост: рассыпка клетки триггера погони — хвост `sub_5A5230`/`sub_5A5000`
+    /// между записью chase-полей и маршрутом. Тело обеих функций одинаково: диск
+    /// `sub_5B47D0(клетка_триггера, radius, …)` вокруг КЛЕТКИ ТРИГГЕРА (не вокруг тела),
+    /// редукция до достижимых `sub_5B54F0(…, 1)` полем прохода ТЕЛА (залитым перед этим
+    /// `sub_55C270(graph, 0, 0, 0)`), и равновероятный случайный элемент `sub_5B54A0` →
+    /// `sub_510C20(счёт)` — глобальный генератор целых, у порта [`Self::rng`].
+    ///
+    /// Радиусы — [`ai_node::PURSUIT_SCATTER_SHOT_AT`] (3) и
+    /// [`ai_node::PURSUIT_SCATTER_REPORTED`] (1). Пустой набор: у движка `sub_5B54A0`
+    /// отвечает `{0, 0}` и погоня сдаётся на первом же кадре; порт отвечает САМОЙ клеткой
+    /// триггера (прежним «радиусом ноль») — зафиксированное расхождение. Деградации нет и
+    /// при отсутствии сетки/тела: шов тогда тоже возвращает клетку как есть.
+    #[must_use]
+    pub(super) fn ai_scatter_pursuit_cell(
+        &mut self,
+        body: usize,
+        cell: usize,
+        radius: i32,
+    ) -> usize {
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return cell;
+        };
+        let Some(mover) = self.try_body(body) else {
+            return cell;
+        };
+        let Some((centre_x, centre_y)) = sealed.coords(cell) else {
+            return cell;
+        };
+        #[expect(
+            clippy::cast_possible_wrap,
+            reason = "grid coordinates are file-bounded (57x77 on the largest shipped map)"
+        )]
+        let raw = ai_node::candidate_disc(
+            (centre_x as i32, centre_y as i32),
+            radius,
+            sealed.width,
+            sealed.height,
+        );
+        let occupancy = self.occupancy_by_hex();
+        let field = PassField::compute(sealed, mover.hex, super::occupant_lookup(&occupancy));
+        let reachable = ai_node::keep_reachable(
+            &raw,
+            |(x, y)| {
+                sealed
+                    .index(x, y)
+                    .is_some_and(|hex| field.distance(hex).is_some())
+            },
+            true,
+        );
+        let candidates: Vec<usize> = reachable
+            .into_iter()
+            .filter_map(|(x, y)| sealed.index(x, y))
+            .collect();
+        if candidates.is_empty() {
+            return cell;
+        }
+        let draw = self.rng.next_below(candidates.len() as u32) as usize;
+        candidates[draw]
+    }
+
     /// KDR-131 волна D: гранатная ветка `thinkAttack` штурмовика — шов [`AiWorld::arm_grenade`]
     /// (см. его доку в `scene.rs`); тело здесь, где живут остальные `ai_inv`-помощники.
     pub(super) fn ai_arm_grenade(&mut self, body: usize, target: usize) -> bool {

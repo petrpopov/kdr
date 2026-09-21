@@ -1085,6 +1085,21 @@ pub enum PursuitTrigger {
     Reported,
 }
 
+/// KDR-131 хвост (2026-09-21): радиус рассыпки клетки погони — второй аргумент
+/// `sub_5B47D0` на месте триггера.
+///
+/// Read off the two bodies, not guessed: `sub_5A5230` builds its candidate disc with
+/// `sub_5B47D0(this + 60, 3, ...)` and `sub_5A5000` with `sub_5B47D0(this + 13, 1, ...)` —
+/// a `[СЕГ]` reading of both, whose tails then reduce the disc to REACHABLE cells
+/// (`sub_5B54F0(..., 1)` against the body's own pass field, filled by the preceding
+/// `sub_55C270(graph, 0, 0, 0)`) and draw ONE uniformly random survivor
+/// (`sub_5B54A0` -> `sub_510C20(count)`). `sub_5B54A0` on an EMPTY set answers `{0, 0}`;
+/// this port answers with the trigger cell itself instead (the radius zero it shipped with
+/// before this tail) — a documented divergence, not a guess.
+pub const PURSUIT_SCATTER_SHOT_AT: i32 = 3;
+/// See [`PURSUIT_SCATTER_SHOT_AT`] — the "мне сообщили" disc of `sub_5A5000`.
+pub const PURSUIT_SCATTER_REPORTED: i32 = 1;
+
 /// M11: one leaf of the behaviour tree for an `assault`/`assaulttech` body.
 ///
 /// This is a SECOND class, not a mode of [`LeafNode`]. The weight is the reason it exists: measured
@@ -1263,11 +1278,14 @@ impl AssaultNode {
     /// return 1;
     /// ```
     ///
-    /// ⚠️ What is NOT reproduced, and is not guessed: the original does not chase the trigger's cell
-    /// itself. It builds a disc of candidate cells around it ([`candidate_disc`], radius `3` for
-    /// the shot-at trigger and `1` for the report), filters them ([`keep_reachable`]) and picks a
-    /// UNIFORMLY RANDOM one (`sub_5B54A0`, which this port does not have). The first two are here
-    /// now; the draw is not, so this still chases the cell itself -- a radius of zero.
+    /// ⚠️ What the NODE does not do itself: the original does not chase the trigger's cell
+    /// directly. It builds a disc of candidate cells around the stored trigger cell
+    /// ([`candidate_disc`], radius [`PURSUIT_SCATTER_SHOT_AT`] for the shot-at trigger and
+    /// [`PURSUIT_SCATTER_REPORTED`] for the report), filters them ([`keep_reachable`]) and picks a
+    /// UNIFORMLY RANDOM one (`sub_5B54A0`). That draw needs the body's pass field, so it lives in
+    /// the world seam [`crate::logic::ai_turn::AiWorld::take_pursuit_trigger`]
+    /// ([`crate::level::scene_ai::GameScene::ai_scatter_pursuit_cell`]) — the node only names WHICH
+    /// flag is being consumed.
     fn pursuit_trigger(&mut self, inputs: &Inputs) -> Option<PursuitTrigger> {
         if inputs.shot_at {
             Some(PursuitTrigger::ShotAt)
