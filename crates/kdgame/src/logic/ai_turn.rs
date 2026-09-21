@@ -1220,6 +1220,13 @@ pub struct AiSide {
     /// Чистятся в [`Self::begin_turn`]: новый ход = очки восстановлены, устаревший «нет
     /// очков» смысла не имеет.
     move_points_events: BTreeSet<usize>,
+    /// ⭐ KDR-113: тела, чей выстрел этот ход уже ОТКАЗАЛ мир (`AiWorld::fire` == false при
+    /// пройденном [`Sensed::aimed_at_target`]). У оригинала после доворота фабрика
+    /// `sub_5B71A0` отказывает только по цене/патронам — и повторная попытка в том же ходу
+    /// тем же исходом; держать кадр до бюджета сторожа — порт-изобретение. Второй отказ
+    /// [`AiSide::attack_chain`] сдаёт ход ([`Act::GaveUp`]); подход после ПЕРВОГО отказа
+    /// («подойдем поближе») работает как прежде. Чистится в [`Self::begin_turn`].
+    fire_refused: BTreeSet<usize>,
     /// M12 (P1-14): `PanicPlayerDetails::PanicPlayerImp` -- the gate every peaceful node opens its
     /// turn with (`sub_5AD060` / `sub_5AD010`).
     ///
@@ -1245,6 +1252,7 @@ impl AiSide {
             indifferent_gated: BTreeSet::new(),
             new_enemy_interrupts: BTreeSet::new(),
             move_points_events: BTreeSet::new(),
+            fire_refused: BTreeSet::new(),
             panic_player: PanicPlayer::new(),
         }
     }
@@ -1311,6 +1319,7 @@ impl AiSide {
         self.repositioned.remove(&body);
         self.new_enemy_interrupts.remove(&body);
         self.move_points_events.remove(&body);
+        self.fire_refused.remove(&body);
         self.forget_from_order(body);
         if self.panic_player.assigned() == Some(body) {
             self.panic_player.busy(false);
@@ -1412,6 +1421,8 @@ impl AiSide {
         // F2.1: непоставленные события «нет очков» сгорают на границе хода — очки
         // восстановлены, доставлять некуда (см. доку поля).
         self.move_points_events.clear();
+        // KDR-113: отказ выстрела — пер-ходное состояние, новый ход пробует снова.
+        self.fire_refused.clear();
     }
 
     /// One frame of this side -- `CompoundNode::slot2` (`sub_596870`), the port's own reading.
@@ -2238,6 +2249,7 @@ impl AiSide {
             self.repositioned.remove(&body);
             self.new_enemy_interrupts.remove(&body);
             self.move_points_events.remove(&body);
+            self.fire_refused.remove(&body);
             self.forget_from_order(body);
             if self.panic_player.assigned() == Some(body) {
                 self.panic_player.busy(false);
@@ -2771,6 +2783,16 @@ impl AiSide {
         if sensed.aimed_at_target && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
+        // ⭐ KDR-113 (b): отказ ВЫСТРЕЛА. У оригинала доживший до фабрики выстрел не
+        // отказывает (см. доку [`Sensed::aimed_at_target`] в scene); здесь мир ещё может —
+        // чужое не-враждебное тело на линии, соревновавшийся расход очков. Прежнее падение
+        // к `None` крутило кадр впустую до сторожа бюджета, а ход за ходом складывалось в
+        // живой цикл «отход — подход — отход». Теперь: первый отказ — честное падение к
+        // «подойдем поближе» ниже; повторный отказ В ТОМ ЖЕ ХОДУ — ход сдан.
+        if sensed.aimed_at_target && !self.fire_refused.insert(body) {
+            self.spent.insert(body);
+            return Some(Act::GaveUp { body });
+        }
         // KDR-131 волна C: «подойдем поближе» с half-route (`sub_530FD0`) — у ШТУРМОВИКА и
         // ПАТРУЛЯ (callers `sub_530FD0`: `5A5B10`, `5A00D0`, `5A9000`, `5AB170`); фиксированный
         // лист маршрута в коде 1 не строит вовсе.
@@ -2809,7 +2831,12 @@ impl AiSide {
                 return None;
             }
         }
-        None
+        // ⭐ KDR-113 (b): подход недоступен (маршрут пуст или тело уже вплотную), ретаргета
+        // нет — прежний `None` держал `phase = Working` до сторожа бюджета кадра и складывал
+        // ход за ходом в живой цикл «топчется туда-сюда». Честный конец: узел переиграет
+        // попытку со свежего хода.
+        self.spent.insert(body);
+        Some(Act::GaveUp { body })
     }
 
     /// The body of the state the node is in -- this port's own minimum, see the module doc.
@@ -4341,6 +4368,49 @@ mod tests {
         assert_eq!(tick.acted, Some(Act::Approach { body: 1, target: 5 }));
         assert!(world.fired.is_empty());
         assert_eq!(world.approached, vec![(1, 5)]);
+    }
+
+    /// ⭐ KDR-113 (b): ОТКАЗ выстрела при живом маршруте — то же «подойдем поближе»: первый
+    /// отказ честно падает к подходу, ход не сдаётся.
+    #[test]
+    fn a_first_refused_shot_still_approaches_instead_of_giving_up() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.refuse_fire.insert(1);
+        world.sensed.entry(1).and_modify(|s| {
+            s.assault = true;
+            s.route_to_target = true;
+        });
+        let mut side = AiSide::new(2);
+        side.tick(&mut world); // thinkFixed -> Attack
+        side.begin_turn();
+        let tick = side.tick(&mut world);
+        assert_eq!(tick.acted, Some(Act::Approach { body: 1, target: 5 }));
+        assert_eq!(world.approached, vec![(1, 5)]);
+    }
+
+    /// ⭐ KDR-113 (b): повторный отказ выстрела В ТОМ ЖЕ ХОДУ — ход сдан. Прежнее падение к
+    /// `None` держало кадр до сторожа бюджета и складывало ходы в живой цикл «топчется
+    /// туда-сюда» (Лорис на h_house).
+    #[test]
+    fn a_second_refused_shot_in_one_turn_gives_the_turn_up() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 5);
+        world.refuse_fire.insert(1);
+        world.sensed.entry(1).and_modify(|s| {
+            s.assault = true;
+            s.route_to_target = true;
+        });
+        let mut side = AiSide::new(2);
+        side.tick(&mut world); // thinkFixed -> Attack
+        side.begin_turn();
+        let first = side.tick(&mut world);
+        assert_eq!(first.acted, Some(Act::Approach { body: 1, target: 5 }));
+        // Кадр после подхода: выстрел отказывает ВТОРОЙ раз за ход.
+        let second = side.tick(&mut world);
+        assert_eq!(second.acted, Some(Act::GaveUp { body: 1 }));
+        assert!(
+            second.done,
+            "сдавший ход тело не держит: сторона должна доиграться"
+        );
     }
 
     /// M12: **the same setup on a FIXED body must not produce a walk at the target.**

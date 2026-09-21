@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! shot::mp_cost        -- can this weapon fire in this mode, and what does it cost?
-//! shot::line_of_fire   -- does anything stand in the way?
+//! shot::line_of_fire   -- what stands in the way? (KDR-113: geometry no longer refuses the pull)
 //! accuracy::shot_accuracy -- what are the odds, after the cone gate?
 //! rng::Lehmer          -- the draw
 //! damage::shot_slots + apply_block -- what the hit is worth, three slots of it
@@ -275,6 +275,14 @@ pub struct PullResolved {
     pub health_after: Health,
     /// Whether the pool ran out at any point during the pull.
     pub died: bool,
+    /// ⭐ KDR-113: что шаг «линия огня» нашёл на отрезке «дуло → прицел». `Clear` — чисто;
+    /// `BlockedByGeometry` — СТЕНА, которая больше НЕ отказывает выстрелу (у оригинала
+    /// предпроверки чистой линии перед фабрикой нет, стену разбирает полёт пули), а едет с
+    /// очередью как её исход: каждая пуля такой очереди — пуля в стену (`hit == false`,
+    /// бросков не тратит). `BlockedByBody` по-прежнему отказывает всей очереди — правило
+    /// «сквозь кого можно стрелять» не перенесено (долг `R6`), и чужое не-враждебное тело на
+    /// линии отказывает там же, где отказывал прежний гейт.
+    pub line: LineOfFire,
 }
 
 /// Resolve one BULLET from start to finish -- the single-round form of [`resolve_pull`], kept
@@ -337,7 +345,8 @@ pub fn resolve_shot(
 /// block. **The generator therefore advances once per bullet that is not a certainty, plus once
 /// more for every bullet that lands** -- exactly the shape [`hits`] documents for a single shot,
 /// repeated. A port that drew once for a whole burst would leave the stream N-1 draws behind the
-/// original's from that pull on.
+/// original's from that pull on. A bullet on a GEOMETRY-blocked line (KDR-113) draws nothing at
+/// all: its outcome belongs to the trace, not to the accuracy roll.
 ///
 /// # The burst does not stop when the target falls
 ///
@@ -372,12 +381,24 @@ pub fn resolve_pull(
         });
     }
 
-    // Step 3: line of fire.
-    let lof = shot::line_of_fire(shooter.muzzle, target.aim, world_trace, bystanders);
-    let distance = match &lof {
-        LineOfFire::Clear { distance } => *distance,
-        other => return Err(ShotRejected::Blocked(*other)),
-    };
+    // Step 3: the line of fire. ⭐ **KDR-113: геометрия БОЛЬШЕ НЕ ОТКАЗЫВАЕТ.** У оригинала
+    // предпроверки чистой линии перед фабрикой нет вовсе: после ценовых гейтов `sub_5B71A0`
+    // ставит очередь всегда, а «дойдёт ли пуля» решается ВНУТРИ полёта первой пули широким
+    // лучом (`sub_5BA230` → `sub_5B9540`, `sub_51FFD0` с маской `0x3B0000`). Поэтому исход
+    // шага едет с очередью в [`PullResolved::line`], и стену разбирает вызывающий (у порта —
+    // полёт пули в `level::scene`): дистанция формулы остаётся ПОЛНОЙ дальностью «дуло →
+    // прицел» — у движка вероятность считается до всякой трассы и про стену не знает.
+    // Исключение — тело на линии: правило «сквозь кого можно стрелять» не перенесено (долг
+    // `R6`), поэтому не-враждебное тело отказывает очереди здесь, как прежний гейт.
+    let line = shot::line_of_fire(shooter.muzzle, target.aim, world_trace, bystanders);
+    if let LineOfFire::BlockedByBody { .. } = line {
+        return Err(ShotRejected::Blocked(line));
+    }
+    let distance = (target.aim - shooter.muzzle).length();
+    // Пуля очереди на линии со стеной до цели не долетает: исход пишет трейс, и ни броска
+    // точности (`sub_5BDF90` живёт в разбросе промаха — стене разброс не нужен), ни зоны,
+    // ни урона у такой пули нет.
+    let blocked_by_geometry = matches!(line, LineOfFire::BlockedByGeometry { .. });
 
     // Step 4: accuracy. Once for the pull -- see this function's own doc. The cone and the
     // accuracy falloff come off the weapon and the cartridge, exactly where `sub_527930` reads
@@ -402,6 +423,20 @@ pub fn resolve_pull(
     let damage_falloff = damage_falloff(shooter.ammo);
 
     for _ in 0..count {
+        // ⭐ KDR-113: пуля на геометрически блокированной линии умирает в стене ДО всяких
+        // бросков — генератор не трогается (см. шаг 3), урона цели нет.
+        if blocked_by_geometry {
+            bullets.push(BulletResolved {
+                roll: None,
+                accuracy_percent,
+                distance,
+                hit: false,
+                zone: None,
+                damage: None,
+                reaction: None,
+            });
+            continue;
+        }
         // Step 5: this bullet's roll -- `sub_5BDF90`, and it may not happen at all (see `hits`).
         let (hit, roll) = hits(accuracy_percent, rng);
 
@@ -475,6 +510,7 @@ pub fn resolve_pull(
         bullets,
         health_after,
         died,
+        line,
     })
 }
 

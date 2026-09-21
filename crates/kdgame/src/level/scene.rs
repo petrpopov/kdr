@@ -21386,7 +21386,7 @@ impl GameScene {
         // and written through `Self::set_stance`). This read used to be the literal `false` under a
         // comment saying no live crouch state existed -- which had been untrue since M5.9, and cost
         // a crouching body the `1.8 -> 1.2` eye drop `vision::eye_height` disassembled. The shot
-        // path (`Self::fire_between`, `Self::ai_can_fire`) had already been reading the real stance
+        // path (`Self::fire_between`) had already been reading the real stance
         // for its muzzle and aim, so this file disagreed with itself about how tall a crouched body
         // is depending on whether it was looking or shooting.
         let observer_eye = [
@@ -24066,28 +24066,23 @@ impl GameScene {
         };
         // Every OTHER body is a potential blocker on the line -- the shooter and the target
         // themselves must be excluded, which is `shot::line_of_fire`'s own contract.
-        // ⭐ `R6`: маска здесь ШИРОКАЯ НАРОЧНО, и молчать об этом нельзя.
-        //
-        // ⛔ Соответствия в оригинале у ЭТОГО шага нет: у движка вопрос «дойдёт ли пуля» стоит не
-        // на двери выстрела, а ВНУТРИ первой пули очереди (`sub_5BA230` → `sub_5BDCA0` →
-        // `sub_5BDB10` → `sub_5B9540`; у `sub_5B9540` ровно один вызывающий, проверено). Дверь на
-        // этом месте — порт-сторонняя. ⚠️ Прежняя редакция этого комментария называла `sub_5B9540`
-        // «предвыстрельной проверкой порта» — сопоставление было неверным.
-        //
-        // Широкой маска остаётся потому, что ближайший по смыслу шаг оригинала ходит ШИРОКИМ лучом
-        // `sub_51FFD0` (`[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`), то есть видит и
-        // тех, кто сидит в носителе. Узкая маска у движка начинается только у САМОЙ пули
-        // ([`Self::fire_one_bullet`], `sub_5208F0`, `0x10000`).
+        // ⭐ KDR-113: ШАГА «ДОЙДЁТ ЛИ ПУЛЯ» НА ЭТОМ МЕСТЕ БОЛЬШЕ НЕТ. Прежняя редакция гоняла
+        // `line_of_fire` здесь и отказывала очередь на геометрии — порт-сторонняя дверь, которой
+        // у фабрики `sub_5B71A0` нет: выстрел ставится после ценовых гейтов ВСЕГДА, а стену
+        // разбирает полёт пули ([`Self::fire_one_bullet`], KDR-113 «пуля в стену»). Список тел
+        // остался для правила «сквозь кого можно стрелять» (`R6`, перенос не закончен):
+        // не-враждебное тело стрелка по-прежнему отказывает очереди уже внутри
+        // `attack::resolve_pull`.
         // ⭐ KDR-27: кандидаты-блокеры — ПО ПРАВИЛУ шага 2 `sub_5B9540` (см.
         // [`Self::line_bodies_for_shot`]): стрелок отряда стреляет сквозь любые тела, чужой
         // стрелок — только сквозь враждебных себе.
         let bystanders: Vec<BodyCandidate> =
             self.line_bodies_for_shot(shooter_index, &[target_index]);
         // ⭐ **ZERO rounds on purpose.** `attack::resolve_pull` runs every gate a pull has (the
-        // mode's price, the move points, the line of fire) and the accuracy formula BEFORE its
-        // per-bullet loop, and with a count of zero that loop does not execute -- so the factory
-        // refuses exactly where `sub_5B7360` refuses and, crucially, **draws nothing from the
-        // PRNG**. The bullets are drawn one at a time, later, in state 13.
+        // mode's price, the move points; KDR-113: геометрия линии — НЕ отказ, а исход полёта) and
+        // the accuracy formula BEFORE its per-bullet loop, and with a count of zero that loop does
+        // not execute -- so the factory refuses exactly where `sub_5B7360` refuses and, crucially,
+        // **draws nothing from the PRNG**. The bullets are drawn one at a time, later, in state 13.
         let priced = attack::resolve_pull(
             &inv,
             &shooter,
@@ -24608,11 +24603,11 @@ impl GameScene {
         // ветки псевдокода как сумму и стрелял с `z + 3.8`, из-за чего луч шёл НАД цилиндром
         // наведения `pick::BODY_PICK_HEIGHT` = `1.9` и `shot::line_of_fire` на ровной земле не
         // находило на линии никого — расхождение `R6`, теперь снятое самой правкой глаза).
-        // Те же три места спрашивают «кто на линии» ([`Self::fire_between`],
-        // [`Self::shoot_at_point`], [`Self::ai_can_fire`]); у трёх из четырёх оба конца отрезка
-        // на уровне глаз, луч идёт на `1.8`, цилиндр до `1.9` — прохожие на линии теперь
-        // находятся. (Четвёртое место, `shoot_at_point`, целит в ТОЧКУ; его единственный
-        // вызывающий у игры — робот-ремонтник, стреляющий себе под ноги.)
+        // КТО на линии у пули спрашивают [`Self::fire_between`] и эта пуля (KDR-113: у
+        // [`Self::ai_can_fire`] вопроса больше нет); у обоих оба конца отрезка на уровне глаз,
+        // луч идёт на `1.8`, цилиндр до `1.9` — прохожие на линии находятся.
+        // (`shoot_at_point` целит в ТОЧКУ; его единственный вызывающий у игры — робот-ремонтник,
+        // стреляющий себе под ноги.)
         let bystanders: Vec<BodyCandidate> = self
             .bodies_on_map()
             .filter(|&(index, _)| index != shooter_index && index != target_index)
@@ -24621,7 +24616,7 @@ impl GameScene {
                 base: placement.position,
             })
             .collect();
-        let resolved = attack::resolve_pull(
+        let pull = match attack::resolve_pull(
             &inv,
             &shooter,
             &target,
@@ -24630,8 +24625,7 @@ impl GameScene {
             Some(&self.world_trace),
             &bystanders,
             &mut self.rng,
-        );
-        let bullet = match resolved {
+        ) {
             Err(rejected) => {
                 eprintln!(
                     "kdr level {}: bullet {shooter_index} -> {target_index} not fired: \
@@ -24640,10 +24634,11 @@ impl GameScene {
                 );
                 return;
             }
-            Ok(pull) => match pull.bullets.first().copied() {
-                Some(bullet) => bullet,
-                None => return,
-            },
+            Ok(pull) => pull,
+        };
+        let bullet = match pull.bullets.first().copied() {
+            Some(bullet) => bullet,
+            None => return,
         };
         // The gun's own shot sound, played AT the muzzle in the 3-D one-shot group -- `sub_5BA440`,
         // the `EffectPlayer` slot 2 call `sub_5BA230` makes on the FIRST pass. One per bullet, which
@@ -24659,6 +24654,30 @@ impl GameScene {
             if let Some(body) = self.try_body_mut(shooter_index) {
                 carried::spend_rounds(&mut body.inventory, slot, 1);
             }
+        }
+        // ⭐ **KDR-113: «пуля в стену».** Очередь, чья линия упёрлась в геометрию, теперь
+        // СТАРТУЕТ (гейта у фабрики нет — см. доку [`Self::ai_can_fire`] и `attack::resolve_pull`),
+        // и исход каждой её пули решает полёт: трасса до точки удара, звук, патрон израсходован,
+        // урона цели НЕТ. Ровно так у оригинала живёт выстрел «в упор в стену»: фабрика ставит
+        // его, пуля застревает в геометрии (`sub_5BA230` → `sub_5B9540`), ни бросков, ни попадания.
+        // Запись прилёта — та же, что у исхода 4 (стекло): цель `None`, точка — точка удара,
+        // исход-промах; разброс KDR-28 не подбирается (стене отклонение не нужно), до стекла
+        // пуля уже не доходит — статическая геометрия ближе.
+        if let shot::LineOfFire::BlockedByGeometry { point, .. } = pull.line {
+            let tracer = shot.trace_effect.clone();
+            let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), point.to_array());
+            eprintln!(
+                "kdr level {}: bullet {shooter_index} -> {target_index} died in the level \
+                 geometry at [{:.1}, {:.1}, {:.1}] -- no damage, round spent",
+                self.level_name, point[0], point[1], point[2],
+            );
+            shot.activity.push_bullet(shoot_activity::PendingHit {
+                arrive_at,
+                target: None,
+                point: point.to_array(),
+                outcome: bullet,
+            });
+            return;
         }
         // ⭐ KDR-28: ПЕРВАЯ пуля очереди с ПРОМАХОМ подбирает отклонение по `sub_5BDF90`
         // (`[ДИЗ 0x5BE3C9..0x5BE458]`) — у оригинала это происходит ВНУТРИ трейса первой
@@ -31789,14 +31808,26 @@ impl GameScene {
         )
     }
 
-    /// M7.2: can `body` fire at `target` RIGHT NOW -- a clear line of fire and an affordable shot.
+    /// M7.2: can `body` fire at `target` RIGHT NOW -- an affordable, loaded shot.
     ///
     /// This is [`crate::logic::ai_node::Inputs::aimed_at_target`]. The original's own handler turns
     /// the body onto its target over several frames and only then fires; this port has no recovered
-    /// turn-onto-target step for the AI at all, so "aimed" means the shot would not be rejected.
+    /// turn-onto-target step for the AI at all, so "aimed" means the factory's own gates would not
+    /// refuse the pull.
+    ///
+    /// ⭐ **KDR-113: ЛИНИИ ОГНЯ ЗДЕСЬ НЕТ — и обратно ставить нельзя.** Прежняя редакция ходила
+    /// лучом «глаза → глаза» через [`shot::line_of_fire`] и отвечала «нет» на геометрию между
+    /// телами. У оригинала такой предпроверки ПЕРЕД выстрелом не существует: после доворота на 6°
+    /// фабрика `sub_5B71A0` ставит выстрел ВСЕГДА (свои отказы — только «нет оружия/патронов» и
+    /// цена хода), а вопрос «дойдёт ли пуля» решается ВНУТРИ полёта пули (`sub_5BA230` →
+    /// `sub_5B9540`; у порта — [`Self::fire_one_bullet`]). Дверь здесь была порт-сторонней, и
+    /// именно она кормила живой баг «Лорис не стреляет, топчется туда-сюда»: обе клетки
+    /// `patrol_prefers` вне дальности → отход, линия через стену комнаты → отказ выстрела,
+    /// «подойдём поближе» → снова отход. Линия у порта остаётся только ПОДСКАЗКОЙ выбора позиции
+    /// (`sub_5B6130` ≙ [`Self::ai_position_suitable`]) и свойством самой пули.
     #[must_use]
     fn ai_can_fire(&self, body: usize, target: usize) -> bool {
-        let (Some(shooter), Some(victim)) = (self.try_body(body), self.try_body(target)) else {
+        let (Some(shooter), Some(_victim)) = (self.try_body(body), self.try_body(target)) else {
             return false;
         };
         let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.item_tables) else {
@@ -31819,41 +31850,9 @@ impl GameScene {
         ) {
             return false;
         }
-        let muzzle = Vec3::new(
-            shooter.position[0],
-            shooter.position[1],
-            vision::eye_height(
-                shooter.position[2],
-                shooter.stance == movepoints::Stance::Crouch,
-            ),
-        );
-        let aim = Vec3::new(
-            victim.position[0],
-            victim.position[1],
-            vision::eye_height(
-                victim.position[2],
-                victim.stance == movepoints::Stance::Crouch,
-            ),
-        );
-        // ⭐ `R6`: маска ШИРОКАЯ нарочно.
-        //
-        // ⛔ Это ПОРТ-СТОРОННЯЯ дверь, соответствия в оригинале у неё нет: у движка решение
-        // «стрелять ли» принимает дерево поведения, а вопрос «дойдёт ли пуля по этой линии»
-        // стоит уже ВНУТРИ начатого выстрела (`sub_5BA230` → `sub_5BDCA0` → `sub_5BDB10` →
-        // `sub_5B9540`; у `sub_5B9540` ровно один вызывающий, проверено). ⚠️ Прежняя редакция
-        // этого комментария объявляла `ai_can_fire` шагом 2 `sub_5B9540` — сопоставление неверно.
-        //
-        // Широкой маска остаётся потому, что ближайший по смыслу шаг движка ходит ШИРОКИМ лучом
-        // `sub_51FFD0` (`[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`) и сидящих в
-        // технике ВИДИТ. Узкая маска у движка начинается только у самой пули
-        // ([`Self::fire_one_bullet`], `sub_5208F0`, `0x10000`).
-        //
-        // ⚠️ Само правило «сквозь кого можно стрелять» (при стороне стрелка `4` проверка тел
-        // пропускается целиком, иначе ответ = «враждебен ли задетый») задачей `R6` НЕ переносится
-        // — долг записан в `docs/backlog.md`, «Долги, оставленные задачей `R6`».
-        // ⭐ KDR-27: те же кандидаты-блокеры по правилу шага 2 `sub_5B9540`.
-        let bystanders = self.line_bodies_for_shot(body, &[target]);
-        shot::line_of_fire(muzzle, aim, Some(&self.world_trace), &bystanders).is_clear()
+        // ⭐ KDR-113: «прицелен» = фабрика пропустит. Тела на линии и геометрия — не часть
+        // вопроса (см. доку выше): ими занимается полёт пули.
+        true
     }
 
     /// M7.2: the reachable hex that gets `body` CLOSEST to `target`, and the route to it.
@@ -32368,8 +32367,9 @@ impl GameScene {
     /// this civilian's grudge mask and which it can actually shoot at from here.
     ///
     /// The engine's own test is `sub_516670(entity) & *(node + 56)` followed by `sub_528330`, a
-    /// can-I-hit-it question; [`Self::ai_can_fire`] is this port's nearest equivalent and is the
-    /// same one every other node uses.
+    /// can-I-shoot-at-all question (a weapon, rounds and the move-point price -- no line of fire,
+    /// see [`Self::ai_can_fire`]); that seam is this port's answer and is the same one every other
+    /// node uses.
     fn civilian_hostile_in_sight(&self, body: usize, factions: u32) -> Option<usize> {
         if factions == 0 {
             return None;
@@ -42143,6 +42143,20 @@ impl AiWorld for GameScene {
         true
     }
 
+    /// ⭐ KDR-113: per-target re-ask of [`Sensed::aimed_at_target`] — трейт-шов, который сцена
+    /// прежде оставляла на умолчании `false`: при пере-фокусе узла на другую видимую цель
+    /// «прицелен» всегда отвечал «нет», и пере-фокусированное тело не стреляло вовсе. Ответ —
+    /// тот же [`Self::ai_can_fire`], что строит `sense`; линии огня в нём нет (см. его доку).
+    fn aimed_at(&self, body: usize, target: usize) -> bool {
+        self.ai_can_fire(body, target)
+    }
+
+    /// ⭐ KDR-113: per-target re-ask угла — та же проверка 6°, что в `sense`
+    /// ([`Self::is_aimed_at`]); умолчание трейта (`true`) эту сцену отвечало бы нечестно.
+    fn turned_onto(&self, body: usize, target: usize) -> bool {
+        self.is_aimed_at(body, target)
+    }
+
     fn fire(&mut self, body: usize, target: usize) -> bool {
         // ⭐ KDR-7 (N3): подветка броска акта атаки ИИ `sub_5B6E20` — перед созданием
         // `ThrowActivity` он спрашивает `sub_5B5E50` «безопасен ли бросок»
@@ -49486,14 +49500,47 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     }
 
     /// Пара «стрелок — цель», по которой выстрел проходит: линия чиста, очки хода и патроны есть.
-    /// Спрашивается [`GameScene::ai_can_fire`] — она ничего не меняет, а гейты у неё те же.
+    /// ⭐ KDR-113: линию спрашивает ПРЯМО этот помощник — [`GameScene::ai_can_fire`] линии больше
+    /// не измеряет (цена хода и патроны: у фабрики `sub_5B71A0` такой двери нет), а стенду
+    /// «кто перехватывает пулю» нужна именно чистая линия. Кандидатка — широкая
+    /// ([`Self::line_bodies_for_shot`], шаг 2 `sub_5B9540`).
     fn r6_shooting_pair(scene: &GameScene, from: &[usize], at: &[usize]) -> Option<(usize, usize)> {
         from.iter().copied().find_map(|shooter| {
             at.iter()
                 .copied()
-                .find(|&target| target != shooter && scene.ai_can_fire(shooter, target))
+                .find(|&target| {
+                    target != shooter
+                        && scene.ai_can_fire(shooter, target)
+                        && r6_line(scene, shooter, target).is_clear()
+                })
                 .map(|target| (shooter, target))
         })
+    }
+
+    /// ⭐ KDR-113: линия «глаза → глаза» с широкой кандидаткой — тот вопрос, который стенды
+    /// R6/KDR-27 задают вручную с тех пор, как `ai_can_fire` перестал его понимать.
+    fn r6_line(scene: &GameScene, shooter: usize, target: usize) -> shot::LineOfFire {
+        let (Some(from), Some(to)) = (scene.try_body(shooter), scene.try_body(target)) else {
+            return shot::LineOfFire::Clear { distance: 0.0 };
+        };
+        let from_crouch = from.stance == movepoints::Stance::Crouch;
+        let to_crouch = to.stance == movepoints::Stance::Crouch;
+        let muzzle = Vec3::new(
+            from.position[0],
+            from.position[1],
+            vision::eye_height(from.position[2], from_crouch),
+        );
+        let aim = Vec3::new(
+            to.position[0],
+            to.position[1],
+            vision::eye_height(to.position[2], to_crouch),
+        );
+        shot::line_of_fire(
+            muzzle,
+            aim,
+            Some(&scene.world_trace),
+            &scene.line_bodies_for_shot(shooter, &[target]),
+        )
     }
 
     /// Поставить `blocker` ровно посреди отрезка «стрелок — цель», так чтобы его цилиндр
@@ -49680,40 +49727,53 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐⭐ **Проверка 5. Широкие места НЕ сузились: предвыстрельная проверка ИИ продолжает
-    /// видеть пассажира.**
+    /// ⭐⭐ **Проверка 5 (KDR-113-редакция). Широкие места НЕ сузились — они переехали целиком.**
     ///
     /// `sub_5B9540` шаг 2 ходит вторым лучом `sub_51FFD0`, третья маска
-    /// `[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`. ⇒ сидящий в технике для этой
-    /// проверки виден, в отличие от самой пули.
+    /// `[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`. ⇒ сидящий в технике для этого
+    /// вопроса виден, в отличие от самой пули. KDR-113 снял дверь «дойдёт ли пуля» с
+    /// [`GameScene::ai_can_fire`] (у фабрики `sub_5B71A0` её нет): «прицелен» у ИИ теперь
+    /// отвечает цена+патроны, а вопрос линии в полном объёме — свойство [`Self::r6_line`]
+    /// и кандидатов [`Self::line_bodies_for_shot`], которыми живёт отказ на тело внутри
+    /// `attack::resolve_pull`.
     ///
-    /// ⛔ **КРАСНЕЕТ на реализации, где [`GameScene::ai_can_fire`] перевели на узкую дверь**:
-    /// пассажир перестал бы мешать, и ИИ разрешил бы выстрел, которого оригинал не разрешает.
+    /// ⛔ **КРАСНЕЕТ на реализации, где широкую кандидатку сузили до `0x10000`**: пассажир
+    /// перестал бы мешать линии — а он обязан быть виден и пешим, и сидящим в носителе.
     #[test]
-    fn the_pre_shot_check_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
+    fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
         let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
             return;
         };
         let enemies = r6_enemy_people(&scene);
-        let (shooter, target) =
-            r6_shooting_pair(&scene, &enemies, &enemies).unwrap_or_else(|| {
-                panic!(
-                    "СТЕНД НЕ СОБРАЛСЯ: среди {} врагов h_house не нашлось ни одной пары, по                      которой выстрел проходит. Проверять маску не на чем",
-                    enemies.len()
-                )
-            });
+        let (shooter, target) = r6_shooting_pair(&scene, &enemies, &enemies).unwrap_or_else(|| {
+            panic!(
+                "СТЕНД НЕ СОБРАЛСЯ: среди {} врагов h_house не нашлось ни одной пары, \
+                     по которой выстрел проходит. Проверять маску не на чем",
+                enemies.len()
+            )
+        });
         let blocker = enemies
             .iter()
             .copied()
             .find(|&number| number != shooter && number != target)
             .expect(
-                "СТЕНД НЕ СОБРАЛСЯ: на h_house нет ТРЕТЬЕГО врага, которого можно поставить                  помехой между стрелком и целью",
+                "СТЕНД НЕ СОБРАЛСЯ: на h_house нет ТРЕТЬЕГО врага, которого можно поставить \
+                 помехой между стрелком и целью",
             );
 
+        // «Прицелен» у ИИ — цена и патроны; тела и стены в ответ не входят.
+        assert!(
+            scene.ai_can_fire(shooter, target),
+            "ai_can_fire меряет цену и патроны, линию он больше не спрашивает"
+        );
         r6_block_the_line(&mut scene, shooter, target, blocker);
         assert!(
-            !scene.ai_can_fire(shooter, target),
-            "пеший посреди линии не помешал: проверка вообще не смотрит на тела"
+            scene.ai_can_fire(shooter, target),
+            "тело на линии не должно менять ответ ai_can_fire -- у фабрики такого отказа нет"
+        );
+        assert!(
+            !r6_line(&scene, shooter, target).is_clear(),
+            "пеший посреди линии держит вопрос линии закрытым (широкая кандидатка)"
         );
 
         assert!(
@@ -49725,8 +49785,83 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             "узкая дверь обязана была потерять пассажира -- иначе проверка ниже ничего не значит"
         );
         assert!(
-            !scene.ai_can_fire(shooter, target),
-            "ИИ перестал замечать сидящего в технике: предвыстрельную проверку сузили до `0x10000`"
+            !r6_line(&scene, shooter, target).is_clear(),
+            "ИИ перестал замечать сидящего в технике: широкую кандидатку сузили до `0x10000`"
+        );
+    }
+
+    /// ⭐⭐ **KDR-113: «пуля в стену».** Выстрел сквозь геометрию уровня СТАРТУЕТ — у фабрики
+    /// `sub_5B71A0` двери «дойдёт ли пуля» нет, вопрос линии решает полёт (`sub_5BA230` →
+    /// `sub_5B9540`): пуля умирает в стене, патрон израсходован, у цели ОЗ нетронуты. Именно
+    /// этого не хватало живому багу «Лорис не стреляет, топчется»: прежний гейт отказывал
+    /// очередь на геометрии, и патруль складывал ходы в цикл «отход — подойдем поближе».
+    ///
+    /// ⛔ **КРАСНЕЕТ на прежнем поведении**: `attack::resolve_pull` отвечал
+    /// `BlockedByGeometry`, `fire_between` возвращал `false` — выстрела нет вовсе.
+    #[test]
+    fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Лорис в тестовой посадке `real_h_house` не сажается (зона `loris1` вне тестового
+        // набора записей), поэтому её роль исполняет настоящий patroller с настоящим стволом,
+        // поставленный на её гекс 2567 — комната с ОДНОЙ дверью ([ДАН Spawn/h_house.txt: loris
+        // ss_p; tests/logic_grid.rs: hex 2567]), игрок — снаружи.
+        let loris = scene
+            .body_numbers()
+            .find(|&n| {
+                scene.body(n).subteam == "police"
+                    && scene.body(n).health.is_some()
+                    && !scene.body(n).is_vehicle
+            })
+            .expect("h_house seats a police-subteam patroller");
+        let victim = scene
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .next()
+            .expect("на h_house за игрока стоит Хакер");
+        assert!(
+            scene.debug_teleport_body(loris, 2567),
+            "hex 2567 свободен для посадки -- комната Лорис на месте"
+        );
+        // Стенд-самопроверка: между комнатой Лорис и игроком — геометрия уровня.
+        assert!(
+            matches!(
+                r6_line(&scene, loris, victim),
+                shot::LineOfFire::BlockedByGeometry { .. }
+            ),
+            "стенд: между loris и игроком обязана быть стена -- иначе проверять нечего"
+        );
+        assert!(
+            scene.ai_can_fire(loris, victim),
+            "«прицелен» у ИИ измеряет цену и патроны -- стену он не видит"
+        );
+        scene.body_mut(loris).current_mp = Some(100);
+        // Магазин заряжаем швом стенда R6: у посаженного ряды `(~ mac15c …)` счётчик может
+        // быть не заведён, а «патрон израсходован» обязан быть наблюдаемым.
+        assert!(
+            r6_load_magazine(&mut scene, loris, 14),
+            "СТЕНД НЕ СОБРАЛСЯ: стрелку #{loris} не удалось зарядить магазин"
+        );
+        let mag_before = r6_rounds_left(&scene, loris);
+        let hp_before = scene.body(victim).health.as_ref().map(|h| h.current);
+        assert!(
+            scene.debug_fire_between(loris, victim),
+            "выстрел сквозь стену обязан СТАРТОВАТЬ -- фабрика такой двери не имеет"
+        );
+        assert!(scene.debug_shot_playing(), "очередь пуль не завелась");
+        scene.debug_finish_shot();
+        let mag_after = r6_rounds_left(&scene, loris);
+        assert!(
+            mag_after
+                .zip(mag_before)
+                .is_some_and(|(after, before)| after < before),
+            "пуля израсходована: {mag_before:?} -> {mag_after:?}"
+        );
+        assert_eq!(
+            scene.body(victim).health.as_ref().map(|h| h.current),
+            hp_before,
+            "пуля умерла в стене -- у цели ОЗ нетронуты"
         );
     }
 
@@ -57633,10 +57768,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.body_mut(target).position = [at[0] + 6.0, at[1], sky];
         scene.body_mut(shooter).current_mp = Some(100);
 
-        // Враждебное тело на линии (игрок для врага) — выстрелу не мешает.
+        // Враждебное тело на линии (игрок для врага) — выстрелу не мешает: KDR-113 снял
+        // вопрос линии с `ai_can_fire`, правило живёт в кандидатах [`Self::line_bodies_for_shot`].
         scene.body_mut(hostile_blocker).position = [at[0] + 3.0, at[1], sky];
         assert!(
-            scene.ai_can_fire(shooter, target),
+            r6_line(&scene, shooter, target).is_clear(),
             "враждебный задетый не отказывает: sub_5767A0 ответил «враг»"
         );
 
@@ -57644,7 +57780,7 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.body_mut(hostile_blocker).position = [at[0] - 9.0, at[1], sky];
         scene.body_mut(friendly_blocker).position = [at[0] + 3.0, at[1], sky];
         assert!(
-            !scene.ai_can_fire(shooter, target),
+            !r6_line(&scene, shooter, target).is_clear(),
             "невраждебный задетый отказывает выстрел не-игрока"
         );
     }
@@ -61533,6 +61669,57 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-113 (d): K3-гейт `sub_5B6130` на ЖИВЫХ данных не выбивает гвардию из «стоит и
+    /// стреляет». Реальная строка people.txt (`police`; accuracy 60 в базовой таблице, 50 в
+    /// kdr-оверлее — [ДАН]) с настоящим стволом и патроном (`penta6` +
+    /// `standart_police_shell`, [ДАН] weapons.txt/ammunition.txt: max_scatter 10°,
+    /// falloff_level 7) проходит порог 70 (`ai[+420]`, [ДИЗ 0x005195D9
+    /// `mov dword ptr [ebx+0x1a4], 0x46]`) на боевой дистанции: зона смешения конуса держит
+    /// шанс ~92 на двух юнитах и ~79 на 2.5. Дальше формула дальности честно валит шанс ниже
+    /// 70 — гейт отвечает «подойди», и это его контракт (тот же ответ даёт движок на тех же
+    /// данных), а не строгость порта: ослаблять нечего.
+    #[test]
+    fn a_real_guard_row_passes_the_accuracy_threshold_at_combat_range() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (guard, victim, _witness) = seat_assault_grenadier(&mut scene);
+        // Строка людей не трогается (accuracy 60 живой `police`), в руки — живой ствол
+        // h_house-полиции с живым патроном; поведение значения не имеет: вопрос задает
+        // `ai_position_suitable`, а не класс узла.
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(guard).inventory.slot_count())
+            .start;
+        scene.body_mut(guard).inventory.place(
+            hands,
+            carried::Carried::Weapon {
+                weapon: "penta6".to_owned(),
+                ammo: Some("standart_police_shell".to_owned()),
+                rounds: Some(30),
+            },
+        );
+        let suitable = |scene: &GameScene, distance: f32| {
+            let here = scene.body(guard).position;
+            let mut other = scene.body(victim).clone();
+            other.position = [here[0] + distance, here[1], here[2]];
+            scene.ai_position_suitable(scene.body(guard), &other)
+        };
+        assert!(
+            suitable(&scene, 2.0),
+            "гвардия people.txt (accuracy 50 в kdr-оверлее) на дистанции 2 проходит порог 70 -- \
+             K3 не должен выгонять её с поста"
+        );
+        assert!(
+            suitable(&scene, 2.5),
+            "зона смешения конуса держит шанс выше 70 и на 2.5 юнитах"
+        );
+        assert!(
+            !suitable(&scene, 60.0),
+            "за зоной конуса формула дальности валит шанс ниже ai_min_accuracy -- \
+             гейт отвечает «подойди»"
+        );
+    }
+
     /// KDR-131 хвост: «пустой магазин → 0» (`sub_538050(в_руках) == 0 → return false`) —
     /// ствол в руках без патронного ряда делает позицию негодной на любой дистанции.
     #[test]
@@ -65247,7 +65434,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(mut scene) = real_h_house() else {
             return;
         };
-        // Пара, чей выстрел заводится по-настоящему: стрелок с оружием в инвентаре, живая цель.
+        // Пара, чей выстрел заводится по-настоящему И ДОЛЕТАЕТ: стрелок с оружием в инвентаре,
+        // живая цель. ⭐ KDR-113: «завёлся» больше не значит «долетел» — выстрел сквозь стену
+        // теперь стартует, а его пуля умирает в геометрии без события `shot_hit`; стенду
+        // сходимости формулы нужна именно долетевшая пуля, так что пара ищется по прилёту.
         let numbers: Vec<usize> = scene.body_numbers().collect();
         let mut pair = None;
         'search: for shooter in numbers.iter().copied() {
@@ -65266,11 +65456,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 scene.body_mut(shooter).current_mp = Some(5000);
                 let fired = scene.fire_between(shooter, target);
                 scene.debug_finish_shot();
+                let arrived = scene
+                    .debug_drain_trace()
+                    .into_iter()
+                    .any(|event| event.kind == "shot_hit");
                 // ⭐ KDR-80: пробный выстрел может убить цель; умершее тело с карты ушло.
                 if scene.try_body(target).is_some() {
                     scene.body_mut(target).health = full;
                 }
-                if fired {
+                if fired && arrived {
                     pair = Some((shooter, target));
                     break 'search;
                 }
