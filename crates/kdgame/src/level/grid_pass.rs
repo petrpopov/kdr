@@ -304,12 +304,14 @@ impl GridOverlayLayers {
     /// входит — его содержимое ([`ContourStroke`]) живёт отдельным входом
     /// ([`GridPass::update_contours`]) с собственной проверкой равенства, потому что меняется
     /// независимо от четырёх слоёв гексов.
-    fn slots(&self) -> [&Vec<[f32; 3]>; 4] {
-        let mut slots = [&self.path, &self.path, &self.path, &self.path];
+    fn slots(&self) -> [&Vec<[f32; 3]>; 5] {
+        let mut slots = [&self.path, &self.path, &self.path, &self.path, &self.path];
         slots[SLOT_PATH] = &self.path;
         slots[SLOT_FRONT] = &self.front;
         slots[SLOT_JOINT] = &self.joint;
         slots[SLOT_LAND] = &self.land;
+        // Пятый слой — ContourStroke (конусы видимости, KDR-147 TD-H03): гек-центры ему
+        // не нужны (геометрия своя), сюда идёт заглушка — но индекс существовать обязан.
         slots
     }
 }
