@@ -1042,6 +1042,16 @@ pub struct GameScene {
     /// снимает телу «отходивший» и переснимает ход (`[ДИЗ sub_59CEB0`/`sub_5A00D0`: коды 4/5 →
     /// фаза 1]. Запись живёт до Consumption — второй раз одно замечание ход не переснимает.
     walk_sighting_interrupts: BTreeMap<usize, usize>,
+    /// ⭐ KDR-131 волна F2.1 (G5): тела, чьё движение доиграло на ПУСТОМ балансе очков —
+    /// код `7` «кончились мувпоинты», `sub_5AD6D0(this+8, 7)`: узел подписан на него тем же
+    /// подписочным механизмом, что и на код `5` выше (см. [`Self::walk_sighting_interrupts`]).
+    /// Потребляет шов [`AiWorld::take_move_points_interrupt`]: сторона ИИ принимает событие
+    /// для КАЖДОГО своего тела (движение могло доиграть, пока его владелец ждал завершения
+    /// курсора), а курсорное тело разбирает код в свитче `thinkAttack` (ветка `7`:
+    /// `phase = 3`, ход сдан на месте — у bots свои шесть обработчиков). Пишется ТОЛЬКО
+    /// компьютерным телам: у ходока-игрока узла нет, а номер после смерти переиспользуется —
+    /// устаревшее событие могло бы достаться чужому компьютерному телу.
+    move_point_interruptions: BTreeSet<usize>,
     /// ⭐ KDR-147: открытая очередь реакционного выстрела ([`WalkReaction`]) —
     /// «вторая половина» момента KDR-83, `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`).
     /// Открывается там же, где гёт KDR-83 останавливает ходьбу
@@ -5795,6 +5805,7 @@ impl GameScene {
             autoturn: false,
             just_stopped_movement: None,
             walk_sighting_interrupts: BTreeMap::new(),
+            move_point_interruptions: BTreeSet::new(),
             walk_reaction: None,
             // ⭐ KDR-92: пусто на каждую загрузку уровня — оригинал сбрасывает память
             // «видели» ровно там же (`sub_555550` из `sub_50E610`).
@@ -7628,6 +7639,9 @@ impl GameScene {
         self.facing_pushes.remove(&number);
         self.refused_selection_diagnostics.remove(&number);
         self.sweep_origin.remove(&number);
+        // ⭐ KDR-131 волна F2.1: непоставленное «кончились мувпоинты» прежнего тела не
+        // достаётся новому жильцу номера (см. [`Self::move_point_interruptions`]).
+        self.move_point_interruptions.remove(&number);
         // ⭐ `R4a2b`, пункт 1: дерево поведения адресует лист НОМЕРОМ, и без этого новое тело
         // получало бы чужой узел (или «уже отходил» и не ходило бы вовсе).
         self.turn_ring.forget_body(number);
@@ -10127,6 +10141,23 @@ impl GameScene {
         self.active_movement.is_some()
             || self.active_rotation.is_some()
             || self.active_shot.is_some()
+    }
+
+    /// KDR-131 волна F1.1 (G3): **ЧЬЁ** тело сейчас играет активностью —
+    /// `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО
+    /// узла, и `sub_5B8750` читает его per-node: BUSY-кадр у узла, чья активность играет,
+    /// а не у всей стороны. Порядок трёх слотов здесь не важен: в оригинале это один слот
+    /// узла, и активности одного тела не перекрываются (движение/поворот/выстрел — по
+    /// одному на сцену). Потребители: [`Self::sense`] (`owner == Some(body)`) и
+    /// [`crate::logic::ai_turn::AiSide::tick`] (курсорное тело держит ход, пока играет
+    /// ЕГО активность).
+    #[must_use]
+    fn activity_owner(&self) -> Option<usize> {
+        self.active_movement
+            .as_ref()
+            .map(|active| active.index)
+            .or_else(|| self.active_rotation.as_ref().map(|active| active.index))
+            .or_else(|| self.active_shot.as_ref().map(|shot| shot.activity.shooter))
     }
 
     /// M8.3 ≙ `sub_56E350`: post a GAME-EVENT line to the message pane.
@@ -18709,6 +18740,19 @@ impl GameScene {
             );
         }
         self.active_movement = None;
+        // ⭐ KDR-131 волна F2.1 (G5): движение доиграло — на ПУСТОМ балансе это код `7`
+        // «кончились мувпоинты» (`sub_5AD6D0(this+8, 7)`): завершение хода — событие
+        // активности, а не вывод узла из `can_act`. Компьютерным телам — у ходока-игрока
+        // узла нет, и номер после смерти переиспользуется (та же оговорка, что у канала
+        // KDR-113). Потребление — [`Self::take_move_points_interrupt`] стороной ИИ.
+        if live_mp <= 0
+            && self
+                .try_body(index)
+                .and_then(|placement| turn::side_of_team(&placement.team))
+                .is_some_and(|side| side != turn::Side::Player)
+        {
+            self.move_point_interruptions.insert(index);
+        }
         // ⭐ KDR-50: и сразу гейт огня по ФИНАЛЬНОМУ гексу — тело вошло на него в этом же
         // кадре, где маршрут объявил себя дошедшим.
         if fire_crossed != fire_asked {
@@ -19372,6 +19416,18 @@ impl GameScene {
         if let Some(placement) = self.try_body_mut(walker) {
             placement.position = final_position;
             placement.hex = hex;
+        }
+        // ⭐ KDR-131 волна F2.1 (G5): принудительная остановка — тоже финиш активности; на
+        // пустом балансе это тот же код `7` (см. прибытие в advance_active_movement).
+        if self
+            .try_body(walker)
+            .is_some_and(|placement| placement.current_mp.unwrap_or(0) <= 0)
+            && self
+                .try_body(walker)
+                .and_then(|placement| turn::side_of_team(&placement.team))
+                .is_some_and(|side| side != turn::Side::Player)
+        {
+            self.move_point_interruptions.insert(walker);
         }
         // ⭐ KDR-144: прерванная ходьба носителя — пассажиры остаются там, где он встал.
         self.carry_riders_to(walker, Some(hex), position);
@@ -30937,6 +30993,11 @@ impl GameScene {
         let mut entry_erased_by_the_strategy = false;
         // ⭐ `N2.4`: отработала ли стратегия гибели ТЕХНИКИ — см. её обход ниже.
         let mut ran_vehicle_strategy = false;
+        // ⭐ Живой баг «мёртвые дроны остаются на карте»: остаётся ли у тела ФИГУРА. Труп-останок
+        // (`CorpseState`, человеческая/торгашеская стратегия) её хранит; всё, что уходит целиком —
+        // техника (`sub_5824F0` → `sub_546430`) и разорванные тела (бит `0x200000` → `sub_546430`),
+        // — освобождает и слот показа (ветка снятия записи ниже).
+        let mut keeps_a_figure = false;
         let Self {
             entities,
             world_drops,
@@ -30996,13 +31057,28 @@ impl GameScene {
                 // трупу позу и последней инструкцией отвечает `1` `[ДИЗ 0x5823BB]`.
                 entry_erased_by_the_strategy = strategy
                     .is_some_and(crate::logic::death::DeathStrategy::erases_the_registry_entry);
-                laid_to_rest = Some((
-                    fate,
-                    placement.position,
-                    placement.facing_degrees,
-                    placement.stance.is_crouching(),
-                    held_kind,
-                ));
+                // ⭐ Остаётся ли ФИГУРА: только у трупа-останка — судьба `CorpseState` без техники.
+                // Разорванные тела (`RemovedFromScene`) дома не получают и показ не хранят
+                // (`[ДИЗ 0x582399..0x5823B9]` зовёт `sub_546430`), техника — тем более.
+                keeps_a_figure =
+                    !ran_vehicle_strategy && fate == crate::logic::death::CorpseFate::CorpseState;
+                // ⭐ **Техника в дом трупов НЕ кладётся.** `VehicleDeathStrategy` (`sub_5824F0`)
+                // освобождает слот показа (`sub_546430`) — «тело исчезает полностью, останков
+                // НЕТ»; труп-останок оставляет только человеческая стратегия (`sub_582180`, её
+                // «вторая половина» — [`Self::lay_corpse`]). Прежняя редакция клала в дом и
+                // технику (`orphaned = true`), и [`Self::orphaned_corpses`] вечно кормила её
+                // фигуру рендеру — живой баг «уничтоженные дроны остаются на карте». Судьба на
+                // размещении (`placement.corpse`) и весь сторож «раздевается ровно один раз» при
+                // этом не тронуты: стратегия отработала, вещи выпали.
+                if !ran_vehicle_strategy {
+                    laid_to_rest = Some((
+                        fate,
+                        placement.position,
+                        placement.facing_degrees,
+                        placement.stance.is_crouching(),
+                        held_kind,
+                    ));
+                }
                 eprintln!(
                     "kdr level {level_name}: body {index} ({}) died on hex {}: {} implants \
                      destroyed, {} items dropped, fate {fate:?}",
@@ -31062,14 +31138,22 @@ impl GameScene {
         // удаляющий деструктор. Стоит ПОСЛЕДНИМ, как у оригинала: и оба оповещения (коды 3 и 5), и
         // сама стратегия отработали раньше.
         //
-        // ⛔ Наглядная часть при этом НЕ снимается, и это отличие пути смерти от прочих удалений:
-        // `[ДИЗ 0x518C5B..0x518C63]` между `push dword [esi+0x1c]` и `call 0x51f590` нет ни одной
-        // инструкции, тогда как `sub_50B960` и `sub_5C6960` зовут там `sub_546430`. Отсюда труп и
-        // остаётся видимым — [`Self::undraw_bodies`] здесь не вызывается нарочно.
+        // ⛔ Сам хвост снятия записи наглядную часть НЕ снимает — это отличие пути смерти от
+        // прочих удалений: `[ДИЗ 0x518C5B..0x518C63]` между `push dword [esi+0x1c]` и `call 0x51f590` нет
+        // ни одной инструкции, тогда как `sub_50B960` и `sub_5C6960` зовут там `sub_546430`. Кто
+        // освобождает слот показа, решает КАЖДАЯ СТРАТЕГИЯ САМА: `sub_582180` — только при бите
+        // `0x200000` (`[ДИЗ 0x582399..0x5823B9]`), `sub_5824F0` — всегда; труп-останок человека
+        // узел хранит. Отсюда: [`Self::undraw_bodies`] зовётся здесь ровно для «показа не
+        // остаётся», обычный труп фигуру сохраняет.
         if entry_erased_by_the_strategy {
             // ⭐ `N2`: сначала слезть с носителя — после `erase` спрашивать сторону уходящего уже
             // не у кого, а носитель остался бы с мёртвым водителем и завышенным экипажем.
             self.leave_any_carrier(index);
+            if !keeps_a_figure {
+                // ⭐ ≙ `sub_546430`: слот показа освобождается ДО стирания записи — рисуемый
+                // индекс лежит внутри записи, после `erase` спросить его было бы уже не у кого.
+                self.undraw_bodies(&[index]);
+            }
             self.entities.erase(index);
             // ⛔ Через ту же дверь, что и исчезновение: всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ,
             // обязано сняться вместе со слотом. Номер выдаётся заново ПЕРВЫМ СВОБОДНЫМ
@@ -31238,7 +31322,9 @@ impl GameScene {
     /// взведённом бите `0x200000` смерть зовёт `sub_546430(наглядная)`, то есть освобождает место
     /// в складе сцены; узла не остаётся, класть в дом нечего. Вещи при этом всё равно выпадают —
     /// оба обхода склада стоят ДО проверки бита (`[ДИЗ 0x5822C6..0x58238B]` против `0x582399`), и
-    /// это правка разведки 2026-08-23 к прежнему отчёту.
+    /// это правка разведки 2026-08-23 к прежнему отчёту. Техника сюда не доходит вовсе:
+    /// `VehicleDeathStrategy` (`sub_5824F0`) освобождает слот показа своим путём (`sub_546430`)
+    /// и дома не получает — [`Self::retire_dead_body`] её сюда не приносит.
     ///
     /// Состав показа и почему он именно такой — дока [`CorpseDisplay`].
     ///
@@ -34255,12 +34341,16 @@ impl GameScene {
     ///
     /// `R4a2` эту пару восстановила — сначала сюда, потом `erase`.
     ///
-    /// ⚠️ **Это верно для ИСЧЕЗНОВЕНИЯ и для группового сноса, но НЕ для смерти.** На пути смерти
-    /// `sub_546430` не зовётся вовсе: `[ДИЗ 0x518C5B..0x518C63]` между `push [esi+0x1c]` и
-    /// `call 0x51f590` нет ничего. Узел там не снимают, а переводят в состояние `3`
-    /// (`[ДИЗ 0x5823B0..0x5823B7]`, слот 6 размещения) — потому труп и остаётся видимым. Разбор:
-    /// `docs/audit/2026-08-23-registry-04-death.md` §2.2–2.3; более раннее утверждение отчёта
-    /// `-01-structure` «перед `sub_51F590` ВСЕГДА идёт `sub_546430`» этой разведкой сужено.
+    /// ⚠️ **На пути смерти сам хвост снятия записи `sub_546430` не зовёт** — `[ДИЗ
+    /// 0x518C5B..0x518C63]` между `push [esi+0x1c]` и `call 0x51f590` нет ничего. Но решает судьбу
+    /// узла каждая стратегия САМА: `sub_582180` освобождает слот только при бите `0x200000`
+    /// (`[ДИЗ 0x582399..0x5823B9]`), `VehicleDeathStrategy` (`sub_5824F0`) — всегда («тело
+    /// исчезает полностью, останков НЕТ»), а труп-останок человека узел ХРАНИТ и переводит в
+    /// движение смерти (`[ДИЗ 0x5823B0..0x5823B7]`, слот 6 размещения). Поэтому смерть приходит
+    /// сюда ВЫБОРОЧНО — [`Self::retire_dead_body`] зовёт этот метод только когда показа не
+    /// остаётся. Разбор: `docs/audit/2026-08-23-registry-04-death.md` §2.2–2.3; более раннее
+    /// утверждение отчёта `-01-structure` «перед `sub_51F590` ВСЕГДА идёт `sub_546430`» этой
+    /// разведкой сужено.
     ///
     /// ⚠️ **Сдвиг — про [`PreparedLevel::characters`], а не про тела.** Тело адресуется НОМЕРОМ
     /// СУЩНОСТИ (`R4a1`) и не сдвигается ни на что и никогда: слот освобождается на месте
@@ -41858,20 +41948,17 @@ impl AiWorld for GameScene {
         };
         let target = own_target.or(group_target);
         ai_turn::Sensed {
-            // ANY body walking blocks the whole side's frame: this port has one mover, not a queue
-            // (`ActiveMovement`'s own doc), and the original shows AI moves one at a time anyway.
-            // M8.3: a turn on the spot holds the side exactly as a walk does -- both are
-            // activities, and `sub_5B8750` does not care which class is in the slot.
-            // M13 (P1-16): a SHOT holds the side exactly as a walk or a turn does -- it is the
-            // third activity, and `sub_5B8750` does not care which class is in the slot. Without
-            // this the node would re-decide every frame while its own burst was still playing.
-            // P1-17: the same three activities, asked through one method, because the PLAYER's
-            // side asks the identical question of the identical slot -- `sub_569F30` reads
-            // `GameForm+0x10` exactly where `sub_5B8750` reads the node's. See
-            // [`Self::activity_in_flight`].
-            // B0.1: deliberately NOT `player_input_locked` -- that one also asks whose turn it is,
-            // which is `false` for the AI by construction and would freeze every computer side.
-            previous_action_busy: self.activity_in_flight(),
+            // ⭐ KDR-131 волна F1.1 (G3): busy — ПЕР-ТЕЛЬНЫЙ вопрос. `sub_5B8750` читает слот
+            // `+0x10` КОНКРЕТНОГО узла: BUSY-кадр у узла, чья активность играет, а не у всей
+            // стороны. Прежний глобальный ответ (`activity_in_flight()`) морозил решения
+            // ВСЕХ тел из-за ходьбы одного; теперь ходьба тела A держит курсор на A
+            // ([`crate::logic::ai_turn::AiSide::tick`] через [`AiWorld::activity_owner`]),
+            // а чужие узлы не мучаются ложным busy.
+            // M8.3/M13 (P1-16): ходьба, доворот и выстрел — три класса одного слота, и
+            // `sub_5B8750` не различает, какой в нём; см. [`Self::activity_owner`].
+            // B0.1: по-прежнему НЕ `player_input_locked` -- тот спрашивает и чей ход, что
+            // для ИИ всегда ложно и морозил бы каждую компьютерную сторону.
+            previous_action_busy: self.activity_owner() == Some(body),
             // Move points left. See `ai_node::Inputs::can_act`'s own warning about this standing in
             // for two different questions of the original.
             can_act: placement.current_mp.unwrap_or(0) > 0,
@@ -42792,6 +42879,17 @@ impl AiWorld for GameScene {
     /// «отходивший» и подаёт узлу `Interrupt::NewEnemy` (коды 4/5 → фаза 1, ход переснимается).
     fn take_walk_interrupt(&mut self, body: usize) -> Option<usize> {
         self.walk_sighting_interrupts.remove(&body)
+    }
+
+    /// KDR-131 волна F2.1 (G5): погасить ОДНО событие «кончились мувпоинты» тела —
+    /// см. [`Self::move_point_interruptions`].
+    fn take_move_points_interrupt(&mut self, body: usize) -> bool {
+        self.move_point_interruptions.remove(&body)
+    }
+
+    /// KDR-131 волна F1.1 (G3): см. [`Self::activity_owner`] — владелец играющей активности.
+    fn activity_owner(&self) -> Option<usize> {
+        GameScene::activity_owner(self)
     }
 }
 
@@ -54195,6 +54293,44 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// ⭐ KDR-131 волна F1.1 (G3), красная проба на настоящей сцене: busy — ПЕР-ТЕЛЬНЫЙ.
+    /// У тела walker играет активность (доворот — `RotateActivity` в ЕГО слоте `+0x10`),
+    /// тело other той же стороны слота не имеет: `sense(other).previous_action_busy`
+    /// обязан быть `false`. Прежний глобальный ответ (`activity_in_flight()`) морозил
+    /// узел other из-за активности walker — «одна идущая активность замораживает решения
+    /// всей стороны», чего у движка нет (`sub_5B8750` читает узел, а не мир).
+    #[test]
+    fn a_walking_body_freezes_only_its_own_node() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let mut enemies: Vec<usize> = scene
+            .bodies()
+            .filter(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
+            .map(|(index, _)| index)
+            .collect();
+        enemies.sort_unstable();
+        let Some(&walker) = enemies.first() else {
+            return;
+        };
+        let Some(&other) = enemies.get(1) else {
+            return;
+        };
+
+        // Доворот тела walker — активность в ЕГО слоте.
+        assert!(scene.queue_rotation(walker, 90.0, crate::logic::activity::MASK_ROTATE_AIM));
+        assert_eq!(scene.activity_owner(), Some(walker));
+
+        assert!(
+            scene.sense(walker).previous_action_busy,
+            "свой слот занят — BUSY-кадр СВОЕГО узла"
+        );
+        assert!(
+            !scene.sense(other).previous_action_busy,
+            "чужая активность не морозила бы узел тела {other} (sub_5B8750 per-node)"
+        );
+    }
+
     /// ⭐ M12 (P1-17): the `specops` regression, on the real level that produced it.
     ///
     /// `AiSide::comparator_for` used to answer `None` for `patrol`/`patroltech` because the first
@@ -59908,6 +60044,62 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             scene.debug_corpse_display(index).is_empty(),
             "и по его номеру в доме пусто"
+        );
+    }
+
+    /// ⭐ Живой баг «дроны после уничтожения остаются на карте»: реестр чист (`R4c`), а ФИГУРКА
+    /// остаётся — её вечно кормит дом трупов.
+    ///
+    /// ≙ оригинал: `VehicleDeathStrategy` (`sub_5824F0`) после экипажа зовёт `sub_546430` — «тело
+    /// исчезает полностью, останков НЕТ»; труп-останок оставляет только человеческая стратегия
+    /// `sub_582180` (см. доку [`Self::lay_corpse`]). Порт же клал технику в дом с
+    /// `orphaned = true`, и [`Self::orphaned_corpses`] везла её фигуру в каждый пуш пересборки.
+    ///
+    /// После фикса у погибшей техники не остаётся НИ дома, НИ инстанса в плотном списке.
+    #[test]
+    fn a_dead_drone_gets_no_home_and_no_figure() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        // Техника h_house — patrol_drone/cyber_spider; отбираем по стратегии гибели, а не по
+        // имени: механизм, под который пишет тест, сидит на поле записи (`Body::death_strategy`).
+        let index = scene
+            .body_numbers()
+            .find(|&number| {
+                scene.entities.payload(number).is_some_and(|body| {
+                    body.death_strategy == crate::logic::death::DeathStrategy::Vehicle
+                })
+            })
+            .expect("h_house ships patrol_drone/cyber_spider rows");
+        let drawn = scene.drawn_body(index).expect("дрон рисуется");
+        let position = scene.body(index).position;
+        // Взрыв смерти техники (`tech.txt` `death_damage`/`death_radius`) не должен задеть
+        // соседей: остальных отводим за сцену — тот же приём, что у прочих смертей.
+        clear_the_stage(&mut scene, &[index]);
+        let figures_before = scene.prepared.characters.len();
+
+        scene.debug_kill_body(index, None);
+
+        // (а) реестр чист — это и сегодня так (`R4c`): стратегия отвечает 1 [ДИЗ 0x5826AB].
+        assert!(scene.try_body(index).is_none());
+        // (б) дома трупов у техники НЕТ — сегодня красное: дом заполнен, и рендер вечно ест.
+        assert!(
+            !scene.debug_corpse_numbers().contains(&index),
+            "техника (sub_5824F0 -> sub_546430) дома трупов не получает"
+        );
+        // (в) и ФИГУРЫ нет: слот показа освобождён, инстанс вынут из плотного списка, и ни один
+        // пуш пересборки на место дрона ничего не ставит.
+        assert_eq!(
+            scene.prepared.characters.len(),
+            figures_before - 1,
+            "инстанс дрона вынут из плотного списка рисуемых тел"
+        );
+        assert!(
+            scene
+                .debug_rebuild_transforms()
+                .iter()
+                .all(|&(_, at, _)| at != position),
+            "на месте погибшего дрона (слот {drawn}) не стоит ни одной фигуры"
         );
     }
 
@@ -66211,6 +66403,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     /// `sub_546900` от ПОЗИЦИИ УЗЛА; `0x58236F`). Порт гасил ходьбу без финализации --
     /// труп и лут уезжали на протухшую позицию/гекс старта маршрута, и на многоуровневой
     /// карте труп оказывался под приподнятой плитой соседнего уровня (скриншот владельца).
+    ///
+    /// ⛔ Ходок — НЕ техника: `VehicleDeathStrategy` (`sub_5824F0` → `sub_546430`) дома трупов
+    /// не получает вовсе (`sub_546430` освобождает слот показа, останков НЕТ), и мерить
+    /// «позицию трупа в доме» на дроне нечем. Первым телом с маршрутом на `h_house` шёл
+    /// `patrol_drone` — теперь отбор берёт тело, оставляющее труп-останок.
     #[test]
     fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
         let Some(mut scene) = real_level("h_house") else {
@@ -66218,9 +66415,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         };
         scene.debug_set_frame_size(1280, 720);
         scene.set_possess_any(true);
-        // Ходок с маршрутом и скоростью -- тот же отбор, что у rebuild-проверок ходьбы.
+        // Ходок с маршрутом и скоростью -- тот же отбор, что у rebuild-проверок ходьбы, плюс
+        // стратегия гибели, оставляющая труп (не-техника).
         let (walker, start_hex) = scene
             .bodies()
+            .filter(|&(index, _)| {
+                scene.entities.payload(index).is_some_and(|body| {
+                    body.death_strategy != crate::logic::death::DeathStrategy::Vehicle
+                })
+            })
             .find(|(_, placement)| placement.movement.is_some() && placement.walk_speed.is_some())
             .map(|(index, placement)| (index, placement.hex))
             .expect("h_house has a body with a walk speed");
