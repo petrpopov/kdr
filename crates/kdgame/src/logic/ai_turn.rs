@@ -174,6 +174,12 @@ pub struct Sensed {
     /// It selects a different CLASS, not a flag inside the fixed leaf: nine states against six, two
     /// pursuit triggers the fixed class has none of, and no return-to-post state anywhere.
     pub assault: bool,
+    /// KDR-131 хвост: `ai.txt`-тип `assaulttech` — тот же класс узла
+    /// ([`super::ai_node::AssaultNode`], диспетчер `5AAEC0`), но его attack-ветка — СВОЁ
+    /// тело `sub_5AB170`, а не `sub_5A5B10`: у него НЕТ ни гранатного гейта `5B7900`+
+    /// `5B4310`, ни осанки по здоровью (callers `5B6D80`/`5B6D30`: только `59CEB0`, `5A5B10`,
+    /// `5B8C20`). Оба рукава в [`AiSide::attack_chain`] гейтятся этим флагом.
+    pub assault_tech: bool,
     /// M11: "в меня стреляли" -- see [`Inputs::shot_at`]. Only an assault node reads it.
     pub shot_at: bool,
     /// M11: "мне сообщили о враге" -- see [`Inputs::enemy_reported`].
@@ -352,6 +358,13 @@ pub enum Act {
     /// этом уже очистил ignore и держит `phase = 2`: встав, кадр спустя тело перерешает с полным
     /// набором — у стоящего линия огня может открыться.
     StandUp {
+        body: usize,
+    },
+    /// KDR-131 хвост (B6): «сесть» — `sub_5B6D30`, не-да ветка `sub_5B60F0` в
+    /// `Fixed::thinkAttack`: игнор-набор исчерпан, боец не сидит — сесть и сдать ход
+    /// (`phase = 3`). Узел при этом уже поставил `phase = TurnPhase::Spent`; мир отказал
+    /// по MP или нет — ход всё равно сдан, отчёт только фиксирует попытку.
+    SitDown {
         body: usize,
     },
     /// M8.5: a body turning through one leg of its look-round sweep.
@@ -919,6 +932,29 @@ pub trait AiWorld {
     fn stand_up(&mut self, _body: usize) -> bool {
         false
     }
+
+    /// KDR-131 хвост (2026-09-21): «сесть» — `sub_5B6D30`, гейт-обёртка над `sub_545FC0(…, 1)`:
+    /// действие только если тело ещё НЕ сидит (`GraphHuman+48 != 1`), иначе no-op без цены.
+    /// Два места вызова у движка, оба в `Fixed::thinkAttack` (`sub_59CEB0`): сесть перед
+    /// выстрелом (после пройденной проверки угла, перед `sub_5B6CA0`) и в не-да ветке
+    /// `sub_5B60F0` («игнор-набор исчерпан, не сидит») — там же `phase = 3`. Отказ мира
+    /// (`527F40`: MP меньше цены смены стойки) выстрелу НЕ мешает — возвращаемое значение
+    /// у движка игнорируется, так и здесь.
+    fn sit_down(&mut self, _body: usize) -> bool {
+        false
+    }
+
+    /// KDR-131 хвост: осанка штурмовика по ЗДОРОВЬЮ — `sub_5A5B10`, `[ДИЗ 0x5A627F]`:
+    /// `comiss 0.6` против результата `sub_510BE0` (доля здоровья 0..1), **не RNG-ролл** —
+    /// спека волны E3 читала его как «ролл 0.6», дизасм опроверг. Здоров (`>= 0.6`) →
+    /// `sub_5B6D80` (встать, если сидит), ранен → `sub_5B6D30` (сесть, если стоит); уже в
+    /// нужной стойке — no-op. Штурмовик делает это на каждом проходе `thinkAttack`, который
+    /// дошёл до решения «стрелять/бросать», — у порта один вопрос в `attack_chain`, перед
+    /// гранатной веткой. `false` — мир не смог (нет тела, отказ цены `7 MP`); как у
+    /// [`Self::sit_down`], отказ решением не мешает.
+    fn stance_by_health(&mut self, _body: usize) -> bool {
+        false
+    }
 }
 
 /// What one frame of a computer side produced.
@@ -1264,6 +1300,7 @@ impl AiSide {
         // `MAX_FRAMES_PER_TURN` and cut the side's turn short mid-step.
         let mut any_action_playing = false;
 
+        let mut sit_report: Option<usize> = None;
         for &body in &bodies {
             // ⭐ KDR-113: the sighting that stopped this body's walk (`sub_5C0F20`'s code 5)
             // arrives HERE, before the played-out check -- the engine's walk interrupt does not ask
@@ -1871,6 +1908,17 @@ impl AiSide {
                     }
                     continue;
                 }
+                // KDR-131 хвост (B6): не-да ветка `sub_5B6D30` (`sub_59CEB0`, после
+                // `sub_5B60F0 == 0`) — у движка сесть происходит ВНУТРИ того же прохода
+                // обработчика, где ход сдан; у порта отходившее тело акт не получает, поэтому
+                // присед играется здесь, до пометки «отходил». Отказ мира (`527F40`) ход уже
+                // не спасает — возвращаемое значение, как у движка, игнорируется.
+                if let Some(Node::Fixed(node)) = self.nodes.get_mut(&body) {
+                    if node.take_sit_down_request().is_some() {
+                        let _ = world.sit_down(body);
+                        sit_report = Some(body);
+                    }
+                }
                 self.spent.insert(body);
                 continue;
             }
@@ -1879,9 +1927,13 @@ impl AiSide {
             }
         }
 
-        let acted = actor.and_then(|(body, state, sensed, from_base)| {
-            self.act(world, body, state, &sensed, from_base)
-        });
+        let acted = if let Some(body) = sit_report {
+            Some(Act::SitDown { body })
+        } else {
+            actor.and_then(|(body, state, sensed, from_base)| {
+                self.act(world, body, state, &sensed, from_base)
+            })
+        };
 
         // The safety net counts frames WITHOUT PROGRESS, not frames: a side of twenty patrolling
         // bodies legitimately takes a walk's worth of frames each, and a wall-clock budget would
@@ -2366,20 +2418,40 @@ impl AiSide {
         if !sensed.turned_onto_target && world.turn_toward(body, target) {
             return Some(Act::Turn { body, target });
         }
+        // KDR-131 хвост: осанка штурмовика по ЗДОРОВЬЮ (`sub_5A5B10`, `[ДИЗ 0x5A627F]`) —
+        // `sub_510BE0` (доля здоровья) против 0.6: здоров → `sub_5B6D80` (встать, если
+        // сидит), ранен → `sub_5B6D30` (сесть, если стоит); no-op в нужной стойке, отказ
+        // цены решением не мешает (возвращаемое значение движок игнорирует). Стоит ПОСЛЕ
+        // доворота и до оружия/гранаты/выстрела — как в теле; у `assaulttech` (тело
+        // `sub_5AB170`) этой строки нет, как и гранатной ветки ниже. Дошёл сюда только
+        // «прицелившийся» проход — как у движка, где ветка кода 1 («подойдем поближе»)
+        // выходит раньше проверки угла.
+        if sensed.assault && !sensed.assault_tech && sensed.aimed_at_target {
+            let _ = world.stance_by_health(body);
+        }
         // KDR-131 волна D: гранатная ветка thinkAttack (`5A5B10:375-475`) — между доворотом
         // и выстрелом, в порядке тела. Гейт с побочками (`sub_5B7900` ПЕРЕКЛЮЧАЕТ руки,
         // `sub_5B77E0(AssaultWC)` ставит штурмовое оружие) живёт в шве; `true` — бросаем:
         // следующий `fire` уходит в ThrowActivity через активный предмет. Отказ броска
         // (`sub_5B71A0 == 0`, в т.ч. «небезопасно» `sub_5B5E50` внутри) — `*(this+12) = 3`:
         // ход сдан (у оригинала ветка НЕ падает к выстрелу). Провал ГЕЙТА — наоборот,
-        // честное падение к выстрелу тем же кадром (`false` шва).
-        if sensed.assault && world.arm_grenade(body, target) {
+        // честное падение к выстрелу тем же кадром (`false` шва). KDR-131 хвост: тело
+        // `sub_5A5B10` — только у `assault`; у `assaulttech` атаки `sub_5AB170` гранатного
+        // гейта нет вовсе (ни одного `sub_5B7900` в callee).
+        if sensed.assault && !sensed.assault_tech && world.arm_grenade(body, target) {
             if world.fire(body, target) {
                 return Some(Act::Fire { body, target });
             }
             // Отказ броска (`sub_5B71A0 == 0`) — фаза 3: ход сдан.
             self.spent.insert(body);
             return Some(Act::GaveUp { body });
+        }
+        // KDR-131 хвост (B6): `Fixed::thinkAttack` (`sub_59CEB0`, default-ветка) САДИТСЯ перед
+        // выстрелом — `sub_5B6D30` сразу после пройденной проверки угла, перед `sub_5B6CA0`/
+        // `sub_5B71A0`. «Стреляет сидя» — штатное поведение класса; no-op, если уже сидит;
+        // отказ по MP выстрелу не мешает. У Patrol (`sub_5A00D0`) и техники этих вызовов нет.
+        if sensed.aimed_at_target && !sensed.assault && !sensed.patrols && !sensed.tech {
+            let _ = world.sit_down(body);
         }
         if sensed.aimed_at_target && world.fire(body, target) {
             return Some(Act::Fire { body, target });
@@ -3309,6 +3381,10 @@ mod tests {
         gone_bodies: BTreeSet<usize>,
         /// KDR-131 хвост: тела, у которых `forget_dead_report` был спрошен.
         dead_reports: Vec<usize>,
+        /// KDR-131 хвост (B6): every `sit_down` call.
+        sat_down: Vec<usize>,
+        /// KDR-131 хвост (B6): every `stance_by_health` call.
+        health_stanced: Vec<usize>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -3355,6 +3431,7 @@ mod tests {
                         // M11: the fixed class by default, so every test written before the
                         // assault node existed keeps asking exactly what it used to.
                         assault: false,
+                        assault_tech: false,
                         shot_at: false,
                         enemy_reported: false,
                         target_hex: Some(TARGET_HEX),
@@ -3469,6 +3546,16 @@ mod tests {
         }
         fn forget_dead_report(&mut self, body: usize) {
             self.dead_reports.push(body);
+        }
+        fn sit_down(&mut self, body: usize) -> bool {
+            self.sat_down.push(body);
+            // Успех по умолчанию: фейк сразу «сидит», но у него `is_sitting` и так false —
+            // сессий приседа, влияющих на следующий sense, здесь не моделируется.
+            true
+        }
+        fn stance_by_health(&mut self, body: usize) -> bool {
+            self.health_stanced.push(body);
+            true
         }
         fn fire(&mut self, body: usize, target: usize) -> bool {
             if self.refuse_fire.contains(&body) {
@@ -4369,6 +4456,103 @@ mod tests {
         let tick = side.tick(&mut world);
         assert!(tick.done, "стоящее тело завершает ход без вставания");
         assert!(world.stood_up.is_empty());
+    }
+
+    /// KDR-131 хвост (B6): не-да ветка `sub_5B60F0` — `sub_5B6D30`: игнор-набор исчерпан,
+    /// боец НЕ сидит → сесть и сдать ход (`phase = 3`, [`Act::SitDown`]). Вставания нет,
+    /// список не чищается — как и прежде; садится тот же кадр.
+    #[test]
+    fn a_standing_guard_sits_when_its_ignore_set_is_exhausted() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world
+            .sensed
+            .entry(1)
+            .and_modify(|s| s.aimed_at_target = false);
+        world.visible = vec![9, 10];
+        let mut side = AiSide::new(2);
+
+        let first = side.tick(&mut world);
+        assert_eq!(
+            first.acted,
+            Some(Act::Retarget {
+                body: 1,
+                ignored: 9
+            }),
+            "precondition: the set is down to one enemy"
+        );
+        let tick = side.tick(&mut world);
+        assert!(tick.done, "фаза 3 — ход сдан, как у движка");
+        assert_eq!(
+            tick.acted,
+            Some(Act::SitDown { body: 1 }),
+            "sub_5B6D30: не сидит — сесть на исходе"
+        );
+        assert_eq!(world.sat_down, vec![1]);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Fixed(State::Attack)),
+            "состояние не меняется: сесть и стоять в thinkAttack"
+        );
+    }
+
+    /// KDR-131 хвост (B6): `Fixed::thinkAttack` садится ПЕРЕД выстрелом (`sub_5B6D30`
+    /// после пройденной проверки угла, перед `sub_5B6CA0`/`sub_5B71A0`) — «стреляет сидя».
+    #[test]
+    fn a_fixed_guard_sits_before_firing() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        let mut side = AiSide::new(2);
+        // Кадр 1 — reposition (выбор клетки стационарного листа), кадр 2 — доворот готов и
+        // выстрел; присед — на том же кадре, что и выстрел.
+        let _ = side.tick(&mut world);
+        let second = side.tick(&mut world);
+        assert_eq!(second.acted, Some(Act::Fire { body: 1, target: 9 }));
+        // Каждый выстрел штурмует только после `sub_5B6D30` того же прохода: сколько
+        // выстрелов, столько и приседов.
+        assert_eq!(
+            world.sat_down.len(),
+            world.fired.len(),
+            "5B6D30 перед каждым 5B71A0"
+        );
+        assert!(!world.fired.is_empty());
+    }
+
+    /// KDR-131 хвост: осанка штурмовика по здоровью (`sub_5A5B10`, `[ДИЗ]`) — вопрос миру
+    /// звучит на прицелившемся проходе, ПОСЛЕ доворота и до гранатной ветки/выстрела.
+    #[test]
+    fn an_assault_picks_its_stance_by_health_before_arming() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.assault = true);
+        let mut side = AiSide::new(2);
+        // Кадр 1: thinkFixed ставит узел в thinkAttack (тот же паттерн, что у гранатных
+        // тестов волны D: begin_turn + второй кадр — attack_chain штурмовика).
+        side.tick(&mut world);
+        side.begin_turn();
+        let second = side.tick(&mut world);
+        assert_eq!(second.acted, Some(Act::Fire { body: 1, target: 9 }));
+        assert_eq!(world.health_stanced, vec![1], "stance-by-health asked");
+        assert_eq!(world.grenade_asked, vec![1], "гейт гранаты — после осанки");
+        assert_eq!(world.fired, vec![(1, 9)]);
+    }
+
+    /// KDR-131 хвост: у `assaulttech` атаки — тело `sub_5AB170`, а не `sub_5A5B10`: ни
+    /// осанки по здоровью, ни гранатного гейта. Узел тот же (`AssaultEnemyNode`).
+    #[test]
+    fn assaulttech_neither_stances_by_health_nor_arms_grenades() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.assault = true;
+            s.assault_tech = true;
+        });
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        side.begin_turn();
+        side.tick(&mut world);
+        assert!(
+            world.health_stanced.is_empty(),
+            "у 5AB170 нет осанки по здоровью"
+        );
+        assert!(world.grenade_asked.is_empty(), "у 5AB170 нет гейта гранаты");
+        assert!(!world.fired.is_empty(), "стреляет без обеих веток");
     }
 
     /// KDR-147/D6: мир, который отказал во вставании, не крутит кадр впустую — тело доигрывает

@@ -41897,6 +41897,9 @@ impl AiWorld for GameScene {
                 placement.behaviour,
                 ai_table::Behaviour::Assault | ai_table::Behaviour::AssaultTech
             ),
+            // KDR-131 хвост: `assaulttech` — тот же узел, но attack-тело своё (`5AB170`
+            // против `5A5B10`): без гранатного гейта и без осанки по здоровью.
+            assault_tech: placement.behaviour == ai_table::Behaviour::AssaultTech,
             // M11: the two pursuit triggers. Both are flags on the node in the original
             // (`+68` and `+48`); see `PopulationPlacement::shot_at_from` for why this port keeps
             // them on the body.
@@ -42123,6 +42126,45 @@ impl AiWorld for GameScene {
     /// отказ при нехватке MP. `true` — стойка действительно сменилась.
     fn stand_up(&mut self, body: usize) -> bool {
         self.set_stance(body, movepoints::Stance::SimpleStand)
+            .is_some_and(|change| change.changed)
+    }
+
+    /// KDR-131 хвост (B6): `sub_5B6D30` — «сесть», если ещё не сидит. Ровно тот же
+    /// [`Self::set_stance`], что у кнопки позы и у [`Self::stand_up`]: Crouch, цена по
+    /// `unit_inv` (7 MP), отказ при нехватке MP/невозможности приседа (вид `can_crouch`,
+    /// в скафандре не приседают — данные species). `true` — стойка сменилась; `false`
+    /// включая «уже сидел» — `changed = false`, как no-op обёртки движка.
+    fn sit_down(&mut self, body: usize) -> bool {
+        self.set_stance(body, movepoints::Stance::Crouch)
+            .is_some_and(|change| change.changed)
+    }
+
+    /// KDR-131 хвост: осанка штурмовика по здоровью (`sub_5A5B10`, `[ДИЗ 0x5A627F]`).
+    /// `sub_510BE0` — доля здоровья 0..1 (`current/max`); `>= 0.6` → `sub_5B6D80`
+    /// (встать), иначе → `sub_5B6D30` (сесть). Обе обёртки сами гейтят «уже в нужной
+    /// стойке» ([`Self::set_stance`] отвечает `changed = false`), так что повторный вызов
+    /// на каждом прицелившемся проходе бесплатен.
+    fn stance_by_health(&mut self, body: usize) -> bool {
+        let Some(placement) = self.try_body(body) else {
+            return false;
+        };
+        const HEALTHY_FRACTION: f32 = 0.6; // байты `9a 99 19 3f` @ `0x683710`
+        let healthy = placement.health.is_none_or(|health| {
+            health.max <= 0 || {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "the engine's own float division of two HP pools"
+                )]
+                let fraction = health.current as f32 / health.max as f32;
+                fraction >= HEALTHY_FRACTION
+            }
+        });
+        let requested = if healthy {
+            movepoints::Stance::SimpleStand
+        } else {
+            movepoints::Stance::Crouch
+        };
+        self.set_stance(body, requested)
             .is_some_and(|change| change.changed)
     }
 
@@ -62371,6 +62413,49 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Тело без доклада — вопрос безопасен.
         AiWorld::forget_dead_report(&mut scene, 2);
         assert_eq!(scene.body(2).reported_enemy_at, Some(77));
+    }
+
+    /// KDR-131 хвост: осанка штурмовика по ЗДОРОВЬЮ (`sub_5A5B10`, `[ДИЗ 0x5A627F]`) —
+    /// доля здоровья `sub_510BE0` против 0.6: сидящий здоровый встаёт, стоящий раненый
+    /// садится (по данным species — `can_crouch`; в скафандре не приседают). Ровно 0.6 —
+    /// уже здоров (`comiss` + `jbe` читаются как `>=`).
+    #[test]
+    fn the_assault_stance_follows_health() {
+        let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
+            return;
+        };
+        scene.body_mut(1).stance = movepoints::Stance::Crouch;
+        scene.body_mut(1).health = Some(health::Health {
+            current: 100,
+            max: 100,
+        });
+        assert!(
+            AiWorld::stance_by_health(&mut scene, 1),
+            "здоровый сидящий встаёт (sub_5B6D80)"
+        );
+        assert_eq!(scene.body(1).stance, movepoints::Stance::SimpleStand);
+
+        scene.body_mut(1).health = Some(health::Health {
+            current: 59,
+            max: 100,
+        });
+        let can_crouch = scene.body(1).can_crouch();
+        let changed = AiWorld::stance_by_health(&mut scene, 1);
+        if can_crouch {
+            assert!(changed, "раненый стоящий садится (sub_5B6D30)");
+            assert_eq!(scene.body(1).stance, movepoints::Stance::Crouch);
+        } else {
+            assert!(!changed, "виду присед недоступен — отказ цены");
+        }
+
+        // Ровно 0.6 — здоров: стоящее тело не меняется (`changed = false`).
+        scene.body_mut(1).health = Some(health::Health {
+            current: 60,
+            max: 100,
+        });
+        if scene.body(1).stance == movepoints::Stance::SimpleStand {
+            assert!(!AiWorld::stance_by_health(&mut scene, 1));
+        }
     }
 
     // -----------------------------------------------------------------------------------------

@@ -448,6 +448,10 @@ pub struct LeafNode {
     /// зовёт мир. Не поле оригинала: у движка встать — вызов внутри обработчика, у порта мир
     /// вызывается из `act`, поэтому сигнал едет на узле один кадр.
     owe_stand_up: bool,
+    /// KDR-131 хвост (2026-09-21): одноразовый запрос «сесть» (`sub_5B6D30`) из не-да ветки
+    /// `sub_5B60F0` в [`Self::tick_attack`] — игнор-набор исчерпан, боец не сидит: сесть и
+    /// сдать ход (`phase = 3`). Тот же порт-механизм, что и [`Self::owe_stand_up`].
+    owe_sit_down: bool,
 }
 
 impl Default for LeafNode {
@@ -477,6 +481,7 @@ impl LeafNode {
             ignored_len: 0,
             kit_target: None,
             owe_stand_up: false,
+            owe_sit_down: false,
         }
     }
 
@@ -548,6 +553,13 @@ impl LeafNode {
     /// вызвать `AiWorld::stand_up` (`sub_5B6D80`) и отчитаться [`Act`](super::ai_turn::Act).
     pub fn take_stand_up_request(&mut self) -> Option<()> {
         self.owe_stand_up.then_some(())
+    }
+
+    /// KDR-131 хвост: снять одноразовый запрос «сесть», если он стоит. `Some(())` — кадр
+    /// обязан вызвать `AiWorld::sit_down` (`sub_5B6D30`); результат мир игнорирует — у
+    /// движка его тоже никто не читает (отказ по MP ход уже не спасает).
+    pub fn take_sit_down_request(&mut self) -> Option<()> {
+        self.owe_sit_down.then_some(())
     }
 
     /// KDR-131: store the item cell, or forget it (`None`) once it is reached or lost.
@@ -778,8 +790,10 @@ impl LeafNode {
                     self.owe_stand_up = true;
                     self.phase = TurnPhase::Working;
                 } else {
-                    // Не сидит — ветка завершения. Список при выходе НЕ чистится: чистит его
-                    // только да-ветка (и ретейк `phase == 1` / коды `4`/`5`).
+                    // Не сидит — ветка завершения `sub_59CEB0`: сесть (`sub_5B6D30`) и
+                    // `phase = 3`. Список при выходе НЕ чистится: чистит его только да-ветка
+                    // (и ретейк `phase == 1` / коды `4`/`5`).
+                    self.owe_sit_down = true;
                     self.phase = TurnPhase::Spent;
                 }
                 false
