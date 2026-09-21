@@ -929,6 +929,21 @@ pub trait AiWorld {
         None
     }
 
+    /// F2.1 (G5): забрать ОДНО событие «кончились мувпоинты» тела — код `7`,
+    /// `5AD6D0(this+8, 7)` (тот же подписочный механизм, что у кода `5` в
+    /// [`Self::take_walk_interrupt`]). ПИСАТЕЛЬ — мир: движение, доигравшее на последнем
+    /// очке, сообщает об этом каналом (завершение хода — событие активности, а не вывод из
+    /// [`Sensed::can_act`]); узлы подписаны и разбирают код в `thinkAttack`'овском свитче
+    /// (ветка `7`: `phase = 3`, ход сдан на месте). `true` — событие было и ПОГАШЕНО:
+    /// одно движение — одно событие.
+    ///
+    /// Умолчание `false` — мир, у которого движения не кончаются (тестовые фейки без
+    /// ходьбы). См. также [`Inputs`]'s interrupt doc: вывод «can_act == false ⇒ код 7»
+    /// снят — хвост `sub_5B8160` и событие 7 теперь различаются.
+    fn take_move_points_interrupt(&mut self, _body: usize) -> bool {
+        false
+    }
+
     /// KDR-131 волна C: хвост `sub_5A2330` НА ТОЧКЕ СБОРА — тройня подбора в радиусе 1.5
     /// (патроны `sub_5B6320`, аптечки `sub_5B64B0`, ствол/граната `sub_5B6640`, каждый с
     /// ценой MP) и нормализация ≤2 стволов (`sub_5B4510`, лишние на землю). `false` —
@@ -1195,6 +1210,13 @@ pub struct AiSide {
     /// The writer is [`AiWorld::take_walk_interrupt`]; the REACTION code 4 has no writer in this
     /// port (its subsystem does not exist), so this carries only the sighting.
     new_enemy_interrupts: BTreeSet<usize>,
+    /// F2.1 (G5): события «кончились мувпоинты» (код `7`), принятые от мира, но ещё не
+    /// доставленные в машину узла — порт-эквивалент поля `+0x24` узла. Принимаются в
+    /// [`Self::service`] для КАЖДОГО тела (движение могло доиграть на последнем очке, пока
+    /// его владелец ждал завершения курсора), доставляются курсорному телу в кадре.
+    /// Чистятся в [`Self::begin_turn`]: новый ход = очки восстановлены, устаревший «нет
+    /// очков» смысла не имеет.
+    move_points_events: BTreeSet<usize>,
     /// M12 (P1-14): `PanicPlayerDetails::PanicPlayerImp` -- the gate every peaceful node opens its
     /// turn with (`sub_5AD060` / `sub_5AD010`).
     ///
@@ -1219,6 +1241,7 @@ impl AiSide {
             repositioned: BTreeSet::new(),
             indifferent_gated: BTreeSet::new(),
             new_enemy_interrupts: BTreeSet::new(),
+            move_points_events: BTreeSet::new(),
             panic_player: PanicPlayer::new(),
         }
     }
@@ -1284,6 +1307,7 @@ impl AiSide {
         self.spent.remove(&body);
         self.repositioned.remove(&body);
         self.new_enemy_interrupts.remove(&body);
+        self.move_points_events.remove(&body);
         self.forget_from_order(body);
         if self.panic_player.assigned() == Some(body) {
             self.panic_player.busy(false);
@@ -1382,6 +1406,9 @@ impl AiSide {
         // KDR-131 волна D: тот же вызов у `IndifferentNode` (`sub_59AA50`) -- см.
         // [`Self::indifferent_gated`].
         self.indifferent_gated.clear();
+        // F2.1: непоставленные события «нет очков» сгорают на границе хода — очки
+        // восстановлены, доставлять некуда (см. доку поля).
+        self.move_points_events.clear();
     }
 
     /// One frame of this side -- `CompoundNode::slot2` (`sub_596870`), the port's own reading.
@@ -1468,6 +1495,10 @@ impl AiSide {
             if sensed.previous_action_busy {
                 any_action_playing = true;
             }
+            // F2.1 (G5): событие «кончились мувпоинты» этого тела — поле `+0x24` узла.
+            // Доставляется в arms'ах ниже (после подавления кода 1: поле одно, у движка
+            // последний писатель — свежее событие, а движение только что доиграло).
+            let move_points_spent = self.move_points_events.remove(&body);
             // `sub_59CE60`, vtable slot 7 of both classes: a node that has been switched off and
             // has nothing still playing is FINISHED. Asked before the machine is entered, because
             // the side must not hold its turn open waiting on a node that can no longer think --
@@ -1603,9 +1634,10 @@ impl AiSide {
                         // and this delivers it. It is NOT a shortcut for ending the turn: every
                         // one of the six handlers tests `+24 == 7` itself, clears the field and
                         // ends the turn from inside the machine, which is what stops a bot walking
-                        // one hex per frame for ever. The port reads the same fact off
-                        // `Sensed::can_act`, because it has no activity observer to deliver it.
-                        if !sensed.can_act {
+                        // one hex per frame for ever. F2.1: событие приходит КАНАЛОМ
+                        // ([`AiWorld::take_move_points_interrupt`], писатель — мир при
+                        // завершении движения с mp == 0), как у боевых классов.
+                        if move_points_spent {
                             if let Node::Bot(node) = self
                                 .nodes
                                 .entry(body)
@@ -1787,6 +1819,11 @@ impl AiSide {
                     {
                         ins.interrupt = Interrupt::None;
                     }
+                    // F2.1 (G5): код 7 — из канала, не из `can_act`. После подавления кода 1:
+                    // у движка поле одно, последний писатель — свежее событие.
+                    if move_points_spent {
+                        ins.interrupt = Interrupt::OutOfMovePoints;
+                    }
                     let before = node.state();
                     // KDR-113 (merge поверх дерева KDR-131): the sighting's CODE is the engine's
                     // `*(this+9)`, consumed by `thinkAttack` itself -- so it is delivered on the
@@ -1869,6 +1906,10 @@ impl AiSide {
                     // suppression is unconditional here.
                     if ins.interrupt == Interrupt::NoLineOfFire && first_pass {
                         ins.interrupt = Interrupt::None;
+                    }
+                    // F2.1 (G5): код 7 из канала — как у фиксированной ветки выше.
+                    if move_points_spent {
+                        ins.interrupt = Interrupt::OutOfMovePoints;
                     }
                     // `sub_5A44A0` refuses to raise the shot-at flag while the node sits in state
                     // 2, 3 or 4 -- so a body shot at while attacking must not remember it.
@@ -1959,6 +2000,10 @@ impl AiSide {
                     // должен списать ход до выбора клетки обстрела.
                     if ins.interrupt == Interrupt::NoLineOfFire && first_pass {
                         ins.interrupt = Interrupt::None;
+                    }
+                    // F2.1 (G5): код 7 из канала — как у двух других классов.
+                    if move_points_spent {
+                        ins.interrupt = Interrupt::OutOfMovePoints;
                     }
                     let before = node.state();
                     let ticked = node.tick(&ins);
@@ -2189,9 +2234,18 @@ impl AiSide {
             self.spent.remove(&body);
             self.repositioned.remove(&body);
             self.new_enemy_interrupts.remove(&body);
+            self.move_points_events.remove(&body);
             self.forget_from_order(body);
             if self.panic_player.assigned() == Some(body) {
                 self.panic_player.busy(false);
+            }
+        }
+        // F2.1: приём событий «кончились мувпоинты» для КАЖДОГО тела — движение могло
+        // доиграть на последнем очке, пока его владелец ждал завершения курсора. Доставка
+        // в машину — курсорному телу в кадре (см. tick).
+        for &body in bodies {
+            if world.take_move_points_interrupt(body) {
+                self.move_points_events.insert(body);
             }
         }
         // Доставка прерываний ходьбы: ретейк снимает «отходил» и возвращает курсор.
@@ -3406,9 +3460,14 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // was a guess the disassembler has retired.
         remembered_enemy_position: false,
         aimed_at_target: sensed.aimed_at_target,
-        // M8.1: the interrupt field (`+0x24`) carries the original's codes now. "Закончились
-        // мувпоинты" is code `7`, and a body out of move points is precisely what
-        // `can_act == false` means, so that is fed through rather than left as a permanent `None`.
+        // M8.1: the interrupt field (`+0x24`) carries the original's codes now. F2.1 (G5):
+        // код `7` («закончились мувпоинты») сюда НЕ выводится из `can_act == false` — он
+        // приходит СОБЫТИЕМ канала ([`AiWorld::take_move_points_interrupt`], писатель — мир
+        // при завершении движения с mp == 0) и доставляется в arms'ах [`AiSide::tick`].
+        // РАЗЛИЧИЕ «хвост vs код 7»: хвост диспетчера `sub_5B8160` (`phase == 3` ИЛИ mp == 0
+        // → ход сдан) — честный конец хода на пустом бюджете БЕЗ всякого события; код 7 —
+        // событие ДОИГРАВШЕГО ДВИЖЕНИЯ, и свитч `thinkAttack` разбирает его ДО хвоста.
+        // Тело с пустым бюджетом и не начатым движением код 7 не получает вовсе.
         // Code `5` ("увидел нового врага", KDR-113) reaches the Fixed node through
         // `AiSide::new_enemy_interrupts` in the Fixed arm of `tick` -- not through `Sensed`.
         //
@@ -3425,9 +3484,10 @@ fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // retarget-or-give-up), so nothing invents a walk. `4`/`5` stay writerless: the reaction
         // subsystem of the engine is its activity layer, which this port resolves inside one
         // frame -- see `Sensed::shot_fired_nearby` for the one reaction that DOES reach a node.
-        interrupt: if !sensed.can_act {
-            Interrupt::OutOfMovePoints
-        } else if sensed.target.is_some() && sensed.turned_onto_target && !sensed.aimed_at_target {
+        interrupt: if sensed.target.is_some()
+            && sensed.turned_onto_target
+            && !sensed.aimed_at_target
+        {
             Interrupt::NoLineOfFire
         } else {
             Interrupt::None
@@ -3508,6 +3568,10 @@ mod tests {
         /// KDR-113: sightings the world still owes the side -- what
         /// [`AiWorld::take_walk_interrupt`] drains.
         walk_interrupts: BTreeMap<usize, usize>,
+        /// F2.1 (G5): события «кончились мувпоинты» (код `7`), которые мир ещё должен
+        /// доставить — что [`AiWorld::take_move_points_interrupt`] гасит. Пишут ходьбой с
+        /// `walk_ends_turn` (мини-модель «движение доиграло на mp == 0») и тесты напрямую.
+        move_points_spent: BTreeSet<usize>,
         /// M12 (P1-11): which comparator each `reposition` call asked for. Separate from
         /// `reposition_calls` so the tests written before the comparators landed keep reading the
         /// pair they were written against.
@@ -3972,10 +4036,12 @@ mod tests {
             self.wandered.push(body);
             self.walked_to.push((body, target));
             if self.walk_ends_turn {
-                // Мини-модель `sub_5AD6D0(.., 7)`: маршрут съел остаток очков.
+                // Мини-модель биллинга: маршрут съел остаток очков...
                 if let Some(s) = self.sensed.get_mut(&body) {
                     s.can_act = false;
                 }
+                // ...и мир пишет СОБЫТИЕ 7, как сцена при завершении движения с mp == 0.
+                self.move_points_spent.insert(body);
             }
             true
         }
@@ -3999,6 +4065,12 @@ mod tests {
 
         fn take_walk_interrupt(&mut self, body: usize) -> Option<usize> {
             self.walk_interrupts.remove(&body)
+        }
+
+        // -- F2.1 (G5) ----------------------------------------------------------------------
+
+        fn take_move_points_interrupt(&mut self, body: usize) -> bool {
+            self.move_points_spent.remove(&body)
         }
 
         // -- M12 (P1-14) --------------------------------------------------------------------
@@ -6499,6 +6571,10 @@ mod tests {
     /// "кончились мувпоинты" -- event `7` -- is what ends a bot's turn, and it must reach the NODE
     /// rather than the caller ending the turn over the node's head. Without it a bot queues a walk
     /// every frame for ever and the frame budget cuts the side off.
+    ///
+    /// F2.1 (G5): событие приходит КАНАЛОМ мира — как у движка, где узел подписан через
+    /// `sub_5AD6D0(this+8, 7)`, а пишет его завершившееся движение. Вывод «can_act == false
+    /// ⇒ код 7» снят.
     #[test]
     fn a_bot_out_of_move_points_ends_its_own_turn_through_event_seven() {
         let mut world = civilian_world(
@@ -6510,11 +6586,89 @@ mod tests {
         world.bot_reachable = vec![55];
         let mut side = AiSide::new(8);
         assert!(!side.tick(&mut world).done, "it walked");
+        // Ходьба доиграла на пустом бюджете: мир пишет событие 7.
         world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        world.move_points_spent.insert(1);
         let tick = side.tick(&mut world);
         assert!(tick.done);
         assert!(!tick.exhausted, "and not by the frame budget");
         assert_eq!(world.walked_to.len(), 1, "one walk, not one a frame");
+        assert!(
+            !world.move_points_spent.contains(&1),
+            "событие погашено доставкой, не осталось висеть"
+        );
+    }
+
+    /// KDR-131 волна F2.1 (G5), красная проба «хвост vs код 7»: у тела с ПУСТЫМ бюджетом
+    /// и НЕ НАЧАТЫМ движением кода 7 нет — ход сдаёт ХВОСТ диспетчера (`sub_5B8160`, mp == 0),
+    /// и свитч `thinkAttack` отрабатывает свой настоящий код. Здесь код `1`
+    /// («нет линии огня»; у fixedtech подавление не гасит — компаратора у техники нет):
+    /// next_target'а нет, тело не сидит → ветка завершения `sub_5B6D30` — сесть и сдать
+    /// ход. Прежний синтез «can_act == false ⇒ код 7» эту ветку глушил.
+    #[test]
+    fn zero_move_points_without_a_started_move_deliver_no_code_seven() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.tech = true; // fixedtech: comparator_for -> None, подавление кода 1 не срабатывает
+            s.aimed_at_target = false;
+            // Тело смотрит мимо цели: кадр 1 уходит на доворот (не GaveUp) — свитч
+            // thinkAttack получит свой кадр следующим проходом.
+            s.turned_onto_target = false;
+        });
+        assert!(world.move_points_spent.is_empty(), "движение не начиналось");
+        let mut side = AiSide::new(2);
+        // Кадр 1: thinkBase заводит узел в Attack, мир доворачивает; свитч thinkAttack — на
+        // следующем проходе, как у движка (ненулевой ответ крутит автомат в том же кадре
+        // только у thinkAttack).
+        let first = side.tick(&mut world);
+        assert_eq!(first.acted, Some(Act::Turn { body: 1, target: 9 }));
+        assert!(!first.done);
+        // Кадр 2: доворот доиграл, очки кончились БЕЗ движения — события 7 нет, свитч
+        // берёт свой настоящий код 1.
+        world.sensed.entry(1).and_modify(|s| {
+            s.turned_onto_target = true;
+            s.can_act = false;
+        });
+        let tick = side.tick(&mut world);
+        assert!(tick.done, "MP == 0: хвост сдал ход");
+        assert_eq!(
+            tick.acted,
+            Some(Act::SitDown { body: 1 }),
+            "код 7 не приходил: thinkAttack отработал свой код 1 — присед `sub_5B6D30`"
+        );
+        assert_eq!(world.sat_down, vec![1]);
+    }
+
+    /// ...а завершение движения НА ПОСЛЕДНЕМ очке доставляет код 7 (`5AD6D0(this+8, 7)`):
+    /// свежее событие поля `+0x24` сильнее кода 1 — `thinkAttack` берёт ветку `7`
+    /// (`phase = 3`, ход сдан на месте), и ветка приседа не запускается.
+    #[test]
+    fn finishing_a_move_on_the_last_mp_delivers_code_seven() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.tech = true;
+            s.aimed_at_target = false;
+            s.turned_onto_target = false; // кадр 1 — доворот, как в парном тесте выше
+        });
+        let mut side = AiSide::new(2);
+        side.tick(&mut world); // thinkBase -> Attack, мир доворачивает
+                               // Движение только что доиграло на последнем очке — сцена сообщила каналом.
+        world.sensed.entry(1).and_modify(|s| {
+            s.turned_onto_target = true;
+            s.can_act = false;
+        });
+        world.move_points_spent.insert(1);
+        let tick = side.tick(&mut world);
+        assert!(tick.done, "код 7: ход сдан на месте");
+        assert_eq!(
+            tick.acted, None,
+            "ветка 7 без приседа — движение, а не игнор-набор, кончило ход"
+        );
+        assert!(world.sat_down.is_empty());
+        assert!(
+            !world.move_points_spent.contains(&1),
+            "событие погашено доставкой"
+        );
     }
 
     /// `begin_turn` must reset a bot's phase, or `sub_5AD060` runs once in the node's whole life
