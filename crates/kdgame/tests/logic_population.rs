@@ -227,10 +227,11 @@ fn population_across_every_shipped_level() {
 /// printed per level so a real loss would be visible, not silently averaged away.
 ///
 /// Since M4 phase 3 the drawn sections are `Section::People` **and** `Section::Vehicles` (the
-/// `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc); only
-/// `Section::Traders` still has no renderable identity. Both counts are compared per level rather
-/// than only their sum, so a regression that drops all tech and gains an equal number of ghost
-/// people cannot pass.
+/// `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc). ⭐ С 2026-08-20
+/// (`9092e745` «Торговцы рисуются») к ним присоединилась и третья — `Section::Traders`: у
+/// торговца есть рисуемая личность, и он стоит в `PreparedLevel::characters` наравне со всеми.
+/// Все три счётчика сравниваются по уровню, а не только их сумма, так что регрессия, потерявшая
+/// всю технику и набравшая равное число людей-призраков, здесь не пройдёт.
 #[test]
 fn rendered_population_matches_populate_across_every_shipped_level() {
     let base = game_dir();
@@ -264,23 +265,27 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
             }
         };
         let rendered = scene.prepared().characters.len();
-        let drawn_sections = expected.people + expected.vehicles;
+        // ⭐ 2026-08-20 (`9092e745` «Торговцы рисуются»): нарисованных секций ТРИ. Прежняя сумма
+        // `people + vehicles` делала этот тест красным на каждой торговой карте ровно на число
+        // её торговцев — так он и числился «чужим бейлайном» до 2026-09-21.
+        let drawn_sections = expected.people + expected.vehicles + expected.traders;
         total_vehicles += expected.vehicles;
         println!(
-            "{level:24} rendered={rendered:<5} populate(People)={:<5} populate(Vehicles)={:<5}",
-            expected.people, expected.vehicles
+            "{level:24} rendered={rendered:<5} populate(People)={:<5} populate(Vehicles)={:<5} \
+             populate(Traders)={:<5}",
+            expected.people, expected.vehicles, expected.traders
         );
         if rendered != drawn_sections {
             mismatches.push(format!(
-                "{level}: rendered {rendered}, populate said {} People + {} Vehicles",
-                expected.people, expected.vehicles
+                "{level}: rendered {rendered}, populate said {} People + {} Vehicles + {} Traders",
+                expected.people, expected.vehicles, expected.traders
             ));
         }
     }
     assert!(
         mismatches.is_empty(),
-        "every People AND Vehicles body populate() places should render on the shipped corpus \
-         (skin/species data all resolves): {mismatches:?}"
+        "every People, Vehicles AND Traders body populate() places should render on the shipped \
+         corpus (skin/species data all resolves): {mismatches:?}"
     );
     // Measured across the 31 shipped spawn tables at phase 0 (`cargo run --example dump_tech`).
     // Pinned so "all vehicles silently stopped rendering again" cannot pass this gate by making
@@ -613,13 +618,18 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
         checked, 800,
         "total placed bodies across the shipped corpus"
     );
+    // ⭐ KDR-138 (`eeac2a16`, 2026-09-19): торговцы поражаемы — `Section::Traders` получил пул
+    // `TRADER_HEALTH` вместо прежнего `None` («у торговца нет HP»). Прежние золотые «785 + 15
+    // без пула» пересняты: все 800 посаженных тел, включая 15 торговцев, теперь разрешают живой
+    // пул, и ветка `None` пуста по ОБЕИМ причинам.
     assert_eq!(
-        health_some, 785,
-        "placed bodies that resolve a live HP pool"
+        health_some, 800,
+        "placed bodies that resolve a live HP pool -- с KDR-138 это и торговцы тоже"
     );
     assert_eq!(
-        health_none_traders, 15,
-        "placed Section::Traders bodies (never have HP)"
+        health_none_traders, 0,
+        "торговец несёт пул TRADER_HEALTH (KDR-138), а не None -- ненулевое число значит, что \
+         кто-то из торговцев снова выпал из пула"
     );
 }
 
