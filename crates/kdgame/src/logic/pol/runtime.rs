@@ -879,6 +879,13 @@ impl PolRuntime {
         self.registry.note_bring_finder(target_sys_name, carried);
         self.registry.signal(SignalKind::Talk, target_sys_name);
         self.pump();
+        // ⭐ KDR-136/137-хвост (живой прогон 21.09): обход выдач доливается ДО конца
+        // разговора — непронесённые и неживые заявки снимаются здесь, внутри импульса
+        // (≙ гейтам Finder/`sub_629330` у оригинала), и в очереди выдач остаются только
+        // вопросы, которые действительно встанут. Без этого гейт прилавка и болтовни видит
+        // голову-«не несём» и разрешает торговлю/фразу, а вопрос следующей bring встаёт
+        // поверх открытого прилавка. См. [`super::task::Registry::settle_bring_claims`].
+        self.registry.settle_bring_claims(carried);
         self.registry.talk_context = None;
         // ⭐ N5: вторая половина тракта разговора. У оригинала подписки `bring` висят на том же
         // сигнале `on_talk(<who>)` (`sub_628740` → `sub_5CED20(…, who, 3)`), и их обработчик

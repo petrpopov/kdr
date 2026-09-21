@@ -200,10 +200,13 @@ quest bring_me =
 .
 ";
 
-/// Главный тест: «да» на вопрос выдачи ставит TaskDone; при обратном порядке шины сдача
-/// доигрывания — ОТДЕЛЬНЫМ разговором, который и доводит квест до Completed, предмет уходит.
+/// Главный тест: «да» на вопрос выдачи закрывает квест ТЕМ ЖЕ разговором — `end_task` ходит в
+/// обходе раньше bring'а (обратный порядок подписки, KDR-123), будучи выключенным БАНКУЕТ факт
+/// в хвосте обхода `sub_629330` (подписка Start→End→Main, обратный обход KDR-123) и доигрывается
+/// после ответа; включается решённой главной задачей и
+/// решённой главной задачи; предмет уходит.
 #[test]
-fn a_yes_solves_the_objective_and_the_hand_in_takes_its_own_talk() {
+fn a_yes_solves_the_objective_and_closes_the_quest_same_talk() {
     let Some(mut scene) = level(CAMPAIGN) else {
         return;
     };
@@ -243,21 +246,20 @@ fn a_yes_solves_the_objective_and_the_hand_in_takes_its_own_talk() {
     assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
     assert_eq!(
         quest_state("bring_me"),
-        Some(QuestState::TaskDone),
-        "«да» решает задачу выдачи тем же разговором -- вопрос блокирует обход \
-         подписчиков изнутри; но `end_task` стоит в обходе ПЕРЕД bring'ом \
-         ([ДИЗ] `sub_5CF650`: обход шины идёт в ОБРАТНОМ порядке подписки, а поле \
-         `end_task` построено позже `task`), был выключен и продолжает ждать разговора"
+        Some(QuestState::Completed),
+        "«да» решает и задачу, и квест тем же разговором: выключенный `end_task` \
+         стоит в обходе ПОСЛЕ bring'а и завершается его хвостом после ответа \
+         включением от решённой главной (`sub_624610`)"
     );
 
-    // -- разговор 3: сдача -- `end_task` включён решённой задачей -------------------------
+    // -- разговор 3: сдача уже сыграла -- повторный разговор ничего не меняет --------------
     talk_to(&mut scene, target);
     dismiss_chatter(&mut scene);
     frames(&mut scene, 8);
     assert_eq!(
         quest_state("bring_me"),
         Some(QuestState::Completed),
-        "сдача закрывает квест"
+        "повторный разговор решённый квест не двигает"
     );
 
     // -- предмет ушёл из отряда, награда раздала ------------------------------------------
@@ -445,9 +447,9 @@ quest q2 =
     frames(&mut scene, 8);
     assert_eq!(
         quest_state("q1"),
-        Some(QuestState::TaskDone),
-        "разговор 2: задача решена; сдача -- отдельный разговор \
-         (обход шины в обратном порядке подписки, [ДИЗ] `sub_5CF650`)"
+        Some(QuestState::Completed),
+        "разговор 2: задача q1 и её `end_task` решены тем же разговором \
+         end — в хвосте обхода), квест закрыт и заплатил здесь же"
     );
 
     // Разговор 3: `k16` у отряда НЕТ -- обход останавливается на живой bring `q2`, вопроса нет,
@@ -466,16 +468,17 @@ quest q2 =
         "разговор 3: q2 не решена -- предмет не отдавали, \
          решённая q1 не должна была «пролететь» обход мимо неё"
     );
-    // ...а q1, решённая разговором 2, закрывается СДАЧЕЙ: платит только q1 (`exp(100)`),
-    // у незакрытого q2 `on success` молчит.
+    // ...а q1, закрытая разговором 2 (заплата там же), разговор 3 не двигает: у незакрытого
+    // q2 `on success` молчит, повторной выплаты нет.
     talk_to(&mut scene, target);
     dismiss_chatter(&mut scene);
     frames(&mut scene, 8);
-    assert_eq!(quest_state("q1"), Some(QuestState::Completed), "сдача q1");
+    assert_eq!(quest_state("q1"), Some(QuestState::Completed), "q1 закрыта");
     assert_eq!(
         squad_experience(&scene),
-        experience_before + 100,
-        "заплатил только q1: `exp(100)` сданного квеста, у q2 -- ничего"
+        experience_before,
+        "разговор 3 не платит никому: q1 заплатила разговором 2, у незакрытого q2 \
+         `on success` молчит"
     );
 }
 
@@ -502,8 +505,8 @@ quest bring_money =
 .
 ";
 
-/// «Да» на вопрос сдаёт РОВНО сумму набора: кошелёк 600 -> 100; TaskDone — этим разговором,
-/// Completed — следующим (обратный порядок шины, KDR-123). Изъятие частичное
+/// «Да» на вопрос сдаёт РОВНО сумму набора: кошелёк 600 -> 100; Completed — этим же
+/// разговором (`end_task` доигрывается в хвосте обхода). Изъятие частичное
 /// (`sub_628CE0: sub_52BCE0() - N`).
 #[test]
 fn bring_money500_says_yes_and_the_purse_loses_exactly_the_set_amount() {
@@ -536,9 +539,8 @@ fn bring_money500_says_yes_and_the_purse_loses_exactly_the_set_amount() {
     assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
     assert_eq!(
         quest_state("bring_money"),
-        Some(QuestState::TaskDone),
-        "«да» решает задачу; сдача (`end_task`) -- отдельный разговор \
-         (обход шины в обратном порядке подписки, [ДИЗ] `sub_5CF650`)"
+        Some(QuestState::Completed),
+        "«да» решает задачу и `end_task` тем же разговором (end в хвосте обхода)"
     );
     assert_eq!(
         scene.debug_money(),
@@ -552,7 +554,7 @@ fn bring_money500_says_yes_and_the_purse_loses_exactly_the_set_amount() {
     assert_eq!(
         quest_state("bring_money"),
         Some(QuestState::Completed),
-        "сдача закрывает bring-money квест"
+        "повторный разговор решённый квест не двигает"
     );
 }
 
@@ -658,9 +660,8 @@ quest bring_notebook =
     );
     assert_eq!(
         quest_state("bring_notebook"),
-        Some(QuestState::TaskDone),
-        "задача решена тем же разговором; сдача -- отдельный разговор \
-         (обход шины в обратном порядке подписки, [ДИЗ] `sub_5CF650`)"
+        Some(QuestState::Completed),
+        "«да» решает задачу и `end_task` тем же разговором (end в хвосте обхода)"
     );
 
     talk_to(&mut scene, target);
@@ -669,7 +670,7 @@ quest bring_notebook =
     assert_eq!(
         quest_state("bring_notebook"),
         Some(QuestState::Completed),
-        "ключ -- предмет: сдача закрывает квест"
+        "ключ -- предмет: квест закрыт тем же разговором и остаётся закрытым"
     );
 }
 
@@ -717,8 +718,8 @@ quest bring_case =
     frames(&mut scene, 8);
     assert_eq!(
         quest_state("bring_case"),
-        Some(QuestState::TaskDone),
-        "ключ `case` решает задачу тем же разговором"
+        Some(QuestState::Completed),
+        "ключ `case` решает задачу и `end_task` тем же разговором"
     );
 
     talk_to(&mut scene, target);
@@ -727,15 +728,15 @@ quest bring_case =
     assert_eq!(
         quest_state("bring_case"),
         Some(QuestState::Completed),
-        "сдача закрывает квест"
+        "сдача уже сыграла: квест остаётся закрытым"
     );
 }
 
 /// ⭐ Живая проверка: настоящая кампания (все `Scripts/acts/*.act`) и настоящая карта
 /// `club_out`, где стоит mary (`Scripts/Spawn/club_out.txt:37`). Настоящий квест
-/// `crazy_mary_1 = bring(k52_normal,mary)` (`_mary.act`): «да» ставит TaskDone, Completed —
-/// следующим разговором (обратный порядок шины, KDR-123), предмет-набор уходит, `on success`
-/// раздаёт 1000 опыта.
+/// `crazy_mary_1 = bring(k52_normal,mary)` (`_mary.act`): «да» закрывает квест тем же
+/// разговором (`end_task` доигрывается в хвосте обхода, Completed — без повторного
+/// разговора), предмет-набор уходит, `on success` раздаёт 1000 опыта.
 #[test]
 fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     let base = game_dir();
@@ -847,10 +848,14 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     frames(&mut scene, 10);
     assert_eq!(
         quest_state("crazy_mary_1"),
-        Some(QuestState::TaskDone),
-        "«да» решает задачу; сдача -- отдельный разговор (обход шины в обратном \
-         порядке подписки, [ДИЗ] `sub_5CF650`)"
+        Some(QuestState::Completed),
+        "«да» решает задачу и `end_task` тем же разговором (end в хвосте обхода); \
+         реплика `on success` уже играет"
     );
+    // Реплика успеха (`say`) открывается здесь же — закрываем, чтобы разговор 3 шёл с чистым
+    // экраном.
+    dismiss_chatter(&mut scene);
+    frames(&mut scene, 10);
     assert_eq!(
         scene.debug_set_carried_count("k52_normal"),
         0,
@@ -1027,8 +1032,8 @@ fn a_loose_implant_is_offered_and_only_it_is_taken() {
     assert!(!scene.debug_bring_question_pending(), "ответ закрыл вопрос");
     assert_eq!(
         quest_state("bring_implant"),
-        Some(QuestState::TaskDone),
-        "«да» решает задачу выдачи; сдача — отдельный разговор"
+        Some(QuestState::Completed),
+        "«да» решает задачу выдачи и `end_task` тем же разговором"
     );
     assert_eq!(
         carried_in_group(&scene, Group::Backpack, "database"),

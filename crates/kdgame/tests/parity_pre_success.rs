@@ -252,12 +252,15 @@ fn the_give_question_waits_for_its_own_pre_success_act_not_for_the_queue() {
         rt.queue().len()
     );
 
-    // Мир ответил «да» (стаб) — изъятие и завершение задачи тем же разговором (KDR-104).
+    // Мир ответил «да» (стаб) — изъятие и завершение тем же разговором (KDR-104); `end_task :
+    // talk(bartolomiu)` стоит в обходе ПОСЛЕ bring'а (подписка Start→End→Main, обратный
+    // обход KDR-123) и доигрывается хвостом `sub_629330` после ответа —
+    // публикует его включением от решённой главной — квест Completed БЕЗ повторного разговора.
     frames(&mut rt, &mut world, 8);
     assert_eq!(
         quest_state(&rt, "bring_me"),
-        Some(QuestState::TaskDone),
-        "«да» решает задачу тем же разговором"
+        Some(QuestState::Completed),
+        "«да» решает задачу и квест тем же разговором"
     );
     assert_eq!(world.taken, vec!["k52_normal".to_owned()], "изъят предмет");
 
@@ -266,8 +269,8 @@ fn the_give_question_waits_for_its_own_pre_success_act_not_for_the_queue() {
     assert!(rt.queue().is_empty(), "wait(30) обязан доиграть и уйти");
     assert_eq!(
         quest_state(&rt, "bring_me"),
-        Some(QuestState::TaskDone),
-        "доигрывание чужого акта не двигает решённую задачу"
+        Some(QuestState::Completed),
+        "доигрывание чужого акта не двигает решённый квест"
     );
 }
 
@@ -304,8 +307,8 @@ quest bring_plain =
     frames(&mut rt, &mut world, 8);
     assert_eq!(
         quest_state(&rt, "bring_plain"),
-        Some(QuestState::TaskDone),
-        "«да» решает задачу тем же разговором"
+        Some(QuestState::Completed),
+        "«да» решает задачу и `end_task` тем же разговором (end — в хвосте обхода)"
     );
 }
 
@@ -345,7 +348,7 @@ fn qsend_nested_in_pre_success_still_reaches_its_quest() {
     );
     assert_eq!(
         quest_state(&rt, "bring_me"),
-        Some(QuestState::TaskDone),
-        "выдача при этом завершается как обычно"
+        Some(QuestState::Completed),
+        "выдача при этом завершается как обычно — тем же разговором"
     );
 }

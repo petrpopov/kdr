@@ -162,7 +162,7 @@ pub enum TaskKind {
     /// unless already Completed — the successful kill must not turn into a fail from the
     /// dead signal that follows it. The internal state is written even while the task is
     /// DISABLED; `enabled` gates the publication only (unlike TalkTask `628340`, which
-    /// ignores a completion outright — see [`Self::task_bank_completed`]).
+    /// ignores a completion while switched off — see [`Self::task_react`]).
     ///
     /// The old port conclusion «`kill(X)` names a FACTION» is refuted: in the constructor
     /// there is no Alignment lookup and no faction member walk. The single live campaign
@@ -510,7 +510,8 @@ impl Registry {
         }
     }
 
-    /// The criterion was met. ≙ `0x628340` — ignored outright while the task is switched off.
+    /// The criterion was met. ≙ `0x628340` — ignored outright while the task is switched off
+    /// (see [`Self::task_react`] for why the KillTask banking does not extend here).
     pub fn task_mark_completed(&mut self, id: TaskNodeId) {
         let published = {
             let node = &mut self.task_nodes[id.index()];
@@ -555,8 +556,13 @@ impl Registry {
     /// * `kill(X)` + the DEAD signal → failed (`627CD0`, flag=0) — no-op if it already
     ///   completed, so the dead signal that follows a successful kill cannot un-win it;
     /// * `dead(X)` + the DEAD signal → completed (`627CD0`, flag=1), banked the same way;
-    /// * everything else (`talk`, `bring`) keeps TalkTask `628340`'s rule — a completion
-    ///   while switched off is ignored outright.
+    /// * everything else (`talk`, `bring`) keeps TalkTask `628340`'s rule — the whole
+    ///   completion callback is gated on `enabled`, a completion while switched off is
+    ///   dropped outright. Это наблюдаемый контракт данных: квест формы
+    ///   `start_task+end_task : talk(держатель)` (обычнейшая в кампании) обязан требовать
+    ///   ВТОРОГО разговора с держателем, а не закрываться за спиной игрока в момент
+    ///   решения главной задачи (`logic_pol_quest.rs`, errand); поэтому факт на
+    ///   выключенной задаче НЕ банкуется.
     pub(super) fn task_react(&mut self, id: TaskNodeId, kind: SignalKind) {
         match self.task_nodes[id.index()].kind.clone() {
             TaskKind::Kill { .. } => {
@@ -574,9 +580,9 @@ impl Registry {
     /// The criterion was met, and the FACT is banked even while the task is switched off
     /// — published by [`Registry::task_set_enabled`] the moment it goes on. ≙ the KillTask
     /// completion writers `627D40`/`627CD0`, which set the internal state unconditionally
-    /// and let `enabled` gate the publication only. TalkTask's own `628340` rule
-    /// (drop the completion while off) lives on in [`Self::task_mark_completed`] — the two
-    /// are deliberately NOT merged.
+    /// and let `enabled` gate the publication only. TalkTask's own `628340` gates the
+    /// WHOLE completion on `enabled` (see [`Self::task_react`]) — the two are deliberately
+    /// NOT merged.
     pub(super) fn task_bank_completed(&mut self, id: TaskNodeId) {
         let published = {
             let node = &mut self.task_nodes[id.index()];
@@ -774,6 +780,43 @@ impl Registry {
             .any(|claim| carried(&claim.item) && self.bring_claim_alive(claim.task))
     }
 
+    /// ⭐ **KDR-136/137-хвост** (живой прогон владельца 21.09, сдача `samlee___0`). Долежать
+    /// обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки.
+    ///
+    /// У оригинала обход `on_talk` не останавливается на bring, чьего предмета у отряда нет:
+    /// гейт Finder-акта в `sub_629260`/`sub_629330` (`0x6292fb`/`0x6293e8`) выводит обработчик
+    /// молча, и подписчики ПОСЛЕ неё опрашиваются этим же импульсом. Порт же паркует обход на
+    /// ПЕРВОЙ незавершённой bring независимо от предмета (KDR-104), а ответ «несём/не несём»
+    /// переносит в [`super::runtime::PolRuntime::pump_bring_deliveries`] кадрами позже. Пока
+    /// голова очереди — непронесённая заявка, гейт прилавка
+    /// ([`Self::bring_claim_will_ask`]) и гейт болтовни ([`Self::bring_claim_carried`])
+    /// видят именно её и отвечают «вопроса не будет» — прилавок открывается сразу, а вопрос
+    /// по СЛЕДУЮЩЕЙ bring (уже несомой) встаёт поверх открытой торговли. Живой случай:
+    /// `samlee_notebook` (`bring(notebook,samlee)`, выдан тем же стартовым триггером) стоит в
+    /// обходе ПЕРЕД `samlee___0` (`bring(money500,samlee)`) — обратный порядок подписки,
+    /// KDR-123 — и его «не несём» раньше снимало только кадры позже.
+    ///
+    /// Здесь непронесённые и неживые (гейт `sub_629330`: выключена либо решена) головы
+    /// снимаются тем же ходом [`Self::bring_resume_walk`](`false`) — ≙ выходу гейта и
+    /// продолжению обхода — пока головой не станет заявка, которую вопрос действительно
+    /// ждёт. Вызывается владельцем импульса ([`super::runtime::PolRuntime::talk`]) по
+    /// окончании обхода, ДО ответа на вопрос болтовни: к этому моменту в очереди выдач
+    /// остаются только вопросы, которые встанут.
+    pub(super) fn settle_bring_claims(&mut self, carried: &mut dyn FnMut(&str) -> bool) {
+        while let Some(head) = self.bring_claims.first() {
+            if self.bring_claim_alive(head.task) && carried(&head.item) {
+                return;
+            }
+            eprintln!(
+                "kdr pol: bring {} -> {} -- заявка снята внутри разговора (гейт вопроса), \
+                 обход продолжён",
+                head.item, head.who
+            );
+            self.bring_claims.remove(0);
+            self.bring_resume_walk(false);
+        }
+    }
+
     /// ⭐ **KDR-104.** The finder half of the talk walk, at the position the original gives it:
     /// the `BringSignal` subscriber (`sub_629260`) is connected by the task-field constructor
     /// BEFORE the remind condition is built, so for every `bring(item, <who>)` of this recipient
@@ -876,8 +919,13 @@ impl Registry {
                     });
                     return;
                 }
+                // ⭐ Гейт `sub_629330` (`байт 24 == 0 || dword 16 != 0 → выйти молча`)
+                // стоит ДО его хвоста — выключенная/решённая bring НЕ завершается и НЕ
+                // банится, обход просто идёт дальше (владелец импульса — обработчик
+                // выдачи, а не общий `0x628340`).
+                continue;
             }
-            self.task_mark_completed(id);
+            self.task_react(id, SignalKind::Talk);
         }
     }
 

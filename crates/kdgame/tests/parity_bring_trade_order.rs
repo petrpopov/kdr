@@ -1,10 +1,14 @@
-//! TD (KDR-136, баг26): порядок «фраза ↔ вопрос „отдать?“ ↔ прилавок» у торговца с bring-квестом.
-//! Снято с владельческой цепочки «клик → фраза → скип → торговля» (живой прогон 17.09) и тракта
-//! `docs/audit/recon-bring-tract.md` §3: вопрос `sub_629330` модален ВНУТРИ обхода `on_talk`,
-//! поэтому шаг 2 `sub_572110` (`sub_5C2060`) видит его исход в очереди актов. Synthetic campaign
-//! shaped like `samlee___0` on the REAL `china_town`; NOT an original capture. `end_task` нет —
-//! `on success` встаёт в очередь ТЕМ ЖЕ разговором, как это выглядело в живом прогоне владельца.
-//! Helpers adapted from crates/kdgame/tests/logic_trade_screen.rs and parity_bring_isolation.rs.
+//! TD (KDR-136/137-хвост, живой прогон владельца 21.09): порядок «вопрос „отдать?“ → реплика
+//! приёмки → прилавок» у торговца с bring-квестом на ЖИВОЙ структуре актов `_samlee.act`
+//! (`Data_unpacked/kdr_scripts/Scripts/acts/_samlee.act`): `samlee___0` с `end_task :
+//! talk(samlee)`, стартовый `strigger` (одноразовый) с `(camfocus | wait(2))` и `addrec`,
+//! remind-триггер на счётчике `on_start_turn` и ВТОРОЙ bring-квест `samlee_notebook` на том же
+//! получателе — заявка `notebook` стоит в обходе ПЕРЕД денежной (обратный порядок подписки,
+//! KDR-123) и раньше вытесняла денежную из предсказания прилавка. Тракт: вопрос `sub_629330`
+//! модален ВНУТРИ обхода `on_talk`, шаг 2 `sub_572110` (`sub_5C2060`) видит его исход; реплика
+//! `on success` играется до прилавка (владелец: вопрос → «да» → реплика → торговля). Synthetic
+//! campaign on the REAL `china_town`; NOT an original capture. Helpers adapted from
+//! crates/kdgame/tests/logic_trade_screen.rs and parity_bring_isolation.rs.
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -28,26 +32,45 @@ fn corpus_available(base: &Path) -> bool {
         .is_file()
 }
 
-/// Кампания формы `samlee___0` (`_samlee.act`): выдача с репликой, `bring(money500,samlee)`,
-/// `on success` с репликой «рад, что принёс».
-const SAMLEE_CAMPAIGN: &str = "\
-counter q_started = 0.
-strigger hand_out = on_talk(samlee) & q_started = 0 : (camfocus(samlee) | wait(2)) & say(samlee,q_start) & inc(q_started).
-quest bring_money =
-\tdepends_on\t:\tq_started = 1;
+/// Живая структура сдачи из `_samlee.act`: `samlee___0` (500 кредитов) — с `end_task :
+/// talk(samlee)` и полным `on success` (реплика приёмки, стирание записи, награда), стартовый
+/// `strigger` с `(camfocus | wait(2))`/`addrec`/`reset`, remind-триггер на счётчике
+/// `on_start_turn` — и параллельный `samlee_notebook` (второй bring на том же получателе, с
+/// `on pre_success`), выданный тем же стартовым триггером (`inc(samlee_notebook_started)`).
+/// Имена и порядок declarations повторяют файл дословно, наградные `give` сохранены.
+const SAMLEE_LIVE_CAMPAIGN: &str = "\
+counter samlee___0_started;
+counter samlee_notebook_started;
+counter samlee___remind_counter;
+trigger inc_samlee_remind = context(china_town) & on_start_turn : inc(samlee___remind_counter);
+strigger samlee___0_start_trigger = on_talk(samlee) : (camfocus(samlee) | wait(2)) & say(samlee,samlee___0_start) & addrec(samlee___0q,samlee___0_header,samlee___0_entry) & inc(samlee___0_started) & reset(samlee___remind_counter) & inc(samlee_notebook_started).
+trigger samlee___0_remind_trigger = on_talk(samlee) & samlee___0_started = 1 & samlee___remind_counter > 5 : say(samlee,samlee___0_remind) & reset(samlee___remind_counter).
+quest samlee___0 =
+\tdepends_on\t:\tsamlee___0_started = 1;
 \ttask\t\t:\tbring(money500,samlee);
+\tend_task\t:\ttalk(samlee);
 \tholder\t\t:\tsamlee;
-\ton success\t:\tsay(samlee,q_success) & exp(100);
+\ton success\t:\tsay(samlee,samlee___0_success) & eraserec(samlee___0q) & inc(samlee___0_started) & exp(100) & give(mac15c_normal) & give(add_04_normal) & give(standart_medikit);
+.
+quest samlee_notebook =
+\tdepends_on\t:\tsamlee_notebook_started = 1;
+\ttask\t\t:\tbring(notebook,samlee);
+\tend_task\t:\ttalk(samlee);
+\tholder\t\t:\tsamlee;
+\ton pre_success\t:\tsay(samlee,samlee_notebook_start);
+\ton success\t:\texp(1500);
 .
 ";
 
-/// Кампания, у которой bring-задача ВЫКЛЮЧЕНА всегда: `q_started` ни разу не инкрементируется,
-/// `depends_on` не выполняется — квест не выдан, задача выключена (не решена), а кошелёк ≥ суммы.
+/// Кампания, у которой bring-задача ВЫКЛЮЧЕНА всегда (форма `samlee___5a` из того же файла:
+/// `bring(money1500,samlee)`, выдать её нечем): `depends_on` не выполняется — квест не выдан,
+/// задача выключена (не решена), а кошелёк ≥ суммы.
 const SAMLEE_QUEUED_CAMPAIGN: &str = "\
 counter q_started = 0.
-quest bring_money_queued =
+quest samlee___5a_queued =
 \tdepends_on\t:\tq_started = 2;
 \ttask\t\t:\tbring(money1500,samlee);
+\tend_task\t:\ttalk(samlee);
 \tholder\t\t:\tsamlee;
 .
 ";
@@ -245,7 +268,7 @@ fn a_disabled_bring_quest_does_not_raise_the_give_question() {
     let talk = talk_recording(&mut scene, trader, 400);
     settle_script(&mut scene);
     assert_eq!(
-        quest_state("bring_money_queued"),
+        quest_state("samlee___5a_queued"),
         Some(QuestState::NotStarted),
         "квест не выдан и разговором не выдаётся"
     );
@@ -260,13 +283,22 @@ fn a_disabled_bring_quest_does_not_raise_the_give_question() {
     assert_eq!(scene.debug_money(), 1500, "деньги у игрока");
 }
 
-/// ⭐ KDR-136/баг26: разговор с торговцем, несущим долг квеста, отыгрывается в порядке
-/// «вопрос „отдать?“ → ответ „да“ → реплика успеха → закрытие реплики → прилавок». Прилавок не
-/// открывается раньше вопроса и не висит ПОД репликой: у оригинала вопрос блокирует обход
-/// `on_talk` изнутри, а шаг 2 `sub_572110` выходит по непустой очереди `sub_5C2060`.
+/// ⭐ KDR-136/137-хвост, живая структура `_samlee.act`: сдача 500 кредитов Сам-Ли отыгрывается
+/// в порядке «вопрос „отдать?“ → „да“ → реплика `on success` → закрытие реплики → прилавок» —
+/// ОДНИМ разговором, как у владельца в оригинале. Два дефекта, которые здесь сторожатся:
+///
+/// * **прилавок раньше вопроса** (живой симптом 21.09): заявка `samlee_notebook`
+///   (`bring(notebook,samlee)`, выдан тем же стартовым триггером) стоит в обходе ПЕРЕД
+///   денежной, её «не несём» вытесняло денежную заявку из предсказания прилавка — торговля
+///   открывалась сразу, а вопрос по деньгам вставал ПОВЕРХ неё;
+/// * **реплика приёмки при ПОВТОРНОМ разговоре** (живой симптом 21.09): `end_task :
+///   talk(samlee)` ходит в обходе раньше bring'а и был выключен — завершение отбрасывалось, и
+///   квест висел в `TaskDone` до следующего разговора. После подписки Start→End→Main
+///   (`quest.rs`) end_task ходит ПОСЛЕ bring'а и доигрывается хвостом `sub_629330` после
+///   ответа — `samlee___0` завершается тем же разговором.
 #[test]
 fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
-    let Some(mut scene) = level(SAMLEE_CAMPAIGN) else {
+    let Some(mut scene) = level(SAMLEE_LIVE_CAMPAIGN) else {
         return;
     };
     let Some(trader) = scene
@@ -291,7 +323,13 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     settle_script(&mut scene);
     let handout = talk_recording(&mut scene, trader, 400);
     settle_script(&mut scene);
-    assert_eq!(quest_state("bring_money"), Some(QuestState::Started));
+    assert_eq!(quest_state("samlee___0"), Some(QuestState::Started));
+    assert_eq!(
+        quest_state("samlee_notebook"),
+        Some(QuestState::Started),
+        "стартовый триггер выдаёт ОБОИХ: и денежный квест, и блокнот — второй bring на \
+         том же получателе, живая структура _samlee.act"
+    );
     assert!(
         !handout.contains(&Event::TradeOpen),
         "реплика выдачи держит очередь — прилавок в этот клик не открывается \
@@ -307,55 +345,60 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     eprintln!("AUDIT_ORDER handout={handout:?} delivery={delivery:?}");
     frames(&mut scene, 8);
     assert_eq!(
-        quest_state("bring_money"),
+        quest_state("samlee___0"),
         Some(QuestState::Completed),
-        "«да» на вопрос выдачи решает задачу и закрывает квест тем же разговором"
+        "«да» решает и главную задачу, и `end_task : talk(samlee)` ТЕМ ЖЕ разговором: \
+         реплика приёмки и прилавок — без повторного разговора"
+    );
+    assert_eq!(
+        quest_state("samlee_notebook"),
+        Some(QuestState::Started),
+        "блокнотный квест сдачей денег не задевается (своя заявка живёт)"
     );
     assert!(
         !scene.debug_bring_question_pending(),
         "разговор доигран: вопрос закрыт"
     );
 
-    // Инварианты порядка по ОБЕИМ лентам.
-    let all: Vec<Event> = handout
-        .iter()
-        .copied()
-        .chain(delivery.iter().copied())
-        .collect();
+    // Инварианты порядка по ленте СДАЧИ: вопрос → реплика → прилавок, без наложений.
     assert!(
-        all.contains(&Event::Question),
-        "вопрос «Вы желаете отдать предметы?» обязан подняться: {all:?}"
+        delivery.contains(&Event::Question),
+        "вопрос «Вы желаете отдать предметы?» обязан подняться: {delivery:?}"
     );
-    let question = all
+    let question = delivery
         .iter()
         .position(|e| *e == Event::Question)
         .expect("вопрос есть");
-    let trade = all.iter().position(|e| *e == Event::TradeOpen);
+    let trade = delivery.iter().position(|e| *e == Event::TradeOpen);
     assert!(
         trade.is_none_or(|trade| question < trade),
-        "прилавок не открывается раньше вопроса: {all:?}"
+        "прилавок не открывается раньше вопроса: {delivery:?}"
     );
-    // Реплика никогда не показывается ПОВЕРХ прилавка — она играется до него и закрыта.
+    // Реплика приёмки играется между «да» и прилавком и закрыта ДО открытия торговли.
     let mut trade_open = false;
     let mut phrase_opened_at: Option<usize> = None;
-    for (index, event) in all.iter().enumerate() {
+    for (index, event) in delivery.iter().enumerate() {
         match event {
             Event::TradeOpen => {
-                assert!(!trade_open, "прилавок открылся дважды: {all:?}");
+                assert!(!trade_open, "прилавок открылся дважды: {delivery:?}");
                 trade_open = true;
             }
             Event::SayOpen => {
                 assert!(
                     !trade_open,
-                    "реплика играется ПОВЕРХ открытого прилавка — владелец: фраза до торговли: \
-                     {all:?}"
+                    "реплика играется ПОВЕРХ открытого прилавка — владелец: фраза до \
+                     торговли: {delivery:?}"
+                );
+                assert!(
+                    index > question,
+                    "реплика приёмки не может выйти раньше вопроса: {delivery:?}"
                 );
                 phrase_opened_at = Some(index);
             }
             Event::SayClosed => {
                 assert!(
                     phrase_opened_at.take().is_some(),
-                    "закрытие реплики без открытия: {all:?}"
+                    "закрытие реплики без открытия: {delivery:?}"
                 );
             }
             Event::Question => {}
@@ -363,7 +406,12 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     }
     assert!(
         phrase_opened_at.is_none() || !trade_open,
-        "реплика осталась открытой к концу: {all:?}"
+        "реплика осталась открытой к концу: {delivery:?}"
+    );
+    assert!(
+        delivery.contains(&Event::SayOpen),
+        "реплика `on success` («рад, что принёс») обязана заиграть в разговоре сдачи: \
+         {delivery:?}"
     );
     assert_eq!(
         scene.debug_trade_partner(),
@@ -373,10 +421,12 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     assert_eq!(scene.debug_money(), 0, "500 кредитов изъяты Taker'ом");
 
     // ⭐ KDR-137/баг27, нога «сдан»: квест доведён до Completed — следующий разговор вопроса
-    // больше не поднимает (решённая задача молча пропускается обходом, `dword 16 != 0`).
+    // больше не поднимает (решённая задача молча пропускается обходом, `dword 16 != 0`),
+    // а блокнотная заявка своего вопроса по-прежнему не оправдывает.
     let after = talk_recording(&mut scene, trader, 400);
     settle_script(&mut scene);
-    assert_eq!(quest_state("bring_money"), Some(QuestState::Completed));
+    assert_eq!(quest_state("samlee___0"), Some(QuestState::Completed));
+    assert_eq!(quest_state("samlee_notebook"), Some(QuestState::Started));
     assert!(
         !after.contains(&Event::Question),
         "сданный квест вопроса не поднимает: {after:?}"

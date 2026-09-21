@@ -75,7 +75,7 @@
 //! inside a handler cannot re-enter a half-updated quest.
 
 use super::act::ActLog;
-use super::ast::{ActVerbKind, Arg, QuestField, QuestHook, QuestMsg};
+use super::ast::{ActVerbKind, Arg, QuestField, QuestHook, QuestMsg, TaskExpr};
 use super::cond::{CondId, QuestPred};
 use super::registry::{ActId, FiredAct, QuestId, Registry};
 use super::task::{TaskNodeId, TaskState};
@@ -345,16 +345,29 @@ impl Registry {
             master: !disabled,
             ..QuestNode::default()
         };
+        // ⭐ **KDR-136/137-хвост** (живой прогон владельца 21.09, сдача `samlee___0`):
+        // три задачи квеста строятся — и встают на шину — в ФИКСИРОВАННОМ порядке слотов
+        // Start, End, Main, а не в порядке полей текста. Обход шины идёт в ОБРАТНОМ порядке
+        // подписки (KDR-123), и живой bring паркует обход на своей позиции — хвост
+        // `sub_629330` после ответа «да» продолжает обход со СЛЕДУЮЩИХ подписчиков, где
+        // обязана стоять `end_task`: главная задача к этому моменту решена, `recalcEnabled`
+        // включил end, и его завершение тем же импульсом закрывает квест — реплика
+        // `on success` играется до прилавка (владелец: вопрос → «да» → реплика → торговля;
+        // спека KDR-104 §1.2: «последующие подписчики (end_task, remind) видят уже решённую
+        // задачу»). При порядке полей (`task` раньше `end_task` в данных) end ходит ВПЕРЕДИ
+        // bring'а, выключенным отказывает и никогда не доигрывается — квест висел в
+        // `TaskDone` до следующего разговора, реплика приёмки съезжала на повторный клик.
+        let mut task_exprs: [Option<TaskExpr>; 3] = [None, None, None];
         for field in &fields {
             match field {
                 QuestField::Task(expr) => {
-                    node.tasks[QuestTaskSlot::Main.index()] = self.build_task(expr, &owner, file);
+                    task_exprs[QuestTaskSlot::Main.index()] = Some(expr.clone());
                 }
                 QuestField::StartTask(expr) => {
-                    node.tasks[QuestTaskSlot::Start.index()] = self.build_task(expr, &owner, file);
+                    task_exprs[QuestTaskSlot::Start.index()] = Some(expr.clone());
                 }
                 QuestField::EndTask(expr) => {
-                    node.tasks[QuestTaskSlot::End.index()] = self.build_task(expr, &owner, file);
+                    task_exprs[QuestTaskSlot::End.index()] = Some(expr.clone());
                 }
                 QuestField::Remind(expr) => {
                     node.remind = Some(self.build_quest_cond(file, &owner, expr));
@@ -372,11 +385,21 @@ impl Registry {
                 }
             }
         }
-
         for slot_kind in [
             QuestTaskSlot::Start,
-            QuestTaskSlot::Main,
             QuestTaskSlot::End,
+            QuestTaskSlot::Main,
+        ] {
+            if let Some(expr) = &task_exprs[slot_kind.index()] {
+                node.tasks[slot_kind.index()] = self.build_task(expr, &owner, file);
+            }
+        }
+
+        // Подписчики квеста на задачи — в том же фиксированном порядке слотов.
+        for slot_kind in [
+            QuestTaskSlot::Start,
+            QuestTaskSlot::End,
+            QuestTaskSlot::Main,
         ] {
             if let Some(task) = node.tasks[slot_kind.index()] {
                 self.subscribe_task(task, super::task::TaskSubscriber::Quest(id, slot_kind));
