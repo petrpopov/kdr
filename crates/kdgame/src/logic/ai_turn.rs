@@ -1012,10 +1012,13 @@ pub trait AiWorld {
 /// What one frame of a computer side produced.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SideTick {
-    /// The side has played out -- the flag `turn_ring` writes into its `done`.
+    /// The side has played out -- the flag `turn_ring` writes into its `done`. F1.2: истина —
+    /// курсор: `cursor == order.len()`, либо бюджет.
     pub done: bool,
-    /// The progress-bar numerator: the mean of the leaves' own fractions, `0.0` for a side with no
-    /// bodies at all (which is also `done`).
+    /// The progress-bar quotient (`sub_557040`'s, over the tree's own weight). F2.2 (G4):
+    /// числитель = [`AiSide::completed_weight`] (`this+12`) + доля курсорного ребёнка,
+    /// знаменатель = число детей ([`AiSide::order`]); reep уменьшает знаменатель —
+    /// «остановленный ребёнок исчезает из slot4». `0.0` для стороны без детей.
     pub fraction: f32,
     /// The one action performed this frame, if any.
     pub acted: Option<Act>,
@@ -5563,6 +5566,10 @@ mod tests {
 
     /// The fraction is the MEAN over the side's bodies, not a sum -- a two-body side with one body
     /// finished reports exactly one half.
+    ///
+    /// F2.2 (G4): формула — `sub_557040`'s quotient: числитель = накопитель веса `this+12`
+    /// (завершённый ребёнок принёс slot4 = 1.0, `sub_59AE10`) плюс доля курсорного ребёнка,
+    /// знаменатель = число детей [`AiSide::order`].
     #[test]
     fn the_fraction_is_the_mean_over_the_sides_bodies() {
         let mut world = FakeWorld::armed_and_aimed(&[1, 2], 9);
@@ -5571,11 +5578,48 @@ mod tests {
         let mut side = AiSide::new(2);
         let tick = side.tick(&mut world);
         assert_eq!(tick.fraction, 0.5);
+        assert_eq!(
+            side.completed_weight(),
+            1.0,
+            "slot4 доигравшего в накопителе"
+        );
         assert!(!tick.done);
         assert_ne!(
             tick.fraction, 1.0,
             "one finished body is not a finished side"
         );
+
+        // Ходьба курсорного ребёнка числитель не двигает: доля листа бинарная, играет — 0.0.
+        world.activity_owner = Some(2);
+        let walking = side.tick(&mut world);
+        assert_eq!(
+            walking.fraction, 0.5,
+            "накопитель стоит, пока ребёнок играет"
+        );
+    }
+
+    /// KDR-131 волна F2.2 (G4), красная проба: reep уменьшает ЗНАМЕНАТЕЛЬ — «остановленный
+    /// ребёнок исчезает из slot4» (`sub_5969D0` вычёркивает его из списка детей, а
+    /// `sub_557040` делит на вес корня). Накопитель `this+12` при этом не уменьшается:
+    /// у движка из него никто не вычитает. Три ребёнка, один доиграл (1/3), один умер —
+    /// та же степень готовности читается как 1/2.
+    #[test]
+    fn reaping_a_child_shrinks_the_progress_denominator() {
+        let mut world = FakeWorld::armed_and_aimed(&[1, 2, 3], 9);
+        world.sensed.entry(1).and_modify(|s| s.can_act = false);
+        let mut side = AiSide::new(2);
+        let first = side.tick(&mut world);
+        assert_eq!(first.fraction, 1.0 / 3.0, "один из трёх доиграл");
+
+        // Тело 2 (ещё не игравшее) умирает: из списка детей вычеркнуто, знаменатель 3 -> 2.
+        world.bodies = vec![1, 3];
+        let second = side.tick(&mut world);
+        assert_eq!(side.child_order(), &[1, 3], "тело 2 вычеркнуто reep'ом");
+        assert_eq!(
+            second.fraction, 0.5,
+            "1.0 накопителя на двоих — та же готовность, другой знаменатель"
+        );
+        assert!(!second.done);
     }
 
     /// A body that leaves the side mid-turn (killed) must not keep the turn from ending, and must
