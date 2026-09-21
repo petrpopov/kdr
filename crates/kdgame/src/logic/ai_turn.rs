@@ -847,6 +847,26 @@ pub trait AiWorld {
     /// on the frames where the engine would never have raised it.
     fn forget_being_shot_at(&mut self, _body: usize) {}
 
+    /// KDR-131 хвост (2026-09-21): событие 3 шины группового менеджера (`sub_52B9D0`) —
+    /// «тело умерло», payload `{жертва, убийца, 0}` (`sub_518BC0`). Подписаны РОВНО Patrol
+    /// и Assault (конструкторы `59F2A0`/`5A35C0` регистрируют слушателей с кодами 6 и 3;
+    /// Fixed — только 6); обработчики: `59FA50` (Patrol: жертва == цель `+44` → снять,
+    /// жертва == пациент `+56` → снять) и `5A4650` (Assault: жертва == репортёр доклада
+    /// `+48` → снять доклад целиком). У порта из этих полей живы пациент патруля (на узле)
+    /// и репортёр доклада (на теле), поэтому два вопроса:
+    ///
+    /// * [`Self::body_gone`] — «эта сущность уже выбыла?»; узел снимает поле сам;
+    /// * [`Self::forget_dead_report`] — сцена снимает доклад с мёртвым репортёром.
+    ///
+    /// Доставка опросом в кадре тика, а не пушем по шине: поле очищается в том же кадре,
+    /// где смерть стала видна, — наблюдаемый результат совпадает (порт-решение).
+    fn body_gone(&self, _body: usize, _other: usize) -> bool {
+        false
+    }
+    /// KDR-131 хвост: см. [`Self::body_gone`] — assault-половина события 3 (`5A4650`):
+    /// репортёр `+48` умер → его доклад снят (`+48 = 0`, заодно и его клетка).
+    fn forget_dead_report(&mut self, _body: usize) {}
+
     /// ⭐ KDR-113: take ONE walk-interrupt sighting of `body`'s -- the engine's `OpponentViewDrv`
     /// half of the per-hex walk chain (`sub_5C0F20`: for each newly seen hostile,
     /// `sub_5AEB10(5, &enemy)` -- interrupt code 5 -- and the activity is closed; see
@@ -1637,6 +1657,10 @@ impl AiSide {
                 }
                 Node::Assault(node) => {
                     let mut ins = inputs_from(in_combat, &sensed);
+                    // KDR-131 хвост: событие 3 (смерть) assault-половина — `sub_5A4650`:
+                    // репортёр доклада умер → доклад снят целиком, «сообщили» больше не
+                    // открывает погоню.
+                    world.forget_dead_report(body);
                     // KDR-131 волна B1: `sub_5A6650` (thinkFixed) зовёт `sub_5B85B0` в своём
                     // верху — та же проводка, что у стационарного листа выше.
                     if node.state() == AssaultState::Fixed && !sensed.previous_action_busy {
@@ -1709,6 +1733,15 @@ impl AiSide {
                 // правок, по тем же правилам, что у двух других классов.
                 Node::Patrol(node) => {
                     let mut ins = inputs_from(in_combat, &sensed);
+                    // KDR-131 хвост: событие 3 (смерть), patrol-половина `sub_59FA50`:
+                    // пациент `+56` умер → поле снято, лечение мёртвого не планируется.
+                    // (Вторая половина — цель `+44` — у порта не хранится: цель перечитывается
+                    // из мира каждый кадр, и мёртвое тело в выборку не попадает.)
+                    if let Some(patient) = node.patient() {
+                        if world.body_gone(body, patient) {
+                            node.set_patient(None);
+                        }
+                    }
                     // `sub_5B85B0` зовут в верху thinkPatrol/thinkWeaponSearch/thinkThingTake/
                     // thinkCure (по телам всех четырёх обработчиков) — до машины.
                     if matches!(
@@ -3272,6 +3305,10 @@ mod tests {
         /// KDR-131 волна D: bodies whose `arm_grenade` answers `true` — «граната в руках,
         /// гейт `5B7900`+`5B4310` прошёл, бросай».
         grenade_armed: BTreeSet<usize>,
+        /// KDR-131 хвост: сущности, умершие с точки зрения события 3 (`body_gone`).
+        gone_bodies: BTreeSet<usize>,
+        /// KDR-131 хвост: тела, у которых `forget_dead_report` был спрошен.
+        dead_reports: Vec<usize>,
     }
 
     /// The hex a fake body stands on unless a test says otherwise.
@@ -3426,6 +3463,12 @@ mod tests {
             } else {
                 false
             }
+        }
+        fn body_gone(&self, _body: usize, other: usize) -> bool {
+            self.gone_bodies.contains(&other)
+        }
+        fn forget_dead_report(&mut self, body: usize) {
+            self.dead_reports.push(body);
         }
         fn fire(&mut self, body: usize, target: usize) -> bool {
             if self.refuse_fire.contains(&body) {
@@ -6161,6 +6204,56 @@ mod tests {
         side.begin_turn();
         side.tick(&mut world);
         assert!(world.cures.len() == 1, "повторного лечения нет");
+    }
+
+    /// KDR-131 хвост: событие 3 (смерть, `sub_518BC0` → подписчики Patrol/Assault).
+    /// Patrol-половина `sub_59FA50`: пациент `+56` умер — поле снято ДО машины, даже если
+    /// мир в том же кадре всё ещё называет его раненым: `thinkCure` не держит Cure и
+    /// мёртвого не лечит.
+    #[test]
+    fn a_dead_patient_is_forgotten_by_the_death_event_even_if_the_world_still_names_him() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| {
+            s.target = None;
+            s.aimed_at_target = false;
+            s.patrols = true;
+            s.has_medikit = true;
+            s.wounded_ally = Some(7);
+        });
+        world.cure_ok = true;
+        world.distance_answer = Some(5.0);
+        world.stands_on.insert(1, 100);
+        let mut side = AiSide::new(2);
+
+        // Далеко: узел в Cure, пациент 7 живёт на узле.
+        side.tick(&mut world);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::Cure)),
+            "|P|thinkCure"
+        );
+
+        // Тело 7 выбыло: событие 3 снимает пациента, узел падает в thinkPatrol — хотя
+        // `wounded_ally` всё ещё отвечает 7 и аптечка в запасе есть.
+        world.gone_bodies.insert(7);
+        side.tick(&mut world);
+        assert_eq!(
+            side.node_of(1).map(|n| n.state()),
+            Some(NodeState::Patrol(PatrolState::Patrol)),
+            "sub_59FA50: patient +56 cleared by the death event"
+        );
+        assert!(world.cures.is_empty(), "мёртвого не лечат");
+    }
+
+    /// KDR-131 хвост: assault-половина события 3 (`sub_5A4650`) спрашивается у мира в каждом
+    /// кадре тика штурмового узла — «репортёр доклада умер? снимай доклад».
+    #[test]
+    fn the_assault_arm_asks_the_world_to_drop_dead_reporters() {
+        let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+        world.sensed.entry(1).and_modify(|s| s.assault = true);
+        let mut side = AiSide::new(2);
+        side.tick(&mut world);
+        assert_eq!(world.dead_reports, vec![1]);
     }
 
     /// Приёмка спеки §2.2 state 3: предмет классов 35 на земле — точка сбора переписывается

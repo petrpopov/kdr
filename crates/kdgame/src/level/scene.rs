@@ -2991,6 +2991,14 @@ pub struct PopulationPlacement {
     /// stored it compares `dist(me, stored)` against `dist(me, new)` and replaces only when the new
     /// one is nearer. [`GameScene::alert_allies`] reproduces that comparison.
     pub reported_enemy_at: Option<usize>,
+    /// KDR-131 хвост: КТО сообщил — сущность-союзник, чей доклад лежит в
+    /// [`Self::reported_enemy_at`]. У оригинала это само поле `+48` узла: непустой номер =
+    /// и «доклад ждёт», и «вот кто принёс»; пишет `sub_5A5460` (слот 9 — ближайший доклад).
+    /// Порт держит флаг и клетку в [`Self::reported_enemy_at`], поэтому репортёр рядом.
+    ///
+    /// Нужен для события 3 (`sub_5A4650`): репортёр умер → его доклад снят целиком — см.
+    /// [`crate::logic::ai_turn::AiWorld::forget_dead_report`].
+    pub reported_enemy_reporter: Option<usize>,
     /// M12 (P1-12): the `CheckPoints` object of this body's `CivilianNode` -- the ONE point it is
     /// currently walking to, with the heading to end up in when it gets there.
     ///
@@ -40293,6 +40301,7 @@ fn load_population(
                 // first turn, which is also what the node's own zeroed fields mean.
                 shot_at_from: None,
                 reported_enemy_at: None,
+                reported_enemy_reporter: None,
                 // M12 (P1-12): no civilian has a route point until its node asks for one, and
                 // nobody has been shot yet.
                 civilian_point: None,
@@ -40596,6 +40605,7 @@ fn load_population(
             // Память боя: в кого стреляли и куда бежать докладывать — номера тел ПРОШЛОЙ карты.
             fresh.shot_at_from = None;
             fresh.reported_enemy_at = None;
+            fresh.reported_enemy_reporter = None;
             fresh.civilian_point = None;
         }
     }
@@ -42651,6 +42661,9 @@ impl AiWorld for GameScene {
         }
         for index in told {
             self.body_mut(index).reported_enemy_at = Some(enemy_hex);
+            // KDR-131 хвост: вместе с клеткой пишется и репортёр (у оригинала это само поле
+            // `+48` узла — непустой номер и «ждёт», и «кто принёс», `sub_5A5460`).
+            self.body_mut(index).reported_enemy_reporter = Some(body);
         }
     }
 
@@ -42668,7 +42681,11 @@ impl AiWorld for GameScene {
         let placement = self.try_body_mut(body)?;
         let cell = match which {
             ai_node::PursuitTrigger::ShotAt => placement.shot_at_from.take(),
-            ai_node::PursuitTrigger::Reported => placement.reported_enemy_at.take(),
+            ai_node::PursuitTrigger::Reported => {
+                // KDR-131 хвост: доклад уносит с собой и репортёра — поля синхронны.
+                placement.reported_enemy_reporter = None;
+                placement.reported_enemy_at.take()
+            }
         }?;
         let radius = match which {
             ai_node::PursuitTrigger::ShotAt => ai_node::PURSUIT_SCATTER_SHOT_AT,
@@ -42683,6 +42700,30 @@ impl AiWorld for GameScene {
     fn forget_being_shot_at(&mut self, body: usize) {
         if let Some(placement) = self.try_body_mut(body) {
             placement.shot_at_from = None;
+        }
+    }
+
+    /// KDR-131 хвост: «выбыла ли эта сущность» — опрос-замена события 3 (`sub_518BC0`
+    /// рассылает смерть `{жертва, убийца, 0}` подписчикам кода 3, т.е. Patrol/Assault;
+    /// см. доку шва в [`crate::logic::ai_turn::AiWorld`]). Тела нет в реестре — то же
+    /// «выбыл»: узел всё равно не может продолжать держать его в поле.
+    fn body_gone(&self, _body: usize, other: usize) -> bool {
+        self.try_body(other)
+            .is_none_or(|placement| placement.is_gone())
+    }
+
+    /// KDR-131 хвост: assault-половина события 3 (`sub_5A4650`) — репортёр доклада умер,
+    /// доклад снят целиком (`+48 = 0`): «сообщили» больше не открывает погоню.
+    fn forget_dead_report(&mut self, body: usize) {
+        let dead = self
+            .try_body(body)
+            .and_then(|placement| placement.reported_enemy_reporter)
+            .is_some_and(|reporter| self.body_gone(body, reporter));
+        if dead {
+            if let Some(placement) = self.try_body_mut(body) {
+                placement.reported_enemy_reporter = None;
+                placement.reported_enemy_at = None;
+            }
         }
     }
 
@@ -62301,6 +62342,35 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "{which:?}: drawn cell {drawn} escaped the radius-{radius} disc around {cell}"
             );
         }
+    }
+
+    /// KDR-131 хвост: assault-половина события 3 (`sub_5A4650`) — репортёр доклада умер,
+    /// его доклад снят целиком (`+48 = 0`): «сообщили» больше не открывает погоню.
+    /// Смерть живого НЕ репортёра и доклад без репортёра поле не трогают.
+    #[test]
+    fn a_dead_reporter_takes_his_report_back() {
+        let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
+            return;
+        };
+        scene.body_mut(1).reported_enemy_at = Some(31);
+        scene.body_mut(1).reported_enemy_reporter = Some(2);
+        scene.body_mut(2).reported_enemy_at = Some(77);
+        scene.body_mut(2).reported_enemy_reporter = Some(3);
+
+        // Репортёр тела 1 (тело 2) умирает — доклад тела 1 снят, доклад тела 2 (его принёс
+        // живой 3) не тронут.
+        scene.body_mut(2).health = Some(health::Health {
+            current: 0,
+            max: 100,
+        });
+        AiWorld::forget_dead_report(&mut scene, 1);
+        assert_eq!(scene.body(1).reported_enemy_at, None, "`+48 = 0` у движка");
+        assert_eq!(scene.body(1).reported_enemy_reporter, None);
+        assert_eq!(scene.body(2).reported_enemy_at, Some(77));
+
+        // Тело без доклада — вопрос безопасен.
+        AiWorld::forget_dead_report(&mut scene, 2);
+        assert_eq!(scene.body(2).reported_enemy_at, Some(77));
     }
 
     // -----------------------------------------------------------------------------------------
