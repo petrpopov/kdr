@@ -119,8 +119,21 @@ impl GameScene {
                 .weapons
                 .get(weapon.as_str())
                 .map_or(0.0, |w| w.weight),
-            // ⚠️ `ammunition.txt`-ряд порта не несёт колонки веса ([`AmmoInfo`]) —
-            // пачка идёт по минимуму цены «1», как предмет с нулевым весом у движка.
+            // ⚠️ **Вес пачки патронов — разведано дизасмом (KDR-131 хвост, 2026-09-21):
+            // в оригинале она тоже идёт по нулевому весу, т.е. по минимуму цены «1».**
+            // Цена `sub_5278D0` = `ceil(вес·коэф)`, вес предмета — vtable+20. У пачки
+            // (`AmmoThing`) это `sub_53BAE0` = `(count / AmmoInfo+120) · *(f32*)(AmmoInfo+36)`,
+            // где +120 — `basic_quality` (= размер пачки: пишет загрузчик `sub_53DE10`
+            // с `0x0053E1DC lea eax,[esi+0x78]`; он же потолок перезарядки в `sub_544DC0`),
+            // а +36 — поле, которое **не пишет никто**: дизасм загрузчика ammunition.txt
+            // (`0x53DE10..0x53E4B0`) показывает ровно одиннадцать записей полей —
+            // +24 basic_cost, +28 item_width, +32 item_height, +100 basic_damage,
+            // +108 additional_damage, +116 range, +120 basic_quality, +124 falloff_level,
+            // +128 caliber, +132 damage_radius, +136 damage_falloff — колонки `weight` в
+            // таблице нет, конструктор `sub_534820` +36 не трогает. Чтение даёт 0.0 →
+            // `ceil(0)` → минимум «1» MP — ровно то, что делает этот код. Попутно снято:
+            // слот 4 `sub_537A20` = `(basic_cost·count)/размер_пачки` — цена частичной
+            // пачки в магазине, к цене подъёма отношения не имеет.
             carried::Carried::Ammo { .. } => 0.0,
             carried::Carried::Grenade(name) => {
                 tables.grenades.get(name.as_str()).map_or(0.0, |g| g.weight)
@@ -390,58 +403,108 @@ impl GameScene {
         })
     }
 
-    /// KDR-131 волна D: гранатная половина гейта годности позиции `sub_5B6130(me, enemy)`
-    /// ([СЕГ], тело из кэша 19.09): активный предмет РУК (маска 5 = ствол|граната) класса 4
-    /// отвечает `dist <= max(sub_527CC0(me) - 1.0, 1.0)`, где `sub_527CC0` — дальность броска
-    /// `strength / grenade_distance_factor`. Класс 1 (ствол) ведёт половину дальности — она
-    /// и была в порту; K2/K3 (потеря урона/точность) и хвост «пустой магазин → 0» остаются
-    /// незапоротыми по спеке §3. Пустые руки (`v11 == nullptr`) → `true`.
+    /// KDR-131 хвост (2026-09-21): ПОЛНЫЙ гейт годности позиции `sub_5B6130(враг, я)`
+    /// ([СЕГ], тело из кэша; порядок аргументов читан по `sub_59D950:204`). Активный
+    /// предмет РУК (маска 5) решает, какая половина говорит:
+    ///
+    /// * пустые руки → `true` (мерить нечего, `v11 == nullptr`);
+    /// * ствол (класс 1), НО пустой магазин → `false` — «пустой магазин → 0», остаток
+    ///   волны D (`sub_538050(в_руках) == 0 → return false`);
+    /// * ствол заряжен — ключи K2/K3 против СВОИХ порогов (`sub_5B23E0(я)`):
+    ///   **K2** — только при `damage_falloff != 0`: ожидаемый урон
+    ///   `R − dist·W / damage_fall_off_factor` (`sub_527130`; R = сумма `basic_damage`
+    ///   ствола и патрона, W = патронный `damage_falloff`, фактор = 10.0) не должен упасть
+    ///   ниже `ai_min_damage·R`; **K3** — шанс попадания `sub_527930` (порт
+    ///   [`accuracy::shot_accuracy`], конус включён) не ниже `ai[+420]` =
+    ///   [`ai_node::AI_MIN_ACCURACY_DEFAULT`] (70 на поставленных данных);
+    /// * граната (класс 4) → `dist <= max(бросок − 1.0, 1.0)` (волна D).
+    ///
+    /// Прежняя «половина дальности» (`range >= distance`) была стенд-ином по спеке §3
+    /// («НЕ `distance < range`») — снята этим чтением. Дистанция — планарная
+    /// [`ai_node::plane_distance`] (`sub_530F60`), как у движка.
     #[must_use]
     pub(super) fn ai_position_suitable(
         &self,
         placement: &PopulationPlacement,
         victim: &PopulationPlacement,
     ) -> bool {
+        use crate::logic::accuracy::{self, ShotInputs};
         use crate::logic::ai_node::{self, AssaultArmament};
         let here = [placement.position[0], placement.position[1]];
         let there = [victim.position[0], victim.position[1]];
         let distance = ai_node::plane_distance(here, there);
-        // `sub_516A10(container, 5)` — активный предмет рук с маской ствол|граната; граната
-        // в руках → ветка класса 4. Пустые руки → `true` («потеря урона нечего мерить»).
-        let grenade_reach = match Self::active_item_slot_of(
-            placement,
-            carried::class::WEAPON | carried::class::GRENADE,
-        )
-        .and_then(|slot| placement.inventory.slot(slot))
-        {
-            Some(item) if item.matches_class(carried::class::GRENADE) => {
-                match Self::ai_assault_armament(
-                    placement,
-                    &self.item_tables,
-                    self.unit_inv.as_ref(),
-                ) {
-                    AssaultArmament::Grenade { throw_distance } => {
-                        // `0x5B34F4 subss` + `0x5B3509 cmovbe` — `max(throw - 1.0, 1.0)`.
-                        Some((throw_distance - 1.0).max(1.0))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-        match grenade_reach {
-            Some(reach) => distance <= reach,
-            None => {
+        let fall_off_factor = self.unit_inv.as_ref().map_or(
+            crate::logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT,
+            |inv| inv.damage_fall_off_factor,
+        );
+        // `sub_516A10(я, 5)` предмет в руках: ствол (класс 1) — K2/K3, граната (класс 4) —
+        // дальность броска (`0x5B34F4 subss` + `0x5B3509 cmovbe` — `max(throw-1.0, 1.0)`).
+        match Self::body_weapon(placement, &self.item_tables) {
+            // Класс 1 с ПУСТЫМ магазином: `sub_538050(в_руках) == 0 → return false` —
+            // «пустой магазин → 0», остаток волны D.
+            Some((_weapon, None)) => false,
+            Some((weapon, Some(ammo))) => {
+                let damage = weapon.basic_damage + ammo.basic_damage;
                 #[expect(
                     clippy::cast_precision_loss,
-                    reason = "the engine's own `(float)v4` on an int range column"
+                    reason = "the column is an f32 in the original; this port parses it as an int"
                 )]
-                let range = ai_node::HexComparator::effective_range(Self::ai_weapon_range(
-                    placement,
-                    &self.item_tables,
-                )) as f32;
-                range >= distance
+                let falloff = ammo.damage_falloff as f32;
+                // K2: терять больше `ai_min_damage` доли урона — негодно. Блок работает
+                // только при ненулевом затухании (`if (info+136 != 0.0)` вокруг него);
+                // на поставленных данных затухание нулевое у 58 из 61 патронов — там K2
+                // молчит, как у движка.
+                if falloff != 0.0 {
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "the engine's own float promotion of the damage columns"
+                    )]
+                    let base = damage as f32;
+                    let expected = base - distance * falloff / fall_off_factor;
+                    if ai_node::AI_MIN_DAMAGE_DEFAULT * base > expected {
+                        return false;
+                    }
+                }
+                // K3: шанс попадания (в целых процентах, конус `sub_527930` включён) не
+                // ниже своего порога точности `ai[+420]`.
+                let Some(inv) = self.unit_inv.as_ref() else {
+                    return false;
+                };
+                let inputs = ShotInputs {
+                    unit_accuracy: placement.effective_accuracy(),
+                    weapon_accuracy: weapon.basic_accuracy_percent as f32,
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "the column is an f32 in the original; this port parses it as an int"
+                    )]
+                    falloff: ammo.falloff_level as f32,
+                    distance,
+                    sitting: placement.stance.is_crouching(),
+                    mode: placement.fire_mode,
+                };
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "the engine's own cvttss2si at the tail of sub_527930"
+                )]
+                let percent = accuracy::shot_accuracy(
+                    inv,
+                    inputs,
+                    crate::logic::attack::cone_angle_degrees(weapon),
+                ) as i32;
+                percent >= ai_node::AI_MIN_ACCURACY_DEFAULT
             }
+            // Не ствол: граната в руках → класс 4; пустые руки/постороннее (`v11 ==
+            // nullptr` и `sub_4FB390 ∉ {1,4}`) → `true`, мерить нечего.
+            None => match Self::ai_assault_armament(
+                placement,
+                &self.item_tables,
+                self.unit_inv.as_ref(),
+            ) {
+                AssaultArmament::Grenade { throw_distance } => {
+                    distance <= (throw_distance - 1.0).max(1.0)
+                }
+                _ => true,
+            },
         }
     }
 

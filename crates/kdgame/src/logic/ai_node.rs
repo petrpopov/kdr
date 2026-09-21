@@ -2700,6 +2700,15 @@ pub const ASSAULT_STANDOFF: f32 = 5.0;
 /// [`HexComparator::assault_prefers`].
 pub const AI_MIN_DAMAGE_DEFAULT: f32 = 0.5;
 
+/// KDR-131 хвост (2026-09-21): `ai[+420]` — минимальная точность (в ПРОЦЕНТАХ), ниже
+/// которой `sub_5B6130` объявляет позицию негодной (ключ K3). Тот же метод доказательства,
+/// что у [`AI_MIN_DAMAGE_DEFAULT`]: встроенный дефолт пишется целочисленным
+/// `0x005195D9 mov dword ptr [ebx + 0x1a4], 0x46` (= 70), колонка `ai_min_accuracy`
+/// парсером `sub_51B8D0` при наличии; **на поставленном `people.txt` колонок `ai_*` нет**,
+/// поэтому каждое тело игры живёт на этом дефолте. Сравнение в `5B6130` — целочисленное:
+/// `sub_527930(...) < ai[+420] → false` (шанс попадания в целых процентах против 70).
+pub const AI_MIN_ACCURACY_DEFAULT: i32 = 70;
+
 /// M12: which of the four `operator()` bodies to use. They share EVERYTHING else -- one constructor
 /// (`sub_5B3110`), one candidate generator, one filter, one reducer -- so the class is the
 /// predicate and nothing more.

@@ -61285,6 +61285,66 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
+    /// KDR-131 хвост: ствольные половины K2/K3 гейта `sub_5B6130`. Заряженный ствол
+    /// (`amc4` + `standart_shell`: damage_falloff = 0 → K2 молчит, как у движка на
+    /// поставленных данных) мерит позицию ТОЧНОСТЬЮ (`sub_527930` против `ai[+420]` = 70):
+    /// вблизи конус мал и шанс ≥ 70 — годна; издалека формула дальности давит шанс — негодна.
+    /// Прежняя «половина дальности» с `range = 0` у amc4 отвечала бы «никогда не годна».
+    #[test]
+    fn a_loaded_gun_measures_position_by_accuracy() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (assault, victim, _witness) = seat_assault_grenadier(&mut scene);
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(assault).inventory.slot_count())
+            .start;
+        scene.body_mut(assault).inventory.place(
+            hands,
+            carried::Carried::Weapon {
+                weapon: "amc4".to_owned(),
+                ammo: Some("standart_shell".to_owned()),
+                rounds: Some(30),
+            },
+        );
+        let suitable = |scene: &GameScene, distance: f32| {
+            let here = scene.body(assault).position;
+            let mut other = scene.body(victim).clone();
+            other.position = [here[0] + distance, here[1], here[2]];
+            scene.ai_position_suitable(scene.body(assault), &other)
+        };
+        // unit = 50 у h_house-полиции; поднимем канал точности до 80 (бонус +30):
+        // максимум формулы 1.2*80 = 96 > 70 — порог K3 достижим вблизи.
+        scene.body_mut(assault).accuracy_bonus += 30;
+        assert!(suitable(&scene, 2.0), "вблизи конус мал — позиция годна");
+        assert!(
+            !suitable(&scene, 60.0),
+            "издалека шанс попадания ниже ai_min_accuracy — негодна"
+        );
+    }
+
+    /// KDR-131 хвост: «пустой магазин → 0» (`sub_538050(в_руках) == 0 → return false`) —
+    /// ствол в руках без патронного ряда делает позицию негодной на любой дистанции.
+    #[test]
+    fn an_empty_magazine_makes_the_position_unsuitable() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let (assault, victim, _witness) = seat_assault_grenadier(&mut scene);
+        // seat_assault_grenadier сажает ствол с rounds, но без патронного ряда — ровно
+        // «нет cartridge» у движка.
+        let suitable = |scene: &GameScene, distance: f32| {
+            let here = scene.body(assault).position;
+            let mut other = scene.body(victim).clone();
+            other.position = [here[0] + distance, here[1], here[2]];
+            scene.ai_position_suitable(scene.body(assault), &other)
+        };
+        assert!(
+            !suitable(&scene, 2.0),
+            "пустой магазин: return false независимо от дистанции"
+        );
+    }
+
     #[test]
     fn an_assault_grenadier_throws_at_a_cluster_instead_of_shooting() {
         let Some(mut scene) = real_h_house() else {
