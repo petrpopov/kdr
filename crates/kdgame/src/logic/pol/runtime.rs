@@ -85,7 +85,7 @@ use crate::logic::locale2::Locale2;
 use crate::logic::table::Table;
 use crate::logic::tables::load_logic_table;
 use crate::shell::Assets;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// Logical directory the campaign's scripts live in. The original enumerates it with a real
 /// `FindFirstFile` and `std::sort`s the result; [`Assets::list_directory`] is the port's listing and
@@ -427,6 +427,14 @@ impl PolRuntime {
     #[doc(hidden)]
     pub fn debug_set_news_table(&mut self, table: Table) {
         self.data.news = Some(table);
+    }
+
+    /// Тестовый шов: размер пула новостей — проверить, что отложенный
+    /// [`refresh_news_if_loaded`] действительно исполнился хвостом [`with`].
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_news_len(&self) -> usize {
+        self.news.len()
     }
 
     // -----------------------------------------------------------------------
@@ -1435,7 +1443,12 @@ pub fn with<R>(assets: &Assets, body: impl FnOnce(&mut PolRuntime) -> R) -> R {
             runtime.log_load();
             runtime
         });
-        body(runtime)
+        let result = body(runtime);
+        drop(slot);
+        // ⭐ Исполняем отложенный refresh новостей (см. `refresh_news_if_loaded`):
+        // сейчас borrow свободен, а эпизод/фаза уже досчитаны телом вызова.
+        flush_pending_news_refresh();
+        result
     })
 }
 
@@ -1452,6 +1465,26 @@ pub fn peek<R>(body: impl FnOnce(&PolRuntime) -> R) -> Option<R> {
 /// (слоты 2 и 4). Если скриптовая кампания ещё не поднята, нотификации нет и здесь делать
 /// нечего — лениво создавать рантайм ради очистки пустого пула было бы выдумкой.
 pub fn refresh_news_if_loaded() {
+    // ⭐ Re-entrancy: акт `phase` (act_campaign) зовёт нас ИЗНУТРИ исполняемых актов,
+    // пока `with` держит `borrow_mut` — прямой вызов здесь паниковал «RefCell already
+    // borrowed» (краш живой игры при смерти Стрим: dead_stream → phase → refresh).
+    // Если borrow занят — запоминаем просьбу, её исполняет хвост `with` уже со
+    // свободным borrow и досчитанными эпизодом/фазой.
+    let immediate = RUNTIME.with(|cell| cell.try_borrow_mut().is_ok());
+    if immediate {
+        news_refresh_now();
+    } else {
+        NEWS_REFRESH_PENDING.with(|pending| pending.set(true));
+    }
+}
+
+// Отложенная половина `refresh_news_if_loaded`: флаг «просили, но borrow был занят».
+thread_local! {
+    static NEWS_REFRESH_PENDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Сам refresh, вынесенный отдельно, чтобы отложенный и прямой пути не разошлись.
+fn news_refresh_now() {
     let episode =
         crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode).unwrap_or(0);
     let phase = crate::logic::campaign::peek(crate::logic::campaign::Campaign::phase).unwrap_or(0);
@@ -1460,6 +1493,13 @@ pub fn refresh_news_if_loaded() {
             runtime.news_refresh(episode, phase);
         }
     });
+}
+
+/// Хвост [`with`]: исполнить отложенный [`refresh_news_if_loaded`], если он случился.
+fn flush_pending_news_refresh() {
+    if NEWS_REFRESH_PENDING.replace(false) {
+        news_refresh_now();
+    }
 }
 
 /// ⭐ **KDR-147 P9 волна 1** (решение (а) проекта §5): загрузить состояние кампании из

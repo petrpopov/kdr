@@ -225,6 +225,34 @@ fn temp_dir() -> PathBuf {
 // критерий P1 волны 1: сохранить → сброс → загрузить → ВСЁ состояние равно
 // ---------------------------------------------------------------------------
 
+/// ⭐ Регрессия краша живой игры (убийство Стрим: `dead_stream` → акт `phase` →
+/// refresh новостей): акт зовёт `refresh_news_if_loaded` ИЗНУТРИ исполняемых
+/// актов, пока `runtime::with` держит `borrow_mut` — прямой вызов падал
+/// «RefCell already borrowed». Теперь просьба откладывается и исполняется
+/// хвостом `with`, с уже досчитанными эпизодом и фазой.
+#[test]
+fn a_refresh_requested_inside_with_defers_instead_of_panicking() {
+    runtime::reset();
+    runtime::install(probe_runtime());
+    drive(|runtime| {
+        // До фикса именно здесь паниковал «RefCell already borrowed» (runtime.rs:1459).
+        kdgame::logic::pol::runtime::refresh_news_if_loaded();
+        assert_eq!(
+            runtime.debug_news_len(),
+            0,
+            "внутри `with` пул ещё не тронут: refresh отложен, а не исполнен рекурсивно"
+        );
+    });
+    // Хвост `with` исполнил отложенный refresh: кампания в (episode 0, phase 0),
+    // единственная строка mini-`news.txt` подходит под оба фильтра.
+    assert_eq!(
+        runtime::peek(|runtime| runtime.debug_news_len()),
+        Some(1),
+        "отложенный refresh должен исполниться на выходе из `with`"
+    );
+    runtime::reset();
+}
+
 #[test]
 fn campaign_state_survives_save_load_reset() {
     live_campaign();
