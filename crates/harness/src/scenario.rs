@@ -190,6 +190,11 @@ pub enum SandboxCmd {
     /// `sub_5BA990` `AmmoDec`: меняется только счётчик). Ствол без магазина шов не
     /// наполняет — калибр придумать нельзя.
     Rounds { name: String, value: i32 },
+    /// ⭐ KDR-113: `sandbox face <имя> toward <цель>` — развернуть тело ЛИЦОМ К ЦЕЛИ
+    /// ([`kdgame::level::scene::GameScene::debug_face_toward`], тот же вопрос
+    /// `facing_from_body_to`, которым доворот и выстрел мерят угол). Хореографиям,
+    /// которым нужен детерминированный «уже смотрит на цель» без многоходового доворота.
+    Face { name: String, toward: String },
 }
 
 /// Условие `expect`/`wait until`.
@@ -723,6 +728,15 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                     name: args.first().cloned().ok_or("rounds жду <имя>")?,
                     value: parse_i32(args.get(1))?,
                 })),
+                "face" => {
+                    if args.len() != 3 || args[1].as_str() != "toward" {
+                        return Err("face жду <имя> toward <цель>".to_owned());
+                    }
+                    Ok(Cmd::Sandbox(SandboxCmd::Face {
+                        name: args[0].clone(),
+                        toward: args[2].clone(),
+                    }))
+                }
                 "kill" => Ok(Cmd::Sandbox(SandboxCmd::Kill {
                     victim: args.first().cloned().ok_or("kill жду <жертва>")?,
                     killer: args.get(1).cloned(),

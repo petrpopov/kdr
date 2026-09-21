@@ -394,6 +394,7 @@ pub fn resolve_pull(
     if let LineOfFire::BlockedByBody { .. } = line {
         return Err(ShotRejected::Blocked(line));
     }
+
     let distance = (target.aim - shooter.muzzle).length();
     // Пуля очереди на линии со стеной до цели не долетает: исход пишет трейс, и ни броска
     // точности (`sub_5BDF90` живёт в разбросе промаха — стене разброс не нужен), ни зоны,

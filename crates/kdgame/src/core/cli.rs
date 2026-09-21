@@ -153,6 +153,16 @@ pub struct LaunchOptions {
     /// флаг игнорирует — ровно как `-pose` и `-entry`, которые живут для отдельных
     /// инструментов. NOT a flag of the original.
     pub headless: bool,
+    /// `-notriggers` — заменить кампанию пустой (`PolRuntime::from_sources(Vec::new())`):
+    /// ни триггеров, ни квестов, ни вступительных сцен — уровень живёт без сюжета.
+    ///
+    /// NOT a flag of the original, и оконный запуск его не читает: потребляет его
+    /// harness ([`kdr_harness`]'ов `Host::boot`), для которого «живой бой без катсцен» —
+    /// легитимный стенд. Мотивация (KDR-113): вступительная цепочка h_house держит очередь
+    /// актов и заканчивается `level(china_town)`, так что скриптовая засада Лорис и вообще
+    /// ход ИИ на свежем запуске не доигрываются — проверке стрельбы нужен уровень без
+    /// сюжетной обвязки, а не пустая карта.
+    pub no_triggers: bool,
 }
 
 impl LaunchOptions {
@@ -199,6 +209,7 @@ impl LaunchOptions {
                 "-path-preview" => o.path_preview = true,
                 "-scenario" => o.scenario = take_value(&mut i),
                 "-headless" => o.headless = true,
+                "-notriggers" => o.no_triggers = true,
                 _ => {}
             }
             i += 1;

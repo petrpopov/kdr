@@ -813,6 +813,27 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                 )
             }
         }
+        SandboxCmd::Face { name, toward } => {
+            // ⭐ KDR-113: оба имени — к номерам живых тел, затем шов сцены.
+            let Some(actor) = host_snapshot_number(game, name) else {
+                return (false, format!("тело под `{name}` не найдено среди живых"));
+            };
+            let Some(target) = host_snapshot_number(game, toward) else {
+                return (false, format!("тело под `{toward}` не найдено среди живых"));
+            };
+            if game.debug_face_toward(actor, target) {
+                host.tick_frame();
+                (
+                    true,
+                    format!("тело #{actor} (`{name}`) развёрнуто лицом к #{target} (`{toward}`)"),
+                )
+            } else {
+                (
+                    false,
+                    format!("не удалось развернуть `{name}` к `{toward}`"),
+                )
+            }
+        }
         SandboxCmd::Relation { a, b, relation } => {
             let parsed = match relation.as_str() {
                 "friend" => kdgame::logic::alignment::Relation::Friend,

@@ -97,7 +97,19 @@ impl Host {
         let assets = Rc::new(Assets::new(game_dir.clone()));
         // ⭐ Тот же порядок, что в `shell::app::run`: скрипты актов читаются ДО построения
         // первой сцены (условие, уже истинное при постройке графа, не сработает никогда).
-        kdgame::logic::pol::runtime::init(&assets);
+        // ⭐ KDR-113: `-notriggers` ставит ПУСТУЮ кампанию (`PolRuntime::from_sources(Vec::new())`)
+        // — ни триггеров, ни квестов, ни вступительных сцен. Мотивация: интро-цепочка h_house
+        // держит очередь актов и заканчивается `level(china_town)`, поэтому «живой бой без
+        // катсцен» на свежем запуске недостижим (скриптовая засада Лорис доигрывается уже на
+        // чужой карте) — приёмке стрельбы нужен уровень без сюжетной обвязки.
+        if options.no_triggers {
+            kdgame::logic::pol::runtime::install(
+                kdgame::logic::pol::runtime::PolRuntime::from_sources(Vec::new()),
+            );
+            eprintln!("kdr harness: -notriggers -- кампания заменена пустой, триггеров нет");
+        } else {
+            kdgame::logic::pol::runtime::init(&assets);
+        }
         let config = SystemConfig::load();
         kdgame::core::config::init_registry(config.clone());
         kdgame::core::config::set_engine_gamma(config.video().gamma);

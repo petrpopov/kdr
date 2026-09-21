@@ -31644,6 +31644,23 @@ impl GameScene {
         self.use_object_at_cursor()
     }
 
+    /// ⭐ KDR-113 test/capture seam: развернуть тело ЛИЦОМ К ЦЕЛИ — тот же вопрос
+    /// [`Self::facing_from_body_to`], которым доворот (`Self::start_ai_turn`) и проверка
+    /// угла выстрела мерят «смотрит ли он уже на него». Хорнесс-хореография: спавн-генератор
+    /// ставит направление жребием, а живой проверке стрельбы нужен детерминированный
+    /// «уже смотрит на цель» без многоходового доворота.
+    #[doc(hidden)]
+    pub fn debug_face_toward(&mut self, actor: usize, target: usize) -> bool {
+        let Some(wanted) = self.facing_from_body_to(actor, target) else {
+            return false;
+        };
+        let Some(placement) = self.try_body_mut(actor) else {
+            return false;
+        };
+        placement.facing_degrees = wanted.to_degrees();
+        true
+    }
+
     /// ⭐ KDR-79 test/capture seam: ПОЛНЫЙ клик-тракт над объектом карты по имени — курсор
     /// на гекс размещения (та же замена пикинга меша, что у [`Self::debug_use_object`]),
     /// затем кадровая цепочка выбора менеджера ([`Self::refresh_cursor_manager`]) и сам
@@ -31827,7 +31844,7 @@ impl GameScene {
     /// (`sub_5B6130` ≙ [`Self::ai_position_suitable`]) и свойством самой пули.
     #[must_use]
     fn ai_can_fire(&self, body: usize, target: usize) -> bool {
-        let (Some(shooter), Some(_victim)) = (self.try_body(body), self.try_body(target)) else {
+        let (Some(shooter), Some(victim)) = (self.try_body(body), self.try_body(target)) else {
             return false;
         };
         let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.item_tables) else {

@@ -82,7 +82,7 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
 
 | Команда | Пример | Что делает |
 |---|---|---|
-| `launch <флаги>` | `launch -level h_house -rngseed 7 -nointro` | запуск игры; флаги те же, что у `kdgame` (`-level`, `-rngseed`, `-sandbox`, `-possess-any`, `-nointro`, `-nofilms`, …). Первый шаг сценария |
+| `launch <флаги>` | `launch -level h_house -rngseed 7 -nointro` | запуск игры; флаги те же, что у `kdgame` (`-level`, `-rngseed`, `-sandbox`, `-possess-any`, `-nointro`, `-nofilms`, …), плюс портовый `-notriggers` — пустая кампания: ни триггеров, ни квестов, ни вступительных сцен (живой бой без сюжетной обвязки: интро h_house само уводит отряд на china_town и держит кольцо актами). Первый шаг сценария |
 | `click ui <имя>` | `click ui game` | клик по кнопке меню (имя виджета) или по виджету открытого экрана/HUD в игре; клик идёт полным пайплайном (`CursorPosition` → `MouseButton` через InputRouter) |
 | `click world <hex>` | `click world 4483` | клик по гексу карты (проекция гекса на экран; провал, если камера смотрит в другое место) |
 | `click body <имя> [alt]` | `click body toru alt` | клик по телу (проекция позиции на экран); `alt` держит Alt — курсор «использовать» |
@@ -190,6 +190,7 @@ release / ≈ 0.9 мс в debug, т.е. `wait 1000 ticks` ≈ 0.13 с / 0.87 с 
 | `sandbox open_trade` | capture-шов `debug_open_screen(Trade)` |
 | `sandbox seam_click <x> <y>` | L1-швы `debug_screen_click`/`debug_screen_release` (диагностика) |
 | `sandbox pick_ground <имя>` | ⭐ KDR-100 клавиша `Z` названного бойца: поднять ПЕРВЫЙ предмет СВОЕГО гекса (`debug_pick_up_from_ground`) — модель уходит из кадра тем же жестом, что запись реестра |
+| `sandbox face <имя> toward <цель>` | ⭐ KDR-113 развернуть тело ЛИЦОМ К ЦЕЛИ (`debug_face_toward`, тот же вопрос `facing_from_body_to`, которым доворот и выстрел мерят угол) — детерминированное «уже смотрит на цель» без многоходового доворота |
 
 ### Диагностика и отчёты
 

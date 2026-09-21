@@ -1,0 +1,78 @@
+# KDR-113 — живая проверка стрельбы на h_house: ИИ стреляет, и в ИИ можно стрелять.
+#
+# Два живых бага (разведка владельца), сцена — репродукция «Лорис»:
+#   1. «Лорис не стреляет, просто топчется туда-сюда»: patrol-класс (ss_p) выбирал клетку
+#      дальше цели (вне range «дальше лучше» — подлинный знак компаратора sub_5B3C10),
+#      а выстрел гейтился port-сторонней проверкой line_of_fire в ai_can_fire: линия
+#      «глаза→глаза» упиралась в стену -> отказ -> «подойдем поближе» -> снова отход.
+#      Фикс: у фабрики sub_5B71A0 двери «дойдёт ли пуля» нет — выстрел ставится всегда,
+#      стену разбирает полёт пули (resolve_pull несёт исход линии, fire_one_bullet
+#      кладёт пулю в стену — след/звук/промах).
+#   2. «В Лориса не стрелялось спереди — как будто нет фигуры»: тот же гейт стоял и на
+#      пути игрока (attack::resolve_pull отвечал Blocked, отказ шёл только в консоль).
+#      Фикс: выстрел стартует всегда; блокер уходит в полёт пули.
+#
+# Почему так (владельцу): сценарий-бои идут на ОТКРЫТОЙ улице у спавна игрока, где и
+# пик, и камера не задевают стены/потолок комнаты. Вся «комнатная» часть бага — гейт
+# линии на фабрике и пуля в стене — покрыта модульными проверками
+# (level::scene::tests::a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it
+# на живой геометрии h_house и тесты attack::resolve_pull). Лорис садится здесь своим
+# spawnz-механизмом (та же проводка, что скриптовая засада loris_in_ambush_b) со своей
+# строкой спавна (people.txt: accuracy 90, mag31). ОД Лорис = 21 — ниже лестницы резерва
+# walk_candidate_radius ([kdr108]): диск перебега клеток пуст, patrol не убегает, а
+# встаёт и стреляет; сам snapshot-выстрел mag31 (19) по очкам доступен.
+#
+# ЖИВАЯ ПРОВЕРКА 1 (клик игрока): Ctrl-выстрел в Лорис — shot_start / shot_hit
+# actor~player, ОЗ Лорис падают. НА ПРЕЖНЕМ КОДЕ красная: resolve_pull отвечал
+# BlockedByGeometry, отказ уходил только в консоль («как будто нет фигуры»).
+# ЖИВАЯ ПРОВЕРКА 2 (ответ ИИ): после выстрела Лорис ИИ-ходом отвечает — shot_start /
+# shot_hit actor~loris, ОЗ игрока падают (бог держит тело живым). НА ПРЕЖНЕМ КОДЕ
+# красная: line_of_fire-гейт отказывал выстрел ещё на ai_can_fire.
+
+launch -level h_house -rngseed 4242 -nointro -notriggers
+wait screen game timeout 1800
+# Читы: ОД отряду, игрок не умирает (бог зажимает ОЗ на 1 — урон виден, тело живо).
+sandbox mp 999
+sandbox god player on
+# Лорис — своей спавн-строкой в двух гексах от игрока, на открытом воздухе.
+sandbox spawn loris 1476
+# ОД Лорис = 21: все ступени лестницы резерва дают неположительный радиус —
+# диск перебега пуст, patrol не убегает клетками, а встаёт и стреляет.
+sandbox mp 21 loris
+expect bodies where sys_name=loris hp>=70
+# Лорис развёрнута ЛИЦОМ К ИГРОКУ: «уже смотрит на цель» — первый же её кадр в атаке
+# ставит выстрел, без многоходового доворота (детерминизм приёмки).
+sandbox face loris toward player
+# Игрок — вплотную к Лорис; камера фокусируется на выделенном бойце (Space).
+sandbox teleport_near player loris
+sandbox select player
+press Space
+dump bodies
+# ЖИВАЯ ПРОВЕРКА 1 — Ctrl-выстрел игрока «в лоб».
+press Ctrl down
+click body loris
+press Ctrl up
+dump cursor
+wait until trace has shot_start actor~player timeout 600
+wait until trace has shot_hit actor~player timeout 1200
+expect hp loris < 70
+# ЖИВАЯ ПРОВЕРКА 2 — ход врагу: Лорис отвечает. Доворот на цель — длинная активность,
+# ход может обрезать её по бюджету кадра, поэтому даём несколько циклов подряд: каждый
+# следующий ход доворот продолжается с текущего угла, и на первом же «прицеленном»
+# кадре ставится выстрел.
+end_turn
+wait until turn enemy timeout 900
+wait until turn player timeout 3000
+end_turn
+wait until turn enemy timeout 900
+wait until turn player timeout 3000
+end_turn
+wait until turn enemy timeout 900
+# Ответный выстрел Лорис состоялся и дошёл до игрока.
+wait until trace has shot_start actor~loris timeout 4000
+wait until trace has shot_hit actor~loris timeout 1200
+expect hp player < 20
+wait until turn player timeout 3000
+expect screen game
+expect consistent
+dump trace tail 12
