@@ -732,6 +732,45 @@ impl PolRuntime {
         self.pump();
     }
 
+    /// ⭐ Волна 4: доиграть мгновенные акты очереди — те, что завершаются при нулевом
+    /// времени (`Timing::Instant`: сбросы счётчиков, `addrec`, новости). Сцена зовёт это
+    /// на УХОДЕ с карты, сразу после [`Self::leave_level`] и ДО постройки сцены
+    /// назначения: акты сигнала ухода (`clear_nturns_a` = `on_leave_level(china_town) … :
+    /// reset(nturns)`) обязаны лечь в счётчики раньше, чем новый уровень объявит свой
+    /// `context` — иначе составное условие `_doors.act` вида `context(L) & nturns = 1 &
+    /// c > 0` перевзводится на входе устаревшей единицей (счётчик ещё держит `1`
+    /// прошлого визита) и дверь переигрывает анимацию: по два акта `open(door_08)` на
+    /// каждый вход (живой прогон, волна 4; у оригинала `nturns = 1` даёт ОДИН акт на
+    /// визит).
+    ///
+    /// Останавливается на первом акте, которому нужно реальное время (окно реплики, сцена,
+    /// ожидание) — его доигрывает обычный [`Self::tick`]; `NoWorld`-мир здесь безопасен,
+    /// потому что мгновенные акты мир не трогают.
+    pub fn flush_instant(&mut self, world: &mut dyn ScriptWorld) {
+        let mut guard = 0_usize;
+        while !self.queue.is_empty() && guard < 256 {
+            guard += 1;
+            let before = self.queue.len();
+            // Два такта на голову — `start`, затем `update`: мгновенный акт (`Timing::Instant`)
+            // завершается ко второму (`Act::is_done` спрашивается перед `update`, never merged).
+            self.queue.tick(0.0, world);
+            if self.queue.len() < before {
+                self.pump();
+                self.apply_new_effects();
+                continue;
+            }
+            self.queue.tick(0.0, world);
+            if self.queue.len() < before {
+                self.pump();
+                self.apply_new_effects();
+                continue;
+            }
+            // Голова требует реального времени (окно реплики, сцена, ожидание) — её
+            // доигрывает обычный [`Self::tick`] кадрового насоса.
+            break;
+        }
+    }
+
     /// A new turn began. ≙ `ONSTURN_SIGNAL`, the bus's `kind=6`, emitter `sub_5D0400`.
     ///
     /// The turn is the PLAYER's, and that is the image's own filter rather than a reading of the

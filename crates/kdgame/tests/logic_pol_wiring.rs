@@ -1115,3 +1115,129 @@ fn give_with_a_name_item_sets_does_not_carry_gives_nothing() {
         "give с неизвестным именем не меняет инвентарь"
     );
 }
+
+// ---------------------------------------------------------------------------
+// одноразовость strigger и вечность trigger (волна 4, 2026-09-22)
+// ---------------------------------------------------------------------------
+
+/// ⭐ `Trigger+29` — «уже сработал»: `strigger` гаснет навсегда после первого фронта, `trigger`
+/// стреляет на КАЖДОМ. Условие `context(L)` перевзводится каждым возвращением на `L`
+/// (уход сделал его ложным, вход даёт новый фронт), поэтому возврат на карту — живая разница
+/// двух форм. Данные это подтверждают: `__sys.act` держит ОБЕ формы и осознанно —
+/// `strigger start_game = context(h_house,0) & hero(player)` (один раз на игру) против
+/// `trigger moru_disappear = context(freezone) & … : disappear(moru)` (каждый вход, под
+/// гейтом `alive(moru)`). Сценарий: первый вход стреляют оба, возврат после ухода — только
+/// `trigger`; счётчик `inc` обеих форм считает точно.
+#[test]
+fn a_strigger_stays_off_after_reentry_while_a_trigger_fires_on_every_edge() {
+    let mut campaign = campaign(
+        "counter c;\n\
+         strigger once = context(h_house,0) : inc(c);\n\
+         trigger always = context(h_house,0) : inc(c);\n",
+    );
+    campaign.enter_level("h_house", 0, &[]);
+    for _ in 0..4 {
+        campaign.tick(0.05, &mut NoWorld);
+    }
+    assert_eq!(campaign.counter("c"), Some(2), "первый вход: обе формы");
+    assert_eq!(
+        campaign.fired().len(),
+        2,
+        "обе формы в журнале срабатываний"
+    );
+
+    // Уход на другую карту гасит context(h_house); возврат даёт новый фронт.
+    campaign.enter_level("china_town", 0, &[]);
+    for _ in 0..4 {
+        campaign.tick(0.05, &mut NoWorld);
+    }
+    assert_eq!(
+        campaign.counter("c"),
+        Some(2),
+        "чужой уровень ничего не считает"
+    );
+    campaign.enter_level("h_house", 0, &[]);
+    for _ in 0..4 {
+        campaign.tick(0.05, &mut NoWorld);
+    }
+    assert_eq!(
+        campaign.counter("c"),
+        Some(3),
+        "возврат: только `trigger` перевзводится; strigger держит свой `fired`"
+    );
+    assert_eq!(
+        campaign
+            .fired()
+            .iter()
+            .filter(|name| name.as_str() == "once")
+            .count(),
+        1,
+        "strigger в журнале ровно один раз за всю игру"
+    );
+    assert_eq!(
+        campaign
+            .fired()
+            .iter()
+            .filter(|name| name.as_str() == "always")
+            .count(),
+        2,
+        "trigger — по одному на каждый фронт context(h_house)"
+    );
+}
+
+/// ⭐ Волна 4, живой дефект «дверь канализации переигрывает анимацию» (china_town door_08):
+/// состав `__sys.act:28-29` + `_doors.act:23`. `clear_nturns_a` сбрасывает `nturns` ПО
+/// сигналу ухода, но акт сброса стоит в ОЧЕРЕДИ — если дать новому уровню объявить context
+/// раньше, `context(china_town) & nturns = 1 & china_town_door_08 > 0` перевзводится
+/// устаревшей единицей ещё на входе, и дверь открывается дважды за визит (полное движение +
+/// хвост 0.2с). [`PolRuntime::flush_instant`] между уходом и входом кладёт сброс в счётчик
+/// до объявления context — остаётся ровно один акт на визит, на ходе 1 (как у оригинала).
+#[test]
+fn the_leave_flush_lands_the_reset_before_the_next_context_edge() {
+    let mut campaign = campaign(
+        "counter c;\n\
+         counter nturns;\n\
+         trigger inc_nturns = on_start_turn : inc(nturns);\n\
+         strigger clear_nturns = on_leave_level(china_town) : reset(nturns);\n\
+         trigger door = context(sewer) & nturns = 1 : inc(c);\n",
+    );
+    // Визит 1: вход, ход 1 — `nturns = 1` взводит состав, дверь сработала (c = 1).
+    campaign.enter_level("china_town", 0, &[]);
+    assert_eq!(campaign.counter("c"), Some(0));
+    campaign.start_turn();
+    for _ in 0..3 {
+        campaign.tick(0.05, &mut NoWorld);
+    }
+    assert_eq!(campaign.counter("nturns"), Some(1));
+    // `door` не сработал на china_town (context(sewer) ложен); уходим на sewer.
+    campaign.leave_level("china_town", Some("sewer"));
+    // Сигнал ухода поставил акт `reset(nturns)` в очередь — flush доигрывает его немедленно.
+    campaign.flush_instant(&mut NoWorld);
+    assert_eq!(
+        campaign.counter("nturns"),
+        Some(0),
+        "сброс ушёл в счётчик ещё до входа на новую карту"
+    );
+    // Визит 2: вход на sewer — устаревшей единицы нет, состав молчит.
+    campaign.enter_level("sewer", 0, &[]);
+    assert_eq!(
+        campaign.counter("c"),
+        Some(0),
+        "на входе дверь НЕ переигрывается: nturns уже сброшен"
+    );
+    // Ход 1 нового визита: ровно один акт.
+    campaign.start_turn();
+    for _ in 0..6 {
+        campaign.tick(0.05, &mut NoWorld);
+    }
+    assert_eq!(campaign.counter("c"), Some(1));
+    assert_eq!(
+        campaign
+            .fired()
+            .iter()
+            .filter(|name| name.as_str() == "door")
+            .count(),
+        1,
+        "составное условие стреляет один раз за визит, а не два"
+    );
+}
