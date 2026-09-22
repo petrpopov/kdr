@@ -76,11 +76,11 @@ impl Rng {
 /// лежащая НА ЗЕМЛЕ: его квад строится из базиса плоскости земли (`right = +X`,
 /// `up = +Y`), а не из камеры.
 ///
-/// ⭐ Исправление живой игры («трассеры летают поперёк выстрела»): у `LineEffect` квад
-/// больше не билборд — он ВЫТЯНУТ вдоль линии (`Segment`). Колонки `LineEffect` —
-/// `Length WidthFirst WidthSecond VelFactor` (`sub_4DCBD0`): `Length` — длина сегмента
-/// ВДОЛЬ линии, ширины заданы на концах. Квадратные билборды читались на изометричной
-/// камере как штрихи поперёк трассы. См. [`SpriteOrientation::Segment`].
+/// ⭐ Тело рендера `LineEffect` ПРОЧИТАНО (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад
+/// трассера — НЕ билборд: поперечина = `cross(направление, up)` при up ≈ мировой
+/// вертикали — СТРОГО горизонтальна, лента стоит ВЕРТИКАЛЬНО вдоль трассы. Колонки
+/// `LineEffect` — `Length WidthFirst WidthSecond VelFactor` (`sub_4DCBD0`), все ширины —
+/// ПОЛУширины концов. См. [`SpriteOrientation::Segment`].
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum SpriteOrientation {
     /// Camera-facing quad, the only orientation the original's particle passes have.
@@ -88,12 +88,19 @@ pub enum SpriteOrientation {
     Billboard,
     /// Flat on the ground plane (XY), what `MarkEffect`'s decals need.
     GroundFlat,
-    /// Вытянутый вдоль линии сегмент (`LineEffect`): `axis` — нормированный
-    /// `to − from`, `length` — длина сегмента ВДОЛЬ линии (колонка `Length`). Квад
-    /// строится «цилиндрическим билбордом»: длинная сторона вдоль `axis`, поперечная —
-    /// по `normalize(cross(axis, view_dir))` (при вырождении — камерный right).
-    /// Ширина несёт `ParticleSprite::size` (интерполяция `WidthFirst → WidthSecond`).
-    Segment { axis: [f32; 3], length: f32 },
+    /// Вытянутый вдоль линии летящий штрих (`LineEffect`): `axis` — нормированный
+    /// `to − from`, `length` — ТЕКУЩАЯ длина штриха вдоль линии, `width_first`/
+    /// `width_second` — ПОЛУширины концов (колонки `WidthFirst`/`WidthSecond` — полуширины:
+    /// полная ширина = 2W; `WidthFirst` у ГОЛОВЫ штриха, `WidthSecond` у хвоста — трапеция
+    /// `sub_4DE0F0`). Поперечина строится по МИРОВОМУ up
+    /// (`particle_pass::sprite_vertices`), поэтому `ParticleSprite::size` у таких спрайтов
+    /// рендером не читается.
+    Segment {
+        axis: [f32; 3],
+        length: f32,
+        width_first: f32,
+        width_second: f32,
+    },
 }
 
 /// One particle ready to draw: a camera-facing sprite. `color` is straight RGBA in `0..=1`; the
@@ -1621,20 +1628,22 @@ impl MeatSystem {
     }
 }
 
-/// `LineEffect` (id 1) -- трассер-линия между ДВУМЯ точками. Колонки (`sub_4DCBD0`):
-/// `Length WidthFirst WidthSecond VelFactor`.
+/// `LineEffect` (id 1) -- трассер-линия между ДВУМЯ точками. Колонки (`sub_4DCBD0`,
+/// копировщик `sub_498E10`): `Length` (+28) `WidthFirst` (+32) `WidthSecond` (+36)
+/// `VelFactor` (+40); ширины — ПОЛУширины (полная ширина квада = 2W).
 ///
-/// ⚠️ [ВЫВ] Тело рендера линии не прочитано (слот 2 vtable `0x68B41C`); порт рисует
-/// цепочку СЕГМЕНТОВ вдоль from→to: каждый спрайт вытянут на `Length` ВДОЛЬ линии
-/// ([`SpriteOrientation::Segment`] — «цилиндрический билборд» в
-/// `particle_pass::sprite_vertices`), центр сегмента бежит шагом `Length`, ширина
-/// интерполируется `WidthFirst → WidthSecond` по ВСЕЙ линии от источника к цели, фаза
-/// бежит со скоростью `VelFactor` (то и есть «длительность полёта», которую возвращает
-/// `sub_49F010`). Живёт `dist / VelFactor` секунд.
+/// ⭐ Тело рендера ПРОЧИТАНО (`classes/LineEffect.c`: ctor — 4 вершины; слот 1 `sub_4DE5C0` —
+/// движение, слот 2 `sub_4DE0F0` — геометрия, слот 10 `sub_4DEB20` — UV/старт): за выстрел
+/// летит ОДИН штрих длиной `Length`, а не цепочка сегментов. Закон движения (`sub_4DE5C0`):
+/// `elapsed = t − birth`; `life = (dist + Length)/VelFactor` (поле +136); голова = старт +
+/// `VelFactor·elapsed` по `normalize(to−from)` (vel = dir·VelFactor, поля +164..172),
+/// прижатая к цели, когда от хвоста до цели осталось меньше `Length` (при короткой трассе
+/// `dist < Length` — с первого кадра); хвост = голова − dir·`Length`, но не раньше старта;
+/// `elapsed ≥ life` — штрих умер. UV (`sub_4DEB20`) приклеены к штриху: голова 0, хвост 1.
+/// Цвет всех вершин — `0xFFFFFFFF`: весь цвет от материала (add-blend + clampmap).
 ///
-/// История: до исправления живой игры («трассеры летают поперёк выстрела») сегменты
-/// были квадратными билбордами — на изометричной камере штрихи читались поперёк трассы.
-/// Сверить геометрию с оригиналом при дочитке слота 2 (`oracle/KNOWN_DIVERGENCES.md`).
+/// История: до дочитки тела порт рисовал цепочку `ceil(dist/Length)` сегментов на всю
+/// трассу с бегущей фазой и интерполяцией ширины — «нафантазированный код», снят.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineSystem {
     length: f32,
@@ -1643,6 +1652,10 @@ pub struct LineSystem {
     vel_factor: f32,
     from: [f32; 3],
     to: [f32; 3],
+    /// Момент рождения (часы менеджера). У оригинала birth пишется ПЕРВЫМ апдейтом
+    /// (`sub_4DEB20` кладёт текущее время в +84 по флагу +76); порт спавнит и тикает
+    /// одним и тем же часами, шов — `birth = now` при создании.
+    birth: f32,
 }
 
 impl LineSystem {
@@ -1654,6 +1667,7 @@ impl LineSystem {
         vel_factor: f32,
         from: [f32; 3],
         to: [f32; 3],
+        birth: f32,
     ) -> Self {
         Self {
             length,
@@ -1662,14 +1676,17 @@ impl LineSystem {
             vel_factor,
             from,
             to,
+            birth,
         }
     }
 
-    /// Длительность полёта, которую возвращает `sub_49F010`: путь, делённый на скорость.
+    /// Жизнь ВИЗУАЛА (`sub_4DE5C0`, поле life +136): `(dist + Length)/VelFactor` — голова
+    /// доезжает за `dist/Vel`, хвост догоняет ещё `Length/Vel`. Время прилёта УРОНА —
+    /// другое (`sub_49F010`: `now + dist/VelFactor`, `effects::shot_flight_time`).
     #[must_use]
-    pub fn flight_time(&self) -> f32 {
+    pub fn visual_life(&self) -> f32 {
         if self.vel_factor > 0.0 {
-            self.distance() / self.vel_factor
+            (self.distance() + self.length) / self.vel_factor
         } else {
             0.0
         }
@@ -1687,10 +1704,12 @@ impl LineSystem {
 
     pub fn update(&mut self, _now: f32) {}
 
+    /// ОДИН летящий штрих (`sub_4DE5C0`): спрайт — центр середины head↔tail, ось —
+    /// направление трассы, полуширины — данные конца.
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         let distance = self.distance();
-        if distance <= 1e-6 || self.length <= 1e-6 {
+        if distance <= 1e-6 || self.length <= 1e-6 || self.vel_factor <= 0.0 {
             return Vec::new();
         }
         let axis = [
@@ -1698,43 +1717,57 @@ impl LineSystem {
             (self.to[1] - self.from[1]) / distance,
             (self.to[2] - self.from[2]) / distance,
         ];
-        let count = ((distance / self.length).ceil() as usize).max(1);
-        // Фаза бежит вдоль линии и зациклена на её длину.
-        let phase = if self.length > 0.0 {
-            (now * self.vel_factor) % self.length
+        let elapsed = (now - self.birth).max(0.0);
+        if elapsed >= self.visual_life() {
+            return Vec::new();
+        }
+        // Голова прошла `VelFactor * elapsed` вдоль оси; хвост отлипает от старта, когда
+        // голова ушла дальше `Length`.
+        let travelled = self.vel_factor * elapsed;
+        let tail_along = (travelled - self.length).max(0.0);
+        // Голова прижимается к цели, когда от хвоста до цели меньше `Length`
+        // (`sub_4DE5C0`: `Length > |end − tail| → head = end`); при `dist < Length`
+        // (выстрел в упор) это верно с первого кадра.
+        let head_along = if distance - tail_along < self.length {
+            distance
         } else {
-            0.0
+            travelled.min(distance)
         };
-        (0..count)
-            .map(|index| {
-                let along = ((index as f32 * self.length + phase) % distance).max(0.0);
-                let progress = along / distance;
-                ParticleSprite {
-                    position: [
-                        self.from[0] + axis[0] * along,
-                        self.from[1] + axis[1] * along,
-                        self.from[2] + axis[2] * along,
-                    ],
-                    size: self
-                        .width_first
-                        .mul_add(1.0 - progress, self.width_second * progress),
-                    color: [1.0; 4],
-                    uv: [0.0, 0.0, 1.0, 1.0],
-                    // ⭐ Исправление «трассеров поперёк выстрела»: спрайт несёт ось линии и
-                    // длину `Length`, рендер строит из них вытянутый вдоль трассы квад.
-                    orientation: SpriteOrientation::Segment {
-                        axis,
-                        length: self.length,
-                    },
-                }
-            })
-            .collect()
+        let head = [
+            self.from[0] + axis[0] * head_along,
+            self.from[1] + axis[1] * head_along,
+            self.from[2] + axis[2] * head_along,
+        ];
+        let tail = [
+            self.from[0] + axis[0] * tail_along,
+            self.from[1] + axis[1] * tail_along,
+            self.from[2] + axis[2] * tail_along,
+        ];
+        vec![ParticleSprite {
+            position: [
+                (head[0] + tail[0]) * 0.5,
+                (head[1] + tail[1]) * 0.5,
+                (head[2] + tail[2]) * 0.5,
+            ],
+            // Размер не участвует: ширины штриха несут полуширины [`SpriteOrientation::Segment`].
+            size: 0.0,
+            // `sub_4DEB20`: 0xFFFFFFFF всем вершинам — цвет целиком от материала.
+            color: [1.0; 4],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            orientation: SpriteOrientation::Segment {
+                axis,
+                length: head_along - tail_along,
+                width_first: self.width_first,
+                width_second: self.width_second,
+            },
+        }]
     }
 
     #[must_use]
     pub fn particle_count(&self) -> usize {
-        if self.distance() > 1e-6 && self.length > 1e-6 {
-            ((self.distance() / self.length).ceil() as usize).max(1)
+        // ОДИН квад на выстрел (ctor `LineEffect`: 4 вершины).
+        if self.distance() > 1e-6 && self.length > 1e-6 && self.vel_factor > 0.0 {
+            1
         } else {
             0
         }
@@ -2111,6 +2144,8 @@ impl ParticleSystem {
                 origin,
             ))),
             // id 1: трассер между двумя точками -- ctor получает ОБЕ (`sub_49BF30`-семантика).
+            // ⭐ birth = now: у оригинала штрих стартует первым апдейтом после спавна
+            // (`sub_4DEB20` пишет время в +84); здесь спавн и есть этот момент.
             "LineEffect" => Some(Self::Line(LineSystem::new(
                 def.param(0)?,
                 def.param(1)?,
@@ -2118,6 +2153,7 @@ impl ParticleSystem {
                 def.param(3)?,
                 origin,
                 to,
+                now,
             ))),
             // id 31: декаль. kind -- СТРОКА-параметр `params[1]`, цвет -- вектор `params[2]`,
             // жизнь -- `params[3]` (опциональна).
@@ -2235,7 +2271,8 @@ impl ParticleSystem {
             Self::DirectSparkles(system) => Some(system.life_time),
             Self::ShootSmoke(system) => Some(system.life_time),
             Self::Meat(system) => Some(system.life_time),
-            Self::Line(system) => Some(system.flight_time()),
+            // Жизнь ВИЗУАЛА трассера: (dist + Length)/VelFactor (`sub_4DE5C0`, поле +136).
+            Self::Line(system) => Some(system.visual_life()),
             // Декаль с колонкой `LifeTime` кончается, без неё -- живёт до вытеснения
             // (`hit_small_sparks`' `dmark` вечен).
             Self::Mark(system) => system.life_time,
@@ -2835,50 +2872,100 @@ mod tests {
         }
     }
 
-    /// Трассер-линия строится ПО ДВУМ ТОЧКАМ: спрайты лежат на отрезке from→to.
+    /// ⭐ Тело рендера прочитано (`sub_4DE5C0`): за выстрел летит ОДИН штрих — не цепочка.
+    /// Хвост отлипает от старта, голова доезжает до цели и прижимается, хвост догоняет;
+    /// жизнь визуала — `(dist + Length)/VelFactor`.
     #[test]
-    fn a_line_effect_spans_exactly_between_its_two_points() {
+    fn a_line_effect_is_a_single_flying_dash_between_its_two_points() {
         let system = ParticleSystem::from_def(
             &tracer_line_row(),
             [10.0, 10.0, 3.0], // from
-            [15.0, 10.0, 3.0], // to (нормализованная разность не нужна: Line берёт обе точки)
+            [15.0, 10.0, 3.0], // to (dist = 5, birth = 0)
             1.0,
             1,
             0.0,
         )
         .expect("shipped tracer row parses");
-        assert_eq!(system.particle_count(), 5, "5 единиц длины / Length=1.0");
-        for step in [0.0, 0.001, 0.05] {
+        // РОВНО один квад на выстрел (ctor: 4 вершины), а не ceil(dist/Length) сегментов.
+        assert_eq!(system.particle_count(), 1);
+
+        // Первый кадр: штрих-точка в дульном срезе (голова и хвост на старте).
+        let first = system.sprites(0.0);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].position, [10.0, 10.0, 3.0]);
+
+        // Разгон (t=0.02: голова на 50*0.02 = 1.0, хвост ещё не отлип): длина = Length,
+        // центр посередине.
+        let mid = system.sprites(0.02);
+        assert_eq!(mid.len(), 1);
+        let SpriteOrientation::Segment {
+            axis,
+            length,
+            width_first,
+            width_second,
+        } = mid[0].orientation
+        else {
+            panic!(
+                "спрайт линии обязан быть Segment, а не {:?}",
+                mid[0].orientation
+            );
+        };
+        let expected_axis = [1.0, 0.0, 0.0]; // normalize([15,10,3] − [10,10,3])
+        for (component, expected) in axis.iter().zip(expected_axis) {
+            assert!(
+                (component - expected).abs() < 1e-6,
+                "axis == normalize(to−from): {axis:?}"
+            );
+        }
+        assert!((length - 1.0).abs() < 1e-5, "полный штрих Length: {length}");
+        // ПОЛУширины данных: WidthFirst=0.05 у головы, WidthSecond=0.08 у хвоста.
+        assert!((width_first - 0.05).abs() < 1e-6, "{width_first}");
+        assert!((width_second - 0.08).abs() < 1e-6, "{width_second}");
+        // Голова на min(VelFactor*t, dist) = 1.0 от дула → центр штриха на 10.5.
+        assert!(
+            (mid[0].position[0] - 10.5).abs() < 1e-4,
+            "{:?}",
+            mid[0].position
+        );
+
+        // Голова доехала (t=0.1: 5.0 = dist) и прижата к цели; хвост ещё догоняет.
+        let arrived = system.sprites(0.1);
+        assert_eq!(arrived.len(), 1);
+        assert!(
+            (arrived[0].position[0] - 14.5).abs() < 1e-4,
+            "{:?}",
+            arrived[0].position
+        );
+        // t=0.11: хвост на 4.5, штрих укоротился вдвое у цели.
+        let shrinking = system.sprites(0.11);
+        let SpriteOrientation::Segment { length, .. } = shrinking[0].orientation else {
+            panic!("Segment ожидается и на финишной прямой");
+        };
+        assert!((length - 0.5).abs() < 1e-4, "хвост догоняет: {length}");
+        assert!(
+            (shrinking[0].position[0] - 14.75).abs() < 1e-4,
+            "{:?}",
+            shrinking[0].position
+        );
+
+        // Спрайты всегда лежат на отрезке from→to.
+        for step in [0.0, 0.02, 0.1, 0.11] {
             for sprite in system.sprites(step) {
                 assert!((sprite.position[1] - 10.0).abs() < 1e-5);
                 assert!((sprite.position[2] - 3.0).abs() < 1e-5);
                 assert!(
                     (10.0..=15.0).contains(&sprite.position[0]),
-                    "спрайт на отрезке: {sprite:?}"
+                    "штрих на отрезке: {sprite:?}"
                 );
-                // ⭐ Исправление «трассеров поперёк выстрела»: спрайт несёт ОСЬ линии —
-                // нормированный to−from — и длину сегмента, равную колонке `Length`.
-                let SpriteOrientation::Segment { axis, length } = sprite.orientation else {
-                    panic!(
-                        "спрайт линии обязан быть Segment, а не {:?}",
-                        sprite.orientation
-                    );
-                };
-                let expected_axis = [1.0, 0.0, 0.0]; // normalize([15,10,3] − [10,10,3])
-                for (component, expected) in axis.iter().zip(expected_axis) {
-                    assert!(
-                        (component - expected).abs() < 1e-6,
-                        "axis == normalize(to−from): {axis:?}"
-                    );
-                }
-                assert!(
-                    (length - 1.0).abs() < 1e-6,
-                    "длина сегмента == Length: {length}"
-                );
+                assert_eq!(sprite.color, [1.0; 4], "цвет от материала, без затухания");
             }
         }
-        // Длительность полёта = dist / VelFactor (`sub_49F010` возвращает float).
-        assert_eq!(system.life_time(), Some(0.1));
+
+        // После жизни (dist + Length)/VelFactor = 6/50 = 0.12 c спрайтов нет;
+        // жизнь = (dist+Length)/Vel, НЕ dist/Vel.
+        assert!(system.sprites(0.12).is_empty(), "elapsed >= life — мёртв");
+        assert!(system.sprites(1.0).is_empty());
+        assert_eq!(system.life_time(), Some(0.12));
     }
 
     /// Декаль (`MarkEffect`): kind из строки-параметра, плоский квад, много-кадровый материал

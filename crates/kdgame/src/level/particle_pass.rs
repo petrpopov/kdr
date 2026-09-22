@@ -53,16 +53,16 @@ struct MaterialUniform {
 /// билбордом. wgsl при этом не меняется вовсе: квад и там и там приходит готовыми мировыми
 /// вершинами.
 ///
-/// ⭐ Исправление живой игры («трассеры летают поперёк выстрела»): у
-/// [`SpriteOrientation::Segment`] (`LineEffect`) квад строится «цилиндрическим билбордом» —
-/// длинная сторона ВДОЛЬ оси линии (`axis * length/2`), поперечная — по
-/// `normalize(cross(axis, view_dir))` шириной `size/2`. `view_dir` выводится из того же
-/// камерного базиса (`cross(right, up)` ≙ `±camera.forward()` — знак лишь зеркалит
-/// симметричный квад); при вырождении `axis ∥ view_dir` (трасса в камеру/от камеры)
-/// поперечная ось падает на камерный right, NaN не возникает ни в одном случае. Ширина —
-/// в мировых единицах, как у декали (без камерного [`SPRITE_SCALE`]); `Length`/`Width*`
-/// — мировые колонки данных `sub_4DCBD0`. Тело рендера оригинала не прочитано — сверить
-/// при дочитке слота 2 vtable `0x68B41C` (`oracle/KNOWN_DIVERGENCES.md`).
+/// ⭐ Тело рендера `LineEffect` ПРОЧИТАНО (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад
+/// [`SpriteOrientation::Segment`] — трапеция: длинная сторона ВДОЛЬ оси штриха
+/// (`axis * length/2`), поперечина — `normalize(cross(axis, МИРОВОЙ up))` с ПОЛУширинами
+/// концов (`width_first` у ГОЛОВЫ, `width_second` у хвоста; полная ширина = 2W). У оригинала
+/// поперечина = `cross(dir, up)` при up из ОБЪЕКТА эффекта (`this+8` → float[24..26]);
+/// объектный up не идентифицирован, принят мировой `(0, 1, 0)` по вырожденности — при нём
+/// поперечина строго горизонтальна, лента стоит вертикально вдоль трассы и камеру квад не
+/// читает вовсе (прежний «цилиндрический билборд» по `view_dir` снят). UV приклеены к
+/// штриху (`sub_4DEB20`): ГОЛОВА u=0, хвост u=1 — текстура летит вместе с ним. Камерный
+/// [`SPRITE_SCALE`] к ширине не применяется — `Width*` — мировые колонки данных `sub_4DCBD0`.
 ///
 /// The colour goes into every one of the six vertices because that is what the materials read:
 /// `rgbGen vertex` / `alphaGen vertex` is genuine per-vertex colour here, unlike level geometry
@@ -73,6 +73,13 @@ pub fn sprite_vertices(
     right: [f32; 3],
     up: [f32; 3],
 ) -> [ParticleVertex; VERTICES_PER_SPRITE] {
+    let center = sprite.position;
+    let [u0, v0, u1, v1] = sprite.uv;
+    let vertex = |position, uv| ParticleVertex {
+        position,
+        uv,
+        color: sprite.color,
+    };
     // Две оси квада, УЖЕ в полуразмерах: длинная `r` и поперечная `u` в мировых единицах.
     let (r, u) = match sprite.orientation {
         // ⭐ Глазная доводка 10.09: ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель --
@@ -82,39 +89,66 @@ pub fn sprite_vertices(
             scaled([1.0, 0.0, 0.0], sprite.size),
             scaled([0.0, 1.0, 0.0], sprite.size),
         ),
-        // Сегмент линии: длинная сторона вдоль `axis`, поперечная — «цилиндрический»
-        // билборд вокруг трассы.
-        SpriteOrientation::Segment { axis, length } => {
+        // Штрих трассера: трапеция по мировому up (см. доку функции). Отдельная ветвь —
+        // у неё ПОЛУширины РАЗНЫЕ на концах, общий парный базис (r, u) не подходит.
+        SpriteOrientation::Segment {
+            axis,
+            length,
+            width_first,
+            width_second,
+        } => {
             let axis = normalized(axis);
-            let view = cross(right, up);
-            let mut side = cross(axis, view);
+            // Поперечина = cross(axis, МИРОВОЙ up) — оригинал берёт up объекта эффекта
+            // (`sub_4DE0F0`), не камеру.
+            let mut side = cross(axis, WORLD_UP);
             let side_len = (side[0] * side[0] + side[1] * side[1] + side[2] * side[2]).sqrt();
             if side_len <= 1e-6 {
-                // axis ∥ view_dir (трасса в камеру или от неё) — фолбэк на камерный right.
-                side = normalized(right);
-            } else {
-                side = [side[0] / side_len, side[1] / side_len, side[2] / side_len];
+                // Вырождение `axis ∥ up` (вертикальный выстрел): у оригинала квад честно
+                // схлопывается в линию (perp = 0, все 4 вершины на оси). Порт пустоту не
+                // рисует — фолбэк-поперечина от +X (горизонталь), расхождение записано
+                // в `oracle/KNOWN_DIVERGENCES.md`.
+                side = cross(axis, [1.0, 0.0, 0.0]);
             }
-            (scaled(axis, 0.5 * length), scaled(side, 0.5 * sprite.size))
+            let side = normalized(side);
+            let long = scaled(axis, 0.5 * length);
+            let corner = |end: f32, across: f32| {
+                // ПОЛУширина конца: у головы width_first, у хвоста width_second.
+                let half = if end > 0.0 { width_first } else { width_second };
+                [
+                    center[0] + long[0] * end + side[0] * across * half,
+                    center[1] + long[1] * end + side[1] * across * half,
+                    center[2] + long[2] * end + side[2] * across * half,
+                ]
+            };
+            // UV приклеены к штриху (`sub_4DEB20`): вдоль — ГОЛОВА 0, ХВОСТ 1 (текстура
+            // летит вместе с ним, прежнее зеркальное отображение снято), поперёк — на весь
+            // квад.
+            let uv_of = |end: f32, across: f32| {
+                [
+                    u0 + (u1 - u0) * (1.0 - end) * 0.5,
+                    v0 + (v1 - v0) * (1.0 - across) * 0.5,
+                ]
+            };
+            return [
+                vertex(corner(-1.0, 1.0), uv_of(-1.0, 1.0)),
+                vertex(corner(1.0, 1.0), uv_of(1.0, 1.0)),
+                vertex(corner(1.0, -1.0), uv_of(1.0, -1.0)),
+                vertex(corner(-1.0, 1.0), uv_of(-1.0, 1.0)),
+                vertex(corner(1.0, -1.0), uv_of(1.0, -1.0)),
+                vertex(corner(-1.0, -1.0), uv_of(-1.0, -1.0)),
+            ];
         }
         SpriteOrientation::Billboard => {
             let extent = sprite.size * SPRITE_SCALE;
             (scaled(right, extent), scaled(up, extent))
         }
     };
-    let center = sprite.position;
     let corner = |sr: f32, su: f32| {
         [
             center[0] + r[0] * sr + u[0] * su,
             center[1] + r[1] * sr + u[1] * su,
             center[2] + r[2] * sr + u[2] * su,
         ]
-    };
-    let [u0, v0, u1, v1] = sprite.uv;
-    let vertex = |position, uv| ParticleVertex {
-        position,
-        uv,
-        color: sprite.color,
     };
     [
         vertex(corner(-1.0, 1.0), [u0, v0]),
@@ -125,6 +159,10 @@ pub fn sprite_vertices(
         vertex(corner(-1.0, -1.0), [u0, v1]),
     ]
 }
+
+/// Мировой вертикальный up — опорная ось поперечины трассера (`sub_4DE0F0` читает up
+/// объекта эффекта `this+8`; объектный up не идентифицирован, принят мировой).
+const WORLD_UP: [f32; 3] = [0.0, 1.0, 0.0];
 
 /// Векторное произведение — локальный хелпер: у прохода частиц векторной математики не было,
 /// тянуть зависимость ради одного векторного произведения излишне.
@@ -693,61 +731,79 @@ mod tests {
         assert_eq!(vertices[5].position, [10.0 - extent, 20.0 - extent, 30.0]);
     }
 
-    /// ⭐ Исправление «трассеров поперёк выстрела»: квад `Segment` ВЫТЯНУТ вдоль оси линии
-    /// ровно на `length` (смещения углов ±length/2) и ВПОПЕРЁК ровно на `size`
-    /// (±size/2); поперечный базис ортогонален оси. Камера right=(0,1,0), up=(0,0,1)
-    /// даёт view_dir = cross(right,up) = (1,0,0); ось линии берём по Y, чтобы не
-    /// вырождаться.
+    /// ⭐ Тело рендера прочитано (`sub_4DE0F0`): квад `Segment` — трапеция вдоль оси,
+    /// поперечина = `cross(axis, МИРОВОЙ up)` — строго горизонтальна (y-смещений нет при
+    /// горизонтальной оси), ПОЛУширины концов: голова `width_first`, хвост `width_second`
+    /// (полная ширина = 2W). Камера в построении не участвует вовсе.
     #[test]
-    fn a_segment_sprite_stretches_along_the_line_and_barely_across_it() {
+    fn a_segment_sprite_is_a_trapezoid_across_the_world_up_not_the_camera() {
+        let mut sprite = sprite();
+        sprite.orientation = SpriteOrientation::Segment {
+            axis: [1.0, 0.0, 0.0],
+            length: 2.0,
+            width_first: 0.05,
+            width_second: 0.08,
+        };
+        // Камера «повёрнута» — билборд лёг бы по ней, трассер нет.
+        let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+
+        // side = cross((1,0,0),(0,1,0)) = (0,0,1): поперечина по Z, y-смещений нет,
+        // вертикальная лента.
+        let heads: Vec<_> = vertices.iter().filter(|v| v.position[0] > 10.5).collect();
+        let tails: Vec<_> = vertices.iter().filter(|v| v.position[0] < 9.5).collect();
+        assert_eq!(heads.len(), 3, "три вершины головного конца");
+        assert_eq!(tails.len(), 3, "три вершины хвостового конца");
+        // Голова на x = 11 = 10 + length/2, полуширина 0.05 (полная 2*0.05 = 0.1);
+        // хвост на x = 9, полуширина 0.08.
+        for vertex in &heads {
+            assert_eq!(
+                vertex.position[1], 20.0,
+                "поперечина ⊥ мировому up: {vertex:?}"
+            );
+            assert!((vertex.position[0] - 11.0).abs() < 1e-6, "{vertex:?}");
+            assert!(
+                (vertex.position[2] - 30.0).abs() <= 0.05 + 1e-6,
+                "полуширина головы: {vertex:?}"
+            );
+        }
+        for vertex in &tails {
+            assert_eq!(
+                vertex.position[1], 20.0,
+                "поперечина ⊥ мировому up: {vertex:?}"
+            );
+            assert!((vertex.position[0] - 9.0).abs() < 1e-6, "{vertex:?}");
+            assert!(
+                (vertex.position[2] - 30.0).abs() <= 0.08 + 1e-6,
+                "полуширина хвоста: {vertex:?}"
+            );
+        }
+        // Оба знака поперечины на каждом конце — квад, а не линия.
+        assert!(heads.iter().any(|v| v.position[2] > 30.0));
+        assert!(heads.iter().any(|v| v.position[2] < 30.0));
+        assert!(tails.iter().any(|v| v.position[2] > 30.0));
+        assert!(tails.iter().any(|v| v.position[2] < 30.0));
+        // UV приклеены к штриху: у ГОЛОВЫ u=0, у ХВОСТА u=1 (`sub_4DEB20`; прежняя
+        // зеркальная ориентация снята).
+        for vertex in &heads {
+            assert_eq!(vertex.uv[0], sprite.uv[0], "голова u=0: {vertex:?}");
+        }
+        for vertex in &tails {
+            assert_eq!(vertex.uv[0], sprite.uv[2], "хвост u=1: {vertex:?}");
+        }
+    }
+
+    /// Вырождение `axis ∥ мировому up` (вертикальный выстрел): у оригинала квад честно
+    /// схлопывается в линию (perp = 0); порт рисует фолбэк-поперечину от +X —
+    /// cross((0,1,0),(1,0,0)) = (0,0,−1), вершины конечны, квад по-прежнему вытянут вдоль
+    /// оси. Расхождение записано в `oracle/KNOWN_DIVERGENCES.md`.
+    #[test]
+    fn a_segment_parallel_to_the_world_up_falls_back_without_nan() {
         let mut sprite = sprite();
         sprite.orientation = SpriteOrientation::Segment {
             axis: [0.0, 1.0, 0.0],
             length: 2.0,
-        };
-        // Ширина `size=0.5` — мировые единицы (колонки Width*), без камерного SPRITE_SCALE.
-        let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
-
-        let axis = [0.0f32, 1.0, 0.0];
-        let half_len = 1.0; // length/2
-        let half_width = 0.25; // size/2
-        for vertex in &vertices {
-            let offset = [
-                vertex.position[0] - sprite.position[0],
-                vertex.position[1] - sprite.position[1],
-                vertex.position[2] - sprite.position[2],
-            ];
-            let along = offset[0] * axis[0] + offset[1] * axis[1] + offset[2] * axis[2];
-            assert!(
-                (along.abs() - half_len).abs() < 1e-6,
-                "вдоль оси ровно ±length/2: {offset:?}"
-            );
-            // Поперечное смещение лежит на side=(0,0,−1): |z-смещение| = width/2, X пуст.
-            assert_eq!(offset[0], 0.0, "поперёк оси X не смещается: {offset:?}");
-            assert!(
-                (offset[2].abs() - half_width).abs() < 1e-6,
-                "поперёк ровно ±width/2: {offset:?}"
-            );
-            // Поперечный базис ⊥ axis (здесь тривиально, но контракт фиксируем).
-            assert!((along - offset[1]).abs() < 1e-6);
-        }
-        // Углы: длинная сторона по Y (±1.0), короткая по Z (±0.25, знак side не важен).
-        assert_eq!(vertices[0].position, [10.0, 19.0, 29.75]);
-        assert_eq!(vertices[1].position, [10.0, 21.0, 29.75]);
-        assert_eq!(vertices[2].position, [10.0, 21.0, 30.25]);
-        assert_eq!(vertices[5].position, [10.0, 19.0, 30.25]);
-    }
-
-    /// Вырождение: ось линии СМОТРИТ В КАМЕРУ (axis ∥ view_dir) — поперечный базис
-    /// падает на камерный right, вершины конечны (без NaN), квад вытянут по-прежнему
-    /// вдоль оси.
-    #[test]
-    fn a_segment_parallel_to_the_view_falls_back_to_camera_right_without_nan() {
-        let mut sprite = sprite();
-        // Камера right=(0,1,0), up=(0,0,1) ⇒ view_dir=cross=(1,0,0) — коллинеарен оси.
-        sprite.orientation = SpriteOrientation::Segment {
-            axis: [1.0, 0.0, 0.0],
-            length: 2.0,
+            width_first: 0.05,
+            width_second: 0.08,
         };
         let vertices = sprite_vertices(&sprite, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
         for vertex in &vertices {
@@ -755,11 +811,9 @@ mod tests {
                 assert!(component.is_finite(), "фолбэк без NaN: {vertex:?}");
             }
         }
-        // side = камерный right=(0,1,0): поперёк — по Y, вдоль оси — по X.
-        assert_eq!(vertices[0].position, [9.0, 20.25, 30.0]);
-        assert_eq!(vertices[1].position, [11.0, 20.25, 30.0]);
-        assert_eq!(vertices[2].position, [11.0, 19.75, 30.0]);
-        assert_eq!(vertices[5].position, [9.0, 19.75, 30.0]);
+        // Фолбэк-поперечина по Z (±полуширина), вдоль оси — по Y: хвост y=19, голова y=21.
+        assert_eq!(vertices[0].position, [10.0, 19.0, 30.0 - 0.08]);
+        assert_eq!(vertices[2].position, [10.0, 21.0, 30.0 + 0.05]);
     }
 
     /// `rgbGen vertex` / `alphaGen vertex` read the colour off the vertex, and the original writes

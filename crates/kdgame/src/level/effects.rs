@@ -212,7 +212,9 @@ pub fn playable(name: &str) -> bool {
 /// что измеряет, и чтобы её можно было проверить числами напрямую.
 ///
 /// Скорость полётного слоя читается из ТОЙ ЖЕ ячейки параметров, которой играет класс
-/// (`LineEffect`: колонка 3 = `VelFactor`, та же, что строит `LineSystem::flight_time`).
+/// (`LineEffect`: колонка 3 = `VelFactor`). Формулы РАЗНЫЕ: прилёт урона — `dist/VelFactor`
+/// (голова штриха долетает), жизнь ВИЗУАЛА — `(dist + Length)/VelFactor`
+/// (`LineSystem::visual_life`, `sub_4DE5C0` поле +136 — хвост ещё догоняет).
 /// Полётные классы, не реализованные портом (7/8/9/10/11/17/25/27/28/38/39), вклада не дают —
 /// «не реализованный слой → 0», расхождение для них записано (у оригинала каждый из них
 /// вернул бы своё `now + dist/velocity`).
@@ -1092,6 +1094,8 @@ impl EffectManager {
                 .seed
                 .wrapping_mul(1_664_525)
                 .wrapping_add(1_013_904_223);
+            // ⭐ birth-шов трассера: `now` уходит в `LineSystem` как момент рождения —
+            // у оригинала штрих стартует первым апдейтом после спавна (`sub_4DEB20`).
             let Some(system) =
                 ParticleSystem::from_def(def, shifted_origin, to, self.density, self.seed, now)
             else {
@@ -2178,8 +2182,9 @@ wood_destruct\tdesc\t1\n\
         assert_eq!(manager.len(), 1, "stop снимает ровно свой ключ");
     }
 
-    /// **KDR-48 B.1**: `to` больше не игнорируется. Трассер (`LineEffect`, id 1 ∈ SHOT),
-    /// сыгранный `play(from, to)`, рисует цепочку спрайтов ВДОЛЬ отрезка между двумя точками.
+    /// **KDR-48 B.1 + дочитанное тело рендера**: `to` работает. Трассер (`LineEffect`,
+    /// id 1 ∈ SHOT), сыгранный `play(from, to)` — ОДИН летящий штрих: стартует от дульного
+    /// среза, голова доезжает до цели, после жизни `(dist + Length)/VelFactor` спрайтов нет.
     #[test]
     fn a_tracer_played_between_two_points_spans_them() {
         let table = table();
@@ -2192,30 +2197,57 @@ wood_destruct\tdesc\t1\n\
                 .is_some(),
             "LineEffect (id 1) входит в SHOT-набор"
         );
-        let sprites: Vec<_> = manager
-            .sprites_by_material(0.0)
-            .into_iter()
-            .flat_map(|(_, group)| group)
-            .collect();
-        assert!(!sprites.is_empty(), "трассер рисуется");
-        for sprite in &sprites {
-            assert!((sprite.position[1] - 10.0).abs() < 1e-4);
-            assert!(
-                (10.0..=13.0).contains(&sprite.position[0]),
-                "спрайт между дулом и целью: {sprite:?}"
+        let all_sprites = |now: f32| -> Vec<ParticleSprite> {
+            manager
+                .sprites_by_material(now)
+                .into_iter()
+                .flat_map(|(_, group)| group)
+                .collect()
+        };
+        // РОВНО один квад на выстрел (ctor: 4 вершины), не цепочка сегментов.
+        let first = all_sprites(0.0);
+        assert_eq!(first.len(), 1, "один квад на выстрел");
+        assert!(
+            (first[0].position[0] - 10.0).abs() < 1e-4,
+            "штрих стартует от дула: {:?}",
+            first[0].position
+        );
+        // Середина разгона (t=0.03: голова на min(50*0.03, 3) = 1.5, хвост на 0.5):
+        // центр между дулом и целью.
+        let mid = all_sprites(0.03);
+        assert_eq!(mid.len(), 1);
+        assert!(
+            (10.0..=13.0).contains(&mid[0].position[0]),
+            "штрих между дулом и целью: {:?}",
+            mid[0].position
+        );
+        let crate::level::particles::SpriteOrientation::Segment {
+            axis,
+            length,
+            width_first,
+            width_second,
+        } = mid[0].orientation
+        else {
+            panic!(
+                "спрайт линии обязан быть Segment, а не {:?}",
+                mid[0].orientation
             );
-        }
-        // Первый спрайт у дульного среза, последний у цели: цепочка покрывает отрезок
-        // (позиции 10, 11, 12 при Length=1.0 и расстоянии 3).
-        let xs: Vec<f32> = sprites.iter().map(|s| s.position[0]).collect();
-        assert!(xs.iter().any(|x| *x < 10.5) && xs.iter().any(|x| *x > 11.5));
-        // ...и линия кончается по длительности полёта (dist/VelFactor = 3/50 = 0.06 c).
+        };
+        assert!((axis[0] - 1.0).abs() < 1e-6, "axis == normalize(to−from)");
+        assert!((length - 1.0).abs() < 1e-4, "полный штрих Length: {length}");
+        assert!((width_first - 0.05).abs() < 1e-6, "{width_first}");
+        assert!((width_second - 0.08).abs() < 1e-6, "{width_second}");
+        // ...и линия кончается по жизни ВИЗУАЛА (dist + Length)/VelFactor = 4/50 = 0.08 c,
+        // НЕ по времени прилёта урона 3/50.
         manager.tick(0.0);
         assert_eq!(manager.len(), 1);
-        manager.tick(0.05);
-        assert_eq!(manager.len(), 1, "0.05 < 0.06 -- ещё летит");
-        manager.tick(1.0);
-        assert!(manager.is_empty(), "трассер снят после полёта");
+        manager.tick(0.07);
+        assert_eq!(manager.len(), 1, "0.07 < 0.08 -- ещё летит");
+        manager.tick(0.1);
+        assert!(
+            manager.is_empty(),
+            "трассер снят после (dist+Length)/VelFactor"
+        );
     }
 
     /// `sub_5B9D60` целиком: 2/3/4 → имя попадания, 5 → зашитый щит, всё остальное → пусто.
