@@ -9,8 +9,9 @@
 //! (kind 3, no hex computed at all) and hitting STATIC LEVEL GEOMETRY (kind 2, hex read off the
 //! hit point's `(x, y)`, `z` ignored, [`crate::logic::hex::world_to_hex_coords`]'s own domain
 //! note) -- plus the "hit nothing" fallback (kind 1, `point = origin + dir * `[`MISS_DISTANCE`]).
-//! Named objects (kind 4) and point sprites (kind 5, masked off for the cursor per the task
-//! brief) are out of scope: this port has no named-object placement registry a ray could hit.
+//! ⭐ Волна 4: kind 4 (NAMED OBJECT) больше не «out of scope» — [`Pick::Named`] ловит луч
+//! против [`ObjectCandidate`] (AABB размещения, тот же, что у пули с KDR-145), а point
+//! sprites (kind 5, masked off for the cursor per the task brief) остаются вне области.
 //!
 //! # One simplification remains open, one is now closed (`oracle/KNOWN_DIVERGENCES.md`'s M5.4
 //! # entry)
@@ -116,6 +117,26 @@ pub const BODY_PICK_RADIUS: f32 = 0.5;
 /// this cylinder over-covers it -- exactly as it already over-covers a standing body mid-clip.
 pub const BODY_PICK_HEIGHT: f32 = 1.9;
 
+/// One candidate NAMED OBJECT (`kind 4` of `sub_570DA0`'s outcome table) the cursor ray can hit --
+/// ⭐ волна 4, the first kind-4 producer this port has had. The original traces the ray against
+/// each placed object's MESH and reports the nearest; this port traces the same axis-aligned
+/// [`crate::logic::objects::LevelObject::box_aabb`] the bullet path already uses (KDR-145's own
+/// approximation of the posed mesh), so a terminal front face, an ATM wall recess or a hanging
+/// console catch the cursor by ANY of their pixels instead of only the one placement hex.
+///
+/// Deliberately an id and two corners, not a borrow of the richer type -- same discipline as
+/// [`BodyCandidate`], so this module stays free of a `level::scene` dependency.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ObjectCandidate {
+    /// Caller-chosen identity -- in practice the placement's index into
+    /// `LevelObjects`/`LevelDocument::object_placements`, which the caller maps back to a name.
+    pub id: u32,
+    /// The AABB's low corner (`LevelObject::box_aabb()`'s first half).
+    pub low: [f32; 3],
+    /// The AABB's high corner.
+    pub high: [f32; 3],
+}
+
 /// One candidate body [`pick_ray`] can hit -- deliberately just an id and a base position, not a
 /// borrow of whatever richer type the caller's own placement list uses
 /// ([`crate::level::scene::PopulationPlacement`], in practice), so this module stays free of a
@@ -158,6 +179,16 @@ pub enum Pick {
     /// Kind 1: nothing within [`MISS_DISTANCE`] -- `point` is `origin + direction * MISS_DISTANCE`
     /// verbatim, the original's own fallback.
     Miss { point: [f32; 3] },
+    /// ⭐ Волна 4, kind 4: a NAMED OBJECT's pick AABB was hit nearest -- the outcome the module
+    /// doc used to call "out of scope". `id` is the caller's own
+    /// [`ObjectCandidate::id`] (a placement index, in practice); like kind 3, no hex is
+    /// reported -- the caller that wants "the hex under the object" asks for it separately
+    /// (the original resolves the ENTITY by name, the port resolves the placement by index).
+    Named {
+        id: u32,
+        point: [f32; 3],
+        distance: f32,
+    },
 }
 
 impl Pick {
@@ -166,7 +197,10 @@ impl Pick {
     #[must_use]
     pub fn point(&self) -> [f32; 3] {
         match self {
-            Pick::Body { point, .. } | Pick::Hex { point, .. } | Pick::Miss { point } => *point,
+            Pick::Body { point, .. }
+            | Pick::Named { point, .. }
+            | Pick::Hex { point, .. }
+            | Pick::Miss { point } => *point,
         }
     }
 
@@ -185,6 +219,16 @@ impl Pick {
     pub fn body(&self) -> Option<u32> {
         match self {
             Pick::Body { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// ⭐ Волна 4: the named-object id this pick resolved, if any -- `Some` only for
+    /// [`Pick::Named`].
+    #[must_use]
+    pub fn named(&self) -> Option<u32> {
+        match self {
+            Pick::Named { id, .. } => Some(*id),
             _ => None,
         }
     }
@@ -217,7 +261,7 @@ pub fn pick_ray(
     bodies: &[BodyCandidate],
     max_distance: f32,
 ) -> Pick {
-    pick_ray_impl(origin, direction, grid, None, bodies, max_distance)
+    pick_ray_impl(origin, direction, grid, None, bodies, &[], max_distance)
 }
 
 /// [`pick_ray`], but level geometry is resolved against a real triangle trace
@@ -230,6 +274,10 @@ pub fn pick_ray(
 /// load, or a caller (a test, in practice) that never built one, is a real "geometry unavailable"
 /// case this module must not panic or silently return `Pick::Miss` for when the coarser
 /// approximation could still answer.
+///
+/// ⭐ Волна 4: `objects` -- the kind-4 candidates ([`ObjectCandidate`]); each is traced by its
+/// axis-aligned box and the NEAREST of {body, object, ground} wins (module doc, "Priority is
+/// nearest-hit"). Pass `&[]` to reproduce the pre-wave behaviour exactly.
 ///
 /// **Measured cost of the fallback this replaces**: `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry
 /// records `30.4%`/`50.2%`/`66.0%` of the OLD height-field's own hex reports sitting behind a wall
@@ -244,9 +292,18 @@ pub fn pick_ray_world(
     grid: &Grid,
     world_trace: Option<&WorldTrace>,
     bodies: &[BodyCandidate],
+    objects: &[ObjectCandidate],
     max_distance: f32,
 ) -> Pick {
-    pick_ray_impl(origin, direction, grid, world_trace, bodies, max_distance)
+    pick_ray_impl(
+        origin,
+        direction,
+        grid,
+        world_trace,
+        bodies,
+        objects,
+        max_distance,
+    )
 }
 
 /// The body shared by [`pick_ray`]/[`pick_ray_world`] -- see [`pick_ray`]'s own doc for why this
@@ -257,6 +314,7 @@ fn pick_ray_impl(
     grid: &Grid,
     world_trace: Option<&WorldTrace>,
     bodies: &[BodyCandidate],
+    objects: &[ObjectCandidate],
     max_distance: f32,
 ) -> Pick {
     let body_hit = bodies
@@ -274,41 +332,106 @@ fn pick_ray_impl(
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 
+    // ⭐ Волна 4: kind 4 -- nearest named-object AABB hit inside the search cutoff. Same
+    // nearest-hit discipline as the body above: an object whose box is genuinely farther than the
+    // ground it stands against must not shadow that ground.
+    let object_hit = objects
+        .iter()
+        .filter_map(|object| {
+            ray_vs_aabb(origin, direction, object.low, object.high)
+                .filter(|&distance| (0.0..=max_distance).contains(&distance))
+                .map(|distance| (object.id, distance))
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .filter(|&(id, _)| {
+            // AABB шире меша: прилавок/стойка «накрывают» стоящего за/в них торговца, и
+            // надутая коробка перебивала бы клик по телу. Человек, чьё основание лежит
+            // внутри коробки объекта, специфичнее мебели — объект уступает ему.
+            let Some((body_id, _)) = body_hit else {
+                return true;
+            };
+            let Some(body) = bodies.iter().find(|candidate| candidate.id == body_id) else {
+                return true;
+            };
+            let Some(object) = objects.iter().find(|candidate| candidate.id == id) else {
+                return true;
+            };
+            !(object.low[0]..=object.high[0]).contains(&body.base[0])
+                || !(object.low[1]..=object.high[1]).contains(&body.base[1])
+                || !(object.low[2]..=object.high[2]).contains(&body.base[2])
+        });
+
     let ground = match world_trace.filter(|trace| !trace.is_empty()) {
         Some(trace) => geometry_hit(origin, direction, trace, grid, max_distance),
         None => ground_hit(origin, direction, grid, GROUND_TRACE_STEP, max_distance),
     };
 
-    match (body_hit, ground) {
-        (Some((id, body_distance)), Some((ground_distance, hex))) => {
-            if body_distance <= ground_distance {
-                Pick::Body {
-                    id,
-                    point: (origin + direction * body_distance).to_array(),
-                    distance: body_distance,
-                }
-            } else {
-                Pick::Hex {
-                    hex,
-                    point: (origin + direction * ground_distance).to_array(),
-                    distance: ground_distance,
-                }
-            }
-        }
-        (Some((id, distance)), None) => Pick::Body {
-            id,
-            point: (origin + direction * distance).to_array(),
-            distance,
-        },
-        (None, Some((distance, hex))) => Pick::Hex {
-            hex,
-            point: (origin + direction * distance).to_array(),
-            distance,
-        },
-        (None, None) => Pick::Miss {
+    // Nearest of the three candidates; ties resolve body < object < ground, which keeps "kind 4
+    // above ground" and the body's old `<=`-over-ground behaviour in one place.
+    let candidates = body_hit
+        .map(|(id, distance)| (0u8, id, distance))
+        .into_iter()
+        .chain(object_hit.map(|(id, distance)| (1u8, id, distance)))
+        .chain(ground.map(|(distance, hex)| (2u8, hex as u32, distance)));
+    let Some((kind, id, distance)) =
+        candidates.min_by(|(kind_a, _, distance_a), (kind_b, _, distance_b)| {
+            distance_a
+                .total_cmp(distance_b)
+                .then_with(|| kind_a.cmp(kind_b))
+        })
+    else {
+        return Pick::Miss {
             point: (origin + direction * MISS_DISTANCE).to_array(),
+        };
+    };
+    let point = (origin + direction * distance).to_array();
+    match kind {
+        0 => Pick::Body {
+            id,
+            point,
+            distance,
+        },
+        1 => Pick::Named {
+            id,
+            point,
+            distance,
+        },
+        _ => Pick::Hex {
+            hex: id as usize,
+            point,
+            distance,
         },
     }
+}
+
+/// Nearest positive intersection distance of `origin + direction * t` with the axis-aligned box
+/// `low..high` -- the classic slab test, all three axis pairs; a ray whose origin already sits
+/// inside the box answers `t = 0` (the origin is the inside).
+/// `direction` need not be normalized; the returned `t` is in `direction`'s own units.
+#[must_use]
+pub fn ray_vs_aabb(origin: Vec3, direction: Vec3, low: [f32; 3], high: [f32; 3]) -> Option<f32> {
+    let (mut t_enter, mut t_exit) = (0.0_f32, f32::INFINITY);
+    for axis in 0..3 {
+        let (o, d) = (origin[axis], direction[axis]);
+        if d.abs() <= f32::EPSILON {
+            // Parallel to the slab pair: inside only while the origin already is.
+            if o < low[axis] || o > high[axis] {
+                return None;
+            }
+            continue;
+        }
+        let mut t_near = (low[axis] - o) / d;
+        let mut t_far = (high[axis] - o) / d;
+        if t_near > t_far {
+            std::mem::swap(&mut t_near, &mut t_far);
+        }
+        t_enter = t_enter.max(t_near);
+        t_exit = t_exit.min(t_far);
+        if t_enter > t_exit {
+            return None;
+        }
+    }
+    (t_exit >= 0.0).then_some(t_enter.max(0.0))
 }
 
 /// [`pick_ray_world`]'s real-geometry level trace: the nearest triangle `trace` reports
@@ -319,6 +442,29 @@ fn pick_ray_impl(
 /// belonging to geometry the grid does not cover, e.g. scenery outside the tactical area) -- a
 /// "hit but no hex" outcome [`ground_hit`] cannot even produce, since it only ever samples points
 /// already known to be over a real hex.
+/// ⭐ Волна 4 (баг 18, lift): порог «летящего попадания» — насколько точка попадания луча
+/// может возвышаться над полом гекса, в который она резолвится, чтобы считаться землёй.
+/// Выше — это НАВЕС (мост/этаж над улицей lift): его треугольник горизонтален
+/// (нормаль по Z) и висит над ходовым гексом, и клик по земле под ним обязан проходить
+/// НАСКВОЗЬ. Стены не страдают: у их треугольников нормаль горизонтальна.
+pub const OVERHANG_CLEARANCE: f32 = 1.0;
+
+/// [`pick_ray_world`]'s real-geometry level trace: the nearest triangle `trace` reports
+/// ([`crate::logic::world_trace::WorldTrace::cast`]), resolved to a hex by the hit point's `(x,
+/// y)` alone (`z` ignored, matching [`ground_hit`]'s own contract and
+/// [`super::hex::world_to_hex_coords`]'s domain note). `None` when the trace hits nothing within
+/// `max_distance`, OR when it hits something whose `(x, y)` falls off `grid` entirely (a triangle
+/// belonging to geometry the grid does not cover, e.g. scenery outside the tactical area) -- a
+/// "hit but no hex" outcome [`ground_hit`] cannot even produce, since it only ever samples points
+/// already known to be over a real hex.
+///
+/// ⭐ Волна 4 (баг 18, карта lift): попадание с ГОРИЗОНТАЛЬНОЙ нормалью (|n.z| ≥ 0.7),
+/// висящее выше [`OVERHANG_CLEARANCE`] над полом своего гекса, — навес, и трасса
+/// проскальзывает под него и ищет следующее пересечение. Замер зонда владельца: вертикальный
+/// луч над ходовым гексом 605 lift (пол z=0, рёбра проходимы) встречал мост на z≈5.87 и
+/// резолвился в чужой гекс — клики по земле верхнего города умирали. Стены (нормаль
+/// горизонтальна) и обычные полы (точка в уровне пола) проходят без изменений — на
+/// china_town зонды дают те же гексы, что и прежде.
 #[must_use]
 pub fn geometry_hit(
     origin: Vec3,
@@ -327,9 +473,31 @@ pub fn geometry_hit(
     grid: &Grid,
     max_distance: f32,
 ) -> Option<(f32, usize)> {
-    let hit = trace.cast(origin.to_array(), direction.to_array(), max_distance)?;
-    let hex = grid.world_to_hex(hit.point[0], hit.point[1])?;
-    Some((hit.distance, hex))
+    // Проскок навесов: каждый следующий каст стартует сразу за предыдущим попаданием.
+    let mut skip_from = 0.0_f32;
+    loop {
+        let hit = trace.cast(
+            (origin + direction * skip_from).to_array(),
+            direction.to_array(),
+            max_distance - skip_from,
+        )?;
+        let distance = skip_from + hit.distance;
+        let point = origin + direction * distance;
+        let hex = grid.world_to_hex(point[0], point[1]);
+        let floor_z = hex
+            .and_then(|hex| grid.hexes.get(hex))
+            .map(|hex| hex.center[2]);
+        let overhang = matches!(floor_z, Some(floor_z) if point[2] - floor_z > OVERHANG_CLEARANCE)
+            && hit.normal[2].abs() >= 0.7;
+        if !overhang {
+            let hex = hex?;
+            return Some((distance, hex));
+        }
+        skip_from = distance + 0.01;
+        if skip_from >= max_distance {
+            return None;
+        }
+    }
 }
 
 /// Ray-marches `origin + direction * t` in steps of `step` up to `max_distance`, looking for the
@@ -763,7 +931,7 @@ mod tests {
         let trace = crate::logic::world_trace::WorldTrace::build(wall_at_x_2());
         let origin = Vec3::new(-1.0, 0.0, 5.0);
         let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
-        let pick = pick_ray_world(origin, direction, &grid, Some(&trace), &[], 20.0);
+        let pick = pick_ray_world(origin, direction, &grid, Some(&trace), &[], &[], 20.0);
         match pick {
             Pick::Hex { hex, point, .. } => {
                 assert_eq!(hex, grid.index(2, 0).unwrap(), "point={point:?}");
@@ -804,7 +972,7 @@ mod tests {
         let grid = flat_grid(6, 1, 0.0);
         let origin = Vec3::new(-1.0, 0.0, 5.0);
         let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
-        let with_none = pick_ray_world(origin, direction, &grid, None, &[], 20.0);
+        let with_none = pick_ray_world(origin, direction, &grid, None, &[], &[], 20.0);
         let legacy = pick_ray(origin, direction, &grid, &[], 20.0);
         assert_eq!(with_none, legacy);
     }
@@ -818,7 +986,8 @@ mod tests {
         let empty_trace = crate::logic::world_trace::WorldTrace::build(Vec::new());
         let origin = Vec3::new(-1.0, 0.0, 5.0);
         let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
-        let with_empty = pick_ray_world(origin, direction, &grid, Some(&empty_trace), &[], 20.0);
+        let with_empty =
+            pick_ray_world(origin, direction, &grid, Some(&empty_trace), &[], &[], 20.0);
         let legacy = pick_ray(origin, direction, &grid, &[], 20.0);
         assert_eq!(with_empty, legacy);
     }
@@ -838,8 +1007,209 @@ mod tests {
             id: 3,
             base: (body_point - Vec3::new(0.0, 0.0, BODY_PICK_HEIGHT * 0.5)).to_array(),
         }];
-        let pick = pick_ray_world(origin, direction, &grid, Some(&trace), &bodies, 20.0);
+        let pick = pick_ray_world(origin, direction, &grid, Some(&trace), &bodies, &[], 20.0);
         assert_eq!(pick.body(), Some(3), "{pick:?}");
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐ Волна 4: kind 4 (named objects) и проскок навесов
+    // -----------------------------------------------------------------------------------------
+
+    /// AABB терминала у стены: фронт нависает над гексом (12,3), кадр камеры смотрит на
+    /// фронт, а не на пол под ним — kind 4 ловится любым пикселем фронта.
+    fn console_object(id: u32) -> ObjectCandidate {
+        ObjectCandidate {
+            id,
+            low: [11.6, 2.8, 0.0],
+            high: [12.4, 3.4, 2.0],
+        }
+    }
+
+    #[test]
+    fn a_ray_at_an_objects_front_face_reports_the_named_object() {
+        let grid = flat_grid(6, 6, 0.0);
+        let origin = Vec3::new(12.0, -4.0, 1.0);
+        let direction = Vec3::new(0.0, 1.0, 0.0);
+        let pick = pick_ray_world(
+            origin,
+            direction,
+            &grid,
+            None,
+            &[],
+            &[console_object(7)],
+            TEST_MAX_DISTANCE,
+        );
+        assert_eq!(pick.named(), Some(7), "{pick:?}");
+        assert_eq!(pick.hex(), None, "kind 4 гекс не вычисляет");
+        assert!(
+            (pick.point()[1] - 2.8).abs() < 1e-4,
+            "точка на фронте: {pick:?}"
+        );
+    }
+
+    #[test]
+    fn an_object_behind_the_camera_or_far_off_axis_does_not_shadow_the_ground() {
+        let grid = flat_grid(6, 6, 0.0);
+        // Наклонный вниз луч, пересекающий пол сетки на y = 0 (внутри 6x6).
+        let origin = Vec3::new(3.0, -4.0, 1.0);
+        let direction = Vec3::new(0.0, 1.0, -0.25);
+        // Объект ЗА началом луча (луч уходит в +y, коробка в -y) — не попадает вовсе.
+        let behind = ObjectCandidate {
+            id: 1,
+            low: [2.6, -6.4, 0.0],
+            high: [3.4, -5.8, 2.0],
+        };
+        let pick = pick_ray_world(
+            origin,
+            direction,
+            &grid,
+            None,
+            &[],
+            &[behind],
+            TEST_MAX_DISTANCE,
+        );
+        assert!(matches!(pick, Pick::Hex { .. }), "{pick:?}");
+
+        // Коробка далеко в стороне от луча (x 0..1 против луча на x = 3): пол побеждает.
+        let far = ObjectCandidate {
+            id: 2,
+            low: [0.1, 5.6, 0.0],
+            high: [0.9, 6.4, 2.0],
+        };
+        let pick = pick_ray_world(
+            origin,
+            direction,
+            &grid,
+            None,
+            &[],
+            &[far],
+            TEST_MAX_DISTANCE,
+        );
+        assert!(matches!(pick, Pick::Hex { .. }), "{pick:?}");
+    }
+
+    #[test]
+    fn a_nearer_body_beats_a_named_object_and_both_beat_the_ground() {
+        let grid = flat_grid(6, 6, 0.0);
+        let origin = Vec3::new(12.0, -4.0, 1.0);
+        let direction = Vec3::new(0.0, 1.0, 0.0);
+        // Тело ближе объекта: побеждает тело (kind 3).
+        let bodies = [BodyCandidate {
+            id: 3,
+            base: [12.0, -2.0, 0.0],
+        }];
+        let pick = pick_ray_world(
+            origin,
+            direction,
+            &grid,
+            None,
+            &bodies,
+            &[console_object(7)],
+            TEST_MAX_DISTANCE,
+        );
+        assert_eq!(pick.body(), Some(3), "{pick:?}");
+
+        // Убираем тело — побеждает объект (kind 4 выше ground при равном приоритете
+        // ближайшего попадания: фронт объекта ближе пола за ним).
+        let pick = pick_ray_world(
+            origin,
+            direction,
+            &grid,
+            None,
+            &[],
+            &[console_object(7)],
+            TEST_MAX_DISTANCE,
+        );
+        assert_eq!(pick.named(), Some(7), "{pick:?}");
+    }
+
+    #[test]
+    fn ray_vs_aabb_covers_hit_miss_inside_and_parallel() {
+        let low = [0.0, 0.0, 0.0];
+        let high = [2.0, 2.0, 2.0];
+        // Во фронт.
+        assert_eq!(
+            ray_vs_aabb(
+                Vec3::new(1.0, -5.0, 1.0),
+                Vec3::new(0.0, 1.0, 0.0),
+                low,
+                high
+            ),
+            Some(5.0)
+        );
+        // Мимо.
+        assert_eq!(
+            ray_vs_aabb(
+                Vec3::new(5.0, -5.0, 1.0),
+                Vec3::new(0.0, 1.0, 0.0),
+                low,
+                high
+            ),
+            None
+        );
+        // Изнутри — луч уже в коробке, попадание в момент t = 0.
+        assert_eq!(
+            ray_vs_aabb(
+                Vec3::new(1.0, 1.0, 1.0),
+                Vec3::new(0.0, 1.0, 0.0),
+                low,
+                high
+            ),
+            Some(0.0)
+        );
+        // Параллельно грани мимо коробки.
+        assert_eq!(
+            ray_vs_aabb(
+                Vec3::new(5.0, 1.0, 1.0),
+                Vec3::new(0.0, 1.0, 0.0),
+                low,
+                high
+            ),
+            None
+        );
+        // Слегка наклонный луч, считающий то же пересечение в своих единицах.
+        let hit = ray_vs_aabb(
+            Vec3::new(1.0, -5.0, 1.0),
+            Vec3::new(0.0, 1.0, 0.1),
+            low,
+            high,
+        )
+        .expect("наклонный луч попадает");
+        assert!((hit - 5.0).abs() < 0.1, "{hit}");
+    }
+
+    #[test]
+    fn a_horizontal_hit_high_above_the_floor_is_skipped_as_an_overhang() {
+        // Навес-мост: горизонтальная плита z 5..6 над полом z=0 (гекс (2,2) сетки 6x6).
+        let deck = vec![
+            [[0.0, 0.0, 6.0], [4.0, 4.0, 6.0], [4.0, 0.0, 6.0]],
+            [[0.0, 0.0, 6.0], [0.0, 4.0, 6.0], [4.0, 4.0, 6.0]],
+        ];
+        let grid = flat_grid(6, 6, 0.0);
+        let origin = Vec3::new(
+            grid.hexes[grid.index(2, 2).unwrap()].center[0],
+            grid.hexes[grid.index(2, 2).unwrap()].center[1],
+            30.0,
+        );
+        let down = Vec3::new(0.0, 0.0, -1.0);
+        // geometry_hit проскальзывает под плитой... на этом синтетическом луче под плитой
+        // пола нет — ответ None, а НЕ «плита».
+        let deck_only = crate::logic::world_trace::WorldTrace::build(deck.clone());
+        assert_eq!(geometry_hit(origin, down, &deck_only, &grid, 100.0), None);
+        // ...а пол под плитой ловится и возвращается.
+        let floor = vec![
+            [[-10.0, -10.0, 0.0], [10.0, 10.0, 0.0], [10.0, -10.0, 0.0]],
+            [[-10.0, -10.0, 0.0], [-10.0, 10.0, 0.0], [10.0, 10.0, 0.0]],
+        ];
+        let both = crate::logic::world_trace::WorldTrace::build(
+            deck.into_iter()
+                .chain(floor)
+                .collect::<Vec<[[f32; 3]; 3]>>(),
+        );
+        let (distance, hex) =
+            geometry_hit(origin, down, &both, &grid, 100.0).expect("пол под мостом ловится");
+        assert_eq!(hex, grid.index(2, 2).unwrap());
+        assert!((distance - 30.0).abs() < 0.1, "пол на z=0: {distance}");
     }
 
     /// `geometry_hit` on its own: a hit point whose `(x, y)` falls OFF the grid entirely (geometry

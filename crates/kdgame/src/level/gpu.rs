@@ -2395,9 +2395,7 @@ fn opaque_triangles(
         if draw.floor == Floor::Sky {
             continue;
         }
-        if mask.opaque_only
-            && (draw.state.nonsolid || draw_is_transparent(&draw.state, &draw.stages))
-        {
+        if mask.opaque_only && (draw.state.nonsolid || !trace_blocks(&draw.state, &draw.stages)) {
             continue;
         }
         if mask.exclude_upper_floors && matches!(draw.floor, Floor::Numbered(index) if index > 1) {
@@ -2732,6 +2730,29 @@ fn draw_is_transparent(state: &MaterialState, stages: &[PreparedStage]) -> bool 
         || stages
             .iter()
             .any(|stage| matches!(stage.blend, BlendMode::Blend { .. }))
+}
+
+/// ⭐ Волна 4 (баг 18, lift): что для ТРАССЕРОВ лучей «прозрачно». Отличается от
+/// [`draw_is_transparent`] (он про порядок отрисовки) одним случаем: мультипасс-модуляция
+/// `DstColor×SrcColor` — это НЕПРОЗРАЧНАЯ геометрия с добивочными проходами (умножение на
+/// уже нарисованный кадр: свет/детализация, `general_multipass`), а не альфа-смесь. Раньше
+/// такие дроу целиком выпадали из трасс (`opaque_triangles`), и улица верхнего города lift
+/// исчезала из gameplay-трейса: 1272 из 1276 вертикальных лучей над ходовыми гексами
+/// ловили Miss, клики по земле умирали. Рендер (4545/5038) продолжает сортировать такие
+/// дроу прозрачной очередью — трогаем только трассеры.
+fn trace_blocks(state: &MaterialState, stages: &[PreparedStage]) -> bool {
+    !state.trans
+        && stages.iter().any(|stage| match &stage.blend {
+            BlendMode::Opaque => true,
+            // Модуляция умножением — под проходом сплошная геометрия.
+            BlendMode::Blend {
+                source: BlendFactor::DstColor,
+                ..
+            }
+            | BlendMode::ModulateOpaqueFallback { .. } => true,
+            // Альфа-смесь — настоящая прозрачность (стекло и прочее).
+            BlendMode::Blend { .. } => false,
+        })
 }
 
 fn wgpu_blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
