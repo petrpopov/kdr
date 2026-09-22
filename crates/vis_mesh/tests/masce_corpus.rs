@@ -29,13 +29,29 @@ use std::path::PathBuf;
 use mll_core::io::IbinStream;
 use storage::registry::Registry;
 use storage::repository::Repository;
-use vis_mesh::mesh::{Mesh, MASCE_TAG};
+use vis_mesh::mesh::{MASCE_TAG, Mesh};
 
 /// Repositories embedded across the 32 shipped `.mllev` maps, counted independently (a standalone
 /// Python scan of the same tag + framing) before this test was written.
 const SHIPPED_MASCE_REPOSITORIES: usize = 3162;
 /// Shipped maps under `Data_unpacked/**/Maps`.
 const SHIPPED_MAPS: usize = 32;
+
+/// Корпус меряет ПОСТАВКУ, а рабочий каталог — живой человека: те же два не-шипнутых класса,
+/// что фильтрует `kdgame/tests/shipped_corpus/mod.rs` (см. его док), — песочница разработчика
+/// `h_sandbox` (кладётся руками, остаётся на месте, несёт свои MASCE-репозитории) и
+/// AppleDouble-двойники macOS `._*` (появляются и исчезают сами). Без фильтра золотые 32/3162
+/// превращаются в 33/32xx при неизменной поставке.
+fn is_shipped_map(path: &std::path::Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    if name.starts_with("._") {
+        return false;
+    }
+    let stem = name.trim_end_matches(".mllev").trim_end_matches(".MLLEV");
+    !stem.eq_ignore_ascii_case("h_sandbox")
+}
 
 fn game_dir() -> Option<PathBuf> {
     let base = std::env::var_os("KDR_GAME_DIR")
@@ -61,6 +77,7 @@ fn shipped_maps() -> Vec<PathBuf> {
             } else if path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("mllev"))
+                && is_shipped_map(&path)
             {
                 out.push(path);
             }

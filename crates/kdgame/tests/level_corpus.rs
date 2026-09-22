@@ -311,7 +311,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
                     piece
                         .indices
                         .iter()
-                        .all(|index| usize::from(*index) < piece.positions.len()),
+                        .all(|index| (*index as usize) < piece.positions.len()),
                     "{level}/{}: render index outside {} vertices",
                     piece.name,
                     piece.positions.len()

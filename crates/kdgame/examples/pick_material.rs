@@ -97,7 +97,7 @@ fn main() {
         }
         let model = Mat4::from_cols_array(&draw.model);
         for tri in draw.indices.chunks_exact(3) {
-            let p = |i: u16| model.transform_point3(Vec3::from(draw.vertices[i as usize].position));
+            let p = |i: u32| model.transform_point3(Vec3::from(draw.vertices[i as usize].position));
             if let Some(t) = ray_triangle(origin, dir, p(tri[0]), p(tri[1]), p(tri[2])) {
                 hits.push((t, index));
             }

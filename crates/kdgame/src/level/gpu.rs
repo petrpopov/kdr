@@ -5,7 +5,7 @@
 //! the corpus measurement behind that.
 
 use super::assets::DecodedTexture;
-use super::camera::{engine_matrix3_to_glam, Camera};
+use super::camera::{Camera, engine_matrix3_to_glam};
 use super::grid_pass::{
     ContourStroke, GridLayerSetup, GridOverlayLayers, GridPass, GridPassSetup, SLOT_CONTOUR,
     SLOT_FRONT, SLOT_JOINT, SLOT_LAND, SLOT_PATH,
@@ -25,7 +25,7 @@ use super::skin_pass::{
     SkinPassSetup, StancePools,
 };
 use super::wave;
-use super::winding::{vote_front_face_polarity, FrontFacePolarity};
+use super::winding::{FrontFacePolarity, vote_front_face_polarity};
 use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::Clip;
 use crate::model::skin_mesh::SkinMesh;
@@ -37,8 +37,8 @@ use skin_ui::scene::GpuFrame;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::Arc;
-use vis_mesh::geometry::Obb3;
 use vis_mesh::RenderPiece;
+use vis_mesh::geometry::Obb3;
 use wgpu::util::DeviceExt;
 
 /// Блок D: сколько спрайтов на КАЖДЫЙ материал резервирует проход событийных эффектов.
@@ -267,7 +267,9 @@ pub enum StageTextureInput<S: AsRef<str>> {
 pub struct PreparedDraw {
     pub name: String,
     pub vertices: Vec<GpuVertex>,
-    pub indices: Vec<u16>,
+    /// Волна 3 (сток ВЗ): u32 — `general/basis` pd_5floor несёт 74272 вершины, u16-индекс
+    /// такие карты не адресует; буфер индексов и `IndexFormat::Uint32` в рендере согласованы.
+    pub indices: Vec<u32>,
     /// Legacy single-stage accessor: [`Self::stages`]`[0]`'s texture when that stage samples a
     /// named texture, otherwise an arbitrary valid index (see [`Self::stages`]'s doc comment for
     /// when that can happen). Kept for callers that only ever produced one stage (every
@@ -717,7 +719,7 @@ pub enum GpuError {
     },
     IndexOutOfRange {
         piece: String,
-        index: u16,
+        index: u32,
         vertices: usize,
     },
     IndexCountTooLarge {
@@ -1512,7 +1514,7 @@ impl PreparedLevel {
                 .indices
                 .iter()
                 .copied()
-                .find(|index| usize::from(*index) >= draw.vertices.len())
+                .find(|index| *index as usize >= draw.vertices.len())
             {
                 return Err(GpuError::IndexOutOfRange {
                     piece: draw.name.clone(),
@@ -1552,7 +1554,7 @@ impl PreparedLevel {
 struct PreparedGeometry {
     name: String,
     vertices: Vec<GpuVertex>,
-    indices: Vec<u16>,
+    indices: Vec<u32>,
     model: [f32; 16],
     centroid: [f32; 3],
     polarity: FrontFacePolarity,
@@ -1712,7 +1714,7 @@ fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, GpuError> {
         .indices
         .iter()
         .copied()
-        .find(|index| usize::from(*index) >= vertices.len())
+        .find(|index| *index as usize >= vertices.len())
     {
         return Err(GpuError::IndexOutOfRange {
             piece: piece.name,
@@ -1968,7 +1970,7 @@ fn validate_texture_for_limits(
 
 fn validate_draw_for_limits(draw: &PreparedDraw, limits: &wgpu::Limits) -> Result<(), GpuError> {
     let vertex_bytes = checked_bytes("vertex buffer", draw.vertices.len(), size_of::<GpuVertex>())?;
-    let index_bytes = checked_bytes("index buffer", draw.indices.len(), size_of::<u16>())?;
+    let index_bytes = checked_bytes("index buffer", draw.indices.len(), size_of::<u32>())?;
     validate_buffer_init_limit("vertex buffer", vertex_bytes, limits)?;
     validate_buffer_init_limit("index buffer", index_bytes, limits)?;
     Ok(())
@@ -2392,7 +2394,7 @@ fn opaque_triangles(
             continue;
         }
         let model = Mat4::from_cols_array(&draw.model);
-        let position = |index: u16| {
+        let position = |index: u32| {
             let vertex = draw.vertices[index as usize].position;
             model.transform_point3(Vec3::from(vertex)).to_array()
         };
@@ -4422,7 +4424,8 @@ impl GpuLevel {
     ) -> Result<(), GpuError> {
         let draw = &self.draws[index];
         pass.set_vertex_buffer(0, draw.vertex.slice(..));
-        pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint16);
+        // Волна 3 (сток ВЗ): индексы u32 — basis pd_5floor несёт 74272 вершины.
+        pass.set_index_buffer(draw.index.slice(..), wgpu::IndexFormat::Uint32);
         // Design doc §2: one draw call per stage, in order, over the same buffers.
         for (stage_index, stage) in draw.stages.iter().enumerate() {
             // `KDR_DEBUG_LIGHTMAP_ONLY`: keep only the base stage (whose texture the

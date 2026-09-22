@@ -59,7 +59,7 @@ const DEGENERATE_EPSILON: f32 = 1e-6;
 pub(crate) fn vote_front_face_polarity(
     positions: &[Point3],
     normals: &[Vector3],
-    indices: &[u16],
+    indices: &[u32],
 ) -> FrontFacePolarity {
     let normal_at = |vertex: usize| -> [f32; 3] {
         normals
@@ -70,9 +70,9 @@ pub(crate) fn vote_front_face_polarity(
     let mut positive = 0u32;
     for triangle in indices.chunks_exact(3) {
         let (Some(a), Some(b), Some(c)) = (
-            positions.get(usize::from(triangle[0])),
-            positions.get(usize::from(triangle[1])),
-            positions.get(usize::from(triangle[2])),
+            positions.get(triangle[0] as usize),
+            positions.get(triangle[1] as usize),
+            positions.get(triangle[2] as usize),
         ) else {
             continue;
         };
@@ -83,15 +83,15 @@ pub(crate) fn vote_front_face_polarity(
             continue;
         }
         let mean_normal = [
-            normal_at(usize::from(triangle[0]))[0]
-                + normal_at(usize::from(triangle[1]))[0]
-                + normal_at(usize::from(triangle[2]))[0],
-            normal_at(usize::from(triangle[0]))[1]
-                + normal_at(usize::from(triangle[1]))[1]
-                + normal_at(usize::from(triangle[2]))[1],
-            normal_at(usize::from(triangle[0]))[2]
-                + normal_at(usize::from(triangle[1]))[2]
-                + normal_at(usize::from(triangle[2]))[2],
+            normal_at(triangle[0] as usize)[0]
+                + normal_at(triangle[1] as usize)[0]
+                + normal_at(triangle[2] as usize)[0],
+            normal_at(triangle[0] as usize)[1]
+                + normal_at(triangle[1] as usize)[1]
+                + normal_at(triangle[2] as usize)[1],
+            normal_at(triangle[0] as usize)[2]
+                + normal_at(triangle[1] as usize)[2]
+                + normal_at(triangle[2] as usize)[2],
         ];
         // Keep the recon's binary vote: an exact perpendicular dot joins the non-negative bucket.
         if dot(n, mean_normal) < 0.0 {
@@ -143,7 +143,7 @@ mod tests {
     /// `cross(v1-v0, v2-v0)` for this `(0, 1, 2)` order is `(0, -1, 0)`, so its dot against the
     /// `+Y` mean normal is negative -- [`FrontFacePolarity::MatchesBasis`] under this module's
     /// convention.
-    fn negative_dot_triangle() -> (Vec<Point3>, Vec<Vector3>, Vec<u16>) {
+    fn negative_dot_triangle() -> (Vec<Point3>, Vec<Vector3>, Vec<u32>) {
         let positions = vec![
             Point3([0.0, 0.0, 0.0]),
             Point3([1.0, 0.0, 0.0]),
@@ -155,7 +155,7 @@ mod tests {
 
     /// The same triangle with its winding reversed (`v1`/`v2` swapped): the cross product flips
     /// sign against the SAME `+Y` normal, giving a positive dot ([`FrontFacePolarity::Reversed`]).
-    fn positive_dot_triangle() -> (Vec<Point3>, Vec<Vector3>, Vec<u16>) {
+    fn positive_dot_triangle() -> (Vec<Point3>, Vec<Vector3>, Vec<u32>) {
         let positions = vec![
             Point3([0.0, 0.0, 0.0]),
             Point3([1.0, 0.0, 0.0]),

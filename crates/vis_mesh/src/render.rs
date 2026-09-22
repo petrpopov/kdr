@@ -1,9 +1,9 @@
 //! Renderer-neutral projection of a [`crate::mesh::Mesh`]. This preserves the source geometry
 //! channels and pose-derived transforms without coupling `vis_mesh` to a GPU backend.
 
-use crate::geometry::{obb_from_points, obb_transform, obb_union, Obb3};
+use crate::geometry::{Obb3, obb_from_points, obb_transform, obb_union};
 use crate::mesh::Mesh;
-use crate::state::{rest_pose_worlds, IDENTITY};
+use crate::state::{IDENTITY, rest_pose_worlds};
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
 
 /// A mesh view ready for a renderer adapter. All values are owned, so callers need not retain the
@@ -28,7 +28,12 @@ pub struct RenderPiece {
     /// second UV set to project. A lightmap UV reaches a renderer only from the level's
     /// `general/basis` stream, which the kdgame port reads separately.
     pub lightmap_uv: Vec<Point2>,
-    pub indices: Vec<u16>,
+    /// Волна 3 (сток ВЗ): u32, а не u16 — `general/basis` стоковой карты pd_5floor несёт
+    /// 74272 вершины (probe `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`), больше
+    /// `u16::MAX`, так что прежний тип делал такие карты непроектируемыми. Файловый формат
+    /// (`Index16` у `MASCEV04`-хранилищ, `[u32; 3]` у граней basis) не меняется — расширение
+    /// до u32 происходит здесь, при проекции в рендер-нейтральный вид.
+    pub indices: Vec<u32>,
     pub material_name: Option<String>,
     pub world: Matrix3,
 }
@@ -75,7 +80,12 @@ impl Mesh {
                     normals: piece.normals.clone(),
                     tex_coords: piece.tex_coords.clone(),
                     lightmap_uv: Vec::new(),
-                    indices: piece.indices.clone(),
+                    // Расширение u16-индексов файла до u32-индексов проекции: см. поле.
+                    indices: piece
+                        .indices
+                        .iter()
+                        .map(|&index| u32::from(index))
+                        .collect(),
                     material_name,
                     world,
                 }
