@@ -648,7 +648,7 @@ fn the_widened_registry_adopts_the_placed_furniture_footprints() {
     );
     assert_eq!(
         (doors_total, cells_total),
-        (2090, 12037),
+        (2060, 11693),
         "волна 4: расширенный реестр = оригинальные 1797/7251 плюс нефлагированные \
          следы мебели без фильтра расстановок (замер 2026-09-22)"
     );
@@ -734,7 +734,7 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     assert_eq!(doors.cells().cells("griddoor").len(), 2);
     assert!(doors.cells().cells("depot01a").is_empty());
     // Нефлагированные следы штабеля вошли расширенным допуском.
-    assert!(doors.cells().cells("woodbox_07").len() >= 7);
+    assert_eq!(doors.cells().cells("woodbox_07").len(), 6, "блок 229 несёт регион tomas — вне расширения");
     assert!(doors.cells().cells("techbox_04").len() >= 12);
     assert!(doors.cells().cells("woodbox_04").len() >= 19);
 
