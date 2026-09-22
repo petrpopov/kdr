@@ -809,7 +809,10 @@ fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
     let hands = group("S_HANDS");
     assert_eq!(hands.items.len(), 1, "ствол в руках");
     assert_eq!(hands.items[0].footprint, (4, 3));
-    assert_eq!(hands.items[0].rect, [430, 220, 470, 250]);
+    // ⭐ sub_485260 (ветка one_item): бокс 40x30 центрируется в «руках» 160x40 —
+    // (160-40)/2=60, (40-30)/2=5 от угла группы; прежний пин лево-верхнего угла был дефектом
+    // (живой баг владельца: маленький пистолет сидел смещённо в слоте).
+    assert_eq!(hands.items[0].rect, [490, 225, 530, 255]);
     assert_eq!(
         hands.items[0].icon,
         "pictures/interface/inventory/weapons/amcmk4.tga"
@@ -826,6 +829,8 @@ fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
     let knee = group("S_KNEE_LEFT");
     assert_eq!(knee.items.len(), 1, "аптечка на левом колене");
     assert_eq!(knee.items[0].footprint, (2, 3));
+    // Колено — Normal-группа (one_item=0 в InventorySlots.txt): плоская формула
+    // SetPos(10·cell) от угла, БЕЗ центрирования (sub_485260 ветка else).
     assert_eq!(knee.items[0].rect, [430, 265, 450, 295]);
 
     let backpack = group("S_BACKPACK");
@@ -1020,4 +1025,20 @@ fn build_carries_the_count_label_of_every_placed_item() {
         vec!["7", "31", ""],
         "ствол с обоймой, обойма, броня"
     );
+}
+
+/// ⭐ sub_485260, ветка one_item (`+44 == 1`): бокс предмета ЦЕНТРИРУЕТСЯ в
+/// прямоугольнике слота — SetPos((W − 10·w)/2, (H − 10·h)/2). Живой баг владельца:
+/// маленький пистолет 5×3 в «руках» 16×4 сидел в левом верхнем углу (55 px влево).
+#[test]
+fn a_one_item_slot_centers_the_footprint_box_in_the_group_rect() {
+    use kdgame::logic::slot_view::one_item_rect;
+    // «Руки» 16×4 клетки = 160×40 px; пистолет 5×3 = 50×30.
+    assert_eq!(one_item_rect([430, 220, 590, 260], (5, 3)), [485, 225, 535, 255]);
+    // Винтовка 15×4 = 150×40 — почти впритык, сдвиг 5×0 (потому крупное оружие выглядел норм).
+    assert_eq!(one_item_rect([430, 220, 590, 260], (15, 4)), [435, 220, 585, 260]);
+    // Числовой пример: бокс 20×30 в слоте 40×40 — если бы слот был one_item.
+    assert_eq!(one_item_rect([430, 265, 470, 305], (2, 3)), [440, 270, 460, 300]);
+    // Нечётный зазор усекается к нулю, как `idiv` оригинала: (159−50)/2 = 54.
+    assert_eq!(one_item_rect([0, 0, 159, 41], (5, 3)), [54, 5, 104, 35]);
 }

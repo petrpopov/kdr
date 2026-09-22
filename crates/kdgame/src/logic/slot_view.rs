@@ -348,7 +348,17 @@ impl SlotLayout {
                 match landed {
                     Some(cell) => {
                         one_item_taken = true;
-                        let [origin_x, origin_y, ..] = grid.region();
+                        // ⭐ sub_485260 (ветка `+44 == 1`): в one_item-слоте бокс предмета
+                        // ЦЕНТРИРУЕТСЯ в прямоугольнике группы — SetPos((W − 10·cells_w)/2,
+                        // (H − 10·cells_h)/2) — а не ставится в её угол. Пистолет 5×3 в
+                        // «руках» 16×4 иначе уезжал на 55 px влево (живой баг владельца);
+                        // Normal/Unlimited-группы остаются на плоской формуле `item_rect`.
+                        let rect = if one_item {
+                            one_item_rect(def.region(), footprint)
+                        } else {
+                            let [origin_x, origin_y, ..] = grid.region();
+                            item_rect((origin_x, origin_y), cell, footprint)
+                        };
                         let icon =
                             icon_path(item, tables).unwrap_or_else(|| WRONG_IMAGE.to_owned());
                         items.push(SlotItem {
@@ -356,7 +366,7 @@ impl SlotLayout {
                             inventory_slot: source_index,
                             cell,
                             footprint,
-                            rect: item_rect((origin_x, origin_y), cell, footprint),
+                            rect,
                             icon,
                             count: count_label(item),
                         });
@@ -393,7 +403,14 @@ impl SlotLayout {
                 continue;
             }
             let (cell_x, cell_y) = Grid::pixel_to_cell(x, y, left, top, (0, 0));
+            // ⭐ sub_485260-хвост: у one_item-слота вид предмета ЦЕНТРИРОВАН в группе, а
+            // логическая клетка — (0,0); клик по видимой иконке обязан попадать в предмет,
+            // поэтому one_item-предмет накрывает ВЕСЬ регион слота. Для Normal/Unlimited
+            // проверка по rect эквивалентна клеточной (rect — те же клетки в пикселях).
             let item_hit = group.items.iter().position(|item| {
+                if group.grid.capacity_mode() == slots::Capacity::OneItem {
+                    return true;
+                }
                 cell_x >= item.cell.x
                     && cell_x < item.cell.x + item.footprint.0
                     && cell_y >= item.cell.y
@@ -453,6 +470,22 @@ pub fn item_rect(origin: (i32, i32), cell: Placed, footprint: (i32, i32)) -> [i3
         origin_y + slots::CELL_PIXELS * cell.y,
         origin_x + slots::CELL_PIXELS * (cell.x + width),
         origin_y + slots::CELL_PIXELS * (cell.y + height),
+    ]
+}
+
+/// ⭐ ≙ `sub_485260`, ветка one_item (`+44 == 1`): бокс предмета центрируется в
+/// прямоугольнике СЛОТА — `SetPos((groupW − 10·w)/2, (groupH − 10·h)/2)` (усечение к нулю,
+/// как `idiv`). Возвращает готовый экранный прямоугольник от региона группы.
+pub fn one_item_rect(group_region: [i32; 4], footprint: (i32, i32)) -> [i32; 4] {
+    let [left, top, right, bottom] = group_region;
+    let (width, height) = footprint;
+    let item_w = slots::CELL_PIXELS * width;
+    let item_h = slots::CELL_PIXELS * height;
+    [
+        left + (right - left - item_w) / 2,
+        top + (bottom - top - item_h) / 2,
+        left + (right - left + item_w) / 2,
+        top + (bottom - top + item_h) / 2,
     ]
 }
 
