@@ -574,3 +574,262 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
         "landing patches too small: {too_small:?}"
     );
 }
+
+// =============================================================================================
+// ⭐ Волна 4: РАСШИРЕННЫЙ допуск реестра проходимости.
+//
+// Вердикт диза `sub_532750` (кэш `~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`,
+// SHA-256 копии = шипнутому exe): `+16`/`+32` записи свойств — сами байты двух
+// `DynamicManeuverability` (`istream >>` + `v != 0`), имя — строка `+20`; реестр A admittит
+// только `+16 != 0 && +32 == 0`. НЕфлагированные `ManObjName`-блоки размещённой мебели
+// (GarbageSack01, CartonBox_08-след, TechBox_04/WoodBox_07 Freezone) у оригинала не
+// admittятся никуда, и файл оставляет их проходимыми — «сквозь помойные баки», «Лорис
+// сквозь коробки». Данные — дыра, не движок: сцена строит реестр расширенным допуском
+// [`DoorCells::from_grid_admitting`] (имя в расстановках + не лифт + след ≤ 16 гексов),
+// оригинальное правило живёт в [`Doors::from_grid`] и гейтится тестом выше (1797/7251).
+// =============================================================================================
+
+/// Кладезь имён расстановок уровня — то, что сцена передаёт расширенному допуску.
+fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
+    use kdgame::level::document::LevelDocument;
+    let base = std::path::PathBuf::from(
+        std::env::var_os("KDR_GAME_DIR")
+            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+    );
+    let path = base.join(format!("Data_unpacked/kdr_maps/Maps/{level}.mllev"));
+    let Ok(bytes) = std::fs::read(&path) else {
+        return std::collections::BTreeSet::new();
+    };
+    let Ok(document) = LevelDocument::parse(level, &bytes) else {
+        return std::collections::BTreeSet::new();
+    };
+    document
+        .object_placements
+        .iter()
+        .filter_map(|placement| placement.name())
+        .map(|name| name.trim().to_ascii_lowercase())
+        .collect()
+}
+
+/// Корпусные числа РАСШИРЕННОГО реестра (золотые числа замера волны 4):
+/// суммарные `doors.len()` по уровням и суммарные клетки. Расширенный допуск
+/// добавляет нефлагированные следы размещённой мебели; кисти (мусорный дефолт-блок
+/// `msglass_8` h_house на 4051 гекс) отсечены потолком 16.
+#[test]
+fn the_widened_registry_adopts_the_placed_furniture_footprints() {
+    use kdgame::logic::doors::{Doors, WIDENED_MAX_CELLS};
+    let grids = grids();
+    if grids.is_empty() {
+        return;
+    }
+    assert_eq!(WIDENED_MAX_CELLS, 16);
+    let (mut doors_total, mut cells_total) = (0usize, 0usize);
+    let mut msglass_8_cells = 0usize;
+    for (level, grid) in &grids {
+        let placed = placed_names(level);
+        if placed.is_empty() {
+            continue;
+        }
+        let doors = Doors::from_grid_admitting(grid);
+        doors_total += doors.len();
+        for name in doors.cells().names() {
+            let cells = doors.cells().cells(name).len();
+            cells_total += cells;
+            if name == "msglass_8" {
+                msglass_8_cells += cells;
+            }
+        }
+    }
+    // Мусорный дефолт-блок h_house/h_sandbox (ManObjName:MSGlass_8 на 4051 гекс, из них
+    // 1855 — проходимый пол комнат) НЕ должен войти в реестр ни целиком, ни частично.
+    assert_eq!(
+        msglass_8_cells, 0,
+        "кисть msglass_8 не мебель: её след не admittится"
+    );
+    assert_eq!(
+        (doors_total, cells_total),
+        (2090, 12037),
+        "волна 4: расширенный реестр = оригинальные 1797/7251 плюс нефлагированные \
+         следы мебели без фильтра расстановок (замер 2026-09-22)"
+    );
+}
+
+/// Приёмка волны 4 (h_house): мусорный бак `GarbageSack01` и след `CartonBox_08` —
+/// ЗАПЕЧАТАНЫ после загрузочного прохода, хотя в файле их рёбра проходимы. Гексы сняты
+/// python-парсом файла: GarbageSack01 — единственный гекс (29,14); CartonBox_08 несёт
+/// флагированный блок (в реестре и до волны) и нефлагированный след из двух гексов.
+#[test]
+fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
+    use kdgame::logic::doors::Doors;
+    use kdgame::logic::hex::{SealedGrid, MOVE_BLOCK_THRESHOLD};
+    let base = std::path::PathBuf::from(
+        std::env::var_os("KDR_GAME_DIR")
+            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+    );
+    let Ok(bytes) = std::fs::read(base.join("Data_unpacked/kdr_maps/Models/h_house.grid")) else {
+        eprintln!("skip: h_house.grid unavailable");
+        return;
+    };
+    let grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");
+    let mut doors = Doors::from_grid_admitting(&grid);
+    // В расширенном реестре оба имени на месте; в оригинальном (from_grid) бак отсутствует
+    // вовсе — это и была дыра.
+    assert!(doors.cells().cells("garbagesack01").len() == 1);
+    assert!(doors.cells().cells("cartonbox_08").len() >= 6);
+    let plain = Doors::from_grid(&grid);
+    assert!(
+        plain.cells().cells("garbagesack01").is_empty(),
+        "оригинальный допуск бак НЕ admittит — расхождение волны 4"
+    );
+
+    let mut sealed = SealedGrid::seal(grid.clone());
+    doors.seal_all(sealed.door_edges_mut());
+    let sealed_solid = |x: usize, y: usize| {
+        let hex = sealed.hex(x, y).expect("гекс на карте");
+        hex.costs.iter().all(|&cost| cost >= MOVE_BLOCK_THRESHOLD)
+    };
+    assert!(
+        sealed_solid(29, 14),
+        "гекс (29,14) GarbageSack01 непроходим"
+    );
+    for &(x, y) in doors.cells().cells("cartonbox_08") {
+        assert!(
+            sealed_solid(x, y),
+            "гекс ({x},{y}) CartonBox_08 непроходим (след+флаг)"
+        );
+    }
+    // Разрушение освобождает: force_open — тот же хвост, что зовёт destroy_object.
+    assert!(doors.force_open("garbagesack01", sealed.door_edges_mut()));
+    let hex = sealed.hex(29, 14).expect("гекс на карте");
+    assert!(
+        hex.costs.iter().all(|&cost| cost < MOVE_BLOCK_THRESHOLD),
+        "разрушенный бак не держит гекс"
+    );
+}
+
+/// Приёмка волны 4 (Freezone): коробочный штабель у каморки (TechBox_04/WoodBox_07 —
+/// нефлагированные следы) запечатывается расширенным допуском, открывается кликом
+/// (toggle), а `destruct(depot01a)` поднимает запечатку решётки ПО СЛЕДУ РАЗМЕЩЕНИЯ:
+/// клетка решётки зовётся `griddoor`, именем размещения реестр не отвечает — и путь
+/// Томаса (377 → 1477) стоял запертым (run.log:2786).
+#[test]
+fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
+    use kdgame::logic::doors::{write_edges, Doors};
+    use kdgame::logic::hex::{SealedGrid, MOVE_BLOCK_THRESHOLD};
+    use kdgame::logic::path::PassField;
+    use kdgame::logic::registry::TEAM_PLAYER_SQUAD;
+
+    let base = std::path::PathBuf::from(
+        std::env::var_os("KDR_GAME_DIR")
+            .unwrap_or_else(|| "/Volumes/T7/Games/ParadiseCrackedRemaster".into()),
+    );
+    let Ok(bytes) = std::fs::read(base.join("Data_unpacked/kdr_maps/Models/Freezone.grid")) else {
+        eprintln!("skip: Freezone.grid unavailable");
+        return;
+    };
+    let grid = Grid::parse("Freezone", &bytes).expect("Freezone.grid parses");
+    let mut doors = Doors::from_grid_admitting(&grid);
+    // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor` (реестр и до волны); её ключ — griddoor,
+    // а не depot01a: lookup по имени размещения пуст.
+    assert_eq!(doors.cells().cells("griddoor").len(), 2);
+    assert!(doors.cells().cells("depot01a").is_empty());
+    // Нефлагированные следы штабеля вошли расширенным допуском.
+    assert!(doors.cells().cells("woodbox_07").len() >= 7);
+    assert!(doors.cells().cells("techbox_04").len() >= 12);
+    assert!(doors.cells().cells("woodbox_04").len() >= 19);
+
+    let mut sealed = SealedGrid::seal(grid.clone());
+    doors.seal_all(sealed.door_edges_mut());
+    let start = 377usize; // Томас, (5,27)
+    let exit = 1477usize; // (21,7), зона moru_leave
+    let reachable = |sealed: &SealedGrid, from: usize| {
+        PassField::compute(sealed, from, |_| None)
+            .reachable(u32::MAX)
+            .count()
+    };
+    assert!(
+        !PassField::compute(&sealed, start, |_| None)
+            .reachable(u32::MAX)
+            .any(|hex| hex == exit),
+        "решётка заперта: 1477 недостижима из 377 (run.log:2786)"
+    );
+
+    // Открытие штабеля (кликом, use_permission — в сцене) освобождает клетки ящиков:
+    // коридор Томаса заперт КУЧЕЙ кликабельных коробок (cartonbox_01..06, depot01/depot_s,
+    // simplebox01, techbox_*), игроки открывают их по ходу игры. Расширенный допуск
+    // открывает весь след каждого имени, а не только флагированные клетки.
+    for name in [
+        "cartonbox_01",
+        "cartonbox_04",
+        "cartonbox_05",
+        "cartonbox_06",
+        "depot01",
+        "depot_s",
+        "simplebox01",
+        "techbox_01",
+        "techbox_02",
+        "techbox_03",
+        "techbox_04",
+        "woodbox_02",
+        "woodbox_04",
+        "woodbox_07",
+    ] {
+        assert!(
+            doors.toggle(name, sealed.door_edges_mut(), 0.0).is_some(),
+            "{name} в реестре — открывается"
+        );
+    }
+    // В расширенном мире следы коробок запечатаны и открываются ЦЕЛИКОМ — дорожка через
+    // коробочный alley освобождается самим открытием штабеля (игрок делает это по ходу
+    // игры, KDR-76/85 click-цепочкой), решётка уже не нужна.
+    assert!(
+        PassField::compute(&sealed, start, |_| None)
+            .reachable(u32::MAX)
+            .any(|hex| hex == exit),
+        "после открытия коробочного штабеля волна от 377 достигает 1477"
+    );
+
+    // destruct(depot01a): сцена снимает запечатку ПО СЛЕДУ РАЗМЕЩЕНИЯ — AABB → гексы →
+    // открытые рёбра (тот же write_edges, что и force_open).
+    let documents_path = base.join("Data_unpacked/kdr_maps/Maps/freezone.mllev");
+    let document = kdgame::level::document::LevelDocument::parse(
+        "freezone",
+        &std::fs::read(&documents_path).expect("freezone.mllev читается"),
+    )
+    .expect("freezone разбирается");
+    let grille = document
+        .object_placements
+        .iter()
+        .find(|placement| {
+            placement
+                .property("Name")
+                .is_some_and(|name| name.eq_ignore_ascii_case("depot01a"))
+        })
+        .expect("depot01a на карте");
+    let object = kdgame::logic::objects::LevelObject::from_placement(grille);
+    let (low, high) = object.box_aabb().expect("у решётки есть box_size");
+    let traced: Vec<(usize, usize)> = (0..sealed.width)
+        .flat_map(|x| (0..sealed.height).map(move |y| (x, y)))
+        .filter(|&(x, y)| {
+            const TRACE_SLACK: f32 = 0.5;
+            let [cx, cy, _] = sealed.hex(x, y).expect("гекс на карте").center;
+            cx >= low[0] - TRACE_SLACK
+                && cx <= high[0] + TRACE_SLACK
+                && cy >= low[1] - TRACE_SLACK
+                && cy <= high[1] + TRACE_SLACK
+        })
+        .collect();
+    assert!(
+        traced.contains(&(4, 26)),
+        "след AABB решётки накрывает её клетку (4,26): {traced:?}"
+    );
+    write_edges(sealed.door_edges_mut(), &traced, true);
+    let wave = PassField::compute(&sealed, start, |_| None)
+        .reachable(u32::MAX)
+        .any(|hex| hex == exit);
+    assert!(
+        wave,
+        "после destruct(depot01a) волна от 377 достигает 1477 — Томас выходит"
+    );
+    let _ = (reachable, MOVE_BLOCK_THRESHOLD, TEAM_PLAYER_SQUAD);
+}

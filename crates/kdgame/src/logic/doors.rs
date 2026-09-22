@@ -65,6 +65,21 @@
 //! [`super::grid::HexProperty::maneuver_dynamic_maneuverability`] — is zero in every property
 //! block of all 31 shipped grids (`tests/logic_grid.rs`). **Proved by data:** the second registry
 //! is empty on shipped content, so driving only the first is exact rather than simplified.
+//!
+//! ⭐ **Волна 4, вердикт по `sub_532750` и расширенный допуск.** Порог допуска перечитан по
+//! кэшу декомпиляции (`~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`, SHA-256 копии
+//! в /tmp совпадает с шипнутым exe): `+16` и `+32` записи свойств — ЭТО И ЕСТЬ две
+//! `DynamicManeurability` (читаются `istream >>`, пишутся байтом `v != 0` на `0x533F..`;
+//! никакого «резолва имени» или указателя там нет, имя — строка на `+20`), условие
+//! реестра A — `byte(+16) != 0 && byte(+32) == 0`, реестра B — `!= 0 && != 0`, реестра C
+//! (`+17`, `DynHeight`) — ключ `HeightObjName` на `+36`. НЕфлагированные блоки с непустым
+//! `ManObjName` (`GarbageSack01`, `CartonBox_08`-след, `TechBox_04`/`WoodBox_07` Freezone)
+//! оригинал НЕ admittит никуда — и файл оставляет их проходимыми: «сквозь помойные баки»,
+//! «Лорис сквозь коробки», коробочный штабель у каморки. Это дыра ДАННЫХ, а не движка,
+//! поэтому сцена строит реестр РАСШИРЕННЫМ допуском [`DoorCells::from_grid_admitting`]
+//! (имя в расстановках + не лифт + след ≤ [`WIDENED_MAX_CELLS`]), а [`Self::from_grid`]
+//! остаётся точной копией правила оригинала для корпусных гейтов. Расхождение —
+//! `oracle/KNOWN_DIVERGENCES.md`, раздел волны 4.
 
 use super::grid::{Grid, EDGES};
 use super::hex;
@@ -83,6 +98,14 @@ pub const SHUT_COST: i32 = 100;
 /// `0.20000000298`. Полный дедлайн = `t + max(длительность_детали × |Δфазы|) + 0.2`
 /// (`docs/audit/recon-door-animation.md` §2.1).
 pub const MOVE_TAIL_SECONDS: f32 = 0.2;
+
+/// Волна 4: потолок «следа имени» расширенного допуска
+/// ([`DoorCells::from_grid_admitting`]) — сколько нефлагированных гексов одного
+/// `ManObjName` на одной карте ещё считается мебелью. Измерено по корпусу: реальная
+/// мебель укладывается в 16 (`WoodBox_04` Freezone — 9, `TechBox_02` — 16, `cartonbox_08`
+/// h_house — 2, `GarbageSack01` — 1), а каждая «кисть»/мусорный дефолт-блок уходит далеко
+/// за неё (`lampstolb27` 72, `weaponbox_01` 380, `boardglass_19` 1460, `msglass_8` 4051).
+pub const WIDENED_MAX_CELLS: usize = 16;
 
 /// The unresolved parts of the door mechanism, spelled out so a reader of this module does not
 /// have to infer them from what is missing. Referenced by the module doc.
@@ -158,6 +181,11 @@ pub struct DoorCells {
 }
 
 impl DoorCells {
+    /// ⚠️ Волна 4: СУЖЕННЫЙ (оригинальный) допуск — только флаг
+    /// `height_dynamic_maneuverability != 0 && maneuver_dynamic_maneuverability == 0`
+    /// ([`sub_532750`], вердикт волны 4 см. в doc-комментарии типа). Оригинал admittит
+    /// ровно эти блоки; расширенное правило, которым живёт сцена —
+    /// [`Self::from_grid_admitting`].
     #[must_use]
     pub fn from_grid(grid: &Grid) -> Self {
         let mut cells: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
@@ -172,6 +200,100 @@ impl DoorCells {
                     })
                     .map(|property| property.maneuver_object_name.as_str())
                     .filter(|name| !name.is_empty())
+                else {
+                    continue;
+                };
+                cells.entry(name.to_owned()).or_default().push((x, y));
+            }
+        }
+        DoorCells { cells }
+    }
+
+    /// Волна 4: расширенный допуск — НЕфлагированный блок с непустым `ManObjName`
+    /// присоединяется к реестру своего имени при ДВУХ условиях:
+    ///
+    /// 1. **блок не лифтовый** (`DynHeight:0` и пустой `HeightObjName`) — лифты остаются
+    ///    в реестре C загрузчика;
+    /// 2. **след имени на этой карте не больше [`WIDENED_MAX_CELLS`] гексов** — мебель
+    ///    покрывает горстку клеток, а каждая «кисть» редактора (мусорный дефолт-блок
+    ///    `h_house` `ManObjName:MSGlass_8` на 4051 гекс, из которых 1855 — обычный
+    ///    проходимый пол; `club_out` `boardglass_19` на 1460; `lampstolb27` Freezone
+    ///    на 72) уходит целиком.
+    ///
+    /// 3. **у блока пустой `RegionName`** — клетки зон спавна (`player`, `tomas`, …) живут
+    ///    ровно как у оригинала: запечатка мебели в зоне спавна двигает рассадку тел
+    ///    (h_house: контейнер у зоны `player` — тело №1 переезжало в чужую зону), а
+    ///    расстановка — золотые числа оригинала.
+    ///
+    /// ⚠️ Изначально между (1) и (2) стоял ещё фильтр «имя стоит в расстановках карты»
+    /// (буквальное прочтение брифа) — СНЯТ по замеру: приёмочные объекты самой волны
+    /// `GarbageSack01` (h_house) и `WoodBox_07` (Freezone) в `.mllev` НЕ размещены вовсе
+    /// (имя только в `.grid`), фильтр оставлял ровно те дыры, ради которых всё
+    /// затевалось; а «кисти» отсекает потолок (2) — `msglass_8` не проходит его ни в
+    /// каком виде.
+    ///
+    /// Зачем: у оригинала НЕфлагированные блоки не admittятся ни в один реестр, и файл
+    /// оставляет их проходимыми — «сквозь помойные баки», «Лорис сквозь коробки»,
+    /// каморка за коробочным штабелем (`TechBox_04`/`WoodBox_07` Freezone). Данные —
+    /// дыра поставки, а не поведение движка; порт затыкает её на загрузке
+    /// ([`Doors::seal_all`] печатает всех вошедших) и снимает запечатку на
+    /// использование/разрушение (тот же [`Doors::force_open`]/[`Doors::toggle`]).
+    /// Расхождение с оригиналом записано в `oracle/KNOWN_DIVERGENCES.md`.
+    #[must_use]
+    pub fn from_grid_admitting(grid: &Grid) -> Self {
+        let mut cells: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
+        // Счётчик «следа имени»: только нефлагированные блоки (флагированные и так в
+        // реестре, их след считается исходным допуском, а не этим).
+        let mut unflagged_per_name: BTreeMap<&str, usize> = BTreeMap::new();
+        for y in 0..grid.height {
+            for x in 0..grid.width {
+                let Some(property) = grid.hex(x, y).and_then(|hex| grid.property_of(hex)) else {
+                    continue;
+                };
+                let name = property.maneuver_object_name.as_str();
+                if name.is_empty()
+                    || property.dynamic_height
+                    || !property.height_object_name.is_empty()
+                    || !property.region_name.is_empty()
+                {
+                    continue;
+                }
+                if property.height_dynamic_maneuverability == 0 {
+                    *unflagged_per_name.entry(name).or_default() += 1;
+                }
+            }
+        }
+        for y in 0..grid.height {
+            for x in 0..grid.width {
+                let Some(name) = grid
+                    .hex(x, y)
+                    .and_then(|hex| grid.property_of(hex))
+                    .filter(|property| {
+                        property.height_dynamic_maneuverability != 0
+                            && property.maneuver_dynamic_maneuverability == 0
+                    })
+                    .map(|property| property.maneuver_object_name.as_str())
+                    .filter(|name| !name.is_empty())
+                    .or_else(|| {
+                        // Расширенная рука: см. doc комментария. Флагированная рука выше
+                        // повторяет [`Self::from_grid`] дословно.
+                        grid.hex(x, y)
+                            .and_then(|hex| grid.property_of(hex))
+                            .filter(|property| {
+                                property.height_dynamic_maneuverability == 0
+                                    && property.maneuver_dynamic_maneuverability == 0
+                                    && !property.dynamic_height
+                                    && property.height_object_name.is_empty()
+                                    && property.region_name.is_empty()
+                            })
+                            .map(|property| property.maneuver_object_name.as_str())
+                            .filter(|name| {
+                                !name.is_empty()
+                                    && unflagged_per_name
+                                        .get(*name)
+                                        .is_some_and(|&count| count <= WIDENED_MAX_CELLS)
+                            })
+                    })
                 else {
                     continue;
                 };
@@ -493,6 +615,20 @@ impl Doors {
     #[must_use]
     pub fn from_grid(grid: &Grid) -> Self {
         let cells = DoorCells::from_grid(grid);
+        Doors::with_cells(cells)
+    }
+
+    /// Волна 4: сцена строит двери РАСШИРЕННЫМ допуском
+    /// ([`DoorCells::from_grid_admitting`]) — нефлагированные следы мебели входят в
+    /// реестр, запечатываются [`Self::seal_all`] и освобождаются
+    /// использованием/разрушением.
+    #[must_use]
+    pub fn from_grid_admitting(grid: &Grid) -> Self {
+        let cells = DoorCells::from_grid_admitting(grid);
+        Doors::with_cells(cells)
+    }
+
+    fn with_cells(cells: DoorCells) -> Self {
         let doors = cells
             .names()
             .map(|name| {
