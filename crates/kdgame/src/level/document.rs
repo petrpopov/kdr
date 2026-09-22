@@ -16,8 +16,13 @@ use storage::{Repository, StorageError};
 use vis::algebra::Matrix3;
 use vis_mesh::mesh::{Mesh, MASCE_TAG};
 
-const ARCHIVE_MAJOR: u32 = 1;
-const ARCHIVE_MINOR: u32 = 0;
+/// Волна 2 (сток ВЗ): обе версии внешнего архива, которые несёт стоковая поставка.
+/// 1.0 — пять карт КДР-эры (`c_road44`, `pd_5floor*`); 1.1 — двенадцать карт ВЗ:ПИ
+/// (`academy`, `metro`, …). Разбор probe'а `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`:
+/// фрейминг (имя-CStr, kind, payload, count — рекурсивно) у обеих версий ИДЕНТИЧЕН
+/// (оба представителя проходятся ровно до EOF), внутренний формат `general/basis`
+/// тоже; единственное ФОРМАТНОЕ различие — 1.1 не пишет `root/transient` вовсе.
+const ARCHIVE_VERSIONS: [(u32, u32); 2] = [(1, 0), (1, 1)];
 const MAX_DEPTH: usize = 256;
 /// Corpus maximum is 788 archive nodes/map; 8192 leaves more than tenfold headroom.
 const MAX_ENTRIES: usize = 8_192;
@@ -1141,7 +1146,7 @@ impl<'a> Parser<'a> {
     fn parse(mut self) -> Result<LevelDocument, LevelError> {
         let major = self.cursor.read_u32("root")?;
         let minor = self.cursor.read_u32("root")?;
-        if (major, minor) != (ARCHIVE_MAJOR, ARCHIVE_MINOR) {
+        if !ARCHIVE_VERSIONS.contains(&(major, minor)) {
             return Err(self.cursor.error(
                 "root",
                 0,
@@ -1149,6 +1154,11 @@ impl<'a> Parser<'a> {
             ));
         }
         self.version = (major, minor);
+        // Форматное различие 1.0/1.1 (см. ARCHIVE_VERSIONS): `root/transient` — секция
+        // формата 1.0, у 1.1 её нет вовсе, статическая геометрия целиком в `general/basis`.
+        // Требование остаётся только у той версии, которой секция положена по формату;
+        // появись она у 1.1 — читается как раньше, запрета встречного нет.
+        let transient_expected = (major, minor) == (1, 0);
         let count_offset = self.cursor.pos;
         let root_count = self.cursor.read_u32("root")?;
         if root_count != 1 {
@@ -1190,7 +1200,7 @@ impl<'a> Parser<'a> {
                 },
             ));
         }
-        if !self.saw_transient {
+        if transient_expected && !self.saw_transient {
             return Err(self.cursor.error(
                 "root",
                 self.cursor.pos,
@@ -1199,7 +1209,7 @@ impl<'a> Parser<'a> {
                 },
             ));
         }
-        if !self.saw_transient_floors || self.static_meshes.is_empty() {
+        if transient_expected && (!self.saw_transient_floors || self.static_meshes.is_empty()) {
             return Err(self.cursor.error(
                 "root/transient",
                 self.cursor.pos,
@@ -1822,9 +1832,14 @@ impl<'a> Parser<'a> {
         count: u32,
         count_offset: usize,
     ) -> Result<(), LevelError> {
+        // Канон у обеих версий разный там, где формат различается (probe
+        // `2026-09-22-mllev-10-vs-11.py`): корень 1.0 = [general, transient] (5/5 карт),
+        // 1.1 = [general] (12/12). Дети `general` у карт ВЗ варьируют 4..7
+        // (hide_fact/hover/plaza несут Global Conditions/grass_seeds/path), поэтому канон «6»
+        // уместен только для КДР-формата 1.0.
         let expected = match path {
-            "root" => Some(2),
-            "root/general" => Some(6),
+            "root" => Some(if self.version == (1, 0) { 2 } else { 1 }),
+            "root/general" => (self.version == (1, 0)).then_some(6),
             "root/general/shared" => Some(1),
             _ if is_floor_container(path) || is_floor_basis_container(path) => Some(1),
             _ => None,

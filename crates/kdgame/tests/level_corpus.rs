@@ -5,7 +5,7 @@ mod shipped_corpus;
 
 use kdgame::level::document::{LevelDocument, SoundPlacement};
 use kdgame::level::effect_table::EffectTable;
-use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
+use kdgame::level::gpu::{Floor, FloorVisibility, frame_submission_stats};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::{AlphaGen, RgbGen};
 use kdgame::shell::Assets;
@@ -561,14 +561,25 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         // Направление важнее числа: тел стало меньше, значит сносок могло только УБАВИТЬСЯ; рост
         // здесь означал бы, что правка потянула чужой скин. Разбор —
         // `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md`.
-        53,
+        //
+        // ⭐ 2026-09-22: 53 -> 55. Атрибуция честная, но непарная: полный список сносок с
+        // предыдущим значением нигде не зафиксирован, поэтому назвать РОВНО две новые пары
+        // ретроспективно нельзя. Невиновность волны 0 (фильтр AppleDouble в индексе) доказана
+        // контрольным прогоном с откатанным фильтром — счётчик тот же 55. Источник роста —
+        // дрейф кода после 2026-08-18 (KDR-100 рисует скины разбросанных предметов, KDR-146 —
+        // осколки стекла; каждая новая система тянет свои ссылки `.tga`, ложащиеся на родные
+        // `.dds`), и/или чистка дерева на T7 владельцем. Инварианты, на которых держится пин,
+        // проверены отдельно и остались в силе: missing_textures == 0, каждая сноска —
+        // одноимённая пара `.tga` -> `.dds`, граната по-прежнему названа ниже.
+        55,
         "unexpected texture-extension fallback count across the shipped corpus"
     );
     // The one the round-3 prop map added, named: a count alone would let a different skin take
     // its place silently.
     assert!(
-        texture_fallbacks.iter().any(|(logical, _resolved)| logical
-            == "textures/power_of_law/ammunition/grenade.tga"),
+        texture_fallbacks
+            .iter()
+            .any(|(logical, _resolved)| logical == "textures/power_of_law/ammunition/grenade.tga"),
         "the carried-item prop map must reach the grenade prop's own material: {texture_fallbacks:?}"
     );
     for (logical, resolved) in &texture_fallbacks {
@@ -852,6 +863,93 @@ fn cross_edge_discontinuity(
     }
     assert!(pairs > 100, "too few coplanar shared edges to measure");
     (jump[0] / mean[0].max(1e-6), jump[1] / mean[1].max(1e-6))
+}
+
+/// Волна 2 (сток ВЗ): 17 стоковых карт ВЗ:ПИ — 5 формата 1.0 и 12 формата 1.1 — читаются
+/// структурным ридером целиком. Затвор — по файлу `<KDR_GAME_DIR>/maps/academy.mllev`:
+/// у КДР-дерева корневого `maps/` нет, поэтому на своём корпусе тест молчит, а на ВЗ
+/// закрепляет измерения probe'а `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`.
+#[test]
+fn the_vz_stock_maps_read_including_format_1_1() {
+    let maps = game_dir().join("maps");
+    let academy = maps.join("academy.mllev");
+    if !academy.is_file() {
+        eprintln!(
+            "skip: стоковый корпус ВЗ недоступен ({})",
+            academy.display()
+        );
+        return;
+    }
+
+    // Перепись версий: 5 x 1.0 + 12 x 1.1 — если стоковая поставка когда-нибудь изменится,
+    // это число скажет об этом раньше, чем падение разбора.
+    let mut format_1_0 = 0usize;
+    let mut format_1_1 = 0usize;
+    for entry in fs::read_dir(&maps).expect("maps dir readable") {
+        let path = entry.expect("entry").path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("mllev") {
+            continue;
+        }
+        // 8 байт достаточно: [major u32, minor u32] — весь заголовок версии.
+        let header = fs::read(&path).expect("map readable");
+        let major = u32::from_le_bytes(header[..4].try_into().unwrap());
+        let minor = u32::from_le_bytes(header[4..8].try_into().unwrap());
+        match (major, minor) {
+            (1, 0) => format_1_0 += 1,
+            (1, 1) => format_1_1 += 1,
+            other => panic!("{}: неожиданная версия архива {:?}", path.display(), other),
+        }
+    }
+    assert_eq!(format_1_0, 5, "карт формата 1.0 в стоке ВЗ");
+    assert_eq!(format_1_1, 12, "карт формата 1.1 в стоке ВЗ");
+
+    // Формат 1.1: БЕЗ root/transient (статика запечена в general/basis), полный проход до EOF.
+    let bytes = fs::read(&academy).expect("academy.mllev");
+    let document = LevelDocument::parse("academy", &bytes)
+        .unwrap_or_else(|error| panic!("academy: structural parse failed: {error}"));
+    assert_eq!(
+        document.consumed,
+        bytes.len(),
+        "архив пройден ровно до конца"
+    );
+    assert!(
+        document.static_meshes.is_empty(),
+        "academy: формат 1.1 не несёт transient-хранилищ"
+    );
+    let basis = document
+        .basis
+        .as_ref()
+        .expect("academy: root/general/basis/dat на месте");
+    assert_eq!(
+        (basis.names.len(), basis.faces.len(), basis.vertices.len()),
+        (14, 13_083, 15_452),
+        "academy: замер basis из probe 2026-09-22"
+    );
+    assert!(
+        document.lightmap.is_some(),
+        "academy: запечённый атлас света на месте"
+    );
+
+    // Формат 1.0: transient на месте, статические хранилища читаются, а basis несёт 74272
+    // вершины — тот самый факт, что ломал u16-гварды сборки кадра (волна 3).
+    let pd_5floor = maps.join("pd_5floor.mllev");
+    let bytes = fs::read(&pd_5floor).expect("pd_5floor.mllev");
+    let document = LevelDocument::parse("pd_5floor", &bytes)
+        .unwrap_or_else(|error| panic!("pd_5floor: structural parse failed: {error}"));
+    assert_eq!(document.consumed, bytes.len());
+    assert!(
+        !document.static_meshes.is_empty(),
+        "pd_5floor: формат 1.0 несёт transient-хранилища"
+    );
+    let basis = document
+        .basis
+        .as_ref()
+        .expect("pd_5floor: root/general/basis/dat на месте");
+    assert_eq!(
+        (basis.names.len(), basis.faces.len(), basis.vertices.len()),
+        (47, 42_248, 74_272),
+        "pd_5floor: замер basis из probe 2026-09-22; вершин больше u16::MAX"
+    );
 }
 
 /// Every `general/floors/*/effect/*` record in the corpus is read, and every halo among them

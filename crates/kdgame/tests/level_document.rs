@@ -428,6 +428,75 @@ fn rejects_wrong_archive_version_with_context() {
     ));
 }
 
+/// То же, что `fixture_with_basis`, но корень несёт ТОЛЬКО `general` и заголовок версии
+/// подставляется. Это форма всех 12 стоковых карт ВЗ:ПИ 1.1: у каждой корень = `[general]`
+/// без `root/transient` (probe `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`:
+/// 12/12 карт 1.1 без transient против 5/5 карт 1.0 с ним; статика запечена в
+/// `general/basis`).
+fn fixture_basis_without_transient(major: u32, minor: u32, payload: Vec<u8>) -> Vec<u8> {
+    let shared = entry(
+        "shared",
+        1,
+        vec![],
+        vec![entry(
+            "mesh",
+            1,
+            vec![],
+            vec![entry("0", 0, repository(), vec![])],
+        )],
+    );
+    let general = entry(
+        "general",
+        1,
+        vec![],
+        vec![
+            shared,
+            entry("floors", 1, vec![], vec![]),
+            entry("basis", 1, vec![], vec![entry("dat", 0, payload, vec![])]),
+            entry("lightmap", 1, vec![], vec![]),
+        ],
+    );
+    let root = entry("root", 1, vec![], vec![general]);
+    let mut writer = ObinStream::new();
+    writer.write_u32(major);
+    writer.write_u32(minor);
+    writer.write_u32(1);
+    write_entry(&mut writer, &root);
+    writer.into_bytes()
+}
+
+/// Волна 2 (сток ВЗ): формат 1.1 обязан читаться — framing идентичен 1.0, отличается
+/// только отсутствием `root/transient`, и потому требование этой секции версионное.
+#[test]
+fn accepts_the_vz_format_1_1_without_root_transient() {
+    let bytes = fixture_basis_without_transient(1, 1, basis_triangle().build());
+    let doc = LevelDocument::parse("fixture", &bytes).expect("1.1 document parses");
+    assert_eq!(doc.consumed, bytes.len());
+    assert!(
+        doc.static_meshes.is_empty(),
+        "1.1 не несёт transient-хранилищ статической геометрии"
+    );
+    let basis = doc.basis.expect("general/basis/dat декодирован");
+    assert_eq!(basis.vertices.len(), 3);
+}
+
+/// Строгость для 1.0 не ослабляется: канон корня формата 1.0 требует `[general, transient]`
+/// (5 из 5 стоковых карт), поэтому те же байты без transient 1.0 структурированно отвергает.
+#[test]
+fn version_1_0_still_requires_root_transient() {
+    let bytes = fixture_basis_without_transient(1, 0, basis_triangle().build());
+    let error = LevelDocument::parse("fixture", &bytes).expect_err("1.0 needs transient");
+    // Отказ приходит на корне: сначала канон числа детей (2), у настоящих карт с вырезанным
+    // transient дальше словила бы BadName/BadPath. Важен структурированный отказ с секцией root.
+    assert_eq!(error.section, "root");
+    assert!(matches!(
+        error.kind,
+        LevelErrorKind::BadCount { .. }
+            | LevelErrorKind::BadName { .. }
+            | LevelErrorKind::BadPath { .. }
+    ));
+}
+
 #[test]
 fn rejects_wrong_canonical_name_count_and_mesh_child_contracts() {
     for (needle, expected) in [
