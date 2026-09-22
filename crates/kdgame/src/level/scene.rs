@@ -132,11 +132,6 @@ pub enum GameLoadError {
     },
     Prepare(GpuError),
     Trace(LevelTraceError),
-    /// A `general/basis` section with more vertices than a `u16` index can address. No shipped map
-    /// comes close (33500 is the corpus maximum), so this guards modded data rather than truncating.
-    BasisTooManyVertices {
-        vertices: usize,
-    },
     /// ⭐ KDR-147 P9 волна 2: куски сейва не сошлись со свежесобранным реестром кампании
     /// (поиндексные длины, [`crate::logic::pol::saves::PolSaveError`]) — ≙ класс
     /// `Wrong save version`: сейв от другой кампании молча смешивать нельзя (проект §3.5).
@@ -153,11 +148,6 @@ impl fmt::Display for GameLoadError {
             }
             Self::Prepare(error) => write!(formatter, "level render preparation failed: {error}"),
             Self::Trace(error) => write!(formatter, "level trace construction failed: {error}"),
-            Self::BasisTooManyVertices { vertices } => write!(
-                formatter,
-                "general/basis has {vertices} vertices, beyond the {} a u16 index can address",
-                u16::MAX
-            ),
             Self::Save(error) => write!(formatter, "save does not match the campaign: {error}"),
         }
     }
@@ -171,7 +161,6 @@ impl std::error::Error for GameLoadError {
             Self::Shader { source, .. } => Some(source),
             Self::Prepare(error) => Some(error),
             Self::Trace(error) => Some(error),
-            Self::BasisTooManyVertices { .. } => None,
             Self::Save(error) => Some(error),
         }
     }
@@ -26647,7 +26636,7 @@ impl GameScene {
                 continue;
             };
             let model = glam::Mat4::from_cols_array(&draw.model);
-            let vertex = |index: u16| {
+            let vertex = |index: u32| {
                 let vertex = &draw.vertices[index as usize];
                 (
                     model
@@ -27031,7 +27020,7 @@ impl GameScene {
                     continue;
                 }
                 let model = glam::Mat4::from_cols_array(&draw.model);
-                let position = |index: u16| {
+                let position = |index: u32| {
                     model
                         .transform_point3(glam::Vec3::from(draw.vertices[index as usize].position))
                         .to_array()
@@ -36734,18 +36723,18 @@ fn project_placed_objects(
 /// per draw, and splitting by floor is what lets [`FloorVisibility`] hide the upper floor without
 /// hiding materials the ground floor also uses. A material used on both floors becomes two draws
 /// instead of one -- see the corpus measurement in `level_corpus.rs` for how often that happens.
-/// Indices are remapped per group, which also keeps each group's vertex count inside `u16`: the
-/// largest shipped map has 33500 basis vertices in total.
+/// Indices are remapped per group.
+///
+/// Волна 3 (сток ВЗ): индексы кусков — u32. Старый гвард «уровень целиком ≤ 65535 вершин,
+/// значит каждая группа влезает в u16» опровергнут стоковой поставкой ВЗ:ПИ: pd_5floor несёт
+/// 74272 вершины basis (probe `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`), и u16-гвард
+/// отвергал карту целиком. Выбор сделан в пользу u32-индексов буфера (`IndexFormat::Uint32`)
+/// — это НЕ-faithful по разбиению draw (оригинал держит пер-дро vertex-base в общей таблице,
+/// порт ремапит индексы по группам), но наблюдаемо эквивалентно; faithful пер-дро vertex-base —
+/// отдельная веха (см. KNOWN_DIVERGENCES).
 fn project_basis_geometry(
     basis: &BasisGeometry,
 ) -> Result<Vec<(RenderPiece, Floor)>, GameLoadError> {
-    // Every draw carries u16 indices, so a group's remapped vertex table must fit in u16. Checking
-    // the level total once makes that true for every group. The largest shipped map has 33500.
-    if basis.vertices.len() > usize::from(u16::MAX) {
-        return Err(GameLoadError::BasisTooManyVertices {
-            vertices: basis.vertices.len(),
-        });
-    }
 
     let mut faces_by_key: BTreeMap<(u32, Floor), Vec<&BasisFace>> = BTreeMap::new();
     for face in &basis.faces {
@@ -36756,20 +36745,21 @@ fn project_basis_geometry(
     }
 
     // One scratch row reused across groups, reset through `touched` so the cost stays proportional
-    // to the group rather than to the level's whole vertex table.
-    let mut local_of_global = vec![u16::MAX; basis.vertices.len()];
+    // to the group rather than to the level's whole vertex table. Волна 3: сентинел и локальные
+    // индексы u32 — группа может нести больше 65536 вершин (pd_5floor: 74272 в сумме).
+    let mut local_of_global = vec![u32::MAX; basis.vertices.len()];
     let mut touched: Vec<u32> = Vec::new();
     let mut pieces = Vec::with_capacity(faces_by_key.len());
 
     for ((material, floor), faces) in faces_by_key {
-        let mut indices: Vec<u16> = Vec::with_capacity(faces.len() * 3);
+        let mut indices: Vec<u32> = Vec::with_capacity(faces.len() * 3);
         let mut global_of_local: Vec<u32> = Vec::new();
         for face in faces {
             for global in face.indices {
                 let slot = global as usize;
                 let mut local = local_of_global[slot];
-                if local == u16::MAX {
-                    local = global_of_local.len() as u16;
+                if local == u32::MAX {
+                    local = global_of_local.len() as u32;
                     local_of_global[slot] = local;
                     global_of_local.push(global);
                     touched.push(global);
@@ -36778,7 +36768,7 @@ fn project_basis_geometry(
             }
         }
         for global in touched.drain(..) {
-            local_of_global[global as usize] = u16::MAX;
+            local_of_global[global as usize] = u32::MAX;
         }
 
         let mut positions = Vec::with_capacity(global_of_local.len());
@@ -44667,6 +44657,7 @@ fn clear_error_frame(frame: &mut GpuFrame<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::basis::BasisVertex;
     use crate::level::document::{EffectPlacement, ObjectPlacement};
     use crate::level::gpu::StageSource;
     use crate::level::shader::{BlendFactor, BlendMode};
@@ -44681,6 +44672,46 @@ mod tests {
     use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
     use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
     use vis_mesh::RenderPiece;
+
+    /// Волна 3 (сток ВЗ): basis больше `u16::MAX` вершин проектируется. Стоковая pd_5floor
+    /// несёт 74272 вершины (probe `2026-09-22-mllev-10-vs-11.py`), прежний u16-гвард
+    /// (`BasisTooManyVertices`) отвергал карту ЦЕЛИКОМ; теперь индексы кусков — u32,
+    /// и таблица из 70000 вершин с гранью, ссылающейся за 65535, читается как раньше.
+    #[test]
+    fn basis_projection_accepts_more_vertices_than_u16_addresses() {
+        let vertex_count = 70_000usize;
+        let vertex = BasisVertex {
+            position: [1.0, 2.0, 3.0],
+            normal: [0.0, 0.0, 1.0],
+            color: 0,
+            uv: [0.0, 0.0],
+            lightmap_uv: [0.0, 0.0],
+        };
+        let basis = BasisGeometry {
+            version: (0, 0),
+            names: vec!["some_material".into()],
+            // Грань ссылается на ПОСЛЕДНЮЮ вершину — индекс 69999 не адресуется u16,
+            // так что тривиальный треугольник из первых трёх вершин гвард бы не поймал.
+            faces: vec![BasisFace {
+                indices: [0, 1, (vertex_count - 1) as u32],
+                flags: 1,
+                material: 0,
+            }],
+            vertices: vec![vertex; vertex_count],
+            bounds_min: [0.0; 3],
+            bounds_max: [1.0; 3],
+            trailer_bytes: 0,
+            sanitized_uvs: 0,
+            sanitized_lightmap_uvs: 0,
+        };
+
+        let pieces = project_basis_geometry(&basis).expect("70k-вершинный basis проектируется");
+        assert_eq!(pieces.len(), 1, "одна грань — один (материал, этаж)-кусок");
+        let (piece, floor) = &pieces[0];
+        assert!(matches!(floor, Floor::Numbered(1)));
+        assert_eq!(piece.positions.len(), 3, "локальный ремап по группе");
+        assert_eq!(piece.indices, vec![0, 1, 2], "индексы u32 после ремапа");
+    }
 
     /// ⭐ KDR-121, приёмка владельца: «нельзя заменить одно оружие на другое кликом».
     /// Клик новым оружием по занятым рукам обязан СВАПИТЬ их (`sub_5B1CF0`): у спавна руки

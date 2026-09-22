@@ -321,8 +321,10 @@ pub struct SelectedBody {
     pub weapon_icon: Option<String>,
     /// What `ammo_desc` says. Only the weapon arm of `WeaponSelector` has a cartridge to name.
     pub ammo_text: String,
-    /// The price of one shot in each mode, `[aimed, snap, auto]` — `None` where the weapon has no
-    /// such mode ([`crate::logic::shot::mp_cost`] answers `None` for a burst a weapon cannot fire).
+    /// The price of one shot in each mode, `[aimed, snap, auto]` — `None` only in the burst slot of
+    /// a weapon the autoshot BUTTON refuses (`qty_in_auto_shot <= 1`, ≙
+    /// [`crate::logic::shot::burst_available`]): the price itself answers for any weapon
+    /// ([`crate::logic::shot::mp_cost`]), the gate lives on the button.
     pub shot_costs: [Option<i32>; 3],
     /// Whether the ACTIVE item is a weapon — `WeaponSelector`'s `class == 1` arm (`sub_56F860`),
     /// the only one of the four that touches the three fire-mode buttons.

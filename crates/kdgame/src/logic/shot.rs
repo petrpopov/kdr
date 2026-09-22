@@ -201,8 +201,7 @@ pub fn muzzle_world(body_world: Mat4, weapon_bone_local: Mat4, barrel_local: Vec
     body_world.transform_point3(weapon_bone_local.transform_point3(barrel_local))
 }
 
-/// What one shot costs in movement points, or `None` when the weapon cannot fire in that mode at
-/// all.
+/// What one shot costs in movement points.
 ///
 /// # `mp_to_shot` is the AIMED price, not a per-mode one
 ///
@@ -217,38 +216,43 @@ pub fn muzzle_world(body_world: Mat4, weapon_bone_local: Mat4, barrel_local: Vec
 /// [`AUTOSHOT_MP_FACTOR`]. A 90-point rifle is 90 aimed, 36 snapped, 60 on burst -- and a snap shot
 /// at 36 is on the order of one ordinary turn, which is what a tactical game would want.
 ///
-/// # Evidence, and its ONE weak spot
+/// # The price answers for ANY weapon in ANY mode
 ///
-/// The field is `WeaponInfo+0x90`, a plain `int`: `sub_5401D0` reads it with the integer
+/// ⭐ **У функции цены НЕТ отказа «режим недоступен».** `sub_537EF0` (`0x537EF0`-`0x537F34`,
+/// прочитан целиком) делит `mp_to_shot` на `autoshot_mps_factor` для режима `2` БЕЗ всякой
+/// проверки `qty_in_auto_shot` — цена очереди честно называется и однозарядному стволу
+/// (пуль за спуск при этом всё равно `min(qty_in_auto_shot, loaded)` = 1, [`rounds_per_pull`]).
+/// Прежний `None` для `qty_in_auto_shot <= 1` был портовым домыслом с подсказки: у тултипа
+/// `sub_53AFE0` для такого ствола в третьей цене стоит литерал `"-"`, и порт прочёл это
+/// как «режима нет». Это было неверно — доступность очереди живет ОТДЕЛЬНО, на КНОПКЕ
+/// ([`burst_available`], `sub_573180` → `sub_53BBB0`), и живой баг «взял винтовку — shot
+/// rejected: ModeUnavailable» сидел именно в этом `None`.
+///
+/// The field itself is `WeaponInfo+0x90`, a plain `int`: `sub_5401D0` reads it with the integer
 /// `operator>>` thunk at `0x68195C` into `[ebx+0x90]`, with no scaling anywhere in the parser.
 /// (Hex-Rays drops the destination operand for this column, as it does for six of its neighbours --
 /// the sixth time this binary's pseudocode has lost information this port needed.)
 ///
-/// **The divisors are proven from the weapon TOOLTIP, `sub_53AFE0`, not from the deduction site.**
-/// That function prints three numbers separated by `"/"`: `mp_to_shot`, then
-/// `(int)((float)mp_to_shot / snapshot_mps_factor)`, then -- only when `qty_in_auto_shot > 1` --
-/// `(int)((float)mp_to_shot / autoshot_mps_factor)`, and a literal `"-"` otherwise. Recon did NOT
-/// find the code that actually debits the pool when the shot is taken (the shooting-side analogue
-/// of movement's `sub_5BBA40`), so this reproduces the number the original SHOWS the player. That
-/// is a strong source -- a tooltip that lied about its own cost would be a shipped bug -- but it is
-/// one step removed from the debit, and a session that finds the debit should check it against this.
-///
-/// # No autoshot without a burst
-///
-/// The tooltip's `"-"` branch is a real rule, not a display quirk: a weapon whose `qty_in_auto_shot`
-/// is `1` or less has no burst mode, and this returns `None` for it. Measured: 21 of the 49 shipped
-/// weapons are in that group.
-///
 /// Truncation is toward zero (`cvttss2si`), matching [`super::accuracy::percent_as_int`].
 #[must_use]
-pub fn mp_cost(weapon: &WeaponInfo, mode: FireMode) -> Option<i32> {
+pub fn mp_cost(weapon: &WeaponInfo, mode: FireMode) -> i32 {
     let aimed = weapon.mp_to_shot;
     match mode {
-        FireMode::Aimed => Some(aimed),
-        FireMode::Snapshot => Some((aimed as f32 / SNAPSHOT_MP_FACTOR).trunc() as i32),
-        FireMode::Autoshot => (weapon.qty_in_auto_shot > 1)
-            .then(|| (aimed as f32 / AUTOSHOT_MP_FACTOR).trunc() as i32),
+        FireMode::Aimed => aimed,
+        FireMode::Snapshot => (aimed as f32 / SNAPSHOT_MP_FACTOR).trunc() as i32,
+        FireMode::Autoshot => (aimed as f32 / AUTOSHOT_MP_FACTOR).trunc() as i32,
     }
+}
+
+/// КНОПОЧНЫЙ гейт очереди, `sub_573180` → `sub_53BBB0`: может ли ствол быть ПОСТАВЛЕН в
+/// режим очереди — `qty_in_auto_shot > 1`. Это НЕ вопрос цены ([`mp_cost`] отвечает для
+/// любого ствола) и НЕ вопрос стрельбы (`rounds_per_pull` у однозарядного в очереди
+/// отправляет одну пулю): по разведке, единственное место, где `qty_in_auto_shot > 1`
+/// спрашивается, — кнопка Autoshot нижней панели; этим же числом тултип `sub_53AFE0`
+/// заменяет цену очереди литералом `"-"`.
+#[must_use]
+pub const fn burst_available(weapon: &WeaponInfo) -> bool {
+    weapon.qty_in_auto_shot > 1
 }
 
 /// How many rounds ONE trigger pull takes out of the loaded magazine -- `sub_537FF0`, and the
@@ -540,9 +544,9 @@ mod tests {
     #[test]
     fn aimed_fire_costs_the_column_and_the_other_modes_divide_it() {
         let rifle = weapon(90, 3);
-        assert_eq!(mp_cost(&rifle, FireMode::Aimed), Some(90));
-        assert_eq!(mp_cost(&rifle, FireMode::Snapshot), Some(36));
-        assert_eq!(mp_cost(&rifle, FireMode::Autoshot), Some(60));
+        assert_eq!(mp_cost(&rifle, FireMode::Aimed), 90);
+        assert_eq!(mp_cost(&rifle, FireMode::Snapshot), 36);
+        assert_eq!(mp_cost(&rifle, FireMode::Autoshot), 60);
     }
 
     /// A burst costs MORE than a snap shot -- the divisors are not ordered the way the mode names
@@ -551,32 +555,50 @@ mod tests {
     #[test]
     fn a_burst_costs_more_than_a_snap_shot() {
         let rifle = weapon(90, 3);
-        let snap = mp_cost(&rifle, FireMode::Snapshot).expect("snapshot always available");
-        let burst = mp_cost(&rifle, FireMode::Autoshot).expect("this weapon has a burst");
+        let snap = mp_cost(&rifle, FireMode::Snapshot);
+        let burst = mp_cost(&rifle, FireMode::Autoshot);
         assert!(
             burst > snap,
             "burst {burst} must cost more than snap {snap}"
         );
-        assert!(mp_cost(&rifle, FireMode::Aimed) > Some(burst));
+        assert!(mp_cost(&rifle, FireMode::Aimed) > burst);
     }
 
-    /// 21 of the 49 shipped weapons have `qty_in_auto_shot == 1` and simply have no burst -- the
-    /// tooltip's own `"-"` branch.
+    /// ⭐ Цена отвечает ЛЮБОМУ стволу и в очереди тоже — `sub_537EF0` не знает проверки
+    /// `qty_in_auto_shot`. Прежний `None` здесь закреплял живой баг «ModeUnavailable».
     #[test]
-    fn a_weapon_without_a_burst_has_no_autoshot_price() {
+    fn mp_cost_prices_autoshot_even_without_a_burst() {
         let pistol = weapon(20, 1);
-        assert_eq!(mp_cost(&pistol, FireMode::Autoshot), None);
+        assert_eq!(
+            mp_cost(&pistol, FireMode::Autoshot),
+            13,
+            "trunc(20 / 1.5) — та же цена, что у любого другого ствола"
+        );
         // The other two modes are unaffected.
-        assert_eq!(mp_cost(&pistol, FireMode::Aimed), Some(20));
-        assert_eq!(mp_cost(&pistol, FireMode::Snapshot), Some(8));
+        assert_eq!(mp_cost(&pistol, FireMode::Aimed), 20);
+        assert_eq!(mp_cost(&pistol, FireMode::Snapshot), 8);
+    }
+
+    /// Кнопочный гейт `sub_573180` → `sub_53BBB0` — ровно `qty_in_auto_shot > 1`.
+    /// 21 из 49 шипнутых стволов (те самые `qty_in_auto_shot <= 1`) им отсечены, и это
+    /// ЕДИНСТВЕННОЕ место отсечения: цена выше отвечает всем.
+    #[test]
+    fn burst_available_matches_sub_53bbb0() {
+        assert!(!burst_available(&weapon(20, 0)));
+        assert!(
+            !burst_available(&weapon(20, 1)),
+            "однозарядный — не очередь"
+        );
+        assert!(burst_available(&weapon(20, 2)));
+        assert!(burst_available(&weapon(90, 7)));
     }
 
     /// Truncation toward zero, not rounding: `10 / 2.5` is exact, `17 / 2.5 = 6.8` must floor to 6.
     #[test]
     fn the_divided_price_truncates_rather_than_rounding() {
-        assert_eq!(mp_cost(&weapon(10, 1), FireMode::Snapshot), Some(4));
-        assert_eq!(mp_cost(&weapon(17, 1), FireMode::Snapshot), Some(6));
-        assert_eq!(mp_cost(&weapon(112, 4), FireMode::Autoshot), Some(74));
+        assert_eq!(mp_cost(&weapon(10, 1), FireMode::Snapshot), 4);
+        assert_eq!(mp_cost(&weapon(17, 1), FireMode::Snapshot), 6);
+        assert_eq!(mp_cost(&weapon(112, 4), FireMode::Autoshot), 74);
     }
 
     /// The two divisors are the executable's own compiled-in values, NOT rows of

@@ -11,7 +11,7 @@ use kdgame::logic::death::{Group, Inventory};
 use kdgame::logic::items::{
     AmmoInfo, ArmorInfo, DamageType, EquipmentInfo, GrenadeInfo, ItemCommon, ItemTables,
 };
-use kdgame::logic::slot_drag::{drop_into, take, DropOutcome, Held, TakeOutcome};
+use kdgame::logic::slot_drag::{drop_into, take, DropOutcome, Held, LoadRefusal, TakeOutcome};
 use kdgame::logic::slot_view::{SlotGroupView, SlotItem, SlotLayout};
 use kdgame::logic::slots::{self, EquipCosts, Placed, Refusal, SlotTable, Source, Taker};
 
@@ -1016,10 +1016,11 @@ fn hands_load_of_a_different_cartridge_swaps_the_magazines_through_the_cursor() 
     );
 }
 
-/// Другой патрон, стопка БОЛЬШЕ ёмкости: отказ без действий (`sub_5B1890` отвечает 0,
+/// Другой патрон, стопка БОЛЬШЕ ёмкости: отказ отдельным исходом (`sub_5B1890` отвечает 0,
 /// предмет остаётся на курсоре). Квирк оригинала: `sub_5B1300` дебетирует ОД ДО
 /// `sub_5B1890`, поэтому на ЭТОТ отказ очки всё равно уходят — порт возвращает их в
-/// `mp_spent` и при отказе.
+/// `mp_spent` и при отказе. Живой баг «оружее заряжено» при пустом журнале сидел в том,
+/// что отказ маскировался под успех.
 #[test]
 fn hands_load_refuses_an_oversized_clip_of_a_different_cartridge() {
     let mut tables = ItemTables::default();
@@ -1050,18 +1051,20 @@ fn hands_load_refuses_an_oversized_clip_of_a_different_cartridge() {
         true,
     );
     match outcome {
-        DropOutcome::WeaponLoad { mp_spent, cursor } => {
+        DropOutcome::WeaponLoadRefused {
+            mp_spent,
+            reason:
+                LoadRefusal::ForeignMagazine {
+                    loaded: loaded_ammo,
+                },
+        } => {
             assert_eq!(mp_spent, 2, "квирк: ОД списаны ДО отказа sub_5B1890");
             assert_eq!(
-                cursor,
-                Some(Carried::Ammo {
-                    ammo: "q".to_owned(),
-                    count: Some(6),
-                }),
-                "отказ без замены: стопка остаётся на курсоре"
+                loaded_ammo, "p",
+                "причина называет ЧУЖОЙ патрон, лежащий в журнале"
             );
         }
-        other => panic!("ожидали WeaponLoad (квирк с дебетом), получили {other:?}"),
+        other => panic!("ожидали WeaponLoadRefused (квирк с дебетом), получили {other:?}"),
     }
     assert_eq!(
         inventory.slot(weapon_slot),
@@ -1069,6 +1072,60 @@ fn hands_load_refuses_an_oversized_clip_of_a_different_cartridge() {
             weapon: "gun".to_owned(),
             ammo: Some("p".to_owned()),
             rounds: Some(4),
+        }),
+        "журнал не тронут",
+    );
+    // «Пачка остаётся на курсоре» — контракт вызывающего: drop_into её не трогал,
+    // и инвентарь не знает про курсор вовсе.
+}
+
+/// Журнал с непрочитанным счётчиком: отказ `UntrackedMagazine`, тоже с квирком дебета.
+#[test]
+fn hands_load_refuses_a_magazine_without_a_tracked_count() {
+    let mut tables = ItemTables::default();
+    tables.weapons.insert("gun".to_owned(), hands_weapon(5, 2));
+    tables
+        .ammunition
+        .insert("p".to_owned(), ammo_row("p", 0.4, 30));
+    let (_table, mut inventory, layout) = hands_scene(&tables, None);
+    let weapon_slot = inventory
+        .iter_group(Group::Hands)
+        .map(|(slot, _)| slot)
+        .next()
+        .expect("gun slot");
+    // Журнал есть (имя задано), счётчика нет: Carried::Weapon { ammo: Some, rounds: None }.
+    if let Some(Carried::Weapon { ammo, rounds, .. }) = inventory.slot_mut(weapon_slot) {
+        *ammo = Some("p".to_owned());
+        *rounds = None;
+    } else {
+        panic!("gun slot holds the weapon");
+    }
+
+    let outcome = drop_into(
+        &layout,
+        &ammo_held("p", 3),
+        (105, 5),
+        &mut inventory,
+        &tables,
+        &Taker {
+            move_points: 10,
+            ..taker_ok()
+        },
+        true,
+    );
+    match outcome {
+        DropOutcome::WeaponLoadRefused {
+            mp_spent,
+            reason: LoadRefusal::UntrackedMagazine,
+        } => assert_eq!(mp_spent, 2, "тот же квирк дебета"),
+        other => panic!("ожидали WeaponLoadRefused::UntrackedMagazine, получили {other:?}"),
+    }
+    assert_eq!(
+        inventory.slot(weapon_slot),
+        Some(&Carried::Weapon {
+            weapon: "gun".to_owned(),
+            ammo: Some("p".to_owned()),
+            rounds: None,
         }),
         "журнал не тронут",
     );

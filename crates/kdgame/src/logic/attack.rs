@@ -4,7 +4,8 @@
 //! ORDER those steps run in, and the branch points between them:
 //!
 //! ```text
-//! shot::mp_cost        -- can this weapon fire in this mode, and what does it cost?
+//! shot::mp_cost        -- what does this mode cost? (answers for ANY weapon;
+//!                         burst AVAILABILITY is the button's own gate, shot::burst_available)
 //! shot::line_of_fire   -- what stands in the way? (KDR-113: geometry no longer refuses the pull)
 //! accuracy::shot_accuracy -- what are the odds, after the cone gate?
 //! rng::Lehmer          -- the draw
@@ -60,8 +61,6 @@ pub struct Target<'a> {
 /// Why the shot did not happen. NONE of the branches spend MP or touch the PRNG.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShotRejected {
-    /// `shot::mp_cost` returned `None` -- this mode is unavailable for this weapon.
-    ModeUnavailable,
     NotEnoughMovePoints {
         needed: i32,
         have: i32,
@@ -370,8 +369,12 @@ pub fn resolve_pull(
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
 ) -> Result<PullResolved, ShotRejected> {
-    // Step 1: can this weapon fire in this mode?
-    let needed = shot::mp_cost(shooter.weapon, mode).ok_or(ShotRejected::ModeUnavailable)?;
+    // Step 1: the mode's price. ⭐ `sub_537EF0` отвечает ЛЮБОМУ стволу и в режиме очереди
+    // тоже (без проверки `qty_in_auto_shot` — она живёт только на кнопке, `shot::burst_available`),
+    // поэтому отказа «режим недоступен» здесь нет и быть не может: прежний
+    // `ShotRejected::ModeUnavailable` был портовой лазейкой, через которую однозарядный
+    // ствол, поставленный в очередь, отказывал выстрел целиком.
+    let needed = shot::mp_cost(shooter.weapon, mode);
 
     // Step 2: enough move points?
     if needed > shooter.current_mp {

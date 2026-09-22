@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use glam::Vec3;
 use kdgame::logic::accuracy::FireMode;
-use kdgame::logic::attack::{self, Shooter, ShotRejected, Target};
+use kdgame::logic::attack::{self, Shooter, Target};
 use kdgame::logic::carried::{self, Carried};
 use kdgame::logic::damage::{self, Resistances};
 use kdgame::logic::death::Group;
@@ -142,12 +142,6 @@ fn main() {
                     block.total,
                     shot.mp_spent,
                     slots.join(" + "),
-                );
-            }
-            Err(ShotRejected::ModeUnavailable) => {
-                println!(
-                    "{:<16} {:<10} {:<14} {:<20}   aimed fire unavailable",
-                    body.person, body.team, weapon.common.sys_name, ammo_name
                 );
             }
             Err(other) => println!(

@@ -573,8 +573,82 @@ fn compatible_stacks<'a>(
         })
 }
 
+/// Чем именно `sub_566AD0` отказал слоту — каждая причина [`can_reload`] отдельным
+/// вариантом, в его же порядке вопросов. Живёт ради сообщения: у оригинала отказ «E»
+/// молчит (вопрос только гасит кнопку), порт называет причину в отладочном выводе
+/// [`crate::level::scene::GameScene::reload_body`] — живой баг «трофейный ствол с чужим
+/// пустым журналом: E молчит, и игрок не знает, что сначала нужна разрядка» сидел именно
+/// в безымянном `false`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReloadBlocker {
+    /// Вопрос 1 не пройден: слот пуст, держит не ствол, либо строки ствола нет в таблице.
+    NotAWeapon,
+    /// Вопрос 2: журнал полон — счётчик дошёл до ёмкости.
+    MagazineFull,
+    /// Вопрос 3 при ЧУЖОМ журнале: стопки нужного калибра есть, но журнал держит другой
+    /// патрон, а `reload` чужой журналы не меняет. `loaded` — что лежит в журнале.
+    /// Подсказка игроку: сначала разрядить (кнопка «Разрядить»), потом заряжать.
+    ForeignMagazine { loaded: String },
+    /// Вопрос 3 при пустом вопросе 3: ни одной стопки нужного калибра в инвентаре нет.
+    NoStackOfCaliber,
+    /// Порт-решение (см. [`can_reload`]'s last paragraph): журнал без счётчика.
+    UntrackedMagazine,
+}
+
+/// `GameFormDetail::ReloadButtonSelector`'s ENABLE predicate, `sub_566AD0`, с названной
+/// причиной отказа: `None` — перезарядка возможна, `Some(blocker)` — вот что её держит.
+/// [`can_reload`] — обёртка над ней; порядок вопросов описан там же.
+#[must_use]
+pub fn reload_blocker(
+    inventory: &Inventory<Carried>,
+    tables: &ItemTables,
+    slot: usize,
+) -> Option<ReloadBlocker> {
+    let Some(Carried::Weapon {
+        weapon,
+        ammo,
+        rounds,
+    }) = inventory.slot(slot)
+    else {
+        return Some(ReloadBlocker::NotAWeapon);
+    };
+    let Some(record) = tables.weapons.get(weapon.as_str()) else {
+        return Some(ReloadBlocker::NotAWeapon);
+    };
+    let loaded = match ammo {
+        Some(name) => {
+            let Some(count) = *rounds else {
+                return Some(ReloadBlocker::UntrackedMagazine); // port decision, see can_reload
+            };
+            if count >= record.magazine_capacity() {
+                return Some(ReloadBlocker::MagazineFull);
+            }
+            Some(name.as_str())
+        }
+        None => None,
+    };
+    // Вопрос 3, с различением «чужой журнал» от «нечем»: стопка нужного КАЛИБРА есть,
+    // но имени журнала не совпадает — это ForeignMagazine; калибра нет вовсе —
+    // NoStackOfCaliber. У безжурнального ствола любая стопка калибра годится, поэтому
+    // ForeignMagazine туда дойти не может.
+    let mut any_of_caliber = false;
+    for (_slot, name, _count, _record) in compatible_stacks(inventory, tables, record.caliber) {
+        if loaded.is_none_or(|loaded| loaded == name) {
+            return None;
+        }
+        any_of_caliber = true;
+    }
+    if any_of_caliber {
+        Some(ReloadBlocker::ForeignMagazine {
+            loaded: loaded.unwrap_or_default().to_owned(),
+        })
+    } else {
+        Some(ReloadBlocker::NoStackOfCaliber)
+    }
+}
+
 /// `GameFormDetail::ReloadButtonSelector`'s ENABLE predicate, `sub_566AD0`: may this body reload
-/// right now?
+/// right now? Обёртка над [`reload_blocker`], который называет причину отказа.
 ///
 /// **Доказано декомпилятором**, in the order the original asks:
 ///
@@ -607,31 +681,7 @@ fn compatible_stacks<'a>(
 /// a weapon whose row the table no longer carries, answers `false` exactly as empty hands did.
 #[must_use]
 pub fn can_reload(inventory: &Inventory<Carried>, tables: &ItemTables, slot: usize) -> bool {
-    let Some(Carried::Weapon {
-        weapon,
-        ammo,
-        rounds,
-    }) = inventory.slot(slot)
-    else {
-        return false;
-    };
-    let Some(record) = tables.weapons.get(weapon.as_str()) else {
-        return false;
-    };
-    let loaded = match ammo {
-        Some(name) => {
-            let Some(count) = *rounds else {
-                return false; // untracked magazine -- see the doc's last paragraph
-            };
-            if count >= record.magazine_capacity() {
-                return false;
-            }
-            Some(name.as_str())
-        }
-        None => None,
-    };
-    compatible_stacks(inventory, tables, record.caliber)
-        .any(|(_slot, name, _count, _record)| loaded.is_none_or(|loaded| loaded == name))
+    reload_blocker(inventory, tables, slot).is_none()
 }
 
 /// The reload ACTION, `sub_568A90` -- move rounds out of the inventory and into the weapon.
@@ -2065,6 +2115,75 @@ mod tests {
         stack(&mut no_magazine, 22, "standart_shell", 30);
         assert!(can_reload(&no_magazine, &tables, 3));
         assert!(reload(&mut no_magazine, &tables, 3).is_some());
+    }
+
+    /// ⭐ Живой баг «трофейный ствол с чужим пустым журналом»: `du` (0.4) с журналом
+    /// `standart_police_shell` (0.6, пустой) и стопка 0.4 в рюкзаке. `can_reload` отвечал
+    /// голым `false` — E молчал; `reload_blocker` называет ForeignMagazine и подсказку
+    /// «сначала разряди». Разрядка развязывает узел: пустой журнал сменяется стопкой.
+    #[test]
+    fn a_foreign_magazine_is_named_as_its_own_blocker() {
+        let tables = reload_tables();
+        let mut inventory = armed("du", Some("standart_police_shell"), Some(0));
+        stack(&mut inventory, 22, "standart_shell", 30);
+
+        assert!(!can_reload(&inventory, &tables, 3));
+        assert_eq!(
+            reload_blocker(&inventory, &tables, 3),
+            Some(ReloadBlocker::ForeignMagazine {
+                loaded: "standart_police_shell".to_owned()
+            })
+        );
+        assert_ne!(
+            reload_blocker(&inventory, &tables, 3),
+            Some(ReloadBlocker::NoStackOfCaliber),
+            "стопки калибра ЕСТЬ — дело именно в чужом журнале"
+        );
+    }
+
+    /// Остальные причины названы по одной, в порядке вопросов `sub_566AD0` — и
+    /// «чужой журнал» не глотает «нечем зарядить».
+    #[test]
+    fn every_reload_blocker_answers_its_own_question() {
+        let tables = reload_tables();
+
+        // Вопрос 1: в руках не ствол.
+        let mut armour = Inventory::new();
+        armour.place(3, Carried::Armor("vest".to_owned()));
+        assert_eq!(
+            reload_blocker(&armour, &tables, 3),
+            Some(ReloadBlocker::NotAWeapon)
+        );
+
+        // Вопрос 2: журнал полон.
+        let mut full = armed("du", Some("standart_shell"), Some(5));
+        stack(&mut full, 22, "standart_shell", 30);
+        assert_eq!(
+            reload_blocker(&full, &tables, 3),
+            Some(ReloadBlocker::MagazineFull)
+        );
+
+        // Вопрос 3а: калибра в инвентаре нет вовсе.
+        let mut nothing = armed("du", Some("standart_shell"), Some(1));
+        stack(&mut nothing, 22, "standart_police_shell", 64);
+        assert_eq!(
+            reload_blocker(&nothing, &tables, 3),
+            Some(ReloadBlocker::NoStackOfCaliber)
+        );
+
+        // Порт-решение: журнал без счётчика.
+        let mut untracked = armed("du", Some("standart_shell"), None);
+        stack(&mut untracked, 22, "standart_shell", 30);
+        assert_eq!(
+            reload_blocker(&untracked, &tables, 3),
+            Some(ReloadBlocker::UntrackedMagazine)
+        );
+
+        // И `can_reload` — ровно отрицание `reload_blocker` (обёртка, не вторая копия).
+        let mut good = armed("du", Some("standart_shell"), Some(1));
+        stack(&mut good, 22, "standart_shell", 30);
+        assert_eq!(reload_blocker(&good, &tables, 3), None);
+        assert!(can_reload(&good, &tables, 3));
     }
 
     /// `sub_544DC0`'s clamp to the CARTRIDGE's own ceiling. Inert on the shipped tables (every

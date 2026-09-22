@@ -128,11 +128,15 @@ fn shipped_inv() -> UnitInv {
     }
 }
 
-/// Autoshot on a single-shot weapon returns `ModeUnavailable` and does not advance the PRNG.
+/// ⭐ Однозарядный ствол (qty_in_auto_shot = 1) в режиме очереди СТРЕЛЯЕТ, а не отказывает:
+/// цена та же `trunc(aimed / 1.5)`, что у любого ствола (`sub_537EF0` не знает проверки
+/// `qty_in_auto_shot`), пуля одна ([`rounds_per_pull`] клампит burst к загруженному),
+/// и РНГ двигается. Прежняя редакция теста закрепляла живой баг
+/// `ShotRejected::ModeUnavailable` — отказа «режим недоступен» у оригинала нет вовсе.
 #[test]
-fn mode_unavailable_does_not_advance_rng() {
+fn autoshot_pull_on_a_single_shot_weapon_fires_one_round() {
     let inv = shipped_inv();
-    // qty_in_auto_shot = 1 => no autoshot.
+    // qty_in_auto_shot = 1 => пуль за спуск одна, но цена и выстрел — как у всех.
     let w = weapon(20, 1, 10, DamageType::Strike, 70);
     let a = ammo(PLAIN_AMMO_DAMAGE, DamageType::Strike);
     let mut rng = Lehmer::new(42);
@@ -146,7 +150,7 @@ fn mode_unavailable_does_not_advance_rng() {
         current_mp: 100,
     };
     let target = Target {
-        aim: Vec3::new(10.0, 0.0, 0.0),
+        aim: Vec3::new(1.0, 0.0, 0.0),
         armor: None,
         from_rear: false,
         resistances: Resistances::default(),
@@ -160,10 +164,13 @@ fn mode_unavailable_does_not_advance_rng() {
         None,
         &[],
         &mut rng,
-    );
-    assert_eq!(result, Err(ShotRejected::ModeUnavailable));
-    // The PRNG must not have advanced.
-    assert_eq!(rng, before);
+    )
+    .expect("однозарядный ствол в очереди не отказывает");
+    // Цена очереди — trunc(20 / 1.5), без гейта qty_in_auto_shot.
+    assert_eq!(result.mp_spent, 13);
+    assert!(result.hit, "в упор с коротким конусом выстрел точен");
+    // The PRNG has moved: зона попадания бросается на натянутом броске.
+    assert_ne!(rng, before);
 }
 
 /// Exactly enough MP allows the shot; one point fewer rejects with the right numbers.
