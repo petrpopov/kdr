@@ -18,8 +18,17 @@
 //! * **case-sensitive** — `CharScanner(buf, /*case_sensitive=*/true)`. `Counter` is an identifier,
 //!   not the keyword. (Name LOOKUP later is case-insensitive, but that is the registry's business,
 //!   not the lexer's.)
-//! * `/* … */`, **not nested**, and `//` to end of line. Both really occur in live data: 9 `//`
-//!   comments across `__sys.act`, `_samlee.act` and `_syndicate.act`.
+//! * `/* … */`, **not nested**, and `//` to end of line — measured, `mSLASH` = `sub_5FBDA0`
+//!   (`0x5FBDA0`): `match('/')`, then if `LA(1) == '*'` — `match('*')`, the content rule
+//!   `sub_5FD000` (eats `\r\n`/`\r`/`\n` with `newline()` bookkeeping, `*` not in front of `/`)
+//!   and `match("*/")` (the vtable slot +48 is `CharScanner::match(const char*)`), producing no
+//!   token; else if `LA(1) == '/'` — to the next `\r`/`\n`, consumed, no token; anything else
+//!   throws `NoViableAltForCharException`. The route is measured too: `nextToken` (`sub_5FDF70`,
+//!   `ActScriptLexer` vtable slot 0 at `0x699514`) sends char 47 to `mWS` (`sub_5FDE00`), and
+//!   `mWS` case 47 goes to `sub_5FBDA0`. Both forms really occur in live data — 35 of the 53
+//!   shipped files are one `/* … */` each (the remaster's disabled scripts; their stock
+//!   originals in `PowerOfLawMissions/Scripts/acts/` are open text), and 9 `//` comments live
+//!   in `__sys.act`, `_samlee.act` and `_syndicate.act`.
 //! * an identifier is `(LETTER|'_') (LETTER|'_'|DIGIT)*` and **cannot start with a digit** — the
 //!   first-character index table at `0x5FC598` routes `'0'..'9'` into the number rule instead.
 //! * a number is `[+|-] DIGIT+ [ '.' DIGIT+ ] [ (e|E) [+|-] DIGIT+ ]` (`INT_OR_FLOAT`,
@@ -483,9 +492,14 @@ impl Lexer {
 
     /// Whitespace and both comment forms, `/* … */` (not nested) and `//` to end of line.
     ///
-    /// An unterminated `/*` swallows the rest of the file. That is not a measured behaviour of the
-    /// original — it is the only reading that leaves the shipped corpus parseable, and 35 of the 53
-    /// shipped files are one big comment.
+    /// ≙ `sub_5FBDA0` (`0x5FBDA0`), measured against the image, not chosen: the original's own
+    /// lexer skips `/* … */` to the first `*/`, newlines included, and a bare `*/` therefore
+    /// opens an unterminated block that swallows the rest of the file silently — exactly what
+    /// this loop does through [`Self::bump`]'s line accounting. That reading is what makes 35 of
+    /// the 53 shipped files lex to nothing: they are scripts the mod disabled by wrapping the
+    /// whole file in one comment. A lone `/` is no token on either side — the original throws
+    /// `NoViableAltForCharException` out of `mSLASH` and `nextToken`'s recovery consumes one
+    /// character and goes on, which is the record-and-continue error below.
     fn skip_trivia(&mut self) {
         loop {
             match (self.peek(0), self.peek(1)) {
@@ -708,6 +722,34 @@ mod tests {
         assert_eq!(lexed.errors.len(), 2, "the orphaned `*/` must be reported");
         // unterminated block comment swallows the rest of the file
         assert_eq!(kinds("/* quest"), []);
+    }
+
+    #[test]
+    fn a_file_wrapped_in_one_block_comment_lexes_to_nothing_the_thirty_five_dead_files() {
+        // lower.act is exactly this shape: `/*\r\n`, then hundreds of lines of real code, then
+        // `\r\n*/`. Measured against the original: `mSLASH` (`sub_5FBDA0`, `0x5FBDA0`) skips it
+        // all and returns no token, so the file contributes no declaration and no error — that
+        // is WHY the remaster's disabled scripts are wrapped, and a port that lexes them as
+        // code would disagree with the binary it ports.
+        let lexed =
+            lex_str("/*\r\n\r\nstrigger start_mission = context(plaza): first_mission.\r\n*/");
+        assert_eq!(
+            lexed.tokens.iter().map(|t| t.kind).collect::<Vec<_>>(),
+            [TokenKind::Eof]
+        );
+        assert!(lexed.errors.is_empty(), "a comment is not an error");
+
+        // the block's newlines still move the line counter: `sub_5FD000` calls `newline()` for
+        // every `\r\n` it eats, and the token behind the comment knows its real line
+        let lexed = lex_str("/* one\r\ntwo\r\nthree */ quest");
+        assert_eq!(
+            lexed
+                .tokens
+                .iter()
+                .map(|t| (t.kind, t.line))
+                .collect::<Vec<_>>(),
+            [(TokenKind::Quest, 3), (TokenKind::Eof, 3)]
+        );
     }
 
     #[test]

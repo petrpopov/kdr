@@ -913,3 +913,155 @@ fn the_shipped_campaign_has_no_dangling_names_at_all() {
         "names that resolve to nothing: {dangling:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// ⭐ «живой кейс владельца» — расследовано до байтов: 35 завёрнутых файлов МЕРТВЫ и в оригинале.
+// ---------------------------------------------------------------------------
+
+/// Дословная копия условия `lower.act:86`: ИЛИ пяти on_kill. Убийство любого из
+/// перечисленных бойцов обязано взводить триггер. Форма условия — из мёртвого файла, но сама
+/// форма живёт и в живых файлах (`kill_deny` = один on_kill; ИЛИ пяти — 21 шипнутый триггер),
+/// поэтому условие тестируется на мини-скрипте как форма.
+#[test]
+fn an_or_of_kills_fires_on_each_member_verbatim_lower_act_shape() {
+    let mut registry = one(concat!(
+        "counter mutant;\n",
+        "counter syndicate;\n",
+        "trigger syndicate_under_attack = on_kill(soldier_a)| on_kill(soldier_b) | ",
+        "on_kill(igor) | on_kill(alexander)|on_kill(mikey) : ",
+        "inc(mutant)&reset(syndicate)&alignment(syndicate,player,enemy);\n"
+    ));
+
+    registry.signal(SignalKind::Kill, "soldier_b");
+    assert_eq!(
+        fired(&mut registry),
+        ["syndicate_under_attack"],
+        "убийство soldier_b взводит ИЛИ-триггер (форма 21 шипнутого триггера)"
+    );
+
+    registry.signal(SignalKind::Kill, "mikey");
+    assert_eq!(
+        fired(&mut registry),
+        ["syndicate_under_attack"],
+        "повторяемый триггер стреляет на каждом rising edge"
+    );
+}
+
+/// Случай `soldier_b`, доведённый до измерения. `trigger syndicate_under_attack` действительно
+/// написан в `lower.act:86` — но `lower.act` это ОДИН комментарий `/* … */` от первого байта до
+/// последнего (ровно один `/*` в нуле и один `*/` в конце, как ещё в 34 шипнутых файлах; стоковые
+/// оригиналы в `PowerOfLawMissions/Scripts/acts/` — открытый текст, ремейк их завернул). А лексер
+/// оригинала блочные комментарии ест, это измерено, не гипотеза:
+///
+/// * `nextToken` = `sub_5FDF70` (слот 0 vtable `ActScriptLexer` `0x699514`) посылает символ 47
+///   в `mWS` = `sub_5FDE00`, тот по case 47 — в `mSLASH` = `sub_5FBDA0` (`0x5FBDA0`);
+/// * `sub_5FBDA0`: `match('/')`; `LA(1) == '*'` → `match('*')`, правило содержимого `sub_5FD000`
+///   (ест всё ВМЕСТЕ с `\r\n`/`\r`/`\n`, `newline()`-учёт строк; `*` не перед `/` — контент),
+///   затем `match("*/")` (слот vtable +48 = `CharScanner::match(const char*)`) — и НИ ОДНОГО
+///   токена; `//` — до `\r`/`\n`, тоже без токена.
+///
+/// Поэтому в пространстве имён, которое строит оригинал, `syndicate_under_attack` НЕТ — и порт
+/// обязан его НЕ иметь. Порт и не имеет (это и есть приёмка), а наблюдаемое со скриншота —
+/// «Синдикат стал врагом после убийства» — в оригинале живёт в ЖИВОМ `_syndicate.act`:
+/// `strigger kill_deny = on_kill(deny) : alignment(syndicate,player,enemy) & …` (строка 3) и
+/// `kill_lor` (строка 4). Ответ на самый `on_kill(soldier_b)` в живых файлах тоже есть —
+/// `strigger trade_doshi_0_task = (on_kill(soldier) | on_kill(soldier_b))` из `_trade_co.act:18`,
+/// и это ровно то, что порт и взводит.
+#[test]
+fn the_campaign_answers_a_guard_kill_the_way_the_original_does() {
+    let Some(mut registry) = shipped_registry() else {
+        return;
+    };
+
+    // мёртвого триггера в реестре быть не должно: порт, в котором он есть, читает `/* … */`
+    // как код и расходится с `sub_5FBDA0`
+    assert!(
+        registry.trigger_by_name("syndicate_under_attack").is_none(),
+        "syndicate_under_attack лежит внутри единственного комментария lower.act; лексер \
+         оригинала (sub_5FBDA0 @ 0x5FBDA0) его пропускает — порт с этим триггером \
+         раскомментировал бы мёртвые файлы"
+    );
+
+    // живой ответ на того же бойца — тот, что и в оригинале
+    registry.signal(SignalKind::Kill, "soldier_b");
+    assert_eq!(
+        fired(&mut registry),
+        ["trade_doshi_0_task"],
+        "on_kill(soldier_b) взводит живой trade_doshi_0_task (_trade_co.act:18) — и больше \
+         ничего: оригинал отвечает на этого бойца ровно так же"
+    );
+
+    // наблюдаемое со скриншота: Синдикат — враг, путём файла, который оригинал реально исполняет
+    registry.signal(SignalKind::Kill, "deny");
+    assert_eq!(
+        fired(&mut registry),
+        ["kill_deny"],
+        "on_kill(deny) взводит живой kill_deny (_syndicate.act:3): alignment(syndicate,player,enemy)"
+    );
+    registry.signal(SignalKind::Kill, "lor");
+    assert_eq!(
+        fired(&mut registry),
+        ["kill_lor"],
+        "on_kill(lor) взводит живой kill_lor (_syndicate.act:4)"
+    );
+}
+
+/// Реестр кампании — реестр 18 живых файлов, и по именам диагностического прогона 22.09 это
+/// видно напрямую: мёртвого триггера нет, живые построены с условиями.
+#[test]
+fn the_campaign_registry_is_the_registry_of_the_live_files() {
+    let Some(registry) = shipped_registry() else {
+        return;
+    };
+
+    for (name, alive) in [
+        ("syndicate_under_attack", false),
+        ("mutant_under_attack", false),
+        ("player_killer", false),
+        ("kill_deny", true),
+        ("kill_lor", true),
+    ] {
+        assert_eq!(
+            registry.trigger_by_name(name).is_some(),
+            alive,
+            "{name}: {}",
+            if alive {
+                "живой триггер обязан быть в реестре"
+            } else {
+                "объявлен только внутри завёрнутых файлов — в оригинале его нет"
+            }
+        );
+    }
+    for name in ["kill_deny", "kill_lor"] {
+        let id = registry
+            .trigger_by_name(name)
+            .unwrap_or_else(|| panic!("{name} обязан существовать"));
+        assert!(
+            registry.trigger(id).condition.is_some(),
+            "{name}: условие построено"
+        );
+    }
+}
+
+/// Что `parse` даёт для `lower.act` — нуль деклараций и нуль сброшенных: файл целиком съеден
+/// ЛЕКСЕРОМ как один комментарий (`sub_5FBDA0`), до парсера не доходит ничего, и «заставки» не
+/// рожают ни dropped-деклараций, ни ошибок лексера.
+#[test]
+fn lower_act_is_one_comment_and_parses_to_nothing() {
+    let path = acts_dir().join("lower.act");
+    let Ok(bytes) = std::fs::read(&path) else {
+        eprintln!("skip: no lower.act");
+        return;
+    };
+    let script = parse(&bytes);
+    assert!(
+        script.decls.is_empty(),
+        "lower.act — один `/* … */`, деклараций быть не должно; есть {:?}",
+        script.decls.iter().map(|d| d.kind()).collect::<Vec<_>>()
+    );
+    assert!(
+        script.skipped.is_empty(),
+        "сброшенных деклараций быть не должно; есть {:?}",
+        script.skipped
+    );
+}
