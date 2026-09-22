@@ -51,6 +51,18 @@ use crate::logic::rng::Lehmer;
 /// Первый слой этой системы обязан иметь type id `43` (`MeatEffect`), иначе `sub_49E780` выходит.
 pub const FRESH_MEAT: &str = "fresh_meat";
 
+/// ⭐ Кровь (симптом владельца «фонтанов крови нет вовсе»): имена систем из данных КДР
+/// (`3DEffects.txt`), которые бой за тело зовёт по контрактам разведки. Обе — системы
+/// `ShootSmokeEffect` (id 26, фонтан): `hit_large_blood` играет хвост `sub_49E780`
+/// ([`EffectManager::play_fresh_meat`]'s caller), `hit_small_blood`/`hit_medium_blood` —
+/// колонка `hit_effect` патрона, приходящая сюда через [`PlayRoute::TwoPoint`].
+pub const HIT_LARGE_BLOOD: &str = "hit_large_blood";
+
+/// ⭐ Декаль смерти ([ДИЗ] `sub_546CC0` — «большое пятно крови», материал
+/// `blood_spot,blood_spot2,blood_spot3`): стратегия гибели играет её в позиции тела,
+/// её же гейтит ключ `blood` из `unit_inv.txt` ([`crate::logic::unit_inv::UnitInv::blood`]).
+pub const HIT_BLOOD_SPOT: &str = "hit_blood_spot";
+
 /// Имя системы «горящая земля», **захардкоженное в оригинале** — [ДИЗ] VA `0x69135C`,
 /// `push` @ `0x52D1D2` в `sub_52D1A0`. Вторая и последняя зашитая строка семейства.
 pub const GROUND_FLAME: &str = "ground_flame";
@@ -533,6 +545,12 @@ pub struct EffectManager {
     /// поток бессмысленно (он зависит от всей предыстории игры), поэтому здесь свой счётчик — так
     /// капчур и тест повторяемы.
     seed: u32,
+    /// ⭐ Отдельный счётчик жребия кадров много-кадровых декалей ([`MarkSystem::frame_material`],
+    /// «красные пятна каждый раз ОДИНАКОВЫЕ»). Не общий `seed` нарочно: шаг по нему сдвигал бы
+    /// семена всех ПОСЛЕДУЮЩИХ слоёв той же системы (и всей следующей), меняя картинную
+    /// случайность взрывов, к кадру декали отношения не имеющую. Тот же LCG, что и у `seed`,
+    /// свой поток.
+    frame_seed: u32,
     /// Горящая земля: по одному клину на RiskSite (`sub_52E7A0`), с собственным счётчиком ходов,
     /// тройкой клеток и величиной урона — см. [`GroundFire`].
     ground_fires: Vec<GroundFire>,
@@ -573,6 +591,7 @@ impl EffectManager {
             next_key: 1,
             density,
             seed: 0x9E37_79B9,
+            frame_seed: 0x1234_5678,
             ground_fires: Vec::new(),
             fire_by_cell: BTreeMap::new(),
         }
@@ -613,11 +632,10 @@ impl EffectManager {
     /// разность (`sub_49CE60` case 20), остальные — точку `from`.
     ///
     /// ⚠️ Маршрут — [`PlayRoute::Shot`] ([`OverloadIds::SHOT`]), а не «настоящая»
-    /// [`PlayRoute::TwoPoint`]: единственный живой вызывающий этого метода в порту — трассер
-    /// выстрела (`GameScene::play_tracer_effect` ≙ `sub_5BA690`), который в оригинале идёт через
-    /// `sub_49F010` с набором SHOT. Настоящая двухточечная перегрузка `sub_49BF30` (эффект ПО
-    /// КОСТИ живой цели) в порту вызовов не имеет — расхождение записано в
-    /// `oracle/KNOWN_DIVERGENCES.md`.
+    /// [`PlayRoute::TwoPoint`]: живые вызывающие этого метода в порту — трассер выстрела
+    /// ([`Self::play_shot`] ≙ `sub_5BA690`) и [`GameScene::play_hit_effect`], у оригинала оба
+    /// идут через `sub_49F010` с набором SHOT. Эффект патрона ПО КОСТИ живой цели с
+    /// исправления крови идёт отдельной перегрузкой — см. [`Self::play_two_point`].
     pub fn play(
         &mut self,
         table: &EffectTable,
@@ -655,6 +673,27 @@ impl EffectManager {
         let arrival = shot_flight_time(table, name, from, to, now);
         self.play(table, name, from, to, now);
         arrival
+    }
+
+    /// ⭐ ≙ `sub_49BF30` — «настоящая» двухточечная `play(name, from, to)`: эффект патрона
+    /// ПО КОСТИ живой цели (`sub_546DD0` ← `sub_5BA440`). Доселе у порта вызова не было —
+    /// попадание в тело шло выстрельным маршрутом [`PlayRoute::Shot`] (набор `sub_49F010`),
+    /// в котором НЕТ ни фонтанов (26), ни декалей (31): кровь при попадании не рисовалась
+    /// вовсе, что и было вторым симптомом владельца. Набор `sub_49BF30` —
+    /// [`OverloadIds::TWO_POINT`] `{6, 18, 19, 20, 26, 28, 31, 42}`: фонтаны `hit_*_blood`
+    /// (26) и декали кадров (31) порождаются, линии трассеров (1) — нет.
+    ///
+    /// Точки НЕ сажаются на землю (это закон «посадки» `sub_49CE60`, не этой перегрузки):
+    /// `from` — точка попадания, `to` — позиция жертвы, обе приходят сырыми от вызывающего.
+    pub fn play_two_point(
+        &mut self,
+        table: &EffectTable,
+        name: &str,
+        from: [f32; 3],
+        to: [f32; 3],
+        now: f32,
+    ) -> Option<EffectHandle> {
+        self.spawn(PlayRoute::TwoPoint, table, name, from, to, now)
     }
 
     /// ⭐ P7 (KDR-147), тестовый шов: концы живых ДВУХТОЧЕЧНЫХ систем (`LineEffect`) в порядке
@@ -750,15 +789,23 @@ impl EffectManager {
     /// `sub_49E780` — «свежее мясо», кровавый след. Имя системы захардкожено
     /// ([`FRESH_MEAT`]); перегрузки и наборов id у неё НЕТ: берётся ПЕРВЫЙ слой системы, и он
     /// обязан иметь type id 43 (`MeatEffect`), иначе тихий выход.
+    ///
+    /// ⭐ Контракт разведки (`sub_584C60` слот 0 → `sub_547130` → `sub_49E780`): вызов
+    /// ДВУХТОЧЕЧНЫЙ — `from` = точка попадания, `to` = позиция жертвы с `z = земля + 1.0`
+    /// (его строит вызывающий). Прежний одноточечный вызов сажал след в позицию тела; капли
+    /// теперь рождаются у точки попадания, по линии к жертве. У `MeatEffect` оба ctor-аргумента
+    /// есть и у оригинала (`sub_4EFBC0(ent, from, to, params, 10.0, 6.0)`), хоть порт и держит
+    /// один источник (записанное расхождение про кости).
     pub fn play_fresh_meat(
         &mut self,
         table: &EffectTable,
-        at: [f32; 3],
+        from: [f32; 3],
+        to: [f32; 3],
         now: f32,
     ) -> Option<EffectHandle> {
         let key = EffectHandle(self.next_key);
         self.next_key += 1;
-        self.spawn_with_key(PlayRoute::FreshMeat, table, FRESH_MEAT, at, at, now, key)
+        self.spawn_with_key(PlayRoute::FreshMeat, table, FRESH_MEAT, from, to, now, key)
             .then_some(key)
     }
 
@@ -1050,10 +1097,24 @@ impl EffectManager {
             else {
                 continue;
             };
-            // Материал слоя; у много-кадровых декалей (`blackmark,blackmark1,...`) рендеру
-            // достаётся ПЕРВЫЙ кадр ([ВЫВ], см. `MarkSystem`).
+            // Материал слоя. ⭐ У много-кадровых декалей (`blackmark,blackmark1,...`,
+            // `blood_spot,blood_spot2,blood_spot3`) кадр ВЫБИРАЕТСЯ жребием
+            // ([`MarkSystem::frame_material`]; у оригинала кадр декали — свой на каждое
+            // пятно, «красные пятна каждый раз ОДИНАКОВЫЕ» — дефект прежнего «всегда первый»).
+            // Бросок делается ТОЛЬКО когда кадров больше одного: одно-кадровая декаль жребий
+            // не крутит, поток не сдвигается. Рендеру достаётся выбранный кадр; все кадры
+            // списка заранее разрешены в материалы ([`EffectTable::particle_materials`]).
             let material = match &system {
-                ParticleSystem::Mark(_) => MarkSystem::primary_material(&def.material).to_owned(),
+                ParticleSystem::Mark(_) => {
+                    let roll = (MarkSystem::frames(&def.material).len() > 1).then(|| {
+                        self.frame_seed = self
+                            .frame_seed
+                            .wrapping_mul(1_664_525)
+                            .wrapping_add(1_013_904_223);
+                        self.frame_seed >> 16
+                    });
+                    MarkSystem::frame_material(&def.material, roll).to_owned()
+                }
                 _ => def.material.clone(),
             };
             self.push(LiveEffect {
@@ -1306,6 +1367,12 @@ hit_huge_g_explosion_fire\tdesc\t11\n\
 hit_small_sparks\tdesc\t3\n\
 \t\t\tDirectSparkles\thit_spark\tstuff/ricoshot_00\t0\tSeqNum=10\tPartNum=1\tVelDisp=0.9, 0.9, 1.8\n\
 \t\t\tMarkEffect\tbullet1, bullet2\t\t\tRadius=0.05\tdmark\n\
+hit_small_blood\tdesc\t1\n\
+\t\t\tShootSmokeEffect\thit_blood2\t\t\tPartNum=8\tStartSize=0.01\tSlowSizeVel=0.08\tFastSizeVel=0.12\tSlowVel=0.4, 0.4, 0.3\tFastVel=3.0, 3.0, 0.8\tAccel=-0.8, -0.8, -2.0\tLifeTime=0.4\n\
+hit_large_blood\tdesc\t1\n\
+\t\t\tShootSmokeEffect\thit_blood2\t\t\tPartNum=2\tStartSize=0.04\tSlowSizeVel=0.2\tFastSizeVel=0.3\tSlowVel=0.4, 0.4, 0.3\tFastVel=4.0, 4.0, 0.8\tAccel=-0.8, -0.8, -2.0\tLifeTime=0.6\n\
+hit_blood_spot\tdesc\t1\n\
+\t\t\tMarkEffect\tblood_spot,blood_spot2,blood_spot3\t\t\tRadius=1.4\tblood\tColor=1.0, 1.0, 1.0\tLifeTime=100.0\tSwitchTime=3.0\n\
 fresh_meat\tdesc\t1\n\
 \t\t\tMeatEffect\tfresh_meat\t\t0\tSizeBegin=0.05\tSizeEnd=0.2\tLifeTime=0.8\tFrequency=5\n\
 trace_small_line_orange\tdesc\t1\n\
@@ -1504,9 +1571,11 @@ flash_system\tdesc\t1\n\
         // Через LongLived-перегрузку (`play_at`) -- 43 не в наборе `sub_49EA10`: молчит.
         manager.play_at(&table, FRESH_MEAT, [0.0; 3], 0.0);
         assert!(manager.is_empty());
-        // Свой маршрут `sub_49E780` -- порождает, и капли с гравитацией уходят вниз.
+        // Свой маршрут `sub_49E780` -- порождает, и капли с гравитацией уходят вниз. Вызов
+        // двухточечный: from = точка попадания, to = позиция жертвы (z = земля + 1.0, строят
+        // его вызывающие `sub_584C60`/`sub_547130`).
         assert!(manager
-            .play_fresh_meat(&table, [1.0, 2.0, 3.0], 0.0)
+            .play_fresh_meat(&table, [1.0, 2.0, 3.0], [2.0, 2.5, 4.0], 0.0)
             .is_some());
         assert_eq!(manager.live_systems(), vec![FRESH_MEAT]);
         // Капли рождаются в тике (слот 1, «одноразовый start» §5 п.1): первый тик фиксирует
@@ -1521,6 +1590,86 @@ flash_system\tdesc\t1\n\
             manager.tick(step as f32 * 0.1);
         }
         assert!(manager.is_empty(), "MeatEffect заканчивается сам");
+    }
+
+    /// ⭐ Симптом владельца «фонтанов крови нет вовсе»: эффект патрона при попадании в ЖИВОЕ
+    /// тело идёт ДВУХТОЧЕЧНЫМ маршрутом `sub_49BF30` ([`PlayRoute::TwoPoint`]), и его набор —
+    /// единственный, где живут фонтаны крови (26). Прежний вызов через [`PlayRoute::Shot`]
+    /// (`sub_49F010`) 26 не содержит — система `hit_small_blood` молчала целиком. Через
+    /// «посадку на землю» ([`PlayRoute::Ground`], набор `sub_49CE60`) фонтан `hit_large_blood`
+    /// тоже порождается — это хвост `sub_49E780`.
+    #[test]
+    fn a_blood_fountain_spawns_through_the_two_point_route() {
+        let table = table();
+        let mut manager = EffectManager::new(1.0);
+        // `hit_small_blood` — колонка `hit_effect` кровавого патрона: слой ShootSmokeEffect
+        // (26) в наборе `sub_49BF30` есть, фонтан порождается.
+        assert!(manager
+            .play_two_point(
+                &table,
+                "hit_small_blood",
+                [1.0, 1.0, 1.8],
+                [2.0, 1.0, 0.0],
+                0.0
+            )
+            .is_some());
+        assert_eq!(manager.live_systems(), vec!["hit_small_blood"]);
+        let sprites = manager.sprites_by_material(0.0);
+        assert!(
+            sprites
+                .iter()
+                .any(|(material, group)| material == "hit_blood2" && !group.is_empty()),
+            "фонтан крови рисуется: {sprites:?}"
+        );
+        // Хвост `sub_49E780`: `hit_large_blood` через «посадку на землю» — тоже жив.
+        let mut tail = EffectManager::new(1.0);
+        assert!(tail
+            .play_ground(
+                &table,
+                HIT_LARGE_BLOOD,
+                [1.0, 1.0, 1.8],
+                [2.0, 1.0, 0.0],
+                0.0,
+                0.0
+            )
+            .is_some());
+        assert_eq!(tail.live_systems(), vec![HIT_LARGE_BLOOD]);
+    }
+
+    /// ⭐ «Красные пятна каждый раз ОДИНАКОВЫЕ»: каждый спавн много-кадровой декали берёт
+    /// СВОЙ кадр списка (`sub_546CC0`), тогда как прежний порт брал всегда первый.
+    #[test]
+    fn multi_frame_decals_roll_their_frame_per_spawn() {
+        let table = table();
+        let mut manager = EffectManager::new(1.0);
+        let mut materials = std::collections::BTreeSet::new();
+        // 30 спавнов (а не 12): бросок случайный, и хвост «какое-то значение так и не
+        // выпало» должен быть пренебрежимо редким — 3*(2/3)^30 ~ 7e-6.
+        for _ in 0..30 {
+            let handle = manager
+                .play_ground(
+                    &table,
+                    HIT_BLOOD_SPOT,
+                    [1.0, 1.0, 0.0],
+                    [1.0, 1.0, 0.0],
+                    0.0,
+                    0.0,
+                )
+                .expect("hit_blood_spot порождается из наземного набора");
+            let mut groups = manager.sprites_by_material(0.0);
+            assert_eq!(groups.len(), 1, "жива ровно эта декаль");
+            materials.insert(groups.remove(0).0);
+            manager.stop(handle);
+        }
+        assert_eq!(
+            materials,
+            std::collections::BTreeSet::from([
+                "blood_spot".to_owned(),
+                "blood_spot2".to_owned(),
+                "blood_spot3".to_owned(),
+            ]),
+            "за 30 спавнов все три кадра списка выпадают"
+        );
     }
 
     /// Многослойная система порождает СВОИ реализованные слои и пропускает остальные — здесь

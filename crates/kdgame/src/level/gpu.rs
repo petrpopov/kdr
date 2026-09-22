@@ -5,7 +5,7 @@
 //! the corpus measurement behind that.
 
 use super::assets::DecodedTexture;
-use super::camera::{Camera, engine_matrix3_to_glam};
+use super::camera::{engine_matrix3_to_glam, Camera};
 use super::grid_pass::{
     ContourStroke, GridLayerSetup, GridOverlayLayers, GridPass, GridPassSetup, SLOT_CONTOUR,
     SLOT_FRONT, SLOT_JOINT, SLOT_LAND, SLOT_PATH,
@@ -25,7 +25,7 @@ use super::skin_pass::{
     SkinPassSetup, StancePools,
 };
 use super::wave;
-use super::winding::{FrontFacePolarity, vote_front_face_polarity};
+use super::winding::{vote_front_face_polarity, FrontFacePolarity};
 use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::Clip;
 use crate::model::skin_mesh::SkinMesh;
@@ -37,8 +37,8 @@ use skin_ui::scene::GpuFrame;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::Arc;
-use vis_mesh::RenderPiece;
 use vis_mesh::geometry::Obb3;
+use vis_mesh::RenderPiece;
 use wgpu::util::DeviceExt;
 
 /// Блок D: сколько спрайтов на КАЖДЫЙ материал резервирует проход событийных эффектов.
@@ -654,6 +654,16 @@ pub struct PlacedCharacterInstance {
     /// `13`, once per bullet. Nothing in the port asked for it before M13, which is exactly why a
     /// firing body did not move on screen.
     pub shoot_recoil_clip_pool: Arc<[Arc<Clip>]>,
+    /// ⭐ Ранения: this body's `(stance, class, Hurt)` cell -- the row the damager
+    /// (`sub_584D60`) orders OVER the body's current motion when a bullet lands and the body
+    /// survives (anim code `4`, the "фигурка качается" clip). May be empty -- the same "may be
+    /// blank, falls back to Stay" contract as every pool above; crouched blocks of the shipped
+    /// species carry `-`.
+    pub hurt_clip_pool: Arc<[Arc<Clip>]>,
+    /// ⭐ Тяжёлое ранение: `(stance, class, Fall)` cell -- anim code `7`, the same damager's
+    /// answer when the physical-slot damage total exceeds 40 (`damage::hit_reaction`). May be
+    /// empty, like its neighbour.
+    pub fall_clip_pool: Arc<[Arc<Clip>]>,
     /// KDR-41: this body's `(stance, class, Death)` cell -- the row the death strategy plays as
     /// the body's last animation order (anim code `3`, `crate::logic::shoot_activity::ANIM_DEATH`).
     /// May be empty -- the same "may be blank, falls back to Stay" contract as every pool above;
@@ -3364,6 +3374,8 @@ impl GpuLevel {
                     turn_pool: Arc::clone(&character.turn_clip_pool),
                     shoot_pool: Arc::clone(&character.shoot_clip_pool),
                     shoot_recoil_pool: Arc::clone(&character.shoot_recoil_clip_pool),
+                    hurt_pool: Arc::clone(&character.hurt_clip_pool),
+                    fall_pool: Arc::clone(&character.fall_clip_pool),
                     death_pool: Arc::clone(&character.death_clip_pool),
                     held_kind: character.held_kind,
                 })
@@ -5690,6 +5702,8 @@ mod tests {
             turn_clip_pool: Arc::from(Vec::new()),
             shoot_clip_pool: Arc::from(Vec::new()),
             shoot_recoil_clip_pool: Arc::from(Vec::new()),
+            hurt_clip_pool: Arc::from(Vec::new()),
+            fall_clip_pool: Arc::from(Vec::new()),
             death_clip_pool: Arc::from(Vec::new()),
             position: [1.0, 2.0, 3.0],
             facing_degrees: 90.0,

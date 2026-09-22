@@ -61,14 +61,14 @@ fn the_eleven_known_keys_match_the_shipped_file_exactly() {
     assert_eq!(inv.movepoints_for_use, 3);
 }
 
-/// The file's OTHER 7 rows (5 character-creation stat caps this crate does not model, plus two gore
-/// flags -- `blood`/`all_visible_when_moves_unlimited` -- neither of which is combat math) -- pinned
-/// by name and count so a future session growing `UnitInv` sees exactly what shrinks out of this
-/// list, and a future data change to the file is visible here rather than silently absorbed.
+/// The file's OTHER 6 rows (5 character-creation stat caps this crate does not model, plus the
+/// `all_visible_when_moves_unlimited` gore flag) -- pinned by name and count so a future session
+/// growing `UnitInv` sees exactly what shrinks out of this list, and a future data change to the
+/// file is visible here rather than silently absorbed.
 ///
 /// M6 update: this list shrank from 28 to 7 when `UnitInv` grew the 21 `accuracy_*`/`grenade_*`/
-/// `explosion_damage_base` combat-math keys (M6.3/M6.4/M6.6) -- see `unit_inv.rs`'s own module doc
-/// for the disassembly proof that every one of those 21 keys is stored raw, with no transform.
+/// `explosion_damage_base` combat-math keys (M6.3/M6.4/M6.6). It shrank again to 6 when `blood`
+/// was typed (the death-decal gate, `sub_546CC0` -- see `unit_inv.rs`'s own module doc).
 #[test]
 fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
     let Some(assets) = assets() else { return };
@@ -81,13 +81,12 @@ fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
             "strength+wisdom_max",
             "strength+accuracy_max",
             "accuracy+drive_max",
-            "blood",
             "all_visible_when_moves_unlimited",
         ],
         "unit_inv.txt's non-combat rows changed shape -- update UnitInv's scope or this pin"
     );
-    // 32 known + 7 unrecognized = 39 non-blank rows total (the file's own 40th line is blank).
-    assert_eq!(load.unrecognized.len(), 7);
+    // 33 known + 6 unrecognized = 39 non-blank rows total (the file's own 40th line is blank).
+    assert_eq!(load.unrecognized.len(), 6);
 }
 
 /// The 21 `accuracy_*`/`grenade_*`/`explosion_damage_base` combat-math keys M6 added to `UnitInv`,

@@ -93,6 +93,7 @@ fn unit_inv(factor1: f32, factor2: f32, factor3: f32, run: f32, crouch: f32) -> 
         grenade_distance_factor: 0.0,
         explosion_damage_base: 0.0,
         damage_fall_off_factor: 10.0,
+        blood: 1.0,
     }
 }
 

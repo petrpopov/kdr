@@ -247,6 +247,15 @@ pub struct IdleInstanceSetup {
     /// This is the pool whose absence was the user-visible bug: nothing in the port ever asked for
     /// it, so a body that fired stood perfectly still and the player could not tell who had shot.
     pub shoot_recoil_pool: Arc<[Arc<Clip>]>,
+    /// ⭐ Ранения (anim code `4`, `crate::logic::shoot_activity::anim_action`): строка `Hurt`
+    /// матрицы (`st_hurt_f/r/a_01..06` в данных). Клип, который повреждатель (`sub_584D60`)
+    /// заказывает жертве ПОВЕРХ текущего движения, — «фигурка качается»
+    /// (`GameScene::apply_bullet_arrival`'s hit clip). May be empty: приседные блоки шипнутых
+    /// видов несут `-`; пустой пул fallback'ится в `Stay`, как все соседние.
+    pub hurt_pool: Arc<[Arc<Clip>]>,
+    /// ⭐ Тяжёлое ранение (anim code `7` → строка `Fall`, `f_st_fall`): тот же повреждатель при
+    /// сумме физ. слотов урона более 40 (`damage::hit_reaction`). May be empty, как сосед.
+    pub fall_pool: Arc<[Arc<Clip>]>,
     /// KDR-41: the body's `(stance, class, Death)` cell -- the row the death strategy plays as the
     /// body's LAST animation order (`crate::level::scene::GameScene::lay_corpse`'s own doc). May be
     /// empty: the shipped data does leave death cells blank in some stance blocks (the whole `Suit`
@@ -296,6 +305,12 @@ pub struct StancePools {
     /// [`Instance::resolved_next_action`]'s own doc for why that is a recorded degradation rather
     /// than the original's own behaviour.
     pub death: Arc<[Arc<Clip>]>,
+    /// ⭐ Ранения: строка `Hurt` ([`IdleInstanceSetup::hurt_pool`]). May be empty (приседные
+    /// блоки шипнутых видов несут `-`), fallback в `Stay` — записанная деградация.
+    pub hurt: Arc<[Arc<Clip>]>,
+    /// ⭐ Тяжёлое ранение: строка `Fall` ([`IdleInstanceSetup::fall_pool`]). May be empty, как
+    /// сосед.
+    pub fall: Arc<[Arc<Clip>]>,
 }
 
 impl StancePools {
@@ -306,10 +321,11 @@ impl StancePools {
     /// и нести его на записи — у оригинала `+0x160` пишет та же половина сущности, что заказала
     /// действие (`sub_448B40` → слот 29).
     ///
-    /// Действиям без собственной ячейки порта (`Hurt`/`Fall`/`Use`/`Knockout`/`Reload`/
-    /// `AimShoot`/`AimShootRecoil`, а также `Stay` самому) отдаётся `Stay`-срез — ЗЕРКАЛО
+    /// Действиям без собственной ячейки порта (`Use`/`Knockout`/`Reload`/`AimShoot`/
+    /// `AimShootRecoil`, а также `Stay` самому) отдаётся `Stay`-срез — ЗЕРКАЛО
     /// защитного плеча [`Instance::pool_for`], чтобы читатели с двух сторон порта не разошлись:
     /// вариант, выбранный здесь, обязан лежать в том же срезе, из которого его играет инстанс.
+    /// ⭐ Ранения (`Hurt`/`Fall`) теперь ячейку ИМЕЮТ (симптом владельца «фигурка не качается»).
     #[must_use]
     pub fn cell(&self, action: Action) -> &[Arc<Clip>] {
         match action {
@@ -320,6 +336,8 @@ impl StancePools {
             Action::Shoot => &self.shoot,
             Action::ShootRecoil => &self.shoot_recoil,
             Action::Death => &self.death,
+            Action::Hurt => &self.hurt,
+            Action::Fall => &self.fall,
             _ => &self.stay,
         }
     }
@@ -423,6 +441,10 @@ struct Instance {
     shoot_pool: Arc<[Arc<Clip>]>,
     /// M13 (P1-16): the body's `Action::ShootRecoil` pool -- may be empty.
     shoot_recoil_pool: Arc<[Arc<Clip>]>,
+    /// ⭐ Ранения: `Action::Hurt` pool -- may be empty ([`IdleInstanceSetup::hurt_pool`]).
+    hurt_pool: Arc<[Arc<Clip>]>,
+    /// ⭐ Тяжёлое ранение: `Action::Fall` pool -- may be empty ([`IdleInstanceSetup::fall_pool`]).
+    fall_pool: Arc<[Arc<Clip>]>,
     /// KDR-41: the body's `Action::Death` pool -- may be empty
     /// ([`IdleInstanceSetup::death_pool`]'s own doc). What a dead body freezes on.
     death_pool: Arc<[Arc<Clip>]>,
@@ -552,6 +574,8 @@ impl SkinPass {
                 turn_pool: Arc::clone(&empty_lazy_pool),
                 shoot_pool: Arc::clone(&empty_lazy_pool),
                 shoot_recoil_pool: Arc::clone(&empty_lazy_pool),
+                hurt_pool: Arc::clone(&empty_lazy_pool),
+                fall_pool: Arc::clone(&empty_lazy_pool),
                 death_pool: Arc::clone(&empty_lazy_pool),
                 held_kind: None,
             })
@@ -1099,6 +1123,8 @@ impl SkinPass {
             shoot: Arc::clone(&instance.shoot_pool),
             shoot_recoil: Arc::clone(&instance.shoot_recoil_pool),
             death: Arc::clone(&instance.death_pool),
+            hurt: Arc::clone(&instance.hurt_pool),
+            fall: Arc::clone(&instance.fall_pool),
         })
     }
 
@@ -1520,6 +1546,10 @@ impl Instance {
             Action::Turn if !self.turn_pool.is_empty() => &self.turn_pool,
             Action::Shoot if !self.shoot_pool.is_empty() => &self.shoot_pool,
             Action::ShootRecoil if !self.shoot_recoil_pool.is_empty() => &self.shoot_recoil_pool,
+            // ⭐ Ранения: строка `Hurt`/`Fall` матрицы — тот же закон «своя ячейка прежде
+            // защитного `Stay`» (симптом владельца «фигурка не качается при попадании»).
+            Action::Hurt if !self.hurt_pool.is_empty() => &self.hurt_pool,
+            Action::Fall if !self.fall_pool.is_empty() => &self.fall_pool,
             // KDR-41: `Death` is action index 7 of the clip matrix -- one of the 17 positional
             // action rows the cell tokenizer walks (`sub_446FC0`), i.e. bit `0x80` in the action
             // mask. A dead body PLAYS its death row; only an empty cell falls back to `Stay` (the
@@ -1551,6 +1581,9 @@ impl Instance {
             Action::Turn => self.turn_pool.is_empty(),
             Action::Shoot => self.shoot_pool.is_empty(),
             Action::ShootRecoil => self.shoot_recoil_pool.is_empty(),
+            // ⭐ Ранения: свой пул прежде защитного `Stay` ([`Self::pool_for`]).
+            Action::Hurt => self.hurt_pool.is_empty(),
+            Action::Fall => self.fall_pool.is_empty(),
             Action::Death => self.death_pool.is_empty(),
             _ => false,
         };
@@ -1722,6 +1755,8 @@ impl Instance {
             shoot,
             shoot_recoil,
             death,
+            hurt,
+            fall,
         } = pools;
         self.stay_pool = stay;
         self.lazy_pool = lazy;
@@ -1731,6 +1766,8 @@ impl Instance {
         self.shoot_pool = shoot;
         self.shoot_recoil_pool = shoot_recoil;
         self.death_pool = death;
+        self.hurt_pool = hurt;
+        self.fall_pool = fall;
 
         self.current_action = self.resolved_next_action(self.current_action);
         let next_pool = Arc::clone(self.pool_for(self.current_action));
@@ -1762,6 +1799,8 @@ impl Instance {
             turn_pool,
             shoot_pool,
             shoot_recoil_pool,
+            hurt_pool,
+            fall_pool,
             death_pool,
             held_kind: _,
         } = setup;
@@ -1796,6 +1835,8 @@ impl Instance {
             turn_pool,
             shoot_pool,
             shoot_recoil_pool,
+            hurt_pool,
+            fall_pool,
             death_pool,
             rng,
             current_action: Action::Stay,
@@ -2263,6 +2304,8 @@ mod tests {
             turn_pool: Arc::from(Vec::new()),
             shoot_pool: Arc::from(Vec::new()),
             shoot_recoil_pool: Arc::from(Vec::new()),
+            hurt_pool: Arc::from(Vec::new()),
+            fall_pool: Arc::from(Vec::new()),
             death_pool: Arc::from(Vec::new()),
             held_kind: None,
         }];
@@ -2333,6 +2376,8 @@ mod tests {
             turn_pool: Arc::from(turn_pool),
             shoot_pool: Arc::from(Vec::new()),
             shoot_recoil_pool: Arc::from(Vec::new()),
+            hurt_pool: Arc::from(Vec::new()),
+            fall_pool: Arc::from(Vec::new()),
             death_pool: Arc::from(Vec::new()),
             held_kind: None,
         }];
@@ -3074,6 +3119,8 @@ mod tests {
                 turn: Arc::from(Vec::new()),
                 shoot: Arc::from(vec![Arc::new(constant_position_clip(300.0))]),
                 shoot_recoil: Arc::from(vec![Arc::new(constant_position_clip(700.0))]),
+                hurt: Arc::from(Vec::new()),
+                fall: Arc::from(Vec::new()),
                 death: Arc::from(Vec::new()),
             },
             0.0,
@@ -3320,6 +3367,8 @@ mod tests {
             turn_pool: Arc::from(Vec::new()),
             shoot_pool: Arc::from(Vec::new()),
             shoot_recoil_pool: Arc::from(Vec::new()),
+            hurt_pool: Arc::from(Vec::new()),
+            fall_pool: Arc::from(Vec::new()),
             death_pool: Arc::from(Vec::new()),
             held_kind: Some(1),
         }];
@@ -3546,6 +3595,8 @@ mod tests {
                 turn: Arc::from(Vec::new()),
                 shoot: Arc::from(Vec::new()),
                 shoot_recoil: Arc::from(Vec::new()),
+                hurt: Arc::from(Vec::new()),
+                fall: Arc::from(Vec::new()),
                 death: Arc::from(death_pool),
             },
             0.0,

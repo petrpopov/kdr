@@ -550,6 +550,11 @@ pub const EXPLOSION_DAMAGE_FACTOR: f32 = 0.0;
 ///
 /// The numbers are the original's own; what each one renders was not read. [`super::death`]'s
 /// `CorpseState` is `3` through the same slot.
+///
+/// ⭐ Ранения (симптом владельца «фигурка не качается»): код едет в
+/// [`attack::BulletResolved::reaction`] и читается `GameScene::apply_bullet_arrival` —
+/// `Light` заказывает жертве строку `Hurt`, `Heavy` — строку `Fall` (переводчик кодов
+/// `sub_545CF0`, см. `shoot_activity::anim_action`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitReaction {
     /// `4` -- up to and including 40 points.
@@ -1511,6 +1516,7 @@ mod tests {
             grenade_distance_factor: 3.3,
             explosion_damage_base: 70.0,
             damage_fall_off_factor: 10.0,
+            blood: 1.0,
         }
     }
 

@@ -1269,6 +1269,7 @@ mod tests {
             grenade_distance_factor: 3.3,
             explosion_damage_base: 70.0,
             damage_fall_off_factor: 10.0,
+            blood: 1.0,
         }
     }
 
@@ -1418,6 +1419,7 @@ mod tests {
             grenade_distance_factor: 3.3,
             explosion_damage_base: 70.0,
             damage_fall_off_factor: 10.0,
+            blood: 1.0,
         };
         // Crouch-then-run (the spec's own order, and this function's): trunc(10.0) = 10.
         assert_eq!(mp_per_hex(0, Stance::Crouch, Gait::Run, &inv), 10);

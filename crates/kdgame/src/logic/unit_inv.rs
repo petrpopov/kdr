@@ -7,7 +7,7 @@
 //! [`super::table::Table`], whose whole contract (named columns, a header row) this file simply
 //! does not have.
 //!
-//! # Scope: 32 of the shipped 39 rows
+//! # Scope: 33 of the shipped 39 rows
 //!
 //! The file carries 39 non-blank rows (measured directly against the shipped file; see
 //! `tests/logic_movepoints.rs`'s own corpus gate) covering FOUR unrelated subsystems: movement
@@ -15,10 +15,11 @@
 //! grenade throwing (`grenade_*` plus `explosion_damage_base`, 8 keys — M6's own addition, unblocking
 //! M6.3/M6.4/M6.6), and a handful of character-creation stat caps this crate does not model at all
 //! (`dexterity_max`, `strength+dexterity_max`, `strength+wisdom_max`, `strength+accuracy_max`,
-//! `accuracy+drive_max`) plus two flags (`blood`, `all_visible_when_moves_unlimited`) that are not
-//! combat math — those 7 stay unrecognized. [`UnitInv`] types 32 of the 39 keys; every other row is
-//! still READ (so a malformed LINE anywhere in the file fails the whole load loudly, not just the
-//! rows this module happens to want) but not kept.
+//! `accuracy+drive_max`) plus one gore flag (`all_visible_when_moves_unlimited`) that is not
+//! combat math — those 6 stay unrecognized. The second gore flag, `blood`, is typed since the
+//! death-decal contract (gate of `sub_546CC0`'s `hit_blood_spot`). [`UnitInv`] types 33 of the 39
+//! keys; every other row is still READ (so a malformed LINE anywhere in the file fails the whole
+//! load loudly, not just the rows this module happens to want) but not kept.
 //!
 //! # `accuracy_*`/`grenade_*`/`explosion_damage_base`: proven raw, by exhaustive disassembly
 //!
@@ -46,8 +47,8 @@
 //! "strength+dexterity_max") ...` — a row whose name matches NONE of its branches is simply never
 //! written anywhere, with no log line, no error, nothing observable at all. This reader keeps that
 //! same "does not fail the load" behaviour for a row [`UnitInv`] does not (yet) need — the 5
-//! `*_max` stat caps and the `blood`/`all_visible_when_moves_unlimited` flags are scope this module
-//! has not grown into (character creation and gore toggles, not combat math), not a fault — but
+//! `*_max` stat caps and the `all_visible_when_moves_unlimited` flag are scope this module
+//! has not grown into (character creation and a gore toggle, not combat math), not a fault — but
 //! does NOT throw it away as silently as the original does: every unrecognized name is collected
 //! into [`UnitInvLoad::unrecognized`] instead, matching this crate's general "diagnose, don't drop"
 //! convention ([`super::inventory::Instantiated::unresolved`],
@@ -100,10 +101,10 @@ pub const MOVEPOINTS_FOR_SHIPMENT_DEFAULT: i32 = 0;
 /// [`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`], for the original's own global `dword_703F50`.
 pub const MOVEPOINTS_FOR_LANDING_DEFAULT: i32 = 0;
 
-/// 32 of `Scripts/pol/unit_inv.txt`'s 39 rows — see the module doc for why this is 32 (not 39), and
+/// 33 of `Scripts/pol/unit_inv.txt`'s 39 rows — see the module doc for why this is 33 (not 39), and
 /// for the unknown/missing-key rules. Every field name matches the shipped `name` column verbatim
-/// (`hex_cost_factor1`, not a Rust-cased rename), so a reader cross-checking this struct against the
-/// file does not have to translate names.
+/// (`hex_cost_factor1`, not a Rust-cased rename), so a reader cross-checking this struct against
+/// the file does not have to translate names.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnitInv {
     pub hex_cost_factor1: f32,
@@ -209,6 +210,12 @@ pub struct UnitInv {
     /// for — out of this struct's scope, since [`UnitInvLoad::unrecognized`] only ever lists names
     /// this reader actually SAW in the file, and that name never appears in the shipped 39 rows.)
     pub explosion_damage_base: f32,
+    /// ⭐ Кровь (контракт разведки `sub_546CC0`): гейт декали смерти `hit_blood_spot` — с
+    /// ненулевым флагом обе человеческие стратегии гибели кладут под телом большое пятно
+    /// крови, с нулевым — нет (`crate::level::scene::GameScene::lay_corpse`). Файл шипнет `1`
+    /// (строка 38 из 39), тип тот же, что у всех прочих ключей этой группы, кроме названных
+    /// `i32` движения: `sub_41B580` float-парсер — прецедент `accuracy_fall_factor`.
+    pub blood: f32,
 }
 
 impl UnitInv {
@@ -223,14 +230,14 @@ impl UnitInv {
     }
 }
 
-/// What [`load`] returns: the 32 typed fields, plus every row name this reader saw but does not
+/// What [`load`] returns: the 33 typed fields, plus every row name this reader saw but does not
 /// currently type — see the module doc's "unknown key handling" section for why this is a
 /// diagnostic, not silently dropped and not an error.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitInvLoad {
     pub inv: UnitInv,
-    /// Row names outside [`UnitInv`]'s own 32 fields, in file order. Non-empty on the real shipped
-    /// file today (7 rows: the 5 `*_max` stat caps plus `blood`/`all_visible_when_moves_unlimited` —
+    /// Row names outside [`UnitInv`]'s own fields, in file order. Non-empty on the real shipped
+    /// file today (6 rows: the 5 `*_max` stat caps plus `all_visible_when_moves_unlimited` —
     /// see `tests/logic_movepoints.rs`'s own corpus gate for the exact list) — an EMPTY list here
     /// would mean the file shrank to exactly this module's own scope, not that something broke.
     pub unrecognized: Vec<String>,
@@ -364,6 +371,7 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
     let mut grenade_distance_factor = None;
     let mut explosion_damage_base = None;
     let mut damage_fall_off_factor = None;
+    let mut blood = None;
     let mut unrecognized = Vec::new();
 
     for (name, value) in rows {
@@ -470,6 +478,8 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "damage_fall_off_factor" => {
                 damage_fall_off_factor = Some(number("damage_fall_off_factor", value)?);
             }
+            // ⭐ Кровь: гейт декали смерти (`sub_546CC0`). Шипнутая строка `blood 1`.
+            "blood" => blood = Some(number("blood", value)?),
             _ => unrecognized.push(name.clone()),
         }
     }
@@ -519,6 +529,7 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
         grenade_distance_factor: require(grenade_distance_factor, "grenade_distance_factor")?,
         explosion_damage_base: require(explosion_damage_base, "explosion_damage_base")?,
         damage_fall_off_factor: damage_fall_off_factor.unwrap_or(DAMAGE_FALL_OFF_FACTOR_DEFAULT),
+        blood: require(blood, "blood")?,
     };
     Ok(UnitInvLoad { inv, unrecognized })
 }
@@ -719,10 +730,20 @@ all_visible_when_moves_unlimited\t1\r\n\
                 "strength+wisdom_max",
                 "strength+accuracy_max",
                 "accuracy+drive_max",
-                "blood",
                 "all_visible_when_moves_unlimited",
             ]
         );
+    }
+
+    /// ⭐ Кровь: ключ `blood` теперь ТИПИЗОВАН (гейт декали смерти `sub_546CC0`), и шипнутое
+    /// значение `1` доезжает до поля. Оверлей данных при этом может его перекрыть.
+    #[test]
+    fn the_blood_flag_reads_the_shipped_one_and_takes_an_overlay() {
+        let load = fixture_load();
+        assert_eq!(load.inv.blood, 1.0);
+        let mut rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
+        rows.push(("blood".to_owned(), "0".to_owned()));
+        assert_eq!(build(&rows).expect("build").inv.blood, 0.0);
     }
 
     #[test]

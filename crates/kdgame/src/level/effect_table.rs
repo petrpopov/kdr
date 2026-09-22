@@ -249,17 +249,22 @@ impl EffectTable {
                 continue;
             }
             // ⭐ KDR-48: у много-кадровых декалей `MarkEffect` ячейка материала -- СПИСОК кадров
-            // через запятую ([ДАН] `blackmark,blackmark1,...`); ключ текстуры -- первый кадр.
-            let name = if def.class == "MarkEffect" {
-                super::particles::MarkSystem::primary_material(&def.material)
+            // через запятую ([ДАН] `blackmark,blackmark1,...`). ⭐ Жребий кадра: конкретный кадр
+            // выбирается при спавне ([`MarkSystem::frame_material`]), так что наперёд
+            // разрешаются ВСЕ кадры списка -- иначе выпавший не-первый кадр остался бы без
+            // пайплайна и не нарисовался бы вовсе.
+            let frames: Vec<&str> = if def.class == "MarkEffect" {
+                super::particles::MarkSystem::frames(&def.material)
             } else {
-                def.material.as_str()
+                vec![def.material.as_str()]
             };
-            if name.is_empty() {
-                continue;
-            }
-            if seen.insert(name) {
-                order.push(name);
+            for name in frames {
+                if name.is_empty() {
+                    continue;
+                }
+                if seen.insert(name) {
+                    order.push(name);
+                }
             }
         }
         order

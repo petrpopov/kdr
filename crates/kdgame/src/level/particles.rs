@@ -1775,7 +1775,8 @@ impl MarkKind {
 /// ⚠️ [ВЫВ] Порт рисует ВСЕ четыре подвида одним законом: один плоский (лежащий на земле) квад
 /// радиуса `Radius` с цветом колонки (белый по умолчанию), живущий `LifeTime` (вечный без неё).
 /// `SwitchTime` не читается вовсе: UNRESOLVED, что он мигает. Материал слоя может называть список
-/// кадров через запятую (`blackmark,blackmark1,...` [ДАН]) -- порт берёт ПЕРВЫЙ.
+/// кадров через запятую (`blackmark,blackmark1,...`, `blood_spot,blood_spot2,blood_spot3` [ДАН]) --
+/// конкретный кадр выбирает жребий ([`Self::frame_material`]); `SwitchTime` остаётся долгом.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MarkSystem {
     radius: f32,
@@ -1809,10 +1810,37 @@ impl MarkSystem {
         }
     }
 
-    /// Первый кадр из списка `материал` через запятую: ключ текстуры для рендера.
+    /// Список кадров ячейки `материал` через запятую, в порядке файла, без пустых
+    /// ([ДАН] `blackmark,blackmark1,...`; декаль крови — `blood_spot,blood_spot2,blood_spot3`).
+    #[must_use]
+    pub fn frames(material_cell: &str) -> Vec<&str> {
+        material_cell
+            .split(',')
+            .map(str::trim)
+            .filter(|frame| !frame.is_empty())
+            .collect()
+    }
+
+    /// Кадр БЕЗ жребия — первый из списка: прежний закон порта, сейчас это случай
+    /// `frame_material(cell, None)` и одно-кадровой ячейки.
     #[must_use]
     pub fn primary_material(material_cell: &str) -> &str {
-        material_cell.split(',').next().unwrap_or("").trim()
+        Self::frames(material_cell).into_iter().next().unwrap_or("")
+    }
+
+    /// ⭐ Кадр под жребий: `frames[roll % count]` по списку ячейки. Симптом владельца
+    /// «красные пятна каждый раз ОДИНАКОВЫЕ»: декаль крови называет три кадра
+    /// (`blood_spot,blood_spot2,blood_spot3`), и у оригинала каждый вылетает свой
+    /// (`sub_546CC0` играет `hit_blood_spot` со случайным кадром списка), тогда как порт
+    /// брал всегда первый. Ячейка с ОДНИМ кадром (или `roll: None`) жребий не крутит —
+    /// возвращается первый кадр, и генератор сцены не сдвигается.
+    #[must_use]
+    pub fn frame_material(material_cell: &str, roll: Option<u32>) -> &str {
+        let frames = Self::frames(material_cell);
+        match (roll, frames.len()) {
+            (Some(roll), count) if count > 1 => frames[(roll as usize) % count],
+            _ => frames.into_iter().next().unwrap_or(""),
+        }
     }
 
     pub fn update(&mut self, _now: f32) {}
@@ -2885,5 +2913,35 @@ mod tests {
         assert_eq!(system.sprites(0.0)[0].color, [1.0, 1.0, 1.0, 1.0]);
         // Много-кадровый материал: ключ текстуры -- первый кадр.
         assert_eq!(MarkSystem::primary_material("bullet1, bullet2"), "bullet1");
+    }
+
+    /// ⭐ Симптом владельца «красные пятна каждый раз ОДИНАКОВЫЕ»: декаль крови
+    /// (`hit_blood_spot`, [ДАН]) зовёт ТРИ кадра, и у оригинала каждый вылетает свой
+    /// (`sub_546CC0` — случайный кадр списка), а не всегда первый. Жребий —
+    /// `frames[roll % count]`; ячейка с одним кадром (и `roll: None`) жребия не крутит.
+    #[test]
+    fn a_mark_decal_rolls_its_frame_from_the_material_list() {
+        const CELL: &str = "blood_spot,blood_spot2,blood_spot3";
+        assert_eq!(MarkSystem::frame_material(CELL, Some(0)), "blood_spot");
+        assert_eq!(MarkSystem::frame_material(CELL, Some(1)), "blood_spot2");
+        assert_eq!(MarkSystem::frame_material(CELL, Some(2)), "blood_spot3");
+        // Жребий зациклен по счёту списка, а не паникует на большом броске.
+        assert_eq!(MarkSystem::frame_material(CELL, Some(4)), "blood_spot2");
+        // Без жребия — прежний закон: первый кадр.
+        assert_eq!(MarkSystem::frame_material(CELL, None), "blood_spot");
+        // Один кадр — жребию нечего выбирать, какой бы бросок ни прилетел.
+        assert_eq!(
+            MarkSystem::frame_material("blackmark", Some(7)),
+            "blackmark"
+        );
+        // Список кадров совпадает с ячейкой по порядку и без пустых имён.
+        assert_eq!(
+            MarkSystem::frames(CELL),
+            vec!["blood_spot", "blood_spot2", "blood_spot3"]
+        );
+        assert_eq!(
+            MarkSystem::frames("bullet1, bullet2"),
+            vec!["bullet1", "bullet2"]
+        );
     }
 }

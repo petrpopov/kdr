@@ -988,6 +988,16 @@ pub struct GameScene {
     /// [`Self::take_throw_action`], тот же шов `GraphEntity` slot 6. Тройка с выбранным
     /// вариантом — та же причина, что у выстрела выше (P7, KDR-147).
     pending_throw_action: Option<(usize, Action, Option<usize>)>,
+    /// ⭐ Ранения (симптом владельца «когда в персонажа попадают — фигурка стоит без движения»):
+    /// разовый заказ клипа `Hurt`/`Fall` ЖЕРТВЕ, тот же шов `GraphEntity` slot 6, что у выстрела
+    /// и броска. Заказ делает повреждатель `sub_584D60` ПОВЕРХ текущего движения жертвы
+    /// (`[0x584E9E..0x584EB5]`: код 4, или 7 при сумме физ. слотов урона более 40 —
+    /// [`damage::hit_reaction`] — через тот же переводчик `sub_545CF0`, чью таблицу разбирает
+    /// `shoot_activity::anim_action`: 4 → `Action::Hurt`, 7 → `Action::Fall`). Это НЕ очередь
+    /// активностей — прямой заказ клипа поверх текущего, поэтому поле — одноразовый пуш рядом
+    /// с [`Self::pending_shot_action`], потребляет его [`Self::take_character_pushes`], где
+    /// поздний заказ побеждает (прилетевшая пуля перебивает и ходьбу, и стреляющего).
+    pending_hit_action: Option<(usize, Action, Option<usize>)>,
     /// ⭐ KDR-49 test seam: точка ПОСЛЕДНЕЙ детонации ([`Self::detonate_grenade`]). Двери
     /// взрываются по 3D-дистанции, и проверке «уже взломанную дверь не пишут дважды» нужна
     /// ровно та точка, где реально рвалась граната, — воспроизводить её в тесте вручную
@@ -5770,6 +5780,13 @@ impl GameScene {
                     observers::ObserverId::SHARED_EXPERIENCE,
                     observers::ManagerEvent::SOMEBODY_DIED,
                 );
+                // ⭐ Фракции-движок: четвёртый приёмник — `EnemyDetector` (`dword_710E5C`,
+                // ctor `sub_573B50` подписан ключом `3`), слот 1 = `sub_575330`:
+                // «убил члена фракции → вся фракция враг».
+                bus.subscribe(
+                    observers::ObserverId::ENEMY_DETECTOR,
+                    observers::ManagerEvent::SOMEBODY_DIED,
+                );
                 bus
             },
             bus_log: std::collections::VecDeque::new(),
@@ -5786,6 +5803,7 @@ impl GameScene {
             pending_shot_action: None,
             active_throws: Vec::new(),
             pending_throw_action: None,
+            pending_hit_action: None,
             debug_last_blast: None,
             scatter_picks: 0,
             debug_last_flight: None,
@@ -19956,8 +19974,10 @@ impl GameScene {
     ///   снятом в начале кадра.
     /// * `actions` — клип ходока ([`Self::active_movement_action`]), затем один `Action::Stay` для
     ///   того, кто только что дошёл ([`Self::take_stopped_movement_action`]), затем выстрел
-    ///   ([`Self::take_shot_action`], M13/P1-16 — `sub_5BC260`, коды `12`/`13`). Стреляющий идёт
-    ///   последним намеренно: в один кадр он побеждает залежавшуюся заявку на ходьбу.
+    ///   ([`Self::take_shot_action`], M13/P1-16 — `sub_5BC260`, коды `12`/`13`), затем ранение
+    ///   жертвы прилётшей пули ([`Self::pending_hit_action`] — `sub_584D60`, коды `4`/`7`).
+    ///   Стреляющий идёт последним намеренно: в один кадр он побеждает залежавшуюся заявку на
+    ///   ходьбу. Ранение — ещё позже него: заказ в момент прилёта пули.
     /// * `stance_pools` — то, что наставил [`Self::set_stance`] (`sub_449800`).
     /// * `held_kinds` — предметы в руках, сменившиеся с прошлого кадра
     ///   ([`Self::take_held_kind_changes`], `sub_548020`).
@@ -19989,6 +20009,11 @@ impl GameScene {
         }
         actions.extend(shot);
         actions.extend(thrown);
+        // ⭐ Ранения — САМЫЙ ПОЗДНИЙ заказ: прилетевшая пуля перебивает и ходьбу, и стреляющего,
+        // и бросающего («побеждает последний», как у пары выше). У оригинала заказ
+        // `sub_584D60` и есть последний по времени: он случается в момент ПРИЛЁТА пули, когда
+        // заказы стрелявшего давно раздааны.
+        actions.extend(self.pending_hit_action.take());
         let stances: Vec<(usize, StancePools)> = self.pending_stance_pools.drain(..).collect();
         let held = self.take_held_kind_changes();
         CharacterPushes {
@@ -25246,9 +25271,17 @@ impl GameScene {
                 // ПРИЛЁТА пули, а не нажатия: `sub_5BA6B0` зовёт `sub_5BA080` только когда часы
                 // догнали время прилёта. Эффект в `fire_between` вспыхнул бы на кадр раньше самой
                 // пули.
+                //
+                // ⭐ Контракт крови (симптом владельца «фонтанов крови нет вовсе»): эффект
+                // патрона ПО ЖИВОМУ ТЕЛУ идёт ДВУХТОЧЕЧНЫМ маршрутом `sub_5BA440` →
+                // `sub_546DD0` → `sub_49BF30` (набор `{6,18,19,20,26,28,31,42}` — фонтаны 26 и
+                // декали 31 в нём ЖИВУТ), а не выстрельным `sub_49F010`, где 26/31 нет. `from` —
+                // точка прилёта пули, `to` — позиция жертвы; обе сырыми, посадку на землю эта
+                // перегрузка не делает.
                 let system =
                     effects::ShotEffects::name_for(effects::OUTCOME_HIT_ENTITY, effect).to_owned();
-                self.play_hit_effect(&system, impact);
+                let victim = hit.point;
+                self.play_body_hit_effect(&system, victim, impact);
                 // ⭐ Блок D ≙ `sub_584C60` (`UsualHumanDriver` слот 0) -- кровавый след у раненого
                 // тела, `sub_49E780` с ЗАШИТЫМ ключом `"fresh_meat"`. Связь «урон -> визуал» в
                 // оригинале идёт не из формулы урона, а из соседнего объекта-политики того же
@@ -25263,15 +25296,61 @@ impl GameScene {
                 // тремя глобальными float `dword_703EFC`/`703F00`/`703F04`, значений которых нет
                 // ни в отчёте разведки, ни здесь. Выдуманные пороги выбирали бы вариант крови
                 // увереннее, чем это позволяют факты.
+                //
+                // ⭐ Контракт `sub_584C60`: вызов ДВУХТОЧЕЧНЫЙ — `from` = точка попадания, `to` =
+                // позиция жертвы с `z = земля + 1.0`; след идёт ПО ЛИНИИ from→to (разброс 10.0,
+                // гравитация 6.0 — константы `MeatSystem`). И хвост того же слота: фонтан
+                // `hit_large_blood` ([`effects::HIT_LARGE_BLOOD`], «посадка на землю»
+                // `sub_49CE60`) в точке `2*to − from` — зеркальной к точке попадания сквозь
+                // жертву, — с аргументом `to = to` (направление «на вылет», контракт разведки
+                // `sub_49E780`).
+                let meat_to = [impact[0], impact[1], self.ground_z_at(impact) + 1.0];
                 let clock = self.clock_seconds;
                 self.effects
-                    .play_fresh_meat(&self.effect_table, impact, clock);
+                    .play_fresh_meat(&self.effect_table, victim, meat_to, clock);
+                let fountain_at = [
+                    2.0 * meat_to[0] - victim[0],
+                    2.0 * meat_to[1] - victim[1],
+                    2.0 * meat_to[2] - victim[2],
+                ];
+                let fountain_ground = self.ground_z_at(fountain_at);
+                self.effects.play_ground(
+                    &self.effect_table,
+                    effects::HIT_LARGE_BLOOD,
+                    fountain_at,
+                    meat_to,
+                    fountain_ground,
+                    clock,
+                );
                 // M11: "в меня стреляли" -- `sub_5A44A0`, which fires on a DAMAGE event and so
                 // needs the bullet to have landed. A killing shot still alerts the neighbours.
                 self.note_shot_landed(shooter, impact, Some(target_index));
                 // M12 (P1-12): ...and event `5` of `CivilianNode`'s observer, a DIFFERENT event
                 // with a different reach (`sub_598AB0` only ever fires for the body that was hit).
                 self.note_civilian_hit(shooter, target_index);
+            }
+            // ⭐ Ранения (симптом владельца «когда в персонажа попадают — фигурка стоит без
+            // движения»): повреждатель `sub_584D60` пихает ЖЕРТВЕ код `4` (или `7` при сумме
+            // физ. слотов урона более 40 — [`damage::hit_reaction`]) через слот 6 сущности
+            // (`[0x584E9E..0x584EB5]`) — тот же переводчик `sub_545CF0`, чью таблицу разбирает
+            // [`shoot_activity::anim_action`]: 4 → `Action::Hurt`, 7 → `Action::Fall`. Жребий
+            // варианта клипа крутится ЗДЕСЬ ([`Self::note_action_played`], как у выстрела), пуш
+            // уезжает последним в [`Self::take_character_pushes`]. Это НЕ очередь активностей —
+            // прямой заказ клипа поверх текущего движения.
+            //
+            // ⛔ Смертельное попадание клип ранения не заказывает: у оригинала пихаются ОБА кода
+            // (4/7 от повреждателя и 3 от стратегии гибели), и в один кадр выигрывает поздний
+            // код 3 (`Death`); порт поздний не дублирует — расхождение записано в
+            // `oracle/KNOWN_DIVERGENCES.md`. Гейт бита `0x10` повреждателя у оригинала не дочитан
+            // — для пуль заказ считается безусловным (там же).
+            if !died {
+                let action = if bullet.reaction == Some(damage::HitReaction::Heavy) {
+                    Action::Fall
+                } else {
+                    Action::Hurt
+                };
+                let clip = self.note_action_played(target_index, action);
+                self.pending_hit_action = Some((target_index, action, clip));
             }
         }
         if died {
@@ -25308,7 +25387,11 @@ impl GameScene {
             // `crate::level::skin_pass::Instance::pool_for` will do with it.
             _ => &block.stay,
         };
-        if pool.is_empty() { &block.stay } else { pool }
+        if pool.is_empty() {
+            &block.stay
+        } else {
+            pool
+        }
     }
 
     /// Длительность КОНКРЕТНОГО варианта клипа действия — та, которой меряется дедлайн
@@ -29112,16 +29195,19 @@ impl GameScene {
     /// Звук эффекта идёт отдельным вызовом ([`Self::play_effect_sound`]) и остаётся там, где был:
     /// в оригинале это тоже два разных механизма — объект `FixedSound` в конструкторе слоя против
     /// самих частиц.
-    fn play_hit_effect(&mut self, system: &str, at: [f32; 3]) {
-        let ground = self.ground_z_at(at);
+    /// ⭐ Контракт крови ≙ `sub_5BA440` → `sub_546DD0` → `sub_49BF30` — эффект патрона ПО
+    /// КОСТИ живой цели: ДВУХТОЧЕЧНАЯ перегрузка ([`effects::EffectManager::play_two_point`],
+    /// набор `{6,18,19,20,26,28,31,42}`). Прежде попадание в тело шло через выстрельный
+    /// маршрут `sub_49F010` ([`effects::EffectManager::play`]), чей набор НЕ содержит ни
+    /// фонтанов (26), ни декалей (31), — кровь при попадании не рисовалась вовсе (симптом
+    /// владельца). Выстрельный маршрут остаётся за трассером ([`Self::play_tracer_effect`]).
+    ///
+    /// Точки НЕ сажаются на землю: посадка — закон «посадочной» перегрузки `sub_49CE60`, а не
+    /// этой. `from` — точка прилёта пули, `to` — позиция жертвы, обе сырыми.
+    fn play_body_hit_effect(&mut self, system: &str, from: [f32; 3], to: [f32; 3]) {
         let clock = self.clock_seconds;
-        self.effects.play(
-            &self.effect_table,
-            system,
-            [at[0], at[1], ground],
-            [at[0], at[1], ground],
-            clock,
-        );
+        self.effects
+            .play_two_point(&self.effect_table, system, from, to, clock);
     }
 
     /// ⭐ KDR-48 §1: сыграть взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут
@@ -31513,6 +31599,29 @@ impl GameScene {
     ) {
         if fate == crate::logic::death::CorpseFate::RemovedFromScene {
             return;
+        }
+        // ⭐ Декаль смерти ≙ `sub_546CC0` (симптом владельца «красные пятна одинаковые» и
+        // хвост контракта крови): обе ЧЕЛОВЕЧЕСКИЕ стратегии гибели (`sub_582180` и торгашеская
+        // `sub_5823E0`) играют систему `hit_blood_spot` ([`effects::HIT_BLOOD_SPOT`], «большое
+        // пятно крови») в позиции тела — «посадкой на землю» `sub_49CE60`, декаль-слой (31)
+        // живёт на посадочной z + 0.1. Гейт — ключ `blood` из `unit_inv.txt`
+        // ([`crate::logic::unit_inv::UnitInv::blood`], шипнут `1`): с выключенным флагом пятна
+        // не играются вовсе. Судьба `RemovedFromScene` (бит `0x200000`, тело разорвано) сюда не
+        // доходит: ранний выход выше; порядок «пятно vs слот показа» у оригинала не дочитан —
+        // расхождение записано в `oracle/KNOWN_DIVERGENCES.md`.
+        if self.unit_inv.is_some_and(|inv| inv.blood > 0.0)
+            && effects::playable(effects::HIT_BLOOD_SPOT)
+        {
+            let ground = self.ground_z_at(position);
+            let clock = self.clock_seconds;
+            self.effects.play_ground(
+                &self.effect_table,
+                effects::HIT_BLOOD_SPOT,
+                position,
+                position,
+                ground,
+                clock,
+            );
         }
         // ⚠️ `R7`: труп берёт стоячий блок, а не боевой, и это НЕ упущение. Подрежим
         // (`GraphHuman+52`) — про живое тело, готовое стрелять; лежащему он смысла не несёт, так
@@ -41386,6 +41495,8 @@ fn load_population(
             turn_clip_pool: block.turn,
             shoot_clip_pool: block.shoot,
             shoot_recoil_clip_pool: block.shoot_recoil,
+            hurt_clip_pool: block.hurt,
+            fall_clip_pool: block.fall,
             death_clip_pool: block.death,
             position: placed.position,
             facing_degrees: placed.facing_degrees,
@@ -41572,6 +41683,8 @@ fn resolve_vehicle_body(
         turn_clip_pool: idle_pools.turn,
         shoot_clip_pool: idle_pools.shoot,
         shoot_recoil_clip_pool: idle_pools.shoot_recoil,
+        hurt_clip_pool: idle_pools.hurt,
+        fall_clip_pool: idle_pools.fall,
         death_clip_pool: idle_pools.death,
         position: placed.position,
         facing_degrees: placed.facing_degrees,
@@ -41934,6 +42047,13 @@ fn resolve_stance_pools(
         // (`oracle/KNOWN_DIVERGENCES.md`): the original's own `sub_44A000` exits an empty cell
         // playing nothing at all.
         death: pool(Action::Death, caches, diagnostics),
+        // ⭐ Ранения: строки `Hurt` (ст_hurt_f/r/a_01..06) и `Fall` (f_st_fall) — те же 17
+        // позиционных строк матрицы. Их заказывает повреждатель (`sub_584D60`: код 4 обычного
+        // ранения, 7 — при сумме физ. слотов урона более 40, `damage::hit_reaction`), и именно
+        // они делают «фигурку качается» при попадании. Разрешены пустыми — приседные блоки
+        // шипнутых видов несут `-`; пустая ячейка fallback'ится в `Stay`, как у Death выше.
+        hurt: pool(Action::Hurt, caches, diagnostics),
+        fall: pool(Action::Fall, caches, diagnostics),
     }
 }
 
@@ -42055,6 +42175,11 @@ fn resolve_vehicle_idle_pools(
     // and the recorded empty-cell degradation is what a dying vehicle keeps: the renderer resolves
     // the Death order to its standing idle and freezes there.
     let death: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    // ⭐ Ранения: `vehicle.txt` колонку `Hurt` НЕСЁТ ([`VehicleAnim`]), но заказ клипа ранения
+    // делает повреждатель ЧЕЛОВЕКА (`sub_584D60`), у техники своего пути ранения нет —
+    // пулы пусты по построению, как `death` выше.
+    let hurt: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
+    let fall: Arc<[Arc<Clip>]> = Arc::from(Vec::new());
     Some(StancePools {
         stay,
         lazy,
@@ -42064,6 +42189,8 @@ fn resolve_vehicle_idle_pools(
         shoot,
         shoot_recoil,
         death,
+        hurt,
+        fall,
     })
 }
 
@@ -64907,13 +65034,17 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ Реальный корпус: **попадание пули играет эффект в момент ПРИЛЁТА**, и играет тот, что
-    /// назвала колонка `hit_effect` — но по ЗАКОНУ НАБОРА `sub_49F010` (⭐ KDR-48 §1): из пути
-    /// попадания порождаются только линии/хвосты, а вспышки/огонь/дым — нет.
+    /// ⭐ Реальный корпус: **попадание пули ПО ЖИВОМУ ТЕЛУ играет эффект в момент ПРИЛЁТА**,
+    /// и играет тот, что назвала колонка `hit_effect` — но по ЗАКОНУ НАБОРА ДВУХТОЧЕЧНОЙ
+    /// перегрузки `sub_49BF30` ([`effects::PlayRoute::TwoPoint`], контракт крови): фонтаны
+    /// крови (26) и декали (31) в наборе ЖИВУТ, а линии трассеров (1), дым/огонь (12/14) и
+    /// искры (4) — нет. Прежняя редакция гнала попадание через выстрельный набор `sub_49F010`
+    /// — кровь при попадании не рисовалась вовсе (симптом владельца).
     ///
-    /// `LineEffect` (id 1, трассерная система `trace_small_line_orange`) в набор SHOT входит —
-    /// его слой жив; `hit_huge_g_explosion_fire` (огонь/дым/вспышка) — нет, и она из этого пути
-    /// МОЛЧИТ, как и в оригинале (взрывы рисуются только «посадкой на землю»).
+    /// `hit_small_blood` — кровавый патрон, слой `ShootSmokeEffect` (26): порождается.
+    /// `trace_small_line_orange` (`LineEffect`, 1) из этого пути НЕ порождается — трассером
+    /// заведует отдельный вызов `sub_5BA690`. `hit_huge_g_explosion_fire` порождает из своего
+    /// состава ТОЛЬКО декаль (31), дым/огонь/вспышки молчат.
     #[test]
     fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
         let Some(mut scene) = real_level("h_sandbox") else {
@@ -64929,82 +65060,87 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             .find(|&number| number != target)
             .expect("на карте не одно тело");
         assert!(scene.debug_effect_systems().is_empty());
-
-        scene.apply_bullet_arrival(
-            shooter,
-            shoot_activity::PendingHit {
-                arrive_at: 0.0,
-                target: Some(target),
-                // Точка прилёта у попадающей пули не читается: тело съедает пулю раньше.
-                point: [0.0; 3],
-                outcome: attack::BulletResolved {
-                    roll: None,
-                    accuracy_percent: 100,
-                    distance: 0.0,
-                    hit: true,
-                    zone: None,
-                    damage: None,
-                    reaction: None,
-                },
+        // `hit: true, damage: None, reaction: None` — попадание «без последствий», чтобы
+        // проверять ИМЕННО маршрут эффекта. Имя системы — второй аргумент
+        // [`Self::apply_bullet_arrival`] (колонка `hit_effect` патрона).
+        let arrival = |target: usize| shoot_activity::PendingHit {
+            arrive_at: 0.0,
+            target: Some(target),
+            point: [0.0; 3],
+            outcome: attack::BulletResolved {
+                roll: None,
+                accuracy_percent: 100,
+                distance: 0.0,
+                hit: true,
+                zone: None,
+                damage: None,
+                reaction: None,
             },
-            "trace_small_line_orange",
-        );
-
+        };
+        // Кровавый патрон: фонтан (26 ∈ TWO_POINT) жив — кровь при попадании ЕСТЬ.
+        scene.apply_bullet_arrival(shooter, arrival(target), "hit_small_blood");
         let live = scene.debug_effect_systems();
         assert!(
-            live.contains(&"trace_small_line_orange"),
-            "имя системы приходит из колонки hit_effect, а не выдумывается: {live:?}"
-        );
-        // Взрывная система из пути ПОПАДАНИЯ не порождается (29/32/14/15 ∉ SHOT).
-        let mut quiet_explosion = real_level("h_sandbox").expect("уровень уже грузился");
-        quiet_explosion.apply_bullet_arrival(
-            shooter,
-            shoot_activity::PendingHit {
-                arrive_at: 0.0,
-                target: Some(target),
-                // Точка прилёта у попадающей пули не читается: тело съедает пулю раньше.
-                point: [0.0; 3],
-                outcome: attack::BulletResolved {
-                    roll: None,
-                    accuracy_percent: 100,
-                    distance: 0.0,
-                    hit: true,
-                    zone: None,
-                    damage: None,
-                    reaction: None,
-                },
-            },
-            "hit_huge_g_explosion_fire",
+            live.contains(&"hit_small_blood"),
+            "эффект патрона идёт двухточечным маршрутом sub_49BF30: {live:?}"
         );
         assert!(
-            quiet_explosion
+            live.contains(&effects::FRESH_MEAT) && live.contains(&effects::HIT_LARGE_BLOOD),
+            "тот же слот 0 повреждателя даёт свежее мясо и фонтан: {live:?}"
+        );
+
+        // Линия-трассер (1) из набора `sub_49BF30` выпадает: трассер — отдельный вызов.
+        let mut quiet_tracer = real_level("h_sandbox").expect("уровень уже грузился");
+        quiet_tracer.apply_bullet_arrival(shooter, arrival(target), "trace_small_line_orange");
+        assert!(
+            quiet_tracer
                 .debug_effect_systems()
                 .iter()
-                .all(|name| *name != "hit_huge_g_explosion_fire"),
-            "взрыв из выстрельного пути нем: {:?}",
-            quiet_explosion.debug_effect_systems()
+                .all(|name| *name != "trace_small_line_orange"),
+            "LineEffect не входит в набор sub_49BF30: {:?}",
+            quiet_tracer.debug_effect_systems()
         );
+
+        // Взрывная система даёт только декаль (31 ∈ TWO_POINT): дым/огонь/вспышки молчат.
+        let mut mark_only = real_level("h_sandbox").expect("уровень уже грузился");
+        mark_only.apply_bullet_arrival(shooter, arrival(target), "hit_huge_g_explosion_fire");
+        let materials: Vec<String> = mark_only
+            .debug_effect_sprites(mark_only.clock_seconds)
+            .into_iter()
+            .map(|(material, _)| material)
+            .collect();
+        assert!(
+            materials
+                .iter()
+                .any(|material| material.starts_with("blackmark")),
+            "декаль взрывной системы (31) жива в наборе sub_49BF30: {materials:?}"
+        );
+        assert!(
+            materials.iter().all(|material| {
+                material.starts_with("blackmark")
+                    || material == "fresh_meat"
+                    || material == "hit_blood2"
+            }),
+            "дым/огонь/искры из этого пути НЕ порождаются: {materials:?}"
+        );
+
         // ...а промах не играет ничего: `sub_5B9D60` на кодах 0/1 отдаёт пустую строку.
-        let mut quiet = real_level("h_sandbox").expect("уровень уже грузился");
-        quiet.apply_bullet_arrival(
-            shooter,
-            shoot_activity::PendingHit {
-                arrive_at: 0.0,
-                target: Some(target),
-                // Точка прилёта у попадающей пули не читается: тело съедает пулю раньше.
-                point: [0.0; 3],
-                outcome: attack::BulletResolved {
-                    roll: None,
-                    accuracy_percent: 100,
-                    distance: 0.0,
-                    hit: false,
-                    zone: None,
-                    damage: None,
-                    reaction: None,
-                },
+        let miss = |target: usize| shoot_activity::PendingHit {
+            arrive_at: 0.0,
+            target: Some(target),
+            point: [0.0; 3],
+            outcome: attack::BulletResolved {
+                roll: None,
+                accuracy_percent: 100,
+                distance: 0.0,
+                hit: false,
+                zone: None,
+                damage: None,
+                reaction: None,
             },
-            "trace_small_line_orange",
-        );
+        };
+        let mut quiet = real_level("h_sandbox").expect("уровень уже грузился");
+        quiet.apply_bullet_arrival(shooter, miss(target), "trace_small_line_orange");
         assert!(
             quiet.debug_effect_systems().is_empty(),
             "промах визуала не даёт"
@@ -65018,10 +65154,220 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         let Some(mut scene) = real_level("h_sandbox") else {
             return;
         };
-        scene.play_hit_effect("-", [10.0, 10.0, 1.0]);
-        scene.play_hit_effect("", [10.0, 10.0, 1.0]);
+        scene.play_body_hit_effect("-", [10.0, 10.0, 1.0], [11.0, 10.0, 1.0]);
+        scene.play_body_hit_effect("", [10.0, 10.0, 1.0], [11.0, 10.0, 1.0]);
         scene.play_tracer_effect("-", [0.0; 3], [1.0; 3]);
         assert!(scene.debug_effect_systems().is_empty());
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // ⭐ Ранения (симптом владельца «когда в персонажа попадают — есть анимация ранений,
+    // фигурка качается; у нас стоит без движения»): повреждатель `sub_584D60` заказывает
+    // ЖЕРТВЕ клип `Hurt` (код 4) или `Fall` (код 7, сумма физ. слотов урона более 40 —
+    // `damage::hit_reaction`) поверх текущего движения, тем же переводчиком `sub_545CF0`,
+    // что и все коды деятельности.
+    // -----------------------------------------------------------------------------------------
+
+    /// Несмертельное попадание НАСТОЯЩИМ выстрелом (модель
+    /// `the_tracer_visual_follows_the_actually_hit_bystander` — реальные [`Self::fire_between`]
+    /// и продвинутые часы, без повторения пути наведения): жертва получает заказ клипа
+    /// `Hurt` с выбранным жребием вариантом. Стрелок ищется с лёгким ЗАРЯЖЕННЫМ оружием
+    /// (сумма физ. слотов ≤ 40), чтобы код был точно `Light` → `Hurt`.
+    #[test]
+    fn a_survived_hit_orders_the_victims_hurt_clip() {
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let numbers: Vec<usize> = scene.body_numbers().collect();
+        let mut picked = None;
+        'search: for &shooter in &numbers {
+            let Some((slot, _)) =
+                carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+            else {
+                continue;
+            };
+            // Сумма ФИЗИЧЕСКИХ слотов оружия — та, что читает `damage::hit_reaction`: Flame и
+            // компания в неё не входят (`contributes_to_total`).
+            let Some((weapon, ammo)) =
+                GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+            else {
+                continue;
+            };
+            let total: i32 = damage::shot_slots(weapon, ammo)
+                .iter()
+                .map(|slot| {
+                    if damage::contributes_to_total(slot.damage_type) {
+                        slot.amount
+                    } else {
+                        0
+                    }
+                })
+                .sum();
+            if total == 0 || total > 40 {
+                continue;
+            }
+            // Патроны ЗАРЯЖАЮТСЯ явно: стрелок с пустым магазином пули не производит вовсе.
+            assert!(carried::set_rounds(
+                &mut scene.body_mut(shooter).inventory,
+                slot,
+                100
+            ));
+            for &victim in &numbers {
+                // Жертва — человек с непустой ячейкой `Hurt` ТЕКУЩЕЙ стойки: пустая ячейка
+                // (приседные блоки, техника) по закону KDR-34 не крутит жребий, и вариант
+                // остаётся рендеру — это деградация данных, не предмет этой проверки.
+                let Some(placement) = scene.try_body(victim) else {
+                    continue;
+                };
+                if placement.health.is_none() || placement.is_vehicle {
+                    continue;
+                }
+                let has_hurt_cell = scene.body_pools(victim).is_some_and(|pools| {
+                    !pools
+                        .for_stance(placement.stance)
+                        .cell(Action::Hurt)
+                        .is_empty()
+                });
+                if !has_hurt_cell {
+                    continue;
+                }
+                // Жертва переживёт любую пулю этой карты, стрелок заведомо попадает.
+                scene.body_mut(victim).health = Some(crate::logic::health::Health {
+                    current: 500,
+                    max: 500,
+                });
+                scene.body_mut(shooter).current_mp = Some(500);
+                scene.body_mut(shooter).fire_mode = accuracy::FireMode::Aimed;
+                scene.body_mut(shooter).accuracy_bonus = 10_000;
+                if scene.debug_fire_between(shooter, victim) {
+                    picked = Some((shooter, victim, total));
+                    break 'search;
+                }
+                scene.debug_finish_shot();
+            }
+        }
+        let (_shooter, victim, _total) =
+            picked.expect("h_house обязана предложить лёгкий ствол и живую цель");
+        // Пули охотно гибнут в геометрии уровня (KDR-113: стена ДО всяких бросков), поэтому
+        // паре — setup KDR-28 из `the_tracer_visual_follows_the_actually_hit_bystander`:
+        // оба тела в «небо» на z+50, луч строго горизонтален и геометрию не встречает.
+        let at = scene.body(_shooter).position;
+        let sky = at[2] + 50.0;
+        scene.body_mut(_shooter).position = [at[0], at[1], sky];
+        scene.body_mut(victim).position = [at[0] + 6.0, at[1] + 2.0, sky];
+        // Жертва переживёт любую пулю этой карты, стрелок заведомо попадает.
+        scene.body_mut(victim).health = Some(crate::logic::health::Health {
+            current: 500,
+            max: 500,
+        });
+        scene.body_mut(_shooter).current_mp = Some(500);
+        scene.body_mut(_shooter).fire_mode = accuracy::FireMode::Aimed;
+        scene.body_mut(_shooter).accuracy_bonus = 10_000;
+        assert!(scene.debug_fire_between(_shooter, victim), "выстрел начат");
+        scene.debug_finish_shot();
+        let dealt = 500 - scene.body(victim).health.expect("жертва жива").current;
+        assert!(
+            dealt > 0,
+            "пуля со стопроцентной точностью обязана была попасть"
+        );
+        let drawn = scene
+            .drawn_body(victim)
+            .expect("жертва рисуется на h_house");
+        let pushes = scene.take_character_pushes();
+        let (action, clip) = pushes
+            .actions
+            .iter()
+            .rev()
+            .find_map(|&(index, action, clip)| (index == drawn).then_some((action, clip)))
+            .unwrap_or_else(|| {
+                panic!(
+                    "жертва {victim} получила заказ клипа ранения: {:?}",
+                    pushes.actions
+                )
+            });
+        assert_eq!(action, Action::Hurt, "Light-код 4 — строка Hurt");
+        assert!(
+            clip.is_some(),
+            "вариант клипа выбран жребием записи (KDR-34), а не оставлен рендеру"
+        );
+    }
+
+    /// `reaction: Heavy` (код 7 — сумма физ. слотов более 40) заказывает строку `Fall`, а не
+    /// `Hurt`. Прямой заказ [`Self::apply_bullet_arrival`] — та же дверь, которой тест
+    /// `a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull` меряет визуал.
+    #[test]
+    fn a_heavy_reaction_orders_the_fall_clip_not_hurt() {
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let target = scene
+            .bodies()
+            .find(|&(number, placement)| {
+                placement.health.is_some_and(|health| health.current > 1)
+                    && scene.drawn_body(number).is_some()
+            })
+            .map(|(number, _)| number)
+            .expect("на h_sandbox есть рисуемое тело с запасом HP");
+        let shooter = scene
+            .body_numbers()
+            .find(|&number| number != target)
+            .expect("на карте не одно тело");
+        let mut bullet = cheat_bullet(target, 5);
+        bullet.outcome.reaction = Some(crate::logic::damage::HitReaction::Heavy);
+        scene.apply_bullet_arrival(shooter, bullet, "-");
+        let drawn = scene
+            .drawn_body(target)
+            .expect("цель рисуется на h_sandbox");
+        let pushes = scene.take_character_pushes();
+        assert!(
+            pushes.actions.iter().any(|&(index, action, clip)| {
+                index == drawn && action == Action::Fall && clip.is_some()
+            }),
+            "код 7 — строка Fall: {:?}",
+            pushes.actions
+        );
+    }
+
+    /// Декаль смерти `hit_blood_spot` (контракт `sub_546CC0`): обе человеческие стратегии
+    /// гибели кладут «большое пятно крови» в позиции тела, пока шипнутый флаг `blood`
+    /// (`unit_inv.txt`, строка `blood 1`) включён; с нулевым — пятна нет.
+    #[test]
+    fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
+        const BLOOD_SPOTS: [&str; 3] = ["blood_spot", "blood_spot2", "blood_spot3"];
+        let Some(mut scene) = real_level("h_sandbox") else {
+            return;
+        };
+        let victim = scene
+            .bodies()
+            .find(|&(_, placement)| placement.health.is_some())
+            .map(|(number, _)| number)
+            .expect("на h_sandbox есть живое тело");
+        assert!(
+            scene.unit_inv.is_some(),
+            "unit_inv.txt загружен — гейт `blood` читается из данных"
+        );
+        scene.debug_kill_body(victim, None);
+        let laid = scene.debug_effect_sprites(scene.clock_seconds);
+        assert!(
+            laid.iter().any(|(material, group)| {
+                BLOOD_SPOTS.contains(&material.as_str()) && !group.is_empty()
+            }),
+            "смерть кладёт пятно крови: {laid:?}"
+        );
+
+        // Тот же смертельный исход с выключенным флагом: декали НЕТ.
+        let mut quiet = real_level("h_sandbox").expect("уровень уже грузился");
+        let mut inv = quiet.unit_inv.expect("unit_inv.txt загружен");
+        inv.blood = 0.0;
+        quiet.unit_inv = Some(inv);
+        quiet.debug_kill_body(victim, None);
+        let laid_quiet = quiet.debug_effect_sprites(quiet.clock_seconds);
+        assert!(
+            laid_quiet
+                .iter()
+                .all(|(material, _)| !BLOOD_SPOTS.contains(&material.as_str())),
+            "blood = 0: пятна крови нет: {laid_quiet:?}"
+        );
     }
 
     // -----------------------------------------------------------------------------------------
