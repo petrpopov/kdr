@@ -1,0 +1,43 @@
+# Сток ВЗ (KDR_GAME_DIR=/Volumes/T7/Games/PowerOfLawMissions): постоянный сток-тест
+# меню — клики по ВСЕМ ПЯТИ кнопкам MainMenu стоковой поставки (game/cinematic/
+# options/credits/exit, [ДАН] Scripts/Interface/MainMenu.txt) с ожиданиями форм.
+# Вход через те же hit-test'ы, что и у живого окна.
+# Примечание: шов `exit_question` харнесса читает GameScene, которого в меню нет,
+# поэтому для `exit` закрепляется наблюдаемое контрактное поведение — меню не
+# выходит сразу, а остаётся живым (вопрос TD-M01 ≙ sub_47A9C0 строится поверх формы).
+
+launch -rngseed 4242 -nointro
+wait screen MainMenu timeout 600
+expect screen menu
+
+# 1) options: форма настроек; возврат по cancel ДОЧЕРНЕГО диалога (sub_47CCC0, mode 0).
+# Кнопки диалога — не хотспоты формы; MenuScene::buttons() отдаёт и живые кнопки
+# диалога (OptionsScreenView::visible_buttons), поэтому `click ui cancel` работает.
+click ui options
+wait screen OptionsMenu timeout 300
+click ui cancel
+wait screen MainMenu timeout 300
+
+# 2) cinematic: видеотека (VideoMenuImp). У стоковой таблицы ВЗ строк ok/cancel НЕТ —
+# диалог уходит только по Escape (VideoOutcome::Close ≙ sub_476E10).
+click ui cinematic
+wait screen VideoMenu timeout 300
+press Escape
+wait screen MainMenu timeout 300
+
+# 3) credits: титры; из них в MainMenu ведут четыре клавиши (Escape/Enter/Space/Y).
+click ui credits
+wait screen CreditsMenu timeout 300
+press Escape
+wait screen MainMenu timeout 300
+
+# 4) game: GameMenu (sub_477860), возврат по back (sub_47A1F0).
+click ui game
+wait screen GameMenu timeout 300
+click ui back
+wait screen MainMenu timeout 300
+
+# 5) exit: немедленного выхода нет — меню остаётся (вопрос, а не Transition::Quit).
+click ui exit
+wait ticks 5
+expect screen MainMenu

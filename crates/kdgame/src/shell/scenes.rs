@@ -1,6 +1,6 @@
 //! Boot/menu scenes built on `skin_ui` + `video`.
-use crate::core::boot::{next_menu, MenuAction, Transition};
-use crate::core::config::{registry, registry_snapshot, SystemConfig};
+use crate::core::boot::{MenuAction, Transition, next_menu};
+use crate::core::config::{SystemConfig, registry, registry_snapshot};
 use crate::core::menu::{Screen, Widget, WidgetKind};
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::logic::saves;
@@ -1144,16 +1144,26 @@ impl MenuScene {
     /// Пары собираются из параллельных списков [`Self::hotspots`]/[`Self::hotspot_names`],
     /// поэтому длина всегда совпадает; лишние имена (если бы списки разъехались) обрезаются
     /// молча — шов диагностический, не игровой.
+    ///
+    /// ⭐ Сток-волна: если поверх формы открыт диалог настроек, к списку добавляются и ЕГО
+    /// живые кнопки ([`OptionsScreenView::visible_buttons`]): диалог модален — ввод формы
+    /// не получает, а пути из `OptionsMenu`, кроме его `cancel`/`ok`, нет (Esc диалог в
+    /// оригинале не закрывает). Без дополнения headless-клик `cancel` не видел цели.
     #[must_use]
-    pub fn buttons(&self) -> Vec<(String, [i32; 4])> {
-        self.hotspots
+    pub fn buttons(&mut self) -> Vec<(String, [i32; 4])> {
+        let mut out = self
+            .hotspots
             .iter()
             .zip(&self.hotspot_names)
             .map(|(hotspot, name)| {
                 let rect = &hotspot.rect;
                 (name.clone(), [rect.l, rect.t, rect.r, rect.b])
             })
-            .collect()
+            .collect::<Vec<_>>();
+        if let Some(options) = self.options.as_mut() {
+            out.extend(options.visible_buttons(800, 600));
+        }
+        out
     }
 
     /// ⭐ KDR-147 P9 волна 3, шов headless-прогона: подменить каталог сейвов, из которого
@@ -1517,7 +1527,7 @@ mod tests {
     use super::*;
     use skin_ui::raster::Canvas;
     use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx};
-    use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+    use skin_ui::text::{BUNDLED_FONT, TextRenderer};
     use std::time::Duration;
 
     struct OneFrame;
@@ -3153,14 +3163,16 @@ mod tests {
             SystemConfig::default(),
         );
         assert_eq!(menu.hotspots.len(), 5);
-        assert!(menu
-            .hotspots
-            .iter()
-            .any(|hotspot| hotspot.action == MenuAction::Multiplayer));
-        assert!(menu
-            .hotspots
-            .iter()
-            .any(|hotspot| hotspot.action == MenuAction::Training));
+        assert!(
+            menu.hotspots
+                .iter()
+                .any(|hotspot| hotspot.action == MenuAction::Multiplayer)
+        );
+        assert!(
+            menu.hotspots
+                .iter()
+                .any(|hotspot| hotspot.action == MenuAction::Training)
+        );
     }
 
     #[test]
@@ -3234,10 +3246,12 @@ mod tests {
             // И ключевые места стали ЧЁРНЫМИ, а не дырами: единственные непрозрачные пиксели
             // кадра — чистый ноль из ещё не декодированной подложки видео-виджета, которую
             // `VideoWidget::composite` кладёт копированием (это его давняя повадка, не наша).
-            assert!(frame
-                .px
-                .iter()
-                .all(|pixel| pixel >> 24 == 0xFF || *pixel == 0));
+            assert!(
+                frame
+                    .px
+                    .iter()
+                    .all(|pixel| pixel >> 24 == 0xFF || *pixel == 0)
+            );
         }
     }
 

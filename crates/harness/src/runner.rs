@@ -3,8 +3,8 @@
 //! Отчёты: `report.json` (шаги pass/fail, время, итог), `report.html` (то же по-человечески,
 //! с контекстом провала) и `trace.jsonl` (вся трасса игры) — всегда; PNG только по команде
 //! `screenshot`. Итог печатается в stdout по-русски.
-use crate::dsl::{evaluate, Verdict};
-use crate::host::{Host, SceneId, SURFACE, TICK};
+use crate::dsl::{Verdict, evaluate};
+use crate::host::{Host, SURFACE, SceneId, TICK};
 use crate::html;
 use crate::json;
 use crate::scenario::{Cmd, Cond, HeldWant, ParseError, SandboxCmd, Scenario, Step};
@@ -359,7 +359,9 @@ fn execute_step(
             host.tick_frame();
             (
                 true,
-                format!("клик по объекту {name:?} (курсор на гексе размещения, менеджер по кадровой цепочке)"),
+                format!(
+                    "клик по объекту {name:?} (курсор на гексе размещения, менеджер по кадровой цепочке)"
+                ),
             )
         }
         Cmd::ClickIcon(index) => {
@@ -581,11 +583,15 @@ fn execute_step(
                 .map(|m| m.to_string())
                 .collect();
             let tab = game.debug_trade_tab_stock();
+            let selected = game.debug_trade_selected_description();
             eprintln!(
                 "торговля (партнёр, прилавок, кошелёк): {overview:?}; товар вкладки: {tab:?}; \
-                 сообщения экрана: {messages:?}"
+                 выделенный товар: {selected:?}; сообщения экрана: {messages:?}"
             );
-            (true, format!("{overview:?} вкладка={tab:?}"))
+            (
+                true,
+                format!("{overview:?} вкладка={tab:?} товар={selected:?}"),
+            )
         }
         Cmd::DumpTrace(n) => {
             let trace = host.trace();
@@ -676,7 +682,7 @@ fn click_ui(host: &mut Host, name: &str) -> (bool, String) {
             (true, format!("клик по `{name}` в {center:?}"))
         }
         SceneId::Menu(_) => {
-            let buttons = host.menu().map(|menu| menu.buttons());
+            let buttons = host.menu_mut().map(|menu| menu.buttons());
             let Some(Some(rect)) = buttons.as_deref().map(|buttons| {
                 buttons
                     .iter()
@@ -796,7 +802,9 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             if game.debug_teleport_body_beside(number, other_number) {
                 (
                     true,
-                    format!("тело #{number} (`{name}`) поставлено вплотную к #{other_number} (`{other}`)"),
+                    format!(
+                        "тело #{number} (`{name}`) поставлено вплотную к #{other_number} (`{other}`)"
+                    ),
                 )
             } else {
                 (false, "позиция соседнего тела не прочитана".to_owned())
@@ -1064,7 +1072,7 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                     return (
                         false,
                         format!("`{other}` — жду created|player|enemy|civilian"),
-                    )
+                    );
                 }
             };
             let Some(number) = host_snapshot_number(game, name) else {
@@ -1278,7 +1286,12 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
                     ),
                 )
             } else {
-                (false, format!("набор `{name}` не выдан: имя не разрешилось в item_sets.txt или адресату некуда положить (см. stderr)"))
+                (
+                    false,
+                    format!(
+                        "набор `{name}` не выдан: имя не разрешилось в item_sets.txt или адресату некуда положить (см. stderr)"
+                    ),
+                )
             }
         }
         SandboxCmd::Kill { victim, killer } => {
@@ -1401,17 +1414,9 @@ fn cond_text(cond: &Cond) -> String {
                 )
             } else {
                 let state = if let Some(want) = open {
-                    if *want {
-                        "open"
-                    } else {
-                        "shut"
-                    }
+                    if *want { "open" } else { "shut" }
                 } else if let Some(want) = moving {
-                    if *want {
-                        "moving"
-                    } else {
-                        "moving no"
-                    }
+                    if *want { "moving" } else { "moving no" }
                 } else {
                     unreachable!("условие door обязано нести open/shut, moving или phase");
                 };
@@ -1473,11 +1478,7 @@ fn cond_text(cond: &Cond) -> String {
 }
 
 fn on_off(value: bool) -> &'static str {
-    if value {
-        "on"
-    } else {
-        "off"
-    }
+    if value { "on" } else { "off" }
 }
 
 /// Таблица тел для `dump bodies` — то, чем сценарист выбирает имена и гексы.
@@ -1489,7 +1490,18 @@ pub fn bodies_table(snapshot: &WorldSnapshot) -> String {
         snapshot.camera_hex,
         snapshot.turn_side,
         snapshot.screen,
-        "#", "sys_name", "display", "hex", "team", "subteam", "hp", "max", "mp", "gone", "target", "spd"
+        "#",
+        "sys_name",
+        "display",
+        "hex",
+        "team",
+        "subteam",
+        "hp",
+        "max",
+        "mp",
+        "gone",
+        "target",
+        "spd"
     )];
     for body in &snapshot.bodies {
         lines.push(format!(

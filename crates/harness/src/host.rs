@@ -22,13 +22,13 @@ use kdgame::core::boot::{BootPlan, GameRoute, Route};
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene, TraceEvent};
+use kdgame::shell::Assets;
 use kdgame::shell::loading_screen::LoadingScene;
 use kdgame::shell::scenes::{FilmScene, MenuScene};
-use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuFrame, SceneCmd, SceneCtx, SceneDriver, SceneNode, UiEvent};
-use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-use skin_ui::window::{letterbox, InputRouter, InputTarget};
+use skin_ui::text::{BUNDLED_FONT, TextRenderer};
+use skin_ui::window::{InputRouter, InputTarget, letterbox};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -319,6 +319,16 @@ impl Host {
     pub fn menu(&self) -> Option<&MenuScene> {
         match self.driver.scene() {
             SceneNode::Canvas(scene) => scene.as_any().downcast_ref::<MenuScene>(),
+            SceneNode::Gpu(_) => None,
+        }
+    }
+
+    /// Меню на запись — швам, которые перекладывают внутренности формы
+    /// (`MenuScene::buttons` читает и живые кнопки диалога настроек).
+    #[must_use]
+    pub fn menu_mut(&mut self) -> Option<&mut MenuScene> {
+        match self.driver.scene_mut() {
+            SceneNode::Canvas(scene) => scene.as_any_mut().downcast_mut::<MenuScene>(),
             SceneNode::Gpu(_) => None,
         }
     }
