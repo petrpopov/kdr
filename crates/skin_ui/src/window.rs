@@ -549,13 +549,18 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
         // covers the Windows taskbar/window icon and the Linux/X11 window icon. macOS ignores
         // `with_window_icon` (its icon lives in the Dock), so we set that separately below.
         let icon = self.win.icon_png.as_deref().and_then(decode_icon);
+        // ⭐ HiDPI: LOGICAL points, not physical pixels — the same decision the scene window made
+        // (see `SceneRuntime::resumed`). A physical request on a factor-2 display opened the
+        // launcher at half its intended on-screen size. `canvas_mouse` below divides incoming
+        // cursor positions by the live factor, so hotspot hit-testing keeps working in canvas
+        // pixels on either kind of display.
         let attrs = Window::default_attributes()
             .with_decorations(false)
             .with_transparent(true)
             .with_resizable(false)
             .with_title(self.win.title.clone())
             .with_window_icon(icon)
-            .with_inner_size(winit::dpi::PhysicalSize::new(w, h));
+            .with_inner_size(winit::dpi::LogicalSize::new(w, h));
         let window = Arc::new(el.create_window(attrs).expect("window"));
 
         // macOS Dock icon: winit's window icon is a no-op here, so drive AppKit directly.
@@ -587,7 +592,7 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.mouse = (position.x as i32, position.y as i32);
+                self.mouse = self.canvas_mouse(position);
                 self.dispatch_move();
                 self.request_redraw();
             }
@@ -853,6 +858,18 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
         }
     }
 
+    /// A physical cursor position in HOTSPOT (canvas) pixels: physical ÷ live scale factor.
+    /// Hotspot rects are authored in the background canvas's own pixels, so on a factor-2 display
+    /// the raw physical position would only ever reach the top-left quadrant of the skin.
+    fn canvas_mouse(&self, position: winit::dpi::PhysicalPosition<f64>) -> (i32, i32) {
+        let scale = self
+            .gfx
+            .as_ref()
+            .map(|g| g.window.scale_factor())
+            .unwrap_or(1.0);
+        ((position.x / scale) as i32, (position.y / scale) as i32)
+    }
+
     fn dispatch_move(&mut self) {
         let (x, y) = self.mouse;
         let down = self.down;
@@ -1023,7 +1040,9 @@ use crate::scene::{
     UiMouseButton, UiWheelDelta,
 };
 
-/// Window creation policy for a swappable scene application. All sizes are physical pixels.
+/// Window creation policy for a swappable scene application. `initial_size` is in LOGICAL points
+/// (the window is created from it through `LogicalSize`, so a HiDPI display gets a window of the
+/// intended ON-SCREEN size); `logical_canvas` is the fixed Canvas the menu scenes render at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowPolicy {
     pub initial_size: (u32, u32),
@@ -1327,8 +1346,11 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                         encoder: &mut encoder,
                         color: &color,
                         format: gfx.config.format,
+                        // Physical surface pixels; `scale_factor` is what tells a HiDPI scene how
+                        // these relate to the window's logical points.
                         width: gfx.config.width,
                         height: gfx.config.height,
+                        scale_factor: gfx.window.scale_factor() as f32,
                     };
                     scene.render(&mut ctx, &mut frame);
                 }
@@ -1347,6 +1369,13 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         // `Cmd+W`/the traffic-light button have nothing to act on. Fullscreen
         // (`Fullscreen::Borderless`) stays undecorated -- a title bar there is both pointless and
         // visually wrong.
+        //
+        // ⭐ HiDPI: the request goes out as LOGICAL points, not physical pixels. `with_inner_size`
+        // stores what it is given verbatim as the window's initial size; handed physical pixels on
+        // a retina display (factor 2) the window opens at half the intended ON-SCREEN size — the
+        // owner's launch of the port opened a 1600×1200-pixels window as 800×600 points. Points
+        // survive every display: factor 1 keeps today's exact pixel count, factor 2 doubles the
+        // surface (and the real size is re-synced from `window.inner_size()` just below anyway).
         let attrs = Window::default_attributes()
             .with_decorations(!self.policy.fullscreen)
             .with_transparent(self.policy.transparent)
@@ -1357,7 +1386,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                     .then_some(Fullscreen::Borderless(None)),
             )
             .with_title("kdr")
-            .with_inner_size(winit::dpi::PhysicalSize::new(w, h));
+            .with_inner_size(winit::dpi::LogicalSize::new(w, h));
         let window = Arc::new(el.create_window(attrs).expect("window"));
         self.gfx = Some(create_gfx(
             window,

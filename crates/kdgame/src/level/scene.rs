@@ -767,6 +767,20 @@ pub struct GameScene {
     /// pick against yet" rather than dividing by zero. [`Self::render`] marks
     /// [`Self::cursor_pick_dirty`] whenever this actually changes value.
     frame_size: (u32, u32),
+    /// ⭐ HiDPI (2026-09-22): ЦЕЛЫЙ масштаб интерфейсного слоя —
+    /// [`skin_ui::scene::GpuFrame::whole_ui_scale`] от фактора окна. Всё, что раскладывает и
+    /// хит-тестит интерфейс, живёт в ЛОГИЧЕСКИХ пикселях «[`Self::frame_size`] ÷
+    /// [`Self::ui_scale`]» ([`Self::ui_canvas`]), потому что иначе HUD 640×480 ложится в
+    /// физические пиксели retina 1:1 — тот замер владельца «HUD и инвентарь невероятно мелкие на
+    /// нативном retina». Физический кадр ([`Self::frame_size`]) остаётся физическим: луч пикинга
+    /// ([`Self::update_cursor_pick`]) умножает логический курсор обратно, заливка квадов
+    /// (`crate::level::ui_pass::UiPass::set_frame`) — прямоугольники.
+    ///
+    /// Пишется из кадра ([`Self::render`]) и из [`UiEvent::ScaleFactorChanged`] (событие может
+    /// прийти раньше следующего кадра, а раскладка по событию уже идёт), читается через
+    /// [`Self::ui_canvas`]. `1` до первого кадра: дефолт воспроизводит прежнее поведение РОВНО —
+    /// на фактор-1 дисплеях не меняется ни один пиксель.
+    ui_scale: u32,
     /// ⭐ **Собственный курсор порта** ≙ `CMouse+0x10`/`+0x14` (снимок кадра — `dword_70DA40`/
     /// `dword_70DA44`), в физических пикселях кадра.
     ///
@@ -5761,6 +5775,7 @@ impl GameScene {
             possess_any: false,
             selected: None,
             frame_size: (0, 0),
+            ui_scale: 1,
             cursor_screen: None,
             cursor_pick: None,
             cursor_pick_dirty: true,
@@ -9722,11 +9737,47 @@ impl GameScene {
     ///
     /// `None` только пока кадра нет вовсе (`frame_size == (0, 0)`, до первого [`Self::render`]) —
     /// зажимать тогда не во что.
+    /// ⭐ HiDPI: логический холст интерфейса — «[`Self::frame_size`] ÷ `ui_scale`», чистая
+    /// функция для юнит-теста. `(2560, 1600)` при масштабе `2` — это `(1280, 800)`; при `1` —
+    /// физика без изменений. Деление целочисленное, минимум `1`: нулевую ось не умеют ни
+    /// раскладка, ни зажим курсора, а «полпикселя» на нечётной физике просто округляется вниз —
+    /// расхождение в пиксель периметра интерфейса меньше цены дробного холста.
+    #[must_use]
+    fn ui_canvas(physical: (u32, u32), ui_scale: u32) -> (u32, u32) {
+        let k = ui_scale.max(1);
+        (physical.0 / k, physical.1 / k)
+    }
+
+    /// Логический холст ЭТОГО кадра — см. [`Self::ui_canvas`] и поле [`Self::ui_scale`].
+    #[must_use]
+    fn ui_canvas_of_frame(&self) -> (u32, u32) {
+        Self::ui_canvas(self.frame_size, self.ui_scale)
+    }
+
+    /// То же в `i32` — координатный тип всей раскладки интерфейса.
+    #[must_use]
+    fn ui_canvas_i32(&self) -> (i32, i32) {
+        let (w, h) = self.ui_canvas_of_frame();
+        (w as i32, h as i32)
+    }
+
+    /// ⭐ HiDPI: записать новый масштаб интерфейса. Вызывается из [`Self::render`] (кадр —
+    /// источник истины) и из [`UiEvent::ScaleFactorChanged`] (событие может прийти раньше
+    /// следующего кадра, а раскладка по событию уже идёт). Смена масштаба двигает ФИЗИЧЕСКОЕ
+    /// место логического курсора (`логика × k`), поэтому пикинг метится грязным.
+    fn set_ui_scale(&mut self, scale_factor: f32) {
+        let ui_scale = skin_ui::scene::GpuFrame::whole_ui_scale(scale_factor);
+        if self.ui_scale != ui_scale {
+            self.ui_scale = ui_scale;
+            self.cursor_pick_dirty = true;
+        }
+    }
+
     fn own_cursor(&mut self) -> Option<(f32, f32)> {
         if self.frame_size.0 == 0 || self.frame_size.1 == 0 {
             return self.cursor_screen;
         }
-        let seed = crate::logic::cursor::center(self.frame_size);
+        let seed = crate::logic::cursor::center(self.ui_canvas_of_frame());
         Some(*self.cursor_screen.get_or_insert(seed))
     }
 
@@ -9738,9 +9789,15 @@ impl GameScene {
     /// потребителя.
     ///
     /// Возвращает новую позицию, если кадр уже есть; `None` — если зажимать ещё не во что.
+    ///
+    /// ⭐ HiDPI: зажим — в ЛОГИЧЕСКОМ холсте ([`Self::ui_canvas_of_frame`]): курсор живёт в тех
+    /// же координатах, в которых раскладывается интерфейс. Пороги краевого скролла (`x < 2.0`,
+    /// `x > W - 3`) — авторские пиксели 640×480, и в логическом холсте они сохраняют смысл при
+    /// любом DPI.
     fn advance_own_cursor(&mut self, scaled: (f32, f32)) -> Option<(f32, f32)> {
         let position = self.own_cursor()?;
-        let size = (self.frame_size.0 as f32, self.frame_size.1 as f32);
+        let size = self.ui_canvas_of_frame();
+        let size = (size.0 as f32, size.1 as f32);
         Some(crate::logic::cursor::advance(position, scaled, size))
     }
 
@@ -9755,13 +9812,12 @@ impl GameScene {
     /// см. `d739170`) и показывает новую позицию открытому диалогу настроек, чтобы ползунок
     /// тянулся за курсором, которого игрок ВИДИТ.
     fn place_own_cursor(&mut self, position: (f32, f32)) {
-        let position = if self.frame_size.0 == 0 || self.frame_size.1 == 0 {
+        // ⭐ HiDPI: зажим в логическом холсте — см. [`Self::advance_own_cursor`].
+        let canvas = self.ui_canvas_of_frame();
+        let position = if canvas.0 == 0 || canvas.1 == 0 {
             position
         } else {
-            crate::logic::cursor::clamp(
-                position,
-                (self.frame_size.0 as f32, self.frame_size.1 as f32),
-            )
+            crate::logic::cursor::clamp(position, (canvas.0 as f32, canvas.1 as f32))
         };
         self.cursor_screen = Some(position);
         self.cursor_pick_dirty = true;
@@ -9865,9 +9921,14 @@ impl GameScene {
             return;
         }
         let origin = self.camera.position();
-        let direction = self
-            .camera
-            .cursor_ray(screen_x, screen_y, width as f32, height as f32);
+        // ⭐ HiDPI: курсор живёт в ЛОГИЧЕСКИХ пикселях ([`Self::cursor_screen`]), а луч
+        // анпроецируется против ФИЗИЧЕСКОГО кадра ([`Self::frame_size`], [`Camera::cursor_ray`]
+        // нормализует точку в NDC) — поэтому логическая точка умножается обратно. Отношение
+        // «точка ÷ размер» от множителя не зависит, то есть пик одинаков при любом DPI.
+        let k = self.ui_scale as f32;
+        let direction =
+            self.camera
+                .cursor_ray(screen_x * k, screen_y * k, width as f32, height as f32);
         let max_distance = self.camera.far_plane();
         // ⭐ 2026-08-20: торговец ЛОВИТСЯ лучом наравне со всеми. Прежде он отсюда исключался,
         // потому что «не рисуется вовсе» — а раз фигуры нет, невидимый цилиндр наведения был бы
@@ -13269,7 +13330,7 @@ impl GameScene {
         }
         // `sub_569D80` отдаёт `0`-based номер, а [`digit_hero_slot`] — `1`-based.
         let index = slot.saturating_sub(1);
-        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        let (width, height) = self.ui_canvas_i32();
         let frame = self.icon_frame(width.max(1), height.max(1));
         let list = if ctrl {
             &frame.enemies
@@ -13498,7 +13559,9 @@ impl GameScene {
         for face in &assets.fonts {
             self.ensure_font(face);
         }
-        view.layout(self.frame_size.0 as i32, self.frame_size.1 as i32);
+        // ⭐ HiDPI: раскладка диалога — в логическом холсте.
+        let (width, height) = self.ui_canvas_i32();
+        view.layout(width, height);
         self.options = Some(view);
     }
 
@@ -13526,8 +13589,7 @@ impl GameScene {
         key: &str,
         resave_slot: Option<crate::logic::saves::SaveSlot>,
     ) {
-        let (width, height) = self.frame_size;
-        let (width, height) = (width as i32, height as i32);
+        let (width, height) = self.ui_canvas_i32();
         self.question = crate::shell::question_box::QuestionBox::open(
             &self.assets,
             &self.strings,
@@ -13844,7 +13906,8 @@ impl GameScene {
     /// centred dialog has to be re-centred whenever that size changes — and before any hit test,
     /// because an event can arrive before the first `render` of a new size.
     fn layout_overlays(&mut self) {
-        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        // ⭐ HiDPI: центрирование диалогов — в логическом холсте.
+        let (width, height) = self.ui_canvas_i32();
         if width <= 0 || height <= 0 {
             return;
         }
@@ -15868,8 +15931,7 @@ impl GameScene {
         if self.journal_question.is_some() || self.question.is_some() {
             return;
         }
-        let (width, height) = self.frame_size;
-        let (width, height) = (width as i32, height as i32);
+        let (width, height) = self.ui_canvas_i32();
         if let Some(question) = crate::shell::question_box::QuestionBox::open(
             &self.assets,
             &self.strings,
@@ -17463,7 +17525,7 @@ impl GameScene {
         // пика: мышь могла сдвинуться после последнего кадра, и тогда менеджер кадра посчитан для
         // прежней точки. Пересчёт идёт ТЕМ ЖЕ методом, а не второй копией цепочки.
         if self.cursor_pick_dirty {
-            let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+            let (width, height) = self.ui_canvas_i32();
             self.refresh_cursor_manager(width, height);
         }
         match self.cursor_manager {
@@ -30247,12 +30309,28 @@ impl GameScene {
     /// ⭐ Шов headless-прогона: задать размер кадра БЕЗ настоящей отрисовки. В живом окне
     /// [`Self::frame_size`] пишет только [`Self::render`], а клику вне окна нечего
     /// анпроецировать; прогонщик поднимает размер тем же правилом, что и рендер —
-    /// «изменилось ⇒ [`Self::cursor_pick_dirty`]».
+    /// «изменилось ⇒ [`Self::cursor_pick_dirty`]». Масштаб интерфейса не трогает (то есть
+    /// дефолт `1`): см. [`Self::debug_set_frame_size_scaled`].
     #[doc(hidden)]
     pub fn debug_set_frame_size(&mut self, width: u32, height: u32) {
+        self.debug_set_frame_size_scaled(width, height, 1);
+    }
+
+    /// ⭐ HiDPI-вариант того же шва: размер ФИЗИЧЕСКОГО кадра плюс ЦЕЛЫЙ масштаб интерфейса
+    /// ([`Self::ui_scale`]) — тот же вход, что у живого кадра ([`GpuFrame::scale_factor`] →
+    /// [`skin_ui::scene::GpuFrame::whole_ui_scale`], но цельным числом, чтобы тест задавал
+    /// ровно то, что проверяет). Всё, что читает [`Self::ui_canvas`], видит физику ÷ масштаб.
+    #[doc(hidden)]
+    pub fn debug_set_frame_size_scaled(&mut self, width: u32, height: u32, ui_scale: u32) {
         let size = (width, height);
         if size != self.frame_size {
             self.frame_size = size;
+            self.cursor_pick_dirty = true;
+        }
+        // Тот же инвариант смены множителя, что у [`Self::set_ui_scale`], без его
+        // входа-дроби: тест задаёт целое.
+        if self.ui_scale != ui_scale.max(1) {
+            self.ui_scale = ui_scale.max(1);
             self.cursor_pick_dirty = true;
         }
     }
@@ -32007,7 +32085,7 @@ impl GameScene {
     /// [`GpuScene::render`], поэтому условие харнесса `picture` мерит ИМЕННО отрисованный слой.
     #[must_use]
     pub fn debug_interface_picture_keys(&mut self) -> Vec<String> {
-        let (width, height) = self.frame_size;
+        let (width, height) = self.ui_canvas_of_frame();
         let frame = self.interface_overlay(width.max(1), height.max(1));
         // По одному ключу на КАЖДУЮ нарисованную картинку, без дедупликации: шесть
         // одинаковых патронов на полке и есть шесть нарисованных картинок -- условие
@@ -32098,10 +32176,8 @@ impl GameScene {
             return false;
         };
         self.debug_set_cursor_hex(Some(hex));
-        self.refresh_cursor_manager(
-            i32::try_from(self.frame_size.0).unwrap_or(1280),
-            i32::try_from(self.frame_size.1).unwrap_or(720),
-        );
+        let (width, height) = self.ui_canvas_i32();
+        self.refresh_cursor_manager(width, height);
         eprintln!(
             "kdr level {}: click object {name:?} at hex {hex} -- cursor manager {:?}",
             self.level_name, self.cursor_manager
@@ -33437,7 +33513,10 @@ impl GameScene {
         if !right_down || left_down || middle_down {
             return;
         }
-        let (width, height) = (self.frame_size.0 as f32, self.frame_size.1 as f32);
+        // ⭐ HiDPI: числитель ([`Self::cursor_delta`]) и знаменатель делятся на один и тот же
+        // множитель, так что «проход мышью = 1.0 рад» сохраняется в логическом холсте.
+        let (width, height) = self.ui_canvas_of_frame();
+        let (width, height) = (width as f32, height as f32);
         if width <= 0.0 || height <= 0.0 {
             return;
         }
@@ -33501,7 +33580,10 @@ impl GameScene {
             self.camera.update(input, dt_seconds);
             return;
         }
-        let (width, height) = (self.frame_size.0 as f32, self.frame_size.1 as f32);
+        // ⭐ HiDPI: и краевой скролл ([`Self::own_cursor`]), и деление дельты камеры — в
+        // логическом холсте; см. парное место в [`Self::drive_person_camera_input`].
+        let (width, height) = self.ui_canvas_of_frame();
+        let (width, height) = (width as f32, height as f32);
         if width <= 0.0 || height <= 0.0 {
             return;
         }
@@ -33851,7 +33933,7 @@ impl GameScene {
             self.turn_ring.end_turn_current();
             return;
         };
-        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        let (width, height) = self.ui_canvas_i32();
         // `sub_492000(buf, str_res("gf_can_exit_level"), sub_5229E0(dest))` -- one `%s`, the
         // destination's `LevelName` column. Substituted rather than formatted: the sentence is
         // shipped data, and `format!` cannot take a runtime template.
@@ -35917,7 +35999,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if self.recruit_question.is_some() {
             return true;
         }
-        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        let (width, height) = self.ui_canvas_i32();
         // ⭐ `%s` — имя ОТОБРАЖАЕМОЕ, а не `sys_id`: `[ПСК]` `sub_5C62E0` берёт его через
         // `sub_52B5B0(HumanInfo)`, то есть тем же путём, каким подписывается говорящий в окне
         // реплики. У порта это уже снято на размещении ([`PopulationPlacement::display_name`],
@@ -36040,7 +36122,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if self.bring_question.is_some() {
             return true;
         }
-        let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+        let (width, height) = self.ui_canvas_i32();
         let Some(question) = crate::shell::question_box::QuestionBox::open(
             &self.assets,
             &self.strings,
@@ -43870,9 +43952,16 @@ impl GpuScene for GameScene {
                         self.camera.look((x as f32) * 0.003, -(y as f32) * 0.003);
                     }
                 } else {
+                    // ⭐ HiDPI: шаг курсора и накопитель камеры делятся на [`Self::ui_scale`],
+                    // потому что потребители делителя два и они симметричны: позиция зажимается в
+                    // ЛОГИЧЕСКОМ холсте ([`Self::advance_own_cursor`]), а камера делит накопитель
+                    // на тот же логический холст ([`Self::drive_camera_input`]) — «проход мышью на
+                    // всю ось» остаётся одним и тем же поворотом при любом DPI. При масштабе 1
+                    // деление тождественно.
+                    let k = self.ui_scale as f32;
                     let scaled = (
-                        (x as f32) * self.mouse_sensitivity,
-                        (y as f32) * self.mouse_sensitivity,
+                        (x as f32) * self.mouse_sensitivity / k,
+                        (y as f32) * self.mouse_sensitivity / k,
                     );
                     // ⭐ Отсюда «прилипание»: позиция зажата в `[-1, W] × [-1, H]` ([ДИЗ]
                     // `0x46AE56`), поэтому игрок, ведущий мышь за край, НАСЫЩАЕТ её на границе и
@@ -44421,7 +44510,7 @@ impl GpuScene for GameScene {
                 let (x, y) = self
                     .cursor_screen
                     .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
-                let (width, height) = (self.frame_size.0 as i32, self.frame_size.1 as i32);
+                let (width, height) = self.ui_canvas_i32();
                 // ⭐ KDR-68: детектор пары ≙ `CMouse` -- флаг мыши, а не свойство виджета,
                 // поэтому обновляется на КАЖДОЕ нажатие левой тактической ветки, до разбора,
                 // куда бы клик ни пришёл (`sub_4AD130` считает пары на уровне мыши).
@@ -44486,7 +44575,15 @@ impl GpuScene for GameScene {
                 // camera moves under a stationary cursor. `Self::render` (or, for a click arriving
                 // before the next `render`, `Self::handle_tactical_click`) is what actually
                 // refreshes it now.
-                let position = (physical.0 as f32, physical.1 as f32);
+                //
+                // ⭐ HiDPI: событие приходит в ФИЗИЧЕСКИХ пикселях окна (`route_cursor`), а
+                // [`Self::cursor_screen`] живёт в ЛОГИЧЕСКОМ холсте ([`Self::ui_canvas`]) —
+                // поэтому точка делится на [`Self::ui_scale`]. Обратно её умножает только луч
+                // пикинга ([`Self::update_cursor_pick`]).
+                let position = (
+                    physical.0 as f32 / self.ui_scale as f32,
+                    physical.1 as f32 / self.ui_scale as f32,
+                );
                 // ⛔ The camera's motion no longer comes from here -- see [`Self::cursor_delta`].
                 // Subtracting two OS cursor positions measures the pointer AFTER the OS
                 // acceleration curve, which is what made the camera feel as though it had inertia.
@@ -44591,6 +44688,15 @@ impl GpuScene for GameScene {
                 }
                 SceneCmd::Redraw
             }
+            // ⭐ HiDPI: событие раньше всех сообщает смену фактора (игрок перетащил окно на другой
+            // монитор), а раскладка по событию ([`Self::layout_overlays`] в насосах модальных
+            // окон, клик по открытому экрану) уже идёт в логическом холсте — обновляем
+            // [`Self::ui_scale`] немедленно, не дожидаясь кадра. Тела swallow-веток выше
+            // (`Self::pump_*`) события не трогают сознательно: этот матч — единственный писатель.
+            UiEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.set_ui_scale(scale_factor as f32);
+                SceneCmd::Redraw
+            }
             UiEvent::Close => SceneCmd::Quit,
             _ => SceneCmd::Continue,
         }
@@ -44609,6 +44715,13 @@ impl GpuScene for GameScene {
             self.frame_size = new_frame_size;
             self.cursor_pick_dirty = true;
         }
+        // ⭐ HiDPI: кадр — источник истины о факторе окна ([`Self::ui_scale`]); смена множителя
+        // (перетаскивание окна на другой монитор) двигает физическое место логического курсора,
+        // поэтому [`Self::set_ui_scale`] метит пикинг грязным. Дальше весь интерфейс этого кадра
+        // раскладывается в ЛОГИЧЕСКОМ холсте `(ui_w, ui_h)`; обратно в физические пиксели его
+        // умножает [`crate::level::ui_pass::UiPass::set_frame`].
+        self.set_ui_scale(frame.scale_factor);
+        let (ui_w, ui_h) = self.ui_canvas_of_frame();
         if self.gpu_error.is_some() {
             clear_error_frame(frame);
             return;
@@ -44747,8 +44860,9 @@ impl GpuScene for GameScene {
         // `sub_46BCE0`). Снимается до borrow'а `&mut self` ниже, из поля оверлея.
         let film_frame = self.movie.as_mut().map(|film| film.render(ctx));
         let interface_overlay = match film_frame {
-            Some(canvas) => movie_frame_ui(&canvas, frame.width, frame.height),
-            None => self.interface_overlay(frame.width, frame.height),
+            // ⭐ HiDPI: оба слоя — в логическом холсте; умножение квадов — в ui_pass.
+            Some(canvas) => movie_frame_ui(&canvas, ui_w, ui_h),
+            None => self.interface_overlay(ui_w, ui_h),
         };
         // M8 block 9: read alongside the overlay, for the same borrow reason. Под плёнкой —
         // всегда занавес: кадр уровня, который мир нарисовал под ней, выбрасывается, как
@@ -45096,11 +45210,38 @@ mod tests {
         ANY_PLACE, KIND_PEOPLE, KIND_VEHICLE, PLACE_ON_MAP, TEAM_PLAYER_SQUAD,
     };
     use skin_ui::audio::SilentPlayer;
-    use skin_ui::text::{BUNDLED_FONT, TextRenderer};
+    use skin_ui::text::{TextRenderer, BUNDLED_FONT};
     use std::path::PathBuf;
     use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
-    use vis_mesh::RenderPiece;
     use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
+    use vis_mesh::RenderPiece;
+
+    /// ⭐ HiDPI: логический холст — «физика ÷ целый масштаб». Числа замера владельца: окно
+    /// `2560×1600` на retina (фактор 2) обязано раскладывать HUD в `1280×800`, а фактор-1
+    /// поверхность `1600×1200` обязана остаться собой — 2K-монитор владельца не должен увидеть
+    /// ни одного нового пикселя. Нечётная физика округляется вниз, ноль не порождается.
+    #[test]
+    fn ui_canvas_divides_the_physical_frame_by_the_whole_scale() {
+        assert_eq!(GameScene::ui_canvas((2560, 1600), 2), (1280, 800));
+        assert_eq!(GameScene::ui_canvas((1600, 1200), 1), (1600, 1200));
+        assert_eq!(GameScene::ui_canvas((1280, 720), 1), (1280, 720));
+        // Нечётная физика: целочисленное деление, без паники и без нуля.
+        assert_eq!(GameScene::ui_canvas((2559, 1599), 2), (1279, 799));
+        // Масштаб 0/не-число не делит на ноль — зажим на 1.
+        assert_eq!(GameScene::ui_canvas((1600, 1200), 0), (1600, 1200));
+    }
+
+    /// ⭐ HiDPI: дробный фактор ОС превращается в ЦЕЛЫЙ множитель интерфейса округлением
+    /// (`1.5 → 2`), `1.0` не меняется, мусор (`NaN`/`0`) даёт безопасную единицу.
+    #[test]
+    fn whole_ui_scale_rounds_the_os_factor_to_a_whole_number() {
+        use skin_ui::scene::GpuFrame;
+        assert_eq!(GpuFrame::whole_ui_scale(1.0), 1);
+        assert_eq!(GpuFrame::whole_ui_scale(1.5), 2);
+        assert_eq!(GpuFrame::whole_ui_scale(2.0), 2);
+        assert_eq!(GpuFrame::whole_ui_scale(0.0), 1);
+        assert_eq!(GpuFrame::whole_ui_scale(f32::NAN), 1);
+    }
 
     /// Волна 3 (сток ВЗ): basis больше `u16::MAX` вершин проектируется. Стоковая pd_5floor
     /// несёт 74272 вершины (probe `2026-09-22-mllev-10-vs-11.py`), прежний u16-гвард

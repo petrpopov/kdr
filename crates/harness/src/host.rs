@@ -22,13 +22,13 @@ use kdgame::core::boot::{BootPlan, GameRoute, Route};
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
 use kdgame::level::scene::{DebugOptions, GameScene, TraceEvent};
-use kdgame::shell::Assets;
 use kdgame::shell::loading_screen::LoadingScene;
 use kdgame::shell::scenes::{FilmScene, MenuScene};
+use kdgame::shell::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuFrame, SceneCmd, SceneCtx, SceneDriver, SceneNode, UiEvent};
-use skin_ui::text::{BUNDLED_FONT, TextRenderer};
-use skin_ui::window::{InputRouter, InputTarget, letterbox};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use skin_ui::window::{letterbox, InputRouter, InputTarget};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -592,6 +592,7 @@ impl Host {
                 format: FORMAT,
                 width,
                 height,
+                scale_factor: 1.0,
             };
             let mut ctx = SceneCtx {
                 sound,

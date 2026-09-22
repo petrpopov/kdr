@@ -67,10 +67,18 @@ pub enum UiBlend {
 
 /// One blit: a source rectangle of one texture onto a destination rectangle of the frame, 1:1.
 ///
-/// Never scaled. The original blits `RECT` to `RECT` through DirectDraw and the shipped art is
-/// authored to fit: of the 41 `GameScreen.txt` widgets that carry a picture, every single one is
-/// exactly its region's size but `metal`, whose region is a seven-vertex POLYGON and whose 360x467
-/// picture is therefore five pixels wider than the polygon's box. Clipped, not squeezed.
+/// Never scaled — the blit itself maps texel `src` onto the same pixel count of `dst`, and the
+/// original blits `RECT` to `RECT` through DirectDraw with the shipped art authored to fit: of the
+/// 41 `GameScreen.txt` widgets that carry a picture, every single one is exactly its region's size
+/// but `metal`, whose region is a seven-vertex POLYGON and whose 360x467 picture is therefore five
+/// pixels wider than the polygon's box. Clipped, not squeezed.
+///
+/// ⭐ HiDPI (2026-09-22, решение порта): `dst` lives in LOGICAL layout pixels — the whole module
+/// lays out in `frame.width / ui_scale × frame.height / ui_scale`, `ui_scale` being the WHOLE
+/// factor from `skin_ui::scene::GpuFrame::whole_ui_scale`. The multiply back to the physical
+/// framebuffer happens in exactly one place, [`super::ui_pass::UiPass::set_frame`], and it is a
+/// whole factor so no quad is ever resampled. At factor 1 the two spaces coincide and nothing in
+/// this module knows the difference.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UiQuad {
     /// Index into [`UiFrame::textures`].

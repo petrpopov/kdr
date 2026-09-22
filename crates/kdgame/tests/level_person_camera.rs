@@ -108,6 +108,7 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
         format: FORMAT,
         width: WIDTH,
         height: HEIGHT,
+        scale_factor: 1.0,
     };
     scene.render(&mut ctx, &mut frame);
     queue.submit([encoder.finish()]);

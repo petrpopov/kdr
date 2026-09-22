@@ -172,8 +172,43 @@ pub struct GpuFrame<'a> {
     pub encoder: &'a mut wgpu::CommandEncoder,
     pub color: &'a wgpu::TextureView,
     pub format: wgpu::TextureFormat,
+    /// Physical surface pixels — see [`Self::scale_factor`].
     pub width: u32,
+    /// Physical surface pixels — see [`Self::scale_factor`].
     pub height: u32,
+    /// ⭐ HiDPI: OS scale factor (`window.scale_factor()`) of the window this frame belongs to.
+    /// `1.0` wherever a real window is absent (offscreen captures, tests), so a host that never
+    /// heard of it sees no change. The whole-number UI scale derived from it lives in
+    /// [`Self::ui_scale`] — why it is WHOLE and who divides by it is that method's story.
+    pub scale_factor: f32,
+}
+
+impl GpuFrame<'_> {
+    /// ⭐ HiDPI-фактор интерфейсного слоя, ЦЕЛОЧИСЛЕННЫЙ: [`Self::whole_ui_scale`].
+    ///
+    /// Порт раскладывает интерфейс в логические пиксели «физика ÷ [`Self::ui_scale`]» и умножает
+    /// квады обратно при заливке вершин (`kdgame::level::ui_pass`), потому что иначе на retina
+    /// (фактор 2) HUD 640×480 ложился бы в физические пиксели 1:1 и выглядел вдвое меньше
+    /// задуманного. `1.0` (и вообще всё ниже `0.5`) даёт множитель 1 — ни одного другого
+    /// поведения хост без HiDPI не видит.
+    #[must_use]
+    pub fn ui_scale(&self) -> u32 {
+        Self::whole_ui_scale(self.scale_factor)
+    }
+
+    /// Целый масштаб интерфейса из дробного фактора ОС: `max(1, round(f))`.
+    ///
+    /// Дробные факторы (1.25 Windows, 1.5 Linux) округляются до соседнего целого: квад-умножение
+    /// на целый множитель сохраняет пиксель-точность пиксельной графики, дробный — рассыпал бы её
+    /// так же, как дробный letterbox ([`crate::window::letterbox`]'s own doc), только в самом
+    /// интерфейсе. `max(1)` — страховка: ноль или отрицательное делили бы холст на ноль.
+    #[must_use]
+    pub fn whole_ui_scale(scale_factor: f32) -> u32 {
+        if !scale_factor.is_finite() {
+            return 1;
+        }
+        (scale_factor.round() as u32).max(1)
+    }
 }
 
 /// A full-window unit of the UI. Each scene renders an owned `Canvas` (window-sized); the driver

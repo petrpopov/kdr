@@ -319,6 +319,7 @@ fn main() {
             format: FORMAT,
             width,
             height,
+            scale_factor: 1.0,
         };
         scene.render(&mut ctx, &mut frame);
     }

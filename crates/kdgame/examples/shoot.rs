@@ -107,6 +107,7 @@ fn render(
             format: FORMAT,
             width,
             height,
+            scale_factor: 1.0,
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
@@ -135,6 +136,7 @@ fn render(
             format: FORMAT,
             width,
             height,
+            scale_factor: 1.0,
         };
         gpu.render(&mut frame, prepared, camera, floors, *clock, gamma)
             .expect("render");

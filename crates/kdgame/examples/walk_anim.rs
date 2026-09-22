@@ -95,6 +95,7 @@ fn capture_pose(
             format: FORMAT,
             width,
             height,
+            scale_factor: 1.0,
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
@@ -114,6 +115,7 @@ fn capture_pose(
             format: FORMAT,
             width,
             height,
+            scale_factor: 1.0,
         };
         gpu.render(
             &mut frame,

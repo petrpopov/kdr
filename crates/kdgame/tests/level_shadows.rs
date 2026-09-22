@@ -217,6 +217,7 @@ fn h_house_shadow_count_matches_the_placed_population() {
         format: FORMAT,
         width: 64,
         height: 64,
+        scale_factor: 1.0,
     };
     let gpu = GpuLevel::create(&frame, prepared).expect("create GPU level");
     let (body_count, ..) = gpu

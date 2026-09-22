@@ -395,6 +395,7 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
         format: FORMAT,
         width: 64,
         height: 64,
+        scale_factor: 1.0,
     };
     let gpu = GpuLevel::create(&frame, prepared).expect("create GPU level");
     let (body_count, vertex_count, index_count) = gpu

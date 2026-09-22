@@ -11,8 +11,8 @@ use kdgame::level::shader::{BlendFactor, BlendMode, CullMode, MaterialState, Unm
 use skin_ui::scene::GpuFrame;
 use std::sync::{Arc, Once};
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
-use vis_mesh::RenderPiece;
 use vis_mesh::geometry::Obb3;
+use vis_mesh::RenderPiece;
 
 fn identity() -> Matrix3 {
     Matrix3([
@@ -111,12 +111,10 @@ fn prepared_packets_interleave_vertices_group_materials_and_pass_file_v_through(
         }
     );
     assert_eq!(prepared.draws[0].vertices[2].uv, [0.5, 1.0]);
-    assert!(
-        prepared.draws[0]
-            .model
-            .iter()
-            .all(|value| value.is_finite())
-    );
+    assert!(prepared.draws[0]
+        .model
+        .iter()
+        .all(|value| value.is_finite()));
     assert_eq!(prepared.bounds, Obb3::aabb([0.0; 3], [1.0; 3]));
 }
 
@@ -191,36 +189,32 @@ fn malformed_render_data_returns_structured_error_without_panicking() {
         world: identity(),
     };
     let texture = DecodedTexture::checkerboard();
-    assert!(
-        PreparedLevel::from_pieces(
-            [(
-                piece.clone(),
-                "bad",
-                texture.clone(),
-                [1.0, 1.0],
-                opaque_state(),
-                Floor::Unassigned
-            )],
-            Obb3::empty()
-        )
-        .is_err()
-    );
+    assert!(PreparedLevel::from_pieces(
+        [(
+            piece.clone(),
+            "bad",
+            texture.clone(),
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned
+        )],
+        Obb3::empty()
+    )
+    .is_err());
     piece.indices = vec![0, 0, 0];
     piece.tex_coords = vec![Point2([f32::NAN, 0.0])];
-    assert!(
-        PreparedLevel::from_pieces(
-            [(
-                piece,
-                "bad",
-                texture,
-                [1.0, 1.0],
-                opaque_state(),
-                Floor::Unassigned
-            )],
-            Obb3::empty()
-        )
-        .is_err()
-    );
+    assert!(PreparedLevel::from_pieces(
+        [(
+            piece,
+            "bad",
+            texture,
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned
+        )],
+        Obb3::empty()
+    )
+    .is_err());
 }
 
 #[test]
@@ -255,12 +249,10 @@ fn missing_uv_channel_falls_back_to_zeroed_coordinates() {
     .expect("missing UVs must not abort level preparation");
     assert_eq!(prepared.draws.len(), 1);
     assert_eq!(prepared.draws[0].vertices.len(), 3);
-    assert!(
-        prepared.draws[0]
-            .vertices
-            .iter()
-            .all(|vertex| vertex.uv == [0.0, 0.0])
-    );
+    assert!(prepared.draws[0]
+        .vertices
+        .iter()
+        .all(|vertex| vertex.uv == [0.0, 0.0]));
 }
 
 #[test]
@@ -397,6 +389,7 @@ fn create_gpu(
         format,
         width,
         height,
+        scale_factor: 1.0,
     };
     GpuLevel::create(&frame, prepared).unwrap()
 }
@@ -466,6 +459,7 @@ fn render_frames(
             format,
             width,
             height,
+            scale_factor: 1.0,
         };
         gpu.render(&mut frame, prepared, camera, floors, *clock, 1.0)
             .unwrap();
@@ -860,40 +854,36 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
     );
     let mut nonfinite = identity();
     nonfinite.0[12] = f32::NAN;
-    assert!(
-        PreparedLevel::from_pieces(
-            [(
-                piece("nonfinite", nonfinite),
-                "valid",
-                DecodedTexture::checkerboard(),
-                [1.0, 1.0],
-                opaque_state(),
-                Floor::Unassigned
-            )],
-            Obb3::empty()
-        )
-        .is_err()
-    );
+    assert!(PreparedLevel::from_pieces(
+        [(
+            piece("nonfinite", nonfinite),
+            "valid",
+            DecodedTexture::checkerboard(),
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned
+        )],
+        Obb3::empty()
+    )
+    .is_err());
     let zero = DecodedTexture {
         width: 0,
         height: 0,
         rgba: vec![],
         shipped_mips: vec![],
     };
-    assert!(
-        PreparedLevel::from_pieces(
-            [(
-                piece("zero", identity()),
-                "zero",
-                zero,
-                [1.0, 1.0],
-                opaque_state(),
-                Floor::Unassigned
-            )],
-            Obb3::empty()
-        )
-        .is_err()
-    );
+    assert!(PreparedLevel::from_pieces(
+        [(
+            piece("zero", identity()),
+            "zero",
+            zero,
+            [1.0, 1.0],
+            opaque_state(),
+            Floor::Unassigned
+        )],
+        Obb3::empty()
+    )
+    .is_err());
 }
 
 #[test]
@@ -1459,6 +1449,7 @@ fn assert_resource_mismatch(
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         width: 64,
         height: 64,
+        scale_factor: 1.0,
     };
     assert!(matches!(
         gpu.render(&mut frame, prepared, camera, FloorVisibility::All, 0.0, 1.0),
@@ -1636,12 +1627,10 @@ fn a_piece_without_lightmap_uvs_gets_a_zeroed_second_set() {
     // Mirrors the M2 zero-fill hardening for a missing base UV: a piece with no lightmap UV must
     // still render rather than abort the level.
     let prepared = fixture();
-    assert!(
-        prepared.draws[0]
-            .vertices
-            .iter()
-            .all(|vertex| vertex.lm_uv == [0.0, 0.0])
-    );
+    assert!(prepared.draws[0]
+        .vertices
+        .iter()
+        .all(|vertex| vertex.lm_uv == [0.0, 0.0]));
 }
 
 #[test]
@@ -1746,8 +1735,8 @@ fn offscreen_multiply_is_base_times_light_times_two() {
 // (`Floor::Numbered`) keeps its own settled, polarity-independent convention unchanged. ---
 
 #[test]
-fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided()
- {
+fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided(
+) {
     let Some((device, queue)) = test_device() else {
         skip_no_adapter();
         return;
@@ -2292,7 +2281,7 @@ fn the_interface_overlay_lands_on_the_frame_after_the_present_blit() {
     use kdgame::level::ui::{UiBuilder, UiResources};
     use kdgame::logic::interface::Screen;
     use kdgame::logic::screens::apply_anchors;
-    use kdgame::model::font::{BLOCK_LEN, Font, GLYPHS, MAGIC};
+    use kdgame::model::font::{Font, BLOCK_LEN, GLYPHS, MAGIC};
 
     let Some((device, queue)) = test_device() else {
         skip_no_adapter();

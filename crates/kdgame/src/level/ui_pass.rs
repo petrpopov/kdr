@@ -280,9 +280,19 @@ impl UiPass {
 
     /// Uploads whatever textures the frame introduces and rebuilds every quad.
     ///
-    /// `width`/`height` are the framebuffer's, and they are the WHOLE coordinate system: a widget
-    /// authored at `x = 639` lands on pixel 639 whatever the window is, which is what
-    /// `logic::screens::apply_anchors` exists to compensate for.
+    /// `width`/`height` are the framebuffer's (PHYSICAL pixels), and — together with the ortho
+    /// projection built from them below — they are the WHOLE coordinate system of the pass.
+    ///
+    /// ⭐ HiDPI: `ui_scale` (a WHOLE factor, `skin_ui::scene::GpuFrame::whole_ui_scale`) is the
+    /// one knob of the whole story. The widget engine (`super::ui`, the HUD, the in-game screens)
+    /// lays out in LOGICAL pixels — `frame.width / ui_scale × frame.height / ui_scale` — because
+    /// a 640×480 HUD dropped into a 2560×1600 retina framebuffer 1:1 is the "HUD is incredibly
+    /// small" defect the owner measured. Every quad destination is multiplied back by `ui_scale`
+    /// HERE, the single seam between the two spaces, so the layout the scene computed lands on
+    /// exactly `ui_scale`× larger physical pixels while the ortho stays physical. A whole factor
+    /// keeps the multiply exact (integer × integer), so shipped pixel art is never resampled
+    /// unevenly — the same reasoning `skin_ui::window::letterbox` snaps its scale with.
+    /// `ui_scale == 1` multiplies by `1.0`, which is the identity: byte-for-byte today's quads.
     ///
     /// ⭐ TD-V02: ключи с префиксом [`EPHEMERAL_KEY_PREFIX`] — кадр фильма — НЕ кешируются:
     /// каждый такой ключ перезаливается заново в свой же слот. Обычный кеш «загрузил один
@@ -295,6 +305,7 @@ impl UiPass {
         frame: &UiFrame,
         width: u32,
         height: u32,
+        ui_scale: u32,
     ) {
         // Frame-local texture index -> cache slot.
         let mut mapping: Vec<usize> = Vec::with_capacity(frame.textures.len());
@@ -348,8 +359,11 @@ impl UiPass {
                 texture.image.width.max(1) as f32,
                 texture.image.height.max(1) as f32,
             );
-            let (x0, y0) = (quad.dst[0] as f32, quad.dst[1] as f32);
-            let (x1, y1) = (quad.dst[2] as f32, quad.dst[3] as f32);
+            // ⭐ HiDPI: logical layout pixels → physical framebuffer pixels. See this method's
+            // doc; `k == 1.0` makes the multiply the identity, so scale-1 hosts are untouched.
+            let k = ui_scale.max(1) as f32;
+            let (x0, y0) = (quad.dst[0] as f32 * k, quad.dst[1] as f32 * k);
+            let (x1, y1) = (quad.dst[2] as f32 * k, quad.dst[3] as f32 * k);
             let u0 = quad.src[0] as f32 / atlas_width;
             let v0 = quad.src[1] as f32 / atlas_height;
             let u1 = quad.src[2] as f32 / atlas_width;

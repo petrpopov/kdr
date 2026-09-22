@@ -4058,6 +4058,10 @@ impl GpuLevel {
                 &self.pending_ui,
                 frame.width,
                 frame.height,
+                // ⭐ HiDPI: the quad destinations are logical layout pixels and this pass is the
+                // seam that multiplies them back to the physical framebuffer — see
+                // `UiPass::set_frame`'s doc.
+                frame.ui_scale(),
             );
         }
         if let Some(ui) = self.ui_pass.as_ref() {

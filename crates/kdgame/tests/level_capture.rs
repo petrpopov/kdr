@@ -193,6 +193,7 @@ fn render_level_frames(
             format: FORMAT,
             width: WIDTH,
             height: HEIGHT,
+            scale_factor: 1.0,
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
@@ -205,6 +206,7 @@ fn render_level_frames(
             format: FORMAT,
             width: WIDTH,
             height: HEIGHT,
+            scale_factor: 1.0,
         };
         gpu.render(&mut frame, prepared, camera, floors, clocks[0], gamma)
             .expect("render");
@@ -222,6 +224,7 @@ fn render_level_frames(
             format: FORMAT,
             width: WIDTH,
             height: HEIGHT,
+            scale_factor: 1.0,
         };
         gpu.render(&mut frame, prepared, camera, floors, *clock, gamma)
             .expect("render");
@@ -703,6 +706,7 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
             format: FORMAT,
             width: WIDTH,
             height: HEIGHT,
+            scale_factor: 1.0,
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
@@ -724,6 +728,7 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
                 format: FORMAT,
                 width: WIDTH,
                 height: HEIGHT,
+                scale_factor: 1.0,
             };
             gpu.render(
                 &mut frame,
@@ -928,6 +933,7 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
             format: FORMAT,
             width: WIDTH,
             height: HEIGHT,
+            scale_factor: 1.0,
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
@@ -940,6 +946,7 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
             format: FORMAT,
             width: WIDTH,
             height: HEIGHT,
+            scale_factor: 1.0,
         };
         gpu.render(
             &mut frame,
@@ -1036,6 +1043,7 @@ fn a_kill_scatters_models_that_reach_the_rendered_frame() {
             format: FORMAT,
             width: WIDTH,
             height: HEIGHT,
+            scale_factor: 1.0,
         };
         GpuLevel::create(&frame, prepared).expect("create GPU level")
     };
@@ -1049,6 +1057,7 @@ fn a_kill_scatters_models_that_reach_the_rendered_frame() {
             format: FORMAT,
             width: WIDTH,
             height: HEIGHT,
+            scale_factor: 1.0,
         };
         gpu.render(
             &mut frame,
