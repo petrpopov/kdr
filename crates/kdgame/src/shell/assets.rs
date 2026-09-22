@@ -328,6 +328,16 @@ fn index_directory(root: &Path, directory: &Path, index: &mut HashMap<String, Pa
     let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
+        // Волна 0 (сток ВЗ): macOS при любом копировании дерева кладёт рядом AppleDouble-форки
+        // (`._*`) и `.DS_Store`; на свежем ВЗ-сборе таких 52. Это метаданные копирования, а не
+        // данные игры — оригинал их не видит, потому что читает паки, а не каталог; индекс порта
+        // обязан вести себя так же, иначе листинги (`sound_scripts`, `list_directory`, листинг
+        // актов `pol/runtime.rs`) получают фантомные записи.
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("._") || name == ".DS_Store" {
+            continue;
+        }
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -372,6 +382,56 @@ pub(crate) fn normalize_logical(logical: &str) -> String {
         .collect::<Vec<_>>()
         .join("/")
         .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+
+    /// Волна 0 (сток ВЗ): macOS кладёт при любом копировании рядом с файлами AppleDouble-форки
+    /// (`._*`) и `.DS_Store`; на свежем ВЗ-дереве таких 52. Это мусор, а не данные игры: индекс
+    /// обязан их не видеть, иначе `sound_scripts`/`list_directory`/листинг актов получают фантомные
+    /// записи (например `._xxx.act` выглядит для `pol/runtime.rs` листинга ещё одним актом).
+    #[test]
+    fn the_overlay_index_skips_appledouble_and_finder_files() {
+        let root = std::env::temp_dir().join(format!(
+            "kdr-appledouble-{}-{}",
+            std::process::id(),
+            std::thread::current()
+                .name()
+                .unwrap_or("idx-test")
+                .to_owned()
+        ));
+        let scripts = root.join("Data_unpacked/kdr_scripts/Scripts/Logic");
+        std::fs::create_dir_all(&scripts).unwrap();
+        std::fs::write(scripts.join("._start.txt"), b"resource fork").unwrap();
+        std::fs::write(scripts.join("._.DS_Store"), b"nested fork").unwrap();
+        std::fs::write(root.join("Data_unpacked/kdr_scripts/.DS_Store"), b"finder").unwrap();
+        std::fs::write(scripts.join("start.txt"), b"real data").unwrap();
+
+        let assets = Assets::new(root.clone());
+        assert!(
+            assets.index.contains_key("scripts/logic/start.txt"),
+            "настоящие данные индексируются как раньше"
+        );
+        let junk: Vec<&String> = assets
+            .index
+            .keys()
+            .filter(|key| {
+                key.starts_with("._")
+                    || key.contains("/._")
+                    || key.ends_with(".ds_store")
+                    || key.ends_with("/.ds_store")
+                    || *key == ".ds_store"
+            })
+            .collect();
+        assert!(
+            junk.is_empty(),
+            "AppleDouble/.DS_Store не должны попадать в индекс, а там: {junk:?}"
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]
