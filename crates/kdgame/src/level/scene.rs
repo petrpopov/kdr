@@ -715,6 +715,11 @@ pub struct GameScene {
     /// [`Self::grid_overlay_layers`] and [`AnchoredOverlay`]'s own docs cover), included because it
     /// was cheap once those two were already in place.
     pick_body_scratch: Vec<BodyCandidate>,
+    /// ⭐ Волна 4: [`Self::update_cursor_pick`]'s reusable kind-4 candidate buffer — тот же
+    /// приём против покадровых выделений, что и [`Self::pick_body_scratch`]. Индекс —
+    /// позиция записи в [`Self::level_objects`]; потребители разворачивают его назад в имя
+    /// через [`Self::object_name_by_index`].
+    pick_object_scratch: Vec<crate::logic::pick::ObjectCandidate>,
     /// M5.4: `KeyT` toggle for the tactical mouse cursor (picking/selection with a free, visible
     /// pointer) vs. this scene's M2 inspection mode (click-drag free-look camera, mouse captured).
     ///
@@ -5244,11 +5249,18 @@ impl GameScene {
         // Sealed once here, alongside the raw parse -- see `GameScene::sealed_grid`'s own doc for
         // why this must not be redone on every `grid_overlay_layers` call.
         let mut sealed_grid = grid.clone().map(SealedGrid::seal);
+        // ⭐ Волна 4: реестр проходимости строится РАСШИРЕННЫМ допуском — нефлагированные
+        // `ManObjName`-следы мебели (не лифт, след ≤ [`crate::logic::doors::WIDENED_MAX_CELLS`])
+        // запечатываются на загрузке и освобождаются использованием/разрушением. У
+        // оригинала такие блоки не admittятся ни в один реестр, и файл оставляет их
+        // проходимыми («сквозь помойные баки», «Лорис сквозь коробки», коробочный штабель
+        // каморки) — дыра данных, не движка; расхождение записано в
+        // `oracle/KNOWN_DIVERGENCES.md`.
         // Built off the SEALED grid, since that is the table a door's edge writes land in.
         let mut level_doors = sealed_grid
             .as_ref()
             .map_or_else(doors::Doors::default, |sealed| {
-                doors::Doors::from_grid(sealed)
+                doors::Doors::from_grid_admitting(sealed)
             });
         // `sub_436100`'s tail: every cell-blocking object seals its own cells the moment the
         // level's entities are built, over BOTH the `.grid`'s authored costs and the loader's
@@ -5831,6 +5843,7 @@ impl GameScene {
             grid_overlay_dirty: true,
             anchored_overlay: None,
             pick_body_scratch: Vec::new(),
+            pick_object_scratch: Vec::new(),
             // See the field's own doc: the tactical cursor is what a tactical game starts in, and
             // free-look is the mode that has to be asked for.
             tactical_cursor: true,
@@ -9447,8 +9460,10 @@ impl GameScene {
     /// дилатация площадью footprint'а была жёстче оригинала вдвое-вчетверо и запирала машину на
     /// людной улице («unreachable» в car1.log). Здесь остаётся:
     /// 1. одинарная занятость + вычищенный СОБСТВЕННЫЙ габарит (волна обязана выйти из центра);
-    /// 2. враждебные тела НЕ занимают клетки для ходока стороны игрока — путь идёт сквозь, а
-    ///    смерть при проезде кладёт [`Self::crush_enemies_under`];
+    /// 2. враждебные тела НЕ занимают клетки ТЕХНИКЕ стороны игрока — путь идёт сквозь, а смерть
+    ///    при проезде кладёт [`Self::crush_enemies_under`]. Правило КОРПУСНОЕ и гейтится
+    ///    габаритом: ходок без `footprint_rings` (пеший поток `sub_55A080`/`sub_55AC80`) занятые
+    ///    клетки блокирует ВСЕГДА, в том числе враждебные;
     /// 3. полоса — ПОСТФИЛЬТР пути ([`Self::cut_path_at_swept_blockade`]): обрезка на первом
     ///    переходе с занятой не-врагом полосой, «доехал и встал».
     fn walker_occupancy(&self, walker: usize, placement: &PopulationPlacement) -> Vec<Option<u32>> {
@@ -9460,13 +9475,19 @@ impl GameScene {
                 }
             }
         }
-        // ⭐ «Давить врагов»: для ходока-ИГРОКА враждебные тела перестают занимать клетки
-        // (хвост `sub_55C3F0`: сторона ходока == 4 && оккупант враг по группам `sub_576A80` →
-        // клетка ПРОХОДИМА). Свои и нейтралы остаются препятствием — как у оригинала.
-        let walker_is_player_side = self
-            .entities
-            .entry(walker)
-            .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
+        // ⭐ «Давить врагов» — правило КОРПУСА ТЕХНИКИ, а не пешего потока: освобождение
+        // враждебных клеток живёт в хвосте `sub_55C3F0` внутри предиката волны ТЕХНИКИ
+        // (`sub_55AD30`: сторона ходока == 4 && оккупант враг по группам `sub_576A80` → клетка
+        // ПРОХОДИМА). Пеший поток (`sub_55A080`/`sub_55AC80`) занятые клетки блокирует ВСЕГДА,
+        // враждебные в том числе — поэтому гейт по габариту: `footprint_rings > 0` (техника).
+        // Без гейта игрок-пешеход проходил сквозь тела NPC (регрессия 81cacdbc/KDR-144: хвост
+        // распространили на всех ходоков). Свои и нейтралы остаются препятствием — как у
+        // оригинала.
+        let walker_is_player_side = placement.footprint_rings > 0
+            && self
+                .entities
+                .entry(walker)
+                .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
         if walker_is_player_side {
             for slot in occupancy.iter_mut() {
                 if let Some(occupant) = *slot {
@@ -10130,12 +10151,36 @@ impl GameScene {
                 }),
         );
         self.pick_body_scratch = scratch;
+        // ⭐ Волна 4: kind-4 кандидаты — каждое размещение с `use` и `box_size` ловит луч
+        // своим AABB ([`crate::logic::pick::ObjectCandidate`]; у оригинала — трасса по мешу,
+        // AABB — та же аппроксимация, что у пули с KDR-145). Идентификатор — индекс записи
+        // в `level_objects`; [`Self::cursor_target`] и [`Self::use_object_at_cursor`]
+        // разворачивают его назад в имя.
+        let mut objects = std::mem::take(&mut self.pick_object_scratch);
+        objects.clear();
+        objects.extend(
+            self.level_objects
+                .iter()
+                .enumerate()
+                .filter(|(index, object)| u32::try_from(*index).is_ok() && object.is_usable())
+                .filter_map(|(index, object)| {
+                    object
+                        .box_aabb()
+                        .map(|(low, high)| crate::logic::pick::ObjectCandidate {
+                            id: index as u32,
+                            low,
+                            high,
+                        })
+                }),
+        );
+        self.pick_object_scratch = objects;
         self.cursor_pick = Some(pick::pick_ray_world(
             origin,
             direction,
             grid,
             Some(&self.world_trace),
             &self.pick_body_scratch,
+            &self.pick_object_scratch,
             max_distance,
         ));
     }
@@ -10241,8 +10286,53 @@ impl GameScene {
                 Some(_) => CursorTarget::Named { walkable: false },
                 None => CursorTarget::Hex,
             },
+            // ⭐ Волна 4: kind 4 по-настоящему — луч попал в AABB `use`-размещения
+            // ([`Self::update_cursor_pick`]). Гейт тот же, что у гексовой руки ниже
+            // (`sub_436BC0`): у зарегистрированного имени — `is_closed` (открытая дверь
+            // перестаёт предлагаться курсору и клик по её AABB читается ходьбой на гекс
+            // размещения), у незарегистрированного (BMachine) — сам `use`, который
+            // кандидат уже проверил. Провал гейта — гекс размещения как plain ground.
+            Some(Pick::Named { id, .. }) => {
+                match self
+                    .object_name_by_index(id as usize)
+                    .and_then(|name| self.usable_named_object(&name))
+                {
+                    Some(_) => CursorTarget::Named { walkable: false },
+                    None => CursorTarget::Hex,
+                }
+            }
             Some(Pick::Miss { .. }) | None => CursorTarget::Nothing,
         }
+    }
+
+    /// ⭐ Волна 4: имя размещения по индексу кандидата пика ([`Self::pick_object_scratch`]
+    /// несёт индексы записей [`Self::level_objects`]).
+    #[must_use]
+    fn object_name_by_index(&self, index: usize) -> Option<String> {
+        self.level_objects
+            .get(index)
+            .map(|object| object.name.clone())
+    }
+
+    /// ⭐ Волна 4: гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4) — те же два
+    /// конъюнкта `sub_436BC0`, что у гексовой руки ([`Self::usable_object_on_hex`]), только
+    /// имя приходит от AABB-попадания, а не от реестра клеток: у зарегистрированного имени
+    /// требуется закрытость и `is_usable`, у незарегистрированного (BMachine) — достаточно
+    /// самого `use`.
+    #[must_use]
+    fn usable_named_object(&self, name: &str) -> Option<String> {
+        let use_label = self
+            .level_objects
+            .by_name(name)
+            .find_map(|object| object.use_label.as_deref())
+            .map(str::to_owned)?;
+        let registered = !self.doors.cells().cells(name).is_empty();
+        if registered
+            && (!self.doors.is_closed(name) || !self.doors.is_usable(name, Some(&use_label)))
+        {
+            return None;
+        }
+        Some(name.to_owned())
     }
 
     /// The name of the closed, `use`-carrying object whose cells contain `hex`, if any — the port's
@@ -17722,6 +17812,14 @@ impl GameScene {
     /// разным копиям цепочки и разошлись бы.
     fn handle_tactical_click(&mut self) {
         if self.player_input_locked() {
+            // ⭐ Диагностика «молчаливых выходов» (баг lift): клик не дошёл до менеджеров.
+            eprintln!(
+                "kdr level {}: tactical click REFUSED: player_input_locked \
+                 (activity_in_flight={}, player_side_has_the_turn={})",
+                self.level_name,
+                self.activity_in_flight(),
+                self.player_side_has_the_turn()
+            );
             return;
         }
         // Сеть безопасности того же вида, что `Self::refresh_cursor_pick_if_dirty` уже была для
@@ -17731,6 +17829,11 @@ impl GameScene {
             let (width, height) = self.ui_canvas_i32();
             self.refresh_cursor_manager(width, height);
         }
+        // ⭐ Диагностика «молчаливых выходов» (баг lift): что кадровая цепочка выбрала на клик.
+        eprintln!(
+            "kdr level {}: tactical click: manager={:?} pick={:?} selected={:?}",
+            self.level_name, self.cursor_manager, self.cursor_pick, self.selected
+        );
         match self.cursor_manager {
             CursorManager::Menu | CursorManager::Null => {}
             CursorManager::Hack => {
@@ -17928,22 +18031,55 @@ impl GameScene {
         // ([`Self::player_input_locked`]); before this line the port rebuilt the route from the
         // hex the INTERRUPTED walk had started on and charged for it again.
         if self.player_input_locked() {
+            // ⭐ Диагностика «молчаливых выходов» (баг lift: приказ движения умирает без лога):
+            // метод зовётся ТОЛЬКО на клик, так что строка здесь не спамит.
+            eprintln!(
+                "kdr level {}: move order REFUSED: player_input_locked (activity_in_flight={}, \
+                 player_side_has_the_turn={})",
+                self.level_name,
+                self.activity_in_flight(),
+                self.player_side_has_the_turn()
+            );
             return;
         }
         let Some(index) = self.selected else {
+            eprintln!(
+                "kdr level {}: move order REFUSED: nothing is selected",
+                self.level_name
+            );
             return;
         };
         let Some(sealed) = self.sealed_grid.as_ref() else {
+            eprintln!(
+                "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
+                self.level_name
+            );
             return;
         };
         let Some(target_hex) = self.cursor_target_hex() else {
+            // ⭐ Главный подозреваемый бага lift: пик под курсором не даёт гекс — например,
+            // конвейер курсора после перехода уровня отдаёт Pick::Body или вовсе ничего.
+            eprintln!(
+                "kdr level {}: move order REFUSED for body #{index}: cursor pick is not a hex \
+                 ({:?})",
+                self.level_name, self.cursor_pick
+            );
             return;
         };
         let Some(placement) = self.try_body(index) else {
+            eprintln!(
+                "kdr level {}: move order REFUSED: selected body #{index} is not on the map",
+                self.level_name
+            );
             return;
         };
         let start_hex = placement.hex;
         if start_hex == target_hex {
+            eprintln!(
+                "kdr level {}: move order REFUSED for body #{index}: cursor is on its own hex \
+                 {start_hex}",
+                self.level_name
+            );
             return;
         }
         // The movement snapshot and the clip speed are checked (and diagnosed) inside
@@ -17954,7 +18090,9 @@ impl GameScene {
         // поле проходимости оригинала строится отдельным визитором, которому передаётся сама
         // сущность (`sub_55D4C0` -> `sub_55A3D0`,
         // `docs/audit/2026-09-09-kdr-vehicle-driving-and-mp.md` §3); детали не разобраны,
-        // расхождение записано. Пешеход (`rings == 0`) получает прежнюю одинарную занятость.
+        // расхождение записано. Пешеход (`rings == 0`) получает ПОЛНУЮ одинарную занятость —
+        // пеший поток блокирует и враждебные клетки (правило «давить врагов» корпусное,
+        // см. [`Self::walker_occupancy`]).
         let occupancy = self.walker_occupancy(index, placement);
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
         let Some(path) = field.path_to(sealed, target_hex) else {
@@ -17965,11 +18103,22 @@ impl GameScene {
             return;
         };
         if path.is_empty() {
+            eprintln!(
+                "kdr level {}: move order REFUSED for body #{index}: the wave returned an empty \
+                 route to hex {target_hex}",
+                self.level_name
+            );
             return;
         }
         // ⭐ KDR-144 «доехал и встал»: полоса корпуса — ПОСТФИЛЬТР пути (см.
         // [`Self::walker_occupancy`]): обрезка на первом переходе, чья полоса занята не-врагом.
         let path = self.cut_path_at_swept_blockade(index, path);
+        eprintln!(
+            "kdr level {}: move order ACCEPTED for body #{index}: {} hexes, {} -> {target_hex}",
+            self.level_name,
+            path.len(),
+            start_hex
+        );
         // `sub_568480` = `EntityMoveManager` slot 1, the handler of THIS click: `sub_5AD870(entity,
         // path, 0x8FBB)` @ `0x568426`/`0x5685EA` [ДИЗ]. The word carries `0x10`, so the player's own
         // order is the one that lights the route.
@@ -26000,7 +26149,8 @@ impl GameScene {
                 Some(point) => point,
                 None => return false,
             },
-            Some(Pick::Hex { point, .. }) => point,
+            // ⭐ Волна 4: метнуть можно и В named-объект — точка попадания луча и есть цель.
+            Some(Pick::Named { point, .. }) | Some(Pick::Hex { point, .. }) => point,
             Some(Pick::Miss { .. }) | None => {
                 eprintln!(
                     "kdr level {}: the cursor is over nothing to throw at",
@@ -27616,7 +27766,21 @@ impl GameScene {
             return false;
         }
         self.refresh_cursor_pick_if_dirty();
-        let Some(hex) = self.cursor_pick.and_then(|pick| pick.hex()) else {
+        // ⭐ Волна 4: kind-4 попадание (AABB `use`-размещения) называет объект НАПРЯМУЮ —
+        // тем самым «пикингом луча по мешу», которым оригинал находил объекты, не
+        // упомянутые реестром. Гейт — [`Self::usable_named_object`] (те же конъюнкты
+        // `sub_436BC0`); гекс похода — гекс размещения (у AABB его нет по определению
+        // kind 4). Гексовая рука ниже продолжает обслуживать лучи мимо кандидатов.
+        let named = self
+            .cursor_pick
+            .and_then(|pick| pick.named())
+            .and_then(|index| self.object_name_by_index(index as usize))
+            .and_then(|name| self.usable_named_object(&name));
+        let Some(hex) = self
+            .cursor_pick
+            .and_then(|pick| pick.hex())
+            .or_else(|| named.as_ref().and_then(|name| self.object_hex(name)))
+        else {
             eprintln!(
                 "kdr level {}: the cursor is over nothing to use",
                 self.level_name
@@ -27652,21 +27816,23 @@ impl GameScene {
         let Some((x, y)) = sealed.coords(hex) else {
             return false;
         };
-        // ⭐ KDR-76: если реестр проходимости гекса молчит, объект может стоять на гексе и без
-        // регистрации: банкомат `BMachine` на china_town в `.grid` не упомянут вовсе. Оригинал
-        // находит его пикингом луча по мешу (расхождение за этим швом записано ещё с B0.2);
-        // порт добирает объект по гексу его же размещения. Реестр — первым: у зарегистрированных
-        // (Safe_06) гексы заперты и волне видны.
+        // ⭐ Волна 4: луч, поймавший AABB `use`-размещения, уже назвал объект и прошёл
+        // [`Self::usable_named_object`] — имя берётся оттуда. Иначе — прежняя развилка
+        // KDR-76: реестр проходимости гекса первым, добор по гексу размещения вторым
+        // (банкомат `BMachine` на china_town в `.grid` не упомянут вовсе).
         let registered = doors.object_on_cell(x, y).is_some();
-        let name = match doors.object_on_cell(x, y) {
-            Some(name) => name.to_owned(),
-            None => {
-                let Some(name) = level_objects.usable_on_hex(x as i32, y as i32) else {
-                    eprintln!("kdr level {level_name}: hex {hex} carries no usable object");
-                    return false;
-                };
-                name
-            }
+        let name = match named {
+            Some(name) => name,
+            None => match doors.object_on_cell(x, y) {
+                Some(name) => name.to_owned(),
+                None => {
+                    let Some(name) = level_objects.usable_on_hex(x as i32, y as i32) else {
+                        eprintln!("kdr level {level_name}: hex {hex} carries no usable object");
+                        return false;
+                    };
+                    name
+                }
+            },
         };
         // `sub_436BC0`'s `+32 & 4`: the `use` string in the `.mllev` is what makes an object
         // clickable at all, and its value is the caption key (`uo_wooddoor` → «Деревянная дверь»).
@@ -28253,6 +28419,61 @@ impl GameScene {
                 "kdr level {level_name}: container {name:?} reopened -- the window shows what is \
                  left of its shelf (sub_5729A0 skips the used-set storage, the window tail runs)"
             );
+        }
+        // ⭐ Волна 4: трак `database=` — терминал раскладывает записи `info(...)` своего
+        // набора в РЕЕСТР ЗНАНИЙ и даёт актёру опыт, ОДИН РАЗ (`take_database` потребляет
+        // спеку, `mark_used` ниже держит «уже использован»). ≙ оригинал: читатель спеки
+        // `sub_42A790` (та же пара, что у `storage` — `sub_42ADC0`), потребление —
+        // акцепторы `ThingsGiver`/`HandbookAcceptor` ([`crate::logic::handbook`]):
+        // `info(...)` выбирает архив и маску таблицей `0x53D664`, дубль гасит сам архив,
+        // счётчик изменений (`sub_57CBF0`, [`Self::handbook_stamp`]) двигается только на
+        // настоящем добавлении. Опыт — тот же узел `sub_526650`, что у контейнера выше.
+        // До этой волны `DatabaseSpec` парсился и никем не потреблялся: терминалы
+        // (EmergencyBox_01/02 freezone, redhot-консоль Stream) открывались «впустую».
+        let database_payload = level_objects.take_database(name);
+        if let Some((set_name, database_experience)) = database_payload {
+            match item_sets.get(&set_name) {
+                Some(set) => {
+                    let resolved = inventory::instantiate(&set.script, item_tables);
+                    let mut filed = 0usize;
+                    for instance in &resolved.items {
+                        if let inventory::ItemInstance::Info { category, key } = instance {
+                            let (side, mask) = crate::logic::handbook::info_slot(*category);
+                            if self.handbook.add_info(side, key, mask) {
+                                self.handbook_stamp += 1;
+                                filed += 1;
+                            }
+                        }
+                    }
+                    eprintln!(
+                        "kdr level {level_name}: database {name:?} ({}) opened by {actor_name:?} \
+                         -- set {set_name:?}: {filed} new of {} handbook record(s)",
+                        use_label.as_deref().unwrap_or(""),
+                        resolved.items.len(),
+                    );
+                    for unresolved in &resolved.unresolved {
+                        eprintln!(
+                            "kdr level {level_name}: database {name:?} set {set_name:?} has an \
+                             unresolved item: {unresolved:?}"
+                        );
+                    }
+                }
+                None => {
+                    eprintln!(
+                        "kdr level {level_name}: database {name:?} names set {set_name:?}, which \
+                         item_sets.txt does not carry -- no records filed"
+                    );
+                }
+            }
+            if database_experience != 0 {
+                if let Some(placement) = Self::body_of_mut(entities, actor_number) {
+                    let thresholds = level_thresholds.clone();
+                    let rise = placement.levelup_rise;
+                    if let Some(experience) = placement.experience.as_mut() {
+                        experience.give(&thresholds, database_experience, rise);
+                    }
+                }
+            }
         }
         doors.mark_used(name);
         // ⭐ KDR-115: употребление пишется в память дверей — ≙ `sub_57A960`, whose ONLY
@@ -30235,6 +30456,100 @@ impl GameScene {
             .and_then(|placement| placement.experience)
     }
 
+    /// ⭐ Волна 4 test seam: снимок реестра знаний — `(архив, sys_name, маска)` всех трёх
+    /// архивов в порядке узлов (`nodes[0]` — свежайшая). Потребитель database-тракта
+    /// ([`Self::apply_object_use`]) и сценарии, дающие `give(database_XX)`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_handbook_records(&self) -> Vec<(String, String, u32)> {
+        use crate::logic::handbook::Side;
+        let mut records = Vec::new();
+        for (side_name, side) in [
+            ("forces", Side::Forces),
+            ("things", Side::Things),
+            ("entities", Side::Entities),
+        ] {
+            for node in self.handbook.archive(side).nodes() {
+                records.push((side_name.to_owned(), node.sys_name.clone(), node.type_mask));
+            }
+        }
+        records
+    }
+
+    /// ⭐ Волна 4 test seam: номера живых тел карты — выбрать существующего жителя
+    /// (freezone/redhot не имеют строк спавна без фазы, `debug_spawn_at` там молчит).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_body_numbers(&self) -> Vec<usize> {
+        self.body_numbers().collect()
+    }
+
+    /// ⭐ Волна 4 test seam: позиция тела (мир).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_body_position(&self, number: usize) -> Option<[f32; 3]> {
+        self.try_body(number).map(|placement| placement.position)
+    }
+
+    /// ⭐ Волна 4 test seam: `(имя, low, high)` всех kind-4 кандидатов пика — use-объекты
+    /// с их AABB, тем же сбором, что в [`Self::update_cursor_pick`].
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_use_objects_with_aabb(&self) -> Vec<(String, [f32; 3], [f32; 3])> {
+        self.level_objects
+            .iter()
+            .enumerate()
+            .filter(|(_, object)| object.is_usable())
+            .filter_map(|(index, object)| {
+                let low_high = object.box_aabb()?;
+                Some((format!("{}#{}", object.name, index), low_high.0, low_high.1))
+            })
+            .collect()
+    }
+
+    /// ⭐ Волна 4 test seam: sys_name тела — адресат `debug_give_set_to` по номеру.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_body_sys_name(&self, number: usize) -> Option<String> {
+        self.try_body(number)
+            .map(|placement| placement.sys_name.clone())
+    }
+
+    /// ⭐ Волна 4 test seam: клетки имени в реестре проходимости — тем же вопросом,
+    /// которым живёт подход к объекту ([`Self::object_use_goal`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_door_cells(&self, name: &str) -> Option<Vec<(usize, usize)>> {
+        let cells = self.doors.cells().cells(name);
+        (!cells.is_empty()).then(|| cells.to_vec())
+    }
+
+    /// ⭐ Волна 4 test seam: имя в реестре проходимости на гексе (`Doors::object_on_cell`).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_object_on_cell(&self, x: usize, y: usize) -> Option<String> {
+        self.doors.object_on_cell(x, y).map(str::to_owned)
+    }
+
+    /// ⭐ Волна 4 test seam: слоты инвентаря тела, несущие `key(<имя>)` — проверка,
+    /// что `give(troy_key)` сел в рюкзак ключом и что вскрытие его потратило.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_carried_keys(&self, number: usize) -> Vec<(usize, String)> {
+        self.try_body(number)
+            .map(|placement| {
+                placement
+                    .inventory
+                    .iter_items()
+                    .filter_map(|(slot, item)| match item {
+                        carried::Carried::Key(key) => Some((slot, key.clone())),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// ⭐ `StrategyDetail::HumanSoundStrategy` ≙ `sub_583800` — `switch` по коду события, каждая
     /// ветка переводит код в НОМЕР РЕПЛИКИ таблицы `sounds.txt`.
     ///
@@ -31225,6 +31540,13 @@ impl GameScene {
         let (manager, kind) = self.debug_cursor_over_pick(width, height);
         let pick = match &self.cursor_pick {
             Some(pick::Pick::Body { id, .. }) => format!("body {id}"),
+            // ⭐ Волна 4: kind 4 — индекс размещения, разворачивается в имя.
+            Some(pick @ pick::Pick::Named { id, .. }) => {
+                let name = self
+                    .object_name_by_index(*id as usize)
+                    .unwrap_or_else(|| "?".to_owned());
+                format!("object {id} ({name}) point={:?}", pick.point())
+            }
             Some(pick @ pick::Pick::Hex { hex, .. }) => {
                 format!("hex {hex} point={:?}", pick.point())
             }
@@ -35828,16 +36150,77 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             }
         }
         self.gpu = None;
-        // (3) Освободить гексы, если объект их держит в реестре проходимости.
-        if !self.doors.cells().cells(name).is_empty() {
-            if let Some(grid) = self.sealed_grid.as_mut() {
-                if self.doors.force_open(name, grid.door_edges_mut()) {
+        // (3) Освободить гексы, если объект их держит в реестре проходимости — и, когда
+        // реестр отвечает мимо (клетка решётки зовётся иначе, чем размещение), ПО СЛЕДУ
+        // РАЗМЕЩЕНИЯ: AABB (или центр+кольцо без `box_size`) → гексы → [`doors::write_edges`]
+        // с open=true. Кейс: `destruct(depot01a)` на freezone — клетка (4,26) несёт
+        // `ManObjName:griddoor` (флаг 1, реестр), а размещение зовётся `depot01a`; lookup
+        // по имени размещения пуст, `force_open` молчит — и путь Томаса (377 → 1477) стоял
+        // запертым (run.log:2786). Файл вокруг решётки ПРОХОДЕН (рёбра (4,26) нулевые,
+        // [ПСК] волной) — запечатка ставится реестром на загрузке, поэтому поднять её —
+        // та же запись открытых рёбер `sub_437170`, что у ForceOpen.
+        let mut traced_cells: Vec<(usize, usize)> = Vec::new();
+        let mut placement_traced = 0usize;
+        if let Some(grid) = self.sealed_grid.as_ref() {
+            // Без `box_size` — центр размещения плюс кольцо: решётка/калитка тонкие, след
+            // не шире клетки, а центр может попасть в СОСЕДНЮЮ клетку (между центром
+            // `depot01a` (3.66, 22.23) и клеткой решётки (4,26) — почти целый гекс).
+            let low_high = object.box_aabb().or_else(|| {
+                let centre = [object.world.0[12], object.world.0[13]];
+                let (cx, cy) = crate::logic::hex::world_to_hex_coords(centre[0], centre[1]);
+                let (Ok(cx), Ok(cy)) = (usize::try_from(cx), usize::try_from(cy)) else {
+                    return None;
+                };
+                grid.hex(cx, cy)?;
+                // Фиктивный AABB «центр ± 1.5» покрывает центр и его кольцо целиком
+                // (гекс дистанции 1 отстоит центром не дальше ~1.5).
+                Some((
+                    [centre[0] - 1.5, centre[1] - 1.5, f32::MIN],
+                    [centre[0] + 1.5, centre[1] + 1.5, f32::MAX],
+                ))
+            });
+            if let Some((low, high)) = low_high {
+                // Тонкий след (решётка depot01a: полутолщина по y = 0.031) не накрывает
+                // ни одного центра гекса — расширяем AABB на полшага сетки по горизонтали.
+                const TRACE_SLACK: f32 = 0.5;
+                for x in 0..grid.width {
+                    for y in 0..grid.height {
+                        let Some([cx, cy, _]) = grid.hex(x, y).map(|hex| hex.center) else {
+                            continue;
+                        };
+                        if cx >= low[0] - TRACE_SLACK
+                            && cx <= high[0] + TRACE_SLACK
+                            && cy >= low[1] - TRACE_SLACK
+                            && cy <= high[1] + TRACE_SLACK
+                        {
+                            traced_cells.push((x, y));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(grid) = self.sealed_grid.as_mut() {
+            let opened_by_name = !self.doors.cells().cells(name).is_empty() && {
+                let opened = self.doors.force_open(name, grid.door_edges_mut());
+                if opened {
                     self.grid_overlay_dirty = true;
                     eprintln!(
                         "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
                         self.level_name
                     );
                 }
+                opened
+            };
+            if !opened_by_name && !traced_cells.is_empty() {
+                doors::write_edges(grid.door_edges_mut(), &traced_cells, true);
+                self.grid_overlay_dirty = true;
+                placement_traced = traced_cells.len();
+                eprintln!(
+                    "kdr level {}: destruct({name}) -- реестр по имени молчит; запечатка снята \
+                     ПО СЛЕДУ РАЗМЕЩЕНИЯ: {} гекс(ов) {traced_cells:?} (sub_437170, open)",
+                    self.level_name,
+                    traced_cells.len(),
+                );
             }
         }
         eprintln!(
@@ -35849,7 +36232,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             "object_smash",
             None,
             None,
-            format!("name={name} crush={crush:?} script=no_strength"),
+            format!(
+                "name={name} crush={crush:?} script=no_strength placement_trace_cells=\
+                 {placement_traced}"
+            ),
         );
     }
 
@@ -36863,7 +37249,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // flood -- which is what recomputing the field here is.
         // ⭐ KDR-144: занятость — walkерная: скриптовая езда техники (и пеший скрипт) строится
         // той же волной, что и приказ игрока (полоса корпуса — [`Self::cut_path_at_swept_blockade`],
-        // враги не занимают клетки ходоку-игроку), — см. [`Self::walker_occupancy`].
+        // враги не занимают клетки ТЕХНИКЕ стороны игрока), — см. [`Self::walker_occupancy`].
         let sealed = self.sealed_grid.as_ref()?;
         let occupancy = self.walker_occupancy(body, self.body(body));
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
@@ -69427,17 +69813,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
     }
 
-    /// ⭐ KDR-144 (прогон 09.09 вечер-5: «в оригинале врагов можно было ДАВИТЬ»): занятость
-    /// ходока-ИГРОКА ([`GameScene::walker_occupancy`], хвост `sub_55C3F0`) — враждебное тело
-    /// НЕ занимает клетку (путь идёт сквозь — «давить»), мирное занимает как прежде.
+    /// ⭐ KDR-144 (прогон 09.09 вечер-5: «в оригинале врагов можно было ДАВИТЬ»), волна
+    /// «игрок проходит сквозь NPC» (регрессия 81cacdbc): занятость ТЕХНИКИ стороны игрока
+    /// ([`GameScene::walker_occupancy`], хвост `sub_55C3F0`) — враждебное тело НЕ занимает
+    /// клетку (путь идёт сквозь — «давить»), мирное занимает как прежде. Правило КОРПУСНОЕ:
+    /// фикстура — джип с габаритом; пешеходу враждебные клетки блокированы
+    /// (`a_pedestrian_player_cannot_path_through_a_hostile_body`).
     #[test]
-    fn hostile_bodies_do_not_block_a_player_side_walker() {
+    fn hostile_bodies_do_not_block_a_player_side_vehicle() {
         let Some(mut scene) = china_town_for_vehicles() else {
             return;
         };
         let jeep = the_jeep(&scene);
         // Джип — сторона отряда (после «посадки» стороны словом; тест — тем же швом).
         scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
+        assert!(
+            scene.body(jeep).footprint_rings > 0,
+            "фикстура: правило «давить врагов» проверяется ТЕХНИКОЙ (корпусное, sub_55C3F0)"
+        );
         let grid = scene.debug_grid().expect("china_town ships a grid").clone();
         let (jx, jy) = grid
             .coords(scene.body(jeep).hex)
@@ -69480,6 +69873,93 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_eq!(
             occupancy[beside], None,
             "враждебное тело обязано освободить клетку ходоку-игроку (хвост sub_55C3F0)"
+        );
+    }
+
+    /// ⭐ Волна «игрок проходит сквозь NPC» (регрессия 81cacdbc/KDR-144): ПЕШИЙ ходок стороны
+    /// игрока получает ПОЛНУЮ занятость — враждебное тело занимает свою клетку, и маршрут
+    /// [`Self::start_move_to_cursor`] обязан его ОБХОДИТЬ: пеший поток оригинала
+    /// (`sub_55A080`/`sub_55AC80`) блокирует занятые клетки ВСЕГДА, правило «давить врагов» —
+    /// корпусное, пешеходу не положено. Живая карта `china_town`, враг — субкоманда «police»
+    /// (тест-ловушка KDR-27: пустой subteam не враждебен никому).
+    #[test]
+    fn a_pedestrian_player_cannot_path_through_a_hostile_body() {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let grid = scene.debug_grid().expect("china_town ships a grid").clone();
+        let sealed = scene
+            .debug_sealed_grid()
+            .expect("china_town ships a sealed grid")
+            .clone();
+        let free = |hex: usize| scene.debug_occupant_of_hex(hex).is_none();
+        let free_neighbours = |hex: usize| -> usize {
+            let Some((x, y)) = grid.coords(hex) else {
+                return 0;
+            };
+            (0..6)
+                .filter_map(|dir| crate::logic::hex::neighbour(x, y, dir))
+                .filter(|&(nx, ny)| grid.index(nx, ny).is_some_and(|h| free(h)))
+                .count()
+        };
+        // Тройка по прямой: W — старт, E — сосед W (туда встанет враг), T — сосед E в ТОМ ЖЕ
+        // направлении. У коллинеарной тройки шестигранной сетки ровно ОДНА общая клетка
+        // соседства W и T — сама E, поэтому кратчайший маршрут W→T обязан пройти сквозь E
+        // (именно её запрещаем), а любой обход длиннее. Достижимость T проверяем волной по
+        // запечатанной сетке С ЗАБЛОКИРОВАННОЙ E — как её увидит ходок после расстановки врага,
+        // чтобы фикстура гарантировала и обход, и «сквозь было короче».
+        let triple = (0..grid.hexes.len()).find_map(|w| {
+            if !free(w) || free_neighbours(w) < 4 {
+                return None;
+            }
+            let (wx, wy) = grid.coords(w)?;
+            let mut occupancy = scene.occupancy_by_hex();
+            (0..6).find_map(|dir| {
+                let e = crate::logic::hex::neighbour(wx, wy, dir)
+                    .and_then(|(x, y)| grid.index(x, y))?;
+                if !free(e) || free_neighbours(e) < 3 {
+                    return None;
+                }
+                // E сейчас встанет враг: блокируем её заранее — волна обязана дать ОБХОД.
+                occupancy[e] = Some(u32::MAX);
+                let field = PassField::compute(&sealed, w, occupant_lookup(&occupancy));
+                let (ex, ey) = grid.coords(e)?;
+                let t = crate::logic::hex::neighbour(ex, ey, dir)
+                    .and_then(|(x, y)| grid.index(x, y))?;
+                (free(t) && t != w && field.distance(t).is_some()).then_some((w, e, t))
+            })
+        });
+        let Some((walk_hex, enemy_hex, target)) = triple else {
+            panic!("на живой карте не нашлось свободной тройки W→E→T — фиксура пуста");
+        };
+        let walker = a_player_mechanic(&mut scene, walk_hex);
+        scene.debug_set_current_mp(walker, 200);
+        // Враг: чужое People-тело, субкоманда «police» — враждебна игроку по alignment.txt.
+        let enemy = scene
+            .bodies()
+            .find(|(number, placement)| {
+                *number != walker && placement.section == Section::People && !placement.is_gone()
+            })
+            .map(|(number, _)| number)
+            .expect("на карте есть чужое People-тело");
+        assert!(scene.debug_teleport_body(enemy, enemy_hex));
+        scene.body_mut(enemy).subteam = "police".to_owned();
+        assert!(
+            scene.hostile_between(walker, enemy),
+            "фикстура: police враждебна игроку по alignment.txt"
+        );
+
+        scene.debug_set_cursor_hex(Some(target));
+        scene.start_move_to_cursor();
+        assert!(
+            scene.is_moving(),
+            "враг — не стена: обходной маршрут обязан существовать"
+        );
+        let route = scene.debug_active_route();
+        assert!(
+            !route.contains(&enemy_hex),
+            "пеший маршрут игрока не имеет права проходить через тело врага \
+             (гекс {enemy_hex}), got {route:?}"
         );
     }
 

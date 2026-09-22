@@ -151,9 +151,15 @@ impl LevelObject {
         // offset `ReadVars`' `usewisdom` arm writes and whose tail (`0x42BDC7`) then raises to
         // [`KEY_ONLY_WISDOM`] for keyed objects. Every shipped safe/ATM authors its threshold
         // this way; no shipped object carries both keys (measured), so "key wins" is exact.
+        // ⭐ Волна 4: то же для `database=` — второй читатель порога (`sub_42A790`) пишет
+        // в тот же `+0xb0`; терминалы корпуса порогуют им (`EmergencyBox_01`:
+        // `database wisdom(50), items(database_01), experience(50)`).
         let storage = property("storage").map(StorageSpec::parse);
+        let database = property("database").map(DatabaseSpec::parse);
         let threshold = if authored_wisdom != 0 {
             authored_wisdom
+        } else if let Some(database) = database.as_ref().filter(|spec| spec.wisdom != 0) {
+            database.wisdom
         } else {
             storage.as_ref().map_or(0, |storage| storage.wisdom)
         };
@@ -171,7 +177,7 @@ impl LevelObject {
             },
             use_key,
             storage,
-            database: property("database").map(DatabaseSpec::parse),
+            database,
             hitpoints: property("hitpoints").and_then(|value| value.parse().ok()),
             // `crashtype` is not a typo the port tolerates — `DynObjectOldData::ReadVars` checks
             // both spellings in the same `if`, so the engine treats them as one key.
@@ -329,6 +335,26 @@ impl LevelObjects {
             .storage
             .take()?;
         Some((storage.items, storage.experience))
+    }
+
+    /// ⭐ Волна 4: потребить базу данных терминала — вернуть `(имя набора, опыт)` и
+    /// опустошить его `database`, чтобы повторное использование не раскладывало записи
+    /// и не давало опыт второй раз. Первая запись имени побеждает — то же правило, что
+    /// у [`Self::take_container`].
+    pub fn take_database(&mut self, name: &str) -> Option<(String, i32)> {
+        let database = self
+            .objects
+            .iter_mut()
+            .find(|object| {
+                object.name.eq_ignore_ascii_case(name)
+                    && object
+                        .database
+                        .as_ref()
+                        .is_some_and(|database| !database.items.is_empty())
+            })?
+            .database
+            .take()?;
+        Some((database.items, database.experience))
     }
 
     /// ⭐ KDR-145 ≙ `byte(base+400) != 0` оригинала: разрушен ли объект с этим именем.
@@ -695,6 +721,35 @@ mod tests {
         );
         assert!(!objects.is_destroyed("wall"));
         assert!(!objects.is_destroyed("bare"));
+    }
+
+    /// ⭐ Волна 4: порог терминала читается из database wisdom(N) (тот же байт +0xb0,
+    /// что у storage), и take_database потребляет спеку одноразово.
+    #[test]
+    fn a_terminals_threshold_comes_from_its_database_and_is_consumed_once() {
+        // freezone EmergencyBox_01 дословно.
+        let mut objects = LevelObjects {
+            objects: vec![LevelObject::from_placement(&placement(&[
+                ("Name", "EmergencyBox_01"),
+                ("use", "uo_console"),
+                ("database", "wisdom(50), items(database_01), experience(50)"),
+                ("hitpoints", "30"),
+                ("crushtype", "metal"),
+            ]))],
+            ..Default::default()
+        };
+        let object = &objects.objects[0];
+        assert_eq!(object.use_wisdom, 50, "порог — wisdom(N) database-спеки");
+        assert_eq!(
+            objects.take_database("emergencybox_01"),
+            Some(("database_01".to_owned(), 50)),
+            "первое вскрытие отдаёт набор и опыт"
+        );
+        assert_eq!(
+            objects.take_database("emergencybox_01"),
+            None,
+            "повторное -- спека уже потреблена"
+        );
     }
 
     /// Габарит из `box_size` + переноса матрицы: полный размер пополам вокруг переноса,
