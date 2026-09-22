@@ -11413,11 +11413,15 @@ impl GameScene {
                     JournalEditorKind::Content => "content_edit",
                 };
                 set_widget_text(screen, edit_widget, buffer);
-                // Показ-виджеты в режиме ввода спрятаны целиком (`sub_470CF0`).
-                for widget in ["theme_name", "content"] {
-                    if let Some(w) = screen.widget_mut(widget) {
-                        w.visible = false;
-                    }
+            }
+            // Показ-виджеты: в режиме ввода спрятаны целиком (`sub_470CF0`), при
+            // закрытии редактора возвращаются (`sub_470830`). ⭐ Живой баг владельца
+            // (2026-09-22) «текст журнала исчезает после закрытия»: раньше их прятали,
+            // но никто не возвращал — спрятанные раз оставались невидимыми навсегда,
+            // при любом способе закрытия (ok/Esc/вопрос удаления).
+            for widget in ["theme_name", "content"] {
+                if let Some(w) = screen.widget_mut(widget) {
+                    w.visible = editor.is_none();
                 }
             }
         }
@@ -12124,6 +12128,11 @@ impl GameScene {
         // кормился вводом ([`Self::pump_bring_question`]) и оставался невидимым.
         if let Some(pending) = self.bring_question.as_mut() {
             pending.question.layout(width_px, height_px);
+        }
+        // ⭐ TD-J06: вопрос удаления дневника — ТА ЖЕ форма `sub_550A90`: после ресайза
+        // окна перецентрируется вместе с остальными (без этого вставал не по центру).
+        if let Some((question, _)) = self.journal_question.as_mut() {
+            question.layout(width_px, height_px);
         }
         if let Some(hud) = self.hud.as_mut() {
             hud.layout(width_px, height_px);
@@ -15284,6 +15293,12 @@ impl GameScene {
                     runtime.journal().diary().themes().count() > 0
                 });
                 if theme_selected.unwrap_or(false) {
+                    // ⭐ Живой баг владельца (2026-09-22): «удаление темы — ДВА окна».
+                    // ≙ `sub_58ED90`/`sub_472AC0`: у оригинала редактор темы и вопрос
+                    // удаления не сосуществуют — `sub_470830(...,1)` закрывает редактор
+                    // раньше, чем `sub_550A90` поднимает бокс. Без этого после `newtheme`
+                    // остаются зелёные ОК/ОТМЕНА редактора НАД вопросом Да/Нет.
+                    self.journal_editor_close();
                     self.ask_journal_erase_question("jf_can_erase_theme", JournalEraseKind::Theme);
                 }
             }
@@ -15310,6 +15325,8 @@ impl GameScene {
                         .map_or(0, |theme| diary.entries_of(theme.id).count())
                 });
                 if entry_selected.unwrap_or(0) > 0 {
+                    // Тот же контракт, что у ветки 1: редактор и вопрос не сосуществуют.
+                    self.journal_editor_close();
                     self.ask_journal_erase_question("jf_can_erase_entry", JournalEraseKind::Entry);
                 }
             }
@@ -15875,6 +15892,9 @@ impl GameScene {
     /// ⭐ TD-J06: насос вопроса удаления — тот же модальный слой, что у вопроса меню
     /// ([`Self::pump_ingame_menu`]'s question arm): `Y`/`N` клавишами, мышью по кнопкам,
     /// всё остальное съедается до ответа. Ответ читает [`Self::journal_erase_confirm`].
+    /// Бокс снимается ТОЛЬКО ответом: незнакомая клавиша и отпускание мимо кнопок
+    /// оставляют его в кадре — контракт `sub_477370` (sentinel −1 @ `0x4773A7` держит
+    /// бокс до записи ответа в `QuestionBox+0x60`).
     fn pump_journal_question(&mut self, event: &UiEvent) -> Option<SceneCmd> {
         use crate::shell::question_box::Answer;
         use skin_ui::scene::UiMouseButton;
@@ -15896,14 +15916,28 @@ impl GameScene {
                 }
                 question.on_mouse_up(x, y)
             }
-            UiEvent::Key { .. } => question.on_event(event),
-            // События окна пропускаются (Focus гасит зажатие кнопки), остальное съедается.
+            // ⌨️ `Y`/`N` ≙ `sub_477370`; Esc и всякая другая клавиша (`Answer::Pending`)
+            // бокс НЕ закрывают — как в насосе меню-вопроса.
+            UiEvent::Key { .. } => match question.on_event(event) {
+                Answer::Pending => return Some(SceneCmd::Continue),
+                answered => answered,
+            },
+            // События окна пропускаются (Focus гасит зажатие кнопки). Курсор — тоже:
+            // `Continue` не перерисовывает кадр, и квадрат курсора замирал до ответа
+            // (живой баг владельца, 2026-09-22) — образец: `UiEvent::CursorPosition`
+            // меню-вопроса пропускается, позицию пишет [`Self::place_own_cursor`].
             UiEvent::Resized { .. }
             | UiEvent::ScaleFactorChanged { .. }
             | UiEvent::Focused(_)
             | UiEvent::Close => return None,
+            UiEvent::CursorPosition { .. } => return None,
             _ => return Some(SceneCmd::Continue),
         };
+        if matches!(answer, Answer::Pending) {
+            // Отпускание мимо кнопок — ответа нет: бокс держится, кадр перерисовывается
+            // (кнопка отжимается) — как `Answer::Pending => Redraw` у меню-вопроса.
+            return Some(SceneCmd::Redraw);
+        }
         let Some((_, kind)) = self.journal_question.take() else {
             return Some(SceneCmd::Redraw);
         };
@@ -15912,8 +15946,7 @@ impl GameScene {
                 self.journal_erase_confirm(kind);
                 SceneCmd::Redraw
             }
-            // «нет» и незавершённый ответ — запись остаётся, команда закончена
-            // (`sub_58ED90` просто не зовёт слот удаления).
+            // «нет» — тема/запись остаются (`sub_58ED90` просто не зовёт слот удаления).
             _ => SceneCmd::Redraw,
         })
     }

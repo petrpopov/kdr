@@ -1289,6 +1289,194 @@ fn deleting_an_entry_asks_first_y_answers_no_keeps() {
 }
 
 // ---------------------------------------------------------------------------
+// (ж-2) ⭐ Живой баг владельца (2026-09-22): вопрос удаления — модальность, курсор,
+// сосуществование с редактором. Образец контракта — насос меню-вопроса и
+// `sub_477370` (sentinel −1 @ 0x4773A7 держит бокс до ответа).
+// ---------------------------------------------------------------------------
+
+/// Прямоугольник «нет»-кнопки вопроса на экране харнесса: лист `QuestionBox.txt`
+/// 313×127 центрируется в окне (`sub_45CAF0`-порядок), `no` в нём `150,99..205,123`
+/// (те же числа, что в юнит-тестах [`QuestionBox`]).
+fn question_no_button_center() -> (f64, f64) {
+    let (offset_x, offset_y) = ((WIDTH - 313) / 2, (HEIGHT - 127) / 2);
+    ((offset_x + 177) as f64, (offset_y + 111) as f64)
+}
+
+fn question_in_frame(scene: &mut GameScene) -> bool {
+    let pictures = run_frame(scene);
+    pictures
+        .iter()
+        .any(|key| key.contains("MessageBox/ask.tga"))
+}
+
+#[test]
+fn an_unknown_key_leaves_the_erase_question_up_until_n_answers() {
+    // «Первое закрывается любой клавишей» — баг: насос снимал бокс даже при
+    // `Answer::Pending`. Контракт `sub_477370`:Esc и всякая незнакомая клавиша бокс
+    // держат; отвечает только Y/N.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
+
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    click_static(&mut scene, x, y);
+    assert!(question_in_frame(&mut scene), "модальный вопрос поднят");
+
+    press_key(&mut scene, KeyCode::Escape);
+    assert!(
+        question_in_frame(&mut scene),
+        "Esc вопрос НЕ закрывает — бокс держится до ответа"
+    );
+
+    press_key(&mut scene, KeyCode::KeyN);
+    assert!(!question_in_frame(&mut scene), "N снял вопрос");
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "entry_number"),
+        counter_before,
+        "отказ оставляет запись"
+    );
+}
+
+#[test]
+fn answering_no_leaves_theme_name_and_content_intact() {
+    // «После закрытия текст журнала исчезает даже при НЕТ» — вторая половина бага:
+    // «нет» при удалении ЗАПИСИ не трогает ни заголовок темы, ни текст (`sub_58ED90`
+    // при отказе просто не зовёт слот удаления). Пинятся все три строки кадрового sync.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let entry_before = journal_text(&scene, "JournalSheet", "entry_number");
+    let theme_before = journal_text(&scene, "JournalSheet", "theme_name");
+    let content_before = journal_text(&scene, "JournalSheet", "content");
+
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    click_static(&mut scene, x, y);
+    press_key(&mut scene, KeyCode::KeyN);
+    run_frame(&mut scene);
+
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "entry_number"),
+        entry_before,
+        "запись на месте"
+    );
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "theme_name"),
+        theme_before,
+        "заголовок темы не тронут"
+    );
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "content"),
+        content_before,
+        "текст записи не тронут"
+    );
+}
+
+#[test]
+fn deltheme_closes_the_editor_so_the_question_stands_alone() {
+    // «ДВА окна — системное Да/Нет и зелёные ОК/ОТМЕНА»: deltheme при открытом
+    // редакторе (после newtheme) поднимал вопрос, не закрыв редактор. ≙ `sub_58ED90`
+    // /`sub_472AC0`: у оригинала редактор и вопрос не сосуществуют — вопросу
+    // предшествует закрытие редактора, и показ-виджеты возвращаются.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+
+    // newtheme — редактор открыт и ВИДЕН (ok/cancel зелёные).
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_screen_widget_visible("JournalSheet", "theme_edit"),
+        Some(true),
+        "редактор темы открыт"
+    );
+
+    // deltheme поверх редактора: вопрос встал ОДИН, редактор закрыт кадровой sync.
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "deltheme");
+    click_static(&mut scene, x, y);
+    assert!(question_in_frame(&mut scene), "вопрос удаления поднят");
+    for widget in ["theme_edit", "ok", "cancel"] {
+        assert_eq!(
+            scene.debug_screen_widget_visible("JournalSheet", widget),
+            Some(false),
+            "{widget} редактора скрыт — второго окна нет"
+        );
+    }
+    for widget in ["theme_name", "content"] {
+        assert_eq!(
+            scene.debug_screen_widget_visible("JournalSheet", widget),
+            Some(true),
+            "{widget} видим — «текст исчез» починен"
+        );
+    }
+}
+
+#[test]
+fn the_erase_question_answers_a_click_that_follows_a_moved_cursor() {
+    // «Мышь замирает»: `CursorPosition` под вопросом пропускается (`return None`,
+    // как у меню-вопроса) и пишет позицию курсора — поэтому клик, пришедший ПОСЛЕ
+    // движения мыши, доходит до кнопки. Живой путь: позиция + кнопки через
+    // `on_event`, без швов. До фикса позиция съедалась, `cursor_screen` оставался
+    // пустым, и клик глотался целиком.
+    if !corpus_available() {
+        eprintln!("skip: корпус игры не смонтирован");
+        return;
+    }
+    let mut scene = load_h_house();
+    to_journal_sheet(&mut scene);
+    let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
+
+    let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "delentry");
+    click_static(&mut scene, x, y);
+    assert!(question_in_frame(&mut scene), "модальный вопрос поднят");
+
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut scene_ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    let (no_x, no_y) = question_no_button_center();
+    // Движение мыши к «нет» ПОД поднятым вопросом...
+    scene.on_event(
+        UiEvent::CursorPosition {
+            physical: (no_x, no_y),
+        },
+        &mut scene_ctx,
+    );
+    // ...и клик по прибытии — ответ «нет».
+    for state in [UiElementState::Pressed, UiElementState::Released] {
+        scene.on_event(
+            UiEvent::MouseButton {
+                button: skin_ui::scene::UiMouseButton::Left,
+                state,
+            },
+            &mut scene_ctx,
+        );
+    }
+    assert!(
+        !question_in_frame(&mut scene),
+        "клик после движения мыши ответил «нет»: вопрос снят"
+    );
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "entry_number"),
+        counter_before,
+        "«нет» оставляет запись"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // (ж) ⭐ TD-J04/J07: городская карта, кнопки режима, модальное описание флага
 // ---------------------------------------------------------------------------
 
