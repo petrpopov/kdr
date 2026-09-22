@@ -46,7 +46,8 @@
 //! `trigger inc_nturns = on_start_turn : inc(nturns);` without moving `nturns` cannot be told apart
 //! from one that never ran at all, and "cannot be told apart" is precisely the defect this task
 //! exists to close. So [`PolRuntime::tick`] reads the new [`ActEvent`]s back and applies the five
-//! COUNTER verbs (`apply_counter_verb`), the three JOURNAL verbs (`apply_journal_verb`) and
+//! COUNTER verbs (`apply_counter_verb`), the three JOURNAL verbs (`apply_journal_verb`), the three
+//! HERO verbs (`apply_hero_verb`, ⭐ сцена спасения Томаса) and
 //! `qsend` ([`Registry::quest_apply_act_log`]). Every other verb stays a stub.
 //!
 //! This is a seam, not a design: sessions C and D hand the acts a world, and when they do, this
@@ -1235,6 +1236,10 @@ impl PolRuntime {
         for event in &events {
             eprintln!("kdr pol: act {}", event.text);
             apply_counter_verb(&mut self.registry, event.verb, &event.args);
+            // ⭐ Сцена спасения Томаса: hero-состояние следует за глаголами отряда.
+            // Идёт ПЕРЕД хвостовым pump() в [`Self::tick`], так что пересчитанные
+            // hero-листья взводят `moru_disappear`/`tomas_disappear` тем же кадром.
+            apply_hero_verb(&mut self.registry, event.verb, &event.args);
             if apply_journal_verb(
                 &mut self.journal,
                 &mut self.news,
@@ -1318,6 +1323,42 @@ fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) 
         ActVerbKind::Add => registry.counter_add(target, delta()),
         ActVerbKind::Reset => registry.counter_reset(target),
         ActVerbKind::Pulse => registry.counter_pulse(target, delta()),
+        _ => {}
+    }
+}
+
+/// ⭐ **Сцена спасения Томаса (`__sys.act:121-137`).** Три глагола отряда из `PoL::HeroAct`
+/// (`0x5D11E0`), читающих/пишущих hero-состояние реестра — то, что `hero(X)`/`nohero(X)`
+/// задают условием ([`Registry::set_hero`]). До этого applier'а состояние синхронизировалось
+/// ТОЛЬКО при входе на уровень ([`PolRuntime::enter_level`]): скриптовые глаголы писали
+/// ростер и отряд (`ScriptWorld::roster_set`/`squad_add`/`squad_remove`), а реестр не
+/// уведомляли, поэтому `hero(X)` оставался на загрузочном значении до перезахода на карту.
+///
+/// Симптом: после `remove_hero(moru)` внутри freezone условие `nohero(moru)` триггеров
+/// `moru_disappear`/`tomas_disappear` оставалось ложным навсегда — Мору и Томас не
+/// исчезали никогда. Тот же класс дыры держал мёртвыми `_rejoining.act` (ветки на
+/// `hero(...)`), `samlee___9/9a` (`nohero`/`hero(katrin)`) и `kill_lil`.
+///
+/// # Почему `AddHero` ставит бит ПО СОБЫТИЮ СТАРТА акта, а не по ответу игрока
+///
+/// `[ДИЗ]` `PoL::HeroAct` инкрементирует roster-счётчик (`sub_5CA090`) ДО вопроса
+/// `sub_5C71E0`, и отказ вопроса счётчик НЕ откатывает: `hero(X)` у оригинала читает
+/// «допущен ростером», а не «вступил» (рекон UNRESOLVED-5 в `super::cond` — «X is in the
+/// player's squad» так и не закрыта по телу класса). Событие в журнале актов появляется
+/// на первом `update` акта — ровно в тот момент, когда `super::act_entity::recruit_update`
+/// делает свой шаг 1 (`roster_set`), то есть порядок «реестр → вопрос» воспроизводится
+/// сам собой. `RemoveHero` и `ForceAddHero` — мгновенные глаголы, их событие и есть акт
+/// применения.
+///
+/// Повторное применение безопасно: [`Registry::set_hero`] пересчитывает только hero-листья,
+/// а взвод триггеров идёт по фронту условия, а не по факту записи.
+fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) {
+    let Some(name) = args.first().and_then(Arg::as_ident) else {
+        return;
+    };
+    match verb {
+        ActVerbKind::AddHero | ActVerbKind::ForceAddHero => registry.set_hero(name, true),
+        ActVerbKind::RemoveHero => registry.set_hero(name, false),
         _ => {}
     }
 }
