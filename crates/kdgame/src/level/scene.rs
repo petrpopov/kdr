@@ -2,16 +2,16 @@
 
 use super::assets::{AssetError, DecodedTexture};
 use super::basis::{BasisFace, BasisGeometry};
-use super::camera::{Camera, CameraInput, CameraPose, engine_matrix3_to_glam};
+use super::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
+    camera_clearance_geometry, draw_raw_triangles, gameplay_trace_geometry, vision_trace_geometry,
     CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
     GpuVertex, GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial,
     PlacedCharacterInstance, PlacedParticles, PreparedDraw, PreparedLevel, ShadowMaterial,
-    StageInput, StageTextureInput, camera_clearance_geometry, draw_raw_triangles,
-    gameplay_trace_geometry, vision_trace_geometry,
+    StageInput, StageTextureInput,
 };
 use super::grid_pass::{ContourStroke, GridOverlayLayers};
 use super::halo::{HaloCollection, HaloInstance};
@@ -78,15 +78,15 @@ use crate::logic::saves;
 use crate::logic::shoot_activity::{self, ShootOrder, ShootTarget};
 use crate::logic::shot;
 use crate::logic::sound;
-use crate::logic::spawn::{Section, load_spawn_table};
+use crate::logic::spawn::{load_spawn_table, Section};
 use crate::logic::spawn_runtime::{
-    self, Difficulty, Occupancy, PlacedCharacter, phase_matches, populate_into_with_difficulty,
-    spawn_by_sys_id,
+    self, phase_matches, populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy,
+    PlacedCharacter,
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
 use crate::logic::throw_activity::{self, ThrowOrder};
-use crate::logic::transitions::{self, CrossingPoints, ExitOutcome, resolve_exit};
+use crate::logic::transitions::{self, resolve_exit, CrossingPoints, ExitOutcome};
 use crate::logic::turn;
 use crate::logic::turn_ring::{self, TurnEvent, TurnRing};
 use crate::logic::unit_inv;
@@ -95,13 +95,13 @@ use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::Clip;
 use crate::model::skel::Skel;
 use crate::model::skin_mesh::{
-    SkinMesh, clip_logical_path, skin_logical_path, vehicle_clip_logical_path,
-    vehicle_skin_logical_path,
+    clip_logical_path, skin_logical_path, vehicle_clip_logical_path, vehicle_skin_logical_path,
+    SkinMesh,
 };
 use crate::model::skn2::Skin;
 use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
-use crate::shell::Assets;
 use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
+use crate::shell::Assets;
 use serde::{Deserialize, Serialize};
 
 use glam::Vec3;
@@ -117,7 +117,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
-use vis_mesh::geometry::{Obb3, mat_mul, obb_from_points, obb_transform, obb_union};
+use vis_mesh::geometry::{mat_mul, obb_from_points, obb_transform, obb_union, Obb3};
 use vis_mesh::{RenderMesh, RenderPiece};
 use winit::keyboard::KeyCode;
 
@@ -8491,8 +8491,8 @@ impl GameScene {
         &self,
     ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::SnapshotGate> {
         use crate::logic::saves::{
-            SAVE_FORMAT_VERSION, SAVE_MAGIC, SaveBody, SaveCamera, SaveData, SaveDepot, SaveHeader,
-            SaveLevels, SaveRng, SnapshotGate,
+            SaveBody, SaveCamera, SaveData, SaveDepot, SaveHeader, SaveLevels, SaveRng,
+            SnapshotGate, SAVE_FORMAT_VERSION, SAVE_MAGIC,
         };
         // Гейт §4 — все шесть условий, по порядку проекта.
         let (holds, bring_pending) = crate::logic::pol::runtime::peek(|pol| {
@@ -12841,7 +12841,7 @@ impl GameScene {
     /// lamps are wired to the right question and this port has no answer yet.
     #[must_use]
     fn hud_state(&self) -> crate::level::hud::HudState {
-        use crate::level::hud::{HudState, MONITORS, MonitorRow, SelectedBody};
+        use crate::level::hud::{HudState, MonitorRow, SelectedBody, MONITORS};
 
         let monitors: Vec<MonitorRow> = self
             .squad_panel_order()
@@ -13763,7 +13763,7 @@ impl GameScene {
     /// tactical click can reach the world. `Esc` is the one key the overlay's own tick reads
     /// (`sub_54F770`: `byte_70DB89` -> `controller->slot1()`), and it closes the menu.
     fn pump_ingame_menu(&mut self, event: &UiEvent) -> Option<SceneCmd> {
-        use crate::shell::options_screen::{EXIT_QUESTION_KEY, OptionsOutcome};
+        use crate::shell::options_screen::{OptionsOutcome, EXIT_QUESTION_KEY};
         use crate::shell::question_box::Answer;
 
         // ⭐ Window pixels, exactly like `Self::screen_click` and `Hud::hit_test`: this port has no
@@ -14029,7 +14029,7 @@ impl GameScene {
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
     ) -> Vec<Vec<crate::logic::slot_view::IconVariant>> {
-        use crate::logic::slot_view::{IconVariant, icon_variant};
+        use crate::logic::slot_view::{icon_variant, IconVariant};
         let taker = self
             .selected
             .and_then(|index| self.try_body(index))
@@ -34679,7 +34679,7 @@ impl GameScene {
         phrase_key: &str,
         owner: crate::logic::say::SayOwner,
     ) -> bool {
-        use crate::logic::say::{SPEECH_GROUP, SayRecord, VOLUME_SCALE};
+        use crate::logic::say::{SayRecord, SPEECH_GROUP, VOLUME_SCALE};
         use crate::logic::screens::GameScreenState;
 
         let Some(body) = self.body_by_sys_name(who) else {
@@ -37617,8 +37617,8 @@ fn load_portraits<'a>(
     placements: impl Iterator<Item = &'a PopulationPlacement>,
     resources: &mut crate::level::ui::UiResources,
 ) {
-    use crate::level::hud::PortraitState;
     use crate::level::hud::portrait_path;
+    use crate::level::hud::PortraitState;
 
     let mut paths = BTreeSet::new();
     for placement in placements {
@@ -46386,11 +46386,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         let frame = scene.interface_overlay(800, 600);
         let quad = frame.quads.last().expect("the frame is not empty");
-        assert!(
-            frame.textures[quad.texture]
-                .key
-                .starts_with(crate::logic::cursors::PICTURE_PREFIX)
-        );
+        assert!(frame.textures[quad.texture]
+            .key
+            .starts_with(crate::logic::cursors::PICTURE_PREFIX));
     }
 
     /// B0.2 helper: select the first body whose `people.txt` `wisdom` is above zero, and answer
@@ -52121,11 +52119,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // ...and the text really is the shipped file's first record, not a placeholder.
         let tips = crate::logic::tips::Tips::load(&scene.assets).expect("Tips.txt");
         assert_eq!(tips.len(), 22);
-        assert!(
-            tips.get(0)
-                .expect("22 tips")
-                .starts_with("Если ваш персонаж")
-        );
+        assert!(tips
+            .get(0)
+            .expect("22 tips")
+            .starts_with("Если ваш персонаж"));
         assert_ne!(tips.get(0), Some("tip of the day"));
 
         // The other side: with the menu closed nothing of the dialog is on the frame at all.
@@ -59029,11 +59026,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Alive first: everything below must be a CHANGE, not a property of the fixture.
         assert!(scene.try_select(player), "a living body selects");
         assert_eq!(scene.occupancy_by_hex()[dead_hex], Some(player as u32));
-        assert!(
-            scene
-                .side_bodies(turn_ring::PLAYER_SIDE_CODE)
-                .contains(&player)
-        );
+        assert!(scene
+            .side_bodies(turn_ring::PLAYER_SIDE_CODE)
+            .contains(&player));
         let full_turn_mp = scene
             .body(player)
             .movement
@@ -64919,11 +64914,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "слой {index}: углы должны жить в 2π, разброс {spread}"
             );
             // Срок жизни = LifeTime СЛОЯ.
-            assert!(
-                layer_pieces
-                    .iter()
-                    .all(|piece| (piece.lifetime - lifetime).abs() < 1e-5)
-            );
+            assert!(layer_pieces
+                .iter()
+                .all(|piece| (piece.lifetime - lifetime).abs() < 1e-5));
             low = high;
         }
         // Граница жизни: на age == lifetime слой уже НЕ жив ([ДИЗ] 0x4EF265 `jb`).
@@ -65366,11 +65359,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(burning.len() >= 3, "клин несёт три клетки: {burning:?}");
         // RiskSiteImp+4 = сумма flame-пары fiery_grenade (basic 10 strike / additional 10
         // flame) — БЕЗ затухания: `sub_430BD0` передаёт сырую пару.
-        assert!(
-            burning
-                .iter()
-                .all(|&cell| scene.debug_fire_amount_at(cell) == Some(10.0))
-        );
+        assert!(burning
+            .iter()
+            .all(|&cell| scene.debug_fire_amount_at(cell) == Some(10.0)));
         // ground_flame на каждый клин: «диск» видно и в живом списке эффектов.
         assert_eq!(
             scene
@@ -66718,24 +66709,18 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         scene.give("mac15c_normal", None);
-        assert!(
-            scene
-                .handbook
-                .archive(crate::logic::handbook::Side::Forces)
-                .is_empty()
-        );
-        assert!(
-            scene
-                .handbook
-                .archive(crate::logic::handbook::Side::Things)
-                .is_empty()
-        );
-        assert!(
-            scene
-                .handbook
-                .archive(crate::logic::handbook::Side::Entities)
-                .is_empty()
-        );
+        assert!(scene
+            .handbook
+            .archive(crate::logic::handbook::Side::Forces)
+            .is_empty());
+        assert!(scene
+            .handbook
+            .archive(crate::logic::handbook::Side::Things)
+            .is_empty());
+        assert!(scene
+            .handbook
+            .archive(crate::logic::handbook::Side::Entities)
+            .is_empty());
     }
 
     // ───────── KDR-80: тесты формулы выстрела (влиты после KDR-82) ─────────

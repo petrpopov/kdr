@@ -58,10 +58,10 @@
 
 use crate::core::config::SystemConfig;
 use crate::core::menu::{Screen, WidgetKind};
-use crate::level::ui::{UiBlend, UiBuilder, UiResources, text_color};
+use crate::level::ui::{text_color, UiBlend, UiBuilder, UiResources};
 use crate::logic::interface::Body;
-use crate::logic::options::{self, Control, OptionsWrapper, SETTINGS, Tab};
-use crate::logic::saves::{SAVE_SLOTS, SaveSlot, SlotRow};
+use crate::logic::options::{self, Control, OptionsWrapper, Tab, SETTINGS};
+use crate::logic::saves::{SaveSlot, SlotRow, SAVE_SLOTS};
 use crate::shell::assets::Assets;
 use skin_ui::raster::Canvas;
 use skin_ui::widget::{Hotspot, HotspotImages, HotspotSounds, HotspotState, Rect};
@@ -1482,8 +1482,8 @@ fn load_tga(assets: &Assets, rel: &str) -> Option<Canvas> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::config::Setting;
     use crate::core::config::testing::ScratchConfigDir;
+    use crate::core::config::Setting;
     use std::path::PathBuf;
 
     const GAME_DIR: &str = "/Volumes/T7/Games/ParadiseCrackedRemaster";
@@ -2247,12 +2247,10 @@ mod tests {
         // Off the button entirely -- the dialog's own bottom-right corner carries no widget.
         let (off_x, off_y) = (view.offset.0 + 5, view.offset.1 + 5);
         assert!(view.button_rect("audio").expect("tab").contains(x, y));
-        assert!(
-            !view
-                .button_rect("audio")
-                .expect("tab")
-                .contains(off_x, off_y)
-        );
+        assert!(!view
+            .button_rect("audio")
+            .expect("tab")
+            .contains(off_x, off_y));
         view.on_mouse_move(off_x, off_y, true, &config);
         // `Idle`, not even a repaint: the move off the rectangle already gave the highlight back,
         // so the release changes no state at all.
@@ -2440,9 +2438,7 @@ mod tests {
         let (art_bars, art_separators) = bars_and_separators(&art);
         assert_eq!(
             art_bars[1..art_bars.len() - 1],
-            [
-                3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 15
-            ],
+            [3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 15],
             "the shipped progress.tga, unchanged by the port"
         );
         assert_eq!(art_separators, vec![1; 22], "every separator is 1 px");
@@ -2464,10 +2460,8 @@ mod tests {
             let (bars, separators) = bars_and_separators(&screen);
             assert_eq!(
                 bars[1..bars.len() - 1],
-                [
-                    3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 15
-                ]
-                .map(|width| width * k),
+                [3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 15]
+                    .map(|width| width * k),
                 "{surface:?}: on screen every bar is exactly ×{k} of the art"
             );
             assert_eq!(
@@ -2491,16 +2485,12 @@ mod tests {
         let (bars, separators) = bars_and_separators(&presented(stretched));
         assert_eq!(
             bars[1..bars.len() - 1],
-            [
-                3, 3, 4, 4, 4, 3, 4, 4, 4, 4, 4, 6, 6, 6, 6, 8, 7, 7, 8, 9, 18
-            ],
+            [3, 3, 4, 4, 4, 3, 4, 4, 4, 4, 4, 6, 6, 6, 6, 8, 7, 7, 8, 9, 18],
             "the ×1.2 row, digit for digit as the measurement recorded it"
         );
         assert_eq!(
             separators,
-            vec![
-                1, 2, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1
-            ]
+            vec![1, 2, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1]
         );
         assert_ne!(
             separators,

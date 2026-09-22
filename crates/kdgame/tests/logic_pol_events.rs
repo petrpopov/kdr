@@ -1065,3 +1065,4 @@ fn lower_act_is_one_comment_and_parses_to_nothing() {
         script.skipped
     );
 }
+

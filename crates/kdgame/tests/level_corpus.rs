@@ -5,7 +5,7 @@ mod shipped_corpus;
 
 use kdgame::level::document::{LevelDocument, SoundPlacement};
 use kdgame::level::effect_table::EffectTable;
-use kdgame::level::gpu::{Floor, FloorVisibility, frame_submission_stats};
+use kdgame::level::gpu::{frame_submission_stats, Floor, FloorVisibility};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::{AlphaGen, RgbGen};
 use kdgame::shell::Assets;

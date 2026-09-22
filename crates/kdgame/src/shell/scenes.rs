@@ -1,6 +1,6 @@
 //! Boot/menu scenes built on `skin_ui` + `video`.
-use crate::core::boot::{MenuAction, Transition, next_menu};
-use crate::core::config::{SystemConfig, registry, registry_snapshot};
+use crate::core::boot::{next_menu, MenuAction, Transition};
+use crate::core::config::{registry, registry_snapshot, SystemConfig};
 use crate::core::menu::{Screen, Widget, WidgetKind};
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::logic::saves;
@@ -1527,7 +1527,7 @@ mod tests {
     use super::*;
     use skin_ui::raster::Canvas;
     use skin_ui::scene::{FrameSource, Scene, SceneCmd, SceneCtx};
-    use skin_ui::text::{BUNDLED_FONT, TextRenderer};
+    use skin_ui::text::{TextRenderer, BUNDLED_FONT};
     use std::time::Duration;
 
     struct OneFrame;
@@ -3163,16 +3163,14 @@ mod tests {
             SystemConfig::default(),
         );
         assert_eq!(menu.hotspots.len(), 5);
-        assert!(
-            menu.hotspots
-                .iter()
-                .any(|hotspot| hotspot.action == MenuAction::Multiplayer)
-        );
-        assert!(
-            menu.hotspots
-                .iter()
-                .any(|hotspot| hotspot.action == MenuAction::Training)
-        );
+        assert!(menu
+            .hotspots
+            .iter()
+            .any(|hotspot| hotspot.action == MenuAction::Multiplayer));
+        assert!(menu
+            .hotspots
+            .iter()
+            .any(|hotspot| hotspot.action == MenuAction::Training));
     }
 
     #[test]
@@ -3246,12 +3244,10 @@ mod tests {
             // И ключевые места стали ЧЁРНЫМИ, а не дырами: единственные непрозрачные пиксели
             // кадра — чистый ноль из ещё не декодированной подложки видео-виджета, которую
             // `VideoWidget::composite` кладёт копированием (это его давняя повадка, не наша).
-            assert!(
-                frame
-                    .px
-                    .iter()
-                    .all(|pixel| pixel >> 24 == 0xFF || *pixel == 0)
-            );
+            assert!(frame
+                .px
+                .iter()
+                .all(|pixel| pixel >> 24 == 0xFF || *pixel == 0));
         }
     }
 
