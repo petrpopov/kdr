@@ -9,6 +9,7 @@
 //! doc), and neither does anything `logic::movement`/`logic::path` do.
 
 use kdgame::level::scene::GameScene;
+use kdgame::logic::alignment::Relation;
 use kdgame::logic::doors::{write_edges, Doors};
 use kdgame::logic::hex::SealedGrid;
 use kdgame::logic::movement::{step_turn, walking_speed};
@@ -89,6 +90,9 @@ fn level_seed(level: &str) -> u32 {
 /// clip) -- not a failure, just nothing this map can exercise.
 fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
     let mut scene = load(level)?;
+    // ⭐ Волна 4: обзор нейтрален (см. `neutralize_enemy_review`) — маршрут обязан доиграться,
+    // а не оборваться на вскрывшемся патруле.
+    neutralize_enemy_review(&mut scene);
     let grid = scene.debug_grid()?.clone();
     let sealed = scene.debug_sealed_grid()?.clone();
 
@@ -112,7 +116,20 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
     // `start_move_to_cursor` reads, and NOT on a fresh `SealedGrid::seal(debug_grid())` -- see
     // `the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal` for the 2168-vs-46
     // measurement that says why those two grids are not the same grid.
-    let field = PassField::compute(&sealed, start_hex, |_| None);
+    //
+    // ⭐ Волна 4: с ЗАНЯТОСТЬЮ, как поле самого мовера (`start_move_to_cursor` строит волну через
+    // `walker_occupancy`). На густонаселённой карте (`bar`, 37 тел) голое поле зовёт дальше всего
+    // гекс, чей ЕДИНСТВЕННЫ подход занят стоящим телом, и стартер честно отказывает («unreachable»)
+    // -- ассерт-хелпер ниже называет это дефектом мовера, которым он не является. Пешеходу
+    // (`rings == 0`) достаточно центров чужих гексов; свой гекс ходок себя не блокирует.
+    let occupied: BTreeSet<usize> = scene
+        .bodies()
+        .map(|(_, placement)| placement.hex)
+        .filter(|&hex| hex != start_hex)
+        .collect();
+    let field = PassField::compute(&sealed, start_hex, |hex| {
+        occupied.contains(&hex).then_some(hex as u32)
+    });
     let target_hex = (0..grid.hexes.len())
         .filter_map(|index| field.distance(index).map(|distance| (distance, index)))
         .max_by_key(|&(distance, index)| (distance, index))
@@ -506,8 +523,25 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
     // Pinned ON so the player's own turn actually passes (`sub_557150`: out of combat it does not)
     // and so the walk below really does spend points.
     scene.debug_pin_combat_mode(Some(true));
-    let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
-        eprintln!("skip: {level} has no eligible body/route");
+    // ⭐ Волна 4: обзор нейтрален (`neutralize_enemy_review`) — после расширенного реестра
+    // запечатки ходок идёт мимо запечатанной мебели, и вскрытый на маршруте патруль сбил бы
+    // арифметику списаний; этот тест про пополнение очков, не про обзор.
+    neutralize_enemy_review(&mut scene);
+    // ⭐ Волна 4: ходок — со стороны ВРАГА. Самый длинный маршрут карты после расширения реестра
+    // у мирного тела (`gaper`, team `civilian`), а кольцо ходов в этом каркасе живёт кадрами:
+    // между `debug_end_turn` тест не тикает, сторона Civilian приходит только после того, как
+    // доиграет ход ИИ (патруль дрона играет кадрами) — цикл из восьми end_turn до неё не доходит
+    // (проверено прогоном: `first_restore = None`). Сторона врага — в одном end_turn от хода
+    // игрока, до игры ИИ дело не доходит. Пополнение очков на СВОЁЙ стороне от команды ходока
+    // не зависит — `sub_5205F0(..., side)` идёт по всем телам.
+    let Some((index, start_hex, target_hex, _)) =
+        body_with_the_longest_route(&scene, |placement| {
+            placement.movement.is_some()
+                && placement.walk_speed.is_some()
+                && side_of_team(&placement.team) == Some(kdgame::logic::turn::Side::Enemy)
+        })
+    else {
+        eprintln!("skip: {level} has no eligible enemy body/route");
         return;
     };
     let placement = scene.body(index);
@@ -1376,17 +1410,26 @@ fn hex_at_distance(scene: &GameScene, from: usize, hops: u32) -> Option<usize> {
 /// map's 4389 hexes and no hex farther than 10 hops. Every test here that wants "a long route",
 /// "a route this body cannot afford" or "running widens the range" needs a body with somewhere to
 /// GO, and picking by index no longer delivers one. Scan for it instead of assuming.
+///
+/// ⭐ Волна 4: поле считается С ЗАНЯТОСТЬЮ -- чужие тела блокируют свои гексы, как у самого
+/// мовера (`start_move_to_cursor` строит волну через `walker_occupancy`). Голое поле звало дальше
+/// всего ЗАНЯТЫЙ гекс (на `h_house` маршрут контроллера упирался в гекс `gaper`'а), и стартер
+/// честно отказывал («unreachable»), хотя ассерт-хелпер называл это дефектом мовера. Свой гекс
+/// ходок себя не блокирует.
 fn body_with_the_longest_route(
     scene: &GameScene,
     predicate: impl Fn(&kdgame::level::scene::PopulationPlacement) -> bool,
 ) -> Option<(usize, usize, usize, u32)> {
     let sealed = scene.debug_sealed_grid()?;
+    let occupied: BTreeSet<usize> = scene.bodies().map(|(_, placement)| placement.hex).collect();
     scene
         .bodies()
         .filter(|(_, placement)| placement.section == Section::People && predicate(placement))
         .filter_map(|(index, placement)| {
             let start_hex = placement.hex;
-            let field = PassField::compute(sealed, start_hex, |_| None);
+            let field = PassField::compute(sealed, start_hex, |hex| {
+                (occupied.contains(&hex) && hex != start_hex).then_some(hex as u32)
+            });
             let (hops, target_hex) = (0..sealed.hexes.len())
                 .filter(|&hex| hex != start_hex)
                 .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
@@ -1416,6 +1459,25 @@ fn pick_a_long_player_route(scene: &GameScene) -> Option<(usize, usize, usize, u
             && placement.walk_speed.is_some()
             && side_of_team(&placement.team) == Some(kdgame::logic::turn::Side::Player)
     })
+}
+
+/// ⭐ Волна 4: обходная мебель волны 4 вскрывает дрона на старом маршруте — для MP-теста обзор
+/// нейтрален. Маршруты на `h_house` после расширенного реестра запечатки (`ab2e557e`) идут мимо
+/// запечатанных баков/коробок, и на пути ходока вскрывается патруль (`walk interrupted at hex
+/// 1016: new enemy spotted`), а эти тесты про арифметику очков хода и прогулку, не про обзор.
+/// Перед стартом движения враждебность ВСЕХ вражеских тел карты гасится тем же швом, что и у
+/// фракционных тестов (`debug_set_relation` ≙ скриптовый `alignment`): по одному вызову на
+/// каждую непустую подкоманду расстановки, против игрока, в Neutral — писатель пишет ОБА
+/// направления ([`GameScene::set_alignment`]), так что ни ходок не увидит врага, ни враг ходока.
+fn neutralize_enemy_review(scene: &mut GameScene) {
+    let subteams: BTreeSet<String> = scene
+        .bodies()
+        .map(|(_, placement)| placement.subteam.clone())
+        .filter(|subteam| !subteam.is_empty() && subteam != "player")
+        .collect();
+    for subteam in subteams {
+        scene.debug_set_relation(&subteam, "player", Relation::Neutral);
+    }
 }
 
 /// `debug_start_move` declining to move is the most misleading failure this file can produce: a bare
@@ -1467,8 +1529,8 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
 /// moment it landed, this file's helpers started picking targets on the far side of shut doors and
 /// eleven tests failed on a bare `assert!(scene.is_moving())`.
 ///
-/// The measurement below is the whole story: body #1 stands on hex `1631`, and hex `2791` is
-/// ordinary floor 52 hops away, on the far side of the single hex `door05` occupies. It is not
+/// The measurement below is the whole story: body #1 stands on hex `2975`, and hex `2791` is
+/// ordinary floor 38 hops away, on the far side of the single hex `door05` occupies. It is not
 /// itself sealed -- nothing about it is reachable while that door is shut, and the port shutting it
 /// is correct (`0x43623B`-`0x43626F` calls `sub_437170` with flag `0`, and `0x437242`-`0x43724B`
 /// makes flag `0` mean cost `100`).
@@ -1476,6 +1538,14 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
 /// ⚠️ **Числа пересняты 2026-08-21.** Прежние (`START` `2567`, цель `2062`, 46 досягаемых клеток)
 /// снимались до того, как расстановку стал вести генератор движка: тело №1 садилось в другую
 /// клетку зоны `player`, и с неё карта выглядела иначе. Смысл проверки не менялся.
+///
+/// ⚠️ **Числа пересняты 2026-09-23 -- после widening + под текущую рассадку.** Прежний старт
+/// `1631` снят, когда рассадка шла людьми вперёд и тело №1 было человеком `player` в зоне
+/// `player`; с `U3` (2026-08-22) рассадка идёт техникой первой, и тело №1 -- первый патрульный
+/// дрон в зоне `patroldrone`. Расширенный реестр запечатки (`ab2e557e`) добавил в сцену запечатку
+/// нефлагированной мебели, поэтому досяжимое из комнаты старта в сцене сузилось (1785 -> 1734);
+/// спавн-гексы зон это не трогает -- блоки с непустым `RegionName` расширенный допуск не admittит
+/// (люди важнее декоративной мебели; у оригинала widening нет вовсе). Смысл проверки не менялся.
 ///
 /// This test fails if `seal_all` is ever dropped from the load path again, and it fails loudly
 /// rather than as a movement test that mysteriously stopped moving.
@@ -1495,7 +1565,16 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     // What a test would get by re-sealing the raw file itself: the level with every door open.
     let doors_open = SealedGrid::seal(raw.clone());
 
-    const START: usize = 1631;
+    // ⚠️ **Числа пересняты 2026-09-23 -- после widening + под текущую рассадку.** Прежний старт
+    // `1631` снят 2026-08-21, когда рассадка шла людьми вперёд и тело №1 было человеком `player`
+    // в зоне `player`. С тех пор рассадка пошла тремя проходами в порядке оригинала (техника
+    // первой, `U3` 2026-08-22) -- тело №1 теперь первый патрульный дрон на гексе `2975` зоны
+    // `patroldrone`, -- а реестр запечатки расширен нефлагированной мебелью (`ab2e557e`): досяжимое
+    // из комнаты старта в СЦЕНЕ сузилось (1785 -> 1734), с открытыми дверями не изменилось.
+    // Спавн-гексы зон расстановка не теряет: блоки с непустым `RegionName` расширенным допуском
+    // не admittятся вовсе (`DoorCells::from_grid_admitting`, условие 3), люди важнее декоративной
+    // мебели; у оригинала widening нет вовсе.
+    const START: usize = 2975;
     const OLD_TARGET: usize = 2791;
     assert_eq!(
         scene.body(1).hex,
@@ -1514,12 +1593,12 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     };
     assert_eq!(
         count(&doors_open),
-        (2168, Some(52)),
-        "with the doors open (the re-seal a test must NOT use) the target is 52 hops away"
+        (2168, Some(38)),
+        "with the doors open (the re-seal a test must NOT use) the target is 38 hops away"
     );
     assert_eq!(
         count(scene_grid),
-        (1785, None),
+        (1734, None),
         "the scene's own grid has the doors shut, and the target is on the other side of one"
     );
 
@@ -2403,6 +2482,9 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
         return;
     };
     scene.debug_pin_combat_mode(Some(true));
+    // ⭐ Волна 4: обзор нейтрален (см. `neutralize_enemy_review`) — трасса списаний ниже обязана
+    // дойти до конца маршрута, а не оборваться на вскрывшемся патруле.
+    neutralize_enemy_review(&mut scene);
     let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_player_route(&scene) else {
         eprintln!("skip: {level} has no eligible body/route");
         return;
@@ -2520,6 +2602,9 @@ fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
         return;
     };
     scene.debug_pin_combat_mode(Some(true));
+    // ⭐ Волна 4: обзор нейтрален (см. `neutralize_enemy_review`) — прогон ниже обязан дойти до
+    // исчерпания очков, а не оборваться на вскрывшемся патруле.
+    neutralize_enemy_review(&mut scene);
     let Some((index, start_hex, target_hex, _)) = pick_a_long_player_route(&scene) else {
         eprintln!("skip: {level} has no eligible body/route");
         return;

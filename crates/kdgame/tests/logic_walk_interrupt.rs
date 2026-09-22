@@ -96,7 +96,14 @@ fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
 /// не стоял у самого маршрута, и сработал именно факт ПОЯВЛЕНИЯ врага по пути.
 fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
     let sealed: &SealedGrid = scene.debug_sealed_grid().expect("china_town has a grid");
-    let field = PassField::compute(sealed, start, |_| None);
+    // ⭐ Волна 4: с ЗАНЯТОСТЬЮ, как поле самого мовера (`start_move_to_cursor` строит волну через
+    // `walker_occupancy`) -- голое поле зовёт дальше всего гекс, чей единственный подход занят
+    // стоящим телом, и стартер честно отказывает. Свой гекс ходок себя не блокирует.
+    let occupied: std::collections::BTreeSet<usize> =
+        scene.bodies().map(|(_, placement)| placement.hex).collect();
+    let field = PassField::compute(sealed, start, |hex| {
+        (occupied.contains(&hex) && hex != start).then_some(hex as u32)
+    });
     (0..sealed.hexes.len())
         .filter_map(|hex| field.distance(hex).map(|distance| (distance, hex)))
         .max()
@@ -135,9 +142,13 @@ fn without_a_new_enemy_the_route_is_walked_to_the_end() {
 
     // Известно-свободный гекс соседнего теста KDR-70. ОД с запасом: иначе ходок встанет по
     // исчерпанию очков ( StepLimitDrv ), а не на конце маршрута.
-    assert!(scene.debug_teleport_body(walker, 4938));
-    scene.debug_set_current_mp(walker, 200);
-    let target = farthest_reachable(&scene, 4938);
+    // ⚠️ Волна 4: прежний гекс `4938` расширенный реестр запечатки (`ab2e557e`) замуровал В
+    // КАРМАН -- площадка сообщалась с картой сквозь нефлагированные коробки, и после легитимной
+    // запечатки поле из `4938` достижим ровно один гекс (он сам). Соседний `4900` свободен и на
+    // связи (5063 досяжимых гекса); ОД поднят вдвое -- дальний гекс отсюда 116 хопов.
+    assert!(scene.debug_teleport_body(walker, 4900));
+    scene.debug_set_current_mp(walker, 400);
+    let target = farthest_reachable(&scene, 4900);
 
     assert!(scene.debug_select(walker));
     scene.debug_set_cursor_hex(Some(target));
@@ -182,10 +193,12 @@ fn a_new_enemy_on_the_way_stops_the_walk_at_the_hex_of_detection() {
     let enemy = body_by_name(&scene, "controller");
     scene.debug_set_relation("player", "police", Relation::Neutral);
     assert!(scene.debug_set_body_team(walker, 4));
-    assert!(scene.debug_teleport_body(walker, 4938));
-    scene.debug_set_current_mp(walker, 200);
+    // ⚠️ Волна 4: `4938` замурован расширенным реестром запечатки в карман (см. соседний тест);
+    // та же площадка, соседний свободный гекс `4900`.
+    assert!(scene.debug_teleport_body(walker, 4900));
+    scene.debug_set_current_mp(walker, 400);
 
-    let target = farthest_reachable(&scene, 4938);
+    let target = farthest_reachable(&scene, 4900);
     assert!(scene.debug_select(walker));
     scene.debug_set_cursor_hex(Some(target));
     scene.debug_start_move();
