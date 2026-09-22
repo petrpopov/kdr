@@ -344,6 +344,43 @@ pub struct MenuScene {
     /// списка. По умолчанию — рядом с корнем ассетов; тест подменяет швом
     /// [`Self::set_saves_dir`].
     saves_dir: PathBuf,
+    /// Волна 1 (сток ВЗ): заметки о тихих отказах загрузки формы — нечитаемый `.txt` экрана,
+    /// не открывшийся клип виджета-ролика. Каждая дублируется `eprintln!` (та же конвенция,
+    /// что у `play_film`/`entry_film`), а хранение даёт тестам и живой диагностике ПРОЧЕСТЬ,
+    /// что именно не загрузилось, вместо «чёрного экрана без объяснений».
+    screen_notes: Vec<String>,
+}
+
+/// Волна 1 (сток ВЗ): диагностика нечитаемой формы — и `eprintln!` (конвенция `play_film`),
+/// и заметка в `MenuScene::screen_notes`, чтобы отказ можно было прочесть из теста/лога.
+fn note_screen_unavailable(
+    notes: &mut Vec<String>,
+    name: &str,
+    path: &std::path::Path,
+    reason: &str,
+) {
+    let note = format!("kdr: экран {name}.txt ({}) {reason}", path.display());
+    notes.push(note.clone());
+    eprintln!("{note}");
+}
+
+/// Пустая проекция экрана `name` — то, чем [`MenuScene::load_active`] заменяет нечитаемую
+/// форму. Поведение прежнее (волна 1 добавила только диагностику, не меняя рисунок).
+fn empty_screen(name: &str) -> Screen {
+    Screen::project(
+        crate::logic::interface::Screen {
+            name: name.to_owned(),
+            sheet: Default::default(),
+            image: None,
+            widgets: Vec::new(),
+            anchors: Vec::new(),
+            applied_size: (
+                crate::logic::interface::BASE_WIDTH,
+                crate::logic::interface::BASE_HEIGHT,
+            ),
+        },
+        None,
+    )
 }
 
 impl MenuScene {
@@ -392,6 +429,7 @@ impl MenuScene {
             film: None,
             saves_dir,
             saveload: None,
+            screen_notes: Vec::new(),
         };
         scene.load_active();
         // ⭐ **KDR-126** ≙ `sub_47A8D0` из конструктора оболочки меню (`sub_477860`):
@@ -415,26 +453,33 @@ impl MenuScene {
         let leaving_credits = self.previous_active == "CreditsMenu";
         let name = self.active.clone();
         // The tables are CP1251; reading them as UTF-8 fails outright on every screen carrying
-        // Cyrillic, which used to leave the whole screen silently empty.
-        let mut screen = std::fs::read(self.assets.screen_file(&name))
-            .ok()
-            .and_then(|bytes| Screen::parse_bytes(&format!("{name}.txt"), &bytes).ok())
-            .unwrap_or_else(|| {
-                Screen::project(
-                    crate::logic::interface::Screen {
-                        name: name.clone(),
-                        sheet: Default::default(),
-                        image: None,
-                        widgets: Vec::new(),
-                        anchors: Vec::new(),
-                        applied_size: (
-                            crate::logic::interface::BASE_WIDTH,
-                            crate::logic::interface::BASE_HEIGHT,
-                        ),
-                    },
-                    None,
-                )
-            });
+        // Cyrillic, which used to leave the whole screen silently empty. Волна 1 (сток ВЗ):
+        // отказ больше не молчит — и eprintln, и заметка в `screen_notes`; сама замена на
+        // пустую форму — прежнее поведение.
+        let screen_path = self.assets.screen_file(&name);
+        let mut screen = match std::fs::read(&screen_path) {
+            Ok(bytes) => match Screen::parse_bytes(&format!("{name}.txt"), &bytes) {
+                Ok(screen) => screen,
+                Err(error) => {
+                    note_screen_unavailable(
+                        &mut self.screen_notes,
+                        &name,
+                        &screen_path,
+                        &format!("не парсится: {error}"),
+                    );
+                    empty_screen(&name)
+                }
+            },
+            Err(error) => {
+                note_screen_unavailable(
+                    &mut self.screen_notes,
+                    &name,
+                    &screen_path,
+                    &format!("не читается: {error}"),
+                );
+                empty_screen(&name)
+            }
+        };
         // ...and the tips become text right here, exactly where the loader resolves them.
         screen.model.resolve_tips(&self.strings);
 
@@ -464,11 +509,24 @@ impl MenuScene {
                     }
                 }
                 WidgetKind::Video { clip, looping } => {
-                    if let Some(source) = Openh264Source::open(&self.assets.clip(clip)) {
+                    let clip_path = self.assets.clip(clip);
+                    if let Some(source) = Openh264Source::open(&clip_path) {
                         self.videos.push(VideoWidget::new(
                             Box::new(source.looping(*looping)),
                             rect_tuple(widget),
                         ));
+                    } else {
+                        // Волна 1 (сток ВЗ): отсутствующий/не перекодированный клип виджета
+                        // раньше молча пропускался; теперь тот же канал, что у `play_film`.
+                        let note = format!(
+                            "kdr: нет клипа {} ({}) -- виджет {} экрана {} без видео",
+                            clip,
+                            clip_path.display(),
+                            widget.name,
+                            name
+                        );
+                        self.screen_notes.push(note.clone());
+                        eprintln!("{note}");
                     }
                 }
                 WidgetKind::Image { image } | WidgetKind::Link { image, .. } => {
@@ -822,6 +880,13 @@ impl MenuScene {
     #[must_use]
     pub fn film_playing(&self) -> bool {
         self.film.is_some()
+    }
+
+    /// Волна 1 (сток ВЗ): заметки о тихих отказах загрузки формы — нечитаемый `.txt` экрана,
+    /// не открывшийся клип виджета-ролика. Пусто, пока ничего не отказало.
+    #[must_use]
+    pub fn screen_notes(&self) -> &[String] {
+        &self.screen_notes
     }
 
     /// ⭐ Шов headless-прогона (TD-V03): выбранная строка списка роликов — то, что обязан
@@ -1566,6 +1631,62 @@ mod tests {
             menu.act(MenuAction::NewGame),
             SceneCmd::Switch(SceneNode::Canvas(_))
         ));
+    }
+
+    /// Волна 1 (сток ВЗ): нечитаемый экран больше не молчит. «Чёрный экран без объяснений»
+    /// (экран `.txt` не читается/не парсится) обязан оставлять заметку, называющую экран
+    /// и файл, — иначе на чужом дереве данных отказ неотличим от пустого меню.
+    #[test]
+    fn an_unreadable_screen_leaves_a_diagnostic_note() {
+        let assets = std::rc::Rc::new(Assets::new("/nonexistent-kdr-volna1".into()));
+        let menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
+        assert!(
+            !menu.screen_notes().is_empty(),
+            "форма поверх пустого корня обязана оставить диагностическую заметку"
+        );
+        let note = &menu.screen_notes()[0];
+        assert!(
+            note.contains("MainMenu.txt"),
+            "заметка называет файл: {note}"
+        );
+        assert!(
+            note.contains("не читается") || note.contains("не парсится"),
+            "заметка называет причину: {note}"
+        );
+    }
+
+    /// Волна 1: виджет-ролик с нечитаемым `.h264` тоже оставляет заметку с путём клипа —
+    /// тот же канал, что у `play_film` при отсутствии перекодированного ролика.
+    #[test]
+    fn a_missing_video_widget_clip_leaves_a_diagnostic_note() {
+        let root = std::env::temp_dir().join(format!(
+            "kdr-note-screen-{}-{}",
+            std::process::id(),
+            std::thread::current()
+                .name()
+                .unwrap_or("note-test")
+                .to_owned()
+        ));
+        let screens = root.join("Data_unpacked/kdr_scripts/Scripts/interface");
+        std::fs::create_dir_all(&screens).unwrap();
+        std::fs::write(
+            screens.join("NoteScreen.txt"),
+            "name\ttype\tregion\timage\r\n\
+             \t\t0,0,800,600\t\r\n\
+             rain\twidget\t172,120,626,553\tbinks-kdr/rain.bik\r\n",
+        )
+        .unwrap();
+
+        let assets = std::rc::Rc::new(Assets::new(root.clone()));
+        let menu = MenuScene::open(assets, "NoteScreen", SystemConfig::default());
+        let note = menu
+            .screen_notes()
+            .iter()
+            .find(|note| note.contains("binks-kdr/rain.h264"))
+            .expect("нет заметки о нечитаемом клипе виджета");
+        assert!(note.contains("rain"), "заметка называет виджет: {note}");
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
