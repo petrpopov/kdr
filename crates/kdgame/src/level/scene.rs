@@ -2,16 +2,16 @@
 
 use super::assets::{AssetError, DecodedTexture};
 use super::basis::{BasisFace, BasisGeometry};
-use super::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
+use super::camera::{Camera, CameraInput, CameraPose, engine_matrix3_to_glam};
 use super::document::{LevelDocument, LevelError};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
-    camera_clearance_geometry, draw_raw_triangles, gameplay_trace_geometry, vision_trace_geometry,
     CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
     GpuVertex, GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial,
     PlacedCharacterInstance, PlacedParticles, PreparedDraw, PreparedLevel, ShadowMaterial,
-    StageInput, StageTextureInput,
+    StageInput, StageTextureInput, camera_clearance_geometry, draw_raw_triangles,
+    gameplay_trace_geometry, vision_trace_geometry,
 };
 use super::grid_pass::{ContourStroke, GridOverlayLayers};
 use super::halo::{HaloCollection, HaloInstance};
@@ -78,15 +78,15 @@ use crate::logic::saves;
 use crate::logic::shoot_activity::{self, ShootOrder, ShootTarget};
 use crate::logic::shot;
 use crate::logic::sound;
-use crate::logic::spawn::{load_spawn_table, Section};
+use crate::logic::spawn::{Section, load_spawn_table};
 use crate::logic::spawn_runtime::{
-    self, phase_matches, populate_into_with_difficulty, spawn_by_sys_id, Difficulty, Occupancy,
-    PlacedCharacter,
+    self, Difficulty, Occupancy, PlacedCharacter, phase_matches, populate_into_with_difficulty,
+    spawn_by_sys_id,
 };
 use crate::logic::squad::{self, Squad};
 use crate::logic::str_res;
 use crate::logic::throw_activity::{self, ThrowOrder};
-use crate::logic::transitions::{self, resolve_exit, CrossingPoints, ExitOutcome};
+use crate::logic::transitions::{self, CrossingPoints, ExitOutcome, resolve_exit};
 use crate::logic::turn;
 use crate::logic::turn_ring::{self, TurnEvent, TurnRing};
 use crate::logic::unit_inv;
@@ -95,13 +95,13 @@ use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::Clip;
 use crate::model::skel::Skel;
 use crate::model::skin_mesh::{
-    clip_logical_path, skin_logical_path, vehicle_clip_logical_path, vehicle_skin_logical_path,
-    SkinMesh,
+    SkinMesh, clip_logical_path, skin_logical_path, vehicle_clip_logical_path,
+    vehicle_skin_logical_path,
 };
 use crate::model::skn2::Skin;
 use crate::model::species::{Action, Species, Stance, VehicleAnim, WeaponClass};
-use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
 use crate::shell::Assets;
+use crate::shell::scenes::{FilmClip, FilmScene, MenuScene};
 use serde::{Deserialize, Serialize};
 
 use glam::Vec3;
@@ -117,7 +117,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
-use vis_mesh::geometry::{mat_mul, obb_from_points, obb_transform, obb_union, Obb3};
+use vis_mesh::geometry::{Obb3, mat_mul, obb_from_points, obb_transform, obb_union};
 use vis_mesh::{RenderMesh, RenderPiece};
 use winit::keyboard::KeyCode;
 
@@ -8446,8 +8446,8 @@ impl GameScene {
         &self,
     ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::SnapshotGate> {
         use crate::logic::saves::{
-            SaveBody, SaveCamera, SaveData, SaveDepot, SaveHeader, SaveLevels, SaveRng,
-            SnapshotGate, SAVE_FORMAT_VERSION, SAVE_MAGIC,
+            SAVE_FORMAT_VERSION, SAVE_MAGIC, SaveBody, SaveCamera, SaveData, SaveDepot, SaveHeader,
+            SaveLevels, SaveRng, SnapshotGate,
         };
         // Гейт §4 — все шесть условий, по порядку проекта.
         let (holds, bring_pending) = crate::logic::pol::runtime::peek(|pol| {
@@ -12693,7 +12693,7 @@ impl GameScene {
     /// lamps are wired to the right question and this port has no answer yet.
     #[must_use]
     fn hud_state(&self) -> crate::level::hud::HudState {
-        use crate::level::hud::{HudState, MonitorRow, SelectedBody, MONITORS};
+        use crate::level::hud::{HudState, MONITORS, MonitorRow, SelectedBody};
 
         let monitors: Vec<MonitorRow> = self
             .squad_panel_order()
@@ -13614,7 +13614,7 @@ impl GameScene {
     /// tactical click can reach the world. `Esc` is the one key the overlay's own tick reads
     /// (`sub_54F770`: `byte_70DB89` -> `controller->slot1()`), and it closes the menu.
     fn pump_ingame_menu(&mut self, event: &UiEvent) -> Option<SceneCmd> {
-        use crate::shell::options_screen::{OptionsOutcome, EXIT_QUESTION_KEY};
+        use crate::shell::options_screen::{EXIT_QUESTION_KEY, OptionsOutcome};
         use crate::shell::question_box::Answer;
 
         // ⭐ Window pixels, exactly like `Self::screen_click` and `Hud::hit_test`: this port has no
@@ -13879,7 +13879,7 @@ impl GameScene {
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
     ) -> Vec<Vec<crate::logic::slot_view::IconVariant>> {
-        use crate::logic::slot_view::{icon_variant, IconVariant};
+        use crate::logic::slot_view::{IconVariant, icon_variant};
         let taker = self
             .selected
             .and_then(|index| self.try_body(index))
@@ -21757,6 +21757,60 @@ impl GameScene {
         }
     }
 
+    /// ⭐ Слушатель строк `GameLogicDetail::PrintForceRelationChange` (`sub_510CB0`, vtable
+    /// `0x68FBE4`, единственный слот) — то, чего владельцу не хватало: строка ленты при смене
+    /// отношения фракций. Вызывается из [`Self::set_alignment`] по одному разу на КАЖДОЕ
+    /// одностороннее направление, где отношение реально изменилось (тот же гейт
+    /// [ДИЗ 0x577DFD], каким писатель оборачивает свою рассылку); `(target, subject)` —
+    /// груз `{target@+0, subject@+12, rel@+24}` писателя `sub_577D30` ([ДИЗ 0x577840]).
+    ///
+    /// Контракт слушателя, снятый с бинаря (idalib 2026-09-22):
+    ///
+    /// 1. **Молчание игрока**: сырой target сравнивается с литералом `"player"`
+    ///    ([ПСК 0x510CB0, `char_traits::compare`], ДО всякой печати) — направление
+    ///    `(player, …)` строки не даёт, потому акт `alignment(A,B,rel)` с игроком печатает
+    ///    один раз, а пара без игрока — дважды.
+    /// 2. **Слово по коду** ([ДАН str_res.txt:181-183]): `0 -> lgc_neutrals`
+    ///    («%s - %s - нейтральное отношение»), `1 -> lgc_enemies` («…враги»),
+    ///    `2 -> lgc_friends` («…союзники»); ветка «unknown_relation» для прочих кодов
+    ///    ([ПСК 0x510CB0]) в порту недостижима — `Relation` ровно из трёх вариантов.
+    /// 3. **Display-имена**: оба raw-имени резолвятся в колонку `name` таблицы
+    ///    ([ДИЗ 0x510d8c..0x510d93: `sub_576080` + `sub_576100`, карта `manager+0x68`]);
+    ///    здесь это [`alignment::Alignment::get`]. Фолбэк на сырой ключ недостижим:
+    ///    направление с незнакомым именем не проходит гейт писателя и сюда не доходит.
+    /// 4. **Сборка и показ**: шаблон через `sub_5230E0` ([ДИЗ 0x510da6]), аргументы —
+    ///    display-target, затем display-subject ([ДИЗ 0x510db0..0x510dc8, порядок push]),
+    ///    печать `sub_492000` ([0x510dd3]) → лента `sub_56E350` ([0x510ddf]); здесь
+    ///    [`crate::logic::str_res::format2`] + [`Self::post_message`].
+    fn print_relation_change(
+        &mut self,
+        target: &str,
+        subject: &str,
+        relation: alignment::Relation,
+    ) {
+        if target == alignment::PLAYER_FACTION {
+            return;
+        }
+        let word = match relation {
+            alignment::Relation::Neutral => "lgc_neutrals",
+            alignment::Relation::Enemy => "lgc_enemies",
+            alignment::Relation::Friend => "lgc_friends",
+        };
+        let target_name = self
+            .alignment
+            .get(target)
+            .map(|faction| faction.name.as_str())
+            .unwrap_or(target);
+        let subject_name = self
+            .alignment
+            .get(subject)
+            .map(|faction| faction.name.as_str())
+            .unwrap_or(subject);
+        let template = self.strings.get(word);
+        let line = crate::logic::str_res::format2(template, target_name, subject_name);
+        self.post_message(line);
+    }
+
     /// ⭐ **`R7`: `sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки уровня.**
     ///
     /// `[ДИЗ 0x50DBC9..0x50DC0C]`:
@@ -25254,11 +25308,7 @@ impl GameScene {
             // `crate::level::skin_pass::Instance::pool_for` will do with it.
             _ => &block.stay,
         };
-        if pool.is_empty() {
-            &block.stay
-        } else {
-            pool
-        }
+        if pool.is_empty() { &block.stay } else { pool }
     }
 
     /// Длительность КОНКРЕТНОГО варианта клипа действия — та, которой меряется дедлайн
@@ -33881,8 +33931,8 @@ impl GameScene {
                         // нужен обратно ([`super::entities::unstow`]).
                         self.entities_give_back();
                         eprintln!(
-                                "kdr level {from}: exit {slot} to {destination:?} failed to load: {error}"
-                            );
+                            "kdr level {from}: exit {slot} to {destination:?} failed to load: {error}"
+                        );
                         return None;
                     }
                 };
@@ -34207,7 +34257,7 @@ impl GameScene {
         phrase_key: &str,
         owner: crate::logic::say::SayOwner,
     ) -> bool {
-        use crate::logic::say::{SayRecord, SPEECH_GROUP, VOLUME_SCALE};
+        use crate::logic::say::{SPEECH_GROUP, SayRecord, VOLUME_SCALE};
         use crate::logic::screens::GameScreenState;
 
         let Some(body) = self.body_by_sys_name(who) else {
@@ -34818,6 +34868,12 @@ impl GameScene {
     /// ⭐ Contract §4: the relations the script has set, replayed on top of the `alignment.txt` this
     /// level has just parsed.
     ///
+    /// ⭐ **Тихий resync (2026-09-22): строк в ленту не пишет.** Ставит отношения напрямую через
+    /// [`alignment::Alignment::set_relation`], минуя [`Self::set_alignment`], — и тем самым
+    /// минуя слушателя строк `sub_510CB0`. Так и у оригинала: менеджер `sub_576080()` глобален
+    /// и просто ДЕРЖИТ отношение, никакой перезаписи при входе на уровень у него нет, печатать
+    /// нечего.
+    ///
     /// In the original there is nothing to replay — the faction manager `sub_576080()` is itself a
     /// global and simply keeps what `sub_577D30` wrote (`recon-script-06` §Q5: «отношения переживают
     /// уровень»). This port re-reads `Scripts/Logic/alignment.txt` on EVERY level load
@@ -35355,7 +35411,22 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// the relation outlive the map: there the manager `sub_576080()` is itself global and simply
     /// keeps its state (`recon-script-06` §Q5), while this port re-parses `alignment.txt` on every
     /// level load and has to replay the log on top ([`GameScene::replay_alignment_overrides`]).
+    ///
+    /// ⭐ **Строка в ленте (слушатель `sub_510CB0`, 2026-09-22).** Каждый односторонний вызов
+    /// писателя, ГДЕ ОТНОШЕНИЕ РЕАЛЬНО СМЕНИЛОСЬ, печатает в ленту «{display A} - {display B} -
+    /// {слово}»: гейт no-op ([ДИЗ 0x577DFD]) стоит выше рассылки, направление с первым именем
+    /// «player» гасится самим слушателем ([ПСК 0x510CB0]) — поэтому акт с игроком даёт одну
+    /// строку, пара без игрока — две, no-op — ноль. Направление снимается ДО записи тем же
+    /// читателем, каким гейтится писатель ([`alignment::Alignment::writer_relation`]). Хвост
+    /// писателя ([ПСК 0x577D30: `sub_50F660(0, 9, 0)`]) тоже перенесён —
+    /// [`observers::ManagerEvent::FORCE_RELATION_CHANGED`]. ⚠️ У оригинала на каждое направление
+    /// свой полный конвейер «печать → 0x23 → событие 9»; порт печатает оба направления подряд,
+    /// а 0x23 рассылает после — видимого следа это не имеет, подписчиков нет ни у 0x23, ни у 9.
     fn set_alignment(&mut self, a: &str, b: &str, relation: alignment::Relation) {
+        // Снято ДО записи — тем же читателем, каким гейтится писатель ([ДИЗ 0x577DFD]):
+        // no-op-направление не печатает ничего и события 9 не шлёт.
+        let changed_ab = self.alignment.writer_relation(a, b) != relation;
+        let changed_ba = self.alignment.writer_relation(b, a) != relation;
         self.alignment.set_relation(a, b, relation);
         // ⭐ Телеметрия headless-прогона: ОТНОШЕНИЕ сменилось.
         self.note_trace(
@@ -35365,6 +35436,22 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             format!("a={a} b={b} relation={relation:?}"),
         );
         crate::logic::campaign::with(|campaign| campaign.push_alignment(a, b, relation));
+        // ⭐ Слушатель строк (`PrintForceRelationChange`, `sub_510CB0`) и хвост-событие 9 —
+        // по одному на ИЗМЕНИВШЕЕСЯ направление, порядок направлений — как у актовых вызовов.
+        if changed_ab {
+            self.print_relation_change(a, b, relation);
+            self.dispatch_manager_event(
+                observers::ManagerEvent::FORCE_RELATION_CHANGED,
+                EventArg::None,
+            );
+        }
+        if changed_ba {
+            self.print_relation_change(b, a, relation);
+            self.dispatch_manager_event(
+                observers::ManagerEvent::FORCE_RELATION_CHANGED,
+                EventArg::None,
+            );
+        }
         // ⭐ KDR-7 (N3): хвост `sub_577D30` — `if (a2 == "player") sub_577A20(this + 4, a3)`.
         // Писатель зовётся актом дважды (`(A,B)` и `(B,A)`), поэтому игроком может оказаться
         // любое из двух имён; рассылка уходит группе ВТОРОГО — разбор в
@@ -36768,7 +36855,6 @@ fn project_placed_objects(
 fn project_basis_geometry(
     basis: &BasisGeometry,
 ) -> Result<Vec<(RenderPiece, Floor)>, GameLoadError> {
-
     let mut faces_by_key: BTreeMap<(u32, Floor), Vec<&BasisFace>> = BTreeMap::new();
     for face in &basis.faces {
         faces_by_key
@@ -37109,8 +37195,8 @@ fn load_portraits<'a>(
     placements: impl Iterator<Item = &'a PopulationPlacement>,
     resources: &mut crate::level::ui::UiResources,
 ) {
-    use crate::level::hud::portrait_path;
     use crate::level::hud::PortraitState;
+    use crate::level::hud::portrait_path;
 
     let mut paths = BTreeSet::new();
     for placement in placements {
@@ -37344,7 +37430,7 @@ where
                     // reference -- the same structural reasoning M2.1 already applies to the
                     // legacy path's `lightmapped` toggle.
                     StageTexture::Lightmap if lightmap.is_none() || !carries_lightmap_uv => {
-                        continue
+                        continue;
                     }
                     StageTexture::Lightmap => StageTextureInput::Lightmap,
                 };
@@ -44700,11 +44786,11 @@ mod tests {
         ANY_PLACE, KIND_PEOPLE, KIND_VEHICLE, PLACE_ON_MAP, TEAM_PLAYER_SQUAD,
     };
     use skin_ui::audio::SilentPlayer;
-    use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+    use skin_ui::text::{BUNDLED_FONT, TextRenderer};
     use std::path::PathBuf;
     use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
-    use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
     use vis_mesh::RenderPiece;
+    use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
 
     /// Волна 3 (сток ВЗ): basis больше `u16::MAX` вершин проектируется. Стоковая pd_5floor
     /// несёт 74272 вершины (probe `2026-09-22-mllev-10-vs-11.py`), прежний u16-гвард
@@ -45801,9 +45887,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         );
         let frame = scene.interface_overlay(800, 600);
         let quad = frame.quads.last().expect("the frame is not empty");
-        assert!(frame.textures[quad.texture]
-            .key
-            .starts_with(crate::logic::cursors::PICTURE_PREFIX));
+        assert!(
+            frame.textures[quad.texture]
+                .key
+                .starts_with(crate::logic::cursors::PICTURE_PREFIX)
+        );
     }
 
     /// B0.2 helper: select the first body whose `people.txt` `wisdom` is above zero, and answer
@@ -48077,6 +48165,255 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             kdr112_count(&freezone, "lor"),
             1,
             "лор на фазе 2 воскрес: счётчик респавна обесценен сменой поколения ([ДИЗ 0x57910F])"
+        );
+    }
+
+    // ==================== ⭐ Лента отношений: слушатель `sub_510CB0` ====================
+    //
+    // Владелец «не видит никаких отношений с фракциями»: сам механизм в порту есть
+    // (`alignment.txt`, акт `alignment()`, враждебность ИИ, иконки, сейв-оверрайды), а СТРОКИ
+    // в ленте сообщений не было, потому что слушатель
+    // `GameLogicDetail::PrintForceRelationChange` (`sub_510CB0`, vtable `0x68FBE4`, слот 0)
+    // не переносился. Контракт снят с бинаря (idalib, 2026-09-22):
+    //
+    // * писатель `sub_577D30(A,B,rel)` вызывает слушателей слотом 0 с грузом
+    //   `{A@+0, B@+12, rel@+24}` ([ДИЗ 0x577840: `operator=(v6, a2)`, `operator=(v7, a3)`,
+    //   `v8 = a4`]) ТОЛЬКО на изменившемся направлении: гейт `cur != rel`
+    //   ([ДИЗ 0x577DFD]) стоит ВЫШЕ рассылки, no-op не уведомляет никого;
+    // * слушатель молчит, когда СЫРОЕ имя-адресат `A == "player"`
+    //   ([ПСК 0x510CB0: `char_traits::compare` с литералом "player", молчаливый выход]), —
+    //   поэтому акт `alignment(A,B,rel)` с игроком даёт ОДНУ строку (от вызова `(B,A)`),
+    //   а пара без игрока — ДВЕ, по одной на направление;
+    // * слово: `0 -> lgc_neutrals`, `1 -> lgc_enemies`, `2 -> lgc_friends`
+    //   ([ДАН str_res.txt:181-183] «%s - %s - враги/нейтральное отношение/союзники»);
+    //   четвёртая ветка слушателя («unknown_relation») в порту недостижима — `Relation`
+    //   ровно из трёх вариантов;
+    // * ОБА имени резолвятся в display-имена таблицы ([ДИЗ 0x510d8c..0x510d93: `sub_576080`
+    //   + `sub_576100`, поиск по карте `manager+0x68`, subteam -> колонка `name`]), строка
+    //   собирается шаблоном ([ДИЗ 0x510da6 `sub_5230E0`] + [0x510dd3 `sub_492000`], первый
+    //   `%s` — display-имя А) и уходит в ленту ([0x510ddf `sub_56E350`]) — в порту это
+    //   [`crate::logic::str_res::format2`] + [`GameScene::post_message`].
+
+    /// Golden-слово из ШИПНУТОГО `str_res.txt` — через настоящий парсер порта поверх
+    /// настоящих байт.
+    fn kdr112_golden_word(key: &str) -> String {
+        let path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Logic/str_res.txt");
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        crate::logic::str_res::StringTable::parse("str_res.txt", &bytes)
+            .expect("шипнутый str_res.txt разбирается")
+            .resolve(key)
+    }
+
+    /// Golden-display-имя из ШИПНУТОГО `alignment.txt` — cp1251-байты колонки `name`
+    /// декодируются тем же путём, каким рисуются русские строки таблиц.
+    fn kdr112_golden_name(subteam: &str) -> String {
+        let path = game_dir().join("Data_unpacked/kdr_scripts/Scripts/Logic/alignment.txt");
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        alignment::Alignment::parse(&bytes)
+            .expect("шипнутый alignment.txt разбирается")
+            .get(subteam)
+            .unwrap_or_else(|| panic!("в alignment.txt нет строки {subteam}"))
+            .name
+            .clone()
+    }
+
+    /// Строки-отношения в ленте: шаблон «%s - %s - слово» узнаётся по своему хвостовому
+    /// слову — чужие строки ленты («%s: обнаружен враг!!!», «В журнал добавлена запись») на
+    /// него не похожи.
+    fn kdr112_relation_lines(messages: &[String]) -> Vec<&String> {
+        messages
+            .iter()
+            .filter(|line| {
+                ["враги", "нейтральное отношение", "союзники"]
+                    .iter()
+                    .any(|word| line.ends_with(word))
+            })
+            .collect()
+    }
+
+    /// Сам дефект владельца, половина «лента»: выстрел игрока в Лора пишет РОВНО ОДНУ
+    /// строку — «Охрана бара - Игрок - враги» (золотая из шипнутых таблиц), симметричный
+    /// вызов `(player, bar_guard)` молчит, и строк про синдикат нет.
+    #[test]
+    fn a_player_side_kill_of_lor_posts_one_relation_line_for_the_bar_guards() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let lor = kdr112_body(&scene, "lor");
+        let killer = kdr112_body(&scene, "player");
+        let before = scene.debug_messages().len();
+
+        scene.debug_kill_body(lor, Some(killer));
+        kdr112_run_frames(&mut scene, 12);
+
+        let expected = crate::logic::str_res::format2(
+            &kdr112_golden_word("lgc_enemies"),
+            &kdr112_golden_name("bar_guard"),
+            &kdr112_golden_name("player"),
+        );
+        let lines = kdr112_relation_lines(&scene.debug_messages()[before..]);
+        assert_eq!(
+            lines.len(),
+            1,
+            "ровно одна строка пары, не задвоение от двух симметричных вызовов: {lines:?}"
+        );
+        assert_eq!(*lines[0], expected, "строка — golden из шипнутых таблиц");
+        // Синдикат смертью Лора не тронут (см. KDR-112 выше) — и в ленте про него ничего.
+        let syndicate = kdr112_golden_name("syndicate");
+        assert!(
+            scene.debug_messages()[before..]
+                .iter()
+                .all(|line| !line.contains(&syndicate)),
+            "строки про синдикат быть не должно: {:?}",
+            &scene.debug_messages()[before..]
+        );
+    }
+
+    /// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит, отношений никто не менял — лента
+    /// отношений не растёт и оверрайдов нет.
+    #[test]
+    fn an_enemy_side_kill_of_lor_keeps_the_relation_feed_silent() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let lor = kdr112_body(&scene, "lor");
+        let killer = kdr112_an_enemy(&scene);
+        let before = scene.debug_messages().len();
+
+        scene.debug_kill_body(lor, Some(killer));
+        kdr112_run_frames(&mut scene, 12);
+
+        assert!(
+            kdr112_relation_lines(&scene.debug_messages()[before..]).is_empty(),
+            "чужое убийство не пишет строк-отношений: {:?}",
+            kdr112_relation_lines(&scene.debug_messages()[before..])
+        );
+        assert!(kdr112_overrides().is_empty());
+    }
+
+    /// no-op-гейт ([ДИЗ 0x577DFD]): запись УЖЕ СТОЯЩЕГО отношения не пишет ни строки —
+    /// при любой паре и любом значении; та же запись через ДРУГОЕ значение строку пишет
+    /// (контроль, что проверка вообще видит строки).
+    #[test]
+    fn a_noop_alignment_records_no_line_and_a_real_change_records_one() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let current = scene.debug_relation("police", "player");
+        let other = match current {
+            alignment::Relation::Enemy => alignment::Relation::Neutral,
+            _ => alignment::Relation::Enemy,
+        };
+        // No-op: то же значение, что уже стоит, — тишина.
+        let before = scene.debug_messages().len();
+        scene.debug_set_relation("police", "player", current);
+        assert!(
+            kdr112_relation_lines(&scene.debug_messages()[before..]).is_empty(),
+            "no-op-запись не должна писать строки: {:?}",
+            kdr112_relation_lines(&scene.debug_messages()[before..])
+        );
+        // Контроль: смена значения — ровно одна строка (симметричный вызов с игроком
+        // гасится), повтор той же записи строки не добавляет.
+        scene.debug_set_relation("police", "player", other);
+        assert_eq!(
+            kdr112_relation_lines(&scene.debug_messages()[before..]).len(),
+            1
+        );
+        scene.debug_set_relation("police", "player", other);
+        assert_eq!(
+            kdr112_relation_lines(&scene.debug_messages()[before..]).len(),
+            1,
+            "повтор записи стоящего отношения — по-прежнему одна строка"
+        );
+    }
+
+    /// `alignment(X,player,rel)` при `X != player` даёт РОВНО ОДНУ строку «X - Игрок - …»:
+    /// печатающий вызов один — `(X,player)`, симметричный `(player,X)` гасится гейтом
+    /// «адресат == player», а не тем, что направление не изменилось.
+    #[test]
+    fn an_alignment_with_the_player_posts_exactly_one_line_not_two() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let before = scene.debug_messages().len();
+        scene.debug_set_relation("army", "player", alignment::Relation::Friend);
+        let expected = crate::logic::str_res::format2(
+            &kdr112_golden_word("lgc_friends"),
+            &kdr112_golden_name("army"),
+            &kdr112_golden_name("player"),
+        );
+        let lines = kdr112_relation_lines(&scene.debug_messages()[before..]);
+        assert_eq!(
+            lines.len(),
+            1,
+            "одна строка, не две от симметрии: {lines:?}"
+        );
+        assert_eq!(*lines[0], expected);
+    }
+
+    /// Перезаход на уровень: оверрайды реплеятся ТИХО
+    /// ([`GameScene::replay_alignment_overrides`] ≙ глобального менеджера оригинала,
+    /// который просто держит состояние) — отношение на месте, лента отношений пуста.
+    #[test]
+    fn replaying_alignment_overrides_on_reentry_keeps_the_relation_feed_empty() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let lor = kdr112_body(&scene, "lor");
+        let killer = kdr112_body(&scene, "player");
+        scene.debug_kill_body(lor, Some(killer));
+        kdr112_run_frames(&mut scene, 12);
+        assert_eq!(
+            scene.debug_relation("player", "bar_guard"),
+            alignment::Relation::Enemy
+        );
+
+        let Some(mut house) = scene.arrive_at_named_level("h_house", None) else {
+            panic!("h_house must load back");
+        };
+        let Some(freezone) = house.arrive_at_named_level("freezone", None) else {
+            panic!("freezone must load again");
+        };
+        assert_eq!(
+            freezone.debug_relation("player", "bar_guard"),
+            alignment::Relation::Enemy,
+            "оверрайд реплеен поверх свежего alignment.txt"
+        );
+        assert!(
+            kdr112_relation_lines(freezone.debug_messages()).is_empty(),
+            "тихий resync не пишет строки: {:?}",
+            kdr112_relation_lines(freezone.debug_messages())
+        );
+    }
+
+    /// Кириллица: строка для пары syndicate/player несёт НАСТОЯЩЕЕ display-имя синдиката
+    /// из шипнутого `alignment.txt` (колонка `name`, cp1251 → UTF-8) и слово «враги» из
+    /// `str_res.txt` — те же байты таблицы, что проверяет golden-хелпер.
+    #[test]
+    fn the_relation_line_carries_the_golden_cyrillic_display_name() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let expected_name = kdr112_golden_name("syndicate");
+        assert_eq!(
+            expected_name, "Синдикат",
+            "golden: колонка name шипнутого alignment.txt, снято с байт файла"
+        );
+        let before = scene.debug_messages().len();
+        scene.debug_set_relation("player", "syndicate", alignment::Relation::Enemy);
+        let expected = crate::logic::str_res::format2(
+            &kdr112_golden_word("lgc_enemies"),
+            &expected_name,
+            &kdr112_golden_name("player"),
+        );
+        let lines = kdr112_relation_lines(&scene.debug_messages()[before..]);
+        assert_eq!(lines.len(), 1, "одна строка пары: {lines:?}");
+        assert_eq!(*lines[0], expected, "золотая строка из шипнутых таблиц");
+        assert!(
+            lines[0].contains(&expected_name) && lines[0].contains("враги"),
+            "display-имя синдиката и слово «враги» на месте: {lines:?}"
         );
     }
 
@@ -51181,10 +51518,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // ...and the text really is the shipped file's first record, not a placeholder.
         let tips = crate::logic::tips::Tips::load(&scene.assets).expect("Tips.txt");
         assert_eq!(tips.len(), 22);
-        assert!(tips
-            .get(0)
-            .expect("22 tips")
-            .starts_with("Если ваш персонаж"));
+        assert!(
+            tips.get(0)
+                .expect("22 tips")
+                .starts_with("Если ваш персонаж")
+        );
         assert_ne!(tips.get(0), Some("tip of the day"));
 
         // The other side: with the menu closed nothing of the dialog is on the frame at all.
@@ -56576,10 +56914,15 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert_ne!(scene.body(hacker).hex, atm_hex, "боец вдали от банкомата");
 
         assert!(scene.debug_click_object("bmachine"), "клик съеден");
+        // ⭐ С момента КЛИКА ничего не печатается — вскрытие отложено до прибытия.
+        // (`neutralize_player_hostiles` выше кладёт в ленту свои строки-отношения:
+        // с 2026-09-22 смена отношения печатает «X - Игрок - …» — слушатель sub_510CB0,
+        // поэтому прежняя проверка «вся лента пуста» мерила уже не клик.)
+        let messages_at_click = scene.debug_messages().len();
         assert!(
-            scene.debug_messages().is_empty(),
+            scene.debug_messages()[messages_at_click..].is_empty(),
             "в момент клика ничего не вскрывается: {:?}",
-            scene.debug_messages()
+            &scene.debug_messages()[messages_at_click..]
         );
         let (actor, name, goal) = scene.debug_pending_object_use().expect("подход отложен");
         assert_eq!(actor, hacker);
@@ -58083,9 +58426,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         // Alive first: everything below must be a CHANGE, not a property of the fixture.
         assert!(scene.try_select(player), "a living body selects");
         assert_eq!(scene.occupancy_by_hex()[dead_hex], Some(player as u32));
-        assert!(scene
-            .side_bodies(turn_ring::PLAYER_SIDE_CODE)
-            .contains(&player));
+        assert!(
+            scene
+                .side_bodies(turn_ring::PLAYER_SIDE_CODE)
+                .contains(&player)
+        );
         let full_turn_mp = scene
             .body(player)
             .movement
@@ -63971,9 +64316,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
                 "слой {index}: углы должны жить в 2π, разброс {spread}"
             );
             // Срок жизни = LifeTime СЛОЯ.
-            assert!(layer_pieces
-                .iter()
-                .all(|piece| (piece.lifetime - lifetime).abs() < 1e-5));
+            assert!(
+                layer_pieces
+                    .iter()
+                    .all(|piece| (piece.lifetime - lifetime).abs() < 1e-5)
+            );
             low = high;
         }
         // Граница жизни: на age == lifetime слой уже НЕ жив ([ДИЗ] 0x4EF265 `jb`).
@@ -64416,9 +64763,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(burning.len() >= 3, "клин несёт три клетки: {burning:?}");
         // RiskSiteImp+4 = сумма flame-пары fiery_grenade (basic 10 strike / additional 10
         // flame) — БЕЗ затухания: `sub_430BD0` передаёт сырую пару.
-        assert!(burning
-            .iter()
-            .all(|&cell| scene.debug_fire_amount_at(cell) == Some(10.0)));
+        assert!(
+            burning
+                .iter()
+                .all(|&cell| scene.debug_fire_amount_at(cell) == Some(10.0))
+        );
         // ground_flame на каждый клин: «диск» видно и в живом списке эффектов.
         assert_eq!(
             scene
@@ -65547,18 +65896,24 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             return;
         };
         scene.give("mac15c_normal", None);
-        assert!(scene
-            .handbook
-            .archive(crate::logic::handbook::Side::Forces)
-            .is_empty());
-        assert!(scene
-            .handbook
-            .archive(crate::logic::handbook::Side::Things)
-            .is_empty());
-        assert!(scene
-            .handbook
-            .archive(crate::logic::handbook::Side::Entities)
-            .is_empty());
+        assert!(
+            scene
+                .handbook
+                .archive(crate::logic::handbook::Side::Forces)
+                .is_empty()
+        );
+        assert!(
+            scene
+                .handbook
+                .archive(crate::logic::handbook::Side::Things)
+                .is_empty()
+        );
+        assert!(
+            scene
+                .handbook
+                .archive(crate::logic::handbook::Side::Entities)
+                .is_empty()
+        );
     }
 
     // ───────── KDR-80: тесты формулы выстрела (влиты после KDR-82) ─────────

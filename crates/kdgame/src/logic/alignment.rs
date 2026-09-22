@@ -243,7 +243,13 @@ impl Alignment {
     /// models the hostility question `sub_5767A0`, a function that never looks at friends — reads
     /// it back as ENEMY. The two disagree only on data no shipped row produces; they are kept
     /// apart because they are two different functions of the original.
-    fn writer_relation(&self, subject: &str, other: &str) -> Relation {
+    ///
+    /// ⭐ Public since the relation-line listener (`GameLogicDetail::PrintForceRelationChange`,
+    /// `sub_510CB0`) joined the port: the scene must ask the SAME reader the writer gates on
+    /// ([ДИЗ 0x577DFD `cmp esi, [ebp+0x10]` / je]) to know whether a direction actually changed —
+    /// `crate::level::scene::GameScene::set_alignment` diffs it across
+    /// [`Self::set_relation`](Self::set_relation).
+    pub fn writer_relation(&self, subject: &str, other: &str) -> Relation {
         let Some(faction) = self.get(subject) else {
             return Relation::Neutral;
         };
