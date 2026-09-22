@@ -242,6 +242,131 @@ pub fn write_edges(grid: &mut Grid, cells: &[(usize, usize)], open: bool) {
     }
 }
 
+/// ⭐ Волна 4: клетки ЛИФТА — третий реестр загрузчика (`sub_532750`, блоки с флагом
+/// `+17` `DynHeight`, ключ `HeightObjName` на `+36`), параллельный [`DoorCells`]. Лифт НЕ
+/// попадает в реестр дверей (у его блоков `height_dynamic_maneuverability == 0`, так что
+/// правило A их не берёт) и живёт только здесь; правило рёбер у него СВОЁ — не 0/100 по
+/// флагу, а сравнение высот ([`write_lift_edges`]).
+///
+/// Владелец механизма — `ElevatorProperty` (vtable `0x6836F0`, ctor `sub_437550`, тот же
+/// 8-слотовый интерфейс, что у двери: slot 3 `Toggle` `sub_437920`, слот 6 ПЕРЕОПРЕДЕЛЁН
+/// `sub_4379C0` → `sub_437A10` — «перестановка клеток между этажами»; разбор —
+/// `docs/audit/recon-doors.md` §4). Перестановка не разобрана побайтово (SSE-тело,
+/// `docs/audit/recon-doors-passability.md`: unresolved) — переносится ПРАВИЛО, названное
+/// владельцем: высота клетки становится целевой, ребро соединяет клетки с разницей высот
+/// не больше допуска. Данные: именованные лифты есть на 6 картах корпуса (`lift1` —
+/// freezone/h_house, `Police_Lift` — crossroad, `Lift` — prison, `RadarLift` —
+/// spaceport/spaceport_temp); на `h_house` два блока `lift1` — `DynHeight:1` (платформа)
+/// и `DynHeight:0` (шахта).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiftGroup {
+    /// `DynHeight:1` — платформа: клетки, чья ВЫСОТА меняется вместе с лифтом.
+    pub platform: Vec<(usize, usize)>,
+    /// `DynHeight:0` при непустом `HeightObjName` — шахта/этажные блоки, высоту не меняющие.
+    pub shaft: Vec<(usize, usize)>,
+}
+
+/// Реестр лифтов одной карты: имя (нижний регистр, как ключ [`Doors`]) → [`LiftGroup`].
+#[derive(Debug, Clone, Default)]
+pub struct LiftCells {
+    lifts: BTreeMap<String, LiftGroup>,
+}
+
+impl LiftCells {
+    /// Собрать из сетки: каждый property block с непустым `height_object_name` входит в
+    /// группу своего имени, делённую флагом `dynamic_height` на платформу и шахту.
+    #[must_use]
+    pub fn from_grid(grid: &Grid) -> Self {
+        let mut lifts: BTreeMap<String, LiftGroup> = BTreeMap::new();
+        for y in 0..grid.height {
+            for x in 0..grid.width {
+                let Some(name) = grid
+                    .hex(x, y)
+                    .and_then(|hex| grid.property_of(hex))
+                    .filter(|property| !property.height_object_name.is_empty())
+                    .map(|property| property.height_object_name.to_ascii_lowercase())
+                else {
+                    continue;
+                };
+                let dynamic = grid
+                    .hex(x, y)
+                    .and_then(|hex| grid.property_of(hex))
+                    .is_some_and(|property| property.dynamic_height);
+                let group = lifts.entry(name).or_default();
+                if dynamic {
+                    group.platform.push((x, y));
+                } else {
+                    group.shaft.push((x, y));
+                }
+            }
+        }
+        LiftCells { lifts }
+    }
+
+    /// Группа одного лифта.
+    #[must_use]
+    pub fn group(&self, name: &str) -> Option<&LiftGroup> {
+        self.lifts.get(&name.to_ascii_lowercase())
+    }
+
+    /// Имена лифтов карты.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.lifts.keys().map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.lifts.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.lifts.is_empty()
+    }
+}
+
+/// Допуск правила рёбер лифта (`sub_437A10`): соседние клетки с разницей высот НЕ больше
+/// этого соединяются проходимым ребром. Значение названо владельцем механизма.
+pub const LIFT_STEP_TOLERANCE: f32 = 0.6;
+
+/// Переписать рёбра клеток лифта под ВЫСОТУ их этажа — правило `sub_437A10`: клетка,
+/// поднявшаяся на высоту `floor`, соединяется с соседом стоимостью [`OPEN_COST`], когда
+/// разница их высот не больше [`LIFT_STEP_TOLERANCE`], и [`SHUT_COST`] иначе (это и есть
+/// «высота клетки = target, рёбра по правилу 0.6»). Запись ДВУСТОРОННЯЯ — своё ребро и
+/// встречное ребро соседа, как у [`write_edges`]: проход по лифту проверяет ребро той
+/// клетки, С которой уходит ход, поэтому несимметричная запись сделала бы лифт односторонним.
+///
+/// `offset` — НАДБАВКА к авторской высоте клетки (`Hex.center[2]`): 0.0 для нижнего
+/// положения, `(верх − низ)` из дорожек размещения для верхнего (см. сцену).
+pub fn write_lift_edges(grid: &mut Grid, cells: &[(usize, usize)], offset: f32) {
+    for &(x, y) in cells {
+        let Some(index) = grid.index(x, y) else {
+            continue;
+        };
+        let floor = grid.hexes[index].center[2] + offset;
+        for dir in 0..EDGES {
+            let cost = match hex::neighbour(x, y, dir).and_then(|(nx, ny)| grid.index(nx, ny)) {
+                Some(neighbour) => {
+                    let neighbour_floor = grid.hexes[neighbour].center[2];
+                    if (floor - neighbour_floor).abs() <= LIFT_STEP_TOLERANCE {
+                        OPEN_COST
+                    } else {
+                        SHUT_COST
+                    }
+                }
+                // Края сетки нет и у лифта: стена, как у [`write_edges`].
+                None => SHUT_COST,
+            };
+            grid.hexes[index].costs[dir] = cost;
+            if let Some(neighbour) =
+                hex::neighbour(x, y, dir).and_then(|(nx, ny)| grid.index(nx, ny))
+            {
+                grid.hexes[neighbour].costs[hex::opposite(dir)] = cost;
+            }
+        }
+    }
+}
+
 /// One usable object's runtime state — the fields of the owner class `off_6836D4` that the door
 /// path actually reads.
 ///
@@ -307,7 +432,11 @@ impl Door {
     /// движение не заводится и состояние фазы не трогается. Возврат — сколько ехать,
     /// `|Δ| × клип` (тот же возврат, из которого `sub_426740` собирает дедлайн
     /// `t + … + 0.2`).
-    fn start_move(&mut self, target: f32, now: f32) -> f32 {
+    ///
+    /// ⭐ Волна 4: `pub(crate)` — та же арифметика нужна ЛИФТУ (`ElevatorProperty::Toggle`
+    /// `sub_437920` ведёт фазу тем же `SetAnim`, скена `use_lift` зовёт её отсюда), а
+    /// второй копии формулы заводить нельзя.
+    pub(crate) fn start_move(&mut self, target: f32, now: f32) -> f32 {
         let phase = self.phase_at(now);
         let delta = (target - phase).abs();
         let mut ride = 0.0_f32;

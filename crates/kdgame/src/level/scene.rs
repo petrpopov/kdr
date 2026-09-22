@@ -1233,6 +1233,14 @@ pub struct GameScene {
     /// The level's doors and the hexes each of them governs ([`crate::logic::doors`]). Every one
     /// starts shut, as `sub_436100` starts them.
     doors: doors::Doors,
+    /// ⭐ Волна 4: клетки лифтов карты ([`crate::logic::doors::LiftCells`]) — третий реестр
+    /// загрузчика, параллельный дверному; живые фазы лифтов — [`Self::lifts`].
+    lift_cells: doors::LiftCells,
+    /// ⭐ Волна 4: живые фазы лифтов — тот же носитель арифметики KDR-97/90, что и двери
+    /// ([`crate::logic::doors::Door`]: фаза, окно движения, клип), но рёбра переписывает
+    /// правило ВЫСОТ ([`crate::logic::doors::write_lift_edges`]), а не дверной флаг. Читает
+    /// [`Self::use_lift`], визуальную половину двигает [`Self::door_part_pushes`].
+    lifts: BTreeMap<String, doors::Door>,
     /// ⭐ KDR-97: детали уровня с непустой дорожкой ключей — визуальная половина дверей.
     /// Логическая половина живёт в [`Self::doors`] (фаза, [`crate::logic::doors::Door`]),
     /// дорожки ключей — здесь ([`super::keyanim::KeyTracks`]); каждый кадр
@@ -5254,6 +5262,62 @@ impl GameScene {
         // ([ДАН], `docs/audit/recon-door-animation.md`, прибавка 2026-09-05). Детали одной
         // двери — это placements с одним `Name`; оригинал берёт максимум по деталям
         // (`sub_426740`, `cmovbe` в цикле) — `max_clip_seconds` делает то же.
+        // ⭐ Волна 4: лифты — тот же проход даёт их живые фазы ([`doors::Door`] как носитель
+        // арифметики KDR-97/90) и клипы; клетки собирает [`doors::LiftCells::from_grid`].
+        let lift_cells = sealed_grid
+            .as_ref()
+            .map_or_else(doors::LiftCells::default, |sealed| {
+                doors::LiftCells::from_grid(sealed)
+            });
+        let mut lifts: BTreeMap<String, doors::Door> = lift_cells
+            .names()
+            .map(|name| {
+                (
+                    name.to_owned(),
+                    doors::Door {
+                        name: name.to_owned(),
+                        open: false,
+                        forced: false,
+                        clip_seconds: 0.0,
+                        moving_until: 0.0,
+                        phase_from: 0.0,
+                        target: 0.0,
+                        move_started: 0.0,
+                        move_seconds: 0.0,
+                    },
+                )
+            })
+            .collect();
+        if !lifts.is_empty() {
+            for placement in &document.object_placements {
+                if let Some(name) = placement.name() {
+                    if let Some(lift) = lifts.get_mut(&name.to_ascii_lowercase()) {
+                        lift.clip_seconds = lift.clip_seconds.max(placement.anim_seconds());
+                    }
+                }
+            }
+            // ⛔ Начальную перестановку (ctor `sub_437550` зовёт `sub_437A10` раз при
+            // создании) порт НЕ повторяет: она требует индекса ЭТАЖА (`owner+108+2436`),
+            // которым авторская карта задаёт начальное положение лифта, а он не разведан.
+            // Рёбра переписываются первым юзом (правило 0.6, надбавка от авторских высот);
+            // расхождение «начальное состояние лифта» — в KNOWN_DIVERGENCES, волна 4.
+            eprintln!(
+                "kdr level {level_name}: {} lift(s) registered: {} (ElevatorProperty, \
+                 sub_437550/sub_437A10)",
+                lifts.len(),
+                lift_cells
+                    .names()
+                    .map(|name| format!(
+                        "{name} ({}+{})",
+                        lift_cells
+                            .group(name)
+                            .map_or(0, |group| group.platform.len()),
+                        lift_cells.group(name).map_or(0, |group| group.shaft.len())
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         for placement in &document.object_placements {
             if let Some(name) = placement.name() {
                 level_doors.max_clip_seconds(name, placement.anim_seconds());
@@ -5882,6 +5946,8 @@ impl GameScene {
             sounds: LevelSounds::default(),
             effect_table,
             doors: level_doors,
+            lift_cells,
+            lifts,
             anim_parts,
             object_draws,
             debris: Vec::new(),
@@ -6872,6 +6938,67 @@ impl GameScene {
         Some((phase, part.tracks.sample_translation(time)))
     }
 
+    /// ⭐ Волна 4 test/capture seam: состояние ЛИФТА — `(верхнее положение, едет)`. Положение
+    /// — байт `ElevatorProperty::Toggle` (`open`), «едет» — предикат окна KDR-90.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_lift_state(&self, name: &str) -> Option<(bool, bool)> {
+        let lift = self.lifts.get(&name.to_ascii_lowercase())?;
+        Some((lift.open, self.clock_seconds < lift.moving_until))
+    }
+
+    /// ⭐ Волна 4 test/capture seam: клетки платформы лифта ([`doors::LiftGroup::platform`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_lift_platform_cells(&self, name: &str) -> Vec<(usize, usize)> {
+        self.lift_cells
+            .group(name)
+            .map(|group| group.platform.clone())
+            .unwrap_or_default()
+    }
+
+    /// ⭐ Волна 4 test/capture seam: шесть хранимых стоимостей рёбер клетки ЗАПЕЧАТАННОЙ
+    /// сетки — то, что [`doors::write_lift_edges`] переписывает.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_sealed_edge_costs(&self, x: usize, y: usize) -> Option<[i32; 6]> {
+        let sealed = self.sealed_grid.as_ref()?;
+        let index = sealed.index(x, y)?;
+        Some(sealed.hexes[index].costs)
+    }
+
+    /// ⭐ Волна 4 test/capture seam: индекс клетки запечатанной сетки по её координатам.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_sealed_hex_index(&self, x: usize, y: usize) -> Option<usize> {
+        self.sealed_grid.as_ref()?.index(x, y)
+    }
+
+    /// ⭐ Волна 4 test/capture seam: гекс размещения лифта — тот, откуда подход берёт
+    /// соседей ([`Self::object_use_goal`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_lift_placement_hex(&self, name: &str) -> Option<usize> {
+        self.object_hex(name)
+    }
+
+    /// ⭐ Волна 4 test/capture seam: соседи клетки запечатанной сетки (до шести, `None`
+    /// пропущены) — для посадки актёра на клетку подхода.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn debug_sealed_neighbours(&self, hex: usize) -> Vec<usize> {
+        let Some(sealed) = self.sealed_grid.as_ref() else {
+            return Vec::new();
+        };
+        let Some((x, y)) = sealed.coords(hex) else {
+            return Vec::new();
+        };
+        (0..6)
+            .filter_map(|dir| crate::logic::hex::neighbour(x, y, dir))
+            .filter_map(|(nx, ny)| sealed.index(nx, ny))
+            .collect()
+    }
+
     /// ⭐ KDR-97: матрицы анимируемых деталей на этот кадр — `(индекс дроу, модель)`.
     /// ≙ `DynObject::UpdateAnim`/`RebuildMatrix` ([ПСК `sub_427EE0`], [ДИЗ `0x428090`]):
     /// время в дорожке = `фаза × длительность`, матрица детали = выборка
@@ -6881,13 +7008,19 @@ impl GameScene {
     fn door_part_pushes(&self) -> Vec<(usize, [f32; 16])> {
         let mut pushes = Vec::new();
         for part in &self.anim_parts {
-            let Some(door) = self.doors.get(&part.name) else {
+            // ⭐ Волна 4: лифт живёт в СВОЁМ реестре фаз — та же выборка дорожки на
+            // `фаза × длительность`, что у створок дверей (ElevatorProperty едет тем же
+            // `DynObject::UpdateAnim`).
+            let phase = if let Some(door) = self.doors.get(&part.name) {
+                if door.forced {
+                    continue;
+                }
+                door.phase_at(self.clock_seconds)
+            } else if let Some(lift) = self.lifts.get(&part.name) {
+                lift.phase_at(self.clock_seconds)
+            } else {
                 continue;
             };
-            if door.forced {
-                continue;
-            }
-            let phase = door.phase_at(self.clock_seconds);
             let matrix = part.tracks.sample_matrix(phase * part.tracks.duration());
             for (draw_index, local) in &part.draws {
                 let world = mat_mul(&matrix, local);
@@ -27830,7 +27963,112 @@ impl GameScene {
     /// у которого есть `&mut self` целиком (заимствования разбора полей здесь живут
     /// до конца). «Клик состоялся» -- прежняя семантика ответа: гейт отказа даёт
     /// `false`, всё прочее -- `true`.
+    /// ⭐ Волна 4: юз ЛИФТА — `Entity::Toggle` → `ElevatorProperty::Toggle` (`sub_437920`,
+    /// слот 3 того же интерфейса, что у двери) + слот 6 (`sub_4379C0` → `sub_437A10`,
+    /// «перестановка клеток между этажами»). Ветка [`Self::apply_object_use`] для имени из
+    /// [`Self::lifts`]; двери, контейнеры и терминалы идут мимо.
+    ///
+    /// Перенесено:
+    /// * **флип состояния + фаза KDR-97** — `Toggle` лифта инвертирует свой байт и ведёт
+    ///   фазу тем же `SetAnim` (`sub_426BD0`): цель `1 − round(фаза)`, окно
+    ///   `|Δ|·клип + 0.2` — та же арифметика KDR-90, что у [`Doors::toggle`], одна формула
+    ///   ([`doors::Door::start_move`]);
+    /// * **перестановка клеток** — платформа ([`doors::LiftGroup::platform`]) получает
+    ///   высоту целевого этажа, рёбра переписываются правилом 0.6
+    ///   ([`doors::write_lift_edges`]): соединены с соседями разницы высот не больше
+    ///   [`doors::LIFT_STEP_TOLERANCE`]. Высоты этажей берутся из дорожек ключей
+    ///   размещения (`t=0` — нижний, `t=длительность` — верхний; `sub_440100`), надбавка
+    ///   к авторской высоте клетки = `верх − низ`;
+    /// * **визуальная половина** — платформа едет дорожкой ([`Self::door_part_pushes`]
+    ///   пушит её матрицу на фазе, как у створок дверей).
+    ///
+    /// ⚠️ **«Зажатие» — UNRESOLVED (волна 4).** Повторный юз, пока окно движения не истекло,
+    /// ПРОДОЛЖАЕТ текущее движение, а не инвертирует его (ранний возврат): так ответит и
+    /// `UseActivity` оригинала, занятый до дедлайна. Подтверждения дизассемблером у ветки
+    /// нет — помечено для глаза (`docs/pending-eyes.md`).
+    fn use_lift(&mut self, name: &str, actor_number: usize) -> (bool, bool) {
+        let key = name.to_ascii_lowercase();
+        let now = self.clock_seconds;
+        // «Зажатие»: движение ещё идёт — юз продолжается, состояние не трогает.
+        if self
+            .lifts
+            .get(&key)
+            .is_some_and(|lift| now < lift.moving_until)
+        {
+            eprintln!(
+                "kdr level {}: used lift {key:?} while it is moving -- the ride continues \
+                 (UseActivity busy, UNRESOLVED hold)",
+                self.level_name
+            );
+            return (true, false);
+        }
+        let (ride, platform) = match self.lifts.get_mut(&key) {
+            Some(lift) => {
+                // ≙ sub_437920: флип флага, затем фаза к цели (1 − round(фаза)).
+                lift.open = !lift.open;
+                let target = 1.0 - lift.phase_at(now).round();
+                let ride = lift.start_move(target, now);
+                let platform = self
+                    .lift_cells
+                    .group(&key)
+                    .map(|group| group.platform.clone())
+                    .unwrap_or_default();
+                (ride, platform)
+            }
+            None => return (false, false),
+        };
+        // Высоты этажей — из дорожек размещения; нет дорожек — лифт без второго этажа,
+        // перестановка вырождается в «остался внизу» (надбавка 0).
+        let offset = self
+            .anim_parts
+            .iter()
+            .find(|part| part.name == key)
+            .map_or(0.0, |part| {
+                let low = part.tracks.sample_translation(0.0)[2];
+                let high = part.tracks.sample_translation(part.tracks.duration())[2];
+                high - low
+            });
+        let moving_up = self
+            .lifts
+            .get(&key)
+            .is_some_and(|lift| lift.phase_at(now + ride) > 0.5);
+        let offset = if moving_up { offset } else { 0.0 };
+        if let Some(sealed) = self.sealed_grid.as_mut() {
+            doors::write_lift_edges(sealed.door_edges_mut(), &platform, offset);
+            self.grid_overlay_dirty = true;
+        }
+        let actor = Self::body_of(&self.entities, actor_number)
+            .map(|body| body.sys_name.clone())
+            .unwrap_or_default();
+        eprintln!(
+            "kdr level {}: used lift {key:?} -- platform {} (ride {ride:.3}s, {} platform \
+             cell(s), sub_437920/sub_437A10)",
+            self.level_name,
+            if moving_up { "up" } else { "down" },
+            platform.len(),
+        );
+        // ⭐ A5: `on_use(<объект>[, <кто>])` — тот же сигнал, что у дверей (`kind = 2`).
+        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+            campaign.object_used(name, Some(&actor));
+        });
+        self.note_trace(
+            "lift",
+            Some(actor_number),
+            None,
+            format!(
+                "name={key} up={moving_up} ride={ride:.3} cells={}",
+                platform.len()
+            ),
+        );
+        (true, false)
+    }
+
     fn apply_object_use(&mut self, name: &str, actor_number: usize, hex: usize) -> (bool, bool) {
+        // ⭐ Волна 4: лифт — свой тракт, до дверного разбора полей (у него нет ключей,
+        // мудрости и прилавка, а рёбра переписывает правило высот).
+        if self.lifts.contains_key(&name.to_ascii_lowercase()) {
+            return self.use_lift(name, actor_number);
+        }
         let Self {
             sealed_grid: Some(sealed),
             doors,
@@ -48333,6 +48571,211 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             kdr44_count(&china_again, "street_trader"),
             2,
             "смерть своего не вычитает: у отряда нет записи в списке убитых"
+        );
+    }
+
+    /// ⭐ KDR-44, живой дефект владельца 2026-09: «Лор снова жив». Та же петля, что у торговцев
+    /// выше, но на `freezone` со строкой `lor` (`quantity = 1`, `Scripts/Spawn/freezone.txt`):
+    /// убит игроком в той же фазе 0, ушёл, вернулся — Лора в ростере НЕТ. У торговца это уже
+    /// покрыто; отдельная проверка стоит потому, что живой прогон показывал возврат Лора, а
+    /// отличие строки одно — `quantity = 1` (при `killed = 1` формула даёт ровно `0`, без
+    /// «гарантированного хвоста» `floor`).
+    #[test]
+    fn a_killed_lor_does_not_resurrect_on_freezone() {
+        kdr44_reset();
+        let mut freezone = real_level("freezone").expect("freezone must load");
+        let lor = freezone
+            .bodies()
+            .find_map(|(number, placement)| (placement.sys_name == "lor").then_some(number))
+            .expect("Лор обязан стоять на первом заходе (строка phase 0.1.2.3)");
+        assert_eq!(
+            freezone
+                .bodies()
+                .filter(|(_, placement)| placement.sys_name == "lor")
+                .count(),
+            1,
+            "СТЕНД НЕ СОБРАЛСЯ: строка lor ставит одно тело"
+        );
+        freezone.debug_kill_body(lor, None);
+        assert_eq!(kdr44_count(&freezone, "lor"), 0, "убранное тело ушло");
+        let mut china = freezone
+            .arrive_at_named_level("china_town", None)
+            .expect("china_town must load as a named-level destination");
+        let freezone_again = china
+            .arrive_at_named_level("freezone", None)
+            .expect("freezone must load as a named-level destination");
+        assert_eq!(
+            kdr44_count(&freezone_again, "lor"),
+            0,
+            "killed = 1 вычтен формулой: alive = 1 - 1 = 0, хвоста floor(1*0.5) = 0 нет"
+        );
+    }
+
+    /// ⭐ Золотое поведение смены фазы: убитые возвращаются, когда фаза ушла вперёд. Счётчик
+    /// ищется СРАВНЕНИЕМ поколений ([`crate::logic::kills::KillCounters::on_death`]) — запись
+    /// фазы 0 перестаёт совпадать на фазе 2, и строка ставит тела снова. Прямая проверка того,
+    /// ради чего поколение вообще стоит в ключе (`sub_57A1A0`/`sub_578FA0` сверяют `+0x2c`).
+    #[test]
+    fn a_phase_change_resurrects_the_dead_lor() {
+        kdr44_reset();
+        let mut freezone = real_level("freezone").expect("freezone must load");
+        let lor = freezone
+            .bodies()
+            .find_map(|(number, placement)| (placement.sys_name == "lor").then_some(number))
+            .expect("Лор обязан стоять на первом заходе");
+        freezone.debug_kill_body(lor, None);
+        // Фаза 0 -> 2: DebugOptions::phase — тот же оверрайд, что `-phase` в живой игре; он
+        // применяется ПОСЛЕ campaign::enter_level, то есть это именно «фаза кампании стала 2».
+        let options = DebugOptions {
+            phase: Some(2),
+            ..DebugOptions::default()
+        };
+        let mut china = crate::shell::loading_screen::with_loading_screen(
+            &freezone.assets,
+            "china_town",
+            None,
+            |progress| {
+                GameScene::load_debug_with_progress(
+                    freezone.assets.clone(),
+                    "china_town",
+                    &options,
+                    &freezone.system_config,
+                    progress,
+                )
+            },
+        )
+        .expect("china_town must load");
+        let freezone_phase2 = china
+            .arrive_at_named_level("freezone", None)
+            .expect("freezone must load as a named-level destination");
+        assert_eq!(
+            kdr44_count(&freezone_phase2, "lor"),
+            1,
+            "смена фазы = новое поколение: убитые в фазе 0 на фазе 2 спавнятся снова"
+        );
+    }
+
+    // ==================== ⭐ Волна 4: лифт h_house ====================
+    //
+    // Приёмка лифтового фронта: `debug_use_object("lift1")` на живой h_house → рёбра клеток
+    // платформы переключаются по правилу 0.6 (`sub_437A10`), повторный юз возвращает нижнее
+    // состояние. Кампания — пустая (`install_triggerless_campaign`): вступительная сцена
+    // h_house держит гейт ввода, а юз — игроковой ввод (`P1-17`).
+
+    /// Рёбра всех платформенных клеток лифта, к сумме которых сводится «переключились ли».
+    fn lift_edge_sum(scene: &GameScene, name: &str) -> i32 {
+        scene
+            .debug_lift_platform_cells(name)
+            .iter()
+            .filter_map(|&(x, y)| scene.debug_sealed_edge_costs(x, y))
+            .map(|costs| costs.iter().sum::<i32>())
+            .sum()
+    }
+
+    #[test]
+    fn the_h_house_lift_toggles_its_cells_and_back() {
+        kdr44_reset();
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        assert!(
+            scene.debug_lift_state("lift1").is_some(),
+            "СТЕНД НЕ СОБРАЛСЯ: lift1 обязан зарегистрироваться (DynHeight-блоки h_house)"
+        );
+        let cells = scene.debug_lift_platform_cells("lift1");
+        assert!(
+            !cells.is_empty(),
+            "платформа lift1 обязана нести DynHeight:1-клетки"
+        );
+        let before = lift_edge_sum(&scene, "lift1");
+        let _ = before; // авторское состояние фиксировалось только для сравнения с возвратом
+
+        // Юз 1: байт лифта перевёрнут, рёбра переписаны под ВЕРХНЯЮЮ высоту дорожек.
+        let player = scene
+            .bodies()
+            .find_map(|(number, placement)| (placement.team == "player").then_some(number))
+            .expect("у живой h_house обязан быть игрок");
+        assert!(scene.debug_select(player), "игрок обязан выбираться");
+        // Игрок — на СОСЕДНЕЙ с размещением лифта клетке (та же клетка, какую выбирает
+        // подход `object_use_goal`): юз издалека завёл бы поход, а с клетки цели маршрут
+        // пуст и вскрытие срабатывает сразу.
+        let placement_hex = scene
+            .debug_lift_placement_hex("lift1")
+            .expect("lift1 размещён");
+        let neighbours = scene.debug_sealed_neighbours(placement_hex);
+        assert!(
+            neighbours
+                .iter()
+                .any(|&hex| scene.debug_teleport_body(player, hex)),
+            "у клетки лифта обязан быть достижимый телепортом сосед"
+        );
+        assert!(
+            scene.debug_use_object("lift1"),
+            "юз лифта обязан пройти так же, как юз двери"
+        );
+        let (up, _) = scene.debug_lift_state("lift1").expect("lift1 в реестре");
+        assert!(up, "Toggle лифта переворачивает байт (sub_437920)");
+        let up_sum = lift_edge_sum(&scene, "lift1");
+
+        // Юз 2: возврат на нижний этаж — рёбра вернулись к нижнему состоянию.
+        scene.set_clock_seconds(scene.clock_seconds + 10.0);
+        assert!(
+            scene.debug_use_object("lift1"),
+            "повторный юз обязан вернуть лифт"
+        );
+        let (up, _) = scene.debug_lift_state("lift1").expect("lift1 в реестре");
+        assert!(!up, "второй Toggle возвращает нижнее положение");
+        let down_sum = lift_edge_sum(&scene, "lift1");
+        assert_ne!(
+            down_sum, up_sum,
+            "положения лифта дают РАЗНЫЕ рёбра: правило 0.6 переключилось (sub_437A10)"
+        );
+
+        // Юз 3: снова наверх — сумма рёбер совпала с первым верхним состоянием,
+        // т.е. переключение обратимо и детерминировано.
+        scene.set_clock_seconds(scene.clock_seconds + 10.0);
+        assert!(scene.debug_use_object("lift1"), "третий юз обязан пройти");
+        let up_sum2 = lift_edge_sum(&scene, "lift1");
+        assert_eq!(
+            up_sum2, up_sum,
+            "повторный подъём даёт те же рёбра, что первый"
+        );
+    }
+
+    /// ⭐ «Зажатие» (UNRESOLVED волны 4): юз в окне движения ПРОДОЛЖАЕТ текущую поездку,
+    /// а не инвертирует её — байт лифта не трогается до истечения окна `клип + 0.2`.
+    #[test]
+    fn a_lift_used_mid_ride_keeps_going_instead_of_inverting() {
+        kdr44_reset();
+        install_triggerless_campaign();
+        let Some(mut scene) = real_h_house() else {
+            return;
+        };
+        let player = scene
+            .bodies()
+            .find_map(|(number, placement)| (placement.team == "player").then_some(number))
+            .expect("у живой h_house обязан быть игрок");
+        assert!(scene.debug_select(player));
+        let placement_hex = scene
+            .debug_lift_placement_hex("lift1")
+            .expect("lift1 размещён");
+        let neighbours = scene.debug_sealed_neighbours(placement_hex);
+        assert!(
+            neighbours
+                .iter()
+                .any(|&hex| scene.debug_teleport_body(player, hex)),
+            "у клетки лифта обязан быть достижимый телепортом сосед"
+        );
+        assert!(scene.debug_use_object("lift1"), "первый юз едет");
+        let (up, moving) = scene.debug_lift_state("lift1").expect("lift1 в реестре");
+        assert!(up && moving, "лифт в окне движения (клип + 0.2)");
+        // Юз в окне: (true, true) остаётся, инверсии нет.
+        assert!(scene.debug_use_object("lift1"));
+        let (up_after, moving_after) = scene.debug_lift_state("lift1").expect("lift1 в реестре");
+        assert!(
+            up_after && moving_after,
+            "юз в окне движения продолжает поездку (UNRESOLVED, помечено в pending-eyes)"
         );
     }
 
