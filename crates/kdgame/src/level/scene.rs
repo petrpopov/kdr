@@ -31844,7 +31844,7 @@ impl GameScene {
     /// (`sub_5B6130` ≙ [`Self::ai_position_suitable`]) и свойством самой пули.
     #[must_use]
     fn ai_can_fire(&self, body: usize, target: usize) -> bool {
-        let (Some(shooter), Some(victim)) = (self.try_body(body), self.try_body(target)) else {
+        let (Some(shooter), Some(_victim)) = (self.try_body(body), self.try_body(target)) else {
             return false;
         };
         let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.item_tables) else {
