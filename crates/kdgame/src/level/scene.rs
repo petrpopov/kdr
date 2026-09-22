@@ -12407,6 +12407,54 @@ impl GameScene {
                         );
                     }
                 }
+                // ⭐ Живой баг владельца 22.09 («аватарки квадратные, а в оригинале
+                // вытянутые»): окна `portrait` (HeroInfoScreen) и `trader` (TradeScreen)
+                // объявлены `widget` 110×129 — ВЕРТИКАЛЬНЫЕ, и код оригинала кормит их
+                // разговорным портретом `<sys>_talk.tga` (ровно 110×129), тем же приёмом,
+                // что `hero_portrait` инвентаря и окно реплики. Порт же не рисовал их
+                // вовсе (Static-ветка в `sync_in_game_screens` не срабатывает) — отсюда
+                // «квадратные». Мониторы отряда НЕ трогать: их файлы 2019 года
+                // совпадают с оригиналом байт-в-байт.
+                if name == "HeroInfoScreen" {
+                    if let (Some(sys_name), Some(widget)) = (
+                        self.selected
+                            .and_then(|index| self.try_body(index))
+                            .map(|placement| placement.sys_name.clone()),
+                        screen.widget("portrait"),
+                    ) {
+                        let (left, top, right, bottom) = widget.region.bounds();
+                        builder.picture_centered(
+                            &crate::logic::say::portrait_path(&sys_name),
+                            [
+                                left + origin_x,
+                                top + origin_y,
+                                right + origin_x,
+                                bottom + origin_y,
+                            ],
+                            clip,
+                        );
+                    }
+                }
+                if name == "TradeScreen" {
+                    if let (Some(sys_name), Some(widget)) = (
+                        self.trade_with
+                            .and_then(|index| self.try_body(index))
+                            .map(|placement| placement.sys_name.clone()),
+                        screen.widget("trader"),
+                    ) {
+                        let (left, top, right, bottom) = widget.region.bounds();
+                        builder.picture_centered(
+                            &crate::logic::say::portrait_path(&sys_name),
+                            [
+                                left + origin_x,
+                                top + origin_y,
+                                right + origin_x,
+                                bottom + origin_y,
+                            ],
+                            clip,
+                        );
+                    }
+                }
                 // `JournalScreen` shows one of its three sheets inside itself. ⭐ **L1:** лист
                 // журнала — ребёнок журнала, а не `GameScreen` (`sub_46ECB0` кладёт все четыре
                 // через `sub_45CDC0`), поэтому он едет вместе с ним, а не центрируется сам.
