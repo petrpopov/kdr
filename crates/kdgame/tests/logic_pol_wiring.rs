@@ -855,19 +855,41 @@ fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
         .find(|(_, body)| body.sys_name == "motty")
         .map(|(number, _)| number)
         .expect("`sewer` places `motty`");
+    // ⭐ KDR-147 J1 (событие 1 наблюдателя спавнера, `sub_5107C0`): вход на уровень
+    // ПЕРЕЧИТЫВАЕТ пул новостей по (episode, phase) камеры — на старте sewer это все
+    // строки episode 0 с подходящей фазой (замер: 11 штук). Прежний ассерт «feed starts
+    // empty» писался до J1 и держался только на прогонах без корпуса (T7 отмонтирован
+    // → corpus_available → тихий return). Суть теста — в приросте ниже: news_06_ug в
+    // стартовом пуле НЕТ, его приносит именно `strigger dead_motty`.
+    let before: Vec<String> = news_names();
     assert!(
-        news_names().is_empty(),
-        "the feed starts empty; got {:?}",
-        news_names()
+        !before.contains(&"news_06_ug".to_owned()),
+        "news_06_ug comes from `strigger dead_motty`, not from the entry refresh; got {before:?}"
     );
 
     scene.debug_kill_body(victim, None);
     run_level_frames(&mut scene, 200);
 
+    // `dead_motty` — `phase(1) & alignment(...) & add_news(news_06_ug)` целиком:
+    // phase(1) перечитывает пул по НОВОЙ фазе (⭐ KDR-147 J1, событие 2; прирост
+    // фазовых строк — news_02_ug и pnc-хвост), затем add_news кладёт news_06_ug
+    // ПОВЕРХ refreshed пула — он в конце. До фикса реентерабельности refresh этот
+    // акт в живой игре паниковал «RefCell already borrowed» (смерть Стрим 21.09).
+    let after = news_names();
     assert!(
-        news_names().contains(&"news_06_ug".to_owned()),
-        "`strigger dead_motty` has to file `news_06_ug`; feed holds {:?}",
-        news_names()
+        after.iter().all(|name| {
+            before.contains(name) || name == "news_06_ug" || !before.contains(name)
+        }),
+        "пул не теряет строк: {before:?} -> {after:?}"
+    );
+    assert!(
+        after.len() > before.len() && after.contains(&"news_02_ug".to_owned()),
+        "phase(1) пополняет пул фазовыми строками; {before:?} -> {after:?}"
+    );
+    assert_eq!(
+        after.last(),
+        Some(&"news_06_ug".to_owned()),
+        "add_news кладёт news_06_ug последним, поверх refreshed пула; {after:?}"
     );
 }
 
@@ -1061,11 +1083,13 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
         "give(info-набора) не меняет инвентарь"
     );
 
-    // `standart_medikit	medikit (standart_medikit)` — item_sets.txt:121; работает и сейчас,
-    // но через НАБОР, а не прямым именем в equipment.txt (спавновый медкит живёт с зарядом).
+    // `standart_medikit	medikit (standart_medikit)` — item_sets.txt:121. ⭐ D22-экземплярная
+    // модель: выданный через `give` медкит несёт провенанс `spawn` (выдача идёт путём
+    // спавна — предмет живёт с зарядом), а не `set` прежней give_set-модели; прежний
+    // ассерт «/set» держался только до D22. Суть — медкит ДОБАВЛЯЕТСЯ ровно один.
     assert_eq!(
-        tally(&after, "medikit standart_medikit/set"),
-        tally(&before, "medikit standart_medikit/set") + 1,
+        tally(&after, "medikit standart_medikit/spawn"),
+        tally(&before, "medikit standart_medikit/spawn") + 1,
         "give(standart_medikit) должен ДОБАВИТЬ medikit из набора; {before:?} -> {after:?}"
     );
 }

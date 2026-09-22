@@ -39,28 +39,30 @@ expect screen game
 wait 100 ticks
 expect quest samlee___0 Started
 
-# -- разговор 2: прилавок ДО сдачи -- товар вкладки нарисован --------------------------------
+# -- разговор 2: ПРИЁМКА по порядку оригинала «вопрос → реплика успеха → прилавок» -------------
+# ⭐ Волна 2 (pump в talk()/tick()): акты хвоста bring-обхода стоят в очереди уже к
+# возврату разговора, поэтому модальный вопрос «Вы желаете отдать предметы?» приходит
+# ПЕРВЫМ, прилавок этим же кликом не открывается (sub_5C2060). Прежняя запись ждала
+# прилавок до вопроса -- порядок был перевёрнут старым багом выдачи.
 sandbox mp 200 soldier_b
 sandbox teleport soldier_b 4910
 sandbox select soldier_b
 sandbox use_body samlee
+wait until bring_question timeout 900
+press Y
+wait screen DialogScreen timeout 900
+press Escape
+expect quest samlee___0 Completed
+expect money == 600
+# Автовозврат с реплики ведёт на прилавок (finish_say_window) -- прилавок ДО сдачи.
 wait screen TradeScreen timeout 900
 expect picture weapons/amcmk4 count>=1
 dump trade
-wait until bring_question timeout 900
-press Y
-wait 100 ticks
-expect quest samlee___0 Completed
-expect money == 600
 
 # -- прилавок ПОСЛЕ сдачи: товары на месте ---------------------------------------------------
-# ⭐ После слияния KDR-104 порядок новый: после «да» звучит ОДНА реплика успеха
-# (samlee___0_success); ноутбучная фраза pre_success больше не приходит без предмета
-# (гейт Finder) и samlee___1_start не вклинивается в этот разговор. Закрываем
-# реплику -- автовозврат ведёт на прилавок (finish_say_window), мерим полку на месте.
-wait screen DialogScreen timeout 600
-press Escape
-wait screen TradeScreen timeout 300
+# ⭐ Реплика успеха (samlee___0_success) уже прозвучала и закрыта в блоке приёмки
+# выше (порядок «вопрос → реплика → прилавок»); здесь прилавок уже открыт -- просто
+# мерим полку на месте после сдачи.
 dump trade
 expect picture weapons/amcmk4 count>=1
 
