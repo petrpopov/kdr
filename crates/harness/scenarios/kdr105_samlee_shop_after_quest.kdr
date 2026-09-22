@@ -63,5 +63,17 @@ press Escape
 wait screen TradeScreen timeout 300
 dump trade
 expect picture weapons/amcmk4 count>=1
+
+# -- товарная модель списка покупки: листание по РАЗЛИЧНЫМ товарам ---------------------------
+# Строка списка -- различный товар (оригинал: компаратор sub_513BF0, листание слотов 1/3/4
+# ходит lower/upper_bound по map'у), один клик стрелки -- один товар, а не один экземпляр.
+# Координаты: лист TradeScreen 800x600 центрирован в 1280x720 -> смещение (240,60);
+# вкладка equip 201,175-245,199 -> центр (463,247); стрелка up_buy 248,201-264,226 -> (496,273).
+click screen 463 247
+wait 2 ticks
+dump trade
+click screen 496 273
+wait 2 ticks
+dump trade
 press Escape
 expect screen game

@@ -19,7 +19,7 @@ use kdgame::logic::items::ItemTables;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::screens::GameScreenState;
 use kdgame::logic::slot_view::SlotLayout;
-use kdgame::logic::slots::{Capacity, Expansion, SlotTable, TRADE_SLOT_BINDINGS};
+use kdgame::logic::slots::{Capacity, Expansion, SlotTable, CELL_PIXELS, TRADE_SLOT_BINDINGS};
 use kdgame::logic::spawn::Section;
 use kdgame::logic::trade::{self, BuyRefusal, Purse, TradeCategory, TraderTable};
 use kdgame::shell::Assets;
@@ -648,5 +648,376 @@ fn a_line_of_dialog_over_the_counter_keeps_the_partner_and_the_shelf() {
         scene.debug_trade_partner(),
         None,
         "инвентарь (0x550850) сменяет текущую форму семьи — прилавок закрыт"
+    );
+}
+
+// =================================================================================================
+// ⭐ Товарная модель списка покупки (сверка с оригиналом 2026-09-22). Строка списка — РАЗЛИЧНЫЙ
+// товар, а не экземпляр: `sub_513BF0`/`sub_536350` — компаратор map-ключа (тип, `sys_name`),
+// листание слотов 1/3/4 (`sub_588200`/`5883C0`/`5886C0`) ходит `lower_bound`/`upper_bound` по
+// записям map'а, `quantity` — счётчик экземпляров. Ловит оба симптома владельца: «стрелку надо
+// жать много раз» (листание по дубликатам одного товара) и «при покупке активный предмет
+// перескакивает» (сжатие полки под некорректированным выделением).
+//
+// Полка строится НАСТОЯЩИМ путём: аптечки кладутся в рюкзак бойца, перетаскиваются на прилавок
+// кликами по раскладке и продаются кнопкой `sell` — продаённое ложится в конец полки Сам Ли
+// ([`GameScene::trade_sell`]). `advanced_medikit`/`medic_toolkit` у Сам Ли ячейка `0` — они
+// никогда не приходят в закатанном ассортименте, поэтому «продали N штук → на вкладке появилась
+// ОДНА строка» держится детерминированно при любом раскате (у `standart_medikit` раскат 0-10).
+// =================================================================================================
+
+const WIDTH: i32 = 1280;
+const HEIGHT: i32 = 720;
+
+/// Центр прямоугольника в экранных пикселях.
+fn rect_center(rect: [i32; 4]) -> (i32, i32) {
+    ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
+}
+
+/// Настоящее нажатие виджета `TradeScreen`: press + release, тот же путь ввода, каким экран
+/// получает клики из живого цикла (образец — `press_screen_button` в
+/// `tests/parity_trade_instances.rs`; статики, включая вкладки, действуют на ОТПУСКАНИИ).
+fn press_screen_button(scene: &mut GameScene, widget: &str) {
+    let rect = scene
+        .debug_screen_widget_rect("TradeScreen", widget, WIDTH, HEIGHT)
+        .unwrap_or_else(|| panic!("TradeScreen/{widget} есть в таблице"));
+    let (x, y) = rect_center(rect);
+    assert!(
+        scene.debug_screen_click(x, y, WIDTH, HEIGHT),
+        "клик по {widget} ({x},{y}) съеден интерфейсом"
+    );
+    scene.debug_screen_release(x, y, WIDTH, HEIGHT);
+}
+
+/// Прямоугольник предмета с номером слота `inventory_slot` в группе `group_name` раскладки
+/// торговли (копия из `tests/parity_trade_instances.rs`).
+fn item_rect(layout: &SlotLayout, group_name: &str, inventory_slot: usize) -> Option<[i32; 4]> {
+    let group = layout
+        .groups
+        .iter()
+        .find(|group| group.def.name == group_name)?;
+    let item = group
+        .items
+        .iter()
+        .find(|item| item.inventory_slot == inventory_slot)?;
+    Some(item.rect)
+}
+
+/// Первая свободная клетка группы `group_name` (копия из `tests/parity_trade_instances.rs`).
+fn first_cell_center(layout: &SlotLayout, group_name: &str) -> Option<(i32, i32)> {
+    let group = layout
+        .groups
+        .iter()
+        .find(|group| group.def.name == group_name)?;
+    let region = group.def.region();
+    if let Some(item) = group.items.first() {
+        return Some(rect_center(item.rect));
+    }
+    Some((
+        region[0] + CELL_PIXELS / 2,
+        region[1] + CELL_PIXELS / 2 + CELL_PIXELS * 2,
+    ))
+}
+
+/// Положить предмет из рюкзака на прилавок кликами по раскладке торговли.
+fn drag_backpack_item_to_counter(scene: &mut GameScene, group_name: &str, slot: usize) {
+    let take_point = {
+        let layout = scene
+            .debug_trade_layout()
+            .expect("экран торговли открыт -- раскладка есть");
+        rect_center(item_rect(&layout, group_name, slot).expect("предмет лежит в группе"))
+    };
+    scene.debug_click_trade_slot(take_point.0, take_point.1);
+    assert!(
+        scene.debug_held_description().is_some(),
+        "клик по слоту ({take_point:?}) обязан поднять предмет на курсор"
+    );
+    let drop_point = {
+        let layout = scene
+            .debug_trade_layout()
+            .expect("раскладка жива, пока предмет на курсоре");
+        first_cell_center(&layout, "S_TRADE").expect("у прилавка есть клетки")
+    };
+    scene.debug_click_trade_slot(drop_point.0, drop_point.1);
+    assert!(scene.debug_held_description().is_none(), "курсор пуст");
+}
+
+/// Номер слота аптечки с зарядом `charge` в инвентаре героя (заряды у тестовых аптечек разные —
+/// по ним и ищем; копия из `tests/parity_trade_instances.rs`).
+fn medikit_slot(scene: &GameScene, hero: usize, charge: i32) -> Option<usize> {
+    scene
+        .body(hero)
+        .inventory
+        .iter_items()
+        .find_map(|(slot, item)| match item {
+            Carried::Medikit { charge: found, .. } if *found == Some(charge) => Some(slot),
+            _ => None,
+        })
+}
+
+/// Прилавок Сам Ли с бойцом рядом: телепорт на соседнюю клетку, выделение, открытие торговли.
+/// Сам Ли — единственный торговец china_town с гарантированно непустой полкой
+/// (`standart_medikit` «1;0.1;1;0-10» — вероятность 1).
+fn open_samlee_counter(scene: &mut GameScene) -> (usize, usize) {
+    let partner = scene
+        .bodies()
+        .find(|(_, body)| body.section == Section::Traders && body.sys_name == "samlee")
+        .map(|(index, _)| index)
+        .expect("china_town ships samlee");
+    let hero = scene
+        .bodies()
+        .find(|(index, body)| {
+            *index != partner
+                && body.section == Section::People
+                && body.movement.is_some()
+                && !scene.is_gone(*index)
+        })
+        .map(|(index, _)| index)
+        .expect("china_town: есть ходячее тело People");
+    assert!(
+        scene.debug_teleport_body_beside(hero, partner),
+        "у прилавка есть свободная соседняя клетка"
+    );
+    assert!(scene.debug_select(hero), "possess_any must allow this");
+    // Драг ходит через очки хода; вне боя хватает с запасом (4 перетаскивания).
+    scene.debug_set_current_mp(hero, 400);
+    scene.debug_open_trade_with(partner);
+    assert_eq!(scene.debug_trade_partner(), Some(partner));
+    (partner, hero)
+}
+
+/// Продать бойцу-торговцу аптечки НАСТОЯЩИМ путём (рюкзак → прилавок → `sell`). Продаённое
+/// уходит в КОНЕЦ полки торговца (`stock.extend`). Заряды различают одинаковые аптечки при
+/// поиске слота в рюкзаке.
+fn sell_medikits(scene: &mut GameScene, hero: usize, items: &[(&str, i32)]) {
+    for &(equipment, charge) in items {
+        assert!(scene.debug_put_in_backpack(
+            hero,
+            Carried::Medikit {
+                equipment: equipment.to_owned(),
+                charge: Some(charge),
+            }
+        ));
+        let slot = medikit_slot(scene, hero, charge).expect("аптечка в рюкзаке");
+        drag_backpack_item_to_counter(scene, "S_BACKPACK", slot);
+    }
+    press_screen_button(scene, "sell");
+}
+
+/// Листать список покупки кнопкой `up_buy`, пока выделение не встанет на товар `target`.
+fn walk_buy_list_to(scene: &mut GameScene, target: &str) {
+    let steps = scene.debug_trade_tab_stock().0;
+    for _ in 0..steps {
+        if scene.debug_trade_selected_description().as_deref() == Some(target) {
+            return;
+        }
+        press_screen_button(scene, "up_buy");
+    }
+    panic!("товара {target} нет на вкладке за {steps} строк");
+}
+
+/// Сколько экземпляров товара с именем `name` лежит на полке торговца `trader`.
+fn stock_instances_of(scene: &GameScene, trader: usize, name: &str) -> usize {
+    scene
+        .debug_trader_stock_descriptions(trader)
+        .iter()
+        .filter(|entry| entry.as_str() == name)
+        .count()
+}
+
+/// ⭐ Строка списка покупки — РАЗЛИЧНЫЙ товар, а не экземпляр: полка с тремя одинаковыми
+/// аптечками (+ одна другая) даёт по ОДНОЙ строке на каждое имя, хотя экземпляров ≥ 4.
+/// Прежняя экземплярная модель выдала бы по строке на каждый экземпляр — «кнопки листания надо
+/// жать много раз».
+#[test]
+fn the_buy_list_rows_are_distinct_items_not_instances() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let (partner, hero) = open_samlee_counter(&mut scene);
+
+    // Вкладка `equip`: закатанный ассортимент Сам Ли там точно есть (vision_amplifier,
+    // database, handycam — вероятность 1), и это категории Medikit/Implant/Camera/Scanner.
+    press_screen_button(&mut scene, "equip");
+    let (rows_before, Some(selected_before)) = scene.debug_trade_tab_stock() else {
+        panic!("вкладка equip Сам Ли непуста и выделение стоит");
+    };
+    assert!(rows_before >= 3, "закатанный ассортимент equip на месте");
+    assert_eq!(selected_before, 0, "вкладка стартует с первой строки");
+
+    // Продать 3 одинаковые + 1 другую аптечку.
+    let standart_before = stock_instances_of(&scene, partner, "standart_medikit");
+    sell_medikits(
+        &mut scene,
+        hero,
+        &[
+            ("standart_medikit", 5),
+            ("standart_medikit", 11),
+            ("standart_medikit", 23),
+            ("advanced_medikit", 7),
+        ],
+    );
+    assert_eq!(
+        stock_instances_of(&scene, partner, "standart_medikit"),
+        standart_before + 3,
+        "три экземпляра standart_medikit легли на полку (закат k штук тоже там, но они НЕ \
+         добавляют строк)"
+    );
+    assert_eq!(stock_instances_of(&scene, partner, "advanced_medikit"), 1);
+
+    // Перечислить строки листанием: каждое имя встречается РОВНО ОДИН РАЗ.
+    press_screen_button(&mut scene, "equip");
+    let rows = scene.debug_trade_tab_stock().0;
+    assert!(rows > rows_before, "продаённый товар появился на вкладке");
+    let mut walked: Vec<String> = Vec::new();
+    for _ in 0..rows {
+        walked.push(
+            scene
+                .debug_trade_selected_description()
+                .expect("строка под выделением"),
+        );
+        press_screen_button(&mut scene, "up_buy");
+    }
+    assert_eq!(walked.len(), rows, "листание заезжает каждую строку");
+    let mut sorted = walked.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(
+        sorted.len(),
+        walked.len(),
+        "все строки вкладки — РАЗЛИЧНЫЕ товары: {walked:?}"
+    );
+    assert_eq!(
+        walked
+            .iter()
+            .filter(|name| name.as_str() == "standart_medikit")
+            .count(),
+        1,
+        "три экземпляра standart_medikit — ОДНА строка списка, а не три: {walked:?}"
+    );
+    assert!(
+        walked
+            .iter()
+            .any(|name| name.as_str() == "advanced_medikit"),
+        "продаённый товар стоит на вкладке: {walked:?}"
+    );
+}
+
+/// ⭐ Один клик стрелки листания — ровно ОДИН различный товар: с удвоенного товара (2 экземпляра
+/// на полке) клик `up_buy` уводит на СОСЕДНЕЕ другое имя, а не на второй экземпляр того же.
+/// Экземплярная модель здесь краснеет: рядом с первой строкой advanced_medikit стояла бы вторая.
+#[test]
+fn one_arrow_click_flips_exactly_one_distinct_item() {
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let (partner, hero) = open_samlee_counter(&mut scene);
+    sell_medikits(
+        &mut scene,
+        hero,
+        &[("advanced_medikit", 7), ("advanced_medikit", 8)],
+    ); // 2 экземпляра advanced_medikit на полке
+    assert_eq!(stock_instances_of(&scene, partner, "advanced_medikit"), 2);
+
+    press_screen_button(&mut scene, "equip");
+    walk_buy_list_to(&mut scene, "advanced_medikit");
+    assert_eq!(
+        scene.debug_trade_selected_description().as_deref(),
+        Some("advanced_medikit"),
+        "встали на строку удвоенного товара"
+    );
+
+    // Сам клик: одна стрелка — соседний РАЗЛИЧНЫЙ товар.
+    press_screen_button(&mut scene, "up_buy");
+    let flipped = scene
+        .debug_trade_selected_description()
+        .expect("строка под выделением");
+    assert_ne!(
+        flipped, "advanced_medikit",
+        "один клик листания обязан уйти со строки advanced_medikit на соседний товар, а не на \
+         его второй экземпляр"
+    );
+    // И обратный клик возвращает ровно на неё — шаг листания ровно одна строка.
+    press_screen_button(&mut scene, "down_buy");
+    assert_eq!(
+        scene.debug_trade_selected_description().as_deref(),
+        Some("advanced_medikit")
+    );
+}
+
+/// ⭐ Покупка НЕ двигает выделение, пока товар не кончился: при 2 экземплярах описание строки
+/// прежнее, деньги и полка уменьшаются ровно на один экземпляр за клик; на ПОСЛЕДНЕМ экземпляре
+/// строка уходит на СЛЕДУЮЩИЙ различный товар (`medic_toolkit` продан сразу за ним), а не на
+/// предыдущий. Прежний дефект: `stock.remove` сжимал полку под выделением, кламп уводил на
+/// предыдущий товар.
+#[test]
+fn a_purchase_keeps_the_row_until_the_last_instance_is_gone() {
+    let Some(assets) = assets() else {
+        return;
+    };
+    let Some(mut scene) = trade_scene() else {
+        return;
+    };
+    let traders = TraderTable::load(&assets).expect("traders.txt must load");
+    let tables = ItemTables::load(&assets).expect("item tables must load");
+    let samlee = traders.get("samlee").expect("samlee's column").clone();
+    let adv = Carried::Medikit {
+        equipment: "advanced_medikit".to_owned(),
+        charge: None,
+    };
+    let price = trade::buy_price(&samlee, &adv, &tables);
+    assert!(price > 0, "цена advanced_medikit положительна");
+
+    let (partner, hero) = open_samlee_counter(&mut scene);
+    scene.debug_set_money(1_000_000);
+    sell_medikits(
+        &mut scene,
+        hero,
+        &[
+            ("advanced_medikit", 7),
+            ("advanced_medikit", 8),
+            ("medic_toolkit", 9), // сразу за advanced_medikit — «следующий различный товар»
+        ],
+    );
+
+    press_screen_button(&mut scene, "equip");
+    walk_buy_list_to(&mut scene, "advanced_medikit");
+    let rows_full = scene.debug_trade_tab_stock().0;
+
+    // Покупка №1 из двух: строка стоит на месте, деньги и полка тают на один экземпляр.
+    let purse0 = scene.debug_money();
+    press_screen_button(&mut scene, "buy");
+    assert_eq!(
+        scene.debug_money(),
+        purse0 - price,
+        "первая покупка списала ровно цену"
+    );
+    assert_eq!(
+        scene.debug_trade_selected_description().as_deref(),
+        Some("advanced_medikit"),
+        "товар ещё в наличии — строка НЕ перескакивает"
+    );
+    assert_eq!(stock_instances_of(&scene, partner, "advanced_medikit"), 1);
+    assert_eq!(
+        scene.debug_trade_tab_stock().0,
+        rows_full,
+        "строки вкладки не двигаются, пока экземпляры остаются"
+    );
+
+    // Покупка №2, последний экземпляр: строка уходит на СЛЕДУЮЩИЙ различный товар.
+    let purse1 = scene.debug_money();
+    press_screen_button(&mut scene, "buy");
+    assert_eq!(scene.debug_money(), purse1 - price);
+    assert_eq!(stock_instances_of(&scene, partner, "advanced_medikit"), 0);
+    assert_eq!(
+        scene.debug_trade_selected_description().as_deref(),
+        Some("medic_toolkit"),
+        "товар кончился — строка встала на следующий различный товар (medic_toolkit продан \
+         сразу за advanced_medikit), а не на предыдущий"
+    );
+    assert_eq!(
+        scene.debug_trade_tab_stock().0,
+        rows_full - 1,
+        "кончившийся товар строку отпустил"
     );
 }

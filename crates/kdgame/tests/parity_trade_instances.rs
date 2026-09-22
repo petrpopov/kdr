@@ -329,19 +329,28 @@ fn selling_then_buying_back_keeps_the_instance_and_the_exact_money_round_trip() 
          (D22: counter.clear() + счётчик по имени — прежний дефект порта)"
     );
 
-    // Выкуп ТОГО ЖЕ экземпляра: вкладка `equip` (аптечка — Medikit). Проданное легло В
-    // КОНЕЦ полки, поэтому выбирается ПОСЛЕДНЯЯ позиция вкладки — листание `down_buy` с
-    // нуля по кругу длины списка всегда на ней и встаёт.
+    // Выкуп ТОГО ЖЕ экземпляра: вкладка `equip` (аптечка — Medikit).
+    //
+    // ⭐ Товарная модель списка покупки (2026-09-22, сверка с `sub_513BF0`): строка списка —
+    // РАЗЛИЧНЫЙ товар, поэтому продаённая аптечка НЕ делает отдельной строки — она сидит в
+    // `quantity` строки standart_medikit, и один шаг листания больше не guarantees попадание
+    // на неё. Листанием `down_buy` доходим до этой строки; сам КОНТРАКТ ниже не тронут —
+    // выкуп возвращает ИМЕННО продаённый экземпляр (заряд 17).
     click_screen_static(&mut scene, "equip");
     let tab_len = scene.debug_trade_tab_stock().0;
     assert!(tab_len >= 1, "вкладка equip полки торговца непуста");
-    // `down_buy` — «Предыдущий предмет»: с нулевой позиции один шаг приводит на
-    // ПОСЛЕДНЮЮ позицию вкладки ((0 + len - 1) % len), а проданное легло в конец полки.
-    press_screen_button(&mut scene, "down_buy");
+    // `down_buy` — «Предыдущий предмет»: листаем, пока выделение не встанет на
+    // standart_medikit (продаённые экземпляры — в её `quantity`).
+    for _ in 0..tab_len {
+        if scene.debug_trade_selected_description().as_deref() == Some("standart_medikit") {
+            break;
+        }
+        press_screen_button(&mut scene, "down_buy");
+    }
     assert_eq!(
         scene.debug_trade_selected_description().as_deref(),
         Some("standart_medikit"),
-        "последняя позиция вкладки equip — проданная аптечка"
+        "строка standart_medikit на вкладке equip — продаённая аптечка в её quantity"
     );
     press_screen_button(&mut scene, "buy");
 

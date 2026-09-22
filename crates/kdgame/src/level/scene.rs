@@ -11926,10 +11926,17 @@ impl GameScene {
     /// itself never produces (`>= 5`) — the last one only reachable by another screen's page index
     /// surviving a switch, which [`Self::open_screen`]'s own reset already forecloses.
     ///
-    /// ⭐ **KDR-147 (волна 5, D22): список НОМЕРОВ в полке торговца.** Полка с этой волны
-    /// держит экземпляры ([`Body::stock`]), поэтому «строка списка покупки» — это позиция
-    /// предмета в ней: `buy` обязан снять ИМЕННО его (`remove`), а не уменьшить счётчик.
-    /// Категория экземпляра выводится [`crate::logic::trade::TradeCategory::of_carried`].
+    /// ⭐ **KDR-147 (волна 5, D22), сверена 2026-09-22: список РАЗЛИЧНЫХ товаров вкладки.**
+    /// Полка держит ЭКЗЕМПЛЯРЫ ([`Body::stock`]), но строка списка покупки — это ТОВАР, а не
+    /// экземпляр: список схлопывается по `sys_name` в порядке первого вхождения — один индекс
+    /// (первый экземпляр) на различный товар. Сверка с оригиналом (кэш
+    /// `~/.cache/kdr-recon/kdgame`): список покупки живёт в `std::map` с компаратором
+    /// `sub_513BF0` → `sub_536350` (тип, `sys_name`, дискриминатор), листание слотов 1/3/4
+    /// (`sub_588200`/`5883C0`/`5886C0`) ходит `lower_bound`/`upper_bound` по этому map'у —
+    /// то есть по РАЗЛИЧНЫМ записям, а `quantity` — счётчик экземпляров, а не строк
+    /// (виджет и не прыгает при покупке). Категория экземпляра выводится
+    /// [`crate::logic::trade::TradeCategory::of_carried`]. Товары без имени (`Carried::Money`,
+    /// на полке не бывают) не схлопываются — у каждого свой индекс.
     #[must_use]
     fn trade_tab_stock(&self) -> Vec<usize> {
         let Some(trader) = self.trade_partner() else {
@@ -11941,21 +11948,32 @@ impl GameScene {
         let categories = TRADE_TABS
             .get(self.screen_page)
             .map_or(&[][..], |(_, categories)| *categories);
-        stock
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| {
-                crate::logic::trade::TradeCategory::of_carried(item)
-                    .is_some_and(|category| categories.contains(&category))
-            })
-            .map(|(index, _)| index)
-            .collect()
+        let mut seen: Vec<&str> = Vec::new();
+        let mut rows: Vec<usize> = Vec::new();
+        for (index, item) in stock.iter().enumerate() {
+            if !crate::logic::trade::TradeCategory::of_carried(item)
+                .is_some_and(|category| categories.contains(&category))
+            {
+                continue;
+            }
+            // Первый экземпляр различного товара — цена/иконка/описание читаются с него
+            // ([`Self::trade_selected_item`]); остальные экземпляры того же имени в строку
+            // не превращаются — они сидят в `quantity`.
+            if let Some(name) = item.sys_name() {
+                if seen.contains(&name) {
+                    continue;
+                }
+                seen.push(name);
+            }
+            rows.push(index);
+        }
+        rows
     }
 
     /// M8/B3-3: the tab's own highlighted row — the STOCK POSITION [`Self::trade_selected`]
     /// points at, clamped to [`Self::trade_tab_stock`]'s current length rather than kept in
-    /// range on every write, since that list shrinks out from under the index the moment a
-    /// `buy` empties one row. `None` on an empty tab.
+    /// range on every write, since that list shrinks out from under the index only when a
+    /// `buy` takes the LAST instance of a goods. `None` on an empty tab.
     #[must_use]
     fn trade_selected_index(&self) -> Option<usize> {
         let list = self.trade_tab_stock();
@@ -11969,6 +11987,10 @@ impl GameScene {
     /// ⭐ KDR-147 (волна 5, D22): НАСТОЯЩИЙ экземпляр под выделением списка покупки — то, что
     /// цена (`cost`/`buy_price`) и сама покупка обязаны читать один и тот же предмет
     /// (`sub_5888C0` считает цену на вещи, которую потом же и передаёт игроку).
+    ///
+    /// ⭐ Товарная модель (сверка 2026-09-22, см. [`Self::trade_tab_stock`]): строка —
+    /// различный товар, здесь это ПЕРВЫЙ экземпляр этого `sys_name` на полке. Цена по имени
+    /// у всех экземпляров одна, так что цена строки корректна, пока `quantity > 0`.
     #[must_use]
     fn trade_selected_item(&self) -> Option<&carried::Carried> {
         let index = self.trade_selected_index()?;
@@ -16080,13 +16102,11 @@ impl GameScene {
         let Some(trader_index) = self.trade_partner() else {
             return;
         };
-        // ⭐ **KDR-147 (волна 5, D22): покупается НАСТОЯЩИЙ экземпляр полки** — тот же, на
-        // котором посчитана цена, с его состоянием (заряд, магазин, патроны). Прежний код
-        // пересобирал предмет из имени `StockEntry` (`carried_for_stock`) — заводская вещь
-        // вместо той, что лежит на полке.
-        let Some(item_index) = self.trade_selected_index() else {
-            return;
-        };
+        // ⭐ **KDR-147 (волна 5, D22): покупается НАСТОЯЩИЙ экземпляр полки** — с его
+        // состоянием (заряд, магазин, патроны). Прежний код пересобирал предмет из имени
+        // `StockEntry` (`carried_for_stock`) — заводская вещь вместо той, что лежит на полке.
+        // Цена и снятие читают один и тот же товар: строка списка — различный товар
+        // ([`Self::trade_tab_stock`]), `item` — первый экземпляр этого `sys_name`.
         let Some(item) = self.trade_selected_item().cloned() else {
             return;
         };
@@ -16120,18 +16140,31 @@ impl GameScene {
         );
         match outcome {
             Ok(price) => {
-                // ≙ `sub_5888C0`'s «передать вещь»: экземпляр УХОДИТ с полки торговца
-                // (`stock.remove`) и переезжает покупателю. До этой волны полка опустошалась
+                // ≙ `sub_5888C0`'s «передать вещь»: с полки торговца уходит ОДИН экземпляр
+                // выбранного товара и переезжает покупателю. До этой волны полка опустошалась
                 // уменьшением счётчика по имени, а покупатель получал пересозданную с нуля
                 // вещь.
+                //
+                // ⭐ Товарная модель списка (сверка 2026-09-22): строка стоит на своём товаре,
+                // пока `quantity > 0`, поэтому [`Self::trade_selected`] здесь НЕ трогается —
+                // «активный предмет не перескакивает» при покупке. Снимается ПОСЛЕДНИЙ
+                // экземпляр имени (`rposition`): проданное легло в конец полки
+                // ([`Self::trade_sell`] — `extend`), и контракт D22 «продал → выкупил → ТОТ ЖЕ
+                // экземпляр» выполняется именно на нём; для одинаковых заводских экземпляров
+                // выбор неотличим. Полка сжалась — строка уходит на следующий различный товар
+                // только когда экземпляров не осталось вовсе
+                // ([`Self::trade_selected_index`]'s own clamp).
                 let purchased = {
                     let Some(stock) = self.body_stock_mut(trader_index) else {
                         return;
                     };
-                    if item_index >= stock.len() {
+                    let Some(position) = stock
+                        .iter()
+                        .rposition(|candidate| candidate.sys_name() == item.sys_name())
+                    else {
                         return;
-                    }
-                    stock.remove(item_index)
+                    };
+                    stock.remove(position)
                 };
                 let Some(buyer) = self.try_body_mut(buyer_index) else {
                     return;
