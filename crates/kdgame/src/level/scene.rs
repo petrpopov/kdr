@@ -48018,8 +48018,11 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
     ///   (`_syndicate.act:4`); симметрия (`(B,A)`) живёт внутри [`alignment::Alignment::set_relation`],
     ///   как внутри двух вызовов `sub_577D30` у акта;
     /// * `syndicate` остаётся нейтральным — **красно** наивному правилу «фракция жертвы становится
-    ///   врагом»: в оригинале синдикат включает враждебность только `kill_deny`/`lower.act:86`/
-    ///   провалами квестов, и ни один из них тут не звучал;
+    ///   врагом»: `kill_lor` (`_syndicate.act:4`) трогает только bar_guard, а единственный
+    ///   «охранный» триггер `syndicate_under_attack` (`lower.act:86`) мёртв — файл целиком в
+    ///   `/* … */`, мод отключил старую кампанию (см. соседний тест про охрану). Живые пути
+    ///   вражды с синдикатом: `kill_deny`, провалы `syndicate_6/8/9a`, квест Тома,
+    ///   `trade_doshi_1a` (разговор с toshi);
     /// * боевой режим НЕ меняется смертью Лора: на фазе 0 он и так включён (пять наёмников,
     ///   subteam `mercenaries` — враг игрока по `alignment.txt`; золотая строка
     ///   `combat_mode_at_load.tsv: freezone … 1`), и после смерти Лора он такой же —
@@ -48071,6 +48074,47 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         assert!(
             scene.combat_mode(),
             "смерть Лора боевой режим не гасит и не зажигает: наёмники при своём"
+        );
+    }
+
+    /// ⭐ Разбор скриншота владельца (оригинал, 22.09) закрыт БАЙТАМИ, не догадкой:
+    /// лексер оригинала (`sub_5FBDA0`, vtable `ActScriptLexer 0x699514`) ДЕЙСТВИТЕЛЬНО
+    /// поддерживает `/* … */` — и 35 файлов КДР, обёрнутых в блочный комментарий целиком
+    /// (`lower.act`, `betrayers.act`, …), мертвы и в оригинале: мод отключил кампанию ВЗ
+    /// вручную (сток `PowerOfLawMissions/Scripts/acts` — 20 файлов без обёрток).
+    /// `syndicate_under_attack` (`lower.act:86`) не существует ни для одного движка;
+    /// «Синдикат — Игрок — враги» до смерти Лора приходит из ЖИВЫХ путей: `kill_deny`,
+    /// провалы `syndicate_6/8/9a`, квест Тома, `trade_doshi_1a` (разговор с toshi).
+    /// Поэтому убийство бойца охраны Лора НЕ меняет отношений ВООБЩЕ — ни syndicate,
+    /// ни bar_guard: у порт-догадки «фракция охраны злится» нет источника в данных.
+    #[test]
+    fn a_player_side_kill_of_lors_guards_changes_no_relations() {
+        let Some(mut scene) = kdr112_reach_freezone() else {
+            return;
+        };
+        let guard = scene
+            .bodies()
+            .find(|(_, body)| body.sys_name == "soldier_b")
+            .map(|(number, _)| number)
+            .expect("freezone places `soldier_b` among Lor's guards");
+        let killer = kdr112_body(&scene, "player");
+        let before = scene.debug_messages().len();
+
+        scene.debug_kill_body(guard, Some(killer));
+        kdr112_run_frames(&mut scene, 12);
+
+        assert!(
+            kdr112_overrides().is_empty(),
+            "убийство охраны Лора не трогает отношений: syndicate_under_attack мёртв \
+             (в /* … */ с 35 файлами старой кампании), живых writers на soldier_b нет; {:?}",
+            kdr112_overrides()
+        );
+        let feed = &scene.debug_messages()[before..];
+        assert!(
+            !feed
+                .iter()
+                .any(|line| line.contains("враги") || line.contains("союзники")),
+            "лента отношений молчит; лента: {feed:?}"
         );
     }
 
