@@ -370,6 +370,38 @@ impl LevelObjects {
         Some(index)
     }
 
+    /// ⭐ Сцена спасения Томаса — script-ветка `destruct(X)`: радиус-0 дескриптор
+    /// `PoL::DestructAct` (`0x630D10` → `ExpMan` слот 6). Сверка по кэшу декомпиляции
+    /// (`~/.cache/kdr-recon/kdgame/code/00430BD0_sub_430BD0.c`): ветка
+    /// `*(float *)(a3 + 24) <= 0.0` снимает с цели ВСЁ сравнение с прочностью — площадной
+    /// скан, дистанцию до корпуса и «сила ниже доставленного урона» не выполняются вовсе;
+    /// в общем хвосте фазы 2 у цели остаются только гейты `+236` (меш на месте),
+    /// `+400 == 0` (ещё цел) и `+401 != 0`.
+    ///
+    /// ⛔ **Почему у порта script-ветка не спрашивает прочность вовсе.** Байт `+401` у
+    /// порта отвечает [`LevelObject::is_destructible`] — и запись без `hitpoints`/`crushtype`
+    /// его не проходит. Но живая цель глагола именно такая: `depot01a` на freezone
+    /// (`freezone.mllev` — решётчатая дверь `usekey=picklock`, НИ `crushtype`, НИ
+    /// `hitpoints`), и `destruct(depot01a)` стоит в `moru_win_act` (`__sys.act:131`) как
+    /// единственный способ выпустить Томаса из-за решётки. Кампания обязана работать на
+    /// своих данных — значит, script-разрушение читает только одноразовость `+400`.
+    /// (Строгая семантика `+401` для дверей конспектом KDR-145/146 не закрывается: если
+    /// бы она отказывала depot01a у оригинала, сцена была бы сломана и там.)
+    ///
+    /// Взрыв и пуля ходят прежним [`Self::smash`] — их hp-контракт не тронут.
+    /// Возврат — ИНДЕКС разрушенной записи, `None` — имени нет или уже разрушено.
+    pub fn smash_unconditionally(&mut self, name: &str) -> Option<usize> {
+        if self.is_destroyed(name) {
+            return None;
+        }
+        let index = self
+            .objects
+            .iter()
+            .position(|object| object.name.eq_ignore_ascii_case(name))?;
+        self.mark_destroyed(name);
+        Some(index)
+    }
+
     /// Запись по индексу [`Self::smash`] (поэлементная сборка из placements).
     #[must_use]
     pub fn get(&self, index: usize) -> Option<&LevelObject> {

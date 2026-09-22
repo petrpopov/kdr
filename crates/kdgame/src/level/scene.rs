@@ -12796,7 +12796,15 @@ impl GameScene {
                 accuracy::FireMode::Snapshot,
                 accuracy::FireMode::Autoshot,
             ]
-            .map(|mode| armed.and_then(|(weapon, _)| shot::mp_cost(weapon, mode)));
+            .map(|mode| {
+                // Цена отвечает ЛЮБОМУ стволу (`sub_537EF0`); None в слоте — это
+                // КНОПОЧНЫЙ гейт очереди (`sub_53BBB0`, ≙ `shot::burst_available`): у
+                // кнопок Aimshot/Snapshot его нет вовсе.
+                armed.and_then(|(weapon, _)| {
+                    (mode != accuracy::FireMode::Autoshot || shot::burst_available(weapon))
+                        .then(|| shot::mp_cost(weapon, mode))
+                })
+            });
             // `sub_515D60(person, zone)` is `*(person + 23 + zone)` and the zone codes run
             // `1 head, 2 body, 3 hands, 4 legs` -- exactly slots 1..4 of the same five-dword block
             // `StatPenalties` already models (`pool+23..+27`).
@@ -16470,6 +16478,29 @@ impl GameScene {
                             }
                         }
                     }
+                    // ⭐ Отказ загрузки (`sub_5B1890` ответил 0 при сложившейся паре
+                    // «патрон + ствол»): журнал НЕ тронут, раунды никуда не переехали —
+                    // «оружее заряжено» здесь лгало бы. Квирк оригинала сохранён: дебет
+                    // `mp2reload` уже сделан (`sub_5B1300` списывает ДО `sub_5B1890` и
+                    // его нулевой ответ отбрасывает), пачка остаётся на курсоре. Причина —
+                    // в ленту: у оригинала сообщений об загрузке нет вовсе (ключа `str_res`
+                    // нет), эта строка — порт-подсказка игроку, а не игровой код.
+                    DropOutcome::WeaponLoadRefused { mp_spent, reason } => {
+                        placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                        self.held_item = Some(held);
+                        let why = match reason {
+                            crate::logic::slot_drag::LoadRefusal::ForeignMagazine { loaded } => {
+                                format!(
+                                    "в журнале {loaded} — не тот патрон; сначала разряди \
+                                     (кнопка «Разрядить»)"
+                                )
+                            }
+                            crate::logic::slot_drag::LoadRefusal::UntrackedMagazine => {
+                                "журнал без счётчика — загрузка невозможна".to_owned()
+                            }
+                        };
+                        self.post_message(why);
+                    }
                     DropOutcome::NoStorage { group } => {
                         let kind = layout.groups.get(group).map(|view| view.strategy.kind);
                         if kind == Some(StrategyKind::Ground) {
@@ -16677,7 +16708,7 @@ impl GameScene {
                     // (`StrategyKind::Hands`), а раскладка торговли рук не содержит
                     // (`TRADE_SLOT_BINDINGS`). Предмет остаётся на курсоре — как при любом
                     // отказе, а не исчезает молча.
-                    DropOutcome::WeaponLoad { .. } => {
+                    DropOutcome::WeaponLoad { .. } | DropOutcome::WeaponLoadRefused { .. } => {
                         self.held_item = Some(held);
                     }
                     DropOutcome::NoStorage { group } => {
@@ -17297,10 +17328,30 @@ impl GameScene {
 
     /// `sub_56B3F0`/`sub_56B530`/`sub_56B440`: the three fire-mode buttons SET a mode, where this
     /// port's own key only cycled through them.
+    ///
+    /// ⭐ Гейт ТОЛЬКО у кнопки очереди: `sub_573180` перед постановкой режима спрашивает
+    /// `sub_53BBB0` (`qty_in_auto_shot > 1`, ≙ [`crate::logic::shot::burst_available`]) —
+    /// у кнопок Aimshot/Snapshot проверки нет вовсе. Прежняя редакция ставила режим без
+    /// гейта: однозарядный ствол оказывался в очереди и отказывал выстрел целиком
+    /// (живой баг «взял винтовку — shot rejected: ModeUnavailable»). Режим не меняется,
+    /// причина — в техническую диагностику.
     fn set_selected_fire_mode(&mut self, mode: accuracy::FireMode) {
         let Some(index) = self.selected else {
             return;
         };
+        if mode == accuracy::FireMode::Autoshot {
+            let burst = self.try_body(index).is_some_and(|placement| {
+                Self::body_weapon(placement, &self.item_tables)
+                    .is_some_and(|(weapon, _ammo)| shot::burst_available(weapon))
+            });
+            if !burst {
+                self.tech_note(
+                    "очередь недоступна: у ствола qty_in_auto_shot <= 1 (sub_53BBB0) -- \
+                     режим не изменён",
+                );
+                return;
+            }
+        }
         let Some(placement) = self.try_body_mut(index) else {
             return;
         };
@@ -19016,7 +19067,7 @@ impl GameScene {
             return false;
         };
         if !self.combat_mode {
-            let cost = shot::mp_cost(weapon, placement.fire_mode).unwrap_or(0);
+            let cost = shot::mp_cost(weapon, placement.fire_mode);
             if placement.current_mp.unwrap_or(0) < cost {
                 return false;
             }
@@ -20533,9 +20584,10 @@ impl GameScene {
     /// exclusive and nothing here needs to reach a given mode in one press.
     ///
     /// **A weapon with no burst is skipped, not offered and refused.**
-    /// [`crate::logic::shot::mp_cost`] returns `None` for [`accuracy::FireMode::Autoshot`] when
-    /// `qty_in_auto_shot <= 1` (21 of the 49 shipped weapons), which is the tooltip's own `"-"`
-    /// branch; cycling into a mode the body cannot fire in would leave it unable to shoot at all.
+    /// [`crate::logic::shot::burst_available`] answers `false` for
+    /// [`accuracy::FireMode::Autoshot`] when `qty_in_auto_shot <= 1` (21 of the 49 shipped
+    /// weapons), which is the button's own gate (`sub_53BBB0`); cycling into a mode the body
+    /// cannot be PUT into would leave it unable to shoot at all.
     ///
     /// Returns the mode the body ended up on, or `None` when nothing is selected. A body holding no
     /// weapon still cycles -- the mode is the BODY's state in the original too, not the weapon's --
@@ -20548,10 +20600,8 @@ impl GameScene {
         }
         let index = self.selected?;
         let placement = self.try_body(index)?;
-        let burst_available =
-            Self::body_weapon(placement, &self.item_tables).is_some_and(|(weapon, _ammo)| {
-                shot::mp_cost(weapon, accuracy::FireMode::Autoshot).is_some()
-            });
+        let burst_available = Self::body_weapon(placement, &self.item_tables)
+            .is_some_and(|(weapon, _ammo)| shot::burst_available(weapon));
         let next = match placement.fire_mode {
             accuracy::FireMode::Aimed => accuracy::FireMode::Snapshot,
             accuracy::FireMode::Snapshot if burst_available => accuracy::FireMode::Autoshot,
@@ -20762,12 +20812,22 @@ impl GameScene {
         // reloads the gun the cursor is on, and reloads nothing at all while the cursor is on a
         // grenade.
         let weapon_slot = Self::active_item_slot_of(placement, carried::class::WEAPON);
-        if !weapon_slot
-            .is_some_and(|slot| carried::can_reload(&placement.inventory, &self.item_tables, slot))
-        {
+        // ⭐ Причина отказа названа, а не спрятана в общий текст: живой баг «трофейный
+        // ствол с ЧУЖИМ пустым журналом — E молчит, игрок не знает, что сначала нужна
+        // разрядка» сидел именно в безымянном `false` (`sub_566AD0` кода отказа не даёт,
+        // вопрос только гасит кнопку; [`carried::ReloadBlocker`] — порт-словарь его вопросов).
+        let blocker = weapon_slot.and_then(|slot| {
+            carried::reload_blocker(&placement.inventory, &self.item_tables, slot)
+        });
+        if let Some(blocker) = blocker {
+            let hint = match &blocker {
+                carried::ReloadBlocker::ForeignMagazine { loaded } => {
+                    format!(" -- the magazine holds {loaded}, unload it first (the unload button)")
+                }
+                _ => String::new(),
+            };
             eprintln!(
-                "kdr level {}: body #{index} cannot reload (the active item is not a weapon, the \
-                 magazine is already full, or nothing of its caliber is carried) -- sub_566AD0",
+                "kdr level {}: body #{index} cannot reload: {blocker:?}{hint} -- sub_566AD0",
                 self.level_name
             );
             return None;
@@ -23791,9 +23851,7 @@ impl GameScene {
         ) {
             Err(rejected) => Err(match rejected {
                 attack::ShotRejected::NotEnoughMovePoints { .. } => ShotProbeRefusal::NoMovePoints,
-                attack::ShotRejected::ModeUnavailable | attack::ShotRejected::Blocked(_) => {
-                    ShotProbeRefusal::NothingToDo
-                }
+                attack::ShotRejected::Blocked(_) => ShotProbeRefusal::NothingToDo,
             }),
             Ok(pull) => Ok(ShotProbe {
                 mp_cost: pull.mp_spent,
@@ -24254,14 +24312,9 @@ impl GameScene {
                 shooter_body.stance == movepoints::Stance::Crouch,
             ),
         );
-        // `attack::resolve_pull` steps 1 and 2, by hand: `shot::mp_cost` prices the MODE.
-        let Some(needed) = shot::mp_cost(weapon, fire_mode) else {
-            eprintln!(
-                "kdr level {}: body {shooter_index} cannot fire in {fire_mode:?}",
-                self.level_name
-            );
-            return false;
-        };
+        // `attack::resolve_pull` steps 1 and 2, by hand: `shot::mp_cost` prices the MODE
+        // (для любого ствола и в очереди тоже — отказа «режим недоступен» не существует).
+        let needed = shot::mp_cost(weapon, fire_mode);
         if needed > mp_at_pull {
             eprintln!(
                 "kdr level {}: body {shooter_index} has {mp_at_pull} MP, needs {needed}",
@@ -31852,9 +31905,7 @@ impl GameScene {
         };
         // M11-fix (audit F4): priced in the mode this body is actually on, so the AI's affordability
         // check and `Self::fire_between`'s own debit can never disagree about what a shot costs.
-        let Some(cost) = shot::mp_cost(weapon, shooter.fire_mode) else {
-            return false;
-        };
+        let cost = shot::mp_cost(weapon, shooter.fire_mode);
         if cost > shooter.current_mp.unwrap_or(0) {
             return false;
         }
@@ -32054,12 +32105,11 @@ impl GameScene {
     /// | `sub_5B55B0(id, mode)` -- one shot, in three fire modes | [`shot::mp_cost`] |
     /// | `sub_516510` -- the price of one hex | the body's own `mp_per_hex` snapshot, the same one a walked hex debits |
     ///
-    /// ⚠️ **One deliberate deviation from [`shot::mp_cost`], and it is in the ORIGINAL's favour.**
-    /// `sub_537EF0` (`0x537EF0`-`0x537F34`, read whole) divides `mp_to_shot` by
-    /// `autoshot_mps_factor` for mode `2` with **no `qty_in_auto_shot > 1` gate**; `shot::mp_cost`
-    /// adds that gate because the weapon TOOLTIP has it, and answers `None`. A `None` here would
-    /// silently skip the middle rung of the ladder, so the division is redone directly for that one
-    /// case, with `shot::AUTOSHOT_MP_FACTOR` -- the same constant, no new number.
+    /// ⭐ **Девиации больше нет.** `sub_537EF0` (`0x537EF0`-`0x537F34`, read whole) divides
+    /// `mp_to_shot` by `autoshot_mps_factor` for mode `2` with **no `qty_in_auto_shot > 1`
+    /// gate** — прежняя редакция [`shot::mp_cost`] этот гейт добавляла (домысел с тултипа),
+    /// и здесь его приходилось обходить повторным делением. Теперь цена отвечает так же,
+    /// как движок: один вызов, без ветки.
     ///
     /// Without a `unit_inv.txt` (a test scene, a level loaded without assets) there is no reserve to
     /// compute and this answers `0`, which is the engine's own "choose no cell this turn".
@@ -32076,26 +32126,11 @@ impl GameScene {
         // `sub_5B55B0` on a body with nothing usable in its hands reserves nothing.
         let shot_mp =
             Self::body_weapon(placement, &self.item_tables).map_or([0; 3], |(weapon, _)| {
-                let priced = |mode| {
-                    shot::mp_cost(weapon, mode).unwrap_or_else(|| {
-                        #[expect(
-                            clippy::cast_precision_loss,
-                            reason = "the engine's own `cvtdq2ps` on `mp_to_shot`"
-                        )]
-                        let aimed = weapon.mp_to_shot as f32;
-                        #[expect(
-                            clippy::cast_possible_truncation,
-                            reason = "the engine's own `cvttss2si` at 0x537F2F"
-                        )]
-                        let cost = (aimed / shot::AUTOSHOT_MP_FACTOR).trunc() as i32;
-                        cost
-                    })
-                };
                 // The ladder's own order: mode 0, then 2, then 1 (`0x59FD3E`/`0x59FD45`).
                 [
-                    priced(accuracy::FireMode::Aimed),
-                    priced(accuracy::FireMode::Autoshot),
-                    priced(accuracy::FireMode::Snapshot),
+                    shot::mp_cost(weapon, accuracy::FireMode::Aimed),
+                    shot::mp_cost(weapon, accuracy::FireMode::Autoshot),
+                    shot::mp_cost(weapon, accuracy::FireMode::Snapshot),
                 ]
             });
         ai_node::walk_candidate_radius(
@@ -34927,28 +34962,95 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ≙ `PoL::DestructAct` `0x630D10`: `ExpMan` слот 6 `(имя, 10000.0f)` — дескриптор с
     /// `radius = 0` ([`crate::logic::pol::act_entity::DESTRUCT_DAMAGE`], константа
-    /// декоративна: нулевой радиус уводит `sub_430BD0` в БЕЗУСЛОВНУЮ ветку, без проверки
-    /// прочности) ⇒ разрушить объект по имени.
+    /// декоративна: нулевой радиус снимает с цели сравнение с прочностью, см.
+    /// [`objects::LevelObjects::smash_unconditionally`] про сверку с кэшем
+    /// `sub_430BD0`) ⇒ разрушить объект по имени.
     ///
-    /// ⭐ KDR-145: теперь настоящий глагол — [`Self::destroy_object`] с тем же фильтром
-    /// фазы 2, что у взрыва (первая destructible-запись имени, не разрушенная ранее).
-    /// Возврат (центр AABB) игнорируется: у акта нет потребителя точки. `[ДАН]` глагол
-    /// встречается 0 раз в шипнутых `.act` — кампания его не зовёт, сценарий и тесты могут.
+    /// ⭐ KDR-145: обычный путь — [`Self::destroy_object`] с тем же фильтром фазы 2,
+    /// что у взрыва (первая destructible-запись имени, не разрушенная ранее). Возврат
+    /// (центр AABB) игнорируется: у акта нет потребителя точки.
+    ///
+    /// ⭐ Сцена спасения Томаса: если обычный путь отказал ПО ПРОЧНОСТИ — запись цели
+    /// без `hitpoints`/`crushtype` (`depot01a` на freezone: решётчатая дверь
+    /// `usekey=picklock`, единственный способ выпустить Томаса, `__sys.act:131`) —
+    /// script-причина всё равно разрушает: скрыть дроу записи, освободить её гексы,
+    /// взвести `+400`. Шаги (2)–(3) повторяют хвост [`Self::destroy_object`] (туда лезть
+    /// нельзя — зона параллельной правки выстрела), эффекты/звук не нужны: у таких
+    /// записей материал не задан, и ветки эффектов у `destroy_object` всё равно
+    /// молчат. `[ДАН]` глагол встречается 15 раз в пяти шипнутых `.act` (depot01a,
+    /// robot01–12, fence_gates, barrier_things, delichi_lift_4); прежняя строка «0 раз»
+    /// была ошибкой чтения корпуса (grep считал файл бинарным).
     fn destruct(&mut self, name: &str) {
-        match self.destroy_object(name, "script", None) {
-            Some(centre) => {
-                eprintln!(
-                    "kdr level {}: destruct({name}) -- разрушен, центр {centre:?}",
-                    self.level_name
-                );
-            }
-            None => {
-                eprintln!(
-                    "kdr level {}: destruct({name}) -- разрушаемой целой записи нет",
-                    self.level_name
-                );
+        if let Some(centre) = self.destroy_object(name, "script", None) {
+            eprintln!(
+                "kdr level {}: destruct({name}) -- разрушен, центр {centre:?}",
+                self.level_name
+            );
+            return;
+        }
+        // Обычный путь отказал. Различаем «уже разрушена» (одноразовость +400 —
+        // повтор ничего не делает, как у оригинала) от «не прошла по прочности».
+        if self.level_objects.is_destroyed(name) {
+            eprintln!(
+                "kdr level {}: destruct({name}) -- уже разрушена, повтор ничего не делает",
+                self.level_name
+            );
+            return;
+        }
+        let Some(placement) = self.level_objects.smash_unconditionally(name) else {
+            eprintln!(
+                "kdr level {}: destruct({name}) -- записи с таким именем на карте нет",
+                self.level_name
+            );
+            return;
+        };
+        let object = self
+            .level_objects
+            .get(placement)
+            .expect("индекс из smash_unconditionally всегда валиден");
+        let crush = object.crush_type;
+        let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
+        // (2) Скрыть меш — тот же приём хвоста destroy_object: опустошить геометрию
+        // дроу разрушенной записи в слепке и пересобрать уровень следующим кадром.
+        let draw_indices: Vec<usize> = self
+            .object_draws
+            .get(&placement)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        let mut hidden = 0;
+        if !draw_indices.is_empty() {
+            let draws = Arc::make_mut(&mut self.prepared.draws);
+            for draw_index in &draw_indices {
+                draws[*draw_index].indices.clear();
+                hidden += 1;
             }
         }
+        self.gpu = None;
+        // (3) Освободить гексы, если объект их держит в реестре проходимости.
+        if !self.doors.cells().cells(name).is_empty() {
+            if let Some(grid) = self.sealed_grid.as_mut() {
+                if self.doors.force_open(name, grid.door_edges_mut()) {
+                    self.grid_overlay_dirty = true;
+                    eprintln!(
+                        "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
+                        self.level_name
+                    );
+                }
+            }
+        }
+        eprintln!(
+            "kdr level {}: destruct({name}) -- script-разрушение без прочности: материал \
+             {crush:?}, центр {at:?}, скрыто дроу {hidden}",
+            self.level_name
+        );
+        self.note_trace(
+            "object_smash",
+            None,
+            None,
+            format!("name={name} crush={crush:?} script=no_strength"),
+        );
     }
 
     /// ≙ `PoL::DoorAct::start` `0x62FFA0`: find the level object, check it carries the door
@@ -60976,10 +61078,9 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
         scene.active_shot = None;
         let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
             .expect("a body that fired holds a weapon");
-        let aimed = shot::mp_cost(weapon, accuracy::FireMode::Aimed).expect("aimed always exists");
-        let snapshot =
-            shot::mp_cost(weapon, accuracy::FireMode::Snapshot).expect("snapshot always exists");
-        let burst = shot::mp_cost(weapon, accuracy::FireMode::Autoshot);
+        let aimed = shot::mp_cost(weapon, accuracy::FireMode::Aimed);
+        let snapshot = shot::mp_cost(weapon, accuracy::FireMode::Snapshot);
+        let burst = shot::burst_available(weapon);
         assert_ne!(
             aimed, snapshot,
             "the two prices must differ, or this test cannot tell the modes apart"
@@ -60995,9 +61096,10 @@ smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nal
             scene.toggle_selected_fire_mode(),
             Some((shooter, accuracy::FireMode::Snapshot))
         );
-        let after_snapshot = match burst {
-            Some(_) => Some((shooter, accuracy::FireMode::Autoshot)),
-            None => Some((shooter, accuracy::FireMode::Aimed)),
+        let after_snapshot = if burst {
+            Some((shooter, accuracy::FireMode::Autoshot))
+        } else {
+            Some((shooter, accuracy::FireMode::Aimed))
         };
         assert_eq!(
             scene.toggle_selected_fire_mode(),
