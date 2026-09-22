@@ -182,7 +182,9 @@ impl KillCounters {
     /// ≙ `sub_57A1A0`, слот 2 OnDeath: инкремент при совпадении `(people, label, zone)`,
     /// уровня и поколения. Kind НЕ сравнивается (`[ДИЗ 0x57A223..0x57A327]` — все три строки),
     /// поэтому две строки с одинаковым ключом делят один счётчик. Записи при отсутствии НЕ
-    /// создаёт — у оригинала цикл просто исчерпывается.
+    /// создаёт — у оригинала цикл просто исчерпывается. Возвращает, нашлась ли запись: `false`
+    /// значит «смерть не посчитана» — у живого прогона это первый признак разорванного звена
+    /// (запись рождается только запросом расстановки, см. [`Self::count`]).
     pub fn on_death(
         &mut self,
         level: &str,
@@ -190,7 +192,7 @@ impl KillCounters {
         label: &str,
         zone: &str,
         generation: i32,
-    ) {
+    ) -> bool {
         let found = self.records.iter_mut().find(|record| {
             record.people == people
                 && record.label == label
@@ -198,8 +200,12 @@ impl KillCounters {
                 && record.level == level
                 && record.generation == generation
         });
-        if let Some(record) = found {
-            record.counter += 1;
+        match found {
+            Some(record) => {
+                record.counter += 1;
+                true
+            }
+            None => false,
         }
     }
 
@@ -309,6 +315,14 @@ pub fn with<R>(body: impl FnOnce(&mut Kills) -> R) -> R {
         let mut slot = cell.borrow_mut();
         body(slot.get_or_insert_with(Kills::new))
     })
+}
+
+/// Запущен ли синглтон в этом процессе/потоке — шов дисковой памяти
+/// [`crate::logic::levels_dat`]: файл применяется, только пока состояние не тронуто.
+#[doc(hidden)]
+#[must_use]
+pub fn is_started() -> bool {
+    KILLS.with(|cell| cell.borrow().is_some())
 }
 
 /// Полный сброс — новая игра и шов тестов.

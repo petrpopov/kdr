@@ -5452,6 +5452,16 @@ impl GameScene {
             kills.begin_level(effective_phase, episode_changed);
             level_enter_sweep(&mut entities, incoming.is_some() && grid.is_some(), kills);
         });
+        // ⭐ Волна 4: дисковая половина `saves\levels.dat`. Чтение при входе — раньше всего
+        // (файл применяется только к нетронутым синглтонам свежего процесса, см.
+        // [`crate::logic::levels_dat`]); стирание — на новой игре и смене эпизода
+        // (`sub_5106E0`). Запись живёт на УХОДЕ с карты, не здесь.
+        crate::logic::levels_dat::restore_if_fresh();
+        // Стирание стоит ПОСЛЕ чтения: стёрка новой игры обязана увидеть файл, чтобы стереть
+        // и его (оригинал пересоздаёт levels.dat пустым той же дверью события 1).
+        if !incoming.is_some() || episode_changed {
+            crate::logic::levels_dat::erase();
+        }
         // ⭐ KDR-115: смена эпизода пересоздаёт `levels.dat` пустым (`sub_5106E0`) — память
         // дверей всех карт стирается вместе с ним. Обычный вход память не трогает.
         crate::logic::door_memory::begin_level(episode_changed);
@@ -29775,14 +29785,27 @@ impl GameScene {
         let hero_side = crate::logic::kills::DeadHeroes::is_hero_side(section, &placement.team);
         let level = self.level_name.clone();
         let generation = self.campaign_phase_effective();
-        crate::logic::kills::with(|kills| {
+        // ⭐ Диагностика живого дефекта «Лор снова жив» (2026-09): ключ, по которому смерть
+        // ищет запись счётчика, и результат поиска. Разрыв звена видно в run.log сверкой с
+        // `kdr level …: kill counter` расстановки — тем же кортежем.
+        let counted = crate::logic::kills::with(|kills| {
             // 1) счётчик рядовых. Рождение записи — ЗАПРОС РАССТАНОВКИ, не смерть: если записи
             // нет, OnDeath не делает ничего.
-            if from_a_table_row && !player_side {
-                kills
+            let counted = if from_a_table_row && !player_side {
+                let found = kills
                     .counters
                     .on_death(&level, &people, &label, &zone, generation);
-            }
+                if !found {
+                    eprintln!(
+                        "kdr level {level}: kill counter MISS -- {}.{}/{} gen {} \
+                         (записи нет: строка не ставилась в этом поколении)",
+                        people, label, zone, generation
+                    );
+                }
+                found
+            } else {
+                false
+            };
             // 2) поимённый торговец (`sub_579670`): слот 6 сущности — торговые данные.
             if section == Section::Traders {
                 kills.dead_traders.record_death(&people);
@@ -29791,7 +29814,14 @@ impl GameScene {
             if hero_side {
                 kills.dead_heroes.record_death(&people);
             }
+            counted
         });
+        if counted {
+            eprintln!(
+                "kdr level {level}: kill counter on_death -- {}.{}/{} gen {} учтён",
+                people, label, zone, generation
+            );
+        }
     }
 
     /// Поколение, с которым счётчики ищутся при смерти, — эффективная фаза кампании (тот же
@@ -34342,6 +34372,9 @@ impl GameScene {
                 // ([`level_enter_sweep`]), и это должно случиться с реестром, на который `self`
                 // уже не смотрит. Между сдачей и приёмником `self` тел не читает — бойцы сняты
                 // выше, в `carried_squad`.
+                // ⭐ Волна 4: уход с карты — событие 0 спавнера — пишет `saves\levels.dat`
+                // ([`crate::logic::levels_dat`]); снимок берётся ДО постройки назначения.
+                crate::logic::levels_dat::write_on_leave();
                 self.stow_entities_for_arrival();
                 let assets = self.assets.clone();
                 let system_config = self.system_config.clone();
@@ -34481,6 +34514,9 @@ impl GameScene {
         };
         // ⭐ `R8`: реестр сдаётся в держатель перед постройкой сцены назначения — тот же протокол,
         // что у [`Self::arrive_through_exit`], там же разбор.
+        // ⭐ Волна 4: и здесь уход с карты пишет `saves\levels.dat` — `level(X)` второй
+        // носитель события 0 спавнера.
+        crate::logic::levels_dat::write_on_leave();
         self.stow_entities_for_arrival();
         let assets = self.assets.clone();
         let system_config = self.system_config.clone();

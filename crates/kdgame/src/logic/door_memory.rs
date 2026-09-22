@@ -97,6 +97,14 @@ pub fn with<R>(body: impl FnOnce(&mut Memory) -> R) -> R {
     })
 }
 
+/// Запущен ли синглтон в этом процессе/потоке — шов дисковой памяти
+/// [`crate::logic::levels_dat`]: файл применяется, только пока состояние не тронуто.
+#[doc(hidden)]
+#[must_use]
+pub fn is_started() -> bool {
+    DOOR_MEMORY.with(|cell| cell.borrow().is_some())
+}
+
 /// Записать состояние двери карты — upsert по `(карта, имя)`. Ровно один писатель на
 /// каждую мутацию двери сцены — КЛИК-употребление ([`crate::logic::doors::Doors::toggle`]
 /// из `GameScene::apply_object_use`): дерево 1 `levels.dat` наполняет только `sub_57A960`,

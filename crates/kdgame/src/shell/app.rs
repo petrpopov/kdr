@@ -247,6 +247,10 @@ pub fn run() -> i32 {
     };
 
     let assets = Rc::new(Assets::new(base_dir()));
+    // ⭐ Волна 4: дисковая половина `saves\levels.dat` включается один раз на запуск, тем же
+    // каталогом `saves`, что и слоты сейвов. Тесты её НЕ включают — живые карты они грузят
+    // прямо из корпуса игры и файлы рядом с ним трогать не имеют права.
+    crate::logic::levels_dat::enable(assets.base.join("saves"));
     // ⭐ A5 ≙ the script load of the `Shell` constructor (`sub_5C8420`, reached from `sub_4AE070`):
     // `Scripts/acts/` is read ONCE per run, here, and never again -- not per level and not on "new
     // game".

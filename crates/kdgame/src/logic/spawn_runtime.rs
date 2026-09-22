@@ -880,6 +880,21 @@ impl SpawnRules<'_> {
                     &entry.zone,
                     phase,
                 );
+                // ⭐ Диагностика живого дефекта «Лор снова жив» (2026-09): вычитание из
+                // расстановки. Печатается ТОЛЬКО когда счётчик ненулевой — обычные загрузки
+                // не шумят, а случай «строка снова ставит убитого» в run.log виден тем же
+                // кортежем, каким его писала смерть (`kill counter on_death`).
+                if killed > 0 {
+                    eprintln!(
+                        "kdr level {level}: kill counter -- {}.{}/{} gen {phase} killed \
+                         {killed}: {} -> {}",
+                        entry.people,
+                        entry.label,
+                        entry.zone,
+                        entry.quantity,
+                        difficulty_respawner_adjust(difficulty, killed, entry.quantity)
+                    );
+                }
                 Some(difficulty_respawner_adjust(
                     difficulty,
                     killed,
